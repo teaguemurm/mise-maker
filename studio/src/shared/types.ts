@@ -138,6 +138,7 @@ export interface ReviewLedger {
   capture_reviews: Record<string, CaptureReviewEntry>;
   data_reviews: Record<string, SimpleReviewEntry>;
   design_reviews: Record<string, SimpleReviewEntry>;
+  simulation_reviews: Record<string, SimpleReviewEntry>;
   custom_reviews: Record<string, Record<string, SimpleReviewEntry>>;
 }
 
@@ -164,6 +165,7 @@ export interface StudioConfig {
     play?: string[];
     linter?: string[];
     captureViews?: string[];
+    simulate?: string[];
   };
   gameDir?: string;
 }
@@ -446,6 +448,7 @@ export interface ChangesSummary {
     openCaptureIssues: number;
     dataReviews: number;
     designReviews: number;
+    simulationReviews: number;
     customReviews: number;
     hasGeneralFeedback: boolean;
   };
@@ -832,4 +835,130 @@ export interface DesignWorkspacePayload {
     captureCount: number;
     dataFileCount: number;
   };
+}
+
+// Monte Carlo & Simulation Lab (docs/simulations/*.json)
+export interface SimKpi {
+  id: string;
+  label: string;
+  value: number;
+  unit?: string;
+  higher_is_better?: boolean;
+  sublabel?: string;
+}
+
+export interface SimAlert {
+  id: string;
+  severity: 'high' | 'med' | 'info';
+  area: string;
+  message: string;
+  target_key?: string;
+}
+
+export interface SimEntitySummary {
+  id: string;
+  name: string;
+  group?: string;
+  win_rate?: number;
+  pick_rate?: number;
+  cost?: number;
+  efficiency?: number;
+  survival?: number;
+  samples?: number;
+  metrics?: Record<string, number>;
+}
+
+export interface SimMatrixCell {
+  value: number;
+  samples?: number;
+  detail?: string;
+}
+
+export interface SimMatrix {
+  id: string;
+  title: string;
+  description?: string;
+  rows: string[];
+  cols: string[];
+  labels?: Record<string, string>;
+  cells: Record<string, Record<string, SimMatrixCell>>;
+}
+
+export interface SimScenarioSummary {
+  id: string;
+  label: string;
+  suite?: string;
+  difficulty?: string;
+  strategy?: string;
+  samples?: number;
+  win_rate?: number;
+  timeout_rate?: number;
+  avg_duration?: number;
+  outcome_sd?: number;
+  metrics?: Record<string, number>;
+}
+
+export interface SimDistribution {
+  id: string;
+  title: string;
+  unit?: string;
+  values: number[];
+}
+
+export interface SimDriverGroup {
+  id: string;
+  title: string;
+  items: Array<{ label: string; value: number; color?: string }>;
+}
+
+export interface SimSmellRow {
+  id?: string;
+  kind: string;
+  scenario_id: string;
+  label?: string;
+  suite?: string;
+  seed: number | string;
+  duration?: number;
+  detail: string;
+}
+
+export interface SimRunSnapshot {
+  version: number;
+  label: string;
+  created_at: string;
+  git?: {
+    sha?: string;
+    branch?: string;
+    dirty?: boolean;
+    subject?: string;
+  };
+  seed_count?: number;
+  trial_count?: number;
+  suites?: string[];
+  elapsed_s?: number;
+  tuning_snapshot?: Record<string, number | string | boolean>;
+  entities_snapshot?: Record<string, Record<string, number | string | boolean>>;
+  kpis?: SimKpi[];
+  alerts?: SimAlert[];
+  entities?: SimEntitySummary[];
+  matrices?: SimMatrix[];
+  scenarios?: SimScenarioSummary[];
+  distributions?: SimDistribution[];
+  drivers?: SimDriverGroup[];
+  smells?: SimSmellRow[];
+}
+
+export interface SimRunSummary {
+  file: string;
+  label: string;
+  created_at: string;
+  mtimeMs: number;
+  sizeBytes: number;
+  git?: SimRunSnapshot['git'];
+  seed_count: number;
+  trial_count: number;
+  suites: string[];
+  elapsed_s: number;
+  alert_count: number;
+  smell_count: number;
 }

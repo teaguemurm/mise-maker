@@ -10,6 +10,7 @@ import { CombatTimingLabTab } from './CombatTimingLabTab.tsx';
 import { DesignAuditTab } from './DesignAuditTab.tsx';
 import { LevelBlueprintTab } from './LevelBlueprintTab.tsx';
 import { PipelineTab } from './PipelineTab.tsx';
+import { SimulationsTab } from './SimulationsTab.tsx';
 import { SpriteAnimLabTab } from './SpriteAnimLabTab.tsx';
 import { TuningTab } from './TuningTab.tsx';
 
@@ -76,6 +77,17 @@ export const TAB_REGISTRY: StudioTabDefinition[] = [
     genres: '*',
     badgeCount: (api) => api.badges.design,
     Component: DesignAuditTab,
+  },
+  {
+    id: 'simulations',
+    label: 'Simulations',
+    description: 'Monte Carlo run snapshots, matchup heatmaps, before/after tuning diffs, and smell-test repro seeds.',
+    tier: 'lab',
+    schemaHint: 'docs/simulations/*.json',
+    shortcut: '4',
+    genres: ['strategy-puzzle', 'sim-sandbox', '2d-action-roguelike', '2.5d-rpg', '3d-action-rpg'],
+    badgeCount: (api) => api.badges.simulations,
+    Component: SimulationsTab,
   },
   {
     id: 'sprites',

@@ -31,7 +31,10 @@ const AUDIO_TIERS = [
   { value: 'tier3-lyria', label: 'Generate Music Score' },
 ];
 
-const TAGS_BY_MODALITY: Record<AssetModality | 'animation' | 'combat' | 'level_entity' | 'tuning', string[]> = {
+const TAGS_BY_MODALITY: Record<
+  AssetModality | 'animation' | 'combat' | 'level_entity' | 'tuning' | 'simulation' | 'narrative',
+  string[]
+> = {
   visual: ['edge-fringe', 'seam-visible', 'color-off', 'silhouette', 'crop', 'too-noisy'],
   model: ['uv-stretch', 'scale-off', 'poly-budget', 'pivot-off', 'blurry'],
   audio: ['tonal-bleed', 'click-onset', 'loop-seam', 'pitch-weird', 'too-long', 'too-quiet'],
@@ -39,12 +42,14 @@ const TAGS_BY_MODALITY: Record<AssetModality | 'animation' | 'combat' | 'level_e
   combat: ['windup-short', 'windup-long', 'recovery-heavy', 'reach-short', 'stamina-heavy', 'parry-tight'],
   level_entity: ['layout', 'lighting', 'sightline', 'encounter', 'clearance', 'polish'],
   tuning: ['too-high', 'too-low', 'pacing', 'balance', 'economy', 'feel'],
+  simulation: ['overtuned', 'undertuned', 'swingy-rng', 'ai-smell', 'timeout', 'economy-trap'],
+  narrative: ['pacing-slow', 'wall-of-text', 'out-of-character', 'choice-fake', 'tone-off', 'broken-flag'],
 };
 
 export interface VerdictPanelProps {
   title: string;
   subtitle?: string;
-  modality: AssetModality | 'animation' | 'combat' | 'level_entity' | 'tuning';
+  modality: AssetModality | 'animation' | 'combat' | 'level_entity' | 'tuning' | 'simulation' | 'narrative';
   status: ReviewStatus;
   tags: string[];
   note: string;

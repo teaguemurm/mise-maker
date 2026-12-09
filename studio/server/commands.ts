@@ -244,5 +244,37 @@ export async function runAllowlistedCommand(
     return { action, ok: r.exitCode === 0, ...r };
   }
 
+  if (action === 'simulate') {
+    const simCmd = ctx.config.commands?.simulate;
+    if (!simCmd || simCmd.length === 0) {
+      throw Object.assign(
+        new Error('No commands.simulate configured in studio.config.json'),
+        { statusCode: 400 }
+      );
+    }
+    const [cmd, ...args] = simCmd;
+    const rawLabel = String(params.label || 'run')
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      .slice(0, 48) || 'run';
+    const seeds = Math.max(1, Math.min(10000, Math.round(Number(params.seeds ?? 25) || 25)));
+    const suite = String(params.suite || 'all')
+      .trim()
+      .replace(/[^a-zA-Z0-9_,.-]+/g, '')
+      .slice(0, 80) || 'all';
+    const simDir = path.join(ctx.gameDir, 'docs', 'simulations');
+    fs.mkdirSync(simDir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+$/, '').replace('T', '_');
+    const suggestedOut = path.join(simDir, `${stamp}_${rawLabel}.json`);
+    const r = await runSpawn(cmd, args, ctx.gameDir, {
+      DIRECTOR_SIM_LABEL: rawLabel,
+      DIRECTOR_SIM_SEEDS: String(seeds),
+      DIRECTOR_SIM_SUITE: suite,
+      DIRECTOR_SIM_OUT: suggestedOut,
+      STUDIO_GAME_DIR: ctx.gameDir,
+    });
+    return { action, ok: r.exitCode === 0, ...r, extra: { suggestedOut } };
+  }
+
   throw Object.assign(new Error(`Action '${action}' is not in the allowlist.`), { statusCode: 403 });
 }

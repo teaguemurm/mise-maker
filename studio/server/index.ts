@@ -35,6 +35,12 @@ import {
 } from './designAudit.ts';
 import { resolveSafeFile, streamFileWithRange } from './files.ts';
 import {
+  deleteSimulationRun,
+  listSimulationRuns,
+  readSimulationRun,
+  SimulationsWatcher,
+} from './simulations.ts';
+import {
   listAllTuningFiles,
   listCaptures,
   listDataFiles,
@@ -90,6 +96,7 @@ let gameProc: GameProcessManager | null = ctx ? new GameProcessManager(ctx) : nu
 const captureWatcher = new CaptureWatcher(ctx);
 const customTabsWatcher = new CustomTabsWatcher(ctx);
 const designDocsWatcher = new DesignDocsWatcher(ctx);
+const simulationsWatcher = new SimulationsWatcher(ctx);
 const cache: LedgerStateCache = {
   ledger: ctx ? readLedgerSync(ctx.ledgerPath) : readLedgerSync(''),
   items: [],
@@ -136,6 +143,7 @@ async function switchActiveProject(
     captureWatcher.rebind(nextCtx);
     customTabsWatcher.rebind(nextCtx);
     designDocsWatcher.rebind(nextCtx);
+    simulationsWatcher.rebind(nextCtx);
     cache.ledger = readLedgerSync(nextCtx.ledgerPath);
     cache.items = [];
     cache.waveformCache.clear();
@@ -378,6 +386,16 @@ const server = http.createServer(async (req, res) => {
       );
       return sendJson(res, 200, { ledger });
     }
+    if (method === 'POST' && pathname === '/api/ledger/simulation') {
+      const body = await readJsonBody(req);
+      const ledger = updateSectionVerdict(
+        activeCtx,
+        cache,
+        'simulation_reviews',
+        body as Parameters<typeof updateSectionVerdict>[3]
+      );
+      return sendJson(res, 200, { ledger });
+    }
     if (method === 'POST' && pathname === '/api/ledger/custom') {
       const body = await readJsonBody(req);
       const tabId = String(body.tabId || '');
@@ -499,6 +517,29 @@ const server = http.createServer(async (req, res) => {
       });
       designDocsWatcher.broadcast({ type: 'changed', file: 'design_audit.json', ts: Date.now() });
       return sendJson(res, 200, { ok: true, ...result });
+    }
+
+    // Monte Carlo & Simulation Runs (docs/simulations/*.json + SSE watcher)
+    if (method === 'GET' && pathname === '/api/simulations') {
+      return sendJson(res, 200, {
+        runs: listSimulationRuns(activeCtx),
+        hasRunner: Boolean(activeCtx.config.commands?.simulate?.length),
+      });
+    }
+    if (method === 'GET' && pathname === '/api/simulations/events') {
+      simulationsWatcher.addClient(req, res);
+      return;
+    }
+    if (method === 'GET' && pathname.startsWith('/api/simulations/')) {
+      const file = decodeURIComponent(pathname.slice('/api/simulations/'.length));
+      const snapshot = readSimulationRun(activeCtx, file);
+      return sendJson(res, 200, { file, snapshot });
+    }
+    if (method === 'DELETE' && pathname.startsWith('/api/simulations/')) {
+      const file = decodeURIComponent(pathname.slice('/api/simulations/'.length));
+      deleteSimulationRun(activeCtx, file);
+      simulationsWatcher.broadcast({ type: 'deleted', file, ts: Date.now() });
+      return sendJson(res, 200, { ok: true });
     }
 
     // Playtest Captures Gallery, Live Watcher (SSE), Snap, Ingest & Crop Export
@@ -777,6 +818,7 @@ const cleanup = async () => {
   captureWatcher.close();
   customTabsWatcher.close();
   designDocsWatcher.close();
+  simulationsWatcher.close();
   if (gameProc) await gameProc.stop();
   process.exit(0);
 };
