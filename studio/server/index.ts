@@ -10,7 +10,7 @@ import {
 } from './captures.ts';
 import { getChangesSummary } from './changes.ts';
 import { runAllowlistedCommand } from './commands.ts';
-import { loadStudioContext, updateCaptureConfigAtomic } from './config.ts';
+import { loadStudioContext, loadStudioContextForDir, updateCaptureConfigAtomic } from './config.ts';
 import { resolveSafeFile, streamFileWithRange } from './files.ts';
 import { listCaptures, listDataFiles, readSchemaFile, writeSchemaFile } from './gameData.ts';
 import { GameProcessManager } from './gameProcess.ts';
@@ -19,6 +19,8 @@ import {
   readProvenancePayload,
   writePipelineConfigAtomic,
 } from './pipeline.ts';
+import { createNewProject, discoverProjects, recordProjectOpened } from './projects.ts';
+import type { CreateProjectRequest, ProjectsListPayload, StudioConfig } from '../src/shared/types.ts';
 import {
   deleteCaptureAnnotation,
   deleteLevelPin,
@@ -36,14 +38,64 @@ import {
   upsertLevelPin,
 } from './ledger.ts';
 
-const ctx = loadStudioContext();
-const gameProc = new GameProcessManager(ctx);
+let ctx = loadStudioContext();
+let gameProc = new GameProcessManager(ctx);
 const captureWatcher = new CaptureWatcher(ctx);
 const cache: LedgerStateCache = {
   ledger: readLedgerSync(ctx.ledgerPath),
   items: [],
   waveformCache: new Map(),
 };
+let switchLock: Promise<void> = Promise.resolve();
+
+try {
+  recordProjectOpened(ctx.gameDir);
+} catch {
+  // non-fatal if cache dir is unwritable
+}
+
+async function switchActiveProject(
+  targetGameDir: string
+): Promise<{ config: StudioConfig; projects: ProjectsListPayload }> {
+  let result!: { config: StudioConfig; projects: ProjectsListPayload };
+  const run = async () => {
+    const nextCtx = loadStudioContextForDir(targetGameDir, ctx.apiPort);
+    await gameProc.stop();
+    ctx = nextCtx;
+    gameProc = new GameProcessManager(nextCtx);
+    captureWatcher.rebind(nextCtx);
+    cache.ledger = readLedgerSync(nextCtx.ledgerPath);
+    cache.items = [];
+    cache.waveformCache.clear();
+    try {
+      recordProjectOpened(nextCtx.gameDir);
+    } catch {
+      // non-fatal
+    }
+    try {
+      await rescanAssets(nextCtx, cache);
+    } catch (err) {
+      console.warn(
+        '[sidecar] project switch asset scan warning:',
+        err instanceof Error ? err.message : err
+      );
+    }
+    console.log(
+      `[director-console sidecar] switched gameDir = ${nextCtx.gameDir} (${nextCtx.config.title} / ${nextCtx.config.genre})`
+    );
+    result = {
+      config: nextCtx.config,
+      projects: discoverProjects(nextCtx.gameDir),
+    };
+  };
+  const nextOp = switchLock.then(run, run);
+  switchLock = nextOp.then(
+    () => undefined,
+    () => undefined
+  );
+  await nextOp;
+  return result;
+}
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
   const data = JSON.stringify(body);
@@ -71,7 +123,7 @@ const server = http.createServer(async (req, res) => {
   const method = (req.method || 'GET').toUpperCase();
 
   try {
-    // Health & Config
+    // Health, Config & Multi-Project Management
     if (method === 'GET' && pathname === '/api/health') {
       return sendJson(res, 200, { ok: true, project: ctx.config.project, gameDir: ctx.gameDir });
     }
@@ -82,6 +134,24 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const capture = updateCaptureConfigAtomic(ctx, body);
       return sendJson(res, 200, { capture, config: ctx.config });
+    }
+    if (method === 'GET' && pathname === '/api/projects') {
+      return sendJson(res, 200, discoverProjects(ctx.gameDir));
+    }
+    if (method === 'POST' && pathname === '/api/projects/switch') {
+      const body = await readJsonBody(req);
+      const target = String(body.gameDir || '').trim();
+      if (!target) return sendJson(res, 400, { error: 'Missing gameDir' });
+      const switched = await switchActiveProject(target);
+      return sendJson(res, 200, switched);
+    }
+    if (method === 'POST' && pathname === '/api/projects/create') {
+      const body = (await readJsonBody(req)) as unknown as CreateProjectRequest;
+      const created = await createNewProject(body);
+      return sendJson(res, 201, {
+        ...created,
+        projects: discoverProjects(ctx.gameDir),
+      });
     }
 
     // Allowlisted File Streaming with HTTP Range

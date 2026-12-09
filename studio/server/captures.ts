@@ -353,6 +353,21 @@ export class CaptureWatcher {
     });
   }
 
+  public rebind(nextCtx: ResolvedStudioContext): void {
+    for (const t of this.debounceTimers.values()) clearTimeout(t);
+    this.debounceTimers.clear();
+    try {
+      this.watcher?.close();
+    } catch {
+      // ignore
+    }
+    this.watcher = null;
+    this.ctx = nextCtx;
+    fs.mkdirSync(nextCtx.capturesDir, { recursive: true });
+    this.startWatch();
+    this.broadcast({ type: 'project_switched', ts: Date.now() });
+  }
+
   public close(): void {
     clearInterval(this.heartbeat);
     for (const t of this.debounceTimers.values()) clearTimeout(t);

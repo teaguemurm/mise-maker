@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { CommandResult, StudioConfig } from '../shared/types.ts';
+import { ProjectSwitcher } from './ProjectSwitcher.tsx';
 import { ReviewInboxDrawer } from './ReviewInboxDrawer.tsx';
 import type { BevyRemoteApi } from './useBevyRemote.ts';
 import type { GameProcessApi } from './useGameProcess.ts';
+import type { ProjectsApi } from './useProjects.ts';
 import type { ReviewLedgerApi } from './useReviewLedger.ts';
 
 export interface TabSummary {
@@ -21,6 +23,9 @@ export interface StudioShellProps {
   ledgerApi: ReviewLedgerApi;
   bevyApi: BevyRemoteApi;
   gameProcApi: GameProcessApi;
+  projectsApi: ProjectsApi;
+  onSwitchProject: (gameDir: string) => Promise<void>;
+  onOpenNewGame: () => void;
   onOpenHotkeys: () => void;
   onRunAction: (action: string, params?: Record<string, unknown>) => Promise<CommandResult>;
   runningAction: string | null;
@@ -115,6 +120,9 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   ledgerApi,
   bevyApi,
   gameProcApi,
+  projectsApi,
+  onSwitchProject,
+  onOpenNewGame,
   onOpenHotkeys,
   onRunAction,
   runningAction,
@@ -302,7 +310,12 @@ export const StudioShell: React.FC<StudioShellProps> = ({
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-            <strong style={{ fontSize: 14, fontWeight: 600 }}>{config.title}</strong>
+            <ProjectSwitcher
+              config={config}
+              projectsApi={projectsApi}
+              onSwitchProject={onSwitchProject}
+              onOpenNewGame={onOpenNewGame}
+            />
             <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>/</span>
             <span style={{ color: 'var(--text-secondary)', fontSize: 13, fontWeight: 500 }}>
               {activeTab?.label || 'Studio'}

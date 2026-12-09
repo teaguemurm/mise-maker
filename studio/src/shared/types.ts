@@ -556,3 +556,62 @@ export interface ProvenancePayload {
   assets: Record<string, ProvenanceEntry>;
   creditsMarkdown: string;
 }
+
+export interface ProjectSummary {
+  project: string;
+  title: string;
+  genre: string;
+  gameDir: string;
+  tabs: string[];
+  dataFormat: 'ron' | 'json';
+  active: boolean;
+  lastOpenedAt?: string;
+}
+
+export interface ProjectsListPayload {
+  activeGameDir: string;
+  defaultParentDir: string;
+  toolRoot: string;
+  projects: ProjectSummary[];
+}
+
+export type NewGameEngine = 'bevy' | 'web' | 'godot' | 'custom';
+export type NewGameVisualStyle = 'pixel-art' | 'stylized-2d' | 'lowpoly-3d' | 'minimal-procedural';
+export type NewGameAudioScope = 'full' | 'sfx-only' | 'minimal';
+export type NewGameMilestone = 'greybox-first' | 'vertical-slice';
+
+export interface CreateProjectRequest {
+  title: string;
+  slug: string;
+  parentDir: string;
+  genre: string;
+  tabs: string[];
+  engine: NewGameEngine;
+  dataFormat: 'ron' | 'json';
+  sourcing: {
+    allow_drive_reuse: boolean;
+    allow_open_source: boolean;
+    allow_paid_packs: boolean;
+    allow_ai_generation: boolean;
+    sync_to_drive: boolean;
+  };
+  defaultVisualTier: string;
+  defaultAudioTier: string;
+  visualStyle: NewGameVisualStyle;
+  audioScope: NewGameAudioScope;
+  milestone: NewGameMilestone;
+  enableCaptureHotkey: boolean;
+  enableCaptureViews: boolean;
+  enableBevyRemote: boolean;
+  initGit: boolean;
+  pitch: string;
+}
+
+export interface CreateProjectResponse {
+  ok: true;
+  project: ProjectSummary;
+  config: StudioConfig;
+  createdFiles: string[];
+  gitInitialized: boolean;
+  kickoffPrompt: string;
+}

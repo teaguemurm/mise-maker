@@ -30,16 +30,72 @@ function parseArgValue(argv: string[], flag: string): string | undefined {
   return undefined;
 }
 
+export function getAssetCacheRoot(): string {
+  return process.env.DUNGEON_ASSET_CACHE
+    ? path.resolve(process.env.DUNGEON_ASSET_CACHE.replace(/^~(?=\/|$)/, os.homedir()))
+    : path.join(os.homedir(), '.cache', 'dungeon-assets');
+}
+
+export function getProjectsRegistryPath(): string {
+  return path.join(getAssetCacheRoot(), 'projects.json');
+}
+
+function readLastSavedGameDir(): string | null {
+  try {
+    const regPath = getProjectsRegistryPath();
+    if (!fs.existsSync(regPath)) return null;
+    const raw = JSON.parse(fs.readFileSync(regPath, 'utf-8')) as { lastGameDir?: unknown };
+    if (typeof raw.lastGameDir === 'string' && raw.lastGameDir.trim()) {
+      const candidate = path.resolve(raw.lastGameDir);
+      if (fs.existsSync(path.join(candidate, 'studio.config.json'))) {
+        return candidate;
+      }
+    }
+  } catch {
+    // ignore corrupt cache file
+  }
+  return null;
+}
+
+function findFirstSiblingGameDir(): string | null {
+  const parentDir = path.resolve(TOOL_ROOT, '..');
+  if (!fs.existsSync(parentDir)) return null;
+  try {
+    const entries = fs.readdirSync(parentDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    for (const ent of entries) {
+      if (!ent.isDirectory() || ent.name.startsWith('.')) continue;
+      const candidate = path.join(parentDir, ent.name);
+      if (candidate === TOOL_ROOT) continue;
+      if (fs.existsSync(path.join(candidate, 'studio.config.json'))) {
+        return candidate;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 export function resolveGameDir(argv: string[] = process.argv.slice(2)): string {
   const fromArg = parseArgValue(argv, '--game-dir');
   const raw = fromArg || process.env.STUDIO_GAME_DIR;
   if (raw) {
     return path.resolve(raw.replace(/^~(?=\/|$)/, os.homedir()));
   }
+  // Prefer last active project selected in the Studio switcher
+  const lastSaved = readLastSavedGameDir();
+  if (lastSaved) {
+    return lastSaved;
+  }
   // Friendly fallback: check sibling ../cindervault if present
   const sibling = path.resolve(TOOL_ROOT, '..', 'cindervault');
   if (fs.existsSync(path.join(sibling, 'studio.config.json'))) {
     return sibling;
+  }
+  // Otherwise pick the first sibling folder with studio.config.json
+  const firstSibling = findFirstSiblingGameDir();
+  if (firstSibling) {
+    return firstSibling;
   }
   throw new Error(
     'No game directory specified. Pass --game-dir <path> or set STUDIO_GAME_DIR=<path>.'
@@ -88,11 +144,12 @@ export function updateCaptureConfigAtomic(
   return merged;
 }
 
-export function loadStudioContext(argv: string[] = process.argv.slice(2)): ResolvedStudioContext {
-  const gameDir = resolveGameDir(argv);
+export function loadStudioContextForDir(gameDirInput: string, apiPort = 4174): ResolvedStudioContext {
+  const resolvedInput = path.resolve(gameDirInput.replace(/^~(?=\/|$)/, os.homedir()));
+  const gameDir = fs.existsSync(resolvedInput) ? fs.realpathSync(resolvedInput) : resolvedInput;
   const cfgPath = path.join(gameDir, 'studio.config.json');
   if (!fs.existsSync(cfgPath)) {
-    throw new Error(`Missing studio.config.json at ${cfgPath}`);
+    throw Object.assign(new Error(`Missing studio.config.json at ${cfgPath}`), { statusCode: 404 });
   }
   const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as Partial<StudioConfig>;
 
@@ -122,17 +179,13 @@ export function loadStudioContext(argv: string[] = process.argv.slice(2)): Resol
   const stagingCandidate = path.resolve(gameDir, config.stagingDir || 'assets/_staging');
   const stagingDir = fs.existsSync(stagingCandidate) ? stagingCandidate : null;
 
-  const cacheRoot = process.env.DUNGEON_ASSET_CACHE
-    ? path.resolve(process.env.DUNGEON_ASSET_CACHE.replace(/^~(?=\/|$)/, os.homedir()))
-    : path.join(os.homedir(), '.cache', 'dungeon-assets');
+  const cacheRoot = getAssetCacheRoot();
   const rawCandidate = path.join(cacheRoot, 'raw', config.project, config.defaultLevel);
   const rawDir = fs.existsSync(rawCandidate) ? rawCandidate : null;
 
   const previewDir = path.join(os.tmpdir(), `director-console-previews-${config.project}`);
   fs.mkdirSync(previewDir, { recursive: true });
   fs.mkdirSync(capturesDir, { recursive: true });
-
-  const apiPort = Number(parseArgValue(argv, '--api-port') || process.env.STUDIO_API_PORT || 4174);
 
   return {
     toolRoot: TOOL_ROOT,
@@ -147,4 +200,10 @@ export function loadStudioContext(argv: string[] = process.argv.slice(2)): Resol
     previewDir,
     apiPort,
   };
+}
+
+export function loadStudioContext(argv: string[] = process.argv.slice(2)): ResolvedStudioContext {
+  const gameDir = resolveGameDir(argv);
+  const apiPort = Number(parseArgValue(argv, '--api-port') || process.env.STUDIO_API_PORT || 4174);
+  return loadStudioContextForDir(gameDir, apiPort);
 }

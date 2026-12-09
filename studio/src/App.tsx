@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { HotkeyHelpModal } from './design/HotkeyHelpModal.tsx';
+import { NewGameModal } from './design/NewGameModal.tsx';
 import { StudioShell } from './design/StudioShell.tsx';
 import { useBevyRemote } from './design/useBevyRemote.ts';
 import { useGameProcess } from './design/useGameProcess.ts';
 import { useHotkeys } from './design/useHotkeys.ts';
 import { usePipelineConfig } from './design/usePipelineConfig.ts';
+import { type ProjectsApi, useProjects } from './design/useProjects.ts';
 import { useReviewLedger } from './design/useReviewLedger.ts';
 import type { CaptureHotkeyConfig, CommandResult, StudioConfig } from './shared/types.ts';
 import { resolveActiveTabs } from './tabs/registry.ts';
@@ -28,8 +30,23 @@ const FALLBACK_CONFIG: StudioConfig = {
   dataFormat: 'ron',
 };
 
-export const App: React.FC = () => {
-  const [config, setConfig] = useState<StudioConfig>(FALLBACK_CONFIG);
+interface StudioWorkspaceProps {
+  config: StudioConfig;
+  projectsApi: ProjectsApi;
+  newGameOpen: boolean;
+  onSwitchProject: (gameDir: string) => Promise<void>;
+  onOpenNewGame: () => void;
+  updateCaptureConfig: (patch: Partial<CaptureHotkeyConfig>) => Promise<void>;
+}
+
+const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
+  config,
+  projectsApi,
+  newGameOpen,
+  onSwitchProject,
+  onOpenNewGame,
+  updateCaptureConfig,
+}) => {
   const [activeTabId, setActiveTabId] = useState('assets');
   const [hotkeysOpen, setHotkeysOpen] = useState(false);
   const [runningAction, setRunningAction] = useState<string | null>(null);
@@ -39,40 +56,6 @@ export const App: React.FC = () => {
   const bevyApi = useBevyRemote();
   const gameProcApi = useGameProcess();
   const pipelineApi = usePipelineConfig();
-
-  useEffect(() => {
-    fetch('/api/config')
-      .then((r) => (r.ok ? r.json() : FALLBACK_CONFIG))
-      .then((cfg: StudioConfig) => {
-        setConfig(cfg);
-        document.title = `${cfg.title} — Director's Console`;
-      })
-      .catch(() => {});
-  }, []);
-
-  const updateCaptureConfig = useCallback(async (patch: Partial<CaptureHotkeyConfig>) => {
-    setConfig((prev) => ({
-      ...prev,
-      capture: {
-        ...prev.capture,
-        ...patch,
-      },
-    }));
-    try {
-      const resp = await fetch('/api/config/capture', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      });
-      if (resp.ok) {
-        const data = (await resp.json()) as { config?: StudioConfig; capture?: CaptureHotkeyConfig };
-        if (data.config) setConfig(data.config);
-        else if (data.capture) setConfig((prev) => ({ ...prev, capture: data.capture! }));
-      }
-    } catch {
-      // keep optimistic update
-    }
-  }, []);
 
   const tabs = useMemo(() => resolveActiveTabs(config), [config]);
   const activeTab = useMemo(
@@ -123,7 +106,7 @@ export const App: React.FC = () => {
     return map;
   }, [tabs]);
 
-  useHotkeys(globalHotkeys, !hotkeysOpen);
+  useHotkeys(globalHotkeys, !hotkeysOpen && !newGameOpen);
 
   const ActiveComponent = activeTab.Component;
 
@@ -143,6 +126,9 @@ export const App: React.FC = () => {
         ledgerApi={ledgerApi}
         bevyApi={bevyApi}
         gameProcApi={gameProcApi}
+        projectsApi={projectsApi}
+        onSwitchProject={onSwitchProject}
+        onOpenNewGame={onOpenNewGame}
         onOpenHotkeys={() => setHotkeysOpen(true)}
         onRunAction={runAction}
         runningAction={runningAction}
@@ -159,6 +145,80 @@ export const App: React.FC = () => {
         />
       </StudioShell>
       <HotkeyHelpModal open={hotkeysOpen} onClose={() => setHotkeysOpen(false)} />
+    </>
+  );
+};
+
+export const App: React.FC = () => {
+  const [config, setConfig] = useState<StudioConfig>(FALLBACK_CONFIG);
+  const [newGameOpen, setNewGameOpen] = useState(false);
+  const projectsApi = useProjects();
+
+  useEffect(() => {
+    fetch('/api/config')
+      .then((r) => (r.ok ? r.json() : FALLBACK_CONFIG))
+      .then((cfg: StudioConfig) => {
+        setConfig(cfg);
+        document.title = `${cfg.title} — Director's Console`;
+      })
+      .catch(() => {});
+  }, []);
+
+  const updateCaptureConfig = useCallback(async (patch: Partial<CaptureHotkeyConfig>) => {
+    setConfig((prev) => ({
+      ...prev,
+      capture: {
+        ...prev.capture,
+        ...patch,
+      },
+    }));
+    try {
+      const resp = await fetch('/api/config/capture', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as { config?: StudioConfig; capture?: CaptureHotkeyConfig };
+        if (data.config) setConfig(data.config);
+        else if (data.capture) setConfig((prev) => ({ ...prev, capture: data.capture! }));
+      }
+    } catch {
+      // keep optimistic update
+    }
+  }, []);
+
+  const handleSwitchProject = useCallback(
+    async (gameDir: string) => {
+      const nextCfg = await projectsApi.switchProject(gameDir);
+      if (nextCfg) {
+        setConfig(nextCfg);
+        document.title = `${nextCfg.title} — Director's Console`;
+      }
+    },
+    [projectsApi]
+  );
+
+  const workspaceKey = config.gameDir || config.project;
+
+  return (
+    <>
+      <StudioWorkspace
+        key={workspaceKey}
+        config={config}
+        projectsApi={projectsApi}
+        newGameOpen={newGameOpen}
+        onSwitchProject={handleSwitchProject}
+        onOpenNewGame={() => setNewGameOpen(true)}
+        updateCaptureConfig={updateCaptureConfig}
+      />
+      <NewGameModal
+        open={newGameOpen}
+        onClose={() => setNewGameOpen(false)}
+        projectsApi={projectsApi}
+        activeGameDir={config.gameDir || projectsApi.activeGameDir}
+        onSwitchProject={handleSwitchProject}
+      />
     </>
   );
 };
