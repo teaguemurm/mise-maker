@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import type {
   PipelineApiPayload,
@@ -7,17 +6,19 @@ import type {
   ProvenanceEntry,
   ProvenancePayload,
 } from '../src/shared/types.ts';
-import type { ResolvedStudioContext } from './config.ts';
+import { getAssetCacheRoot, type ResolvedStudioContext } from './config.ts';
 
 export const DEFAULT_PIPELINE_CONFIG: PipelineConfig = {
   version: 1,
   sourcing: {
-    allow_drive_reuse: true,
+    allow_local_library: false,
+    local_library_path: '',
+    allow_drive_reuse: false,
     allow_open_source: true,
-    allow_paid_packs: true,
-    allow_ai_generation: true,
+    allow_paid_packs: false,
+    allow_ai_generation: false,
     auto_generate_credits: true,
-    sync_to_drive: true,
+    sync_to_drive: false,
     preferred_licenses: ['CC0-1.0', 'MIT', 'Apache-2.0', 'CC-BY-4.0', 'Commercial'],
   },
   visual: {
@@ -66,7 +67,8 @@ export const DEFAULT_PIPELINE_CONFIG: PipelineConfig = {
   },
   target_tiers: {
     visual: [
-      { value: 'tier0-drive', label: 'Reuse from Library', enabled: true, kind: 'source_drive' },
+      { value: 'tier0-local-library', label: 'Reuse from Local Asset Folder', enabled: true, kind: 'source_local' },
+      { value: 'tier0-drive', label: 'Reuse from Drive Library', enabled: false, kind: 'source_drive' },
       { value: 'tier0-opensource', label: 'Find Open-Source / CC0', enabled: true, kind: 'source_open' },
       { value: 'tier0-paid', label: 'Scout Paid Pack', enabled: true, kind: 'source_paid' },
       { value: 'tier1-mflux', label: 'Generate Locally', enabled: true, kind: 'ai_gen' },
@@ -76,7 +78,8 @@ export const DEFAULT_PIPELINE_CONFIG: PipelineConfig = {
       { value: 'pack-spritesheet', label: 'Re-Pack Sprite Sheet', enabled: true, kind: 'finish' },
     ],
     audio: [
-      { value: 'tier0-drive', label: 'Reuse from Library', enabled: true, kind: 'source_drive' },
+      { value: 'tier0-local-library', label: 'Reuse from Local Asset Folder', enabled: true, kind: 'source_local' },
+      { value: 'tier0-drive', label: 'Reuse from Drive Library', enabled: false, kind: 'source_drive' },
       { value: 'tier0-opensource', label: 'Find Open-Source Foley', enabled: true, kind: 'source_open' },
       { value: 'tier0-paid', label: 'Scout Paid Audio Pack', enabled: true, kind: 'source_paid' },
       { value: 'tier1-dsp', label: 'Audio Mastering / EQ', enabled: true, kind: 'finish' },
@@ -86,7 +89,8 @@ export const DEFAULT_PIPELINE_CONFIG: PipelineConfig = {
       { value: 'tier3-tts', label: 'Generate Voice Line', enabled: true, kind: 'ai_gen' },
     ],
     model: [
-      { value: 'tier0-drive', label: 'Reuse from Library', enabled: true, kind: 'source_drive' },
+      { value: 'tier0-local-library', label: 'Reuse from Local Asset Folder', enabled: true, kind: 'source_local' },
+      { value: 'tier0-drive', label: 'Reuse from Drive Library', enabled: false, kind: 'source_drive' },
       { value: 'tier0-opensource', label: 'Find Open-Source 3D Model', enabled: true, kind: 'source_open' },
       { value: 'tier0-paid', label: 'Scout Paid 3D Pack', enabled: true, kind: 'source_paid' },
       { value: 'blockbench', label: 'Clean Up Mesh / UV', enabled: true, kind: 'finish' },
@@ -150,9 +154,7 @@ export function readPipelinePayload(ctx: ResolvedStudioContext): PipelineApiPayl
     }
   }
 
-  const cacheRoot = process.env.DUNGEON_ASSET_CACHE
-    ? path.resolve(process.env.DUNGEON_ASSET_CACHE.replace(/^~(?=\/|$)/, os.homedir()))
-    : path.join(os.homedir(), '.cache', 'dungeon-assets');
+  const cacheRoot = getAssetCacheRoot();
 
   const availableLoras = listFilesByExt(path.join(cacheRoot, 'loras'), ['.safetensors']);
   const availablePalettes = [

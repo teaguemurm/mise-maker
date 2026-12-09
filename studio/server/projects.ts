@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import {
+  buildAttachIntegrationPrompt,
   buildKickoffPrompt,
   ENGINE_PRESETS,
   resolveGenreSlug,
@@ -22,6 +23,7 @@ import type {
   StudioConfig,
   UnattachedSiblingFolder,
 } from '../src/shared/types.ts';
+import { writeAttachProjectAgentDocs, writeNewProjectAgentDocs } from './agentDocs.ts';
 import {
   DEFAULT_CAPTURE_CONFIG,
   getProjectsRegistryPath,
@@ -29,6 +31,7 @@ import {
   normalizeTabsList,
   TOOL_ROOT,
 } from './config.ts';
+import { scanLocalAssetLibrary } from './nodeAssetScanner.ts';
 import { DEFAULT_PIPELINE_CONFIG } from './pipeline.ts';
 
 const execFileAsync = promisify(execFile);
@@ -41,6 +44,7 @@ interface RegistryEntry {
 
 interface ProjectsRegistry {
   lastGameDir?: string;
+  defaultLocalLibraryPath?: string;
   recent: RegistryEntry[];
 }
 
@@ -77,6 +81,8 @@ function readRegistry(registryPath: string): ProjectsRegistry {
       : [];
     return {
       lastGameDir: typeof parsed.lastGameDir === 'string' ? parsed.lastGameDir : undefined,
+      defaultLocalLibraryPath:
+        typeof parsed.defaultLocalLibraryPath === 'string' ? parsed.defaultLocalLibraryPath : undefined,
       recent,
     };
   } catch {
@@ -102,7 +108,23 @@ export function recordProjectOpened(
   const filtered = reg.recent.filter((r) => canonicalDir(r.gameDir) !== resolved);
   const next: ProjectsRegistry = {
     lastGameDir: opts.setAsLast === false ? reg.lastGameDir : resolved,
+    defaultLocalLibraryPath: reg.defaultLocalLibraryPath,
     recent: [{ gameDir: resolved, lastOpenedAt: now }, ...filtered].slice(0, 24),
+  };
+  writeRegistryAtomic(registryPath, next);
+}
+
+export function rememberDefaultLocalLibraryPath(
+  libraryPath: string,
+  opts: { registryPath?: string } = {}
+): void {
+  const trimmed = libraryPath.trim();
+  if (!trimmed) return;
+  const registryPath = opts.registryPath || getProjectsRegistryPath();
+  const reg = readRegistry(registryPath);
+  const next: ProjectsRegistry = {
+    ...reg,
+    defaultLocalLibraryPath: trimmed,
   };
   writeRegistryAtomic(registryPath, next);
 }
@@ -136,7 +158,21 @@ function readProjectSummary(
 function detectEngineForDir(dirPath: string): NewGameEngine {
   if (fs.existsSync(path.join(dirPath, 'Cargo.toml'))) return 'bevy';
   if (fs.existsSync(path.join(dirPath, 'project.godot'))) return 'godot';
-  if (fs.existsSync(path.join(dirPath, 'package.json'))) return 'web';
+  const pkgPath = path.join(dirPath, 'package.json');
+  if (fs.existsSync(pkgPath)) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as {
+        dependencies?: Record<string, string>;
+        devDependencies?: Record<string, string>;
+      };
+      if (pkg.dependencies?.phaser || pkg.devDependencies?.phaser) {
+        return 'phaser';
+      }
+    } catch {
+      // ignore malformed package.json
+    }
+    return 'web';
+  }
   return 'custom';
 }
 
@@ -219,13 +255,13 @@ function isLikelyGameFolder(dirPath: string): boolean {
 }
 
 export function discoverProjects(
-  activeGameDir: string,
+  activeGameDir: string | null,
   opts: ProjectServiceOptions = {}
 ): ProjectsListPayload {
   const toolRoot = opts.toolRoot || TOOL_ROOT;
   const defaultParentDir = opts.scanParentDir || path.resolve(toolRoot, '..');
   const registryPath = opts.registryPath || getProjectsRegistryPath();
-  const activeCanonical = canonicalDir(activeGameDir);
+  const activeCanonical = activeGameDir ? canonicalDir(activeGameDir) : '';
 
   const reg = readRegistry(registryPath);
   const lastOpenedMap = new Map<string, string>();
@@ -234,7 +270,9 @@ export function discoverProjects(
   }
 
   const candidates = new Set<string>();
-  candidates.add(activeCanonical);
+  if (activeCanonical) {
+    candidates.add(activeCanonical);
+  }
   const unattachedSiblings: UnattachedSiblingFolder[] = [];
 
   if (fs.existsSync(defaultParentDir)) {
@@ -285,6 +323,7 @@ export function discoverProjects(
   return {
     activeGameDir: activeCanonical,
     defaultParentDir,
+    defaultLocalLibraryPath: reg.defaultLocalLibraryPath || '',
     toolRoot,
     projects,
     unattachedSiblings,
@@ -355,14 +394,20 @@ export function inspectExistingProject(
   let detectedPlayCmd = ENGINE_PRESETS[detectedEngine].playCmd
     ? [...ENGINE_PRESETS[detectedEngine].playCmd!]
     : [];
-  if (detectedEngine === 'web') {
+  if (detectedEngine === 'web' || detectedEngine === 'phaser') {
     try {
       const pkg = JSON.parse(fs.readFileSync(path.join(gameDir, 'package.json'), 'utf-8')) as {
         scripts?: Record<string, string>;
       };
-      if (pkg.scripts?.dev) detectedPlayCmd = ['npm', 'run', 'dev'];
-      else if (pkg.scripts?.start) detectedPlayCmd = ['npm', 'start'];
-      else detectedPlayCmd = [];
+      if (pkg.scripts?.dev) {
+        detectedPlayCmd = detectedEngine === 'phaser'
+          ? ['npm', 'run', 'dev', '--', '--port', '5175']
+          : ['npm', 'run', 'dev'];
+      } else if (pkg.scripts?.start) {
+        detectedPlayCmd = ['npm', 'start'];
+      } else {
+        detectedPlayCmd = [];
+      }
     } catch {
       // keep preset default
     }
@@ -414,7 +459,13 @@ export function inspectExistingProject(
 export function attachExistingProject(
   rawReq: AttachProjectRequest,
   opts: ProjectServiceOptions = {}
-): { ok: true; gameDir: string; createdFiles: string[]; config: StudioConfig } {
+): {
+  ok: true;
+  gameDir: string;
+  createdFiles: string[];
+  config: StudioConfig;
+  integrationPrompt: string;
+} {
   const toolRoot = canonicalDir(opts.toolRoot || TOOL_ROOT);
   const resolved = resolveUserPath(rawReq.gameDir || '');
   if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
@@ -427,10 +478,12 @@ export function attachExistingProject(
     });
   }
 
+  const inspected = inspectExistingProject(gameDir, opts);
   const createdFiles: string[] = [];
   const studioCfgPath = path.join(gameDir, 'studio.config.json');
   const pipelineCfgPath = path.join(gameDir, 'pipeline.config.json');
   const capturesDir = path.join(gameDir, 'docs', 'captures');
+  const localLibPath = (rawReq.localLibraryPath || '').trim();
 
   if (!fs.existsSync(capturesDir)) {
     fs.mkdirSync(capturesDir, { recursive: true });
@@ -487,13 +540,54 @@ export function attachExistingProject(
   }
 
   if (rawReq.createPipelineConfig !== false && !fs.existsSync(pipelineCfgPath)) {
+    const pipelineObj = structuredClone(DEFAULT_PIPELINE_CONFIG);
+    if (localLibPath) {
+      pipelineObj.sourcing.allow_local_library = true;
+      pipelineObj.sourcing.local_library_path = localLibPath;
+      pipelineObj.visual.default_tier = 'tier0-local-library';
+      pipelineObj.audio.default_tier = 'tier0-local-library';
+    }
     const tmp = `${pipelineCfgPath}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(DEFAULT_PIPELINE_CONFIG, null, 2) + '\n', 'utf-8');
+    fs.writeFileSync(tmp, JSON.stringify(pipelineObj, null, 2) + '\n', 'utf-8');
     fs.renameSync(tmp, pipelineCfgPath);
     createdFiles.push('pipeline.config.json');
   }
 
+  let localInventoryCreated = false;
+  if (localLibPath) {
+    try {
+      scanLocalAssetLibrary(localLibPath, path.join(gameDir, 'docs', 'local_asset_inventory.json'));
+      createdFiles.push('docs/local_asset_inventory.json');
+      localInventoryCreated = true;
+    } catch {
+      // Non-fatal if library path isn't reachable yet
+    }
+    if (!opts.skipRegistryWrite) {
+      try {
+        rememberDefaultLocalLibraryPath(localLibPath, { registryPath: opts.registryPath });
+      } catch {
+        // non-fatal
+      }
+    }
+  }
+
   const resolvedCtx = loadStudioContextForDir(gameDir);
+
+  if (rawReq.writeAgentDocs !== false) {
+    const docFiles = writeAttachProjectAgentDocs(gameDir, {
+      title: resolvedCtx.config.title,
+      genre: resolvedCtx.config.genre,
+      engine: rawReq.engine,
+      dataFormat: resolvedCtx.config.dataFormat,
+      assetsDir: resolvedCtx.config.assetsDir,
+      dataDir: resolvedCtx.config.dataDir,
+      toolRoot,
+      localLibraryPath: localLibPath || undefined,
+      appendHarnessPointers: rawReq.appendHarnessPointers !== false,
+    });
+    createdFiles.push(...docFiles);
+  }
+
   if (!opts.skipRegistryWrite) {
     recordProjectOpened(resolvedCtx.gameDir, {
       registryPath: opts.registryPath,
@@ -501,16 +595,27 @@ export function attachExistingProject(
     });
   }
 
+  const integrationPrompt = buildAttachIntegrationPrompt(rawReq, inspected, {
+    gameDir: resolvedCtx.gameDir,
+    toolRoot,
+    createdFiles,
+    localInventoryCreated,
+  });
+
   return {
     ok: true,
     gameDir: resolvedCtx.gameDir,
     createdFiles,
     config: resolvedCtx.config,
+    integrationPrompt,
   };
 }
 
 function buildPipelineConfigFromRequest(req: CreateProjectRequest): PipelineConfig {
   const cfg = structuredClone(DEFAULT_PIPELINE_CONFIG);
+  const localLibPath = (req.sourcing.local_library_path || '').trim();
+  cfg.sourcing.local_library_path = localLibPath;
+  cfg.sourcing.allow_local_library = Boolean(req.sourcing.allow_local_library && localLibPath);
   cfg.sourcing.allow_drive_reuse = Boolean(req.sourcing.allow_drive_reuse);
   cfg.sourcing.allow_open_source = Boolean(req.sourcing.allow_open_source);
   cfg.sourcing.allow_paid_packs = Boolean(req.sourcing.allow_paid_packs);
@@ -726,6 +831,37 @@ export async function createNewProject(
     createdFiles.push('docs/REFERENCES.md');
   }
 
+  const localLibPath = (req.sourcing.local_library_path || '').trim();
+  let localInventoryCreated = false;
+  if (req.sourcing.allow_local_library && localLibPath) {
+    try {
+      scanLocalAssetLibrary(localLibPath, path.join(targetDir, 'docs', 'local_asset_inventory.json'));
+      createdFiles.push('docs/local_asset_inventory.json');
+      localInventoryCreated = true;
+    } catch {
+      // Non-fatal if library path isn't reachable yet
+    }
+    if (!opts.skipRegistryWrite) {
+      try {
+        rememberDefaultLocalLibraryPath(localLibPath, { registryPath: opts.registryPath });
+      } catch {
+        // non-fatal
+      }
+    }
+  }
+
+  const agentDocFiles = writeNewProjectAgentDocs(targetDir, {
+    title: studioConfigObj.title,
+    genre: studioConfigObj.genre,
+    engine: req.engine,
+    dataFormat: studioConfigObj.dataFormat,
+    assetsDir: studioConfigObj.assetsDir,
+    dataDir: studioConfigObj.dataDir,
+    toolRoot,
+    localLibraryPath: req.sourcing.allow_local_library ? localLibPath : undefined,
+  });
+  createdFiles.push(...agentDocFiles);
+
   let gitInitialized = false;
   if (req.initGit && !fs.existsSync(path.join(targetDir, '.git'))) {
     try {
@@ -749,6 +885,7 @@ export async function createNewProject(
     gameDir: resolvedCtx.gameDir,
     toolRoot,
     savedReferenceFiles,
+    localInventoryCreated,
   });
 
   const project: ProjectSummary = {

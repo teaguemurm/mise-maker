@@ -1,0 +1,57 @@
+# Flagship Stack Blueprint — Rust + Bevy
+
+**Rust + Bevy** is Director's Console's native flagship stack: high-performance 2D/3D rendering, native filesystem captures, hot-reloadable declarative data, optional zero-Bevy schema validation, and optional live `bevy_remote` RPC inspection.
+
+---
+
+## 1. Recommended Project Layout
+
+Start lean with JSON data files (zero codec boilerplate) and graduate to a multi-crate RON workspace only if you want compile-time Rust schema validation:
+
+```
+<game-dir>/
+├── Cargo.toml
+├── studio.config.json      # commands.play = ["cargo", "run"], commands.linter = ["cargo", "test"]
+├── pipeline.config.json
+├── AGENTS.md / CLAUDE.md
+├── assets/                 # Textures, sprite sheets, audio, glTF/GLB
+├── data/                   # Declarative JSON (or RON with data_codec)
+├── docs/
+│   ├── GAME_DESIGN.md
+│   ├── captures/           # Native PNG + .meta.json playtest screenshots
+│   └── review_ledger.json
+├── .director/
+│   └── tabs/               # Game-specific custom Director's Console tabs (*.tsx)
+└── src/                    # (or crates/game_data + crates/game_app)
+```
+
+---
+
+## 2. Native Playtest Capture Hotkey (`docs/captures/`)
+
+Read `capture.silentHotkey` (default `Backslash`) and `capture.pauseHotkey` (default `F10`) from `studio.config.json` (or default to `KeyCode::Backslash` / `KeyCode::F10`):
+- Trigger Bevy's built-in `Screenshot::primary_window()` saved to `docs/captures/playtest_<timestamp>.png`.
+- Write a companion `docs/captures/playtest_<timestamp>.meta.json` containing `{ captured_at, source: "hotkey", paused_on_capture, level_id, room_id, camera: { x, y, zoom }, viewport: { width, height }, player, entities }`.
+- Director's Console watches `docs/captures/` via `fs.watch` and pops new frames into the **Captures** tab automatically with screen-to-world coordinate projection.
+
+---
+
+## 3. Optional Upgrades (Add When Needed)
+
+1. **Automated Self-Vision (`--capture-views`):**
+   - Support a `--capture-views` CLI flag that renders key views into `docs/captures/*.png` and exits cleanly.
+   - Visually inspect those PNGs before inviting the user to playtest.
+2. **Typed RON + `data_codec` (only when `dataFormat: "ron"`):**
+   - Keep schemas in a zero-Bevy `crates/game_data` crate so `cargo test -p game_data` finishes in < 1s.
+   - Expose a tiny `data_codec` binary implementing `ron2json <kind> <path>` and `json2ron <kind> <path>` configured under `studio.config.json` → `codec`.
+3. **Live Bevy Remote Protocol (`bevy_remote`, `http://127.0.0.1:15702`):**
+   - Enable `RemotePlugin` + `RemoteHttpPlugin` and expose `director/get_snapshot`, `director/teleport_camera`, `director/teleport_player`, `director/set_debug`, `director/step_frame`, `director/capture_view`, and `director/reload_data`.
+   - Keep this opt-in—don't add BRP plumbing until the core prototype is fun.
+
+---
+
+## 4. Verification Checklist Before Human Playtest
+
+1. Run `cargo test` (data invariants, reachability/overlap checks, asset path validation).
+2. Confirm `cargo run` launches cleanly from Director's Console's **▶ Play** button.
+3. If `--capture-views` is wired, run it and visually inspect the generated frames in `docs/captures/`.

@@ -31,9 +31,18 @@ function parseArgValue(argv: string[], flag: string): string | undefined {
 }
 
 export function getAssetCacheRoot(): string {
-  return process.env.DUNGEON_ASSET_CACHE
-    ? path.resolve(process.env.DUNGEON_ASSET_CACHE.replace(/^~(?=\/|$)/, os.homedir()))
-    : path.join(os.homedir(), '.cache', 'dungeon-assets');
+  if (process.env.DIRECTOR_CONSOLE_CACHE) {
+    return path.resolve(process.env.DIRECTOR_CONSOLE_CACHE.replace(/^~(?=\/|$)/, os.homedir()));
+  }
+  if (process.env.DUNGEON_ASSET_CACHE) {
+    return path.resolve(process.env.DUNGEON_ASSET_CACHE.replace(/^~(?=\/|$)/, os.homedir()));
+  }
+  const modern = path.join(os.homedir(), '.cache', 'director-console');
+  const legacy = path.join(os.homedir(), '.cache', 'dungeon-assets');
+  if (!fs.existsSync(path.join(modern, 'projects.json')) && fs.existsSync(path.join(legacy, 'projects.json'))) {
+    return legacy;
+  }
+  return modern;
 }
 
 export function getProjectsRegistryPath(): string {
@@ -76,7 +85,7 @@ function findFirstSiblingGameDir(): string | null {
   return null;
 }
 
-export function resolveGameDir(argv: string[] = process.argv.slice(2)): string {
+export function tryResolveGameDir(argv: string[] = process.argv.slice(2)): string | null {
   const fromArg = parseArgValue(argv, '--game-dir');
   const raw = fromArg || process.env.STUDIO_GAME_DIR;
   if (raw) {
@@ -87,16 +96,17 @@ export function resolveGameDir(argv: string[] = process.argv.slice(2)): string {
   if (lastSaved) {
     return lastSaved;
   }
-  // Friendly fallback: check sibling ../cindervault if present
-  const sibling = path.resolve(TOOL_ROOT, '..', 'cindervault');
-  if (fs.existsSync(path.join(sibling, 'studio.config.json'))) {
-    return sibling;
-  }
   // Otherwise pick the first sibling folder with studio.config.json
   const firstSibling = findFirstSiblingGameDir();
   if (firstSibling) {
     return firstSibling;
   }
+  return null;
+}
+
+export function resolveGameDir(argv: string[] = process.argv.slice(2)): string {
+  const resolved = tryResolveGameDir(argv);
+  if (resolved) return resolved;
   throw new Error(
     'No game directory specified. Pass --game-dir <path> or set STUDIO_GAME_DIR=<path>.'
   );
@@ -104,17 +114,27 @@ export function resolveGameDir(argv: string[] = process.argv.slice(2)): string {
 
 export const CORE_TAB_IDS = ['assets', 'tuning', 'captures', 'pipeline'] as const;
 export const OPTIONAL_LAB_TAB_IDS = ['sprites', 'levels', 'combat'] as const;
-const ALL_VALID_TAB_IDS = new Set<string>([...CORE_TAB_IDS, ...OPTIONAL_LAB_TAB_IDS]);
+const CORE_TAB_SET = new Set<string>(CORE_TAB_IDS);
+const OPTIONAL_LAB_SET = new Set<string>(OPTIONAL_LAB_TAB_IDS);
+const CUSTOM_TAB_ID_RE = /^[a-z0-9][a-z0-9-_]{0,48}$/;
 
 export function normalizeTabsList(rawTabs?: unknown): string[] {
   const ordered: string[] = ['assets', 'tuning'];
-  const requested = new Set<string>(
-    Array.isArray(rawTabs)
-      ? rawTabs.filter((t): t is string => typeof t === 'string' && ALL_VALID_TAB_IDS.has(t))
-      : []
-  );
+  const requestedList = Array.isArray(rawTabs)
+    ? rawTabs.filter((t): t is string => typeof t === 'string')
+    : [];
+  const requestedSet = new Set<string>(requestedList);
   for (const lab of OPTIONAL_LAB_TAB_IDS) {
-    if (requested.has(lab)) ordered.push(lab);
+    if (requestedSet.has(lab)) ordered.push(lab);
+  }
+  // Preserve valid custom tab slugs (e.g. from <game-dir>/.director/tabs/*.tsx)
+  const seenCustom = new Set<string>();
+  for (const id of requestedList) {
+    if (CORE_TAB_SET.has(id) || OPTIONAL_LAB_SET.has(id)) continue;
+    if (CUSTOM_TAB_ID_RE.test(id) && !seenCustom.has(id)) {
+      seenCustom.add(id);
+      ordered.push(id);
+    }
   }
   ordered.push('captures', 'pipeline');
   return ordered;
@@ -240,8 +260,23 @@ export function loadStudioContextForDir(gameDirInput: string, apiPort = 4174): R
   };
 }
 
+export function getApiPort(argv: string[] = process.argv.slice(2)): number {
+  return Number(parseArgValue(argv, '--api-port') || process.env.STUDIO_API_PORT || 4174);
+}
+
+export function tryLoadStudioContext(argv: string[] = process.argv.slice(2)): ResolvedStudioContext | null {
+  const gameDir = tryResolveGameDir(argv);
+  if (!gameDir) return null;
+  const apiPort = getApiPort(argv);
+  try {
+    return loadStudioContextForDir(gameDir, apiPort);
+  } catch {
+    return null;
+  }
+}
+
 export function loadStudioContext(argv: string[] = process.argv.slice(2)): ResolvedStudioContext {
   const gameDir = resolveGameDir(argv);
-  const apiPort = Number(parseArgValue(argv, '--api-port') || process.env.STUDIO_API_PORT || 4174);
+  const apiPort = getApiPort(argv);
   return loadStudioContextForDir(gameDir, apiPort);
 }

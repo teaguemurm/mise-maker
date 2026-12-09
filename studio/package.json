@@ -3,15 +3,20 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "engines": {
+    "node": ">=22.6.0"
+  },
   "scripts": {
     "dev": "node --experimental-strip-types server/dev-runner.ts",
     "dev:ui": "vite",
     "dev:server": "node --experimental-strip-types server/index.ts",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test server/*.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {
+    "esbuild": "^0.25.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },

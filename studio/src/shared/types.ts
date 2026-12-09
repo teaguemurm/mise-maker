@@ -137,6 +137,7 @@ export interface ReviewLedger {
   combat_reviews: Record<string, SimpleReviewEntry>;
   capture_reviews: Record<string, CaptureReviewEntry>;
   data_reviews: Record<string, SimpleReviewEntry>;
+  custom_reviews: Record<string, Record<string, SimpleReviewEntry>>;
 }
 
 export interface StudioConfig {
@@ -443,6 +444,7 @@ export interface ChangesSummary {
     combatReviews: number;
     openCaptureIssues: number;
     dataReviews: number;
+    customReviews: number;
     hasGeneralFeedback: boolean;
   };
   updatedAt: string;
@@ -482,12 +484,14 @@ export interface TierOptionConfig {
   value: string;
   label: string;
   enabled: boolean;
-  kind: 'source_drive' | 'source_open' | 'source_paid' | 'ai_gen' | 'finish';
+  kind: 'source_local' | 'source_drive' | 'source_open' | 'source_paid' | 'ai_gen' | 'finish';
 }
 
 export interface PipelineConfig {
   version: number;
   sourcing: {
+    allow_local_library?: boolean;
+    local_library_path?: string;
     allow_drive_reuse: boolean;
     allow_open_source: boolean;
     allow_paid_packs: boolean;
@@ -580,6 +584,7 @@ export interface UnattachedSiblingFolder {
 export interface ProjectsListPayload {
   activeGameDir: string;
   defaultParentDir: string;
+  defaultLocalLibraryPath?: string;
   toolRoot: string;
   projects: ProjectSummary[];
   unattachedSiblings?: UnattachedSiblingFolder[];
@@ -619,6 +624,46 @@ export interface AttachProjectRequest {
   tabs: string[];
   playCmd?: string[];
   createPipelineConfig?: boolean;
+  localLibraryPath?: string;
+  writeAgentDocs?: boolean;
+  appendHarnessPointers?: boolean;
+}
+
+export interface CustomTabManifest {
+  id: string;
+  label: string;
+  description: string;
+  file: string;
+  mtimeMs: number;
+  compileError?: string;
+}
+
+export interface SystemCapabilities {
+  nodeVersion: string;
+  hasUv: boolean;
+  hasFfmpeg: boolean;
+  hasGit: boolean;
+  scannerMode: 'python-uv' | 'node-builtin';
+}
+
+export interface LocalLibraryAssetEntry {
+  rel: string;
+  modality: AssetModality;
+  category: string;
+  ext: string;
+  sizeBytes: number;
+  width?: number;
+  height?: number;
+}
+
+export interface LocalLibraryInventory {
+  version: number;
+  scannedAt: string;
+  libraryPath: string;
+  totalFiles: number;
+  counts: { visual: number; audio: number; model: number };
+  licenseFiles: string[];
+  items: LocalLibraryAssetEntry[];
 }
 
 export interface TuningFileSummary {
@@ -640,7 +685,7 @@ export interface TuningFileDocument {
   warning?: string;
 }
 
-export type NewGameEngine = 'bevy' | 'web' | 'godot' | 'custom';
+export type NewGameEngine = 'phaser' | 'bevy' | 'web' | 'godot' | 'custom';
 export type NewGameVisualStyle = 'pixel-art' | 'stylized-2d' | 'lowpoly-3d' | 'minimal-procedural' | 'other';
 export type NewGameAudioScope = 'full' | 'sfx-only' | 'minimal' | 'other';
 export type NewGameMilestone = 'greybox-first' | 'vertical-slice' | 'other';
@@ -669,6 +714,8 @@ export interface CreateProjectRequest {
   customEngine?: string;
   dataFormat: 'ron' | 'json';
   sourcing: {
+    allow_local_library?: boolean;
+    local_library_path?: string;
     allow_drive_reuse: boolean;
     allow_open_source: boolean;
     allow_paid_packs: boolean;

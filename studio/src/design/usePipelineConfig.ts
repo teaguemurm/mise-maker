@@ -113,6 +113,7 @@ export function usePipelineConfig(): PipelineConfigApi {
       const src = config.sourcing;
       const filtered = list.filter((t) => {
         if (!t.enabled) return false;
+        if (t.kind === 'source_local' && !src.allow_local_library) return false;
         if (t.kind === 'source_drive' && !src.allow_drive_reuse) return false;
         if (t.kind === 'source_open' && !src.allow_open_source) return false;
         if (t.kind === 'source_paid' && !src.allow_paid_packs) return false;

@@ -1,8 +1,10 @@
 import http from 'node:http';
+import path from 'node:path';
 import { callBevyRemote } from './bevyProxy.ts';
 import {
   CaptureWatcher,
   deleteCaptureBundle,
+  ingestPlaytestCapture,
   listRichCaptures,
   removeCropPngSafe,
   saveCropPng,
@@ -11,11 +13,18 @@ import {
 import { getChangesSummary } from './changes.ts';
 import { runAllowlistedCommand } from './commands.ts';
 import {
-  loadStudioContext,
+  getApiPort,
   loadStudioContextForDir,
+  type ResolvedStudioContext,
+  tryLoadStudioContext,
   updateCaptureConfigAtomic,
   updateTabsConfigAtomic,
 } from './config.ts';
+import {
+  CustomTabsWatcher,
+  getCompiledCustomTabBundle,
+  listCustomTabs,
+} from './customTabs.ts';
 import { resolveSafeFile, streamFileWithRange } from './files.ts';
 import {
   listAllTuningFiles,
@@ -27,6 +36,7 @@ import {
   writeTuningFile,
 } from './gameData.ts';
 import { GameProcessManager } from './gameProcess.ts';
+import { scanLocalAssetLibrary } from './nodeAssetScanner.ts';
 import {
   readPipelinePayload,
   readProvenancePayload,
@@ -38,9 +48,11 @@ import {
   discoverProjects,
   inspectExistingProject,
   recordProjectOpened,
+  rememberDefaultLocalLibraryPath,
 } from './projects.ts';
 import type {
   AttachProjectRequest,
+  CaptureMeta,
   CreateProjectRequest,
   ProjectsListPayload,
   StudioConfig,
@@ -48,12 +60,14 @@ import type {
 import {
   deleteCaptureAnnotation,
   deleteLevelPin,
+  getSystemCapabilities,
   getWaveform,
   type LedgerStateCache,
   readLedgerSync,
   rescanAssets,
   updateAssetVerdict,
   updateCaptureReview,
+  updateCustomSectionVerdict,
   updateGeneralFeedback,
   updateLevelGeneralFeedback,
   updateSectionVerdict,
@@ -62,20 +76,43 @@ import {
   upsertLevelPin,
 } from './ledger.ts';
 
-let ctx = loadStudioContext();
-let gameProc = new GameProcessManager(ctx);
+const apiPort = getApiPort();
+let ctx: ResolvedStudioContext | null = tryLoadStudioContext();
+let gameProc: GameProcessManager | null = ctx ? new GameProcessManager(ctx) : null;
 const captureWatcher = new CaptureWatcher(ctx);
+const customTabsWatcher = new CustomTabsWatcher(ctx);
 const cache: LedgerStateCache = {
-  ledger: readLedgerSync(ctx.ledgerPath),
+  ledger: ctx ? readLedgerSync(ctx.ledgerPath) : readLedgerSync(''),
   items: [],
   waveformCache: new Map(),
 };
 let switchLock: Promise<void> = Promise.resolve();
 
-try {
-  recordProjectOpened(ctx.gameDir);
-} catch {
-  // non-fatal if cache dir is unwritable
+if (ctx) {
+  try {
+    recordProjectOpened(ctx.gameDir);
+  } catch {
+    // non-fatal if cache dir is unwritable
+  }
+}
+
+function requireActiveCtx(): ResolvedStudioContext {
+  if (!ctx) {
+    throw Object.assign(new Error('No active project selected. Create or attach a game project first.'), {
+      statusCode: 409,
+    });
+  }
+  return ctx;
+}
+
+function applyLocalhostCors(req: http.IncomingMessage, res: http.ServerResponse): void {
+  const origin = req.headers.origin;
+  if (origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  }
 }
 
 async function switchActiveProject(
@@ -83,11 +120,12 @@ async function switchActiveProject(
 ): Promise<{ config: StudioConfig; projects: ProjectsListPayload }> {
   let result!: { config: StudioConfig; projects: ProjectsListPayload };
   const run = async () => {
-    const nextCtx = loadStudioContextForDir(targetGameDir, ctx.apiPort);
-    await gameProc.stop();
+    const nextCtx = loadStudioContextForDir(targetGameDir, apiPort);
+    if (gameProc) await gameProc.stop();
     ctx = nextCtx;
     gameProc = new GameProcessManager(nextCtx);
     captureWatcher.rebind(nextCtx);
+    customTabsWatcher.rebind(nextCtx);
     cache.ledger = readLedgerSync(nextCtx.ledgerPath);
     cache.items = [];
     cache.waveformCache.clear();
@@ -142,36 +180,39 @@ async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, u
 }
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url || '/', `http://127.0.0.1:${ctx.apiPort}`);
+  const url = new URL(req.url || '/', `http://127.0.0.1:${apiPort}`);
   const pathname = url.pathname;
   const method = (req.method || 'GET').toUpperCase();
 
   try {
-    // Health, Config & Multi-Project Management
+    // Localhost CORS preflight for browser-game capture ingest (e.g. TS + Phaser)
+    if (method === 'OPTIONS' && pathname === '/api/captures/ingest') {
+      applyLocalhostCors(req, res);
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    // Health, System Capabilities, Config & Multi-Project Management (always active, even in zero-project mode)
     if (method === 'GET' && pathname === '/api/health') {
-      return sendJson(res, 200, { ok: true, project: ctx.config.project, gameDir: ctx.gameDir });
+      return sendJson(res, 200, {
+        ok: true,
+        active: Boolean(ctx),
+        project: ctx?.config.project ?? null,
+        gameDir: ctx?.gameDir ?? null,
+      });
+    }
+    if (method === 'GET' && pathname === '/api/system/capabilities') {
+      return sendJson(res, 200, getSystemCapabilities());
     }
     if (method === 'GET' && pathname === '/api/config') {
+      if (!ctx) {
+        return sendJson(res, 200, { active: false, config: null });
+      }
       return sendJson(res, 200, ctx.config);
     }
-    if (method === 'PUT' && pathname === '/api/config/capture') {
-      const body = await readJsonBody(req);
-      const capture = updateCaptureConfigAtomic(ctx, body);
-      return sendJson(res, 200, { capture, config: ctx.config });
-    }
-    if (method === 'PUT' && pathname === '/api/config/tabs') {
-      const body = await readJsonBody(req);
-      if (!Array.isArray(body.tabs)) {
-        return sendJson(res, 400, { error: 'Expected tabs array' });
-      }
-      const tabs = updateTabsConfigAtomic(
-        ctx,
-        body.tabs.filter((t): t is string => typeof t === 'string')
-      );
-      return sendJson(res, 200, { tabs, config: ctx.config });
-    }
     if (method === 'GET' && pathname === '/api/projects') {
-      return sendJson(res, 200, discoverProjects(ctx.gameDir));
+      return sendJson(res, 200, discoverProjects(ctx?.gameDir ?? null));
     }
     if (method === 'POST' && pathname === '/api/projects/switch') {
       const body = await readJsonBody(req);
@@ -185,7 +226,7 @@ const server = http.createServer(async (req, res) => {
       const created = await createNewProject(body);
       return sendJson(res, 201, {
         ...created,
-        projects: discoverProjects(ctx.gameDir),
+        projects: discoverProjects(ctx?.gameDir ?? null),
       });
     }
     if (method === 'POST' && pathname === '/api/projects/inspect') {
@@ -201,7 +242,52 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         ...switched,
         createdFiles: attached.createdFiles,
+        integrationPrompt: attached.integrationPrompt,
       });
+    }
+
+    // All routes below require an active project context
+    const activeCtx = requireActiveCtx();
+
+    if (method === 'PUT' && pathname === '/api/config/capture') {
+      const body = await readJsonBody(req);
+      const capture = updateCaptureConfigAtomic(activeCtx, body);
+      return sendJson(res, 200, { capture, config: activeCtx.config });
+    }
+    if (method === 'PUT' && pathname === '/api/config/tabs') {
+      const body = await readJsonBody(req);
+      if (!Array.isArray(body.tabs)) {
+        return sendJson(res, 400, { error: 'Expected tabs array' });
+      }
+      const tabs = updateTabsConfigAtomic(
+        activeCtx,
+        body.tabs.filter((t): t is string => typeof t === 'string')
+      );
+      return sendJson(res, 200, { tabs, config: activeCtx.config });
+    }
+
+    // Per-Game Custom Tabs (.director/tabs/*.tsx)
+    if (method === 'GET' && pathname === '/api/custom-tabs') {
+      const payload = await listCustomTabs(activeCtx);
+      return sendJson(res, 200, payload);
+    }
+    if (method === 'GET' && pathname === '/api/custom-tabs/events') {
+      customTabsWatcher.addClient(req, res);
+      return;
+    }
+    if (method === 'GET' && pathname.startsWith('/api/custom-tabs/')) {
+      const tabId = decodeURIComponent(pathname.slice('/api/custom-tabs/'.length));
+      const bundle = await getCompiledCustomTabBundle(activeCtx, tabId);
+      if (!bundle) {
+        return sendJson(res, 404, { error: `Custom tab not found: ${tabId}` });
+      }
+      res.writeHead(200, {
+        'Content-Type': 'application/javascript; charset=utf-8',
+        'Content-Length': String(Buffer.byteLength(bundle.code)),
+        'Cache-Control': 'no-cache',
+      });
+      res.end(bundle.code);
+      return;
     }
 
     // Allowlisted File Streaming with HTTP Range
@@ -211,7 +297,7 @@ const server = http.createServer(async (req, res) => {
       if (slash <= 0) return sendJson(res, 400, { error: 'Missing slot or path' });
       const slot = decodeURIComponent(rest.slice(0, slash));
       const rel = decodeURIComponent(rest.slice(slash + 1));
-      const full = resolveSafeFile(ctx, slot, rel);
+      const full = resolveSafeFile(activeCtx, slot, rel);
       return streamFileWithRange(req, res, full);
     }
 
@@ -219,33 +305,33 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' && pathname === '/api/waveform') {
       const slot = url.searchParams.get('slot') || 'asset';
       const rel = url.searchParams.get('rel') || '';
-      const full = resolveSafeFile(ctx, slot, rel);
-      const wf = await getWaveform(ctx, cache, full);
+      const full = resolveSafeFile(activeCtx, slot, rel);
+      const wf = await getWaveform(activeCtx, cache, full);
       return sendJson(res, 200, wf);
     }
 
     // Unified Ledger & Asset Scan
     if (method === 'GET' && pathname === '/api/ledger') {
       if (cache.items.length === 0) {
-        await rescanAssets(ctx, cache);
+        await rescanAssets(activeCtx, cache);
       } else {
-        cache.ledger = readLedgerSync(ctx.ledgerPath);
+        cache.ledger = readLedgerSync(activeCtx.ledgerPath);
       }
       return sendJson(res, 200, { ledger: cache.ledger, items: cache.items });
     }
     if (method === 'POST' && pathname === '/api/ledger/rescan') {
-      const out = await rescanAssets(ctx, cache);
+      const out = await rescanAssets(activeCtx, cache);
       return sendJson(res, 200, out);
     }
     if (method === 'POST' && pathname === '/api/ledger/verdict') {
       const body = await readJsonBody(req);
-      const ledger = updateAssetVerdict(ctx, cache, body as Parameters<typeof updateAssetVerdict>[2]);
+      const ledger = updateAssetVerdict(activeCtx, cache, body as Parameters<typeof updateAssetVerdict>[2]);
       return sendJson(res, 200, { ledger });
     }
     if (method === 'POST' && pathname === '/api/ledger/animation') {
       const body = await readJsonBody(req);
       const ledger = updateSectionVerdict(
-        ctx,
+        activeCtx,
         cache,
         'animation_reviews',
         body as Parameters<typeof updateSectionVerdict>[3]
@@ -255,7 +341,7 @@ const server = http.createServer(async (req, res) => {
     if (method === 'POST' && pathname === '/api/ledger/combat') {
       const body = await readJsonBody(req);
       const ledger = updateSectionVerdict(
-        ctx,
+        activeCtx,
         cache,
         'combat_reviews',
         body as Parameters<typeof updateSectionVerdict>[3]
@@ -265,37 +351,48 @@ const server = http.createServer(async (req, res) => {
     if (method === 'POST' && pathname === '/api/ledger/data') {
       const body = await readJsonBody(req);
       const ledger = updateSectionVerdict(
-        ctx,
+        activeCtx,
         cache,
         'data_reviews',
         body as Parameters<typeof updateSectionVerdict>[3]
       );
       return sendJson(res, 200, { ledger });
     }
+    if (method === 'POST' && pathname === '/api/ledger/custom') {
+      const body = await readJsonBody(req);
+      const tabId = String(body.tabId || '');
+      const ledger = updateCustomSectionVerdict(
+        activeCtx,
+        cache,
+        tabId,
+        body as Parameters<typeof updateCustomSectionVerdict>[3]
+      );
+      return sendJson(res, 200, { ledger });
+    }
     if (method === 'POST' && pathname === '/api/ledger/pin') {
       const body = await readJsonBody(req);
-      const ledger = upsertLevelPin(ctx, cache, body as Parameters<typeof upsertLevelPin>[2]);
+      const ledger = upsertLevelPin(activeCtx, cache, body as Parameters<typeof upsertLevelPin>[2]);
       return sendJson(res, 200, { ledger });
     }
     if (method === 'DELETE' && pathname.startsWith('/api/ledger/pin/')) {
       const pinId = decodeURIComponent(pathname.slice('/api/ledger/pin/'.length));
-      const ledger = deleteLevelPin(ctx, cache, pinId);
+      const ledger = deleteLevelPin(activeCtx, cache, pinId);
       return sendJson(res, 200, { ledger });
     }
     if (method === 'POST' && pathname === '/api/ledger/tool-feedback') {
       const body = await readJsonBody(req);
-      const ledger = updateToolFeedback(ctx, cache, String(body.tool_feedback ?? ''));
+      const ledger = updateToolFeedback(activeCtx, cache, String(body.tool_feedback ?? ''));
       return sendJson(res, 200, { ledger });
     }
     if (method === 'POST' && pathname === '/api/ledger/general-feedback') {
       const body = await readJsonBody(req);
-      const ledger = updateGeneralFeedback(ctx, cache, String(body.general_feedback ?? ''));
+      const ledger = updateGeneralFeedback(activeCtx, cache, String(body.general_feedback ?? ''));
       return sendJson(res, 200, { ledger });
     }
     if (method === 'POST' && pathname === '/api/ledger/level-entity') {
       const body = await readJsonBody(req);
       const ledger = updateSectionVerdict(
-        ctx,
+        activeCtx,
         cache,
         'level_entity_reviews',
         body as Parameters<typeof updateSectionVerdict>[3]
@@ -305,7 +402,7 @@ const server = http.createServer(async (req, res) => {
     if (method === 'POST' && pathname === '/api/ledger/level-general') {
       const body = await readJsonBody(req);
       const ledger = updateLevelGeneralFeedback(
-        ctx,
+        activeCtx,
         cache,
         String(body.levelId || ''),
         String(body.text ?? '')
@@ -314,7 +411,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (method === 'POST' && pathname === '/api/ledger/capture') {
       const body = await readJsonBody(req);
-      const ledger = updateCaptureReview(ctx, cache, body as Parameters<typeof updateCaptureReview>[2]);
+      const ledger = updateCaptureReview(activeCtx, cache, body as Parameters<typeof updateCaptureReview>[2]);
       return sendJson(res, 200, { ledger });
     }
     if (method === 'POST' && pathname === '/api/ledger/capture/annotation') {
@@ -322,13 +419,13 @@ const server = http.createServer(async (req, res) => {
       const rel = String(body.rel || '');
       const annIn = (body.annotation || {}) as Record<string, unknown>;
       const cropPngBase64 = typeof body.cropPngBase64 === 'string' ? body.cropPngBase64 : '';
-      const result = upsertCaptureAnnotation(ctx, cache, {
+      const result = upsertCaptureAnnotation(activeCtx, cache, {
         rel,
         annotation: annIn as Parameters<typeof upsertCaptureAnnotation>[2]['annotation'],
       });
       if (cropPngBase64) {
-        const cropRel = saveCropPng(ctx, result.annotation.id, cropPngBase64);
-        const savedWithCrop = upsertCaptureAnnotation(ctx, cache, {
+        const cropRel = saveCropPng(activeCtx, result.annotation.id, cropPngBase64);
+        const savedWithCrop = upsertCaptureAnnotation(activeCtx, cache, {
           rel,
           annotation: { ...result.annotation, crop_image: cropRel },
         });
@@ -341,23 +438,37 @@ const server = http.createServer(async (req, res) => {
       const rel = String(body.rel || '');
       const id = String(body.id || '');
       if (!rel || !id) return sendJson(res, 400, { error: 'Missing rel or id' });
-      const { ledger, removedCropImage } = deleteCaptureAnnotation(ctx, cache, rel, id);
-      removeCropPngSafe(ctx, removedCropImage);
+      const { ledger, removedCropImage } = deleteCaptureAnnotation(activeCtx, cache, rel, id);
+      removeCropPngSafe(activeCtx, removedCropImage);
       return sendJson(res, 200, { ledger });
     }
 
-    // Playtest Captures Gallery, Live Watcher (SSE), Snap & Crop Export
+    // Playtest Captures Gallery, Live Watcher (SSE), Snap, Ingest & Crop Export
     if (method === 'GET' && pathname === '/api/captures') {
-      cache.ledger = readLedgerSync(ctx.ledgerPath);
-      return sendJson(res, 200, { captures: listRichCaptures(ctx, cache.ledger) });
+      cache.ledger = readLedgerSync(activeCtx.ledgerPath);
+      return sendJson(res, 200, { captures: listRichCaptures(activeCtx, cache.ledger) });
     }
     if (method === 'GET' && pathname === '/api/captures/events') {
       captureWatcher.addClient(req, res);
       return;
     }
+    if (method === 'POST' && pathname === '/api/captures/ingest') {
+      applyLocalhostCors(req, res);
+      const body = await readJsonBody(req);
+      const ingested = ingestPlaytestCapture(activeCtx, {
+        pngBase64: String(body.pngBase64 || ''),
+        namePrefix: typeof body.namePrefix === 'string' ? body.namePrefix : 'playtest',
+        meta:
+          body.meta && typeof body.meta === 'object'
+            ? (body.meta as Partial<CaptureMeta>)
+            : undefined,
+      });
+      captureWatcher.broadcast({ type: 'added_or_updated', rel: ingested.rel, ts: Date.now() });
+      return sendJson(res, 200, ingested);
+    }
     if (method === 'POST' && pathname === '/api/captures/snap') {
       const body = await readJsonBody(req);
-      const result = await snapLiveCapture(ctx, {
+      const result = await snapLiveCapture(activeCtx, {
         pause: Boolean(body.pause),
         namePrefix: typeof body.namePrefix === 'string' ? body.namePrefix : 'playtest',
       });
@@ -369,7 +480,7 @@ const server = http.createServer(async (req, res) => {
     if (method === 'POST' && pathname === '/api/captures/crop') {
       const body = await readJsonBody(req);
       const cropRel = saveCropPng(
-        ctx,
+        activeCtx,
         String(body.annotationId || ''),
         String(body.pngBase64 || '')
       );
@@ -377,7 +488,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (method === 'DELETE' && pathname.startsWith('/api/captures/')) {
       const rel = decodeURIComponent(pathname.slice('/api/captures/'.length));
-      const ledger = deleteCaptureBundle(ctx, cache, rel);
+      const ledger = deleteCaptureBundle(activeCtx, cache, rel);
       captureWatcher.broadcast({ type: 'removed', rel, ts: Date.now() });
       return sendJson(res, 200, { ok: true, ledger });
     }
@@ -385,55 +496,85 @@ const server = http.createServer(async (req, res) => {
     // Managed Game Process (Play / Stop / Restart / Live Logs) & Change Tracker
     if (method === 'GET' && pathname === '/api/game/status') {
       const since = Number(url.searchParams.get('since') || 0);
-      return sendJson(res, 200, gameProc.getStatus(since));
+      return sendJson(res, 200, gameProc!.getStatus(since));
     }
     if (method === 'POST' && pathname === '/api/game/start') {
-      return sendJson(res, 200, gameProc.start());
+      return sendJson(res, 200, gameProc!.start());
     }
     if (method === 'POST' && pathname === '/api/game/stop') {
-      return sendJson(res, 200, await gameProc.stop());
+      return sendJson(res, 200, await gameProc!.stop());
     }
     if (method === 'POST' && pathname === '/api/game/restart') {
-      return sendJson(res, 200, await gameProc.restart());
+      return sendJson(res, 200, await gameProc!.restart());
     }
     if (method === 'POST' && pathname === '/api/game/clear-logs') {
-      return sendJson(res, 200, gameProc.clearLogs());
+      return sendJson(res, 200, gameProc!.clearLogs());
     }
     if (method === 'GET' && pathname === '/api/changes') {
-      const summary = await getChangesSummary(ctx, cache);
+      const summary = await getChangesSummary(activeCtx, cache);
       return sendJson(res, 200, summary);
     }
 
-    // Editable Asset Pipeline Config & Provenance
+    // Editable Asset Pipeline Config, Provenance & Local Library Scanner
     if (method === 'GET' && pathname === '/api/pipeline') {
-      return sendJson(res, 200, readPipelinePayload(ctx));
+      return sendJson(res, 200, readPipelinePayload(activeCtx));
     }
     if (method === 'PUT' && pathname === '/api/pipeline') {
       const body = await readJsonBody(req);
-      const updated = writePipelineConfigAtomic(ctx, body);
+      const updated = writePipelineConfigAtomic(activeCtx, body);
+      const libPath = updated.config.sourcing.local_library_path?.trim();
+      if (libPath) {
+        try {
+          rememberDefaultLocalLibraryPath(libPath);
+        } catch {
+          // non-fatal
+        }
+      }
       return sendJson(res, 200, updated);
     }
+    if (method === 'POST' && pathname === '/api/pipeline/scan-local-library') {
+      const body = await readJsonBody(req);
+      const pipelineCfg = readPipelinePayload(activeCtx).config;
+      const libraryPath =
+        (typeof body.libraryPath === 'string' && body.libraryPath.trim()) ||
+        (pipelineCfg.sourcing.local_library_path || '').trim();
+      if (!libraryPath) {
+        return sendJson(res, 400, { error: 'No local_library_path provided or configured.' });
+      }
+      const outPath = path.join(activeCtx.gameDir, 'docs', 'local_asset_inventory.json');
+      const inventory = scanLocalAssetLibrary(libraryPath, outPath);
+      try {
+        rememberDefaultLocalLibraryPath(libraryPath);
+      } catch {
+        // non-fatal
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        inventoryPath: 'docs/local_asset_inventory.json',
+        inventory,
+      });
+    }
     if (method === 'GET' && pathname === '/api/pipeline/provenance') {
-      return sendJson(res, 200, readProvenancePayload(ctx));
+      return sendJson(res, 200, readProvenancePayload(activeCtx));
     }
 
     // Universal Tuning Data Inspector (schema-agnostic JSON / auto-inferred RON / raw text)
     if (method === 'GET' && pathname === '/api/data/all') {
-      const files = listAllTuningFiles(ctx);
+      const files = listAllTuningFiles(activeCtx);
       return sendJson(res, 200, {
-        dataDir: ctx.config.dataDir,
+        dataDir: activeCtx.config.dataDir,
         files,
       });
     }
     if (method === 'GET' && pathname === '/api/data/file') {
       const rel = url.searchParams.get('path') || '';
       if (!rel) return sendJson(res, 400, { error: 'Missing path query parameter' });
-      const doc = await readTuningFile(ctx, rel);
+      const doc = await readTuningFile(activeCtx, rel);
       return sendJson(res, 200, doc);
     }
     if (method === 'PUT' && pathname === '/api/data/file') {
       const body = await readJsonBody(req);
-      const doc = await writeTuningFile(ctx, {
+      const doc = await writeTuningFile(activeCtx, {
         path: String(body.path || ''),
         mode: body.mode === 'structured' ? 'structured' : 'raw',
         data: body.data,
@@ -445,32 +586,32 @@ const server = http.createServer(async (req, res) => {
 
     // Declarative Game Data (via Rust data_codec — zero TS RON parser!)
     if (method === 'GET' && pathname === '/api/data/levels') {
-      const files = listDataFiles(ctx, 'levels');
+      const files = listDataFiles(activeCtx, 'levels');
       if (files.length === 0) {
-        return sendJson(res, 200, { levels: [], captures: listCaptures(ctx), missing: true });
+        return sendJson(res, 200, { levels: [], captures: listCaptures(activeCtx), missing: true });
       }
       try {
         const levels = await Promise.all(
-          files.map(async (rel) => ({ path: rel, data: await readSchemaFile(ctx, 'level', rel) }))
+          files.map(async (rel) => ({ path: rel, data: await readSchemaFile(activeCtx, 'level', rel) }))
         );
-        return sendJson(res, 200, { levels, captures: listCaptures(ctx) });
+        return sendJson(res, 200, { levels, captures: listCaptures(activeCtx) });
       } catch (err) {
         return sendJson(res, 200, {
           levels: [],
-          captures: listCaptures(ctx),
+          captures: listCaptures(activeCtx),
           missing: true,
           hint: err instanceof Error ? err.message : String(err),
         });
       }
     }
     if (method === 'GET' && pathname === '/api/data/sprites') {
-      const files = listDataFiles(ctx, 'sprites');
+      const files = listDataFiles(activeCtx, 'sprites');
       if (files.length === 0) {
         return sendJson(res, 200, { sprites: [], missing: true });
       }
       try {
         const sprites = await Promise.all(
-          files.map(async (rel) => ({ path: rel, data: await readSchemaFile(ctx, 'sprite', rel) }))
+          files.map(async (rel) => ({ path: rel, data: await readSchemaFile(activeCtx, 'sprite', rel) }))
         );
         return sendJson(res, 200, { sprites });
       } catch (err) {
@@ -483,11 +624,11 @@ const server = http.createServer(async (req, res) => {
     }
     if (method === 'PUT' && pathname === '/api/data/sprites') {
       const body = await readJsonBody(req);
-      await writeSchemaFile(ctx, 'sprite', String(body.path), body.data);
+      await writeSchemaFile(activeCtx, 'sprite', String(body.path), body.data);
       return sendJson(res, 200, { ok: true });
     }
     if (method === 'GET' && pathname === '/api/data/combat') {
-      const combatFiles = listDataFiles(ctx, 'combat');
+      const combatFiles = listDataFiles(activeCtx, 'combat');
       const weaponsRel = combatFiles.find((f) => /weapons\.(ron|json)$/i.test(f));
       const enemiesRel = combatFiles.find((f) => /enemies\.(ron|json)$/i.test(f));
       if (!weaponsRel) {
@@ -498,9 +639,9 @@ const server = http.createServer(async (req, res) => {
         });
       }
       try {
-        const weapons = await readSchemaFile(ctx, 'weapons', weaponsRel);
+        const weapons = await readSchemaFile(activeCtx, 'weapons', weaponsRel);
         const enemies = enemiesRel
-          ? await readSchemaFile(ctx, 'enemies', enemiesRel)
+          ? await readSchemaFile(activeCtx, 'enemies', enemiesRel)
           : { enemies: [] };
         return sendJson(res, 200, { weapons, enemies });
       } catch (err) {
@@ -514,27 +655,27 @@ const server = http.createServer(async (req, res) => {
     }
     if (method === 'PUT' && pathname === '/api/data/combat/weapons') {
       const body = await readJsonBody(req);
-      const ext = ctx.config.dataFormat === 'json' ? 'json' : 'ron';
-      await writeSchemaFile(ctx, 'weapons', `combat/weapons.${ext}`, body);
+      const ext = activeCtx.config.dataFormat === 'json' ? 'json' : 'ron';
+      await writeSchemaFile(activeCtx, 'weapons', `combat/weapons.${ext}`, body);
       return sendJson(res, 200, { ok: true });
     }
     if (method === 'PUT' && pathname === '/api/data/combat/enemies') {
       const body = await readJsonBody(req);
-      const ext = ctx.config.dataFormat === 'json' ? 'json' : 'ron';
-      await writeSchemaFile(ctx, 'enemies', `combat/enemies.${ext}`, body);
+      const ext = activeCtx.config.dataFormat === 'json' ? 'json' : 'ron';
+      await writeSchemaFile(activeCtx, 'enemies', `combat/enemies.${ext}`, body);
       return sendJson(res, 200, { ok: true });
     }
 
     // Live Bevy Remote Protocol (BRP) Proxy
     if (method === 'GET' && pathname === '/api/bevy/status') {
-      const resp = await callBevyRemote(ctx, 'director/get_snapshot');
+      const resp = await callBevyRemote(activeCtx, 'director/get_snapshot');
       return sendJson(res, 200, resp);
     }
     if (method === 'POST' && pathname === '/api/bevy/rpc') {
       const body = await readJsonBody(req);
       const rpcMethod = String(body.method || '');
       if (!rpcMethod) return sendJson(res, 400, { error: 'Missing RPC method' });
-      const resp = await callBevyRemote(ctx, rpcMethod, body.params);
+      const resp = await callBevyRemote(activeCtx, rpcMethod, body.params);
       return sendJson(res, 200, resp);
     }
 
@@ -542,7 +683,7 @@ const server = http.createServer(async (req, res) => {
     if (method === 'POST' && pathname === '/api/actions/run') {
       const body = await readJsonBody(req);
       const result = await runAllowlistedCommand(
-        ctx,
+        activeCtx,
         cache,
         String(body.action || ''),
         (body.params as Record<string, unknown>) || {}
@@ -558,19 +699,26 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-// Initial background scan so first UI paint is instant
-rescanAssets(ctx, cache).catch((err) => {
-  console.warn('[sidecar] initial asset scan warning:', err instanceof Error ? err.message : err);
-});
+// Initial background scan so first UI paint is instant when a project is active
+if (ctx) {
+  rescanAssets(ctx, cache).catch((err) => {
+    console.warn('[sidecar] initial asset scan warning:', err instanceof Error ? err.message : err);
+  });
+}
 
-server.listen(ctx.apiPort, '127.0.0.1', () => {
-  console.log(`[director-console sidecar] listening on http://127.0.0.1:${ctx.apiPort}`);
-  console.log(`[director-console sidecar] gameDir = ${ctx.gameDir} (${ctx.config.title} / ${ctx.config.genre})`);
+server.listen(apiPort, '127.0.0.1', () => {
+  console.log(`[director-console sidecar] listening on http://127.0.0.1:${apiPort}`);
+  if (ctx) {
+    console.log(`[director-console sidecar] gameDir = ${ctx.gameDir} (${ctx.config.title} / ${ctx.config.genre})`);
+  } else {
+    console.log('[director-console sidecar] running in zero-project launcher mode');
+  }
 });
 
 const cleanup = async () => {
   captureWatcher.close();
-  await gameProc.stop();
+  customTabsWatcher.close();
+  if (gameProc) await gameProc.stop();
   process.exit(0);
 };
 process.on('SIGINT', () => void cleanup());

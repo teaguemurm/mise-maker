@@ -46,9 +46,12 @@ describe('projectPresets', () => {
 
     assert.match(prompt, /\[DESCRIBE YOUR GAME HERE/);
     assert.match(prompt, /`\/tmp\/games\/orbital-deck`/);
-    assert.match(prompt, /Disabled Studio Tabs.*`sprites`.*`levels`.*`combat`/);
+    assert.match(prompt, /Disabled Built-In Labs.*`sprites`.*`levels`.*`combat`/);
     assert.match(prompt, /Do NOT Use:.*AI asset generation/);
     assert.match(prompt, /do NOT build a `data_codec` RON bridge/);
+    assert.ok(!/antigravity/i.test(prompt), 'Kickoff prompt must be harness-agnostic');
+    assert.ok(!/`read_file`/.test(prompt), 'Kickoff prompt must avoid AGY-specific tool names');
+    assert.match(prompt, /CUSTOM_TABS\.md/);
   });
 
   it('embeds user pitch verbatim when provided', () => {
@@ -102,7 +105,7 @@ describe('projects server module', () => {
       assert.equal(studioCfg.genre, 'strategy-puzzle');
       assert.deepEqual(studioCfg.tabs, ['assets', 'tuning', 'captures', 'pipeline']);
       assert.equal(studioCfg.codec, undefined);
-      assert.deepEqual(studioCfg.commands?.play, ['npm', 'run', 'dev']);
+      assert.deepEqual(studioCfg.commands?.play, ['npm', 'run', 'dev', '--', '--port', '5175']);
 
       const pipelineCfg = JSON.parse(
         fs.readFileSync(path.join(res.project.gameDir, 'pipeline.config.json'), 'utf-8')
@@ -341,6 +344,129 @@ describe('projects server module', () => {
       );
       assert.equal(attachedAgain.createdFiles.length, 0);
       assert.equal(attachedAgain.config.title, 'My Web Shooter');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('scaffolds flagship TS + Phaser project with AGENTS.md, CLAUDE.md, local asset inventory, and harness-agnostic prompt', async () => {
+    const root = makeTempDir('dc-phaser-test-');
+    const regPath = path.join(root, 'projects.json');
+    const libDir = path.join(root, 'my-asset-packs');
+    fs.mkdirSync(path.join(libDir, 'sprites'), { recursive: true });
+    fs.writeFileSync(path.join(libDir, 'sprites', 'hero.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 32, 0, 0, 0, 32]));
+    fs.writeFileSync(path.join(libDir, 'LICENSE.txt'), 'CC0-1.0\n');
+
+    try {
+      const req = createDefaultProjectRequest(root, libDir);
+      assert.equal(req.engine, 'phaser');
+      assert.equal(req.sourcing.allow_drive_reuse, false);
+      assert.equal(req.sourcing.allow_ai_generation, false);
+      assert.equal(req.sourcing.allow_local_library, true);
+
+      req.title = 'Neon Cards';
+      req.slug = 'neon-cards';
+      req.initGit = false;
+
+      const res = await createNewProject(req, {
+        toolRoot: path.join(root, 'director-console'),
+        registryPath: regPath,
+      });
+
+      assert.ok(res.createdFiles.includes('AGENTS.md'));
+      assert.ok(res.createdFiles.includes('CLAUDE.md'));
+      assert.ok(res.createdFiles.includes('.director/README.md'));
+      assert.ok(res.createdFiles.includes('docs/local_asset_inventory.json'));
+
+      const claudeMd = fs.readFileSync(path.join(res.project.gameDir, 'CLAUDE.md'), 'utf-8');
+      assert.match(claudeMd, /@AGENTS\.md/);
+
+      const agentsMd = fs.readFileSync(path.join(res.project.gameDir, 'AGENTS.md'), 'utf-8');
+      assert.match(agentsMd, /STACK_PHASER\.md/);
+      assert.match(agentsMd, /CUSTOM_TABS\.md/);
+
+      assert.match(res.kickoffPrompt, /STACK_PHASER\.md/);
+      assert.match(res.kickoffPrompt, /local_asset_inventory\.json/);
+      assert.match(res.kickoffPrompt, /\/api\/captures\/ingest/);
+      assert.ok(!/antigravity/i.test(res.kickoffPrompt));
+
+      // Registry should remember defaultLocalLibraryPath and support zero-active-project discovery
+      const discovered = discoverProjects(null, {
+        toolRoot: path.join(root, 'director-console'),
+        scanParentDir: root,
+        registryPath: regPath,
+      });
+      assert.equal(discovered.activeGameDir, '');
+      assert.equal(discovered.defaultLocalLibraryPath, libDir);
+      assert.ok(discovered.projects.some((p) => p.project === 'neon-cards'));
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('auto-detects Phaser projects, preserves existing CLAUDE.md, and returns an integration prompt', () => {
+    const root = makeTempDir('dc-attach-phaser-');
+    const regPath = path.join(root, 'projects.json');
+    const fakeToolRoot = path.join(root, 'director-console');
+    const existingPhaser = path.join(root, 'star-drifter');
+    fs.mkdirSync(fakeToolRoot, { recursive: true });
+    fs.mkdirSync(path.join(existingPhaser, 'assets'), { recursive: true });
+    fs.mkdirSync(path.join(existingPhaser, 'data'), { recursive: true });
+    fs.writeFileSync(
+      path.join(existingPhaser, 'package.json'),
+      JSON.stringify({ name: 'star-drifter', scripts: { dev: 'vite' }, dependencies: { phaser: '^3.88.0' } }),
+      'utf-8'
+    );
+    fs.writeFileSync(path.join(existingPhaser, 'CLAUDE.md'), '# Existing User Rules\nKeep my rules intact.\n', 'utf-8');
+
+    try {
+      const inspected = inspectExistingProject(existingPhaser, { toolRoot: fakeToolRoot });
+      assert.equal(inspected.detectedEngine, 'phaser');
+      assert.deepEqual(inspected.detectedPlayCmd, ['npm', 'run', 'dev', '--', '--port', '5175']);
+
+      const attached = attachExistingProject(
+        {
+          gameDir: existingPhaser,
+          title: 'Star Drifter',
+          genre: '2d-action-roguelike',
+          engine: 'phaser',
+          dataFormat: 'json',
+          assetsDir: 'assets',
+          dataDir: 'data',
+          tabs: ['assets', 'tuning'],
+          writeAgentDocs: true,
+          appendHarnessPointers: true,
+        },
+        { toolRoot: fakeToolRoot, registryPath: regPath }
+      );
+
+      assert.ok(attached.createdFiles.includes('docs/DIRECTOR_CONSOLE.md'));
+      assert.ok(attached.createdFiles.includes('.director/README.md'));
+      assert.ok(attached.createdFiles.includes('CLAUDE.md (updated)'));
+      assert.match(attached.integrationPrompt, /STACK_PHASER\.md/);
+      assert.match(attached.integrationPrompt, /\/api\/captures\/ingest/);
+      assert.match(attached.integrationPrompt, /\.director\/tabs\/\*\.tsx/);
+
+      const claudeContent = fs.readFileSync(path.join(existingPhaser, 'CLAUDE.md'), 'utf-8');
+      assert.match(claudeContent, /Keep my rules intact\./);
+      assert.match(claudeContent, /<!-- director-console:start -->/);
+
+      // Re-attaching must remain idempotent (pointer not duplicated)
+      attachExistingProject(
+        {
+          gameDir: existingPhaser,
+          title: 'Star Drifter',
+          genre: '2d-action-roguelike',
+          engine: 'phaser',
+          dataFormat: 'json',
+          assetsDir: 'assets',
+          dataDir: 'data',
+          tabs: ['assets', 'tuning'],
+        },
+        { toolRoot: fakeToolRoot, registryPath: regPath }
+      );
+      const claudeAgain = fs.readFileSync(path.join(existingPhaser, 'CLAUDE.md'), 'utf-8');
+      assert.equal(claudeAgain.split('<!-- director-console:start -->').length - 1, 1);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

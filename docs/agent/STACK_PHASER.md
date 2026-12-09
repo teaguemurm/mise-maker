@@ -1,0 +1,154 @@
+# Flagship Stack Blueprint — TypeScript + Phaser 3 (Vite)
+
+**TypeScript + Phaser 3 (Vite)** is Director's Console's zero-friction web flagship stack: instant browser reload, native JSON data tuning, and full 1:1 playtest capture parity with native engines via the sidecar's localhost capture ingest endpoint.
+
+---
+
+## 1. Recommended Project Layout
+
+```
+<game-dir>/
+├── index.html
+├── package.json            # vite, typescript, phaser
+├── vite.config.ts          # server.port = 5175 (avoids collision with Studio on 5173!)
+├── studio.config.json      # commands.play = ["npm", "run", "dev", "--", "--port", "5175"]
+├── pipeline.config.json
+├── AGENTS.md / CLAUDE.md
+├── assets/                 # Served or copied so Studio & Phaser share one source of truth
+├── data/                   # Declarative JSON files edited in Studio's Tuning / Custom tabs
+├── docs/
+│   ├── GAME_DESIGN.md
+│   ├── captures/           # Receives live PNG + .meta.json from directorBridge.ts
+│   └── review_ledger.json
+├── .director/
+│   └── tabs/               # Game-specific custom Director's Console tabs (*.tsx)
+└── src/
+    ├── main.ts
+    ├── directorBridge.ts   # Capture hotkey + live metadata snapshot bridge
+    └── scenes/
+```
+
+### Sharing `assets/` and `data/` Cleanly with Vite
+Configure `vite.config.ts` so the Phaser game can fetch or import directly from `<game-dir>/assets/` and `<game-dir>/data/` without duplicating files into `public/`:
+- Pin `server.port = 5175` (never `5173`, which Director's Console uses).
+- Either set `publicDir: '.'` selectively via a tiny Vite middleware serving `/assets/*` and `/data/*` from disk (recommended so live edits in Studio's **Tuning** tab take effect immediately on reload without restarting Vite!), or import JSON modules directly with Vite HMR (`import.meta.hot`).
+
+---
+
+## 2. Drop-In Playtest Capture Bridge (`src/directorBridge.ts`)
+
+Because browsers cannot write directly to disk, Director's Console's local sidecar exposes a localhost-only endpoint:
+
+```
+POST http://127.0.0.1:4174/api/captures/ingest
+Content-Type: application/json
+{
+  "pngBase64": "data:image/png;base64,...",
+  "namePrefix": "playtest",
+  "meta": {
+    "source": "hotkey",
+    "paused_on_capture": false,
+    "level_id": "stage_01",
+    "camera": { "x": 320, "y": 180, "zoom": 2 },
+    "viewport": { "width": 960, "height": 540 },
+    "player": { "x": 320, "y": 180, "elevation": 0, "hp": 100, "max_hp": 100, "stamina": 100, "weapon": "sword", "state": "idle" },
+    "entities": []
+  }
+}
+```
+
+Drop this ~40-line helper into any Phaser 3 game (dev-only) and call `attachDirectorBridge(game, getMeta)` on boot:
+
+```ts
+import type Phaser from 'phaser';
+
+export interface DirectorSnapshotMeta {
+  level_id?: string;
+  room_id?: string;
+  camera?: { x: number; y: number; zoom: number };
+  viewport?: { width: number; height: number };
+  player?: {
+    x: number;
+    y: number;
+    elevation: number;
+    hp: number;
+    max_hp: number;
+    stamina: number;
+    weapon: string;
+    state: string;
+  };
+  entities?: Array<{ id: string; kind: string; x: number; y: number; hp?: number }>;
+}
+
+const STUDIO_INGEST_URL = 'http://127.0.0.1:4174/api/captures/ingest';
+
+export function attachDirectorBridge(
+  game: Phaser.Game,
+  getSnapshotMeta: () => DirectorSnapshotMeta
+): () => void {
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.repeat) return;
+    const isSilent = e.code === 'Backslash';
+    const isPauseSnap = e.code === 'F10';
+    if (!isSilent && !isPauseSnap) return;
+    e.preventDefault();
+
+    const activeScene = game.scene.getScenes(true)[0];
+    if (isPauseSnap && activeScene) {
+      activeScene.scene.pause();
+    }
+
+    game.renderer.snapshot((image) => {
+      if (!(image instanceof HTMLImageElement)) return;
+      const meta = {
+        captured_at: new Date().toISOString(),
+        source: 'hotkey' as const,
+        paused_on_capture: isPauseSnap,
+        viewport: { width: game.scale.width, height: game.scale.height },
+        ...getSnapshotMeta(),
+      };
+      void fetch(STUDIO_INGEST_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pngBase64: image.src,
+          namePrefix: 'playtest',
+          meta,
+        }),
+      }).catch(() => {
+        // Director's Console sidecar not running — ignore silently
+      });
+    });
+  };
+
+  window.addEventListener('keydown', onKeyDown);
+  return () => window.removeEventListener('keydown', onKeyDown);
+}
+```
+
+> **Tip:** Make sure `preserveDrawingBuffer` isn't needed—`game.renderer.snapshot(...)` captures the WebGL/Canvas frame cleanly inside Phaser's render loop!
+
+---
+
+## 3. Recommended `package.json` Scripts
+
+```json
+{
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5175",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit"
+  }
+}
+```
+
+- `commands.play`: `["npm", "run", "dev", "--", "--port", "5175"]`
+- `commands.linter`: `["npm", "run", "typecheck"]`
+
+---
+
+## 4. Verification Checklist Before Human Playtest
+
+1. Run `npm run typecheck` and `npm run build` with zero errors.
+2. Confirm `data/*.json` files parse cleanly and drive real runtime values.
+3. Verify the game launches cleanly from Director's Console's **▶ Play** button at `http://127.0.0.1:5175` and pressing `\` sends a capture straight into the **Captures** tab.

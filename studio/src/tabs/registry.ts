@@ -1,5 +1,6 @@
 import type React from 'react';
 import type { BevyRemoteApi } from '../design/useBevyRemote.ts';
+import type { CustomTabsApi } from '../design/useCustomTabs.ts';
 import type { PipelineConfigApi } from '../design/usePipelineConfig.ts';
 import type { ReviewLedgerApi } from '../design/useReviewLedger.ts';
 import type { CaptureHotkeyConfig, CommandResult, StudioConfig } from '../shared/types.ts';
@@ -16,6 +17,8 @@ export interface StudioTabContext {
   ledgerApi: ReviewLedgerApi;
   bevyApi: BevyRemoteApi;
   pipelineApi: PipelineConfigApi;
+  customTabsApi?: CustomTabsApi;
+  toolRoot?: string;
   runAction: (action: string, params?: Record<string, unknown>) => Promise<CommandResult>;
   updateCaptureConfig: (patch: Partial<CaptureHotkeyConfig>) => Promise<void>;
   updateTabsConfig: (tabs: string[]) => Promise<void>;
@@ -26,7 +29,7 @@ export interface StudioTabDefinition {
   id: string;
   label: string;
   description: string;
-  tier: 'core' | 'lab';
+  tier: 'core' | 'lab' | 'custom';
   schemaHint?: string;
   shortcut: string;
   genres: string[] | '*';
@@ -121,16 +124,30 @@ export const TAB_REGISTRY: StudioTabDefinition[] = [
 export const CORE_TABS = TAB_REGISTRY.filter((t) => t.tier === 'core');
 export const OPTIONAL_LAB_TABS = TAB_REGISTRY.filter((t) => t.tier === 'lab');
 
-export function resolveActiveTabs(config: StudioConfig): StudioTabDefinition[] {
+export function resolveActiveTabs(
+  config: StudioConfig,
+  customTabs: StudioTabDefinition[] = []
+): StudioTabDefinition[] {
   const requested = new Set(config.tabs || ['assets', 'tuning', 'captures', 'pipeline']);
   requested.add('assets');
   requested.add('tuning');
   requested.add('captures');
   requested.add('pipeline');
-  const primary = TAB_REGISTRY.filter((tab) => {
-    if (tab.isSettings) return false;
+
+  const builtInBeforeCaptures = TAB_REGISTRY.filter((tab) => {
+    if (tab.isSettings || tab.id === 'captures') return false;
     return requested.has(tab.id);
-  }).map((tab, idx) => ({ ...tab, shortcut: String(idx + 1) }));
+  });
+
+  // Per-game custom tabs from .director/tabs/*.tsx are shown automatically unless hidden
+  const builtInIds = new Set(TAB_REGISTRY.map((t) => t.id));
+  const activeCustom = customTabs.filter((tab) => !builtInIds.has(tab.id));
+
+  const captures = TAB_REGISTRY.filter((t) => t.id === 'captures');
+  const primary = [...builtInBeforeCaptures, ...activeCustom, ...captures].map((tab, idx) => ({
+    ...tab,
+    shortcut: idx < 9 ? String(idx + 1) : '',
+  }));
 
   const settings = TAB_REGISTRY.filter((t) => t.isSettings);
   return [...primary, ...settings];

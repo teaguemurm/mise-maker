@@ -21,6 +21,7 @@ const EMPTY_LEDGER: ReviewLedger = {
   combat_reviews: {},
   capture_reviews: {},
   data_reviews: {},
+  custom_reviews: {},
 };
 
 export interface ReviewLedgerApi {
@@ -56,6 +57,16 @@ export interface ReviewLedgerApi {
     tags?: string[];
     note?: string;
   }) => Promise<void>;
+  setCustomVerdict: (
+    tabId: string,
+    payload: {
+      key: string;
+      status?: ReviewStatus;
+      tags?: string[];
+      note?: string;
+    }
+  ) => Promise<void>;
+  getCustomTabBadgeCount: (tabId: string) => number;
   setLevelEntityVerdict: (payload: {
     key: string;
     status?: ReviewStatus;
@@ -215,6 +226,34 @@ export function useReviewLedger(): ReviewLedgerApi {
       }
     },
     []
+  );
+
+  const setCustomVerdict = useCallback(
+    async (
+      tabId: string,
+      payload: { key: string; status?: ReviewStatus; tags?: string[]; note?: string }
+    ) => {
+      const resp = await fetch('/api/ledger/custom', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tabId, ...payload }),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as { ledger: ReviewLedger };
+        setLedger(data.ledger);
+      }
+    },
+    []
+  );
+
+  const getCustomTabBadgeCount = useCallback(
+    (tabId: string): number => {
+      const section = ledger.custom_reviews?.[tabId] || {};
+      return Object.values(section).filter(
+        (v) => v.status === 'redo' || v.status === 'edit' || v.note?.trim().length > 0
+      ).length;
+    },
+    [ledger.custom_reviews]
   );
 
   const saveLevelPin = useCallback(
@@ -441,6 +480,21 @@ export function useReviewLedger(): ReviewLedgerApi {
       lines.push('');
     }
 
+    for (const [tabId, section] of Object.entries(ledger.custom_reviews || {})) {
+      const customEntries = Object.entries(section || {}).filter(
+        ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim().length > 0
+      );
+      if (customEntries.length > 0) {
+        lines.push(`### Custom Tab Feedback: ${tabId} (${customEntries.length} items)`);
+        for (const [key, v] of customEntries) {
+          lines.push(
+            `- \`${key}\` [**${v.status}**] ${v.tags.length ? `(${v.tags.join(', ')}) ` : ''}${v.note || ''}`
+          );
+        }
+        lines.push('');
+      }
+    }
+
     const captureEntries = Object.entries(ledger.capture_reviews || {}).filter(([, rev]) => {
       const openAnns = (rev.annotations || []).filter((a) => a.status === 'open');
       return (
@@ -533,6 +587,8 @@ export function useReviewLedger(): ReviewLedgerApi {
     setAnimationVerdict,
     setCombatVerdict,
     setDataVerdict,
+    setCustomVerdict,
+    getCustomTabBadgeCount,
     setLevelEntityVerdict,
     setLevelGeneralFeedback,
     setGeneralFeedback,

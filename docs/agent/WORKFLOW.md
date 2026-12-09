@@ -1,0 +1,79 @@
+# Director's Console — Agent Workflow Contract
+
+This document defines the harness-agnostic contract between **any coding agent** (Claude Code, Cursor, Codex, Antigravity, etc.) and **Director's Console**.
+
+---
+
+## 1. Two-Repo Boundary
+
+- **Tool Repo (`director-console/`):** Reusable web studio UI (`studio/`), local API sidecar (`http://127.0.0.1:4174`), optional shared asset tools (`tools/`), and these agent guides (`docs/agent/`). Contains **no** game-specific code or assets.
+- **Game Repo (`<game-dir>/`):** Pure game code, declarative data files (`data/`), game assets (`assets/`), `studio.config.json`, `pipeline.config.json`, `docs/GAME_DESIGN.md`, `docs/review_ledger.json`, `docs/captures/`, and game-specific custom studio tabs under `.director/tabs/`.
+
+Keep all edits for a game inside `<game-dir>/`. Do not modify `director-console/` core files to add game-specific UI—create custom tabs in `<game-dir>/.director/tabs/*.tsx` instead (see `CUSTOM_TABS.md`).
+
+---
+
+## 2. Configuration & Review Files
+
+| File | Purpose |
+|---|---|
+| `studio.config.json` | Project title, genre, `assetsDir`, `dataDir`, `capturesDir`, `ledgerPath`, enabled `tabs`, `capture` hotkeys, and `commands` (`play`, `linter`, optional `captureViews`). |
+| `pipeline.config.json` | Asset sourcing rules (`allow_local_library`, `local_library_path`, `allow_open_source`, `allow_paid_packs`, `allow_ai_generation`, `allow_drive_reuse`), visual/audio presets, and review target tiers. |
+| `docs/GAME_DESIGN.md` | Living design document covering core loop, controls, readability/art direction, and current milestone scope. |
+| `docs/local_asset_inventory.json` | Searchable catalog of reusable assets scanned from `local_library_path` (when configured). |
+| `docs/review_ledger.json` | Unified review queue written by Director's Console (`assets`, `animation_reviews`, `level_pins`, `level_entity_reviews`, `combat_reviews`, `capture_reviews`, `data_reviews`, `custom_reviews`, `general_feedback`). |
+| `docs/captures/` | Playtest screenshots (`*.png`), optional companion metadata (`*.meta.json`), and user-drawn issue crops (`_crops/*.png`). |
+| `.director/tabs/*.tsx` | Per-game custom Director's Console tabs hot-reloaded by the studio. |
+
+---
+
+## 3. Asset Sourcing Discipline
+
+Respect `pipeline.config.json` strictly:
+1. **Local Asset Library First (`local_library_path`):** If configured, inspect `docs/local_asset_inventory.json` (and scan/enrich it if missing or stale) before downloading or generating anything new.
+2. **Respect Disabled Channels:** Never use a sourcing channel whose flag is `false` (e.g., do not invoke AI image/audio generation when `allow_ai_generation` is `false`).
+3. **Provenance & Credits:** Keep game assets under `assets/` and track external pack licenses in `assets/provenance.json` / `assets/CREDITS.md`.
+4. **Replace In-Place:** When revising an existing asset from review feedback, overwrite the existing file path in place (never create `_v2` duplicates). SHA-256 hashing automatically moves modified files to `re-review` while preserving `previous_notes`.
+
+---
+
+## 4. Processing the Unified Review Queue (`docs/review_ledger.json`)
+
+When the user pastes the output of **Copy Review Prompt** (or asks to *"process the review queue"*):
+
+1. **Read `<game-dir>/docs/review_ledger.json`** and inspect all open sections:
+   - `assets` (`status` in `redo` / `edit`)
+   - `capture_reviews` (open `annotations` + top-level notes)
+   - `data_reviews` (Tuning tab feedback)
+   - `custom_reviews` (feedback from per-game custom tabs under `.director/tabs/`)
+   - `animation_reviews`, `level_pins`, `level_entity_reviews`, `combat_reviews`, `general_feedback`
+2. **Visually Inspect Captures & Crops:** Whenever `capture_reviews` has open annotations, visually inspect both the full screenshot (`docs/captures/<rel>`) and any cropped cutout (`docs/captures/_crops/<id>.png`) using your harness's file/image viewer. Use the attached `world_pos`, `camera`, `level_id`, and `nearby_entities` metadata to pinpoint the exact asset, data entry, or system involved.
+3. **Feedback-for-Agent Semantics:** Every note in the ledger is written **to you as the engineering/art agent**. Never paste raw negative critique (e.g., *"too noisy, sword looks blurry"*) verbatim into generative prompts—translate critiques into clean positive specifications, targeted asset replacements, or code/data fixes.
+4. **Verify Before Handing Back:** Run the configured `commands.linter` / typecheck / tests and confirm the game still starts cleanly via `commands.play`.
+
+---
+
+## 5. Playtest Capture Contract (`docs/captures/`)
+
+Games should support a quick playtest screenshot hotkey (`Backslash` / `\` by default; pause-and-snap on `F10`) that saves `playtest_<timestamp>.png` plus an optional companion `playtest_<timestamp>.meta.json`:
+
+```json
+{
+  "captured_at": "2026-01-01T12:00:00.000Z",
+  "source": "hotkey",
+  "paused_on_capture": false,
+  "level_id": "stage_01",
+  "room_id": "courtyard",
+  "camera": { "x": 320, "y": 180, "zoom": 2.0 },
+  "viewport": { "width": 1280, "height": 720 },
+  "player": { "x": 320, "y": 180, "elevation": 0, "hp": 100, "max_hp": 100, "stamina": 100, "weapon": "blade", "state": "idle" },
+  "entities": [
+    { "id": "slime_1", "kind": "enemy", "x": 410, "y": 195, "hp": 30 }
+  ]
+}
+```
+
+- **Native stacks (e.g. Rust + Bevy):** Write directly to `docs/captures/playtest_<ts>.png` and `.meta.json`.
+- **Browser stacks (e.g. TypeScript + Phaser):** `POST` `{ pngBase64, namePrefix, meta }` to `http://127.0.0.1:4174/api/captures/ingest` (see `STACK_PHASER.md`).
+
+When `camera` and `viewport` are present, Director's Console projects user-drawn crop boxes directly into world coordinates.

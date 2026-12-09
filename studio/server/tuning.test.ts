@@ -44,13 +44,14 @@ function makeTempGame(extraConfig: Record<string, unknown> = {}): string {
 }
 
 describe('workspace modules config', () => {
-  it('always preserves core tabs and filters unknown tab IDs', () => {
+  it('always preserves core tabs, preserves valid custom tab slugs, and filters invalid IDs', () => {
     assert.deepEqual(normalizeTabsList([]), ['assets', 'tuning', 'captures', 'pipeline']);
-    assert.deepEqual(normalizeTabsList(['combat', 'bogus', 'sprites']), [
+    assert.deepEqual(normalizeTabsList(['combat', 'deck-balancer', '../bad', 'INVALID!', 'sprites']), [
       'assets',
       'tuning',
       'sprites',
       'combat',
+      'deck-balancer',
       'captures',
       'pipeline',
     ]);

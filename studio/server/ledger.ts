@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -10,10 +10,39 @@ import type {
   LevelPin,
   ReviewLedger,
   ReviewStatus,
+  SystemCapabilities,
 } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
+import { scanAssetsNode } from './nodeAssetScanner.ts';
 
 const execFileAsync = promisify(execFile);
+const VALID_CUSTOM_TAB_RE = /^[a-z0-9][a-z0-9-_]{0,48}$/;
+
+let cachedCapabilities: SystemCapabilities | null = null;
+
+function commandExists(cmd: string): boolean {
+  try {
+    const res = spawnSync(cmd, ['--version'], { stdio: 'ignore', timeout: 2000 });
+    return !res.error && res.status === 0;
+  } catch {
+    return false;
+  }
+}
+
+export function getSystemCapabilities(forceRefresh = false): SystemCapabilities {
+  if (cachedCapabilities && !forceRefresh) return cachedCapabilities;
+  const hasUv = commandExists('uv');
+  const hasFfmpeg = commandExists('ffmpeg');
+  const hasGit = commandExists('git');
+  cachedCapabilities = {
+    nodeVersion: process.version,
+    hasUv,
+    hasFfmpeg,
+    hasGit,
+    scannerMode: hasUv ? 'python-uv' : 'node-builtin',
+  };
+  return cachedCapabilities;
+}
 
 const VALID_STATUSES: Set<string> = new Set([
   'unreviewed',
@@ -44,6 +73,7 @@ function defaultLedger(): ReviewLedger {
     combat_reviews: {},
     capture_reviews: {},
     data_reviews: {},
+    custom_reviews: {},
   };
 }
 
@@ -82,6 +112,10 @@ export function readLedgerSync(ledgerPath: string): ReviewLedger {
         parsed.data_reviews && typeof parsed.data_reviews === 'object'
           ? parsed.data_reviews
           : {},
+      custom_reviews:
+        parsed.custom_reviews && typeof parsed.custom_reviews === 'object'
+          ? parsed.custom_reviews
+          : {},
     };
   } catch {
     return defaultLedger();
@@ -107,6 +141,7 @@ export function writeLedgerAtomic(ledgerPath: string, ledger: ReviewLedger): Rev
     combat_reviews: ledger.combat_reviews || {},
     capture_reviews: ledger.capture_reviews || {},
     data_reviews: ledger.data_reviews || {},
+    custom_reviews: ledger.custom_reviews || {},
   };
   const tmp = `${ledgerPath}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', 'utf-8');
@@ -117,17 +152,33 @@ export function writeLedgerAtomic(ledgerPath: string, ledger: ReviewLedger): Rev
 export async function rescanAssets(
   ctx: ResolvedStudioContext,
   cache: LedgerStateCache
-): Promise<{ ledger: ReviewLedger; items: AssetItem[] }> {
+): Promise<{ ledger: ReviewLedger; items: AssetItem[]; scanner: 'python-uv' | 'node-builtin' }> {
   const script = path.join(ctx.toolRoot, 'tools', 'asset_review.py');
-  const args = ['run', script, 'scan-json', '--game-dir', ctx.gameDir, '--scope', 'all'];
-  const { stdout } = await execFileAsync('uv', args, {
-    cwd: ctx.gameDir,
-    maxBuffer: 25 * 1024 * 1024,
-  });
-  const parsed = JSON.parse(stdout) as { ledger: ReviewLedger; items: AssetItem[] };
-  cache.ledger = readLedgerSync(ctx.ledgerPath);
-  cache.items = parsed.items || [];
-  return { ledger: cache.ledger, items: cache.items };
+  const caps = getSystemCapabilities();
+
+  if (caps.hasUv && fs.existsSync(script)) {
+    try {
+      const args = ['run', script, 'scan-json', '--game-dir', ctx.gameDir, '--scope', 'all'];
+      const { stdout } = await execFileAsync('uv', args, {
+        cwd: ctx.gameDir,
+        maxBuffer: 25 * 1024 * 1024,
+      });
+      const parsed = JSON.parse(stdout) as { ledger: ReviewLedger; items: AssetItem[] };
+      cache.ledger = readLedgerSync(ctx.ledgerPath);
+      cache.items = parsed.items || [];
+      return { ledger: cache.ledger, items: cache.items, scanner: 'python-uv' };
+    } catch (err) {
+      console.warn(
+        '[sidecar] uv asset scan failed, falling back to built-in Node scanner:',
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+
+  const out = scanAssetsNode(ctx);
+  cache.ledger = out.ledger;
+  cache.items = out.items;
+  return { ledger: out.ledger, items: out.items, scanner: 'node-builtin' };
 }
 
 export async function getWaveform(
@@ -140,14 +191,26 @@ export async function getWaveform(
   if (cache.waveformCache.has(key)) {
     return cache.waveformCache.get(key);
   }
+  const caps = getSystemCapabilities();
   const script = path.join(ctx.toolRoot, 'tools', 'asset_review.py');
-  const { stdout } = await execFileAsync('uv', ['run', script, 'waveform', filePath], {
-    cwd: ctx.gameDir,
-    maxBuffer: 4 * 1024 * 1024,
-  });
-  const wf = JSON.parse(stdout);
-  cache.waveformCache.set(key, wf);
-  return wf;
+  if (!caps.hasUv || !fs.existsSync(script)) {
+    const fallback = { peaks: [], duration: 0, fallback: true };
+    cache.waveformCache.set(key, fallback);
+    return fallback;
+  }
+  try {
+    const { stdout } = await execFileAsync('uv', ['run', script, 'waveform', filePath], {
+      cwd: ctx.gameDir,
+      maxBuffer: 4 * 1024 * 1024,
+    });
+    const wf = JSON.parse(stdout);
+    cache.waveformCache.set(key, wf);
+    return wf;
+  } catch {
+    const fallback = { peaks: [], duration: 0, fallback: true };
+    cache.waveformCache.set(key, fallback);
+    return fallback;
+  }
 }
 
 export function updateAssetVerdict(
@@ -464,4 +527,45 @@ export function removeCaptureReview(
     return saved;
   }
   return ledger;
+}
+
+export function updateCustomSectionVerdict(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  tabId: string,
+  payload: { key: string; status?: ReviewStatus; tags?: string[]; note?: string }
+): ReviewLedger {
+  const cleanTab = String(tabId || '').trim();
+  if (!VALID_CUSTOM_TAB_RE.test(cleanTab)) {
+    throw Object.assign(new Error(`Invalid custom tab ID: ${tabId}`), { statusCode: 400 });
+  }
+  if (!payload.key) {
+    throw Object.assign(new Error('Missing review key'), { statusCode: 400 });
+  }
+  if (payload.status && !VALID_STATUSES.has(payload.status)) {
+    throw Object.assign(new Error(`Invalid status: ${payload.status}`), { statusCode: 400 });
+  }
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  const now = new Date().toISOString();
+  if (!ledger.custom_reviews[cleanTab]) {
+    ledger.custom_reviews[cleanTab] = {};
+  }
+  const existing = ledger.custom_reviews[cleanTab][payload.key] || {
+    status: 'unreviewed' as ReviewStatus,
+    tags: [],
+    note: '',
+    updated_at: now,
+  };
+  ledger.custom_reviews[cleanTab][payload.key] = {
+    status: payload.status ?? existing.status,
+    tags:
+      payload.tags !== undefined
+        ? Array.from(new Set(payload.tags.map((t) => t.trim()).filter(Boolean))).sort()
+        : existing.tags,
+    note: payload.note !== undefined ? String(payload.note) : existing.note,
+    updated_at: now,
+  };
+  const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+  cache.ledger = saved;
+  return saved;
 }

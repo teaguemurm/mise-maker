@@ -50,6 +50,7 @@ export interface VerdictPanelProps {
   note: string;
   targetTier?: string;
   tierOptionsOverride?: Array<{ value: string; label: string }>;
+  tagsOverride?: string[];
   showTargetTier?: boolean;
   previousNotes?: PreviousNote[];
   onChange: (patch: {
@@ -70,6 +71,7 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
   note,
   targetTier = '',
   tierOptionsOverride,
+  tagsOverride,
   showTargetTier = true,
   previousNotes = [],
   onChange,
@@ -78,7 +80,7 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
   const tierOptions =
     tierOptionsOverride ||
     (modality === 'audio' ? AUDIO_TIERS : modality === 'model' ? MODEL_TIERS : VISUAL_TIERS);
-  const tagChoices = TAGS_BY_MODALITY[modality] || TAGS_BY_MODALITY.visual;
+  const tagChoices = tagsOverride && tagsOverride.length > 0 ? tagsOverride : (TAGS_BY_MODALITY[modality] || TAGS_BY_MODALITY.visual);
 
   const toggleTag = (tag: string) => {
     const next = tags.includes(tag) ? tags.filter((t) => t !== tag) : [...tags, tag];

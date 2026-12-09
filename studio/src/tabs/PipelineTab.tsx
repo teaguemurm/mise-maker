@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { SplitInspector } from '../design/SplitInspector.tsx';
-import type { AudioPresetConfig, TierOptionConfig } from '../shared/types.ts';
+import { slugifyProjectName } from '../shared/projectPresets.ts';
+import type { AudioPresetConfig, SystemCapabilities, TierOptionConfig } from '../shared/types.ts';
 import { CORE_TABS, OPTIONAL_LAB_TABS, type StudioTabContext } from './registry.ts';
 
 type PipelineSection = 'workspace' | 'sourcing' | 'visual' | 'audio' | 'ingest';
@@ -16,6 +17,8 @@ const SECTIONS: Array<{ id: PipelineSection; label: string; desc: string }> = [
 export const PipelineTab: React.FC<StudioTabContext> = ({
   config,
   pipelineApi,
+  customTabsApi,
+  toolRoot,
   runAction,
   updateTabsConfig,
   onSelectTab,
@@ -24,6 +27,21 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
   const [saveMsg, setSaveMsg] = useState('');
   const [tabsBusy, setTabsBusy] = useState(false);
   const [newPresetName, setNewPresetName] = useState('');
+  const [capabilities, setCapabilities] = useState<SystemCapabilities | null>(null);
+  const [customTabName, setCustomTabName] = useState('');
+  const [customTabPurpose, setCustomTabPurpose] = useState('');
+  const [copiedCustomPrompt, setCopiedCustomPrompt] = useState(false);
+  const [scanningLocalLib, setScanningLocalLib] = useState(false);
+  const [localLibMsg, setLocalLibMsg] = useState('');
+
+  useEffect(() => {
+    fetch('/api/system/capabilities')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((caps: SystemCapabilities | null) => {
+        if (caps) setCapabilities(caps);
+      })
+      .catch(() => {});
+  }, []);
 
   // Pack Ingest Form state
   const [sourcePath, setSourcePath] = useState('');
@@ -59,6 +77,67 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
     setSaveMsg('');
     const ok = await pipelineApi.saveConfig();
     setSaveMsg(ok ? 'Saved pipeline.config.json' : 'Failed to save pipeline.config.json');
+  };
+
+  const handleCopyCustomTabPrompt = async () => {
+    const label = customTabName.trim() || 'Balance Lab';
+    const slug = slugifyProjectName(label);
+    const purpose =
+      customTabPurpose.trim() ||
+      `Inspect, visualize, and edit key ${config.dataDir}/*.${config.dataFormat} files with live ledger feedback.`;
+    const customTabsDoc = toolRoot
+      ? `${toolRoot}/docs/agent/CUSTOM_TABS.md`
+      : 'director-console/docs/agent/CUSTOM_TABS.md';
+    const prompt = [
+      `Please build a custom Director's Console tab for **${config.title}** at \`.director/tabs/${slug}.tsx\`.`,
+      '',
+      `- **Tab Label:** ${label} (\`id: "${slug}"\`)`,
+      `- **Purpose & Data:** ${purpose}`,
+      `- **Authoring Guide:** Read \`${customTabsDoc}\` first and import only from \`react\` and \`@director/sdk\` (\`SplitInspector\`, \`CanvasStage\`, \`VerdictPanel\`, \`useGameData\`, \`useCustomReview\`, \`assetUrl\`).`,
+      '- **Verification:** Confirm the tab compiles cleanly via `GET http://127.0.0.1:4174/api/custom-tabs` (zero `compileError`) so it hot-reloads directly into the console.',
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setCopiedCustomPrompt(true);
+      setTimeout(() => setCopiedCustomPrompt(false), 1800);
+    } catch {
+      // clipboard blocked
+    }
+  };
+
+  const handleScanLocalLibrary = async () => {
+    const libraryPath = (cfg?.sourcing.local_library_path || '').trim();
+    if (!libraryPath) {
+      setLocalLibMsg('Enter a local folder path first.');
+      return;
+    }
+    setScanningLocalLib(true);
+    setLocalLibMsg('');
+    try {
+      const resp = await fetch('/api/pipeline/scan-local-library', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ libraryPath }),
+      });
+      const data = (await resp.json()) as {
+        ok?: boolean;
+        inventoryPath?: string;
+        inventory?: { totalFiles: number; counts: { visual: number; audio: number; model: number } };
+        error?: string;
+      };
+      if (!resp.ok || !data.ok) {
+        setLocalLibMsg(`Scan failed: ${data.error || resp.statusText}`);
+      } else if (data.inventory) {
+        const c = data.inventory.counts;
+        setLocalLibMsg(
+          `Indexed ${data.inventory.totalFiles} files (${c.visual} visual, ${c.audio} audio, ${c.model} 3D) → ${data.inventoryPath}`
+        );
+      }
+    } catch (err) {
+      setLocalLibMsg(`Scan failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setScanningLocalLib(false);
+    }
   };
 
   const handleIngest = async () => {
@@ -237,6 +316,121 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
             </div>
           </div>
 
+          {/* Per-Game Custom Tabs (.director/tabs/*.tsx) */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', fontWeight: 600 }}>
+                Custom Project Tabs (<span className="mono">.director/tabs/</span>)
+              </div>
+              {customTabsApi && (
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => void customTabsApi.refresh()}
+                  style={{ fontSize: 11, padding: '2px 8px' }}
+                >
+                  Refresh
+                </button>
+              )}
+            </div>
+
+            {customTabsApi && customTabsApi.manifests.length > 0 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {customTabsApi.manifests.map((m) => (
+                  <div
+                    key={m.id}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 'var(--radius-md)',
+                      background: m.compileError ? 'rgba(248, 81, 73, 0.08)' : 'var(--bg-elevated)',
+                      border: `1px solid ${m.compileError ? 'rgba(248, 81, 73, 0.4)' : 'var(--border-subtle)'}`,
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 10,
+                    }}
+                  >
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <strong style={{ fontSize: 12.5 }}>{m.label}</strong>
+                        <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                          {m.file}
+                        </span>
+                        {m.compileError ? (
+                          <span className="pill pill-redo">Compile Error</span>
+                        ) : (
+                          <span className="pill pill-approved">Live</span>
+                        )}
+                      </div>
+                      <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>{m.description}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="ghost"
+                      onClick={() => onSelectTab(m.id)}
+                      style={{ fontSize: 11, padding: '4px 8px', flexShrink: 0 }}
+                    >
+                      Open →
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-panel)',
+                  border: '1px dashed var(--border-strong)',
+                  fontSize: 12,
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                No per-game custom tabs yet. Use the prompt builder below to have your coding agent scaffold a tailored tab in{' '}
+                <span className="mono">.director/tabs/</span> (hot-reloads automatically).
+              </div>
+            )}
+
+            <div
+              style={{
+                padding: 12,
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--bg-panel)',
+                border: '1px solid var(--border-subtle)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <strong style={{ fontSize: 12 }}>+ Build Custom Tab Prompt</strong>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 8 }}>
+                <input
+                  type="text"
+                  placeholder="Tab name (e.g. Deck Balancer)"
+                  value={customTabName}
+                  onChange={(e) => setCustomTabName(e.target.value)}
+                  style={{ fontSize: 12, padding: '6px 9px' }}
+                />
+                <input
+                  type="text"
+                  placeholder="What should it inspect/edit? (e.g. data/cards.json curves & synergies)"
+                  value={customTabPurpose}
+                  onChange={(e) => setCustomTabPurpose(e.target.value)}
+                  style={{ fontSize: 12, padding: '6px 9px' }}
+                />
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  Copies a ready-to-paste prompt referencing <span className="mono">docs/agent/CUSTOM_TABS.md</span> and{' '}
+                  <span className="mono">@director/sdk</span>.
+                </span>
+                <button type="button" className="primary" onClick={() => void handleCopyCustomTabPrompt()}>
+                  {copiedCustomPrompt ? 'Copied Prompt ✓' : 'Copy Custom Tab Prompt'}
+                </button>
+              </div>
+            </div>
+          </div>
+
           <div
             style={{
               padding: '10px 12px',
@@ -257,6 +451,15 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
             <div style={{ color: 'var(--text-muted)' }}>
               Assets: <span className="mono">{config.assetsDir}</span> · Data: <span className="mono">{config.dataDir}</span> ({config.dataFormat.toUpperCase()}) · Captures: <span className="mono">{config.capturesDir}</span>
             </div>
+            {capabilities && (
+              <div style={{ color: 'var(--text-muted)', marginTop: 2 }}>
+                <strong>Environment:</strong> Node <span className="mono">{capabilities.nodeVersion}</span> · Scanner:{' '}
+                <span className="mono">{capabilities.scannerMode}</span> · Optional tools:{' '}
+                <span className="mono">
+                  git:{capabilities.hasGit ? 'ok' : 'no'} · uv:{capabilities.hasUv ? 'ok' : 'optional'} · ffmpeg:{capabilities.hasFfmpeg ? 'ok' : 'optional'}
+                </span>
+              </div>
+            )}
           </div>
         </>
       )}
@@ -269,6 +472,62 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
             <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
               Mix existing open-source/CC0 packs, purchased packs, Drive archive reuse, and optional AI generation freely. Disabling a channel automatically filters its options out of the Asset Review Gate dropdown.
             </div>
+          </div>
+
+          {/* Local Asset Library Folder */}
+          <div
+            style={{
+              padding: 12,
+              background: 'var(--bg-panel)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-md)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 600, fontSize: 12 }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(cfg.sourcing.allow_local_library)}
+                  onChange={(e) =>
+                    pipelineApi.setConfig((d) => ({
+                      ...d,
+                      sourcing: { ...d.sourcing, allow_local_library: e.target.checked },
+                    }))
+                  }
+                />
+                <span>Scan Local Asset Library First</span>
+              </label>
+              <button
+                type="button"
+                className="ghost"
+                disabled={scanningLocalLib || !(cfg.sourcing.local_library_path || '').trim()}
+                onClick={() => void handleScanLocalLibrary()}
+                style={{ fontSize: 11.5, padding: '4px 10px' }}
+              >
+                {scanningLocalLib ? 'Scanning…' : 'Scan → docs/local_asset_inventory.json'}
+              </button>
+            </div>
+            <input
+              type="text"
+              className="mono"
+              placeholder="e.g. ~/GameAssets or ~/Downloads/kenney-packs"
+              value={cfg.sourcing.local_library_path || ''}
+              onChange={(e) =>
+                pipelineApi.setConfig((d) => ({
+                  ...d,
+                  sourcing: {
+                    ...d.sourcing,
+                    local_library_path: e.target.value,
+                    allow_local_library: Boolean(e.target.value.trim()) || d.sourcing.allow_local_library,
+                  },
+                }))
+              }
+              style={{ fontSize: 11.5, padding: '6px 9px' }}
+            />
+            {localLibMsg && <div style={{ fontSize: 11.5, color: 'var(--accent-cyan)' }}>{localLibMsg}</div>}
           </div>
 
           <div
@@ -284,10 +543,10 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
           >
             {(
               [
-                ['allow_drive_reuse', 'Allow Drive Archive Reuse (Tier 0A)'],
-                ['allow_open_source', 'Allow Open-Source / CC0 Packs (Tier 0B)'],
-                ['allow_paid_packs', 'Allow Purchased / Store Packs (Tier 0C)'],
-                ['allow_ai_generation', 'Enable AI Generation Pipeline (Tiers 1–3)'],
+                ['allow_open_source', 'Allow Open-Source / CC0 Packs'],
+                ['allow_paid_packs', 'Allow Purchased / Store Packs'],
+                ['allow_ai_generation', 'Enable AI Generation Pipeline (Opt-in)'],
+                ['allow_drive_reuse', 'Allow Google Drive Archive Reuse (Opt-in)'],
                 ['auto_generate_credits', 'Auto-Generate assets/CREDITS.md'],
                 ['sync_to_drive', 'Sync New Assets to Google Drive'],
               ] as const
@@ -435,7 +694,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
               />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, gridColumn: '1 / -1' }}>
-              Master Palette Path (optional, e.g. assets/palettes/cindervault.png)
+              Master Palette Path (optional, e.g. assets/palettes/master.png)
               <input
                 type="text"
                 list="available-palettes-list"

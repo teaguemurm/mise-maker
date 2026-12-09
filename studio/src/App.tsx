@@ -4,32 +4,15 @@ import { HotkeyHelpModal } from './design/HotkeyHelpModal.tsx';
 import { NewGameModal } from './design/NewGameModal.tsx';
 import { StudioShell } from './design/StudioShell.tsx';
 import { useBevyRemote } from './design/useBevyRemote.ts';
+import { useCustomTabs } from './design/useCustomTabs.ts';
 import { useGameProcess } from './design/useGameProcess.ts';
 import { useHotkeys } from './design/useHotkeys.ts';
 import { usePipelineConfig } from './design/usePipelineConfig.ts';
 import { type ProjectsApi, useProjects } from './design/useProjects.ts';
 import { useReviewLedger } from './design/useReviewLedger.ts';
+import { WelcomeScreen } from './design/WelcomeScreen.tsx';
 import type { CaptureHotkeyConfig, CommandResult, StudioConfig } from './shared/types.ts';
 import { resolveActiveTabs } from './tabs/registry.ts';
-
-const FALLBACK_CONFIG: StudioConfig = {
-  project: 'loading',
-  title: "Director's Console",
-  genre: '2d-action-roguelike',
-  defaultLevel: 'default',
-  assetsDir: 'assets',
-  dataDir: 'data',
-  capturesDir: 'docs/captures',
-  ledgerPath: 'docs/review_ledger.json',
-  bevyRemoteUrl: 'http://127.0.0.1:15702',
-  tabs: ['assets', 'tuning', 'sprites', 'levels', 'combat', 'captures', 'pipeline'],
-  capture: {
-    silentHotkey: 'Backslash',
-    pauseHotkey: 'F10',
-    autoFocusNew: true,
-  },
-  dataFormat: 'ron',
-};
 
 interface StudioWorkspaceProps {
   config: StudioConfig;
@@ -61,8 +44,12 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const bevyApi = useBevyRemote();
   const gameProcApi = useGameProcess();
   const pipelineApi = usePipelineConfig();
+  const customTabsApi = useCustomTabs();
 
-  const tabs = useMemo(() => resolveActiveTabs(config), [config]);
+  const tabs = useMemo(
+    () => resolveActiveTabs(config, customTabsApi.tabs),
+    [config, customTabsApi.tabs]
+  );
   const activeTab = useMemo(
     () => tabs.find((t) => t.id === activeTabId) || tabs[0],
     [tabs, activeTabId]
@@ -106,7 +93,9 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       '?': () => setHotkeysOpen((v) => !v),
     };
     tabs.forEach((tab) => {
-      map[tab.shortcut] = () => setActiveTabId(tab.id);
+      if (tab.shortcut) {
+        map[tab.shortcut] = () => setActiveTabId(tab.id);
+      }
     });
     return map;
   }, [tabs]);
@@ -146,6 +135,8 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           ledgerApi={ledgerApi}
           bevyApi={bevyApi}
           pipelineApi={pipelineApi}
+          customTabsApi={customTabsApi}
+          toolRoot={projectsApi.toolRoot}
           runAction={runAction}
           updateCaptureConfig={updateCaptureConfig}
           updateTabsConfig={updateTabsConfig}
@@ -158,29 +149,47 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
 };
 
 export const App: React.FC = () => {
-  const [config, setConfig] = useState<StudioConfig>(FALLBACK_CONFIG);
+  const [config, setConfig] = useState<StudioConfig | null>(null);
+  const [bootLoaded, setBootLoaded] = useState(false);
   const [newGameOpen, setNewGameOpen] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
   const projectsApi = useProjects();
 
   useEffect(() => {
     fetch('/api/config')
-      .then((r) => (r.ok ? r.json() : FALLBACK_CONFIG))
-      .then((cfg: StudioConfig) => {
-        setConfig(cfg);
-        document.title = `${cfg.title} — Director's Console`;
+      .then((r) => (r.ok ? r.json() : null))
+      .then((payload: StudioConfig | { active?: boolean; config?: StudioConfig | null } | null) => {
+        if (payload && 'active' in payload && payload.active === false) {
+          setConfig(null);
+          document.title = "Director's Console";
+        } else if (payload && 'project' in payload) {
+          setConfig(payload);
+          document.title = `${payload.title} — Director's Console`;
+        } else {
+          setConfig(null);
+          document.title = "Director's Console";
+        }
       })
-      .catch(() => {});
+      .catch(() => {
+        setConfig(null);
+      })
+      .finally(() => {
+        setBootLoaded(true);
+      });
   }, []);
 
   const updateCaptureConfig = useCallback(async (patch: Partial<CaptureHotkeyConfig>) => {
-    setConfig((prev) => ({
-      ...prev,
-      capture: {
-        ...prev.capture,
-        ...patch,
-      },
-    }));
+    setConfig((prev) =>
+      prev
+        ? {
+            ...prev,
+            capture: {
+              ...prev.capture,
+              ...patch,
+            },
+          }
+        : prev
+    );
     try {
       const resp = await fetch('/api/config/capture', {
         method: 'PUT',
@@ -190,7 +199,7 @@ export const App: React.FC = () => {
       if (resp.ok) {
         const data = (await resp.json()) as { config?: StudioConfig; capture?: CaptureHotkeyConfig };
         if (data.config) setConfig(data.config);
-        else if (data.capture) setConfig((prev) => ({ ...prev, capture: data.capture! }));
+        else if (data.capture) setConfig((prev) => (prev ? { ...prev, capture: data.capture! } : prev));
       }
     } catch {
       // keep optimistic update
@@ -198,10 +207,14 @@ export const App: React.FC = () => {
   }, []);
 
   const updateTabsConfig = useCallback(async (tabs: string[]) => {
-    setConfig((prev) => ({
-      ...prev,
-      tabs,
-    }));
+    setConfig((prev) =>
+      prev
+        ? {
+            ...prev,
+            tabs,
+          }
+        : prev
+    );
     try {
       const resp = await fetch('/api/config/tabs', {
         method: 'PUT',
@@ -211,7 +224,7 @@ export const App: React.FC = () => {
       if (resp.ok) {
         const data = (await resp.json()) as { config?: StudioConfig; tabs?: string[] };
         if (data.config) setConfig(data.config);
-        else if (data.tabs) setConfig((prev) => ({ ...prev, tabs: data.tabs! }));
+        else if (data.tabs) setConfig((prev) => (prev ? { ...prev, tabs: data.tabs! } : prev));
       }
     } catch {
       // keep optimistic update
@@ -234,26 +247,49 @@ export const App: React.FC = () => {
     document.title = `${nextCfg.title} — Director's Console`;
   }, []);
 
-  const workspaceKey = config.gameDir || config.project;
+  const workspaceKey = config ? config.gameDir || config.project : 'launcher';
 
   return (
     <>
-      <StudioWorkspace
-        key={workspaceKey}
-        config={config}
-        projectsApi={projectsApi}
-        modalOpen={newGameOpen || attachOpen}
-        onSwitchProject={handleSwitchProject}
-        onOpenNewGame={() => setNewGameOpen(true)}
-        onOpenAttachProject={() => setAttachOpen(true)}
-        updateCaptureConfig={updateCaptureConfig}
-        updateTabsConfig={updateTabsConfig}
-      />
+      {!bootLoaded ? (
+        <div
+          style={{
+            minHeight: '100vh',
+            background: 'var(--bg-base)',
+            color: 'var(--text-muted)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: 13,
+          }}
+        >
+          Loading Director&apos;s Console…
+        </div>
+      ) : config ? (
+        <StudioWorkspace
+          key={workspaceKey}
+          config={config}
+          projectsApi={projectsApi}
+          modalOpen={newGameOpen || attachOpen}
+          onSwitchProject={handleSwitchProject}
+          onOpenNewGame={() => setNewGameOpen(true)}
+          onOpenAttachProject={() => setAttachOpen(true)}
+          updateCaptureConfig={updateCaptureConfig}
+          updateTabsConfig={updateTabsConfig}
+        />
+      ) : (
+        <WelcomeScreen
+          projectsApi={projectsApi}
+          onOpenNewGame={() => setNewGameOpen(true)}
+          onOpenAttachProject={() => setAttachOpen(true)}
+          onSwitchProject={handleSwitchProject}
+        />
+      )}
       <NewGameModal
         open={newGameOpen}
         onClose={() => setNewGameOpen(false)}
         projectsApi={projectsApi}
-        activeGameDir={config.gameDir || projectsApi.activeGameDir}
+        activeGameDir={config?.gameDir || projectsApi.activeGameDir}
         onSwitchProject={handleSwitchProject}
       />
       <AttachProjectModal

@@ -15,6 +15,7 @@ export interface ProjectsApi {
   unattachedSiblings: UnattachedSiblingFolder[];
   activeGameDir: string;
   defaultParentDir: string;
+  defaultLocalLibraryPath: string;
   toolRoot: string;
   loading: boolean;
   switching: boolean;
@@ -23,7 +24,9 @@ export interface ProjectsApi {
   switchProject: (gameDir: string) => Promise<StudioConfig | null>;
   createProject: (req: CreateProjectRequest) => Promise<CreateProjectResponse>;
   inspectProject: (gameDir: string) => Promise<InspectProjectResponse>;
-  attachProject: (req: AttachProjectRequest) => Promise<{ config: StudioConfig; createdFiles: string[] }>;
+  attachProject: (
+    req: AttachProjectRequest
+  ) => Promise<{ config: StudioConfig; createdFiles: string[]; integrationPrompt: string }>;
 }
 
 export function useProjects(): ProjectsApi {
@@ -31,6 +34,7 @@ export function useProjects(): ProjectsApi {
   const [unattachedSiblings, setUnattachedSiblings] = useState<UnattachedSiblingFolder[]>([]);
   const [activeGameDir, setActiveGameDir] = useState('');
   const [defaultParentDir, setDefaultParentDir] = useState('');
+  const [defaultLocalLibraryPath, setDefaultLocalLibraryPath] = useState('');
   const [toolRoot, setToolRoot] = useState('');
   const [loading, setLoading] = useState(true);
   const [switching, setSwitching] = useState(false);
@@ -41,6 +45,7 @@ export function useProjects(): ProjectsApi {
     setUnattachedSiblings(payload.unattachedSiblings || []);
     setActiveGameDir(payload.activeGameDir || '');
     setDefaultParentDir(payload.defaultParentDir || '');
+    setDefaultLocalLibraryPath(payload.defaultLocalLibraryPath || '');
     setToolRoot(payload.toolRoot || '');
   }, []);
 
@@ -137,7 +142,9 @@ export function useProjects(): ProjectsApi {
   }, []);
 
   const attachProject = useCallback(
-    async (req: AttachProjectRequest): Promise<{ config: StudioConfig; createdFiles: string[] }> => {
+    async (
+      req: AttachProjectRequest
+    ): Promise<{ config: StudioConfig; createdFiles: string[]; integrationPrompt: string }> => {
       setSwitching(true);
       setError(null);
       try {
@@ -150,6 +157,7 @@ export function useProjects(): ProjectsApi {
           config?: StudioConfig;
           projects?: ProjectsListPayload;
           createdFiles?: string[];
+          integrationPrompt?: string;
           error?: string;
         };
         if (!resp.ok || !data.config) {
@@ -160,7 +168,11 @@ export function useProjects(): ProjectsApi {
         } else {
           await refresh();
         }
-        return { config: data.config, createdFiles: data.createdFiles || [] };
+        return {
+          config: data.config,
+          createdFiles: data.createdFiles || [],
+          integrationPrompt: data.integrationPrompt || '',
+        };
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         setError(msg);
@@ -177,6 +189,7 @@ export function useProjects(): ProjectsApi {
     unattachedSiblings,
     activeGameDir,
     defaultParentDir,
+    defaultLocalLibraryPath,
     toolRoot,
     loading,
     switching,

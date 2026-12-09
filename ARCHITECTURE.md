@@ -43,15 +43,17 @@ Rather than maintaining fragile regex/hand-written RON parsers in TypeScript, th
 
 ## 3. Local API Sidecar (`studio/server/`)
 
-A lightweight Node 26 TypeScript HTTP server (`127.0.0.1:4174`, proxied through Vite at `/api/*`) providing:
+A lightweight Node (≥ 22.6) TypeScript HTTP server (`127.0.0.1:4174`, proxied through Vite at `/api/*`) supporting **zero-project launcher boot** (boots cleanly with `ctx = null` when no game exists yet, activating on first Create/Attach/Switch):
 - **Allowlisted File Streaming (`files.ts`):** Serves files strictly inside allowlisted root slots (`asset`, `raw`, `staging`, `capture`, `preview`) with path-traversal protection and full HTTP `206 Partial Content` `Range` support for instant audio scrubbing.
-- **Unified Ledger Persistence (`ledger.ts`):** Atomic temp-file-rename read/write for `<game-dir>/docs/review_ledger.json`, invoking `tools/asset_review.py scan-json` & `waveform` so SHA-256 change detection (`re-review` + `previous_notes`), glTF metadata, and waveform peaks stay 100% consistent with CLI runs.
-- **Game Schema Bridge (`gameData.ts`):** Lists, reads, and writes real level, sprite-sheet, and combat schema files via `data_codec`.
+- **Unified Ledger Persistence & Pure-Node Asset Scanner (`ledger.ts`, `nodeAssetScanner.ts`):** Atomic temp-file-rename read/write for `<game-dir>/docs/review_ledger.json` (including `custom_reviews[tabId]` for per-game custom tabs). Uses `uv run tools/asset_review.py` when `uv` is available and transparently falls back to a zero-dependency Node SHA-256 + image-dimension scanner when `uv` is absent. Also indexes optional user-configured local asset libraries (`POST /api/pipeline/scan-local-library`) into `docs/local_asset_inventory.json`.
+- **Per-Game Custom Tabs Compiler (`customTabs.ts`):** Discovers `<game-dir>/.director/tabs/*.{tsx,ts,jsx,js}`, compiles each tab on demand with `esbuild` (externalizing `react`, `react/jsx-runtime`, and `@director/sdk` onto `window.__DIRECTOR_SDK__`), caches by `mtimeMs`, serves ESM bundles at `/api/custom-tabs/:id.js`, and hot-reloads on file edits via SSE (`/api/custom-tabs/events`).
+- **Harness-Agnostic Agent Doc Scaffolder (`agentDocs.ts`):** Scaffolds `AGENTS.md`, `CLAUDE.md`, and `.director/README.md` for new projects, and non-destructively writes `docs/DIRECTOR_CONSOLE.md` + guarded `<!-- director-console:start/end -->` pointers when attaching existing repos.
+- **Game Schema Bridge (`gameData.ts`):** Lists, reads, and writes JSON/TOML/YAML/RON files under `data/` (delegating RON conversion to `data_codec` when configured).
 - **Bevy Remote Proxy (`bevyProxy.ts`):** Forwards JSON-RPC calls to `bevy_remote` (`127.0.0.1:15702`) with fast offline detection so the browser stays single-origin with zero CORS pain.
 - **Allowlisted Local Action Runner (`commands.ts`):** Executes only hardcoded action IDs (`rescan`, `linter`, `capture-views`, `refinish-preview`, `promote-seed`) — never arbitrary shell strings — returning structured exit status and live stdout/stderr output.
 - **Managed Game Process (`gameProcess.ts`) & Change Tracker (`changes.ts`):** Launches/stops/restarts `<game-dir>` via `studio.config.json`'s `commands.play` inside a detached POSIX process group with a 500-line timestamped stdout/stderr ring buffer (`/api/game/*`), and surfaces `git status` + ledger review counts (`/api/changes`).
-- **Editable Asset Pipeline (`pipeline.ts`):** Reads/writes `<game-dir>/pipeline.config.json` (`/api/pipeline`), discovers cached local LoRAs & palettes, exposes `assets/provenance.json` + `CREDITS.md` (`/api/pipeline/provenance`), and runs allowlisted `ingest-pack` & `rebuild-credits` commands.
-- **Playtest Captures & Live Watcher (`captures.ts`):** Watches `<game-dir>/docs/captures/` via `fs.watch` and pushes real-time Server-Sent Events (`/api/captures/events`), lists screenshots enriched with optional companion `<name>.meta.json` engine snapshots (`/api/captures`), proxies live capture requests (`/api/captures/snap`), saves client-cropped cutouts to `docs/captures/_crops/<id>.png` (`/api/captures/crop`), and persists configurable playtest hotkeys into `<game-dir>/studio.config.json` (`PUT /api/config/capture`).
+- **Editable Asset Pipeline (`pipeline.ts`):** Reads/writes `<game-dir>/pipeline.config.json` (`/api/pipeline`), supports Local Asset Library folder reuse, discovers cached local LoRAs & palettes, exposes `assets/provenance.json` + `CREDITS.md` (`/api/pipeline/provenance`), and runs allowlisted `ingest-pack` & `rebuild-credits` commands.
+- **Playtest Captures, Localhost Ingest & Live Watcher (`captures.ts`):** Watches `<game-dir>/docs/captures/` via `fs.watch` and pushes real-time Server-Sent Events (`/api/captures/events`), accepts localhost-only CORS PNG + `.meta.json` uploads from browser games like **TypeScript + Phaser** (`POST /api/captures/ingest`), lists screenshots enriched with companion `<name>.meta.json` engine snapshots (`/api/captures`), proxies live Bevy capture requests (`/api/captures/snap`), saves client-cropped cutouts to `docs/captures/_crops/<id>.png` (`/api/captures/crop`), and persists configurable playtest hotkeys into `<game-dir>/studio.config.json` (`PUT /api/config/capture`).
 
 ## 4. Bevy Remote Protocol (`bevy_remote`) Contract
 
@@ -78,12 +80,18 @@ Every tab is composed exclusively from shared dark-studio primitives so dynamica
 - `Lightbox` (`F` / `Esc`, `2×2` tile-seam `T`, backdrop `C`) and `HotkeyHelpModal` (`?`).
 - Hooks: `useReviewLedger()`, `useBevyRemote()`, `useHotkeys()` (auto-disabled inside inputs/textareas).
 
-## 6. Pluggable Genre Tab Registry (`studio/src/tabs/registry.ts`)
+## 6. Pluggable Tab Registry & Per-Game Custom Tabs (`studio/src/tabs/registry.ts`, `studio/src/sdk/index.ts`)
 
-Tabs register as `{ id, label, shortcut, genres, badgeCount, Component }` and are filtered dynamically by `<game-dir>/studio.config.json`:
-1. **`assets` (`1` — Always On):** Visual 2D / 3D / Audio triage, Web Audio `0.75×–1.5×` pitch stress-tester, loop toggle, staging seed selector, re-finish alpha-cutout preview.
-2. **`sprites` (`2` — 2D/2.5D):** Real sprite-sheet grid slicer, FPS/loop/ping-pong/onion-skin player, foot-anchor crosshair, frame-by-frame hitbox/hurtbox overlays, per-clip verdicts.
-3. **`levels` (`3` — Spatial/Action):** Real multi-elevation level map, room/wall/light/spawn inspector, spatial feedback pins, live Bevy camera teleport & Metal capture preview.
-4. **`combat` (`4` — Action/Roguelike):** Real 60fps Windup/Active/Recovery/Parry/Cancel frame scrubber, 2D reach/arc visualizer, stamina curve, live RON timing save & feel feedback.
-5. **`captures` (`5` — Always On):** Live playtest screenshot inbox (SSE-synced), drag-to-crop region annotation with cropped cutout export (`_crops/*.png`), configurable capture hotkeys (`\` default), screen-to-world coordinate projection, and one-click promotion to World Blueprint pins.
-6. **`pipeline` (`,` — Always On / Settings):** Source-agnostic Asset Pipeline editor for `<game-dir>/pipeline.config.json` (sourcing/tier toggles, visual models/LoRAs/prompts/pixelize/foot-anchor packer, editable ffmpeg audio DSP presets, and local `.zip`/folder Pack Ingest + `CREDITS.md`).
+Tabs register as `{ id, label, shortcut, tier, genres, badgeCount, Component }` and compose three layers:
+1. **Core Workspaces (Always On):**
+   - `assets`: Visual 2D / 3D / Audio triage, Web Audio pitch stress-tester, staging seed selector, alpha-cutout preview.
+   - `tuning`: Schema-agnostic inspector & editor for all JSON, RON, TOML, and YAML files under `data/`.
+   - `captures`: Live playtest screenshot inbox (SSE-synced, supporting both native disk captures and browser `POST /api/captures/ingest`), drag-to-crop region annotation, and screen-to-world coordinate projection.
+   - `pipeline` (`,` — Settings): Workspace modules, custom tab prompt builder, Local Asset Library folder scanner, sourcing policies, visual/audio presets, and Pack Ingest + `CREDITS.md`.
+2. **Optional Built-In Genre Labs (`studio.config.json` → `tabs`):**
+   - `sprites`: 2D sprite-sheet grid slicer, foot-anchor crosshair, frame-by-frame hitbox/hurtbox overlays.
+   - `levels`: Multi-elevation 2D room/wall/light/spawn map, spatial feedback pins, live Bevy camera teleport.
+   - `combat`: 60fps Windup/Active/Recovery/Parry/Cancel frame scrubber, 2D reach/arc visualizer, stamina curve.
+3. **Per-Game Custom Tabs (`<game-dir>/.director/tabs/*.tsx`):**
+   - Authored by any coding agent following `docs/agent/CUSTOM_TABS.md` and importing from `react` + `@director/sdk` (`SplitInspector`, `CanvasStage`, `VerdictPanel`, `Lightbox`, `useHotkeys`, `useGameData`, `useCustomReview`, `assetUrl`).
+   - Compiled via `esbuild` in the sidecar, hot-reloaded over SSE, isolated inside `CustomTabBoundary` (with **Copy Error for Agent**), and automatically persisted to `docs/review_ledger.json` (`custom_reviews`) + **Copy Review Prompt**.

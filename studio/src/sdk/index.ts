@@ -1,0 +1,260 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import * as jsxRuntime from 'react/jsx-runtime';
+import { CanvasStage } from '../design/CanvasStage.tsx';
+import { Lightbox } from '../design/Lightbox.tsx';
+import { SplitInspector } from '../design/SplitInspector.tsx';
+import { useHotkeys } from '../design/useHotkeys.ts';
+import type { ReviewLedgerApi } from '../design/useReviewLedger.ts';
+import { VerdictPanel } from '../design/VerdictPanel.tsx';
+import type {
+  ReviewStatus,
+  SimpleReviewEntry,
+  TuningFileDocument,
+  TuningFileSummary,
+} from '../shared/types.ts';
+
+export type { StudioTabContext } from '../tabs/registry.ts';
+export { CanvasStage, Lightbox, SplitInspector, useHotkeys, VerdictPanel };
+
+/**
+ * Helper to build a safe studio asset URL for images/audio inside <game-dir>/assets/.
+ */
+export function assetUrl(relPath: string): string {
+  const clean = relPath.replace(/^\/+/, '').replace(/^assets\//, '');
+  return `/api/files/asset/${clean
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/')}`;
+}
+
+export interface UseGameDataResult<T = unknown> {
+  files: TuningFileSummary[];
+  path: string;
+  setPath: (relPath: string) => void;
+  doc: TuningFileDocument | null;
+  data: T | null;
+  rawText: string;
+  loading: boolean;
+  saving: boolean;
+  dirty: boolean;
+  error: string | null;
+  setData: (next: T) => void;
+  setRawText: (next: string) => void;
+  save: (overrideData?: T) => Promise<boolean>;
+  reload: () => Promise<void>;
+}
+
+/**
+ * Ergonomic data hook for custom tabs to list, read, edit, and save files under <game-dir>/data/.
+ */
+export function useGameData<T = unknown>(initialPath = ''): UseGameDataResult<T> {
+  const [files, setFiles] = useState<TuningFileSummary[]>([]);
+  const [selectedPath, setSelectedPath] = useState(initialPath);
+  const [doc, setDoc] = useState<TuningFileDocument | null>(null);
+  const [data, setDataState] = useState<T | null>(null);
+  const [rawText, setRawTextState] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/data/all')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((payload: { files?: TuningFileSummary[] }) => {
+        const list = payload.files || [];
+        setFiles(list);
+        if (!initialPath && list.length > 0) {
+          setSelectedPath((prev) => prev || list[0].rel);
+        }
+      })
+      .catch(() => {
+        // non-fatal
+      });
+  }, [initialPath]);
+
+  const loadPath = useCallback(async (relPath: string) => {
+    if (!relPath) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const resp = await fetch(`/api/data/file?path=${encodeURIComponent(relPath)}`);
+      if (!resp.ok) {
+        const body = await resp.text();
+        throw new Error(body || `Failed to load ${relPath} (${resp.status})`);
+      }
+      const loaded = (await resp.json()) as TuningFileDocument;
+      setDoc(loaded);
+      setDataState((loaded.data as T) ?? null);
+      setRawTextState(loaded.rawText || '');
+      setDirty(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setDoc(null);
+      setDataState(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selectedPath) {
+      void loadPath(selectedPath);
+    }
+  }, [selectedPath, loadPath]);
+
+  const setData = useCallback((next: T) => {
+    setDataState(next);
+    setDirty(true);
+  }, []);
+
+  const setRawText = useCallback((next: string) => {
+    setRawTextState(next);
+    setDirty(true);
+  }, []);
+
+  const save = useCallback(
+    async (overrideData?: T): Promise<boolean> => {
+      if (!selectedPath) return false;
+      setSaving(true);
+      setError(null);
+      try {
+        const mode = doc?.mode === 'raw' ? 'raw' : 'structured';
+        const payload =
+          mode === 'structured'
+            ? {
+                path: selectedPath,
+                mode: 'structured',
+                data: overrideData !== undefined ? overrideData : data,
+                codecKind: doc?.codecKind,
+              }
+            : {
+                path: selectedPath,
+                mode: 'raw',
+                rawText,
+              };
+        const resp = await fetch('/api/data/file', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!resp.ok) {
+          throw new Error(await resp.text());
+        }
+        const saved = (await resp.json()) as TuningFileDocument;
+        setDoc(saved);
+        if (saved.mode === 'structured') {
+          setDataState((saved.data as T) ?? null);
+        }
+        setRawTextState(saved.rawText || '');
+        setDirty(false);
+        return true;
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+        return false;
+      } finally {
+        setSaving(false);
+      }
+    },
+    [selectedPath, doc, data, rawText]
+  );
+
+  const reload = useCallback(async () => {
+    if (selectedPath) {
+      await loadPath(selectedPath);
+    }
+  }, [selectedPath, loadPath]);
+
+  return {
+    files,
+    path: selectedPath,
+    setPath: setSelectedPath,
+    doc,
+    data,
+    rawText,
+    loading,
+    saving,
+    dirty,
+    error,
+    setData,
+    setRawText,
+    save,
+    reload,
+  };
+}
+
+const EMPTY_REVIEW: SimpleReviewEntry = {
+  status: 'unreviewed',
+  tags: [],
+  note: '',
+  updated_at: '',
+};
+
+export interface UseCustomReviewResult {
+  reviews: Record<string, SimpleReviewEntry>;
+  getReview: (key: string) => SimpleReviewEntry;
+  setVerdict: (
+    key: string,
+    patch: { status?: ReviewStatus; tags?: string[]; note?: string }
+  ) => Promise<void>;
+}
+
+/**
+ * Persists custom-tab item reviews under docs/review_ledger.json -> custom_reviews[tabId]
+ * and automatically wires them into tab badges and Copy Review Prompt.
+ */
+export function useCustomReview(tabId: string, ledgerApi: ReviewLedgerApi): UseCustomReviewResult {
+  const reviews = useMemo(
+    () => ledgerApi.ledger.custom_reviews?.[tabId] || {},
+    [ledgerApi.ledger.custom_reviews, tabId]
+  );
+
+  const getReview = useCallback(
+    (key: string): SimpleReviewEntry => reviews[key] || EMPTY_REVIEW,
+    [reviews]
+  );
+
+  const setVerdict = useCallback(
+    async (key: string, patch: { status?: ReviewStatus; tags?: string[]; note?: string }) => {
+      await ledgerApi.setCustomVerdict(tabId, { key, ...patch });
+    },
+    [ledgerApi, tabId]
+  );
+
+  return { reviews, getReview, setVerdict };
+}
+
+export interface DirectorSdkRuntime {
+  React: typeof React;
+  jsxRuntime: typeof jsxRuntime;
+  SplitInspector: typeof SplitInspector;
+  CanvasStage: typeof CanvasStage;
+  VerdictPanel: typeof VerdictPanel;
+  Lightbox: typeof Lightbox;
+  useHotkeys: typeof useHotkeys;
+  useGameData: typeof useGameData;
+  useCustomReview: typeof useCustomReview;
+  assetUrl: typeof assetUrl;
+}
+
+declare global {
+  interface Window {
+    __DIRECTOR_SDK__?: DirectorSdkRuntime;
+  }
+}
+
+export function registerDirectorSdkGlobal(): void {
+  if (typeof window === 'undefined') return;
+  window.__DIRECTOR_SDK__ = {
+    React,
+    jsxRuntime,
+    SplitInspector,
+    CanvasStage,
+    VerdictPanel,
+    Lightbox,
+    useHotkeys,
+    useGameData,
+    useCustomReview,
+    assetUrl,
+  };
+}

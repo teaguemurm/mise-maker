@@ -225,6 +225,68 @@ export async function snapLiveCapture(
   return { ok: true, rel, meta };
 }
 
+const MAX_INGEST_BYTES = 15 * 1024 * 1024; // 15 MB
+
+/**
+ * Ingests a PNG screenshot + optional metadata from a browser game (e.g. TS + Phaser)
+ * over localhost HTTP, writing atomically into <game-dir>/docs/captures/.
+ */
+export function ingestPlaytestCapture(
+  ctx: ResolvedStudioContext,
+  payload: {
+    pngBase64: string;
+    namePrefix?: string;
+    meta?: Partial<CaptureMeta>;
+  }
+): { ok: true; rel: string; meta: CaptureMeta | null } {
+  const rawBase64 = typeof payload.pngBase64 === 'string' ? payload.pngBase64 : '';
+  const stripped = rawBase64.replace(/^data:image\/png;base64,/, '').trim();
+  if (!stripped) {
+    throw Object.assign(new Error('Empty PNG payload'), { statusCode: 400 });
+  }
+  const buf = Buffer.from(stripped, 'base64');
+  if (buf.length === 0 || buf.length > MAX_INGEST_BYTES) {
+    throw Object.assign(new Error('Capture PNG payload out of bounds'), { statusCode: 400 });
+  }
+  const pngSig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  if (buf.length < 8 || !buf.subarray(0, 8).equals(pngSig)) {
+    throw Object.assign(new Error('Invalid PNG signature'), { statusCode: 400 });
+  }
+
+  fs.mkdirSync(ctx.capturesDir, { recursive: true });
+  const baseName = formatTimestampName(payload.namePrefix || 'playtest');
+  const rel = `${baseName}.png`;
+  const imgPath = path.join(ctx.capturesDir, rel);
+  const tmpImg = `${imgPath}.tmp`;
+  fs.writeFileSync(tmpImg, buf);
+  fs.renameSync(tmpImg, imgPath);
+
+  let savedMeta: CaptureMeta | null = null;
+  if (payload.meta && typeof payload.meta === 'object') {
+    const rawMeta = payload.meta;
+    savedMeta = {
+      captured_at: typeof rawMeta.captured_at === 'string' && rawMeta.captured_at ? rawMeta.captured_at : new Date().toISOString(),
+      source:
+        rawMeta.source === 'hotkey' || rawMeta.source === 'studio' || rawMeta.source === 'batch'
+          ? rawMeta.source
+          : 'hotkey',
+      paused_on_capture: Boolean(rawMeta.paused_on_capture),
+      level_id: typeof rawMeta.level_id === 'string' ? rawMeta.level_id : undefined,
+      room_id: typeof rawMeta.room_id === 'string' ? rawMeta.room_id : undefined,
+      camera: rawMeta.camera,
+      viewport: rawMeta.viewport,
+      player: rawMeta.player,
+      entities: Array.isArray(rawMeta.entities) ? rawMeta.entities : undefined,
+    };
+    const metaPath = path.join(ctx.capturesDir, `${baseName}.meta.json`);
+    const tmpMeta = `${metaPath}.tmp`;
+    fs.writeFileSync(tmpMeta, JSON.stringify(savedMeta, null, 2) + '\n', 'utf-8');
+    fs.renameSync(tmpMeta, metaPath);
+  }
+
+  return { ok: true, rel, meta: savedMeta };
+}
+
 export function deleteCaptureBundle(
   ctx: ResolvedStudioContext,
   cache: LedgerStateCache,
@@ -264,16 +326,18 @@ export function deleteCaptureBundle(
 }
 
 export class CaptureWatcher {
-  private ctx: ResolvedStudioContext;
+  private ctx: ResolvedStudioContext | null;
   private watcher: fs.FSWatcher | null = null;
   private clients = new Set<http.ServerResponse>();
   private debounceTimers = new Map<string, NodeJS.Timeout>();
   private heartbeat: NodeJS.Timeout;
 
-  constructor(ctx: ResolvedStudioContext) {
+  constructor(ctx: ResolvedStudioContext | null) {
     this.ctx = ctx;
-    fs.mkdirSync(ctx.capturesDir, { recursive: true });
-    this.startWatch();
+    if (ctx) {
+      fs.mkdirSync(ctx.capturesDir, { recursive: true });
+      this.startWatch();
+    }
     this.heartbeat = setInterval(() => {
       for (const client of this.clients) {
         try {
@@ -286,8 +350,10 @@ export class CaptureWatcher {
   }
 
   private startWatch(): void {
+    if (!this.ctx) return;
+    const capturesDir = this.ctx.capturesDir;
     try {
-      this.watcher = fs.watch(this.ctx.capturesDir, { persistent: false }, (_event, fileName) => {
+      this.watcher = fs.watch(capturesDir, { persistent: false }, (_event, fileName) => {
         if (!fileName) return;
         const name = String(fileName);
         if (name.startsWith('.') || name.endsWith('.tmp')) return;
@@ -301,7 +367,7 @@ export class CaptureWatcher {
           const imageRel = name.endsWith('.meta.json')
             ? `${name.slice(0, -'.meta.json'.length)}.png`
             : name;
-          const full = path.join(this.ctx.capturesDir, imageRel);
+          const full = path.join(capturesDir, imageRel);
           const exists = fs.existsSync(full);
           if (exists) {
             try {

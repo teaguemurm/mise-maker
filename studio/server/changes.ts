@@ -77,6 +77,14 @@ export async function getChangesSummary(
   const dataReviews = Object.values(ledger.data_reviews || {}).filter(
     (v) => v.status === 'redo' || v.status === 'edit'
   ).length;
+  let customReviews = 0;
+  for (const section of Object.values(ledger.custom_reviews || {})) {
+    for (const v of Object.values(section || {})) {
+      if (v.status === 'redo' || v.status === 'edit' || v.note?.trim()) {
+        customReviews += 1;
+      }
+    }
+  }
   const hasGeneralFeedback =
     Boolean(ledger.general_feedback?.trim()) ||
     Object.values(ledger.level_general_feedback || {}).some((t) => Boolean(t?.trim()));
@@ -95,6 +103,7 @@ export async function getChangesSummary(
       combatReviews,
       openCaptureIssues,
       dataReviews,
+      customReviews,
       hasGeneralFeedback,
     },
     updatedAt: new Date().toISOString(),

@@ -4,6 +4,7 @@ import {
   AUDIO_SCOPE_OPTIONS,
   createDefaultProjectRequest,
   ENGINE_PRESETS,
+  FLAGSHIP_ENGINE_IDS,
   GENRE_PRESETS,
   MILESTONE_OPTIONS,
   slugifyProjectName,
@@ -56,7 +57,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
 }) => {
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [form, setForm] = useState<CreateProjectRequest>(() =>
-    createDefaultProjectRequest(projectsApi.defaultParentDir)
+    createDefaultProjectRequest(projectsApi.defaultParentDir, projectsApi.defaultLocalLibraryPath)
   );
   const [slugEdited, setSlugEdited] = useState(false);
   const [editLocation, setEditLocation] = useState(false);
@@ -75,7 +76,9 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setStep(1);
-    setForm(createDefaultProjectRequest(projectsApi.defaultParentDir));
+    setForm(
+      createDefaultProjectRequest(projectsApi.defaultParentDir, projectsApi.defaultLocalLibraryPath)
+    );
     setSlugEdited(false);
     setEditLocation(false);
     setRefUrlDraft('');
@@ -165,7 +168,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
     });
   };
 
-  const toggleSource = (key: keyof CreateProjectRequest['sourcing']) => {
+  const toggleSource = (key: 'allow_local_library' | 'allow_drive_reuse' | 'allow_open_source' | 'allow_paid_packs' | 'allow_ai_generation' | 'sync_to_drive') => {
     setForm((prev) => ({
       ...prev,
       sourcing: {
@@ -366,8 +369,8 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
             </strong>
             <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
               {step === 4
-                ? 'Config files are ready — copy this prompt into a fresh Antigravity workspace opened on the new folder.'
-                : 'Configure your folder, tabs, asset sourcing, and references; get a tailored kickoff prompt for Antigravity.'}
+                ? 'Baseline configs & AGENTS.md / CLAUDE.md are ready — copy this prompt into Claude Code, Cursor, Codex, or Antigravity.'
+                : 'Configure your folder, flagship stack, asset sourcing, and references; get a harness-agnostic kickoff prompt.'}
             </span>
           </div>
           <button className="ghost" onClick={onClose} style={{ padding: '4px 8px', fontSize: 12 }}>
@@ -608,9 +611,14 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <label style={{ fontSize: 12, fontWeight: 600 }}>Engine / Tech Stack</label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-                  {(Object.keys(ENGINE_PRESETS) as NewGameEngine[]).map((engId) => {
+                <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+                  <label style={{ fontSize: 12, fontWeight: 600 }}>Engine / Tech Stack</label>
+                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    Flagship stacks include capture bridge &amp; blueprint guides
+                  </span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+                  {FLAGSHIP_ENGINE_IDS.map((engId) => {
                     const eng = ENGINE_PRESETS[engId];
                     const selected = form.engine === engId;
                     return (
@@ -621,8 +629,8 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                         style={{
                           flexDirection: 'column',
                           alignItems: 'flex-start',
-                          gap: 2,
-                          padding: '8px 10px',
+                          gap: 3,
+                          padding: '9px 10px',
                           textAlign: 'left',
                           borderRadius: 'var(--radius-md)',
                           background: selected ? 'var(--accent-soft)' : 'var(--bg-elevated)',
@@ -643,7 +651,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                 {form.engine === 'custom' && (
                   <input
                     type="text"
-                    placeholder="Optional: specify engine or framework (e.g. LÖVE2D, Python + Pygame, Unity, Decide with agent)…"
+                    placeholder="Optional: specify engine or framework (e.g. Godot 4, PixiJS, Three.js, Unity, LÖVE2D)…"
                     value={form.customEngine || ''}
                     onChange={(e) => setForm((prev) => ({ ...prev, customEngine: e.target.value }))}
                     style={{ width: '100%', padding: '7px 10px', fontSize: 12 }}
@@ -664,7 +672,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                       {
                         id: 'ron' as const,
                         label: 'RON + data_codec',
-                        hint: 'Strongly typed Rust game_data crate & codec binary (like Cindervault).',
+                        hint: 'Strongly typed Rust game_data crate & codec binary for validated RON editing.',
                       },
                     ].map((opt) => {
                       const selected = form.dataFormat === opt.id;
@@ -707,6 +715,49 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                     Saved directly to <span className="mono">pipeline.config.json</span> and enforced in the Kickoff Prompt.
                   </div>
                 </div>
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-md)',
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border-subtle)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+                    <label style={{ fontSize: 12, fontWeight: 600 }}>Local Asset Library Folder (Optional — Scanned First)</label>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      Pre-indexed into <span className="mono">docs/local_asset_inventory.json</span>
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    className="mono"
+                    placeholder="e.g. ~/GameAssets or ~/Downloads/kenney-packs (leave blank to skip)"
+                    value={form.sourcing.local_library_path || ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const hasPath = Boolean(val.trim());
+                      setForm((prev) => ({
+                        ...prev,
+                        sourcing: {
+                          ...prev.sourcing,
+                          local_library_path: val,
+                          allow_local_library: hasPath,
+                        },
+                        defaultVisualTier: hasPath ? 'tier0-local-library' : prev.defaultVisualTier,
+                        defaultAudioTier: hasPath ? 'tier0-local-library' : prev.defaultAudioTier,
+                      }));
+                    }}
+                    style={{ width: '100%', fontSize: 11.5, padding: '6px 9px' }}
+                  />
+                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    Point to a folder of existing packs, sprites, or SFX on your machine. During onboarding your agent scans &amp; reuses these first before downloading or generating anything new.
+                  </span>
+                </div>
+
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
                   {[
                     {
@@ -715,19 +766,19 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                       desc: 'Kenney, OpenGameArt, Freesound, Poly Pizza (auto-tracks CREDITS.md).',
                     },
                     {
-                      key: 'allow_drive_reuse' as const,
-                      title: 'Drive Asset Library Reuse',
-                      desc: 'Check & reuse approved textures, models, and audio from your Drive catalog.',
-                    },
-                    {
                       key: 'allow_ai_generation' as const,
-                      title: 'AI Generation',
+                      title: 'AI Generation (Opt-in)',
                       desc: 'Local mflux, Colab batch/LoRA, Nano Banana, TangoFlux, ACE-Step.',
                     },
                     {
                       key: 'allow_paid_packs' as const,
                       title: 'Scout Paid Packs',
                       desc: 'Allow the agent to recommend itch.io / store packs for your approval.',
+                    },
+                    {
+                      key: 'allow_drive_reuse' as const,
+                      title: 'Google Drive Catalog (Opt-in)',
+                      desc: 'Check & reuse approved textures, models, and audio from a Drive catalog.',
                     },
                   ].map((src) => {
                     const enabled = form.sourcing[src.key];
@@ -1214,7 +1265,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                 </div>
                 <textarea
                   rows={4}
-                  placeholder="Describe the core loop, player fantasy, controls, mood/references, or leave this blank and fill it in when pasting the prompt into Antigravity…"
+                  placeholder="Describe the core loop, player fantasy, controls, mood/references, or leave this blank and fill it in when pasting the prompt into your coding agent…"
                   value={form.pitch}
                   onChange={(e) => setForm((prev) => ({ ...prev, pitch: e.target.value }))}
                   style={{ width: '100%', resize: 'vertical', lineHeight: 1.45 }}
@@ -1262,7 +1313,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <label style={{ fontSize: 12, fontWeight: 600 }}>
-                    Kickoff Prompt for Antigravity
+                    Kickoff Prompt for Your Coding Agent
                   </label>
                   <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                     {form.pitch.trim()

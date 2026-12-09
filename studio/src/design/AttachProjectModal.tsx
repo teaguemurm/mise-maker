@@ -41,6 +41,15 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
   const [playCmdText, setPlayCmdText] = useState('');
   const [selectedLabs, setSelectedLabs] = useState<string[]>([]);
   const [createPipelineConfig, setCreatePipelineConfig] = useState(true);
+  const [localLibraryPath, setLocalLibraryPath] = useState('');
+  const [writeAgentDocs, setWriteAgentDocs] = useState(true);
+  const [attachedResult, setAttachedResult] = useState<{
+    config: StudioConfig;
+    createdFiles: string[];
+    integrationPrompt: string;
+  } | null>(null);
+  const [promptDraft, setPromptDraft] = useState('');
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -49,7 +58,12 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
     setAttaching(false);
     setError(null);
     setInspected(null);
-  }, [open]);
+    setLocalLibraryPath(projectsApi.defaultLocalLibraryPath || '');
+    setWriteAgentDocs(true);
+    setAttachedResult(null);
+    setPromptDraft('');
+    setCopiedPrompt(false);
+  }, [open, projectsApi.defaultLocalLibraryPath]);
 
   useHotkeys({ Escape: onClose }, open);
 
@@ -121,14 +135,28 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
         tabs: ['assets', 'tuning', ...selectedLabs, 'captures', 'pipeline'],
         playCmd: playCmd.length > 0 ? playCmd : undefined,
         createPipelineConfig,
+        localLibraryPath: localLibraryPath.trim() || undefined,
+        writeAgentDocs,
+        appendHarnessPointers: writeAgentDocs,
       };
       const res = await projectsApi.attachProject(req);
       onAttached(res.config);
-      onClose();
+      setAttachedResult(res);
+      setPromptDraft(res.integrationPrompt || '');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setAttaching(false);
+    }
+  };
+
+  const handleCopyPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(promptDraft);
+      setCopiedPrompt(true);
+      setTimeout(() => setCopiedPrompt(false), 1800);
+    } catch {
+      // clipboard blocked
     }
   };
 
@@ -182,7 +210,61 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
         </div>
 
         <div style={{ flex: 1, overflowY: 'auto', padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <form
+          {attachedResult ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'rgba(63, 185, 80, 0.1)',
+                  border: '1px solid rgba(63, 185, 80, 0.3)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 5,
+                }}
+              >
+                <strong style={{ fontSize: 13, color: 'var(--status-approved)' }}>
+                  ✓ Attached {attachedResult.config.title}
+                </strong>
+                <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-primary)', wordBreak: 'break-all' }}>
+                  {attachedResult.config.gameDir}
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                  Files added/updated:{' '}
+                  {attachedResult.createdFiles.length > 0 ? attachedResult.createdFiles.join(', ') : 'none (existing config kept)'}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <label style={{ fontSize: 12, fontWeight: 600 }}>
+                    Integration Prompt for Your Coding Agent
+                  </label>
+                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    Paste into Claude Code, Cursor, Codex, or Antigravity
+                  </span>
+                </div>
+                <textarea
+                  rows={14}
+                  value={promptDraft}
+                  onChange={(e) => setPromptDraft(e.target.value)}
+                  className="mono"
+                  style={{ width: '100%', fontSize: 11.5, lineHeight: 1.5, padding: 10, resize: 'vertical' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button type="button" className="primary" onClick={() => void handleCopyPrompt()}>
+                  {copiedPrompt ? 'Copied Prompt ✓' : 'Copy Integration Prompt'}
+                </button>
+                <button type="button" className="ghost" onClick={onClose}>
+                  Open Project in Console →
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <form
             onSubmit={(e) => {
               e.preventDefault();
               void runInspect(pathInput);
@@ -459,6 +541,18 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
                 </div>
               </div>
 
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                Local Asset Library Folder (optional — pre-scanned into docs/local_asset_inventory.json)
+                <input
+                  type="text"
+                  className="mono"
+                  placeholder="e.g. ~/GameAssets (leave blank to skip)"
+                  value={localLibraryPath}
+                  onChange={(e) => setLocalLibraryPath(e.target.value)}
+                  style={{ fontSize: 11.5 }}
+                />
+              </label>
+
               {!inspected.hasPipelineConfig && (
                 <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: 'var(--text-secondary)', cursor: 'pointer' }}>
                   <input
@@ -470,6 +564,19 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
                 </label>
               )}
 
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: 'var(--text-secondary)', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={writeAgentDocs}
+                  onChange={(e) => setWriteAgentDocs(e.target.checked)}
+                />
+                <span>
+                  Write harness-agnostic agent docs (<span className="mono">docs/DIRECTOR_CONSOLE.md</span>,{' '}
+                  <span className="mono">.director/README.md</span>, and non-destructive{' '}
+                  <span className="mono">AGENTS.md</span>/<span className="mono">CLAUDE.md</span> pointer)
+                </span>
+              </label>
+
               <div
                 style={{
                   padding: '8px 10px',
@@ -480,13 +587,8 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
                   color: 'var(--text-secondary)',
                 }}
               >
-                <strong>Non-destructive:</strong> Only <span className="mono">studio.config.json</span>
-                {createPipelineConfig && !inspected.hasPipelineConfig ? (
-                  <>
-                    {' '}and <span className="mono">pipeline.config.json</span>
-                  </>
-                ) : null}{' '}
-                (plus an empty <span className="mono">docs/captures/</span> folder if absent) will be added. Existing files are never overwritten.
+                <strong>Non-destructive:</strong> Existing configs and <span className="mono">CLAUDE.md</span> /{' '}
+                <span className="mono">AGENTS.md</span> content are never overwritten—only a small guarded pointer block is appended if opted in.
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
@@ -499,10 +601,12 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
                   disabled={attaching}
                   onClick={() => void handleAttach()}
                 >
-                  {attaching ? 'Attaching…' : 'Attach & Open Project'}
+                  {attaching ? 'Attaching…' : 'Attach & Get Integration Prompt'}
                 </button>
               </div>
             </div>
+          )}
+            </>
           )}
         </div>
       </div>

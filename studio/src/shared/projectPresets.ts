@@ -1,5 +1,7 @@
 import type {
+  AttachProjectRequest,
   CreateProjectRequest,
+  InspectProjectResponse,
   NewGameAudioScope,
   NewGameEngine,
   NewGameMilestone,
@@ -86,10 +88,19 @@ export interface EnginePreset {
 }
 
 export const ENGINE_PRESETS: Record<NewGameEngine, EnginePreset> = {
+  phaser: {
+    id: 'phaser',
+    label: 'TypeScript + Phaser',
+    subtitle: 'Flagship web stack — instant Vite hot reload, JSON tuning, and live \\ capture bridge.',
+    defaultDataFormat: 'json',
+    playCmd: ['npm', 'run', 'dev', '--', '--port', '5175'],
+    linterCmd: ['npm', 'run', 'typecheck'],
+    gitignoreLines: ['node_modules/', 'dist/', '.vite/'],
+  },
   bevy: {
     id: 'bevy',
     label: 'Rust + Bevy',
-    subtitle: 'Full Director Console support (native window, captures, optional BRP).',
+    subtitle: 'Flagship native stack — native window, JSON/RON tuning, captures, optional BRP.',
     defaultDataFormat: 'json',
     playCmd: ['cargo', 'run'],
     linterCmd: ['cargo', 'test'],
@@ -99,9 +110,9 @@ export const ENGINE_PRESETS: Record<NewGameEngine, EnginePreset> = {
   web: {
     id: 'web',
     label: 'Web (TypeScript)',
-    subtitle: 'Fast Canvas, Pixi, Phaser, or Three.js iteration in the browser.',
+    subtitle: 'Canvas, Pixi, Phaser, or Three.js iteration in the browser.',
     defaultDataFormat: 'json',
-    playCmd: ['npm', 'run', 'dev'],
+    playCmd: ['npm', 'run', 'dev', '--', '--port', '5175'],
     linterCmd: ['npm', 'run', 'typecheck'],
     gitignoreLines: ['node_modules/', 'dist/', '.vite/'],
   },
@@ -115,12 +126,14 @@ export const ENGINE_PRESETS: Record<NewGameEngine, EnginePreset> = {
   },
   custom: {
     id: 'custom',
-    label: 'Custom / Decide Later',
-    subtitle: 'Engine-agnostic setup — choose your stack with the agent.',
+    label: 'Other / Custom Stack',
+    subtitle: 'Engine-agnostic setup — choose any stack with your coding agent.',
     defaultDataFormat: 'json',
     gitignoreLines: [],
   },
 };
+
+export const FLAGSHIP_ENGINE_IDS: NewGameEngine[] = ['phaser', 'bevy', 'custom'];
 
 export interface VisualStylePreset {
   id: NewGameVisualStyle;
@@ -163,6 +176,7 @@ export interface SourcingTierChoice {
 }
 
 export const VISUAL_DEFAULT_TIERS: SourcingTierChoice[] = [
+  { value: 'tier0-local-library', label: 'Reuse from Local Asset Folder First', sourceFlag: 'allow_local_library' },
   { value: 'tier0-opensource', label: 'Open-Source / CC0 Packs First', sourceFlag: 'allow_open_source' },
   { value: 'tier0-drive', label: 'Reuse from Drive Library First', sourceFlag: 'allow_drive_reuse' },
   { value: 'tier0-paid', label: 'Scout Paid Packs First', sourceFlag: 'allow_paid_packs' },
@@ -172,6 +186,7 @@ export const VISUAL_DEFAULT_TIERS: SourcingTierChoice[] = [
 ];
 
 export const AUDIO_DEFAULT_TIERS: SourcingTierChoice[] = [
+  { value: 'tier0-local-library', label: 'Reuse from Local Asset Folder First', sourceFlag: 'allow_local_library' },
   { value: 'tier0-opensource', label: 'Open-Source / CC0 Foley First', sourceFlag: 'allow_open_source' },
   { value: 'tier0-drive', label: 'Reuse from Drive Library First', sourceFlag: 'allow_drive_reuse' },
   { value: 'tier0-paid', label: 'Scout Paid Audio Packs First', sourceFlag: 'allow_paid_packs' },
@@ -215,8 +230,12 @@ export function slugifyProjectName(title: string): string {
   return cleaned || 'new-game';
 }
 
-export function createDefaultProjectRequest(defaultParentDir = ''): CreateProjectRequest {
+export function createDefaultProjectRequest(
+  defaultParentDir = '',
+  defaultLocalLibraryPath = ''
+): CreateProjectRequest {
   const preset = GENRE_PRESETS[4]; // Strategy / Puzzle is a clean minimal non-roguelike default, easily switched
+  const hasLocalLib = Boolean(defaultLocalLibraryPath.trim());
   return {
     title: '',
     slug: '',
@@ -224,18 +243,20 @@ export function createDefaultProjectRequest(defaultParentDir = ''): CreateProjec
     genre: preset.genre,
     customGenre: '',
     tabs: [...preset.defaultTabs],
-    engine: 'bevy',
+    engine: 'phaser',
     customEngine: '',
     dataFormat: 'json',
     sourcing: {
-      allow_drive_reuse: true,
+      allow_local_library: hasLocalLib,
+      local_library_path: defaultLocalLibraryPath.trim(),
+      allow_drive_reuse: false,
       allow_open_source: true,
       allow_paid_packs: false,
-      allow_ai_generation: true,
-      sync_to_drive: true,
+      allow_ai_generation: false,
+      sync_to_drive: false,
     },
-    defaultVisualTier: 'tier0-opensource',
-    defaultAudioTier: 'tier0-opensource',
+    defaultVisualTier: hasLocalLib ? 'tier0-local-library' : 'tier0-opensource',
+    defaultAudioTier: hasLocalLib ? 'tier0-local-library' : 'tier0-opensource',
     visualStyle: preset.defaultVisualStyle,
     customVisualStyle: '',
     audioScope: 'sfx-only',
@@ -243,7 +264,7 @@ export function createDefaultProjectRequest(defaultParentDir = ''): CreateProjec
     milestone: 'greybox-first',
     customMilestone: '',
     enableCaptureHotkey: true,
-    enableCaptureViews: true,
+    enableCaptureViews: false,
     enableBevyRemote: false,
     initGit: true,
     pitch: '',
@@ -272,9 +293,14 @@ export function resolveGenreSlug(req: Pick<CreateProjectRequest, 'genre' | 'cust
 
 export function buildKickoffPrompt(
   req: CreateProjectRequest,
-  paths: { gameDir: string; toolRoot: string; savedReferenceFiles?: Array<{ rel: string; note?: string }> }
+  paths: {
+    gameDir: string;
+    toolRoot: string;
+    savedReferenceFiles?: Array<{ rel: string; note?: string }>;
+    localInventoryCreated?: boolean;
+  }
 ): string {
-  const engine = ENGINE_PRESETS[req.engine];
+  const engine = ENGINE_PRESETS[req.engine] || ENGINE_PRESETS.custom;
   const style = VISUAL_STYLE_PRESETS.find((v) => v.id === req.visualStyle);
   const audioScope = AUDIO_SCOPE_OPTIONS.find((a) => a.id === req.audioScope);
   const milestone = MILESTONE_OPTIONS.find((m) => m.id === req.milestone);
@@ -304,13 +330,19 @@ export function buildKickoffPrompt(
       ? `**Custom Milestone** — ${req.customMilestone.trim()}`
       : `**${milestone?.label || req.milestone}** — ${milestone?.summary || ''}`;
 
+  const localLibPath = (req.sourcing.local_library_path || '').trim();
+  const useLocalLib = Boolean(req.sourcing.allow_local_library && localLibPath);
+
   const enabledSources: string[] = [];
   const disabledSources: string[] = [];
   const sourceChecks: Array<[boolean, string]> = [
-    [req.sourcing.allow_drive_reuse, 'Google Drive Asset Catalog reuse'],
+    ...(localLibPath
+      ? [[useLocalLib, `Local Asset Library folder (\`${localLibPath}\`)`] as [boolean, string]]
+      : []),
     [req.sourcing.allow_open_source, 'Open-source / CC0 asset packs (Kenney, OpenGameArt, Freesound, Poly Pizza, etc.)'],
     [req.sourcing.allow_paid_packs, 'Paid packs (itch.io / asset stores — scout & link for approval)'],
-    [req.sourcing.allow_ai_generation, 'AI asset generation (local mflux / Colab / Gemini / TangoFlux / ACE-Step)'],
+    [req.sourcing.allow_drive_reuse, 'Google Drive Asset Catalog reuse'],
+    [req.sourcing.allow_ai_generation, 'AI asset generation'],
   ];
   for (const [on, desc] of sourceChecks) {
     (on ? enabledSources : disabledSources).push(desc);
@@ -323,6 +355,13 @@ export function buildKickoffPrompt(
   const pitchBlock = req.pitch.trim()
     ? req.pitch.trim()
     : '[DESCRIBE YOUR GAME HERE — core loop, player fantasy, controls, mood/vibe, and any inspirations]';
+
+  const stackDocPath =
+    req.engine === 'phaser'
+      ? `${paths.toolRoot}/docs/agent/STACK_PHASER.md`
+      : req.engine === 'bevy'
+        ? `${paths.toolRoot}/docs/agent/STACK_BEVY.md`
+        : null;
 
   const lines: string[] = [
     `# New Game Kickoff: ${req.title.trim() || req.slug}`,
@@ -341,7 +380,7 @@ export function buildKickoffPrompt(
       lines.push(`- ${ref.urlOrTitle.trim()}${note}`);
     }
     if (savedFiles.length > 0) {
-      lines.push('- **Local reference files saved in repo** (inspect with `read_file` before designing or sourcing art):');
+      lines.push('- **Local reference files saved in repo** (visually inspect these files before designing or sourcing art):');
       for (const f of savedFiles) {
         const note = f.note?.trim() ? ` — ${f.note.trim()}` : '';
         lines.push(`  - \`${f.rel}\`${note}`);
@@ -352,15 +391,15 @@ export function buildKickoffPrompt(
   }
 
   lines.push(
-    '## Workspace & Director\'s Console Setup (Already Configured)',
+    '## Workspace & Director\'s Console Setup (Already Scaffolded)',
     `- **Game Directory:** \`${paths.gameDir}\``,
-    `- **Director's Console Tooling:** \`${paths.toolRoot}\` (shared asset tools live under \`${paths.toolRoot}/tools/\`)`,
-    `- **Config Files Created:** \`studio.config.json\` and \`pipeline.config.json\` are already initialized in the game directory.`,
+    `- **Scaffolded Baseline Files:** \`studio.config.json\`, \`pipeline.config.json\`, \`AGENTS.md\`, \`CLAUDE.md\`, and \`.director/README.md\` are already initialized.`,
+    `- **Read First:** Read \`AGENTS.md\`${stackDocPath ? ` and \`${stackDocPath}\`` : ''} plus \`${paths.toolRoot}/docs/agent/CUSTOM_TABS.md\` before planning.`,
     `- **Genre:** ${genreDisplay}`,
     `- **Engine / Stack:** ${engineDisplay}`,
     `- **Data Format:** \`${req.dataFormat}\`${
       req.dataFormat === 'json'
-        ? ' (use clean JSON data files — do NOT build a `data_codec` RON bridge unless asked later)'
+        ? ' (use clean JSON files under `data/` — do NOT build a `data_codec` RON bridge unless asked later)'
         : ' (expose a zero-Bevy `game_data` crate + `data_codec` binary matching `studio.config.json`)'
     }`,
     `- **Active Studio Tabs:** \`assets\`, \`tuning\`, \`captures\`, \`pipeline\`${activeOptionalTabs.length ? `, ${activeOptionalTabs.map((t) => `\`${t}\``).join(', ')}` : ''}`,
@@ -368,7 +407,7 @@ export function buildKickoffPrompt(
 
   if (disabledOptionalTabs.length > 0) {
     lines.push(
-      `- **Disabled Studio Tabs (Do NOT scaffold schemas for these unless requested):** ${disabledOptionalTabs.map((t) => `\`${t}\``).join(', ')}`
+      `- **Disabled Built-In Labs (Do NOT scaffold schemas for these unless requested):** ${disabledOptionalTabs.map((t) => `\`${t}\``).join(', ')}`
     );
   }
 
@@ -386,26 +425,42 @@ export function buildKickoffPrompt(
     lines.push(`- **Do NOT Use:** ${disabledSources.join('; ')}`);
   }
 
+  if (useLocalLib) {
+    lines.push(
+      `- **Local Asset Library Onboarding:** ${
+        paths.localInventoryCreated
+          ? `A baseline inventory was pre-scanned into \`docs/local_asset_inventory.json\` from \`${localLibPath}\`. Inspect and enrich it with semantic tags as needed, and reuse matching assets from it before sourcing anything new.`
+          : `Scan \`${localLibPath}\` first and generate \`docs/local_asset_inventory.json\` cataloging available sprites, tilesets, audio, and licenses so we reuse local assets first.`
+      }`
+    );
+  }
+
   lines.push(
     `- **Provenance & Review:** Keep all game assets inside \`assets/\`, log external pack provenance so \`assets/CREDITS.md\` stays accurate, and respect \`pipeline.config.json\` + \`docs/review_ledger.json\`.`
   );
 
   lines.push(
     '',
-    '## First Milestone & Workflow',
+    '## First Milestone & Onboarding Plan',
     `- **Goal:** ${milestoneDisplay}`,
-    '- **Step 1 (Design Doc):** Create a concise living `docs/GAME_DESIGN.md` covering the core loop, player controls, camera/readability rules, and immediate Milestone 1 scope before writing heavy code.',
+    '- **Step 1 (Design Doc & Plan):** Create a concise living `docs/GAME_DESIGN.md` covering the core loop, player controls, camera/readability rules, and immediate Milestone 1 scope.',
     `- **Step 2 (Playable Build):** Wire the project so the configured play command (${engine.playCmd ? `\`${engine.playCmd.join(' ')}\`` : 'in `studio.config.json`'}) launches cleanly from the Director's Console **▶ Play** button.`
   );
 
   if (req.enableCaptureHotkey) {
-    lines.push(
-      '- **Playtest Screenshots:** Support a quick capture hotkey (`\\` by default, read from `studio.config.json` if desired) that saves PNG frames into `docs/captures/` so playtest feedback can be cropped and annotated in the console.'
-    );
+    if (req.engine === 'phaser' || req.engine === 'web') {
+      lines.push(
+        '- **Step 3 (Playtest Capture Bridge):** Wire `\\` (silent) and `F10` (pause+snap) via `game.renderer.snapshot(...)` POSTing `{ pngBase64, meta }` to `http://127.0.0.1:4174/api/captures/ingest` (see `STACK_PHASER.md`) so playtest frames pop straight into the **Captures** tab.'
+      );
+    } else {
+      lines.push(
+        '- **Step 3 (Playtest Screenshots):** Support `\\` (silent) and `F10` (pause+snap) saving PNG frames (+ optional `.meta.json`) into `docs/captures/` so playtest feedback can be cropped and annotated in the console.'
+      );
+    }
   }
   if (req.enableCaptureViews && req.engine === 'bevy') {
     lines.push(
-      '- **Automated Self-Vision:** Support `--capture-views` to render verification screenshots into `docs/captures/`, and visually inspect them via `read_file` before asking me to review.'
+      '- **Automated Self-Vision:** Support `--capture-views` to render verification screenshots into `docs/captures/`, and visually inspect the image files before asking me to review.'
     );
   }
   if (req.enableBevyRemote && req.engine === 'bevy') {
@@ -419,7 +474,82 @@ export function buildKickoffPrompt(
   }
 
   lines.push(
-    '- **Verification:** Run tests/typecheck and verify the app starts cleanly before inviting me to playtest.'
+    '- **Step 4 (Tailored Studio Custom Tabs):** As part of your initial plan, propose **1–2 game-specific custom Director\'s Console tabs** (to live in `.director/tabs/*.tsx` using `@director/sdk`, see `CUSTOM_TABS.md`) that will give us the highest leverage for balancing or authoring this game (e.g. Deck/Item Balancer, Wave Designer, Dialogue Inspector, Physics/Feel Tuner). Build them once our core `data/*.json` files exist.',
+    '- **Verification:** Run tests/typecheck and verify the game starts cleanly before inviting me to playtest.'
+  );
+
+  return lines.join('\n').trim() + '\n';
+}
+
+export function buildAttachIntegrationPrompt(
+  req: AttachProjectRequest,
+  inspected: InspectProjectResponse,
+  paths: {
+    gameDir: string;
+    toolRoot: string;
+    createdFiles: string[];
+    localInventoryCreated?: boolean;
+  }
+): string {
+  const engine = ENGINE_PRESETS[req.engine] || ENGINE_PRESETS.custom;
+  const stackDocPath =
+    req.engine === 'phaser'
+      ? `${paths.toolRoot}/docs/agent/STACK_PHASER.md`
+      : req.engine === 'bevy'
+        ? `${paths.toolRoot}/docs/agent/STACK_BEVY.md`
+        : null;
+  const localLibPath = (req.localLibraryPath || '').trim();
+  const playCmdStr =
+    req.playCmd && req.playCmd.length > 0
+      ? req.playCmd.join(' ')
+      : engine.playCmd
+        ? engine.playCmd.join(' ')
+        : '(configure in studio.config.json)';
+
+  const lines: string[] = [
+    `# Director's Console Integration: ${req.title || inspected.detectedTitle}`,
+    '',
+    'I just attached **Director\'s Console** to this existing game repository. Please inspect the codebase first and propose a lightweight, non-invasive integration plan before modifying core gameplay architecture.',
+    '',
+    '## Current Repo Snapshot',
+    `- **Game Directory:** \`${paths.gameDir}\``,
+    `- **Detected Engine / Stack:** ${engine.label} (\`${req.engine}\`)`,
+    `- **Assets Directory:** \`${req.assetsDir}/\` (${inspected.counts.assetFiles} files detected)`,
+    `- **Data / Tuning Directory:** \`${req.dataDir}/\` (${inspected.counts.dataFiles} files detected, format: \`${req.dataFormat}\`)`,
+    `- **Configured Play Command:** \`${playCmdStr}\``,
+    `- **Files Added/Updated:** ${paths.createdFiles.length ? paths.createdFiles.map((f) => `\`${f}\``).join(', ') : 'none (existing config kept)'}`,
+    '',
+    '## Read First',
+    '- Read `docs/DIRECTOR_CONSOLE.md` and `studio.config.json` in this repo.',
+    `- Read \`${paths.toolRoot}/docs/agent/EXISTING_PROJECT.md\` and \`${paths.toolRoot}/docs/agent/CUSTOM_TABS.md\`.`,
+  ];
+
+  if (stackDocPath) {
+    lines.push(`- Read \`${stackDocPath}\` for stack-specific capture and data-binding recipes.`);
+  }
+
+  if (localLibPath) {
+    lines.push(
+      '',
+      '## Local Asset Library',
+      paths.localInventoryCreated
+        ? `- A baseline inventory was pre-scanned into \`docs/local_asset_inventory.json\` from \`${localLibPath}\`. Inspect it and prefer reusing matching local assets before adding external packs.`
+        : `- Scan \`${localLibPath}\` and write \`docs/local_asset_inventory.json\` so we can reuse existing local assets first.`
+    );
+  }
+
+  lines.push(
+    '',
+    '## Requested Onboarding Plan (Tiered)',
+    '1. **Tier 0 Check (Zero Code Changes):** Confirm `studio.config.json` paths (`assetsDir`, `dataDir`, `commands.play`, `commands.linter`) match how this project actually builds and runs. Fix any mismatches in `studio.config.json`.',
+    `2. **Tier 1 Bindings (Playtest Captures):** Propose and wire a minimal \`\\\` (silent) and \`F10\` (pause+snap) capture hotkey:${
+      req.engine === 'phaser' || req.engine === 'web'
+        ? ' snapshot the canvas and `POST` `{ pngBase64, meta }` to `http://127.0.0.1:4174/api/captures/ingest` (see `STACK_PHASER.md`).'
+        : ' write `docs/captures/playtest_<timestamp>.png` and optional companion `.meta.json` directly on disk.'
+    }`,
+    '3. **Tier 2 Studio Mutation (Custom Tabs):** After inspecting the game\'s mechanics and data files, propose **1–2 bespoke custom tabs** (`.director/tabs/*.tsx` using `@director/sdk`) that would make iterating on this specific game dramatically faster (e.g., level/wave/card/economy/physics inspector).',
+    '',
+    'Start by inspecting the repo and replying with your concise integration plan (Tiers 0–2) and which custom tabs you recommend.'
   );
 
   return lines.join('\n').trim() + '\n';
