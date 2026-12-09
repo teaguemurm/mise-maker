@@ -18,7 +18,7 @@ Keep all edits for a game inside `<game-dir>/`. Do not modify `director-console/
 | File | Purpose |
 |---|---|
 | `studio.config.json` | Project title, genre, `assetsDir`, `dataDir`, `capturesDir`, `ledgerPath`, enabled `tabs`, `capture` hotkeys, and `commands` (`play`, `linter`, optional `captureViews`). |
-| `pipeline.config.json` | Asset sourcing rules (`allow_local_library`, `local_library_path`, `allow_open_source`, `allow_paid_packs`, `allow_ai_generation`, `allow_drive_reuse`), visual/audio presets, and review target tiers. |
+| `pipeline.config.json` | Asset sourcing rules (`allow_local_library`, `local_library_path`, `allow_open_source`, `allow_paid_packs`, `allow_ai_generation`), visual/audio presets, and review target tiers. |
 | `docs/GAME_DESIGN.md` | Living design document covering target feeling, pillars, core loop, controls, readability/art direction, current milestone scope, and Parking Lot. |
 | `docs/design_rubric.json` | Optional per-game editable rubric used when the **Design Audit** module is enabled. |
 | `docs/design_audit.json` | Structured self-analysis report written by your coding agent and triaged in the optional **Design Audit** tab. |

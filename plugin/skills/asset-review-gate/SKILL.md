@@ -24,11 +24,10 @@ If the current repository provides a project wrapper (e.g., `tools/asset_review.
 ## Mandatory 4-Step Studio Gate
 
 ### Step 1: Respect Project Sourcing & Pipeline Config (`pipeline.config.json`)
-Check `<game-dir>/pipeline.config.json` (editable in Tab `5` of the Director's Console) to see which asset channels are enabled for the project:
-- **Tier 0A — Internal Reuse:** Check the shared Drive archive (`uv run tools/drive_sync.py list --search <keyword>`) first.
-- **Tier 0B / 0C — Open-Source, CC0, or Purchased Packs:** When allowed by `pipeline.config.json`, scouting open-source/CC0 assets (Kenney, OpenGameArt, Freesound CC0, Google Fonts) or shortlisting paid packs is a first-class option alongside AI generation. Use `tools/ingest_pack.py` to normalize/finish imported packs, log provenance in `assets/provenance.json`, and update `assets/CREDITS.md`.
-- **Tiers 1–3 — Optional AI Generation:** Use local `mflux`, Colab, or Nano Banana / Audio AI when enabled and appropriate, inheriting presets/LoRAs/palettes from `pipeline.config.json`.
-- When removing an unused asset from a project workspace, verify it is archived in the central catalog with `unused`/`reusable` tags before deleting the local copy.
+Check `<game-dir>/pipeline.config.json` (editable in **Settings** of Director's Console) to see which asset channels are enabled for the project:
+- **Local Asset Library Reuse:** Check `docs/local_asset_inventory.json` (when `local_library_path` is configured) first.
+- **Open-Source, CC0, or Purchased Packs:** When allowed by `pipeline.config.json`, scouting open-source/CC0 assets (Kenney, OpenGameArt, Freesound CC0, Google Fonts) or shortlisting paid packs is a first-class option alongside AI generation. Use `tools/ingest_pack.py` to normalize/finish imported packs, log provenance in `assets/provenance.json`, and update `assets/CREDITS.md`.
+- **Optional Bring-Your-Own AI Generation:** When `allow_ai_generation` is enabled, use the project's configured local or API generator (see `docs/agent/ASSET_PIPELINE.md`), inheriting style presets, palettes, and DSP presets from `pipeline.config.json`.
 
 ### Step 2: Scan & Launch the Review Board
 After generating or staging a batch of visual or audio assets:
@@ -54,16 +53,16 @@ Route every item deterministically by modality, verdict, and `target_tier`:
 
 | Modality | Verdict | Recommended Execution |
 |---|---|---|
-| **Visual 2D (UI / Icons / Hero)** | `edit` | Targeted in-place edit (e.g., Nano Banana 3 object-level edit with `-i <raw>`, or re-finishing archived raw with `--alpha-threshold` / `--auto-cutout-bg` / `--palette`). |
-| **Visual 2D (UI / Icons / Hero)** | `redo` | Regenerate using approved project assets as style reference images (`-i`), native transparency where applicable, and crisp nearest-neighbor finishing. |
-| **Visual 2D (Tileable Surface)** | `redo` / `edit` | Re-roll with local generator + biome Setting LoRA or fix tile seams via seamless/inpaint pass; inspect in 2×2 tile mode. |
-| **Visual 3D (`.gltf` / `.glb`)** | `edit` / `redo` | Clean UVs/proportions/texel density in Blockbench MCP (or regenerate concept → Image-to-3D → decimate). |
+| **Visual 2D (UI / Icons / Hero)** | `edit` | Targeted in-place edit (e.g., object-level edit from archived raw, or re-finishing raw with `--alpha-threshold` / `--auto-cutout-bg` / `--palette`). |
+| **Visual 2D (UI / Icons / Hero)** | `redo` | Regenerate or re-source using approved project assets as style references, native transparency where applicable, and crisp nearest-neighbor finishing. |
+| **Visual 2D (Tileable Surface)** | `redo` / `edit` | Re-roll or fix tile seams via seamless/inpaint pass; inspect in 2×2 tile mode. |
+| **Visual 3D (`.gltf` / `.glb`)** | `edit` / `redo` | Clean UVs/proportions/texel density (e.g. Blockbench/Blender) or re-source/regenerate and decimate. |
 | **Audio (SFX / Vocals / Music)** | `edit` | Local DSP finishing (re-EQ preset, onset trim, fade, duration cap, pitch shift, or two-stem layering from archived raw WAV). |
 | **Audio (SFX / Vocals / Music)** | `redo` | Generate `--candidates 2` into a staging directory, pre-audition every candidate with `read_file` (zero musical bleed, clean onset/tail), then stage in `asset_review.py --staging <dir>` for final selection. |
 
-### Step 4: Replace In-Place, Sync Archive & Auto-Trigger `re-review`
+### Step 4: Replace In-Place & Auto-Trigger `re-review`
 1. Overwrite canonical filenames in-place (never append `_v2` / `_final` copies).
-2. Sync updated finished + raw files to the shared archive (e.g. `tools/drive_sync.py push ... --force`) and run engine import/tests (e.g. `godot --headless --path . --import` and test suite).
+2. Update `assets/provenance.json` / `assets/CREDITS.md` if sourcing changed, and run project tests / engine checks.
 3. Re-run `scan`:
    ```bash
    uv run "$REVIEW_TOOL" scan --scope all

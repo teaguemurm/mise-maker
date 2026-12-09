@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""Shared cross-project configuration, Drive folder taxonomy, LoRA presets, and catalog helpers."""
+"""Shared cross-project configuration, local asset cache paths, pipeline defaults, and credits helpers."""
 
 from __future__ import annotations
 
@@ -14,13 +14,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-# Verified root folder: My Drive/Assets
-DRIVE_ASSETS_ROOT_ID: str = os.environ.get(
-    "DUNGEON_DRIVE_ASSETS_ID",
-    "12HqHaoXvQlEo9xsbdTfsG1__4Xc6VkS9",
+DRIVE_ASSETS_ROOT_ID: str = (
+    os.environ.get("DIRECTOR_DRIVE_ASSETS_ID")
+    or os.environ.get("DUNGEON_DRIVE_ASSETS_ID")
+    or ""
 )
-DRIVE_MOUNT_ROOT: str = "/content/drive/MyDrive/Assets"
-COLAB_HF_CACHE_DIR: str = f"{DRIVE_MOUNT_ROOT}/_cache/hf"
 
 TOOL_ROOT: Path = Path(__file__).resolve().parent.parent
 
@@ -58,15 +56,19 @@ DEFAULT_LEVEL: str = os.environ.get(
     "STUDIO_LEVEL",
     str(_STUDIO_CFG.get("defaultLevel") or "default"),
 )
-DEFAULT_MODEL_FAMILY: str = "flux3-klein"
+DEFAULT_MODEL_FAMILY: str = "default"
 
 
 def get_local_cache_dir() -> Path:
-    """Return the local cache directory for heavy assets (LoRAs, raw textures, Drive maps)."""
-    override = os.environ.get("DUNGEON_ASSET_CACHE")
+    """Return the local cache directory for raw asset renders, palettes, and optional LoRAs."""
+    override = os.environ.get("DIRECTOR_ASSET_CACHE") or os.environ.get("DUNGEON_ASSET_CACHE")
     if override:
         return Path(override).expanduser()
-    return Path.home() / ".cache" / "dungeon-assets"
+    preferred = Path.home() / ".cache" / "director-assets"
+    legacy = Path.home() / ".cache" / "dungeon-assets"
+    if not preferred.exists() and legacy.exists():
+        return legacy
+    return preferred
 
 
 def get_drive_folder_cache_path() -> Path:
@@ -163,7 +165,7 @@ def default_init_folder_paths(
     level: str = DEFAULT_LEVEL,
     model_family: str = DEFAULT_MODEL_FAMILY,
 ) -> list[tuple[str, ...]]:
-    """Return all canonical folders created by `drive_sync.py init`."""
+    """Return canonical asset archive folder segments."""
     return [
         ("_cache", "hf"),
         ("palettes", project, level),
@@ -189,9 +191,9 @@ class SettingPreset:
     name: str
     project: str
     level: str
-    style_lora: str | None = "style_retro_albedo_v1.safetensors"
+    style_lora: str | None = None
     style_scale: float = 0.75
-    style_trigger: str = "dd_albedo"
+    style_trigger: str = ""
     setting_lora: str | None = None
     setting_scale: float = 0.65
     setting_trigger: str | None = None
@@ -199,32 +201,7 @@ class SettingPreset:
     model_family: str = DEFAULT_MODEL_FAMILY
 
 
-BUILTIN_PRESETS: dict[str, SettingPreset] = {
-    "retro-style": SettingPreset(
-        name="retro-style",
-        project=DEFAULT_PROJECT,
-        level=DEFAULT_LEVEL,
-        style_lora="style_retro_albedo_v1.safetensors",
-        style_scale=0.80,
-        style_trigger="dd_albedo",
-        setting_lora=None,
-        setting_scale=0.0,
-        setting_trigger=None,
-        palette=None,
-    ),
-    "sunken-nave": SettingPreset(
-        name="sunken-nave",
-        project="dungeon-delving",
-        level="sunken-nave",
-        style_lora="style_retro_albedo_v1.safetensors",
-        style_scale=0.75,
-        style_trigger="dd_albedo",
-        setting_lora="setting_sunken_nave_v1.safetensors",
-        setting_scale=0.65,
-        setting_trigger="sunkennave",
-        palette="sunken_nave.png",
-    ),
-}
+BUILTIN_PRESETS: dict[str, SettingPreset] = {}
 
 
 def normalize_setting_name(name: str) -> str:
@@ -232,7 +209,7 @@ def normalize_setting_name(name: str) -> str:
 
 
 def load_setting_preset(name: str) -> SettingPreset:
-    """Resolve a built-in or user-overridden setting preset from ~/.cache/dungeon-assets/presets.json."""
+    """Resolve a user-defined setting preset from ~/.cache/director-assets/presets.json."""
     key = normalize_setting_name(name)
     presets_file = get_local_cache_dir() / "presets.json"
     if presets_file.is_file():
@@ -243,8 +220,8 @@ def load_setting_preset(name: str) -> SettingPreset:
             return SettingPreset(**entry)
     if key in BUILTIN_PRESETS:
         return BUILTIN_PRESETS[key]
-    available = ", ".join(sorted(BUILTIN_PRESETS.keys()))
-    raise KeyError(f"Unknown setting preset '{name}'. Built-in presets: {available}")
+    available = ", ".join(sorted(BUILTIN_PRESETS.keys())) or "(none — define presets in presets.json)"
+    raise KeyError(f"Unknown setting preset '{name}'. Available presets: {available}")
 
 
 def parse_lora_spec(spec: str) -> tuple[str, float]:
@@ -267,7 +244,7 @@ def resolve_lora_file(
     level: str = DEFAULT_LEVEL,
     model_family: str = DEFAULT_MODEL_FAMILY,
 ) -> Path | None:
-    """Resolve a LoRA path or short filename against local filesystem and ~/.cache/dungeon-assets/loras/."""
+    """Resolve a LoRA path or short filename against local filesystem and the local asset cache."""
     candidate = Path(name_or_path).expanduser()
     if candidate.is_file():
         return candidate
@@ -414,17 +391,19 @@ class AssetCatalog:
 DEFAULT_PIPELINE_CONFIG: dict[str, Any] = {
     "version": 1,
     "sourcing": {
-        "allow_drive_reuse": True,
+        "allow_local_library": False,
+        "local_library_path": "",
+        "allow_drive_reuse": False,
         "allow_open_source": True,
-        "allow_paid_packs": True,
-        "allow_ai_generation": True,
+        "allow_paid_packs": False,
+        "allow_ai_generation": False,
         "auto_generate_credits": True,
-        "sync_to_drive": True,
+        "sync_to_drive": False,
         "preferred_licenses": ["CC0-1.0", "MIT", "Apache-2.0", "CC-BY-4.0", "Commercial"],
     },
     "visual": {
         "default_tier": "tier0-opensource",
-        "local_model": "flux3-image-klein",
+        "local_model": "",
         "gen_size": 512,
         "steps": 16,
         "quantize": 8,
@@ -468,32 +447,28 @@ DEFAULT_PIPELINE_CONFIG: dict[str, Any] = {
     },
     "target_tiers": {
         "visual": [
-            {"value": "tier0-drive", "label": "Source: Reuse from Drive Catalog", "enabled": True, "kind": "source_drive"},
-            {"value": "tier0-opensource", "label": "Source: Find Open-Source / CC0", "enabled": True, "kind": "source_open"},
-            {"value": "tier0-paid", "label": "Source: Scout Paid Pack (itch/store)", "enabled": True, "kind": "source_paid"},
-            {"value": "tier1-mflux", "label": "Gen Tier 1: Local mflux + LoRA", "enabled": True, "kind": "ai_gen"},
-            {"value": "tier2-colab", "label": "Gen Tier 2: Colab LoRA / Batch", "enabled": True, "kind": "ai_gen"},
-            {"value": "tier3-nano-banana", "label": "Gen Tier 3: Nano Banana 3", "enabled": True, "kind": "ai_gen"},
-            {"value": "pixelize-cutout", "label": "Finish: pixelize.py / Cutout", "enabled": True, "kind": "finish"},
-            {"value": "pack-spritesheet", "label": "Finish: pack_spritesheet.py", "enabled": True, "kind": "finish"},
+            {"value": "tier0-local-library", "label": "Reuse from Local Asset Folder", "enabled": True, "kind": "source_local"},
+            {"value": "tier0-opensource", "label": "Find Open-Source / CC0", "enabled": True, "kind": "source_open"},
+            {"value": "tier0-paid", "label": "Scout Paid Pack", "enabled": True, "kind": "source_paid"},
+            {"value": "ai-generate-fast", "label": "AI Generate (Fast / Local)", "enabled": True, "kind": "ai_gen"},
+            {"value": "ai-generate-hero", "label": "AI Generate (Hero / API)", "enabled": True, "kind": "ai_gen"},
+            {"value": "pixelize-cutout", "label": "Re-Finish / Cutout", "enabled": True, "kind": "finish"},
+            {"value": "pack-spritesheet", "label": "Re-Pack Sprite Sheet", "enabled": True, "kind": "finish"},
         ],
         "audio": [
-            {"value": "tier0-drive", "label": "Source: Reuse from Drive Catalog", "enabled": True, "kind": "source_drive"},
-            {"value": "tier0-opensource", "label": "Source: Find Open-Source / CC0 Foley", "enabled": True, "kind": "source_open"},
-            {"value": "tier0-paid", "label": "Source: Scout Paid Audio Pack", "enabled": True, "kind": "source_paid"},
-            {"value": "tier1-dsp", "label": "Finish Tier 1: Local ffmpeg DSP / Layer", "enabled": True, "kind": "finish"},
-            {"value": "tier2-tangoflux", "label": "Gen Tier 2: Colab TangoFlux Multi-Seed", "enabled": True, "kind": "ai_gen"},
-            {"value": "tier2-acestep", "label": "Gen Tier 2: Colab ACE-Step Music Loop", "enabled": True, "kind": "ai_gen"},
-            {"value": "tier3-lyria", "label": "Gen Tier 3: Lyria 3.5 Score", "enabled": True, "kind": "ai_gen"},
-            {"value": "tier3-tts", "label": "Gen Tier 3: Gemini TTS Vocal", "enabled": True, "kind": "ai_gen"},
+            {"value": "tier0-local-library", "label": "Reuse from Local Asset Folder", "enabled": True, "kind": "source_local"},
+            {"value": "tier0-opensource", "label": "Find Open-Source / CC0 Audio", "enabled": True, "kind": "source_open"},
+            {"value": "tier0-paid", "label": "Scout Paid Audio Pack", "enabled": True, "kind": "source_paid"},
+            {"value": "tier1-dsp", "label": "Audio Mastering / EQ", "enabled": True, "kind": "finish"},
+            {"value": "ai-sfx", "label": "AI Generate SFX / Foley", "enabled": True, "kind": "ai_gen"},
+            {"value": "ai-music-voice", "label": "AI Generate Music / Voice", "enabled": True, "kind": "ai_gen"},
         ],
         "model": [
-            {"value": "tier0-drive", "label": "Source: Reuse from Drive Catalog", "enabled": True, "kind": "source_drive"},
-            {"value": "tier0-opensource", "label": "Source: Open-Source CC0 3D Model", "enabled": True, "kind": "source_open"},
-            {"value": "tier0-paid", "label": "Source: Scout Paid 3D Pack", "enabled": True, "kind": "source_paid"},
-            {"value": "blockbench", "label": "Finish: Blockbench MCP Cleanup / UV", "enabled": True, "kind": "finish"},
-            {"value": "tier2-trellis", "label": "Gen Tier 2: TRELLIS.2 Image-to-3D", "enabled": True, "kind": "ai_gen"},
-            {"value": "tier3-concept", "label": "Gen Tier 3: Concept -> Image-to-3D", "enabled": True, "kind": "ai_gen"},
+            {"value": "tier0-local-library", "label": "Reuse from Local Asset Folder", "enabled": True, "kind": "source_local"},
+            {"value": "tier0-opensource", "label": "Find Open-Source 3D Model", "enabled": True, "kind": "source_open"},
+            {"value": "tier0-paid", "label": "Scout Paid 3D Pack", "enabled": True, "kind": "source_paid"},
+            {"value": "mesh-cleanup", "label": "Clean Up Mesh / UV", "enabled": True, "kind": "finish"},
+            {"value": "ai-3d", "label": "AI Generate 3D Model", "enabled": True, "kind": "ai_gen"},
         ],
     },
 }

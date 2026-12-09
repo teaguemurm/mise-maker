@@ -1314,9 +1314,9 @@ INDEX_HTML = r"""<!DOCTYPE html>
 const VISUAL_TAGS = ["bad-alpha","grey-box-bg","unreadable-at-scale","style-mismatch","tile-seam","baked-light","bad-text","wrong-silhouette"];
 const AUDIO_TAGS = ["musical-bleed","slow-onset","clipped-tail","too-long","too-loud","metallic-scrape","loop-seam","off-prompt"];
 const MODEL_TAGS = ["bad-uv","wrong-scale","blocky-silhouette","texel-mismatch","missing-bbmodel"];
-const VISUAL_TIERS = ["", "NB3", "NB3-Edit", "Alpha-Cutout", "mflux", "Colab-LoRA"];
-const MODEL_TIERS = ["", "Blockbench", "TRELLIS.2", "NB3-Concept"];
-const AUDIO_TIERS = ["", "TangoFlux", "GenAudio-DSP", "ACE-Step", "Lyria3.5", "Gemini-TTS"];
+const VISUAL_TIERS = ["", "Local-Library", "Open-Source", "Paid-Pack", "AI-Fast", "AI-Hero", "Re-Finish", "Re-Pack"];
+const MODEL_TIERS = ["", "Local-Library", "Open-Source", "Paid-Pack", "Mesh-Cleanup", "AI-3D"];
+const AUDIO_TIERS = ["", "Local-Library", "Open-Source", "Paid-Pack", "Audio-DSP", "AI-SFX", "AI-Music-Voice"];
 
 const TABS = [
   { id: "all", label: "All" },

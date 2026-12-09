@@ -384,6 +384,7 @@ describe('projects server module', () => {
       const agentsMd = fs.readFileSync(path.join(res.project.gameDir, 'AGENTS.md'), 'utf-8');
       assert.match(agentsMd, /STACK_PHASER\.md/);
       assert.match(agentsMd, /CUSTOM_TABS\.md/);
+      assert.match(agentsMd, /ASSET_PIPELINE\.md/);
 
       assert.match(res.kickoffPrompt, /STACK_PHASER\.md/);
       assert.match(res.kickoffPrompt, /local_asset_inventory\.json/);

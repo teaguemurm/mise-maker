@@ -37,5 +37,5 @@ Design cohesive, tactile, memorable indie games anchored in deliberate player ch
 ## 5. Cohesive Visual & Audio Production Discipline
 - **Anti-Soup Cohesion:** Lock each biome/zone to a disciplined master palette, consistent texel density, flat evenly-lit albedo textures (letting real-time lighting do the shading), and deliberate post-grading.
 - **Physical Dry-Foley Audio:** Design SFX around real-world physical materials (air, wood, bone, leather, steel) with zero unintended musical bleed so pitch-varied combat sounds tactile rather than tonal.
-- **Reuse-First Catalog Check:** Before generating a new visual or audio asset, always search the shared asset archive/catalog (`catalog.json` / `drive_sync.py list --search ...`) to reuse existing or archived unused assets first.
+- **Reuse-First Check:** Before downloading or generating a new visual or audio asset, check any configured Local Asset Library inventory (`docs/local_asset_inventory.json`) and existing project assets first.
 - **Mandatory Human QA Gate:** Route every new or revised visual and audio asset batch through **`asset-review-gate`** (`asset_review.py`) to inspect scale, transparency, seams, audio transients, loop points, and pitch stability before marking work complete.

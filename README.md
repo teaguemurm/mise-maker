@@ -51,9 +51,10 @@ STUDIO_GAME_DIR=/path/to/your-game npm start
 
 ## Docs & Optional Integrations
 - **[docs/agent/WORKFLOW.md](docs/agent/WORKFLOW.md):** Harness-agnostic workflow & ledger contract.
+- **[docs/agent/ASSET_PIPELINE.md](docs/agent/ASSET_PIPELINE.md):** Bring-Your-Own asset generation pipeline contract & blueprints (with one-click setup prompts in **Settings → Sourcing & Approaches**).
 - **[docs/agent/CUSTOM_TABS.md](docs/agent/CUSTOM_TABS.md):** Per-game `.director/tabs/*.tsx` & `@director/sdk` authoring guide.
 - **[docs/agent/STACK_PHASER.md](docs/agent/STACK_PHASER.md)** & **[docs/agent/STACK_BEVY.md](docs/agent/STACK_BEVY.md):** Flagship stack blueprints.
 - **[ARCHITECTURE.md](ARCHITECTURE.md):** System architecture, `studio.config.json` schema, and API routes.
-- **[PIPELINE.md](PIPELINE.md):** Optional 3-tier visual/audio asset generation & sprite packing (`uv` / Python).
+- **[PIPELINE.md](PIPELINE.md):** Universal visual/audio finishing, pack ingest, and `CREDITS.md` tools (`uv` / Python).
 - **[ROADMAP.md](ROADMAP.md):** Planned future capabilities.
 - **Optional Antigravity Plugin:** `./scripts/install_plugin.sh` installs the optional Antigravity skill pack into `~/.gemini/config/plugins/indie-game-studio`.

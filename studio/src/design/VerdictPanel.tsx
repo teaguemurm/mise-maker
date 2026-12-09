@@ -4,31 +4,32 @@ import { Disclosure } from './Disclosure.tsx';
 
 const VISUAL_TIERS = [
   { value: '', label: 'Auto (Agent decides)' },
-  { value: 'tier0-drive', label: 'Reuse from Library' },
+  { value: 'tier0-local-library', label: 'Reuse from Local Asset Folder' },
   { value: 'tier0-opensource', label: 'Find Open-Source / CC0' },
   { value: 'tier0-paid', label: 'Scout Paid Pack' },
-  { value: 'tier1-mflux', label: 'Generate Locally' },
-  { value: 'tier3-nano-banana', label: 'AI Hero Generation' },
+  { value: 'ai-generate-fast', label: 'AI Generate (Fast / Local)' },
+  { value: 'ai-generate-hero', label: 'AI Generate (Hero / API)' },
   { value: 'pixelize-cutout', label: 'Re-Finish / Cutout' },
   { value: 'pack-spritesheet', label: 'Re-Pack Sprite Sheet' },
 ];
 
 const MODEL_TIERS = [
   { value: '', label: 'Auto (Agent decides)' },
+  { value: 'tier0-local-library', label: 'Reuse from Local Asset Folder' },
   { value: 'tier0-opensource', label: 'Find Open-Source 3D Model' },
   { value: 'tier0-paid', label: 'Scout Paid 3D Pack' },
-  { value: 'blockbench', label: 'Clean Up Mesh / UV' },
-  { value: 'tier2-trellis', label: 'Generate 3D from Concept' },
+  { value: 'mesh-cleanup', label: 'Clean Up Mesh / UV' },
+  { value: 'ai-3d', label: 'AI Generate 3D Model' },
 ];
 
 const AUDIO_TIERS = [
   { value: '', label: 'Auto (Agent decides)' },
-  { value: 'tier0-drive', label: 'Reuse from Library' },
-  { value: 'tier0-opensource', label: 'Find Open-Source Foley' },
+  { value: 'tier0-local-library', label: 'Reuse from Local Asset Folder' },
+  { value: 'tier0-opensource', label: 'Find Open-Source / CC0 Audio' },
   { value: 'tier0-paid', label: 'Scout Paid Audio Pack' },
   { value: 'tier1-dsp', label: 'Audio Mastering / EQ' },
-  { value: 'tier2-tangoflux', label: 'Generate Foley Candidates' },
-  { value: 'tier3-lyria', label: 'Generate Music Score' },
+  { value: 'ai-sfx', label: 'AI Generate SFX / Foley' },
+  { value: 'ai-music-voice', label: 'AI Generate Music / Voice' },
 ];
 
 const TAGS_BY_MODALITY: Record<

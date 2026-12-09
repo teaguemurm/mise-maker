@@ -759,7 +759,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                   </span>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
                   {[
                     {
                       key: 'allow_open_source' as const,
@@ -767,19 +767,14 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                       desc: 'Kenney, OpenGameArt, Freesound, Poly Pizza (auto-tracks CREDITS.md).',
                     },
                     {
-                      key: 'allow_ai_generation' as const,
-                      title: 'AI Generation (Opt-in)',
-                      desc: 'Local mflux, Colab batch/LoRA, Nano Banana, TangoFlux, ACE-Step.',
-                    },
-                    {
                       key: 'allow_paid_packs' as const,
                       title: 'Scout Paid Packs',
                       desc: 'Allow the agent to recommend itch.io / store packs for your approval.',
                     },
                     {
-                      key: 'allow_drive_reuse' as const,
-                      title: 'Google Drive Catalog (Opt-in)',
-                      desc: 'Check & reuse approved textures, models, and audio from a Drive catalog.',
+                      key: 'allow_ai_generation' as const,
+                      title: 'AI Generation (Opt-in)',
+                      desc: 'Bring your own local or API generators (setup prompt in Settings).',
                     },
                   ].map((src) => {
                     const enabled = form.sourcing[src.key];

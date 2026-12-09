@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { buildLabSetupBundle } from '../src/shared/labSetupPrompts.ts';
+import {
+  ASSET_PIPELINE_RECIPES,
+  buildAssetPipelineSetupPrompt,
+  buildLabSetupBundle,
+} from '../src/shared/labSetupPrompts.ts';
 import { buildKickoffPrompt, createDefaultProjectRequest } from '../src/shared/projectPresets.ts';
 import type { StudioConfig } from '../src/shared/types.ts';
 
@@ -51,5 +55,29 @@ describe('centralized labSetupPrompts & genre kickoff contracts', () => {
     assert.match(prompt, /SIMULATIONS\.md/);
     assert.match(prompt, /WORLD_GRID\.md/);
     assert.ok(!prompt.includes('NARRATIVE.md'));
+    assert.ok(!prompt.includes('ASSET_PIPELINE.md'));
+
+    req.sourcing.allow_ai_generation = true;
+    const aiPrompt = buildKickoffPrompt(req, {
+      gameDir: '/tmp/games/starlight',
+      toolRoot: '/tmp/director-console',
+    });
+    assert.match(aiPrompt, /ASSET_PIPELINE\.md/);
+  });
+
+  it('builds tailored Bring-Your-Own Asset Pipeline setup prompts for every recipe', () => {
+    assert.equal(ASSET_PIPELINE_RECIPES.length, 4);
+    for (const recipe of ASSET_PIPELINE_RECIPES) {
+      const prompt = buildAssetPipelineSetupPrompt({
+        recipeId: recipe.id,
+        config: MOCK_CONFIG,
+        customTools: 'Gemini API + ElevenLabs',
+        toolRoot: '/tmp/director-console',
+      });
+      assert.ok(prompt.includes('Starlight Tactics'));
+      assert.ok(prompt.includes('/tmp/director-console/docs/agent/ASSET_PIPELINE.md'));
+      assert.ok(prompt.includes('Gemini API + ElevenLabs'));
+      assert.ok(prompt.includes(recipe.label));
+    }
   });
 });

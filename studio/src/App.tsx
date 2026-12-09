@@ -207,28 +207,37 @@ export const App: React.FC = () => {
   }, []);
 
   const updateTabsConfig = useCallback(async (tabs: string[]) => {
-    setConfig((prev) =>
-      prev
-        ? {
-            ...prev,
-            tabs,
-          }
-        : prev
-    );
+    let previousTabs: string[] | null = null;
+    setConfig((prev) => {
+      if (!prev) return prev;
+      previousTabs = prev.tabs;
+      return { ...prev, tabs };
+    });
+    const rollback = () => {
+      if (previousTabs) {
+        const revert = previousTabs;
+        setConfig((prev) => (prev ? { ...prev, tabs: revert } : prev));
+      }
+    };
+    let resp: Response;
     try {
-      const resp = await fetch('/api/config/tabs', {
+      resp = await fetch('/api/config/tabs', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ tabs }),
       });
-      if (resp.ok) {
-        const data = (await resp.json()) as { config?: StudioConfig; tabs?: string[] };
-        if (data.config) setConfig(data.config);
-        else if (data.tabs) setConfig((prev) => (prev ? { ...prev, tabs: data.tabs! } : prev));
-      }
-    } catch {
-      // keep optimistic update
+    } catch (err) {
+      rollback();
+      throw err;
     }
+    if (!resp.ok) {
+      rollback();
+      const errText = await resp.text().catch(() => resp.statusText);
+      throw new Error(errText || `HTTP ${resp.status}`);
+    }
+    const data = (await resp.json()) as { config?: StudioConfig; tabs?: string[] };
+    if (data.config) setConfig(data.config);
+    else if (data.tabs) setConfig((prev) => (prev ? { ...prev, tabs: data.tabs! } : prev));
   }, []);
 
   const handleSwitchProject = useCallback(

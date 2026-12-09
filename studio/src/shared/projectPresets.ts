@@ -178,20 +178,17 @@ export interface SourcingTierChoice {
 export const VISUAL_DEFAULT_TIERS: SourcingTierChoice[] = [
   { value: 'tier0-local-library', label: 'Reuse from Local Asset Folder First', sourceFlag: 'allow_local_library' },
   { value: 'tier0-opensource', label: 'Open-Source / CC0 Packs First', sourceFlag: 'allow_open_source' },
-  { value: 'tier0-drive', label: 'Reuse from Drive Library First', sourceFlag: 'allow_drive_reuse' },
   { value: 'tier0-paid', label: 'Scout Paid Packs First', sourceFlag: 'allow_paid_packs' },
-  { value: 'tier1-mflux', label: 'Local AI Generation (mflux)', sourceFlag: 'allow_ai_generation' },
-  { value: 'tier2-colab', label: 'Cloud GPU Batch / LoRA (Colab)', sourceFlag: 'allow_ai_generation' },
-  { value: 'tier3-nano-banana', label: 'AI Hero Generation (Nano Banana)', sourceFlag: 'allow_ai_generation' },
+  { value: 'ai-generate-fast', label: 'AI Generation (Fast / Local)', sourceFlag: 'allow_ai_generation' },
+  { value: 'ai-generate-hero', label: 'AI Generation (Hero / API)', sourceFlag: 'allow_ai_generation' },
 ];
 
 export const AUDIO_DEFAULT_TIERS: SourcingTierChoice[] = [
   { value: 'tier0-local-library', label: 'Reuse from Local Asset Folder First', sourceFlag: 'allow_local_library' },
-  { value: 'tier0-opensource', label: 'Open-Source / CC0 Foley First', sourceFlag: 'allow_open_source' },
-  { value: 'tier0-drive', label: 'Reuse from Drive Library First', sourceFlag: 'allow_drive_reuse' },
+  { value: 'tier0-opensource', label: 'Open-Source / CC0 Audio First', sourceFlag: 'allow_open_source' },
   { value: 'tier0-paid', label: 'Scout Paid Audio Packs First', sourceFlag: 'allow_paid_packs' },
-  { value: 'tier2-tangoflux', label: 'AI Foley Generation (TangoFlux)', sourceFlag: 'allow_ai_generation' },
-  { value: 'tier2-acestep', label: 'AI Music Loops (ACE-Step)', sourceFlag: 'allow_ai_generation' },
+  { value: 'ai-sfx', label: 'AI SFX / Foley Generation', sourceFlag: 'allow_ai_generation' },
+  { value: 'ai-music-voice', label: 'AI Music / Voice Generation', sourceFlag: 'allow_ai_generation' },
   { value: 'tier1-dsp', label: 'Local Procedural / ffmpeg DSP' },
 ];
 
@@ -341,8 +338,7 @@ export function buildKickoffPrompt(
       : []),
     [req.sourcing.allow_open_source, 'Open-source / CC0 asset packs (Kenney, OpenGameArt, Freesound, Poly Pizza, etc.)'],
     [req.sourcing.allow_paid_packs, 'Paid packs (itch.io / asset stores — scout & link for approval)'],
-    [req.sourcing.allow_drive_reuse, 'Google Drive Asset Catalog reuse'],
-    [req.sourcing.allow_ai_generation, 'AI asset generation'],
+    [req.sourcing.allow_ai_generation, 'AI asset generation (bring-your-own local or API pipeline)'],
   ];
   for (const [on, desc] of sourceChecks) {
     (on ? enabledSources : disabledSources).push(desc);
@@ -434,6 +430,12 @@ export function buildKickoffPrompt(
 
   if (disabledSources.length > 0) {
     lines.push(`- **Do NOT Use:** ${disabledSources.join('; ')}`);
+  }
+
+  if (req.sourcing.allow_ai_generation) {
+    lines.push(
+      `- **Bring-Your-Own Asset Pipeline Guide:** Read \`${paths.toolRoot}/docs/agent/ASSET_PIPELINE.md\` if you need to wire local or cloud API generators into \`scripts/\` and \`pipeline.config.json\`.`
+    );
   }
 
   if (useLocalLib) {

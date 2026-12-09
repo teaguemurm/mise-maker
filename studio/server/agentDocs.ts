@@ -50,6 +50,7 @@ function buildDirectorReadme(toolRoot: string): string {
 
 function buildNewProjectAgentsMd(opts: AgentDocsOptions): string {
   const workflowDoc = path.join(opts.toolRoot, 'docs', 'agent', 'WORKFLOW.md');
+  const assetPipelineDoc = path.join(opts.toolRoot, 'docs', 'agent', 'ASSET_PIPELINE.md');
   const customTabsDoc = path.join(opts.toolRoot, 'docs', 'agent', 'CUSTOM_TABS.md');
   const designAuditDoc = path.join(opts.toolRoot, 'docs', 'agent', 'DESIGN_AUDIT.md');
   const simulationsDoc = path.join(opts.toolRoot, 'docs', 'agent', 'SIMULATIONS.md');
@@ -92,6 +93,7 @@ function buildNewProjectAgentsMd(opts: AgentDocsOptions): string {
     '',
     '## Reference Guides (in Director\'s Console)',
     `- Workflow & Ledger Contract: \`${workflowDoc}\``,
+    `- Bring-Your-Own Asset Pipeline Contract: \`${assetPipelineDoc}\``,
     `- Custom Tab Authoring Kit (\`@director/sdk\`): \`${customTabsDoc}\``,
     `- Optional Design Self-Analysis Contract: \`${designAuditDoc}\``,
     `- Optional Lab Contracts: \`${simulationsDoc}\`, \`${actionFeelDoc}\`, \`${narrativeDoc}\`, \`${worldGridDoc}\``,
@@ -107,6 +109,7 @@ function buildNewProjectAgentsMd(opts: AgentDocsOptions): string {
 
 function buildAttachGuideMd(opts: AgentDocsOptions): string {
   const workflowDoc = path.join(opts.toolRoot, 'docs', 'agent', 'WORKFLOW.md');
+  const assetPipelineDoc = path.join(opts.toolRoot, 'docs', 'agent', 'ASSET_PIPELINE.md');
   const existingDoc = path.join(opts.toolRoot, 'docs', 'agent', 'EXISTING_PROJECT.md');
   const customTabsDoc = path.join(opts.toolRoot, 'docs', 'agent', 'CUSTOM_TABS.md');
   const designAuditDoc = path.join(opts.toolRoot, 'docs', 'agent', 'DESIGN_AUDIT.md');
@@ -147,6 +150,7 @@ function buildAttachGuideMd(opts: AgentDocsOptions): string {
     '## Reference Guides (in Director\'s Console)',
     `- Existing Project Integration Guide: \`${existingDoc}\``,
     `- Workflow & Ledger Contract: \`${workflowDoc}\``,
+    `- Bring-Your-Own Asset Pipeline Contract: \`${assetPipelineDoc}\``,
     `- Custom Tab Authoring Kit (\`@director/sdk\`): \`${customTabsDoc}\``,
     `- Optional Design Self-Analysis Contract: \`${designAuditDoc}\``,
     `- Optional Lab Contracts: \`${simulationsDoc}\`, \`${actionFeelDoc}\`, \`${narrativeDoc}\`, \`${worldGridDoc}\``,

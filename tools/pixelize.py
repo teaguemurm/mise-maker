@@ -222,7 +222,7 @@ def parse_args() -> argparse.Namespace:
         "--input",
         required=True,
         type=Path,
-        help="Path to the source image (from mflux, Nano Banana, etc.).",
+        help="Path to the source image (from any generator, asset pack, or editor).",
     )
     parser.add_argument(
         "--output",

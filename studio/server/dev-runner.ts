@@ -4,7 +4,13 @@ import { STUDIO_ROOT, tryResolveGameDir } from './config.ts';
 const extraArgs = process.argv.slice(2);
 const gameDir = tryResolveGameDir(extraArgs);
 const env: NodeJS.ProcessEnv = { ...process.env };
-const sidecarArgs = ['--experimental-strip-types', 'server/index.ts'];
+const sidecarArgs = [
+  '--watch-path=server',
+  '--watch-path=src/shared',
+  '--watch-preserve-output',
+  '--experimental-strip-types',
+  'server/index.ts',
+];
 
 if (gameDir) {
   env.STUDIO_GAME_DIR = gameDir;

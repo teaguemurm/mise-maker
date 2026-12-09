@@ -13,7 +13,7 @@ description: >-
 Build and iterate on Rust + Bevy games where the **agent owns 100% of code, schemas, physics, shaders, and linters**, while the developer's sole interface is the **Web Director's Console** (`director-console/studio/`) plus playtesting the native Bevy window.
 
 ## 1. Two-Repo Boundary
-- **Tool Repo (`director-console/`):** Reusable Web Director's Console (`studio/`), shared 3-tier asset pipeline (`tools/`), and reusable Antigravity skills (`plugin/`). Launch against any game via:
+- **Tool Repo (`director-console/`):** Reusable Web Director's Console (`studio/`), shared finishing & pack-ingest tools (`tools/`), and reusable skills (`plugin/`). Launch against any game via:
   ```bash
   cd /path/to/director-console/studio
   npm run dev -- --game-dir /path/to/your-game
@@ -34,7 +34,7 @@ Before inviting the developer to inspect a milestone:
 3. Visually inspect every screenshot in `<game-dir>/docs/captures/*.png` via `read_file` to verify crisp pixel-art texels, silhouette contrast, lighting, and camera framing.
 
 ## 4. Pixel-Art Sprite Sheet Discipline
-- Generate sprites only through the approved 3-tier pipeline (`mflux` / Colab / Nano Banana 3 -> `tools/pixelize.py`).
+- Source or generate sprites strictly according to `pipeline.config.json` (and finish via `tools/pixelize.py` when using pixel art).
 - Pack and align animation frames with `tools/pack_spritesheet.py` so every frame lands on an exact pixel grid with a consistent bottom-center foot anchor (zero jitter).
 - Verify hitboxes, hurtboxes, and foot-anchor crosshairs in the **Sprite Sheet & Animation Lab** tab.
 
@@ -43,4 +43,4 @@ When the developer says *"process the queue"* (or pastes the output of **Copy Re
 1. Read `<game-dir>/docs/review_ledger.json` (containing `assets`, `animation_reviews`, `level_pins`, `combat_reviews`, `capture_reviews`, and `tool_feedback`).
 2. **Playtest Screenshot & Crop Annotations (`capture_reviews`):** When open annotations exist, inspect both the full frame (`docs/captures/<rel>`) and any saved crop cutout (`docs/captures/_crops/<id>.png`) via `read_file`, using the attached world coordinates, room/level metadata, and nearby entities to locate the exact asset, level object, or code responsible.
 3. **Feedback Semantics:** Treat all notes as **Feedback for Agent**. Never paste raw negative critique verbatim into image/audio generation prompts (avoids negative-prompt leakage). Translate critiques into clean positive physical descriptions, approved style reference images, or targeted DSP/RON parameter updates.
-4. Replace revised assets **in-place** (never `_v2`), push with `drive_sync.py push ... --force`, re-run `tools/asset_review.py scan --game-dir <game-dir> --scope all` (SHA-256 automatically flips changed assets to `re-review` while preserving `previous_notes`), and re-run `cargo test` + `--capture-views`.
+4. Replace revised assets **in-place** (never `_v2`), re-run `tools/asset_review.py scan --game-dir <game-dir> --scope all` (or refresh in Director's Console; SHA-256 automatically flips changed assets to `re-review` while preserving `previous_notes`), and re-run `cargo test` + `--capture-views`.

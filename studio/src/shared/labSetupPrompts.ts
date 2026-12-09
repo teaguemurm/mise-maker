@@ -239,6 +239,103 @@ export function buildLabSetupBundle(
   };
 }
 
+export type AssetPipelineRecipeId =
+  | 'cloud-api'
+  | 'local-gpu'
+  | 'packs-procedural'
+  | 'custom-worker';
+
+export interface AssetPipelineRecipe {
+  id: AssetPipelineRecipeId;
+  label: string;
+  summary: string;
+  placeholder: string;
+}
+
+export const ASSET_PIPELINE_RECIPES: AssetPipelineRecipe[] = [
+  {
+    id: 'cloud-api',
+    label: 'Cloud API Generators',
+    summary: 'OpenAI, Gemini, fal.ai, Replicate, ElevenLabs, or Meshy via .env API keys + local finishing.',
+    placeholder: 'e.g. Gemini Imagen + ElevenLabs SFX, or OpenAI gpt-image-1',
+  },
+  {
+    id: 'local-gpu',
+    label: 'Local GPU / Apple Silicon',
+    summary: 'ComfyUI, mflux, SD WebUI, or local audio tools running on your machine + palette/DSP finishing.',
+    placeholder: 'e.g. Local ComfyUI on :8188 (Flux) + ffmpeg DSP',
+  },
+  {
+    id: 'packs-procedural',
+    label: 'CC0 Packs & Procedural Only',
+    summary: 'Zero AI — Kenney / OpenGameArt / Freesound / local packs + procedural scripts + auto CREDITS.md.',
+    placeholder: 'e.g. Kenney CC0 packs + procedural Web Audio SFX',
+  },
+  {
+    id: 'custom-worker',
+    label: 'Custom Cloud GPU / Worker',
+    summary: 'Modal, RunPod, Hugging Face Endpoints, or custom batch workers wired to staging + finishing.',
+    placeholder: 'e.g. Modal GPU worker for batch sprites + TRELLIS 3D',
+  },
+];
+
+export interface BuildAssetPipelinePromptOptions {
+  recipeId: AssetPipelineRecipeId;
+  config: StudioConfig;
+  customTools?: string;
+  toolRoot?: string;
+}
+
+export function buildAssetPipelineSetupPrompt(opts: BuildAssetPipelinePromptOptions): string {
+  const { recipeId, config, customTools, toolRoot } = opts;
+  const doc = docPath(toolRoot, 'docs/agent/ASSET_PIPELINE.md');
+  const recipe = ASSET_PIPELINE_RECIPES.find((r) => r.id === recipeId) || ASSET_PIPELINE_RECIPES[0];
+  const hdr = projectHeader(config);
+  const assetsDir = config.assetsDir || 'assets';
+  const toolsNote = customTools?.trim()
+    ? customTools.trim()
+    : 'Ask me which API keys, local tools, or asset packs I have available if not already configured.';
+
+  const recipeGuidance: Record<AssetPipelineRecipeId, string[]> = {
+    'cloud-api': [
+      '- Follow **Blueprint A (Cloud API Generators)** in the contract doc.',
+      '- Scaffold a lightweight project-local generator script under `scripts/` (matching this repo\'s language/runtime) plus `.env.example` for API keys (never commit `.env`).',
+      '- Pipe raw generated images/audio through Director\'s Console finishing tools (`pixelize.py`, `pack_spritesheet.py`, `gen_audio.py finish`) when enabled so style, palette, and LUFS loudness stay cohesive.',
+    ],
+    'local-gpu': [
+      '- Follow **Blueprint B (Local GPU / Apple Silicon)** in the contract doc.',
+      '- Detect or verify the local server/CLI (e.g. ComfyUI, mflux, SD WebUI) and print a clear install/launch hint if unreachable.',
+      '- Scaffold `scripts/` to read style prompts, optional LoRAs, and pixelize/DSP presets from `pipeline.config.json`, preserve raw renders in a gitignored cache, and output finished files into `' + assetsDir + '/`.',
+    ],
+    'packs-procedural': [
+      '- Follow **Blueprint C (Zero-AI Packs & Procedural Assets)** in the contract doc.',
+      '- Keep `sourcing.allow_ai_generation` set to `false` in `pipeline.config.json`.',
+      '- Wire up local pack ingestion (`ingest_pack.py` -> `assets/provenance.json` + `assets/CREDITS.md`) and/or a deterministic procedural asset build script under `scripts/` using the finishing settings in `pipeline.config.json`.',
+    ],
+    'custom-worker': [
+      '- Follow **Blueprint D (Custom Cloud GPU / Batch Worker)** in the contract doc.',
+      '- Scaffold `scripts/` to package job manifests from `pipeline.config.json`, invoke the remote worker, download raw renders to a gitignored cache, stage multi-seed candidates into `' + assetsDir + '/_staging/`, and run local finishing before review.',
+    ],
+  };
+
+  return [
+    `# Set Up Custom Asset Pipeline: ${recipe.label}`,
+    '',
+    `Project: ${hdr}`,
+    `Assets Directory: \`${assetsDir}/\``,
+    `Preferred Tools / Providers: ${toolsNote}`,
+    '',
+    `Please set up a clean, reusable asset pipeline inside this game repo (without modifying \`director-console\` core files) wired to \`pipeline.config.json\` and the **Asset Review Gate**.`,
+    '',
+    '## Steps',
+    `1. Read the Bring-Your-Own Asset Pipeline contract at \`${doc}\`.`,
+    ...recipeGuidance[recipeId],
+    `2. Update \`pipeline.config.json\` → \`target_tiers\` (\`visual\`, \`audio\`, \`model\`) so the **Asset Review Gate** dropdown lists our actual configured workflows and providers cleanly.`,
+    `3. Run a quick smoke test producing one sample asset into \`${assetsDir}/\` (or \`${assetsDir}/_staging/\`) and verify it appears cleanly in Director's Console **Asset Review Gate**.`,
+    '4. Document the exact one-line commands in our repo\'s `README.md` or `AGENTS.md` so we can re-run or revise assets in place on demand.',
+  ].join('\n');
+}
+
 export async function copyPromptText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);

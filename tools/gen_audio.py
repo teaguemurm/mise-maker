@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["soundfile"]
 # ///
-"""Tier 1 local audio finishing, foley variation/layering, candidate promotion, and Tier 3 CLI wrapper."""
+"""Local audio finishing (ffmpeg DSP), foley variation/layering, staging candidate promotion, and optional CLI hooks."""
 
 from __future__ import annotations
 
@@ -20,14 +20,13 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from colab_audio import (  # noqa: E402
+from audio_master import (  # noqa: E402
     _encode_wav_to_ogg_vorbis,
     find_ffmpeg,
     finish_sfx_clip,
     master_music_loop,
     probe_audio_duration,
     probe_audio_peak_db,
-    push_to_drive,
 )
 from pipeline_config import (  # noqa: E402
     DEFAULT_LEVEL,
@@ -36,7 +35,46 @@ from pipeline_config import (  # noqa: E402
     load_pipeline_config,
 )
 
-# Battle-tested finishing presets matching our retro dark-fantasy crypt mix.
+
+def _maybe_push_to_drive(
+    path: Path,
+    *,
+    kind: str,
+    project: str,
+    level: str,
+    subdir: str | None = None,
+    tags: list[str] | None = None,
+    source_prompt: str = "",
+) -> None:
+    """Invoke local-only drive_sync.py if present; skip cleanly when absent."""
+    sync_script = SCRIPT_DIR / "drive_sync.py"
+    if not sync_script.is_file():
+        print("[audio] Skipping --sync-drive (optional local tools/drive_sync.py not present).", file=sys.stderr)
+        return
+    cmd = [
+        sys.executable,
+        str(sync_script),
+        "push",
+        str(path),
+        "--kind",
+        kind,
+        "--project",
+        project,
+        "--level",
+        level,
+        "--force",
+    ]
+    if subdir:
+        cmd.extend(["--subdir", subdir])
+    if tags:
+        for tag in tags:
+            cmd.extend(["--tag", tag])
+    if source_prompt:
+        cmd.extend(["--prompt", source_prompt[:240]])
+    subprocess.run(cmd, check=True)
+
+
+# Default finishing presets (overridable per-project in pipeline.config.json).
 AUDIO_PRESETS: dict[str, dict[str, Any]] = {
     "ui": {
         "mode": "sfx",
@@ -173,7 +211,7 @@ def archive_raw_audio(
     project: str,
     level: str,
 ) -> Path:
-    """Archive a high-res raw WAV copy in ~/.cache/dungeon-assets/raw/<project>/<level>/audio/<subdir>/."""
+    """Archive a high-res raw WAV copy in the local raw audio cache."""
     subdir = "music" if mode == "music" else "sfx"
     raw_dir = get_local_raw_audio_dir(project, level) / subdir
     raw_dir.mkdir(parents=True, exist_ok=True)
@@ -274,7 +312,7 @@ def finish_and_archive(
     tags: list[str] | None = None,
     prompt: str = "",
 ) -> tuple[Path, Path | None]:
-    """Unified audio finishing + raw archival + optional in-place Google Drive push."""
+    """Unified audio finishing + raw archival."""
     params = resolve_preset_params(
         preset,
         {
@@ -341,7 +379,7 @@ def finish_and_archive(
         subdir = "music" if eff_mode == "music" else None
         raw_subdir = "music" if eff_mode == "music" else "sfx"
         eff_tags = list(tags or [eff_mode, output_path.stem])
-        push_to_drive(
+        _maybe_push_to_drive(
             output_path,
             kind="audio",
             project=project,
@@ -351,7 +389,7 @@ def finish_and_archive(
             source_prompt=prompt,
         )
         if raw_archived is not None and raw_archived.is_file():
-            push_to_drive(
+            _maybe_push_to_drive(
                 raw_archived,
                 kind="audio_raw",
                 project=project,
@@ -399,7 +437,7 @@ def promote_candidate_entry(
     prompt: str = "",
     min_peak_db: float = -45.0,
 ) -> tuple[Path, Path | None]:
-    """Promote an auditioned candidate into canonical assets/audio/ + canonical raw cache + Drive."""
+    """Promote an auditioned staging candidate into canonical assets/audio/ + raw cache."""
     if not candidate_finished.is_file():
         raise FileNotFoundError(f"Candidate audio not found: {candidate_finished}")
     peak_db = probe_audio_peak_db(candidate_finished)
@@ -435,8 +473,8 @@ def promote_candidate_entry(
     if sync_drive:
         subdir = "music" if mode == "music" else None
         raw_subdir = "music" if mode == "music" else "sfx"
-        eff_tags = list(tags or [mode, "tangoflux", output_path.stem])
-        push_to_drive(
+        eff_tags = list(tags or [mode, output_path.stem])
+        _maybe_push_to_drive(
             output_path,
             kind="audio",
             project=project,
@@ -446,7 +484,7 @@ def promote_candidate_entry(
             source_prompt=prompt,
         )
         if raw_archived is not None and raw_archived.is_file():
-            push_to_drive(
+            _maybe_push_to_drive(
                 raw_archived,
                 kind="audio_raw",
                 project=project,
@@ -577,12 +615,12 @@ def run_tier3(args: argparse.Namespace) -> int:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Tier 1 local audio finishing/DSP, candidate promotion, and Tier 3 gemini-api audio wrapper."
+        description="Local audio finishing/DSP (ffmpeg + soundfile), candidate promotion, and optional CLI hooks."
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_fin = sub.add_parser("finish", help="Master/EQ/trim/vary a pipeline audio file, archive raw WAV, and sync Drive.")
-    p_fin.add_argument("--input", required=True, type=Path, help="Input WAV/OGG/MP3 from Tier 1/2/3 pipeline.")
+    p_fin = sub.add_parser("finish", help="Master/EQ/trim/vary an audio file and optionally archive raw WAV.")
+    p_fin.add_argument("--input", required=True, type=Path, help="Input WAV/OGG/MP3 audio file.")
     p_fin.add_argument("--output", required=True, type=Path, help="Canonical output path under assets/audio/.")
     p_fin.add_argument("--preset", choices=tuple(AUDIO_PRESETS.keys()), default=None)
     p_fin.add_argument("--mode", choices=("sfx", "music"), default=None)
@@ -605,7 +643,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p_fin.add_argument("--tag", action="append", default=[])
     p_fin.add_argument("--sync-drive", action="store_true")
 
-    p_prom = sub.add_parser("promote", help="Promote auditioned candidate clip(s) into canonical assets/audio/ + Drive.")
+    p_prom = sub.add_parser("promote", help="Promote auditioned staging candidate clip(s) into canonical assets/audio/.")
     p_prom.add_argument("--selections", type=Path, default=None, help="JSON list/dict of candidate promotion specs.")
     p_prom.add_argument("--candidate", type=Path, default=None, help="Single winning finished candidate path.")
     p_prom.add_argument("--raw", type=Path, default=None, help="Matching raw WAV stem for archival.")

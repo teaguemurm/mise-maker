@@ -1,6 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { SplitInspector } from '../design/SplitInspector.tsx';
-import { buildLabSetupBundle, copyPromptText } from '../shared/labSetupPrompts.ts';
+import {
+  ASSET_PIPELINE_RECIPES,
+  buildAssetPipelineSetupPrompt,
+  buildLabSetupBundle,
+  copyPromptText,
+  type AssetPipelineRecipeId,
+} from '../shared/labSetupPrompts.ts';
 import { slugifyProjectName } from '../shared/projectPresets.ts';
 import type { AudioPresetConfig, SystemCapabilities, TierOptionConfig } from '../shared/types.ts';
 import { CORE_TABS, OPTIONAL_LAB_TABS, type StudioTabContext } from './registry.ts';
@@ -33,6 +39,16 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
   const [customTabPurpose, setCustomTabPurpose] = useState('');
   const [copiedCustomPrompt, setCopiedCustomPrompt] = useState(false);
   const [copiedLabPromptId, setCopiedLabPromptId] = useState<string | null>(null);
+  const [pipelineRecipe, setPipelineRecipe] = useState<AssetPipelineRecipeId>('cloud-api');
+  const [pipelineToolsHint, setPipelineToolsHint] = useState('');
+  const [copiedPipelinePrompt, setCopiedPipelinePrompt] = useState(false);
+  const [newTierDrafts, setNewTierDrafts] = useState<
+    Record<'visual' | 'audio' | 'model', { label: string; kind: TierOptionConfig['kind'] }>
+  >({
+    visual: { label: '', kind: 'ai_gen' },
+    audio: { label: '', kind: 'ai_gen' },
+    model: { label: '', kind: 'ai_gen' },
+  });
   const [scanningLocalLib, setScanningLocalLib] = useState(false);
   const [localLibMsg, setLocalLibMsg] = useState('');
 
@@ -69,7 +85,10 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
       if (current.has(tabId)) current.delete(tabId);
       else current.add(tabId);
       await updateTabsConfig(Array.from(current));
-      setSaveMsg('Updated studio.config.json workspace modules');
+      setSaveMsg('Saved workspace modules to studio.config.json');
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      setSaveMsg(`Failed to save workspace modules (${detail}). Try restarting Director's Console.`);
     } finally {
       setTabsBusy(false);
     }
@@ -86,6 +105,33 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
     await copyPromptText(bundle.primaryPrompt);
     setCopiedLabPromptId(labId);
     window.setTimeout(() => setCopiedLabPromptId((prev) => (prev === labId ? null : prev)), 1800);
+  };
+
+  const handleCopyPipelineSetupPrompt = async () => {
+    const prompt = buildAssetPipelineSetupPrompt({
+      recipeId: pipelineRecipe,
+      config,
+      customTools: pipelineToolsHint,
+      toolRoot,
+    });
+    await copyPromptText(prompt);
+    setCopiedPipelinePrompt(true);
+    window.setTimeout(() => setCopiedPipelinePrompt(false), 1800);
+  };
+
+  const handleAddCustomTier = (mod: 'visual' | 'audio' | 'model') => {
+    const draft = newTierDrafts[mod];
+    const label = draft.label.trim();
+    if (!label) return;
+    const slug = slugifyProjectName(label);
+    pipelineApi.setConfig((d) => {
+      const list = d.target_tiers[mod] || [];
+      if (list.some((t) => t.value === slug)) return d;
+      list.push({ value: slug, label, enabled: true, kind: draft.kind });
+      d.target_tiers[mod] = list;
+      return d;
+    });
+    setNewTierDrafts((prev) => ({ ...prev, [mod]: { ...prev[mod], label: '' } }));
   };
 
   const handleCopyCustomTabPrompt = async () => {
@@ -488,7 +534,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
           <div>
             <strong style={{ fontSize: 15 }}>Sourcing Policies &amp; Enabled Asset Channels</strong>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-              Mix existing open-source/CC0 packs, purchased packs, Drive archive reuse, and optional AI generation freely. Disabling a channel automatically filters its options out of the Asset Review Gate dropdown.
+              Mix your Local Asset Library, open-source/CC0 packs, purchased packs, and optional bring-your-own AI generation freely. Disabling a channel automatically filters its options out of the Asset Review Gate dropdown.
             </div>
           </div>
 
@@ -564,9 +610,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
                 ['allow_open_source', 'Allow Open-Source / CC0 Packs'],
                 ['allow_paid_packs', 'Allow Purchased / Store Packs'],
                 ['allow_ai_generation', 'Enable AI Generation Pipeline (Opt-in)'],
-                ['allow_drive_reuse', 'Allow Google Drive Archive Reuse (Opt-in)'],
                 ['auto_generate_credits', 'Auto-Generate assets/CREDITS.md'],
-                ['sync_to_drive', 'Sync New Assets to Google Drive'],
               ] as const
             ).map(([field, label]) => (
               <label key={field} style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
@@ -583,6 +627,78 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
                 <span>{label}</span>
               </label>
             ))}
+          </div>
+
+          {/* Bring-Your-Own Asset Pipeline Setup Kit */}
+          <div
+            style={{
+              padding: 13,
+              background: 'var(--bg-panel)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-md)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+              <strong style={{ fontSize: 13 }}>Asset Pipeline Setup Kit (For Your Coding Agent)</strong>
+              <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                docs/agent/ASSET_PIPELINE.md
+              </span>
+            </div>
+            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+              Director&apos;s Console stays provider-agnostic: pick how you want to generate or source assets, copy the tailored setup prompt below, and paste it into your coding agent to wire your own scripts in <span className="mono">scripts/</span> and register your providers in <span className="mono">pipeline.config.json</span>.
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 8 }}>
+              {ASSET_PIPELINE_RECIPES.map((rec) => {
+                const selected = pipelineRecipe === rec.id;
+                return (
+                  <button
+                    key={rec.id}
+                    type="button"
+                    onClick={() => setPipelineRecipe(rec.id)}
+                    style={{
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      gap: 3,
+                      padding: '9px 11px',
+                      textAlign: 'left',
+                      borderRadius: 'var(--radius-sm)',
+                      background: selected ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                      borderColor: selected ? 'rgba(240, 136, 62, 0.5)' : 'var(--border-subtle)',
+                    }}
+                  >
+                    <strong style={{ fontSize: 12, color: selected ? 'var(--accent)' : 'var(--text-primary)' }}>
+                      {rec.label}
+                    </strong>
+                    <span style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.35 }}>
+                      {rec.summary}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <input
+                type="text"
+                value={pipelineToolsHint}
+                onChange={(e) => setPipelineToolsHint(e.target.value)}
+                placeholder={
+                  ASSET_PIPELINE_RECIPES.find((r) => r.id === pipelineRecipe)?.placeholder ||
+                  'Optional: list your preferred tools / APIs'
+                }
+                style={{ flex: 1, minWidth: 240, fontSize: 11.5, padding: '6px 9px' }}
+              />
+              <button
+                type="button"
+                className="primary"
+                onClick={() => void handleCopyPipelineSetupPrompt()}
+                style={{ fontSize: 11.5, padding: '6px 12px', whiteSpace: 'nowrap' }}
+              >
+                {copiedPipelinePrompt ? '✓ Copied Setup Prompt' : 'Copy Pipeline Setup Prompt'}
+              </button>
+            </div>
           </div>
 
           {/* Target Tier Customization per Modality */}
@@ -606,7 +722,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
                 {(cfg.target_tiers[mod] || []).map((tier: TierOptionConfig, idx: number) => (
                   <div
                     key={tier.value}
-                    style={{ display: 'grid', gridTemplateColumns: '24px 150px 1fr 100px', gap: 8, alignItems: 'center' }}
+                    style={{ display: 'grid', gridTemplateColumns: '24px 150px 1fr 100px 30px', gap: 8, alignItems: 'center' }}
                   >
                     <input
                       type="checkbox"
@@ -634,8 +750,54 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
                     <span className="pill pill-unreviewed" style={{ justifyContent: 'center', fontSize: 9 }}>
                       {tier.kind}
                     </span>
+                    <button
+                      type="button"
+                      title="Remove tier"
+                      onClick={() =>
+                        pipelineApi.setConfig((d) => {
+                          d.target_tiers[mod].splice(idx, 1);
+                          return d;
+                        })
+                      }
+                      style={{ padding: '3px 6px', fontSize: 11 }}
+                    >
+                      ✕
+                    </button>
                   </div>
                 ))}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 140px auto', gap: 6, marginTop: 4 }}>
+                  <input
+                    type="text"
+                    value={newTierDrafts[mod].label}
+                    onChange={(e) =>
+                      setNewTierDrafts((prev) => ({
+                        ...prev,
+                        [mod]: { ...prev[mod], label: e.target.value },
+                      }))
+                    }
+                    placeholder={`Add custom ${mod} tier (e.g. ComfyUI Flux, ElevenLabs SFX)`}
+                    style={{ fontSize: 11.5 }}
+                  />
+                  <select
+                    value={newTierDrafts[mod].kind}
+                    onChange={(e) =>
+                      setNewTierDrafts((prev) => ({
+                        ...prev,
+                        [mod]: { ...prev[mod], kind: e.target.value as TierOptionConfig['kind'] },
+                      }))
+                    }
+                    style={{ fontSize: 11 }}
+                  >
+                    <option value="ai_gen">ai_gen</option>
+                    <option value="finish">finish</option>
+                    <option value="source_open">source_open</option>
+                    <option value="source_paid">source_paid</option>
+                    <option value="source_local">source_local</option>
+                  </select>
+                  <button type="button" onClick={() => handleAddCustomTier(mod)} style={{ fontSize: 11.5 }}>
+                    + Add Tier
+                  </button>
+                </div>
               </div>
             </div>
           ))}
@@ -648,7 +810,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
           <div>
             <strong style={{ fontSize: 15 }}>Visual Generation, Pixelization &amp; Foot-Anchor Packing</strong>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-              Changes saved here are read automatically by <code>gen_tex.py</code>, <code>pixelize.py</code> previews, <code>ingest_pack.py</code>, and <code>pack_spritesheet.py</code>.
+              Changes saved here are read automatically by <code>pixelize.py</code> previews, <code>ingest_pack.py</code>, <code>pack_spritesheet.py</code>, and any custom generator scripts wired to <code>pipeline.config.json</code>.
             </div>
           </div>
 
@@ -679,17 +841,15 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
               </select>
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
-              Local mflux Model
-              <select
+              Generator / Model (Optional)
+              <input
+                type="text"
                 value={cfg.visual.local_model}
+                placeholder="e.g. gpt-image-1, flux, comfyui-workflow"
                 onChange={(e) =>
                   pipelineApi.setConfig((d) => ({ ...d, visual: { ...d.visual, local_model: e.target.value } }))
                 }
-              >
-                <option value="flux3-image-klein">flux3-image-klein</option>
-                <option value="qwen-image-2.1-turbo">qwen-image-2.1-turbo</option>
-                <option value="krea-2">krea-2</option>
-              </select>
+              />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
               Gen Size (px)
@@ -768,7 +928,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
                 onClick={() =>
                   pipelineApi.setConfig((d) => {
                     d.visual.loras.push({
-                      name: pipelineApi.availableLoras[0] || 'style_retro_albedo_v1.safetensors',
+                      name: pipelineApi.availableLoras[0] || '',
                       scale: 0.75,
                       trigger: '',
                       enabled: true,
