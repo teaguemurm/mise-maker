@@ -113,7 +113,7 @@ export function resolveGameDir(argv: string[] = process.argv.slice(2)): string {
 }
 
 export const CORE_TAB_IDS = ['assets', 'tuning', 'captures', 'pipeline'] as const;
-export const OPTIONAL_LAB_TAB_IDS = ['design', 'simulations', 'sprites', 'levels', 'combat'] as const;
+export const OPTIONAL_LAB_TAB_IDS = ['design', 'balance', 'simulations', 'sprites', 'levels', 'combat'] as const;
 const CORE_TAB_SET = new Set<string>(CORE_TAB_IDS);
 const OPTIONAL_LAB_SET = new Set<string>(OPTIONAL_LAB_TAB_IDS);
 const CUSTOM_TAB_ID_RE = /^[a-z0-9][a-z0-9-_]{0,48}$/;

@@ -5,6 +5,7 @@ import type { PipelineConfigApi } from '../design/usePipelineConfig.ts';
 import type { ReviewLedgerApi } from '../design/useReviewLedger.ts';
 import type { CaptureHotkeyConfig, CommandResult, StudioConfig } from '../shared/types.ts';
 import { AssetReviewTab } from './AssetReviewTab.tsx';
+import { BalanceWorkbenchTab } from './BalanceWorkbenchTab.tsx';
 import { CapturesTab } from './CapturesTab.tsx';
 import { CombatTimingLabTab } from './CombatTimingLabTab.tsx';
 import { DesignAuditTab } from './DesignAuditTab.tsx';
@@ -77,6 +78,17 @@ export const TAB_REGISTRY: StudioTabDefinition[] = [
     genres: '*',
     badgeCount: (api) => api.badges.design,
     Component: DesignAuditTab,
+  },
+  {
+    id: 'balance',
+    label: 'Balance & Curves',
+    description: 'Schema-agnostic cross-record scatter/curve plots, outlier highlights, and quick stat nudges across data/.',
+    tier: 'lab',
+    schemaHint: 'data/**/*.{json,ron} (any array of records)',
+    shortcut: '4',
+    genres: '*',
+    badgeCount: () => 0,
+    Component: BalanceWorkbenchTab,
   },
   {
     id: 'simulations',
