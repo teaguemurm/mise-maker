@@ -1,11 +1,14 @@
 import React, { useState } from 'react';
+import { copyPromptText, type SetupPromptAction } from '../shared/labSetupPrompts.ts';
 
 export interface LabEmptyStateProps {
   title: string;
   description: string;
   expectedPath: string;
+  contractDoc?: string | null;
   hint?: string;
   wiringPrompt: string;
+  promptActions?: SetupPromptAction[];
   onOpenTuning: () => void;
   onOpenSettings: () => void;
 }
@@ -14,26 +17,24 @@ export const LabEmptyState: React.FC<LabEmptyStateProps> = ({
   title,
   description,
   expectedPath,
+  contractDoc,
   hint,
   wiringPrompt,
+  promptActions,
   onOpenTuning,
   onOpenSettings,
 }) => {
-  const [copied, setCopied] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const handleCopyPrompt = async () => {
-    try {
-      await navigator.clipboard.writeText(wiringPrompt);
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = wiringPrompt;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      ta.remove();
-    }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1800);
+  const actions: SetupPromptAction[] =
+    promptActions && promptActions.length > 0
+      ? promptActions
+      : [{ id: 'default', label: 'Copy Agent Prompt to Wire Lab', prompt: wiringPrompt, primary: true }];
+
+  const handleCopyPrompt = async (id: string, text: string) => {
+    await copyPromptText(text);
+    setCopiedId(id);
+    window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1800);
   };
 
   return (
@@ -49,7 +50,7 @@ export const LabEmptyState: React.FC<LabEmptyStateProps> = ({
     >
       <div
         style={{
-          maxWidth: 520,
+          maxWidth: 560,
           width: '100%',
           background: 'var(--bg-panel)',
           border: '1px solid var(--border-subtle)',
@@ -62,7 +63,7 @@ export const LabEmptyState: React.FC<LabEmptyStateProps> = ({
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <strong style={{ fontSize: 15 }}>{title}</strong>
-          <span className="pill pill-unreviewed">Specialized Lab</span>
+          <span className="pill pill-unreviewed">Optional Lab</span>
         </div>
 
         <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
@@ -82,8 +83,13 @@ export const LabEmptyState: React.FC<LabEmptyStateProps> = ({
           }}
         >
           <div style={{ color: 'var(--text-muted)' }}>
-            Expected schema files: <span className="mono" style={{ color: 'var(--text-primary)' }}>{expectedPath}</span>
+            Expected files: <span className="mono" style={{ color: 'var(--text-primary)' }}>{expectedPath}</span>
           </div>
+          {contractDoc && (
+            <div style={{ color: 'var(--text-muted)' }}>
+              Agent contract: <span className="mono" style={{ color: 'var(--accent-cyan)' }}>{contractDoc}</span>
+            </div>
+          )}
           {hint && (
             <div style={{ color: 'var(--status-edit)', fontSize: 11 }}>
               Detail: {hint}
@@ -92,9 +98,16 @@ export const LabEmptyState: React.FC<LabEmptyStateProps> = ({
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
-          <button type="button" className="primary" onClick={() => void handleCopyPrompt()}>
-            {copied ? 'Copied Prompt!' : 'Copy Agent Prompt to Wire Lab'}
-          </button>
+          {actions.map((act, idx) => (
+            <button
+              key={act.id}
+              type="button"
+              className={act.primary || idx === 0 ? 'primary' : ''}
+              onClick={() => void handleCopyPrompt(act.id, act.prompt)}
+            >
+              {copiedId === act.id ? 'Copied Prompt!' : act.label}
+            </button>
+          ))}
           <button type="button" onClick={onOpenTuning}>
             Open Tuning Tab
           </button>

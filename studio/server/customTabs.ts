@@ -94,6 +94,7 @@ const directorSdkPlugin: esbuild.Plugin = {
             'export default sdk;',
             'export const {',
             '  SplitInspector, CanvasStage, VerdictPanel, Lightbox,',
+            '  DeltaBadge, SortableTable, ScatterPlot, HeatmapGrid, HistogramChart, StackedDriverBar,',
             '  useHotkeys, useGameData, useCustomReview, assetUrl,',
             '} = sdk;',
           ].join('\n'),

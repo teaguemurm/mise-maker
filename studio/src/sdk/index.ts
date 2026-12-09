@@ -1,6 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import { CanvasStage } from '../design/CanvasStage.tsx';
+import {
+  DeltaBadge,
+  HeatmapGrid,
+  HistogramChart,
+  ScatterPlot,
+  SortableTable,
+  StackedDriverBar,
+} from '../design/DataCharts.tsx';
 import { Lightbox } from '../design/Lightbox.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { useHotkeys } from '../design/useHotkeys.ts';
@@ -14,7 +22,19 @@ import type {
 } from '../shared/types.ts';
 
 export type { StudioTabContext } from '../tabs/registry.ts';
-export { CanvasStage, Lightbox, SplitInspector, useHotkeys, VerdictPanel };
+export {
+  CanvasStage,
+  DeltaBadge,
+  HeatmapGrid,
+  HistogramChart,
+  Lightbox,
+  ScatterPlot,
+  SortableTable,
+  SplitInspector,
+  StackedDriverBar,
+  useHotkeys,
+  VerdictPanel,
+};
 
 /**
  * Helper to build a safe studio asset URL for images/audio inside <game-dir>/assets/.
@@ -231,6 +251,12 @@ export interface DirectorSdkRuntime {
   CanvasStage: typeof CanvasStage;
   VerdictPanel: typeof VerdictPanel;
   Lightbox: typeof Lightbox;
+  DeltaBadge: typeof DeltaBadge;
+  SortableTable: typeof SortableTable;
+  ScatterPlot: typeof ScatterPlot;
+  HeatmapGrid: typeof HeatmapGrid;
+  HistogramChart: typeof HistogramChart;
+  StackedDriverBar: typeof StackedDriverBar;
   useHotkeys: typeof useHotkeys;
   useGameData: typeof useGameData;
   useCustomReview: typeof useCustomReview;
@@ -252,6 +278,12 @@ export function registerDirectorSdkGlobal(): void {
     CanvasStage,
     VerdictPanel,
     Lightbox,
+    DeltaBadge,
+    SortableTable,
+    ScatterPlot,
+    HeatmapGrid,
+    HistogramChart,
+    StackedDriverBar,
     useHotkeys,
     useGameData,
     useCustomReview,
