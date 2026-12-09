@@ -5,6 +5,7 @@ import { LabEmptyState } from '../design/LabEmptyState.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { useHotkeys } from '../design/useHotkeys.ts';
 import { VerdictPanel } from '../design/VerdictPanel.tsx';
+import { buildLabSetupBundle } from '../shared/labSetupPrompts.ts';
 import type { SpriteSheetDef } from '../shared/types.ts';
 import type { StudioTabContext } from './registry.ts';
 
@@ -13,7 +14,7 @@ interface SpriteFileRecord {
   data: SpriteSheetDef;
 }
 
-export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyApi, onSelectTab }) => {
+export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyApi, toolRoot, onSelectTab }) => {
   const [records, setRecords] = useState<SpriteFileRecord[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loadHint, setLoadHint] = useState<string | undefined>(undefined);
@@ -542,14 +543,15 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi
   ) : null;
 
   if (loaded && records.length === 0) {
-    const ext = config.dataFormat === 'json' ? 'json' : 'ron';
+    const setupBundle = buildLabSetupBundle('sprites', config, toolRoot);
     return (
       <LabEmptyState
         title="2D Sprite Lab — No Sprite Sheets Found"
         description="This specialized lab slices 2D sprite sheets, previews loop/ping-pong animations with onion skinning, and edits foot-anchor crosshairs and frame-by-frame hitboxes."
-        expectedPath={`${config.dataDir}/sprites/*.${ext}`}
+        expectedPath={setupBundle.expectedPath}
         hint={loadHint}
-        wiringPrompt={`Wire up the Director's Console 2D Sprite Lab for ${config.title} (${config.gameDir || config.project}): create sprite sheet schema files in ${config.dataDir}/sprites/*.${ext} matching SpriteSheetDef (id, name, texture, cell_width, cell_height, columns, rows, foot_anchor, clips[])${ext === 'ron' ? ' and expose the "sprite" kind in data_codec' : ''}.`}
+        wiringPrompt={setupBundle.primaryPrompt}
+        promptActions={setupBundle.actions}
         onOpenTuning={() => onSelectTab('tuning')}
         onOpenSettings={() => onSelectTab('pipeline')}
       />

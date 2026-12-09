@@ -52,6 +52,10 @@ function buildNewProjectAgentsMd(opts: AgentDocsOptions): string {
   const workflowDoc = path.join(opts.toolRoot, 'docs', 'agent', 'WORKFLOW.md');
   const customTabsDoc = path.join(opts.toolRoot, 'docs', 'agent', 'CUSTOM_TABS.md');
   const designAuditDoc = path.join(opts.toolRoot, 'docs', 'agent', 'DESIGN_AUDIT.md');
+  const simulationsDoc = path.join(opts.toolRoot, 'docs', 'agent', 'SIMULATIONS.md');
+  const actionFeelDoc = path.join(opts.toolRoot, 'docs', 'agent', 'ACTION_FEEL.md');
+  const narrativeDoc = path.join(opts.toolRoot, 'docs', 'agent', 'NARRATIVE.md');
+  const worldGridDoc = path.join(opts.toolRoot, 'docs', 'agent', 'WORLD_GRID.md');
   const stackFile = stackGuideFilename(opts.engine);
   const stackDoc = stackFile ? path.join(opts.toolRoot, 'docs', 'agent', stackFile) : null;
 
@@ -90,6 +94,7 @@ function buildNewProjectAgentsMd(opts: AgentDocsOptions): string {
     `- Workflow & Ledger Contract: \`${workflowDoc}\``,
     `- Custom Tab Authoring Kit (\`@director/sdk\`): \`${customTabsDoc}\``,
     `- Optional Design Self-Analysis Contract: \`${designAuditDoc}\``,
+    `- Optional Lab Contracts: \`${simulationsDoc}\`, \`${actionFeelDoc}\`, \`${narrativeDoc}\`, \`${worldGridDoc}\``,
   );
 
   if (stackDoc) {
@@ -105,6 +110,10 @@ function buildAttachGuideMd(opts: AgentDocsOptions): string {
   const existingDoc = path.join(opts.toolRoot, 'docs', 'agent', 'EXISTING_PROJECT.md');
   const customTabsDoc = path.join(opts.toolRoot, 'docs', 'agent', 'CUSTOM_TABS.md');
   const designAuditDoc = path.join(opts.toolRoot, 'docs', 'agent', 'DESIGN_AUDIT.md');
+  const simulationsDoc = path.join(opts.toolRoot, 'docs', 'agent', 'SIMULATIONS.md');
+  const actionFeelDoc = path.join(opts.toolRoot, 'docs', 'agent', 'ACTION_FEEL.md');
+  const narrativeDoc = path.join(opts.toolRoot, 'docs', 'agent', 'NARRATIVE.md');
+  const worldGridDoc = path.join(opts.toolRoot, 'docs', 'agent', 'WORLD_GRID.md');
   const stackFile = stackGuideFilename(opts.engine);
   const stackDoc = stackFile ? path.join(opts.toolRoot, 'docs', 'agent', stackFile) : null;
 
@@ -140,6 +149,7 @@ function buildAttachGuideMd(opts: AgentDocsOptions): string {
     `- Workflow & Ledger Contract: \`${workflowDoc}\``,
     `- Custom Tab Authoring Kit (\`@director/sdk\`): \`${customTabsDoc}\``,
     `- Optional Design Self-Analysis Contract: \`${designAuditDoc}\``,
+    `- Optional Lab Contracts: \`${simulationsDoc}\`, \`${actionFeelDoc}\`, \`${narrativeDoc}\`, \`${worldGridDoc}\``,
   );
 
   if (stackDoc) {

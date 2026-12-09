@@ -22,48 +22,48 @@ export const GENRE_PRESETS: GenrePreset[] = [
     id: '2d-action-roguelike',
     label: '2D Action / Roguelike',
     genre: '2d-action-roguelike',
-    summary: 'Top-down or isometric combat, sprite sheets, rooms & attack frames.',
-    defaultTabs: ['assets', 'sprites', 'levels', 'combat'],
+    summary: 'Top-down or isometric combat, sprite sheets, rooms, attack frames & balance tables.',
+    defaultTabs: ['assets', 'balance', 'sprites', 'levels', 'combat'],
     defaultVisualStyle: 'pixel-art',
   },
   {
     id: '2d-platformer',
     label: '2D Platformer / Metroidvania',
     genre: '2d-platformer',
-    summary: 'Side-scrolling movement, sprite animations, and interconnected rooms.',
-    defaultTabs: ['assets', 'sprites', 'levels'],
+    summary: 'Side-scrolling jump/dash feel, sprite animations, and tilemap levels with jump-arc ruler.',
+    defaultTabs: ['assets', 'sprites', 'levels', 'combat'],
     defaultVisualStyle: 'pixel-art',
   },
   {
     id: '2.5d-rpg',
     label: '2D Top-Down / RPG',
     genre: '2.5d-rpg',
-    summary: 'Exploration, characters, dialogue or quests, and tiled world areas.',
-    defaultTabs: ['assets', 'sprites', 'levels'],
+    summary: 'Exploration, characters, branching dialogue/quests, balance curves, and tiled worlds.',
+    defaultTabs: ['assets', 'balance', 'narrative', 'sprites', 'levels'],
     defaultVisualStyle: 'pixel-art',
   },
   {
     id: '3d-action-rpg',
     label: '3D Exploration / Action',
     genre: '3d-action-rpg',
-    summary: '3D scenes, glTF models, lighting, and camera-driven playtests.',
-    defaultTabs: ['assets'],
+    summary: '3D scenes, combat/movement feel curves, balance tables, narrative & playtest captures.',
+    defaultTabs: ['assets', 'balance', 'narrative', 'combat'],
     defaultVisualStyle: 'lowpoly-3d',
   },
   {
     id: 'strategy-puzzle',
     label: 'Card / Strategy / Puzzle',
     genre: 'strategy-puzzle',
-    summary: 'Tactical systems, UI-heavy boards, decks, turns, or grid puzzles.',
-    defaultTabs: ['assets'],
+    summary: 'Tactical grids, balance scatter/curves, Monte Carlo balance sims, decks, turns, or puzzles.',
+    defaultTabs: ['assets', 'balance', 'simulations', 'levels'],
     defaultVisualStyle: 'stylized-2d',
   },
   {
     id: 'sim-sandbox',
     label: 'Sim / Narrative / Sandbox',
     genre: 'sim-sandbox',
-    summary: 'Systemic loops, builders, cozy sims, physics toys, or narrative games.',
-    defaultTabs: ['assets'],
+    summary: 'Systemic loops, Monte Carlo sims, economy balance curves, or branching narrative games.',
+    defaultTabs: ['assets', 'balance', 'simulations', 'narrative'],
     defaultVisualStyle: 'minimal-procedural',
   },
   {
@@ -348,10 +348,17 @@ export function buildKickoffPrompt(
     (on ? enabledSources : disabledSources).push(desc);
   }
 
-  const allSchemaLabs = ['sprites', 'levels', 'combat'];
+  const allSchemaLabs = ['balance', 'simulations', 'narrative', 'sprites', 'levels', 'combat'];
   const allOptionalTabs = ['design', ...allSchemaLabs];
   const activeOptionalTabs = allOptionalTabs.filter((t) => req.tabs.includes(t));
   const disabledOptionalTabs = allSchemaLabs.filter((t) => !req.tabs.includes(t));
+
+  const activeLabContracts: string[] = [];
+  if (req.tabs.includes('simulations')) activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/SIMULATIONS.md\``);
+  if (req.tabs.includes('combat')) activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/ACTION_FEEL.md\``);
+  if (req.tabs.includes('narrative')) activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/NARRATIVE.md\``);
+  if (req.tabs.includes('levels')) activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/WORLD_GRID.md\``);
+  if (req.tabs.includes('design')) activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/DESIGN_AUDIT.md\``);
 
   const pitchBlock = req.pitch.trim()
     ? req.pitch.trim()
@@ -404,6 +411,9 @@ export function buildKickoffPrompt(
         : ' (expose a zero-Bevy `game_data` crate + `data_codec` binary matching `studio.config.json`)'
     }`,
     `- **Active Studio Tabs:** \`assets\`, \`tuning\`, \`captures\`, \`pipeline\`${activeOptionalTabs.length ? `, ${activeOptionalTabs.map((t) => `\`${t}\``).join(', ')}` : ''}`,
+    ...(activeLabContracts.length > 0
+      ? [`- **Active Lab Contracts:** ${activeLabContracts.join(', ')}`]
+      : []),
   );
 
   if (disabledOptionalTabs.length > 0) {

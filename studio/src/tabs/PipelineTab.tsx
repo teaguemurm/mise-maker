@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { SplitInspector } from '../design/SplitInspector.tsx';
+import { buildLabSetupBundle, copyPromptText } from '../shared/labSetupPrompts.ts';
 import { slugifyProjectName } from '../shared/projectPresets.ts';
 import type { AudioPresetConfig, SystemCapabilities, TierOptionConfig } from '../shared/types.ts';
 import { CORE_TABS, OPTIONAL_LAB_TABS, type StudioTabContext } from './registry.ts';
@@ -31,6 +32,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
   const [customTabName, setCustomTabName] = useState('');
   const [customTabPurpose, setCustomTabPurpose] = useState('');
   const [copiedCustomPrompt, setCopiedCustomPrompt] = useState(false);
+  const [copiedLabPromptId, setCopiedLabPromptId] = useState<string | null>(null);
   const [scanningLocalLib, setScanningLocalLib] = useState(false);
   const [localLibMsg, setLocalLibMsg] = useState('');
 
@@ -77,6 +79,13 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
     setSaveMsg('');
     const ok = await pipelineApi.saveConfig();
     setSaveMsg(ok ? 'Saved pipeline.config.json' : 'Failed to save pipeline.config.json');
+  };
+
+  const handleCopyLabSetupPrompt = async (labId: string) => {
+    const bundle = buildLabSetupBundle(labId, config, toolRoot);
+    await copyPromptText(bundle.primaryPrompt);
+    setCopiedLabPromptId(labId);
+    window.setTimeout(() => setCopiedLabPromptId((prev) => (prev === labId ? null : prev)), 1800);
   };
 
   const handleCopyCustomTabPrompt = async () => {
@@ -290,6 +299,15 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
                       </span>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        className="ghost"
+                        onClick={() => void handleCopyLabSetupPrompt(lab.id)}
+                        style={{ fontSize: 11, padding: '4px 8px' }}
+                        title="Copy a tailored agent prompt to wire this lab for this game"
+                      >
+                        {copiedLabPromptId === lab.id ? 'Copied Prompt!' : 'Copy Setup Prompt'}
+                      </button>
                       {enabled && (
                         <button
                           type="button"
