@@ -396,6 +396,16 @@ const server = http.createServer(async (req, res) => {
       );
       return sendJson(res, 200, { ledger });
     }
+    if (method === 'POST' && pathname === '/api/ledger/narrative') {
+      const body = await readJsonBody(req);
+      const ledger = updateSectionVerdict(
+        activeCtx,
+        cache,
+        'narrative_reviews',
+        body as Parameters<typeof updateSectionVerdict>[3]
+      );
+      return sendJson(res, 200, { ledger });
+    }
     if (method === 'POST' && pathname === '/api/ledger/custom') {
       const body = await readJsonBody(req);
       const tabId = String(body.tabId || '');

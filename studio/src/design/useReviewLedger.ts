@@ -23,6 +23,7 @@ const EMPTY_LEDGER: ReviewLedger = {
   data_reviews: {},
   design_reviews: {},
   simulation_reviews: {},
+  narrative_reviews: {},
   custom_reviews: {},
 };
 
@@ -71,6 +72,12 @@ export interface ReviewLedgerApi {
     tags?: string[];
     note?: string;
   }) => Promise<void>;
+  setNarrativeVerdict: (payload: {
+    key: string;
+    status?: ReviewStatus;
+    tags?: string[];
+    note?: string;
+  }) => Promise<void>;
   setCustomVerdict: (
     tabId: string,
     payload: {
@@ -110,6 +117,7 @@ export interface ReviewLedgerApi {
     tuning: number;
     design: number;
     simulations: number;
+    narrative: number;
     sprites: number;
     levels: number;
     combat: number;
@@ -262,6 +270,21 @@ export function useReviewLedger(): ReviewLedgerApi {
   const setSimulationVerdict = useCallback(
     async (payload: { key: string; status?: ReviewStatus; tags?: string[]; note?: string }) => {
       const resp = await fetch('/api/ledger/simulation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as { ledger: ReviewLedger };
+        setLedger(data.ledger);
+      }
+    },
+    []
+  );
+
+  const setNarrativeVerdict = useCallback(
+    async (payload: { key: string; status?: ReviewStatus; tags?: string[]; note?: string }) => {
+      const resp = await fetch('/api/ledger/narrative', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -548,6 +571,17 @@ export function useReviewLedger(): ReviewLedgerApi {
       lines.push('');
     }
 
+    const narrativeEntries = Object.entries(ledger.narrative_reviews || {}).filter(
+      ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim().length > 0
+    );
+    if (narrativeEntries.length > 0) {
+      lines.push(`### Narrative & Dialogue Feedback (${narrativeEntries.length} items)`);
+      for (const [key, v] of narrativeEntries) {
+        lines.push(`- \`${key}\` [**${v.status}**] ${v.tags.length ? `(${v.tags.join(', ')}) ` : ''}${v.note || ''}`);
+      }
+      lines.push('');
+    }
+
     for (const [tabId, section] of Object.entries(ledger.custom_reviews || {})) {
       const customEntries = Object.entries(section || {}).filter(
         ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim().length > 0
@@ -638,6 +672,9 @@ export function useReviewLedger(): ReviewLedgerApi {
     const simulations = Object.values(ledger.simulation_reviews || {}).filter(
       (v) => v.status === 'redo' || v.status === 'edit' || v.note.trim().length > 0
     ).length;
+    const narrative = Object.values(ledger.narrative_reviews || {}).filter(
+      (v) => v.status === 'redo' || v.status === 'edit' || v.note.trim().length > 0
+    ).length;
     let captures = 0;
     for (const rev of Object.values(ledger.capture_reviews || {})) {
       const openAnns = (rev.annotations || []).filter((a) => a.status === 'open').length;
@@ -647,7 +684,7 @@ export function useReviewLedger(): ReviewLedgerApi {
         captures += 1;
       }
     }
-    return { assets, tuning, design, simulations, sprites, levels, combat, captures };
+    return { assets, tuning, design, simulations, narrative, sprites, levels, combat, captures };
   }, [items, ledger]);
 
   return {
@@ -663,6 +700,7 @@ export function useReviewLedger(): ReviewLedgerApi {
     setDataVerdict,
     setDesignVerdict,
     setSimulationVerdict,
+    setNarrativeVerdict,
     setCustomVerdict,
     getCustomTabBadgeCount,
     setLevelEntityVerdict,

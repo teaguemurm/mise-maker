@@ -10,6 +10,7 @@ import { CapturesTab } from './CapturesTab.tsx';
 import { CombatTimingLabTab } from './CombatTimingLabTab.tsx';
 import { DesignAuditTab } from './DesignAuditTab.tsx';
 import { LevelBlueprintTab } from './LevelBlueprintTab.tsx';
+import { NarrativeGraphTab } from './NarrativeGraphTab.tsx';
 import { PipelineTab } from './PipelineTab.tsx';
 import { SimulationsTab } from './SimulationsTab.tsx';
 import { SpriteAnimLabTab } from './SpriteAnimLabTab.tsx';
@@ -100,6 +101,17 @@ export const TAB_REGISTRY: StudioTabDefinition[] = [
     genres: ['strategy-puzzle', 'sim-sandbox', '2d-action-roguelike', '2.5d-rpg', '3d-action-rpg'],
     badgeCount: (api) => api.badges.simulations,
     Component: SimulationsTab,
+  },
+  {
+    id: 'narrative',
+    label: 'Narrative Graph',
+    description: 'Auto-laid-out dialogue/quest flow graph, flag-driven playthrough preview, static dead-end linter, and per-node feedback.',
+    tier: 'lab',
+    schemaHint: 'data/{dialogue,narrative,quests}/*.json',
+    shortcut: '5',
+    genres: ['2.5d-rpg', '3d-action-rpg', 'sim-sandbox', '2d-platformer'],
+    badgeCount: (api) => api.badges.narrative,
+    Component: NarrativeGraphTab,
   },
   {
     id: 'sprites',

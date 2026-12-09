@@ -139,6 +139,7 @@ export interface ReviewLedger {
   data_reviews: Record<string, SimpleReviewEntry>;
   design_reviews: Record<string, SimpleReviewEntry>;
   simulation_reviews: Record<string, SimpleReviewEntry>;
+  narrative_reviews: Record<string, SimpleReviewEntry>;
   custom_reviews: Record<string, Record<string, SimpleReviewEntry>>;
 }
 
@@ -457,6 +458,7 @@ export interface ChangesSummary {
     dataReviews: number;
     designReviews: number;
     simulationReviews: number;
+    narrativeReviews: number;
     customReviews: number;
     hasGeneralFeedback: boolean;
   };
