@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BACKDROP_ORDER, CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
+import { Disclosure } from '../design/Disclosure.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { useHotkeys } from '../design/useHotkeys.ts';
 import { VerdictPanel } from '../design/VerdictPanel.tsx';
@@ -224,7 +225,7 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ ledgerApi, bevyAp
       });
       if (!resp.ok) throw new Error(await resp.text());
       await bevyApi.reloadData();
-      setSaveMsg('Saved to RON & triggered Bevy reload');
+      setSaveMsg('Saved changes');
     } catch (err) {
       setSaveMsg(`Error: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -244,21 +245,21 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ ledgerApi, bevyAp
   const activeBox = clip?.frame_boxes.find((b) => b.frame_index === activeAtlasIdx) || null;
 
   const leftPane = (
-    <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div>
-        <div style={{ fontSize: 11, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 6 }}>
-          Sprite Sheets (data/sprites/*.ron)
+        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
+          Characters &amp; Sheets
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           {records.map((r) => (
             <button
               key={r.path}
-              className={r.path === currentRec?.path ? 'active' : ''}
+              className={r.path === currentRec?.path ? 'active' : 'ghost'}
               onClick={() => {
                 setSelectedPath(r.path);
                 setSelectedClipName(r.data.clips[0]?.name || '');
               }}
-              style={{ justifyContent: 'space-between' }}
+              style={{ justifyContent: 'space-between', padding: '6px 8px' }}
             >
               <span>{r.data.name}</span>
               <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
@@ -271,8 +272,8 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ ledgerApi, bevyAp
 
       {sheet && (
         <div>
-          <div style={{ fontSize: 11, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 6 }}>
-            Animation Clips
+          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
+            Clips
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             {sheet.clips.map((c) => {
@@ -280,14 +281,14 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ ledgerApi, bevyAp
               return (
                 <button
                   key={c.name}
-                  className={c.name === clip?.name ? 'active' : ''}
+                  className={c.name === clip?.name ? 'active' : 'ghost'}
                   onClick={() => setSelectedClipName(c.name)}
-                  style={{ justifyContent: 'space-between' }}
+                  style={{ justifyContent: 'space-between', padding: '6px 8px' }}
                 >
                   <span>{c.name}</span>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                     <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-                      {c.frames.length}f @ {c.fps}fps
+                      {c.frames.length}f · {c.fps}fps
                     </span>
                     {rev && rev.status !== 'unreviewed' && (
                       <span className={`pill pill-${rev.status}`} style={{ fontSize: 9, padding: '0 4px' }}>
@@ -302,59 +303,58 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ ledgerApi, bevyAp
         </div>
       )}
 
-      {/* Grid Slicing & Foot Anchor Settings */}
+      {/* Grid Slicing & Foot Anchor Settings tucked cleanly in Disclosure */}
       {sheet && (
-        <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ fontSize: 11, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-            Grid Slicing & Foot Anchor
+        <Disclosure title="Grid & Anchor Settings">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              <label style={{ fontSize: 11 }}>
+                Cell W
+                <input
+                  type="number"
+                  value={sheet.cell_width}
+                  onChange={(e) => mutateSheet((d) => ({ ...d, cell_width: Math.max(8, Number(e.target.value)) }))}
+                  style={{ width: '100%', marginTop: 2 }}
+                />
+              </label>
+              <label style={{ fontSize: 11 }}>
+                Cell H
+                <input
+                  type="number"
+                  value={sheet.cell_height}
+                  onChange={(e) => mutateSheet((d) => ({ ...d, cell_height: Math.max(8, Number(e.target.value)) }))}
+                  style={{ width: '100%', marginTop: 2 }}
+                />
+              </label>
+              <label style={{ fontSize: 11 }}>
+                Anchor X
+                <input
+                  type="number"
+                  value={sheet.foot_anchor[0]}
+                  onChange={(e) =>
+                    mutateSheet((d) => ({ ...d, foot_anchor: [Number(e.target.value), d.foot_anchor[1]] }))
+                  }
+                  style={{ width: '100%', marginTop: 2 }}
+                />
+              </label>
+              <label style={{ fontSize: 11 }}>
+                Anchor Y
+                <input
+                  type="number"
+                  value={sheet.foot_anchor[1]}
+                  onChange={(e) =>
+                    mutateSheet((d) => ({ ...d, foot_anchor: [d.foot_anchor[0], Number(e.target.value)] }))
+                  }
+                  style={{ width: '100%', marginTop: 2 }}
+                />
+              </label>
+            </div>
+            <button className="primary" disabled={saving} onClick={() => void handleSaveRon()}>
+              {saving ? 'Saving…' : 'Save Changes'}
+            </button>
+            {saveMsg && <div style={{ fontSize: 11, color: 'var(--accent-cyan)' }}>{saveMsg}</div>}
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-            <label style={{ fontSize: 11 }}>
-              Cell W
-              <input
-                type="number"
-                value={sheet.cell_width}
-                onChange={(e) => mutateSheet((d) => ({ ...d, cell_width: Math.max(8, Number(e.target.value)) }))}
-                style={{ width: '100%', marginTop: 2 }}
-              />
-            </label>
-            <label style={{ fontSize: 11 }}>
-              Cell H
-              <input
-                type="number"
-                value={sheet.cell_height}
-                onChange={(e) => mutateSheet((d) => ({ ...d, cell_height: Math.max(8, Number(e.target.value)) }))}
-                style={{ width: '100%', marginTop: 2 }}
-              />
-            </label>
-            <label style={{ fontSize: 11 }}>
-              Anchor X
-              <input
-                type="number"
-                value={sheet.foot_anchor[0]}
-                onChange={(e) =>
-                  mutateSheet((d) => ({ ...d, foot_anchor: [Number(e.target.value), d.foot_anchor[1]] }))
-                }
-                style={{ width: '100%', marginTop: 2 }}
-              />
-            </label>
-            <label style={{ fontSize: 11 }}>
-              Anchor Y
-              <input
-                type="number"
-                value={sheet.foot_anchor[1]}
-                onChange={(e) =>
-                  mutateSheet((d) => ({ ...d, foot_anchor: [d.foot_anchor[0], Number(e.target.value)] }))
-                }
-                style={{ width: '100%', marginTop: 2 }}
-              />
-            </label>
-          </div>
-          <button className="primary" disabled={saving} onClick={() => void handleSaveRon()}>
-            {saving ? 'Saving RON…' : 'Save Sheet to RON'}
-          </button>
-          {saveMsg && <div style={{ fontSize: 11, color: 'var(--accent-cyan)' }}>{saveMsg}</div>}
-        </div>
+        </Disclosure>
       )}
     </div>
   );
@@ -367,16 +367,16 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ ledgerApi, bevyAp
           onBackdropChange={setBackdrop}
           zoom={zoom}
           onZoomChange={setZoom}
-          toolbarExtra={
+          leftToolbar={
             <>
-              <button className={onionSkin ? 'active' : ''} onClick={() => setOnionSkin((v) => !v)}>
-                Onion-Skin
+              <button className={onionSkin ? 'active' : 'ghost'} onClick={() => setOnionSkin((v) => !v)} style={{ padding: '4px 8px', fontSize: 12 }}>
+                Onion Skin
               </button>
-              <button className={showBoxes ? 'active' : ''} onClick={() => setShowBoxes((v) => !v)}>
-                Hit/Hurtbox
+              <button className={showBoxes ? 'active' : 'ghost'} onClick={() => setShowBoxes((v) => !v)} style={{ padding: '4px 8px', fontSize: 12 }}>
+                Hitboxes
               </button>
-              <button className={showFootCrosshair ? 'active' : ''} onClick={() => setShowFootCrosshair((v) => !v)}>
-                Foot Crosshair
+              <button className={showFootCrosshair ? 'active' : 'ghost'} onClick={() => setShowFootCrosshair((v) => !v)} style={{ padding: '4px 8px', fontSize: 12 }}>
+                Foot Anchor
               </button>
             </>
           }

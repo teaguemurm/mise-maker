@@ -104,7 +104,7 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({ ledgerApi, bevy
       });
       if (!resp.ok) throw new Error(await resp.text());
       const reloaded = await bevyApi.reloadData();
-      setSaveMsg(reloaded ? 'Saved weapons.ron & live-reloaded in Bevy!' : 'Saved weapons.ron (validated via Rust codec)');
+      setSaveMsg(reloaded ? 'Saved changes & reloaded live' : 'Saved changes');
     } catch (err) {
       setSaveMsg(`Error: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -138,8 +138,8 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({ ledgerApi, bevy
   const leftPane = (
     <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div>
-        <div style={{ fontSize: 11, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 6 }}>
-          Sidegrade Weapons (weapons.ron)
+        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
+          Weapons
         </div>
         {weaponsFile.weapons.map((w) => (
           <div key={w.id} style={{ marginBottom: 10 }}>
@@ -191,8 +191,8 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({ ledgerApi, bevy
 
       {/* Enemy Telegraph Reference */}
       <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 10 }}>
-        <div style={{ fontSize: 11, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 6 }}>
-          Enemy Telegraphs (enemies.ron)
+        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
+          Enemy Attacks
         </div>
         {enemiesFile.enemies.map((e) => (
           <div
@@ -235,7 +235,7 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({ ledgerApi, bevy
             {playing ? 'Pause' : 'Play 0.5×'} <span className="kbd">Space</span>
           </button>
           <button disabled={saving} onClick={() => void handleSaveRon()}>
-            {saving ? 'Saving…' : 'Save RON + Hot-Reload'}
+            {saving ? 'Saving…' : 'Save Changes'}
           </button>
         </div>
       </div>

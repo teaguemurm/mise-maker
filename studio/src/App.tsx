@@ -4,6 +4,7 @@ import { StudioShell } from './design/StudioShell.tsx';
 import { useBevyRemote } from './design/useBevyRemote.ts';
 import { useGameProcess } from './design/useGameProcess.ts';
 import { useHotkeys } from './design/useHotkeys.ts';
+import { usePipelineConfig } from './design/usePipelineConfig.ts';
 import { useReviewLedger } from './design/useReviewLedger.ts';
 import type { CommandResult, StudioConfig } from './shared/types.ts';
 import { resolveActiveTabs } from './tabs/registry.ts';
@@ -32,6 +33,7 @@ export const App: React.FC = () => {
   const ledgerApi = useReviewLedger();
   const bevyApi = useBevyRemote();
   const gameProcApi = useGameProcess();
+  const pipelineApi = usePipelineConfig();
 
   useEffect(() => {
     fetch('/api/config')
@@ -60,7 +62,7 @@ export const App: React.FC = () => {
         });
         const res = (await resp.json()) as CommandResult;
         setLastToast(res);
-        if (action === 'rescan' || action === 'promote-seed') {
+        if (action === 'rescan' || action === 'promote-seed' || action === 'ingest-pack') {
           await ledgerApi.refresh();
         }
         return res;
@@ -105,6 +107,7 @@ export const App: React.FC = () => {
           label: t.label,
           shortcut: t.shortcut,
           badgeCount: t.badgeCount(ledgerApi),
+          isSettings: t.isSettings,
         }))}
         activeTabId={activeTab.id}
         onSelectTab={setActiveTabId}
@@ -121,6 +124,7 @@ export const App: React.FC = () => {
           config={config}
           ledgerApi={ledgerApi}
           bevyApi={bevyApi}
+          pipelineApi={pipelineApi}
           runAction={runAction}
         />
       </StudioShell>

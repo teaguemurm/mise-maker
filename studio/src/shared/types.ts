@@ -394,3 +394,105 @@ export interface CommandResult {
   durationMs: number;
   extra?: Record<string, unknown>;
 }
+
+export interface LoraConfigEntry {
+  name: string;
+  scale: number;
+  trigger: string;
+  enabled: boolean;
+}
+
+export interface AudioPresetConfig {
+  mode: 'sfx' | 'music';
+  max_duration: number | null;
+  target_lufs: number;
+  highpass_hz: number;
+  lowpass_hz: number | null;
+  fade_in_sec?: number;
+  fade_out_sec: number;
+  trim_silence?: boolean;
+  loop_crossfade?: number | null;
+  crossfade_sec?: number;
+}
+
+export interface TierOptionConfig {
+  value: string;
+  label: string;
+  enabled: boolean;
+  kind: 'source_drive' | 'source_open' | 'source_paid' | 'ai_gen' | 'finish';
+}
+
+export interface PipelineConfig {
+  version: number;
+  sourcing: {
+    allow_drive_reuse: boolean;
+    allow_open_source: boolean;
+    allow_paid_packs: boolean;
+    allow_ai_generation: boolean;
+    auto_generate_credits: boolean;
+    sync_to_drive: boolean;
+    preferred_licenses: string[];
+  };
+  visual: {
+    default_tier: string;
+    local_model: string;
+    gen_size: number;
+    steps: number;
+    quantize: number;
+    style_prefix: string;
+    style_suffix: string;
+    palette: string;
+    loras: LoraConfigEntry[];
+    pixelize: {
+      size: number;
+      colors: number;
+      dither: 'none' | 'floyd' | 'bayer';
+      alpha_threshold: number;
+      auto_cutout_bg: boolean;
+    };
+    sprite_packer: {
+      cell_w: number;
+      cell_h: number;
+      cols: number;
+      foot_margin: number;
+      target_height: number;
+      alpha_threshold: number;
+      auto_cutout_bg: boolean;
+      align: 'foot' | 'center';
+    };
+  };
+  audio: {
+    default_tier: string;
+    candidates: number;
+    foley_suffix: string;
+    presets: Record<string, AudioPresetConfig>;
+  };
+  target_tiers: {
+    visual: TierOptionConfig[];
+    audio: TierOptionConfig[];
+    model: TierOptionConfig[];
+  };
+}
+
+export interface PipelineApiPayload {
+  config: PipelineConfig;
+  existsOnDisk: boolean;
+  availableLoras: string[];
+  availablePalettes: string[];
+}
+
+export interface ProvenanceEntry {
+  source_type: string;
+  license: string;
+  author: string;
+  pack_name: string;
+  source_url: string;
+  attribution_required: boolean;
+  finish_mode?: string;
+  ingested_at?: string;
+}
+
+export interface ProvenancePayload {
+  assets: Record<string, ProvenanceEntry>;
+  creditsMarkdown: string;
+}

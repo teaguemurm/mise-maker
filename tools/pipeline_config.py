@@ -327,6 +327,11 @@ class CatalogEntry:
     palette: str | None = None
     size_bytes: int | None = None
     tags: list[str] = field(default_factory=list)
+    source_type: str | None = None
+    license: str | None = None
+    author: str | None = None
+    source_url: str | None = None
+    attribution_required: bool | None = None
     updated_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
     def to_dict(self) -> dict[str, Any]:
@@ -404,3 +409,164 @@ class AssetCatalog:
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(self.to_json_text(), encoding="utf-8")
+
+
+DEFAULT_PIPELINE_CONFIG: dict[str, Any] = {
+    "version": 1,
+    "sourcing": {
+        "allow_drive_reuse": True,
+        "allow_open_source": True,
+        "allow_paid_packs": True,
+        "allow_ai_generation": True,
+        "auto_generate_credits": True,
+        "sync_to_drive": True,
+        "preferred_licenses": ["CC0-1.0", "MIT", "Apache-2.0", "CC-BY-4.0", "Commercial"],
+    },
+    "visual": {
+        "default_tier": "tier0-opensource",
+        "local_model": "flux3-image-klein",
+        "gen_size": 512,
+        "steps": 16,
+        "quantize": 8,
+        "style_prefix": "",
+        "style_suffix": "",
+        "palette": "",
+        "loras": [],
+        "pixelize": {
+            "size": 64,
+            "colors": 16,
+            "dither": "none",
+            "alpha_threshold": 128,
+            "auto_cutout_bg": False,
+        },
+        "sprite_packer": {
+            "cell_w": 48,
+            "cell_h": 48,
+            "cols": 4,
+            "foot_margin": 2,
+            "target_height": 36,
+            "alpha_threshold": 128,
+            "auto_cutout_bg": True,
+            "align": "foot",
+        },
+    },
+    "audio": {
+        "default_tier": "tier0-opensource",
+        "candidates": 2,
+        "foley_suffix": "close mic studio foley, atonal, no music, no chime",
+        "presets": {
+            "ui": {"mode": "sfx", "max_duration": 0.22, "target_lufs": -16.0, "highpass_hz": 80.0, "lowpass_hz": 4000.0, "fade_in_sec": 0.0, "fade_out_sec": 0.05, "trim_silence": True},
+            "whoosh_light": {"mode": "sfx", "max_duration": 0.28, "target_lufs": -15.0, "highpass_hz": 100.0, "lowpass_hz": 7500.0, "fade_in_sec": 0.0, "fade_out_sec": 0.06, "trim_silence": True},
+            "whoosh_heavy": {"mode": "sfx", "max_duration": 0.44, "target_lufs": -14.0, "highpass_hz": 35.0, "lowpass_hz": 3400.0, "fade_in_sec": 0.0, "fade_out_sec": 0.09, "trim_silence": True},
+            "impact_dry": {"mode": "sfx", "max_duration": 0.30, "target_lufs": -13.5, "highpass_hz": 60.0, "lowpass_hz": 8000.0, "fade_in_sec": 0.0, "fade_out_sec": 0.06, "trim_silence": True},
+            "impact_sub": {"mode": "sfx", "max_duration": 0.28, "target_lufs": -13.0, "highpass_hz": 30.0, "lowpass_hz": 2400.0, "fade_in_sec": 0.0, "fade_out_sec": 0.06, "trim_silence": True},
+            "impact_metal": {"mode": "sfx", "max_duration": 0.65, "target_lufs": -13.0, "highpass_hz": 140.0, "lowpass_hz": 10500.0, "fade_in_sec": 0.0, "fade_out_sec": 0.11, "trim_silence": True},
+            "vocal": {"mode": "sfx", "max_duration": 1.60, "target_lufs": -13.0, "highpass_hz": 60.0, "lowpass_hz": 9500.0, "fade_in_sec": 0.015, "fade_out_sec": 0.12, "trim_silence": True},
+            "ambience": {"mode": "sfx", "max_duration": None, "target_lufs": -22.0, "highpass_hz": 35.0, "lowpass_hz": 8500.0, "fade_in_sec": 0.0, "fade_out_sec": 0.06, "loop_crossfade": 3.0, "trim_silence": True},
+            "music": {"mode": "music", "max_duration": None, "target_lufs": -16.0, "highpass_hz": 30.0, "lowpass_hz": None, "fade_in_sec": 0.0, "fade_out_sec": 0.0, "crossfade_sec": 4.0, "trim_edges": True},
+        },
+    },
+    "target_tiers": {
+        "visual": [
+            {"value": "tier0-drive", "label": "Source: Reuse from Drive Catalog", "enabled": True, "kind": "source_drive"},
+            {"value": "tier0-opensource", "label": "Source: Find Open-Source / CC0", "enabled": True, "kind": "source_open"},
+            {"value": "tier0-paid", "label": "Source: Scout Paid Pack (itch/store)", "enabled": True, "kind": "source_paid"},
+            {"value": "tier1-mflux", "label": "Gen Tier 1: Local mflux + LoRA", "enabled": True, "kind": "ai_gen"},
+            {"value": "tier2-colab", "label": "Gen Tier 2: Colab LoRA / Batch", "enabled": True, "kind": "ai_gen"},
+            {"value": "tier3-nano-banana", "label": "Gen Tier 3: Nano Banana 3", "enabled": True, "kind": "ai_gen"},
+            {"value": "pixelize-cutout", "label": "Finish: pixelize.py / Cutout", "enabled": True, "kind": "finish"},
+            {"value": "pack-spritesheet", "label": "Finish: pack_spritesheet.py", "enabled": True, "kind": "finish"},
+        ],
+        "audio": [
+            {"value": "tier0-drive", "label": "Source: Reuse from Drive Catalog", "enabled": True, "kind": "source_drive"},
+            {"value": "tier0-opensource", "label": "Source: Find Open-Source / CC0 Foley", "enabled": True, "kind": "source_open"},
+            {"value": "tier0-paid", "label": "Source: Scout Paid Audio Pack", "enabled": True, "kind": "source_paid"},
+            {"value": "tier1-dsp", "label": "Finish Tier 1: Local ffmpeg DSP / Layer", "enabled": True, "kind": "finish"},
+            {"value": "tier2-tangoflux", "label": "Gen Tier 2: Colab TangoFlux Multi-Seed", "enabled": True, "kind": "ai_gen"},
+            {"value": "tier2-acestep", "label": "Gen Tier 2: Colab ACE-Step Music Loop", "enabled": True, "kind": "ai_gen"},
+            {"value": "tier3-lyria", "label": "Gen Tier 3: Lyria 3.5 Score", "enabled": True, "kind": "ai_gen"},
+            {"value": "tier3-tts", "label": "Gen Tier 3: Gemini TTS Vocal", "enabled": True, "kind": "ai_gen"},
+        ],
+        "model": [
+            {"value": "tier0-drive", "label": "Source: Reuse from Drive Catalog", "enabled": True, "kind": "source_drive"},
+            {"value": "tier0-opensource", "label": "Source: Open-Source CC0 3D Model", "enabled": True, "kind": "source_open"},
+            {"value": "tier0-paid", "label": "Source: Scout Paid 3D Pack", "enabled": True, "kind": "source_paid"},
+            {"value": "blockbench", "label": "Finish: Blockbench MCP Cleanup / UV", "enabled": True, "kind": "finish"},
+            {"value": "tier2-trellis", "label": "Gen Tier 2: TRELLIS.2 Image-to-3D", "enabled": True, "kind": "ai_gen"},
+            {"value": "tier3-concept", "label": "Gen Tier 3: Concept -> Image-to-3D", "enabled": True, "kind": "ai_gen"},
+        ],
+    },
+}
+
+
+def _deep_merge_dict(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    out = json.loads(json.dumps(base))
+    for k, v in override.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge_dict(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def load_pipeline_config(game_root: Path | None = None) -> dict[str, Any]:
+    """Load `<game-dir>/pipeline.config.json` merged with canonical studio defaults."""
+    root = (game_root or REPO_ROOT).resolve()
+    cfg_path = root / "pipeline.config.json"
+    if cfg_path.is_file():
+        try:
+            raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                return _deep_merge_dict(DEFAULT_PIPELINE_CONFIG, raw)
+        except (OSError, json.JSONDecodeError):
+            pass
+    return json.loads(json.dumps(DEFAULT_PIPELINE_CONFIG))
+
+
+def generate_credits_markdown(provenance_path: Path, out_path: Path | None = None) -> str:
+    """Build a deterministic `assets/CREDITS.md` file from `assets/provenance.json`."""
+    entries: dict[str, dict[str, Any]] = {}
+    if provenance_path.is_file():
+        try:
+            data = json.loads(provenance_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("assets"), dict):
+                entries = data["assets"]
+        except (OSError, json.JSONDecodeError):
+            entries = {}
+
+    lines = [
+        "# Asset Credits & Provenance",
+        "",
+        "Generated automatically from `assets/provenance.json`.",
+        "",
+    ]
+    if not entries:
+        lines.append("_No external or ingested asset provenance records logged yet._")
+    else:
+        by_pack: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+        for rel, meta in sorted(entries.items()):
+            pack = str(meta.get("pack_name") or meta.get("author") or meta.get("source_type") or "Other")
+            by_pack.setdefault(pack, []).append((rel, meta))
+
+        for pack_name, group in sorted(by_pack.items()):
+            sample = group[0][1]
+            author = sample.get("author") or "Unknown"
+            lic = sample.get("license") or sample.get("source_type") or "Unspecified"
+            url = sample.get("source_url") or ""
+            attr = " (Attribution Required)" if sample.get("attribution_required") else ""
+            header = f"## {pack_name}"
+            lines.append(header)
+            lines.append(f"- **Author:** {author}")
+            lines.append(f"- **License:** `{lic}`{attr}")
+            if url:
+                lines.append(f"- **Source:** {url}")
+            lines.append(f"- **Assets ({len(group)}):** " + ", ".join(f"`{rel}`" for rel, _ in group))
+            lines.append("")
+
+    md = "\n".join(lines).rstrip() + "\n"
+    if out_path is not None:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = out_path.with_suffix(".md.tmp")
+        tmp.write_text(md, encoding="utf-8")
+        os.replace(tmp, out_path)
+    return md

@@ -8,12 +8,13 @@ export interface HotkeyHelpModalProps {
 
 const SECTIONS = [
   {
-    title: 'Global Navigation',
+    title: 'Navigation',
     rows: [
-      ['1 – 4', 'Switch Studio tabs'],
+      ['1 – 4', 'Switch workspaces (Assets, Animation, World, Combat)'],
+      [',', 'Open Studio & Asset Settings'],
       ['/', 'Focus search / filter input'],
-      ['?', 'Toggle this hotkey cheat-sheet'],
-      ['Esc', 'Close modals / fullscreen lightbox'],
+      ['?', 'Toggle this shortcuts guide'],
+      ['Esc', 'Close drawers, popovers, or fullscreen preview'],
     ],
   },
   {

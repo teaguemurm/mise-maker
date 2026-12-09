@@ -7,6 +7,11 @@ import { resolveSafeFile, streamFileWithRange } from './files.ts';
 import { listCaptures, listDataFiles, readSchemaFile, writeSchemaFile } from './gameData.ts';
 import { GameProcessManager } from './gameProcess.ts';
 import {
+  readPipelinePayload,
+  readProvenancePayload,
+  writePipelineConfigAtomic,
+} from './pipeline.ts';
+import {
   deleteLevelPin,
   getWaveform,
   type LedgerStateCache,
@@ -181,6 +186,19 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' && pathname === '/api/changes') {
       const summary = await getChangesSummary(ctx, cache);
       return sendJson(res, 200, summary);
+    }
+
+    // Editable Asset Pipeline Config & Provenance
+    if (method === 'GET' && pathname === '/api/pipeline') {
+      return sendJson(res, 200, readPipelinePayload(ctx));
+    }
+    if (method === 'PUT' && pathname === '/api/pipeline') {
+      const body = await readJsonBody(req);
+      const updated = writePipelineConfigAtomic(ctx, body);
+      return sendJson(res, 200, updated);
+    }
+    if (method === 'GET' && pathname === '/api/pipeline/provenance') {
+      return sendJson(res, 200, readProvenancePayload(ctx));
     }
 
     // Declarative Game Data (via Rust data_codec — zero TS RON parser!)

@@ -33,6 +33,7 @@ from pipeline_config import (  # noqa: E402
     DEFAULT_LEVEL,
     DEFAULT_PROJECT,
     get_local_raw_audio_dir,
+    load_pipeline_config,
 )
 
 # Battle-tested finishing presets matching our retro dark-fantasy crypt mix.
@@ -125,8 +126,23 @@ AUDIO_PRESETS: dict[str, dict[str, Any]] = {
 }
 
 
+def get_effective_audio_presets() -> dict[str, dict[str, Any]]:
+    """Merge built-in AUDIO_PRESETS with any custom/edited presets in `<game-dir>/pipeline.config.json`."""
+    merged = {k: dict(v) for k, v in AUDIO_PRESETS.items()}
+    pipe_cfg = load_pipeline_config()
+    custom = pipe_cfg.get("audio", {}).get("presets", {})
+    if isinstance(custom, dict):
+        for name, cfg in custom.items():
+            if isinstance(cfg, dict):
+                base = dict(merged.get(name, {}))
+                base.update(cfg)
+                merged[name] = base
+    return merged
+
+
 def resolve_preset_params(preset_name: str | None, overrides: dict[str, Any]) -> dict[str, Any]:
     """Merge an optional named preset with explicit non-None CLI overrides."""
+    effective_presets = get_effective_audio_presets()
     params: dict[str, Any] = {
         "mode": "sfx",
         "max_duration": None,
@@ -140,9 +156,9 @@ def resolve_preset_params(preset_name: str | None, overrides: dict[str, Any]) ->
         "loop_crossfade": None,
     }
     if preset_name:
-        if preset_name not in AUDIO_PRESETS:
+        if preset_name not in effective_presets:
             raise ValueError(f"Unknown audio preset: {preset_name}")
-        params.update(AUDIO_PRESETS[preset_name])
+        params.update(effective_presets[preset_name])
     for key, val in overrides.items():
         if val is not None:
             params[key] = val

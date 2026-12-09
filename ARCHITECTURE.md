@@ -45,6 +45,7 @@ A lightweight Node 26 TypeScript HTTP server (`127.0.0.1:4174`, proxied through 
 - **Bevy Remote Proxy (`bevyProxy.ts`):** Forwards JSON-RPC calls to `bevy_remote` (`127.0.0.1:15702`) with fast offline detection so the browser stays single-origin with zero CORS pain.
 - **Allowlisted Local Action Runner (`commands.ts`):** Executes only hardcoded action IDs (`rescan`, `linter`, `capture-views`, `refinish-preview`, `promote-seed`) — never arbitrary shell strings — returning structured exit status and live stdout/stderr output.
 - **Managed Game Process (`gameProcess.ts`) & Change Tracker (`changes.ts`):** Launches/stops/restarts `<game-dir>` via `studio.config.json`'s `commands.play` inside a detached POSIX process group with a 500-line timestamped stdout/stderr ring buffer (`/api/game/*`), and surfaces `git status` + ledger review counts (`/api/changes`).
+- **Editable Asset Pipeline (`pipeline.ts`):** Reads/writes `<game-dir>/pipeline.config.json` (`/api/pipeline`), discovers cached local LoRAs & palettes, exposes `assets/provenance.json` + `CREDITS.md` (`/api/pipeline/provenance`), and runs allowlisted `ingest-pack` & `rebuild-credits` commands.
 
 ## 4. Bevy Remote Protocol (`bevy_remote`) Contract
 
@@ -75,3 +76,4 @@ Tabs register as `{ id, label, shortcut, genres, badgeCount, Component }` and ar
 2. **`sprites` (`2` — 2D/2.5D):** Real sprite-sheet grid slicer, FPS/loop/ping-pong/onion-skin player, foot-anchor crosshair, frame-by-frame hitbox/hurtbox overlays, per-clip verdicts.
 3. **`levels` (`3` — Spatial/Action):** Real multi-elevation level map, room/wall/light/spawn inspector, spatial feedback pins, live Bevy camera teleport & Metal capture preview.
 4. **`combat` (`4` — Action/Roguelike):** Real 60fps Windup/Active/Recovery/Parry/Cancel frame scrubber, 2D reach/arc visualizer, stamina curve, live RON timing save & feel feedback.
+5. **`pipeline` (`5` — Always On):** Source-agnostic Asset Pipeline editor for `<game-dir>/pipeline.config.json` (sourcing/tier toggles, visual models/LoRAs/prompts/pixelize/foot-anchor packer, editable ffmpeg audio DSP presets, and local `.zip`/folder Pack Ingest + `CREDITS.md`).

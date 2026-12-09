@@ -1,37 +1,42 @@
 import React from 'react';
 import type { AssetModality, PreviousNote, ReviewStatus } from '../shared/types.ts';
+import { Disclosure } from './Disclosure.tsx';
 
 const VISUAL_TIERS = [
-  { value: '', label: 'Auto / Agent decides' },
-  { value: 'tier1-mflux', label: 'Tier 1: Local mflux + LoRA' },
-  { value: 'tier2-colab', label: 'Tier 2: Colab LoRA / Batch' },
-  { value: 'tier3-nano-banana', label: 'Tier 3: Nano Banana 3' },
-  { value: 'pixelize-cutout', label: 'Refinish: pixelize.py / Cutout' },
-  { value: 'pack-spritesheet', label: 'Repack: pack_spritesheet.py' },
+  { value: '', label: 'Auto (Agent decides)' },
+  { value: 'tier0-drive', label: 'Reuse from Library' },
+  { value: 'tier0-opensource', label: 'Find Open-Source / CC0' },
+  { value: 'tier0-paid', label: 'Scout Paid Pack' },
+  { value: 'tier1-mflux', label: 'Generate Locally' },
+  { value: 'tier3-nano-banana', label: 'AI Hero Generation' },
+  { value: 'pixelize-cutout', label: 'Re-Finish / Cutout' },
+  { value: 'pack-spritesheet', label: 'Re-Pack Sprite Sheet' },
 ];
 
 const MODEL_TIERS = [
-  { value: '', label: 'Auto / Agent decides' },
-  { value: 'blockbench', label: 'Blockbench MCP Cleanup / UV' },
-  { value: 'tier2-trellis', label: 'Tier 2: TRELLIS.2 Image-to-3D' },
-  { value: 'tier3-concept', label: 'Tier 3: New Concept -> 3D' },
+  { value: '', label: 'Auto (Agent decides)' },
+  { value: 'tier0-opensource', label: 'Find Open-Source 3D Model' },
+  { value: 'tier0-paid', label: 'Scout Paid 3D Pack' },
+  { value: 'blockbench', label: 'Clean Up Mesh / UV' },
+  { value: 'tier2-trellis', label: 'Generate 3D from Concept' },
 ];
 
 const AUDIO_TIERS = [
-  { value: '', label: 'Auto / Agent decides' },
-  { value: 'tier1-dsp', label: 'Tier 1: Local ffmpeg DSP / Layer' },
-  { value: 'tier2-tangoflux', label: 'Tier 2: Colab TangoFlux Multi-Seed' },
-  { value: 'tier2-acestep', label: 'Tier 2: Colab ACE-Step Music Loop' },
-  { value: 'tier3-lyria', label: 'Tier 3: Lyria 3.5 Score' },
-  { value: 'tier3-tts', label: 'Tier 3: Gemini TTS Vocal' },
+  { value: '', label: 'Auto (Agent decides)' },
+  { value: 'tier0-drive', label: 'Reuse from Library' },
+  { value: 'tier0-opensource', label: 'Find Open-Source Foley' },
+  { value: 'tier0-paid', label: 'Scout Paid Audio Pack' },
+  { value: 'tier1-dsp', label: 'Audio Mastering / EQ' },
+  { value: 'tier2-tangoflux', label: 'Generate Foley Candidates' },
+  { value: 'tier3-lyria', label: 'Generate Music Score' },
 ];
 
 const TAGS_BY_MODALITY: Record<AssetModality | 'animation' | 'combat' | 'level_entity', string[]> = {
-  visual: ['alpha-halo', 'seam-visible', 'palette-drift', 'silhouette', 'crop', 'too-noisy'],
-  model: ['uv-stretch', 'scale-off', 'poly-budget', 'pivot-off', 'texture-blur'],
-  audio: ['musical-bleed', 'click-onset', 'loop-seam', 'pitch-weird', 'too-long', 'too-quiet'],
-  animation: ['foot-jitter', 'timing-slow', 'timing-fast', 'hitbox-offset', 'pose-read'],
-  combat: ['windup-short', 'windup-long', 'recovery-punish', 'reach-short', 'stamina-heavy', 'parry-tight'],
+  visual: ['edge-fringe', 'seam-visible', 'color-off', 'silhouette', 'crop', 'too-noisy'],
+  model: ['uv-stretch', 'scale-off', 'poly-budget', 'pivot-off', 'blurry'],
+  audio: ['tonal-bleed', 'click-onset', 'loop-seam', 'pitch-weird', 'too-long', 'too-quiet'],
+  animation: ['foot-jitter', 'too-slow', 'too-fast', 'hitbox-offset', 'pose-read'],
+  combat: ['windup-short', 'windup-long', 'recovery-heavy', 'reach-short', 'stamina-heavy', 'parry-tight'],
   level_entity: ['layout', 'lighting', 'sightline', 'encounter', 'clearance', 'polish'],
 };
 
@@ -43,6 +48,7 @@ export interface VerdictPanelProps {
   tags: string[];
   note: string;
   targetTier?: string;
+  tierOptionsOverride?: Array<{ value: string; label: string }>;
   showTargetTier?: boolean;
   previousNotes?: PreviousNote[];
   onChange: (patch: {
@@ -62,13 +68,15 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
   tags,
   note,
   targetTier = '',
+  tierOptionsOverride,
   showTargetTier = true,
   previousNotes = [],
   onChange,
   extra,
 }) => {
   const tierOptions =
-    modality === 'audio' ? AUDIO_TIERS : modality === 'model' ? MODEL_TIERS : VISUAL_TIERS;
+    tierOptionsOverride ||
+    (modality === 'audio' ? AUDIO_TIERS : modality === 'model' ? MODEL_TIERS : VISUAL_TIERS);
   const tagChoices = TAGS_BY_MODALITY[modality] || TAGS_BY_MODALITY.visual;
 
   const toggleTag = (tag: string) => {
@@ -77,14 +85,14 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 12 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: 14 }}>
       <div>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <strong style={{ fontSize: 13, overflowWrap: 'anywhere', lineHeight: 1.3 }}>{title}</strong>
-          <span className={`pill pill-${status}`}>{status}</span>
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+          <strong style={{ fontSize: 13, overflowWrap: 'anywhere', lineHeight: 1.35 }}>{title}</strong>
+          <span className={`pill pill-${status}`} style={{ flexShrink: 0 }}>{status}</span>
         </div>
         {subtitle && (
-          <div className="mono" style={{ color: 'var(--text-muted)', fontSize: 11, marginTop: 2 }}>
+          <div style={{ color: 'var(--text-muted)', fontSize: 11, marginTop: 3 }}>
             {subtitle}
           </div>
         )}
@@ -95,9 +103,9 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
         {(
           [
             ['approved', 'Approve', 'A', 'var(--status-approved)'],
-            ['edit', 'Edit', 'E', 'var(--status-edit)'],
-            ['redo', 'Redo', 'R', 'var(--status-redo)'],
-            ['deferred', 'Defer', 'D', 'var(--status-deferred)'],
+            ['edit', 'Tweak', 'E', 'var(--status-edit)'],
+            ['redo', 'Replace', 'R', 'var(--status-redo)'],
+            ['deferred', 'Later', 'D', 'var(--status-deferred)'],
           ] as const
         ).map(([val, label, key, color]) => (
           <button
@@ -108,7 +116,8 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
               borderColor: status === val ? color : 'var(--border-subtle)',
               background: status === val ? 'var(--bg-hover)' : 'var(--bg-elevated)',
               color: status === val ? color : 'var(--text-primary)',
-              fontWeight: status === val ? 700 : 500,
+              fontWeight: status === val ? 600 : 500,
+              padding: '6px 9px',
             }}
           >
             <span>{label}</span>
@@ -117,11 +126,11 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
         ))}
       </div>
 
-      {/* Modality-Filtered Target Tier */}
+      {/* Approach / Source Selector */}
       {showTargetTier && (modality === 'visual' || modality === 'audio' || modality === 'model') && (
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span style={{ fontSize: 11, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
-            Target Pipeline Tier
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+          <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 500 }}>
+            Preferred Approach
           </span>
           <select
             value={targetTier}
@@ -138,8 +147,8 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
 
       {/* Quick Issue Tags */}
       <div>
-        <div style={{ fontSize: 11, color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: 5 }}>
-          Quick Tags
+        <div style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 500, marginBottom: 6 }}>
+          Tags
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
           {tagChoices.map((tag) => {
@@ -148,8 +157,12 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
               <button
                 key={tag}
                 onClick={() => toggleTag(tag)}
-                className={active ? 'active' : ''}
-                style={{ padding: '2px 7px', fontSize: 11 }}
+                className={active ? 'active' : 'ghost'}
+                style={{
+                  padding: '2px 8px',
+                  fontSize: 11,
+                  border: active ? '1px solid rgba(240,136,62,0.5)' : '1px solid var(--border-subtle)',
+                }}
               >
                 {tag}
               </button>
@@ -158,29 +171,25 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
         </div>
       </div>
 
-      {/* Feedback for Agent */}
-      <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        <span style={{ fontSize: 11, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
-          Feedback for Agent (auto-saved to ledger)
+      {/* Direction Notes */}
+      <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+        <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 500 }}>
+          Notes for Agent
         </span>
         <textarea
           rows={4}
           value={note}
           onChange={(e) => onChange({ note: e.target.value })}
-          placeholder="Describe what feels wrong or what to improve. The agent translates this into positive prompts / DSP / RON changes."
-          style={{ resize: 'vertical', lineHeight: 1.4 }}
+          placeholder="Describe what to change or how it should feel. Auto-saved to your Review Queue."
+          style={{ resize: 'vertical', lineHeight: 1.45 }}
         />
       </label>
 
       {extra}
 
-      {/* Previous Notes History */}
       {previousNotes.length > 0 && (
-        <details style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 8 }}>
-          <summary style={{ cursor: 'pointer', color: 'var(--accent-cyan)', fontSize: 12 }}>
-            Previous Review History ({previousNotes.length})
-          </summary>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+        <Disclosure title={`Previous Notes (${previousNotes.length})`}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {previousNotes.map((pn, i) => (
               <div
                 key={i}
@@ -188,7 +197,7 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
                   background: 'var(--bg-input)',
                   border: '1px solid var(--border-subtle)',
                   borderRadius: 'var(--radius-sm)',
-                  padding: 7,
+                  padding: 8,
                   fontSize: 11,
                 }}
               >
@@ -202,7 +211,7 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
               </div>
             ))}
           </div>
-        </details>
+        </Disclosure>
       )}
     </div>
   );

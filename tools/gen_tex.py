@@ -25,6 +25,7 @@ if str(SCRIPT_DIR) not in sys.path:
 from pipeline_config import (  # noqa: E402
     DEFAULT_LEVEL,
     DEFAULT_PROJECT,
+    load_pipeline_config,
     load_setting_preset,
     local_raw_texture_path,
     parse_lora_spec,
@@ -116,6 +117,35 @@ def resolve_effective_settings(
             resolved_pal = resolve_palette_file(preset.palette, project=project, level=level)
             if resolved_pal is not None:
                 palette_path = resolved_pal
+
+    # Apply enabled LoRAs, style prefix/suffix, and palette from `<game-dir>/pipeline.config.json`
+    pipe_visual = load_pipeline_config().get("visual", {})
+    if isinstance(pipe_visual, dict):
+        if palette_path is None and pipe_visual.get("palette"):
+            resolved_pal = resolve_palette_file(str(pipe_visual["palette"]), project=project, level=level)
+            if resolved_pal is not None:
+                palette_path = resolved_pal
+        if not args.setting:
+            for lora_entry in pipe_visual.get("loras") or []:
+                if not isinstance(lora_entry, dict) or not lora_entry.get("enabled"):
+                    continue
+                lname = str(lora_entry.get("name") or "").strip()
+                lscale = float(lora_entry.get("scale") or 0.0)
+                ltrigger = str(lora_entry.get("trigger") or "").strip()
+                if not lname or lscale <= 0:
+                    continue
+                resolved = resolve_lora_file(lname, project=project, level=level)
+                if resolved is not None:
+                    loras.append((resolved, lscale))
+                    if prompt and ltrigger and ltrigger.lower() not in prompt.lower():
+                        prompt = f"{ltrigger}, {prompt}"
+        if prompt:
+            prefix = str(pipe_visual.get("style_prefix") or "").strip()
+            suffix = str(pipe_visual.get("style_suffix") or "").strip()
+            if prefix and prefix.lower() not in prompt.lower():
+                prompt = f"{prefix}, {prompt}"
+            if suffix and suffix.lower() not in prompt.lower():
+                prompt = f"{prompt}, {suffix}"
 
     for raw_spec in args.lora or []:
         name_or_path, scale = parse_lora_spec(raw_spec)

@@ -23,9 +23,11 @@ If the current repository provides a project wrapper (e.g., `tools/asset_review.
 
 ## Mandatory 4-Step Studio Gate
 
-### Step 1: Check Existing Asset Catalogs First (Reuse Before Generating)
-Before generating **any** new visual or audio asset, check whether a reusable or previously archived/unused asset already exists in the project's shared asset catalog (for example, `uv run tools/drive_sync.py list --search <keyword>` or `~/.cache/dungeon-assets/catalog.json`):
-- Reuse or adapt an existing asset whenever it fits the biome/tone instead of generating duplicates.
+### Step 1: Respect Project Sourcing & Pipeline Config (`pipeline.config.json`)
+Check `<game-dir>/pipeline.config.json` (editable in Tab `5` of the Director's Console) to see which asset channels are enabled for the project:
+- **Tier 0A — Internal Reuse:** Check the shared Drive archive (`uv run tools/drive_sync.py list --search <keyword>`) first.
+- **Tier 0B / 0C — Open-Source, CC0, or Purchased Packs:** When allowed by `pipeline.config.json`, scouting open-source/CC0 assets (Kenney, OpenGameArt, Freesound CC0, Google Fonts) or shortlisting paid packs is a first-class option alongside AI generation. Use `tools/ingest_pack.py` to normalize/finish imported packs, log provenance in `assets/provenance.json`, and update `assets/CREDITS.md`.
+- **Tiers 1–3 — Optional AI Generation:** Use local `mflux`, Colab, or Nano Banana / Audio AI when enabled and appropriate, inheriting presets/LoRAs/palettes from `pipeline.config.json`.
 - When removing an unused asset from a project workspace, verify it is archived in the central catalog with `unused`/`reusable` tags before deleting the local copy.
 
 ### Step 2: Scan & Launch the Review Board

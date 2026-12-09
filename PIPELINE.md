@@ -1,40 +1,48 @@
-# Hybrid Asset Generation, Packing & Review Pipeline
+# Source-Agnostic, Editable Asset Sourcing & Generation Pipeline
 
 All reusable scripts live in `director-console/tools/` and operate against any game repo via `STUDIO_GAME_DIR` or `--game-dir` / `--project` / `--level`.
 
-## Core Policies
-1. **Zero External Asset Downloads:** Only assets generated through this 3-tier pipeline (or reused from `My Drive/Assets`) may enter a game.
-2. **Reuse-First Catalog Check (`drive_sync.py`):** Always search `~/.cache/dungeon-assets/catalog.json` before generating anything new:
-   ```bash
-   uv run tools/drive_sync.py list --search stone
-   uv run tools/drive_sync.py list --search unused
-   ```
-3. **In-Place Replacement & Mandatory Drive Sync:** Keep canonical filenames (never `_v2`/`_final`). Push updated raw + finished files with `uv run tools/drive_sync.py push <path> --kind <kind> --project <proj> --level <lvl> --force`.
-4. **Feedback Semantics:** All notes in `docs/review_ledger.json` are **Feedback for Agent**. Never paste raw user critiques verbatim into diffusion or audio prompts (prevents negative-prompt leakage); translate into positive physical descriptions, approved reference images, or DSP adjustments.
+Every game can configure and edit its asset workflow live inside the Director's Console (**Tab `5`: Asset Pipeline**), persisted to `<game-dir>/pipeline.config.json`.
 
-## Visual Pipeline (3 Tiers + Unified Finishing + Foot-Anchor Packing)
-- **Tier 1 (Local `mflux`):** `tools/gen_tex.py` (default `flux3-image-klein`, stackable Style/Setting LoRAs, high-res raw archived automatically in `~/.cache/dungeon-assets/raw/<project>/<level>/`).
-- **Tier 2 (Colab GPU):** `tools/colab_lora.py` (Style/Setting LoRAs), `tools/colab_3d.py` (`TRELLIS.2` + decimation), `tools/colab_tex.py` (batch/rembg).
-- **Tier 3 (Nano Banana 3):** `tools/gen_tex.py --backend tier3` or Antigravity `image-generator` for complex sprites, UI icons, and style anchors.
-- **Unified Finishing (`tools/pixelize.py`):** Nearest-neighbor downscale, optional shared palette, `--alpha-threshold 128`, `--auto-cutout-bg`.
-- **Foot-Anchor Sprite Packing (`tools/pack_spritesheet.py`):** Extracts frame bounding boxes, trims/normalizes height, and packs every animation frame onto a pixel-exact `cell_w × cell_h` grid aligned to a shared bottom-center foot anchor `(anchor_x, anchor_y)`:
+## Core Philosophy: Mix Existing Assets & Optional AI Generation Freely
+1. **No Lock-In to One Source:** Combine **Drive archive reuse (Tier 0A)**, **open-source / CC0 packs (Tier 0B)**, **purchased commercial packs (Tier 0C)**, **hand-authored art**, and **optional 3-tier AI generation (Tiers 1–3)** in whatever ratio fits the game.
+2. **Unified Finishing & Anti-Soup Cohesion:** Whether an asset came from itch.io, Kenney CC0, Drive, or a diffusion/audio model, run it through the same configurable finishing tools (`pixelize.py`, `pack_spritesheet.py`, `gen_audio.py finish`) so palette, texel density, foot-anchors, and LUFS loudness stay cohesive.
+3. **Lightweight Provenance & Auto-`CREDITS.md`:** `tools/ingest_pack.py` records `source_type`, `license`, `author`, `pack_name`, and `source_url` in `<game-dir>/assets/provenance.json` and auto-generates `<game-dir>/assets/CREDITS.md`.
+4. **Feedback Semantics:** All notes in `docs/review_ledger.json` are **Feedback for Agent**. Never paste raw user critiques verbatim into diffusion or audio prompts (prevents negative-prompt leakage); translate critiques into positive physical descriptions, approved style references, sourcing criteria, or DSP parameters.
+
+## Sourcing & Pack Ingest (Tier 0)
+- **Tier 0A — Internal Drive Archive (`drive_sync.py`):**
   ```bash
-  uv run tools/pack_spritesheet.py \
-    --sheet raw_hero_strip.png --in-cols 4 --in-rows 1 \
-    --cell-w 32 --cell-h 32 --cols 4 --foot-margin 2 \
-    --target-height 24 --auto-cutout-bg --alpha-threshold 128 \
-    --output ../cindervault/assets/sprites/hero_knight.png
+  uv run tools/drive_sync.py list --search stone
   ```
+- **Tier 0B / 0C — Open-Source, CC0, Paid, or Local Packs (`ingest_pack.py`):**
+  ```bash
+  uv run tools/ingest_pack.py \
+    --game-dir ../cindervault \
+    --source ~/Downloads/kenney_tiny_dungeon.zip \
+    --target-subdir textures \
+    --finish pixelize \
+    --source-type cc0 \
+    --license CC0-1.0 \
+    --author "Kenney" \
+    --pack-name "Tiny Dungeon"
+  ```
+  Also runnable directly from **Tab `5` → Ingest Pack & Credits** in the Director's Console.
 
-## Audio Pipeline (3 Tiers + Multi-Seed Staging)
-- **Tier 1 (Local `ffmpeg` + `soundfile` DSP):** `tools/gen_audio.py finish` with curated EQ/LUFS/trim presets (`ui`, `whoosh_light`, `whoosh_heavy`, `impact_dry`, `impact_sub`, `impact_metal`, `vocal`, `ambience`, `music`) + local pitch/layer variations.
-- **Tier 2 (Colab GPU):** `tools/colab_audio.py sfx` (`TangoFlux` `--candidates 2 --staging-dir ...`) & `music` (`ACE-Step`).
+## Optional Visual Generation & Finishing Pipeline (Configured in `pipeline.config.json`)
+- **Tier 1 (Local `mflux`):** `tools/gen_tex.py` (reads default model, LoRAs, palette, and style prefix/suffix from `pipeline.config.json`).
+- **Tier 2 (Colab GPU):** `tools/colab_lora.py`, `tools/colab_3d.py` (`TRELLIS.2`), `tools/colab_tex.py`.
+- **Tier 3 (Nano Banana 3):** `tools/gen_tex.py --backend tier3` or Antigravity `image-generator`.
+- **Unified Finishing (`tools/pixelize.py`):** Nearest-neighbor downscale, shared palette, `--alpha-threshold`, `--auto-cutout-bg`.
+- **Foot-Anchor Sprite Packing (`tools/pack_spritesheet.py`):** Transparent-gutter segmentation, uniform sheet-wide scaling, magenta fringe despill, and pixel-exact bottom-center foot anchor alignment.
+
+## Optional Audio Generation & Local DSP Mastering (Configured in `pipeline.config.json`)
+- **Tier 1 (Local `ffmpeg` + `soundfile` DSP):** `tools/gen_audio.py finish --preset <name>` reads all custom/edited EQ, LUFS, max-duration, and fade-out presets directly from `<game-dir>/pipeline.config.json`.
+- **Tier 2 (Colab GPU):** `tools/colab_audio.py sfx` (`TangoFlux` multi-seed staging) & `music` (`ACE-Step`).
 - **Tier 3 (Flagship Cloud):** `tools/gen_audio.py tier3` (`Lyria 3.5`, `Gemini TTS`).
-- **Dry-Foley Rule:** Describe physical objects/actions with zero musical keywords; audition every candidate before promoting via `tools/gen_audio.py promote`.
 
 ## Unified Review Gate (`tools/asset_review.py`)
 ```bash
 uv run tools/asset_review.py scan --game-dir ../cindervault --scope all
-uv run tools/asset_review.py summary --game-dir ../cindervault --status redo,edit --format markdown
 ```
-Or triage visually inside the Director's Console (`studio/`).
+Every sourced or generated asset flows through Tab `1` (**Asset Review Gate**) with SHA-256 `re-review` tracking.

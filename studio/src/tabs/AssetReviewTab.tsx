@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BACKDROP_ORDER, CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
+import { Disclosure } from '../design/Disclosure.tsx';
 import { Lightbox } from '../design/Lightbox.tsx';
+import { PopoverMenu } from '../design/PopoverMenu.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { useHotkeys } from '../design/useHotkeys.ts';
 import { VerdictPanel } from '../design/VerdictPanel.tsx';
@@ -347,7 +349,7 @@ const AudioPlayerStage: React.FC<{
   );
 };
 
-export const AssetReviewTab: React.FC<StudioTabContext> = ({ ledgerApi, runAction }) => {
+export const AssetReviewTab: React.FC<StudioTabContext> = ({ ledgerApi, pipelineApi, runAction }) => {
   const [search, setSearch] = useState('');
   const [modalityFilter, setModalityFilter] = useState<'all' | 'visual' | 'audio' | 'model'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'queue' | 'unreviewed' | 'approved'>('all');
@@ -361,6 +363,13 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ ledgerApi, runActio
   const [refinishCutout, setRefinishCutout] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (pipelineApi.config) {
+      setRefinishAlpha(pipelineApi.config.visual.pixelize.alpha_threshold);
+      setRefinishCutout(pipelineApi.config.visual.pixelize.auto_cutout_bg);
+    }
+  }, [pipelineApi.config?.visual.pixelize.alpha_threshold, pipelineApi.config?.visual.pixelize.auto_cutout_bg]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -597,23 +606,127 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ ledgerApi, runActio
           onBackdropChange={setBackdrop}
           zoom={zoom}
           onZoomChange={setZoom}
-          toolbarExtra={
+          leftToolbar={
             <>
-              <button className={tilePreview ? 'active' : ''} onClick={() => setTilePreview((v) => !v)}>
-                2×2 Tile <span className="kbd">T</span>
+              <button
+                className={tilePreview ? 'active' : 'ghost'}
+                onClick={() => setTilePreview((v) => !v)}
+                style={{ padding: '4px 8px', fontSize: 12 }}
+                title="2×2 Tile Seam Preview (T)"
+              >
+                2×2 Tile
               </button>
-              <button onClick={() => setLightboxOpen(true)}>
-                Lightbox <span className="kbd">F</span>
+              <button
+                className="ghost"
+                onClick={() => setLightboxOpen(true)}
+                style={{ padding: '4px 8px', fontSize: 12 }}
+                title="Fullscreen Preview (F)"
+              >
+                Fullscreen
               </button>
               {selected.raw_rel && (
-                <button className={showRaw ? 'active' : ''} onClick={() => setShowRaw((v) => !v)}>
-                  {showRaw ? 'Viewing Raw' : 'Compare Raw'}
+                <button
+                  className={showRaw ? 'active' : 'ghost'}
+                  onClick={() => setShowRaw((v) => !v)}
+                  style={{ padding: '4px 8px', fontSize: 12 }}
+                >
+                  {showRaw ? 'Original' : 'Compare Original'}
                 </button>
               )}
               {previewUrl && (
-                <button onClick={() => setPreviewUrl(null)}>Clear Preview</button>
+                <button className="ghost" onClick={() => setPreviewUrl(null)} style={{ padding: '4px 8px', fontSize: 12 }}>
+                  Clear Preview
+                </button>
               )}
             </>
+          }
+          toolbarExtra={
+            <PopoverMenu label="Finishing" active={Boolean(previewUrl)} align="right" width={240}>
+              <div style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 500 }}>
+                Pixel &amp; Transparency Preview
+              </div>
+              <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11 }}>
+                <span>Alpha Cutoff</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={255}
+                  value={refinishAlpha}
+                  onChange={(e) => setRefinishAlpha(Number(e.target.value))}
+                  style={{ width: 68, padding: '3px 6px' }}
+                />
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+                <input
+                  type="checkbox"
+                  checked={refinishCutout}
+                  onChange={(e) => setRefinishCutout(e.target.checked)}
+                />
+                Remove matte background
+              </label>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  style={{ flex: 1, justifyContent: 'center', fontSize: 11 }}
+                  onClick={async () => {
+                    const res = await runAction('refinish-preview', {
+                      assetRel: selected.rel,
+                      rawRel: selected.raw_rel || '',
+                      alphaThreshold: refinishAlpha,
+                      autoCutoutBg: refinishCutout,
+                      size: Number(selected.meta?.width || 64),
+                      applyInPlace: false,
+                    });
+                    const url = res.extra?.previewUrl;
+                    if (res.ok && typeof url === 'string') setPreviewUrl(url);
+                  }}
+                >
+                  Preview
+                </button>
+                {previewUrl && (
+                  <button
+                    className="primary"
+                    style={{ flex: 1, justifyContent: 'center', fontSize: 11 }}
+                    onClick={async () => {
+                      const res = await runAction('refinish-preview', {
+                        assetRel: selected.rel,
+                        rawRel: selected.raw_rel || '',
+                        alphaThreshold: refinishAlpha,
+                        autoCutoutBg: refinishCutout,
+                        size: Number(selected.meta?.width || 64),
+                        applyInPlace: true,
+                      });
+                      if (res.ok) {
+                        setPreviewUrl(null);
+                        await ledgerApi.refresh();
+                      }
+                    }}
+                  >
+                    Apply
+                  </button>
+                )}
+              </div>
+              <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 8 }}>
+                <div style={{ fontSize: 10, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 6 }}>
+                  UI Slot Preview
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  {['#12151c', '#26201c', '#3c2b20'].map((bg) => (
+                    <div
+                      key={bg}
+                      style={{
+                        background: bg,
+                        border: '1px solid var(--border-strong)',
+                        borderRadius: 5,
+                        padding: 5,
+                        display: 'inline-flex',
+                      }}
+                    >
+                      <img src={assetImageUrl} alt="" className="pixelated" style={{ width: 22, height: 22, objectFit: 'contain' }} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </PopoverMenu>
           }
         >
           {tilePreview ? (
@@ -627,131 +740,69 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ ledgerApi, runActio
           )}
         </CanvasStage>
       </div>
-
-      {/* Bottom UI Context Swatches + Re-Finish Preview Bar */}
-      <div
-        style={{
-          padding: '8px 12px',
-          borderTop: '1px solid var(--border-subtle)',
-          background: 'var(--bg-panel)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
-          flexWrap: 'wrap',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>UI Context:</span>
-          {['#12151c', '#26201c', '#3c2b20'].map((bg) => (
-            <div
-              key={bg}
-              style={{
-                background: bg,
-                border: '1px solid var(--border-strong)',
-                borderRadius: 5,
-                padding: '4px 8px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-              }}
-            >
-              <img src={assetImageUrl} alt="" className="pixelated" style={{ width: 20, height: 20, objectFit: 'contain' }} />
-              <span style={{ fontSize: 11 }}>Slot</span>
-            </div>
-          ))}
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
-            Alpha:
-            <input
-              type="number"
-              min={0}
-              max={255}
-              value={refinishAlpha}
-              onChange={(e) => setRefinishAlpha(Number(e.target.value))}
-              style={{ width: 56, padding: '2px 5px' }}
-            />
-          </label>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
-            <input
-              type="checkbox"
-              checked={refinishCutout}
-              onChange={(e) => setRefinishCutout(e.target.checked)}
-            />
-            Auto-Cutout BG
-          </label>
-          <button
-            onClick={async () => {
-              const res = await runAction('refinish-preview', {
-                assetRel: selected.rel,
-                rawRel: selected.raw_rel || '',
-                alphaThreshold: refinishAlpha,
-                autoCutoutBg: refinishCutout,
-                size: Number(selected.meta?.width || 64),
-                applyInPlace: false,
-              });
-              const url = res.extra?.previewUrl;
-              if (res.ok && typeof url === 'string') setPreviewUrl(url);
-            }}
-          >
-            Re-Finish Preview
-          </button>
-          {previewUrl && (
-            <button
-              className="primary"
-              onClick={async () => {
-                const res = await runAction('refinish-preview', {
-                  assetRel: selected.rel,
-                  rawRel: selected.raw_rel || '',
-                  alphaThreshold: refinishAlpha,
-                  autoCutoutBg: refinishCutout,
-                  size: Number(selected.meta?.width || 64),
-                  applyInPlace: true,
-                });
-                if (res.ok) {
-                  setPreviewUrl(null);
-                  await ledgerApi.refresh();
-                }
-              }}
-            >
-              Apply In-Place
-            </button>
-          )}
-        </div>
-      </div>
     </div>
   );
 
+  const selectedProv = selected ? pipelineApi.provenance.assets[selected.rel] : undefined;
+
   const rightPane = selected ? (
     <VerdictPanel
-      title={selected.key}
+      title={selected.key.split('/').pop() || selected.key}
       subtitle={
         selected.modality === 'visual'
-          ? `${selected.meta?.width ?? '?'}×${selected.meta?.height ?? '?'} • ${selected.meta?.mode ?? ''} • ${
-              selected.meta?.colors ?? '?'
-            } colors • alpha: ${selected.meta?.has_alpha ? 'yes' : 'no'}`
-          : `${selected.modality.toUpperCase()} • ${selected.sha256.slice(0, 10)}`
+          ? `${selected.meta?.width ?? '?'} × ${selected.meta?.height ?? '?'} px`
+          : selected.modality === 'audio'
+          ? `${Number(selected.meta?.duration_sec || 0).toFixed(2)}s audio`
+          : '3D Model'
       }
       modality={selected.modality}
       status={selected.status}
       tags={selected.tags}
       note={selected.note}
       targetTier={selected.target_tier}
+      tierOptionsOverride={pipelineApi.getTargetTiers(selected.modality)}
       previousNotes={selected.previous_notes}
       onChange={(patch) => void ledgerApi.setAssetVerdict({ key: selected.key, ...patch })}
       extra={
-        selected.refs.length > 0 ? (
-          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-            <div style={{ textTransform: 'uppercase', marginBottom: 4 }}>Referenced In ({selected.ref_count})</div>
-            <div className="mono" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              {selected.refs.map((r) => (
-                <span key={r}>{r}</span>
-              ))}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {selectedProv && (
+            <div
+              style={{
+                padding: 8,
+                background: 'var(--bg-input)',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: 5,
+                fontSize: 11,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
+                <strong style={{ color: 'var(--accent-cyan)' }}>{selectedProv.pack_name || selectedProv.source_type}</strong>
+                <span className="pill pill-approved" style={{ fontSize: 9 }}>{selectedProv.license}</span>
+              </div>
+              <div style={{ color: 'var(--text-secondary)' }}>Author: {selectedProv.author}</div>
             </div>
-          </div>
-        ) : null
+          )}
+          <Disclosure title="Technical Details">
+            <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div>Path: {selected.key}</div>
+              <div>Hash: {selected.sha256.slice(0, 12)}</div>
+              {selected.modality === 'visual' && (
+                <div>
+                  Mode: {String(selected.meta?.mode ?? '—')} · Colors: {String(selected.meta?.colors ?? '—')} · Alpha:{' '}
+                  {selected.meta?.has_alpha ? 'yes' : 'no'}
+                </div>
+              )}
+              {selected.refs.length > 0 && (
+                <div style={{ marginTop: 4 }}>
+                  <div style={{ color: 'var(--text-secondary)', marginBottom: 2 }}>Used in ({selected.ref_count}):</div>
+                  {selected.refs.map((r) => (
+                    <div key={r}>{r}</div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </Disclosure>
+        </div>
       }
     />
   ) : null;

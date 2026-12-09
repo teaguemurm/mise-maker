@@ -5,6 +5,7 @@ import type { CommandResult } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import { resolveSafeFile } from './files.ts';
 import { type LedgerStateCache, rescanAssets } from './ledger.ts';
+import { readPipelinePayload } from './pipeline.ts';
 
 function runSpawn(
   cmd: string,
@@ -89,11 +90,15 @@ export async function runAllowlistedCommand(
   }
 
   if (action === 'refinish-preview') {
+    const pipePix = readPipelinePayload(ctx).config.visual.pixelize;
+    const pipePalette = readPipelinePayload(ctx).config.visual.palette;
     const rel = String(params.assetRel || '');
     const rawRel = String(params.rawRel || '');
-    const alphaThreshold = Number(params.alphaThreshold ?? 128);
-    const autoCutout = Boolean(params.autoCutoutBg ?? false);
-    const size = Number(params.size ?? 64);
+    const alphaThreshold = Number(params.alphaThreshold ?? pipePix.alpha_threshold ?? 128);
+    const autoCutout = Boolean(params.autoCutoutBg ?? pipePix.auto_cutout_bg ?? false);
+    const size = Number(params.size ?? pipePix.size ?? 64);
+    const colors = Number(params.colors ?? pipePix.colors ?? 16);
+    const dither = String(params.dither ?? pipePix.dither ?? 'none');
     const applyInPlace = Boolean(params.applyInPlace ?? false);
 
     const srcFile = rawRel
@@ -114,10 +119,18 @@ export async function runAllowlistedCommand(
       outPath,
       '--size',
       String(Math.max(8, Math.min(512, Math.round(size)))),
+      '--colors',
+      String(Math.max(2, Math.min(256, Math.round(colors)))),
+      '--dither',
+      ['none', 'floyd', 'bayer'].includes(dither) ? dither : 'none',
       '--alpha-threshold',
       String(Math.max(0, Math.min(255, Math.round(alphaThreshold)))),
     ];
     if (autoCutout) args.push('--auto-cutout-bg');
+    if (pipePalette) {
+      const palPath = path.isAbsolute(pipePalette) ? pipePalette : path.resolve(ctx.gameDir, pipePalette);
+      if (fs.existsSync(palPath)) args.push('--palette', palPath);
+    }
 
     const r = await runSpawn('uv', args, ctx.gameDir);
     if (r.exitCode === 0 && applyInPlace) {
@@ -134,6 +147,68 @@ export async function runAllowlistedCommand(
         applied: applyInPlace,
       },
     };
+  }
+
+  if (action === 'ingest-pack') {
+    const sourcePath = String(params.source || '').trim();
+    if (!sourcePath) {
+      throw Object.assign(new Error('Missing local source path (.zip, folder, or file)'), { statusCode: 400 });
+    }
+    const targetSubdir = String(params.targetSubdir || 'textures').replace(/^\/+/, '');
+    const finish = String(params.finish || 'none');
+    const audioPreset = String(params.audioPreset || 'impact_dry');
+    const glob = String(params.glob || '*');
+    const sourceType = String(params.sourceType || 'cc0');
+    const license = String(params.license || 'CC0-1.0');
+    const author = String(params.author || 'Unknown');
+    const packName = String(params.packName || '');
+    const sourceUrl = String(params.sourceUrl || '');
+    const attributionRequired = Boolean(params.attributionRequired ?? false);
+
+    const ingestScript = path.join(ctx.toolRoot, 'tools', 'ingest_pack.py');
+    const args = [
+      'run',
+      ingestScript,
+      '--game-dir',
+      ctx.gameDir,
+      '--source',
+      sourcePath,
+      '--target-subdir',
+      targetSubdir,
+      '--finish',
+      ['none', 'pixelize', 'pack-spritesheet', 'audio-dsp'].includes(finish) ? finish : 'none',
+      '--audio-preset',
+      audioPreset,
+      '--glob',
+      glob,
+      '--source-type',
+      sourceType,
+      '--license',
+      license,
+      '--author',
+      author,
+      '--pack-name',
+      packName,
+      '--source-url',
+      sourceUrl,
+    ];
+    if (attributionRequired) args.push('--attribution-required');
+
+    const r = await runSpawn('uv', args, ctx.gameDir, { STUDIO_GAME_DIR: ctx.gameDir });
+    if (r.exitCode === 0) {
+      await rescanAssets(ctx, cache);
+    }
+    return { action, ok: r.exitCode === 0, ...r };
+  }
+
+  if (action === 'rebuild-credits') {
+    const ingestScript = path.join(ctx.toolRoot, 'tools', 'ingest_pack.py');
+    const r = await runSpawn(
+      'uv',
+      ['run', ingestScript, '--game-dir', ctx.gameDir, '--source', ctx.assetsDir, '--rebuild-credits-only'],
+      ctx.gameDir
+    );
+    return { action, ok: r.exitCode === 0, ...r };
   }
 
   if (action === 'promote-seed') {
