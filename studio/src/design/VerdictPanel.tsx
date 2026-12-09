@@ -26,18 +26,19 @@ const AUDIO_TIERS = [
   { value: 'tier3-tts', label: 'Tier 3: Gemini TTS Vocal' },
 ];
 
-const TAGS_BY_MODALITY: Record<AssetModality | 'animation' | 'combat', string[]> = {
+const TAGS_BY_MODALITY: Record<AssetModality | 'animation' | 'combat' | 'level_entity', string[]> = {
   visual: ['alpha-halo', 'seam-visible', 'palette-drift', 'silhouette', 'crop', 'too-noisy'],
   model: ['uv-stretch', 'scale-off', 'poly-budget', 'pivot-off', 'texture-blur'],
   audio: ['musical-bleed', 'click-onset', 'loop-seam', 'pitch-weird', 'too-long', 'too-quiet'],
   animation: ['foot-jitter', 'timing-slow', 'timing-fast', 'hitbox-offset', 'pose-read'],
   combat: ['windup-short', 'windup-long', 'recovery-punish', 'reach-short', 'stamina-heavy', 'parry-tight'],
+  level_entity: ['layout', 'lighting', 'sightline', 'encounter', 'clearance', 'polish'],
 };
 
 export interface VerdictPanelProps {
   title: string;
   subtitle?: string;
-  modality: AssetModality | 'animation' | 'combat';
+  modality: AssetModality | 'animation' | 'combat' | 'level_entity';
   status: ReviewStatus;
   tags: string[];
   note: string;

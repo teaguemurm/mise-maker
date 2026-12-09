@@ -27,9 +27,12 @@ function defaultLedger(): ReviewLedger {
     version: 1,
     updated_at: new Date().toISOString(),
     tool_feedback: '',
+    general_feedback: '',
     assets: {},
     animation_reviews: {},
     level_pins: [],
+    level_entity_reviews: {},
+    level_general_feedback: {},
     combat_reviews: {},
   };
 }
@@ -42,12 +45,21 @@ export function readLedgerSync(ledgerPath: string): ReviewLedger {
       version: parsed.version ?? 1,
       updated_at: parsed.updated_at || new Date().toISOString(),
       tool_feedback: typeof parsed.tool_feedback === 'string' ? parsed.tool_feedback : '',
+      general_feedback: typeof parsed.general_feedback === 'string' ? parsed.general_feedback : '',
       assets: parsed.assets && typeof parsed.assets === 'object' ? parsed.assets : {},
       animation_reviews:
         parsed.animation_reviews && typeof parsed.animation_reviews === 'object'
           ? parsed.animation_reviews
           : {},
       level_pins: Array.isArray(parsed.level_pins) ? parsed.level_pins : [],
+      level_entity_reviews:
+        parsed.level_entity_reviews && typeof parsed.level_entity_reviews === 'object'
+          ? parsed.level_entity_reviews
+          : {},
+      level_general_feedback:
+        parsed.level_general_feedback && typeof parsed.level_general_feedback === 'object'
+          ? parsed.level_general_feedback
+          : {},
       combat_reviews:
         parsed.combat_reviews && typeof parsed.combat_reviews === 'object'
           ? parsed.combat_reviews
@@ -68,9 +80,12 @@ export function writeLedgerAtomic(ledgerPath: string, ledger: ReviewLedger): Rev
     version: 1,
     updated_at: new Date().toISOString(),
     tool_feedback: String(ledger.tool_feedback || ''),
+    general_feedback: String(ledger.general_feedback || ''),
     assets: sortedAssets,
     animation_reviews: ledger.animation_reviews || {},
     level_pins: Array.isArray(ledger.level_pins) ? ledger.level_pins : [],
+    level_entity_reviews: ledger.level_entity_reviews || {},
+    level_general_feedback: ledger.level_general_feedback || {},
     combat_reviews: ledger.combat_reviews || {},
   };
   const tmp = `${ledgerPath}.tmp`;
@@ -170,7 +185,7 @@ export function updateAssetVerdict(
 export function updateSectionVerdict(
   ctx: ResolvedStudioContext,
   cache: LedgerStateCache,
-  section: 'animation_reviews' | 'combat_reviews',
+  section: 'animation_reviews' | 'combat_reviews' | 'level_entity_reviews',
   payload: { key: string; status?: ReviewStatus; tags?: string[]; note?: string }
 ): ReviewLedger {
   if (!payload.key) throw new Error('Missing review key');
@@ -243,6 +258,32 @@ export function updateToolFeedback(
 ): ReviewLedger {
   const ledger = readLedgerSync(ctx.ledgerPath);
   ledger.tool_feedback = String(text || '');
+  const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+  cache.ledger = saved;
+  return saved;
+}
+
+export function updateGeneralFeedback(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  text: string
+): ReviewLedger {
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  ledger.general_feedback = String(text || '');
+  const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+  cache.ledger = saved;
+  return saved;
+}
+
+export function updateLevelGeneralFeedback(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  levelId: string,
+  text: string
+): ReviewLedger {
+  if (!levelId) throw new Error('Missing levelId');
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  ledger.level_general_feedback[levelId] = String(text || '');
   const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
   cache.ledger = saved;
   return saved;

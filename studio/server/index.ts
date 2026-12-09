@@ -1,9 +1,11 @@
 import http from 'node:http';
 import { callBevyRemote } from './bevyProxy.ts';
+import { getChangesSummary } from './changes.ts';
 import { runAllowlistedCommand } from './commands.ts';
 import { loadStudioContext } from './config.ts';
 import { resolveSafeFile, streamFileWithRange } from './files.ts';
 import { listCaptures, listDataFiles, readSchemaFile, writeSchemaFile } from './gameData.ts';
+import { GameProcessManager } from './gameProcess.ts';
 import {
   deleteLevelPin,
   getWaveform,
@@ -11,12 +13,15 @@ import {
   readLedgerSync,
   rescanAssets,
   updateAssetVerdict,
+  updateGeneralFeedback,
+  updateLevelGeneralFeedback,
   updateSectionVerdict,
   updateToolFeedback,
   upsertLevelPin,
 } from './ledger.ts';
 
 const ctx = loadStudioContext();
+const gameProc = new GameProcessManager(ctx);
 const cache: LedgerStateCache = {
   ledger: readLedgerSync(ctx.ledgerPath),
   items: [],
@@ -130,6 +135,53 @@ const server = http.createServer(async (req, res) => {
       const ledger = updateToolFeedback(ctx, cache, String(body.tool_feedback ?? ''));
       return sendJson(res, 200, { ledger });
     }
+    if (method === 'POST' && pathname === '/api/ledger/general-feedback') {
+      const body = await readJsonBody(req);
+      const ledger = updateGeneralFeedback(ctx, cache, String(body.general_feedback ?? ''));
+      return sendJson(res, 200, { ledger });
+    }
+    if (method === 'POST' && pathname === '/api/ledger/level-entity') {
+      const body = await readJsonBody(req);
+      const ledger = updateSectionVerdict(
+        ctx,
+        cache,
+        'level_entity_reviews',
+        body as Parameters<typeof updateSectionVerdict>[3]
+      );
+      return sendJson(res, 200, { ledger });
+    }
+    if (method === 'POST' && pathname === '/api/ledger/level-general') {
+      const body = await readJsonBody(req);
+      const ledger = updateLevelGeneralFeedback(
+        ctx,
+        cache,
+        String(body.levelId || ''),
+        String(body.text ?? '')
+      );
+      return sendJson(res, 200, { ledger });
+    }
+
+    // Managed Game Process (Play / Stop / Restart / Live Logs) & Change Tracker
+    if (method === 'GET' && pathname === '/api/game/status') {
+      const since = Number(url.searchParams.get('since') || 0);
+      return sendJson(res, 200, gameProc.getStatus(since));
+    }
+    if (method === 'POST' && pathname === '/api/game/start') {
+      return sendJson(res, 200, gameProc.start());
+    }
+    if (method === 'POST' && pathname === '/api/game/stop') {
+      return sendJson(res, 200, await gameProc.stop());
+    }
+    if (method === 'POST' && pathname === '/api/game/restart') {
+      return sendJson(res, 200, await gameProc.restart());
+    }
+    if (method === 'POST' && pathname === '/api/game/clear-logs') {
+      return sendJson(res, 200, gameProc.clearLogs());
+    }
+    if (method === 'GET' && pathname === '/api/changes') {
+      const summary = await getChangesSummary(ctx, cache);
+      return sendJson(res, 200, summary);
+    }
 
     // Declarative Game Data (via Rust data_codec — zero TS RON parser!)
     if (method === 'GET' && pathname === '/api/data/levels') {
@@ -209,3 +261,10 @@ server.listen(ctx.apiPort, '127.0.0.1', () => {
   console.log(`[director-console sidecar] listening on http://127.0.0.1:${ctx.apiPort}`);
   console.log(`[director-console sidecar] gameDir = ${ctx.gameDir} (${ctx.config.title} / ${ctx.config.genre})`);
 });
+
+const cleanup = async () => {
+  await gameProc.stop();
+  process.exit(0);
+};
+process.on('SIGINT', () => void cleanup());
+process.on('SIGTERM', () => void cleanup());

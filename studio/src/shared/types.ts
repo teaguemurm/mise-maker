@@ -71,9 +71,12 @@ export interface ReviewLedger {
   version: number;
   updated_at: string;
   tool_feedback: string;
+  general_feedback: string;
   assets: Record<string, Record<string, unknown>>;
   animation_reviews: Record<string, SimpleReviewEntry>;
   level_pins: LevelPin[];
+  level_entity_reviews: Record<string, SimpleReviewEntry>;
+  level_general_feedback: Record<string, string>;
   combat_reviews: Record<string, SimpleReviewEntry>;
 }
 
@@ -95,6 +98,7 @@ export interface StudioConfig {
     buildCmd?: string[];
   };
   commands?: {
+    play?: string[];
     linter?: string[];
     captureViews?: string[];
   };
@@ -295,9 +299,16 @@ export interface EnemiesFile {
   enemies: EnemyDef[];
 }
 
+export interface DirectorDebugState {
+  god_mode: boolean;
+  show_gizmos: boolean;
+  paused: boolean;
+}
+
 export interface BevySnapshot {
   level_id: string;
   camera: { x: number; y: number; zoom: number };
+  debug?: DirectorDebugState;
   player?: {
     x: number;
     y: number;
@@ -315,6 +326,63 @@ export interface BevySnapshot {
     y: number;
     hp?: number;
   }>;
+}
+
+export interface TelemetryBreadcrumb {
+  x: number;
+  y: number;
+  elevation: number;
+  t: number;
+}
+
+export interface TelemetryEvent {
+  kind: string;
+  x: number;
+  y: number;
+  elevation: number;
+  t: number;
+  detail: string;
+}
+
+export interface PlaytestTelemetryData {
+  breadcrumbs: TelemetryBreadcrumb[];
+  events: TelemetryEvent[];
+  room_dwell_secs: Record<string, number>;
+}
+
+export interface GameLogLine {
+  id: number;
+  ts: string;
+  stream: 'stdout' | 'stderr' | 'system';
+  level: 'info' | 'warn' | 'error';
+  text: string;
+}
+
+export interface GameProcessStatus {
+  state: 'stopped' | 'starting' | 'running' | 'exited';
+  pid: number | null;
+  command: string;
+  startedAt: string | null;
+  exitCode: number | null;
+  errorCount: number;
+  logs: GameLogLine[];
+}
+
+export interface ChangesSummary {
+  isGitRepo: boolean;
+  branch: string;
+  files: Array<{ status: string; path: string; bucket: string }>;
+  diffStat: string;
+  ledgerCounts: {
+    reReview: number;
+    queuedAssets: number;
+    openPins: number;
+    entityReviews: number;
+    animReviews: number;
+    combatReviews: number;
+    hasGeneralFeedback: boolean;
+  };
+  updatedAt: string;
 }
 
 export interface CommandResult {

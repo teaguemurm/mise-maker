@@ -51,8 +51,11 @@ GLOBAL_PLUGIN_SCRIPT = (
 )
 
 EXTRA_LEDGER_DEFAULTS: dict[str, Any] = {
+    "general_feedback": "",
     "animation_reviews": {},
     "level_pins": [],
+    "level_entity_reviews": {},
+    "level_general_feedback": {},
     "combat_reviews": {},
 }
 
@@ -80,7 +83,12 @@ def _load_core():
         data = orig_load(ledger_path)
         for k, default_val in EXTRA_LEDGER_DEFAULTS.items():
             if k not in data:
-                data[k] = [] if isinstance(default_val, list) else dict(default_val)
+                if isinstance(default_val, list):
+                    data[k] = []
+                elif isinstance(default_val, dict):
+                    data[k] = {}
+                else:
+                    data[k] = default_val
         return data
 
     def patched_save_ledger(ledger_path: Path, ledger: dict[str, Any]) -> None:
@@ -110,8 +118,12 @@ def _load_core():
                 payload[k] = ledger[k]
             elif k in existing_extras:
                 payload[k] = existing_extras[k]
+            elif isinstance(default_val, list):
+                payload[k] = []
+            elif isinstance(default_val, dict):
+                payload[k] = {}
             else:
-                payload[k] = [] if isinstance(default_val, list) else dict(default_val)
+                payload[k] = default_val
 
         tmp_path = ledger_path.with_suffix(ledger_path.suffix + ".tmp")
         tmp_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

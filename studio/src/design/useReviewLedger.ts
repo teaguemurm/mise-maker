@@ -10,9 +10,12 @@ const EMPTY_LEDGER: ReviewLedger = {
   version: 1,
   updated_at: '',
   tool_feedback: '',
+  general_feedback: '',
   assets: {},
   animation_reviews: {},
   level_pins: [],
+  level_entity_reviews: {},
+  level_general_feedback: {},
   combat_reviews: {},
 };
 
@@ -43,6 +46,14 @@ export interface ReviewLedgerApi {
     tags?: string[];
     note?: string;
   }) => Promise<void>;
+  setLevelEntityVerdict: (payload: {
+    key: string;
+    status?: ReviewStatus;
+    tags?: string[];
+    note?: string;
+  }) => Promise<void>;
+  setLevelGeneralFeedback: (levelId: string, text: string) => Promise<void>;
+  setGeneralFeedback: (text: string) => Promise<void>;
   saveLevelPin: (pin: Partial<LevelPin> & { level: string; x: number; y: number }) => Promise<void>;
   removeLevelPin: (pinId: string) => Promise<void>;
   setToolFeedback: (text: string) => Promise<void>;
@@ -192,6 +203,50 @@ export function useReviewLedger(): ReviewLedgerApi {
     }
   }, []);
 
+  const setLevelEntityVerdict = useCallback(
+    async (payload: { key: string; status?: ReviewStatus; tags?: string[]; note?: string }) => {
+      const resp = await fetch('/api/ledger/level-entity', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as { ledger: ReviewLedger };
+        setLedger(data.ledger);
+      }
+    },
+    []
+  );
+
+  const setLevelGeneralFeedback = useCallback(async (levelId: string, text: string) => {
+    setLedger((prev) => ({
+      ...prev,
+      level_general_feedback: { ...prev.level_general_feedback, [levelId]: text },
+    }));
+    const resp = await fetch('/api/ledger/level-general', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ levelId, text }),
+    });
+    if (resp.ok) {
+      const data = (await resp.json()) as { ledger: ReviewLedger };
+      setLedger(data.ledger);
+    }
+  }, []);
+
+  const setGeneralFeedback = useCallback(async (text: string) => {
+    setLedger((prev) => ({ ...prev, general_feedback: text }));
+    const resp = await fetch('/api/ledger/general-feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ general_feedback: text }),
+    });
+    if (resp.ok) {
+      const data = (await resp.json()) as { ledger: ReviewLedger };
+      setLedger(data.ledger);
+    }
+  }, []);
+
   const setToolFeedback = useCallback(async (text: string) => {
     setLedger((prev) => ({ ...prev, tool_feedback: text }));
     const resp = await fetch('/api/ledger/tool-feedback', {
@@ -254,6 +309,26 @@ export function useReviewLedger(): ReviewLedgerApi {
       lines.push('');
     }
 
+    const entityEntries = Object.entries(ledger.level_entity_reviews || {}).filter(
+      ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim().length > 0
+    );
+    if (entityEntries.length > 0) {
+      lines.push(`### Level Entity Feedback (${entityEntries.length} items)`);
+      for (const [key, v] of entityEntries) {
+        lines.push(`- \`${key}\` [**${v.status}**] ${v.tags.length ? `(${v.tags.join(', ')}) ` : ''}${v.note || ''}`);
+      }
+      lines.push('');
+    }
+
+    const levelNotes = Object.entries(ledger.level_general_feedback || {}).filter(([, t]) => t.trim().length > 0);
+    if (levelNotes.length > 0) {
+      lines.push('### General Level Feedback');
+      for (const [lvlId, text] of levelNotes) {
+        lines.push(`- **${lvlId}:** ${text.trim()}`);
+      }
+      lines.push('');
+    }
+
     const combatEntries = Object.entries(ledger.combat_reviews || {}).filter(
       ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim().length > 0
     );
@@ -262,6 +337,12 @@ export function useReviewLedger(): ReviewLedgerApi {
       for (const [key, v] of combatEntries) {
         lines.push(`- \`${key}\` [**${v.status}**] ${v.tags.length ? `(${v.tags.join(', ')}) ` : ''}${v.note || ''}`);
       }
+      lines.push('');
+    }
+
+    if (ledger.general_feedback?.trim()) {
+      lines.push('### General Game Feedback');
+      lines.push(ledger.general_feedback.trim());
       lines.push('');
     }
 
@@ -284,7 +365,11 @@ export function useReviewLedger(): ReviewLedgerApi {
     const sprites = Object.values(ledger.animation_reviews || {}).filter(
       (v) => v.status === 'redo' || v.status === 'edit'
     ).length;
-    const levels = (ledger.level_pins || []).filter((p) => p.status === 'open').length;
+    const openPins = (ledger.level_pins || []).filter((p) => p.status === 'open').length;
+    const entityQueued = Object.values(ledger.level_entity_reviews || {}).filter(
+      (v) => v.status === 'redo' || v.status === 'edit'
+    ).length;
+    const levels = openPins + entityQueued;
     const combat = Object.values(ledger.combat_reviews || {}).filter(
       (v) => v.status === 'redo' || v.status === 'edit'
     ).length;
@@ -301,6 +386,9 @@ export function useReviewLedger(): ReviewLedgerApi {
     setAssetVerdict,
     setAnimationVerdict,
     setCombatVerdict,
+    setLevelEntityVerdict,
+    setLevelGeneralFeedback,
+    setGeneralFeedback,
     saveLevelPin,
     removeLevelPin,
     setToolFeedback,

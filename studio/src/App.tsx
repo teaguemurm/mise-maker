@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { HotkeyHelpModal } from './design/HotkeyHelpModal.tsx';
 import { StudioShell } from './design/StudioShell.tsx';
 import { useBevyRemote } from './design/useBevyRemote.ts';
+import { useGameProcess } from './design/useGameProcess.ts';
 import { useHotkeys } from './design/useHotkeys.ts';
 import { useReviewLedger } from './design/useReviewLedger.ts';
 import type { CommandResult, StudioConfig } from './shared/types.ts';
@@ -30,6 +31,7 @@ export const App: React.FC = () => {
 
   const ledgerApi = useReviewLedger();
   const bevyApi = useBevyRemote();
+  const gameProcApi = useGameProcess();
 
   useEffect(() => {
     fetch('/api/config')
@@ -108,6 +110,7 @@ export const App: React.FC = () => {
         onSelectTab={setActiveTabId}
         ledgerApi={ledgerApi}
         bevyApi={bevyApi}
+        gameProcApi={gameProcApi}
         onOpenHotkeys={() => setHotkeysOpen(true)}
         onRunAction={runAction}
         runningAction={runningAction}

@@ -44,12 +44,16 @@ A lightweight Node 26 TypeScript HTTP server (`127.0.0.1:4174`, proxied through 
 - **Game Schema Bridge (`gameData.ts`):** Lists, reads, and writes real level, sprite-sheet, and combat schema files via `data_codec`.
 - **Bevy Remote Proxy (`bevyProxy.ts`):** Forwards JSON-RPC calls to `bevy_remote` (`127.0.0.1:15702`) with fast offline detection so the browser stays single-origin with zero CORS pain.
 - **Allowlisted Local Action Runner (`commands.ts`):** Executes only hardcoded action IDs (`rescan`, `linter`, `capture-views`, `refinish-preview`, `promote-seed`) — never arbitrary shell strings — returning structured exit status and live stdout/stderr output.
+- **Managed Game Process (`gameProcess.ts`) & Change Tracker (`changes.ts`):** Launches/stops/restarts `<game-dir>` via `studio.config.json`'s `commands.play` inside a detached POSIX process group with a 500-line timestamped stdout/stderr ring buffer (`/api/game/*`), and surfaces `git status` + ledger review counts (`/api/changes`).
 
 ## 4. Bevy Remote Protocol (`bevy_remote`) Contract
 
-Any Bevy game integrates with the Level Blueprint & Live Bridge tab by enabling `RemotePlugin` + `RemoteHttpPlugin` and exposing four custom `director/*` RPC methods alongside standard `bevy/query` / `bevy/get`:
-- `director/get_snapshot` → `{ level_id, camera: { x, y, zoom }, player: { x, y, elevation, hp, max_hp, stamina, weapon, state }, entities: [...] }`
-- `director/teleport_camera` → params `{ x, y, zoom? }` moves the live Bevy camera to inspect any room/coordinate.
+Any Bevy game integrates with the Level Blueprint & Live Bridge tab by enabling `RemotePlugin` + `RemoteHttpPlugin` and exposing custom `director/*` RPC methods alongside standard `bevy/query` / `bevy/get`:
+- `director/get_snapshot` → `{ level_id, camera, debug: { god_mode, show_gizmos, paused }, player, entities }`
+- `director/teleport_camera` → params `{ x, y, zoom?, follow_player? }` moves the live Bevy camera.
+- `director/teleport_player` → params `{ x, y }` teleports the player entity directly to any room/coordinate.
+- `director/set_debug` / `director/step_frame` / `director/refill_vitals` / `director/respawn_enemies` → live playtest debug controls (God Mode, Bevy `Gizmos`, Pause & Step +1f, refill HP/stamina, respawn room enemies).
+- `director/get_telemetry` / `director/clear_telemetry` → movement breadcrumbs, combat/parry/damage/death events, and per-room dwell timers rendered on the Level Blueprint.
 - `director/capture_view` → params `{ name, x?, y?, zoom? }` triggers a native Metal screenshot into `<game-dir>/docs/captures/<name>.png`.
 - `director/reload_data` → reloads RON definitions on demand.
 
