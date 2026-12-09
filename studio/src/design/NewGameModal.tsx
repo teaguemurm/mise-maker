@@ -32,6 +32,7 @@ export interface NewGameModalProps {
 const STEP_LABELS = ['1. Basics & Stack', '2. Art & Assets', '3. Milestone, Refs & Pitch'];
 
 const OPTIONAL_TABS: Array<{ id: string; label: string; hint: string }> = [
+  { id: 'design', label: 'Design Audit', hint: 'Living GAME_DESIGN.md, editable craft rubric & structured agent design audits (off by default)' },
   { id: 'sprites', label: '2D Sprite Lab', hint: '2D sprite-sheet slicer, foot anchor & hitboxes (data/sprites/)' },
   { id: 'levels', label: '2D World Blueprint', hint: 'Top-down room/wall/light map & spatial pins (data/levels/)' },
   { id: 'combat', label: 'Melee Timing Lab', hint: '60fps melee windup/active/recovery/parry scrubber (data/combat/)' },

@@ -25,6 +25,14 @@ import {
   getCompiledCustomTabBundle,
   listCustomTabs,
 } from './customTabs.ts';
+import {
+  DesignDocsWatcher,
+  readDesignWorkspacePayload,
+  resetDesignRubric,
+  updateAuditSuggestion,
+  writeDesignRubricAtomic,
+  writeGddAtomic,
+} from './designAudit.ts';
 import { resolveSafeFile, streamFileWithRange } from './files.ts';
 import {
   listAllTuningFiles,
@@ -81,6 +89,7 @@ let ctx: ResolvedStudioContext | null = tryLoadStudioContext();
 let gameProc: GameProcessManager | null = ctx ? new GameProcessManager(ctx) : null;
 const captureWatcher = new CaptureWatcher(ctx);
 const customTabsWatcher = new CustomTabsWatcher(ctx);
+const designDocsWatcher = new DesignDocsWatcher(ctx);
 const cache: LedgerStateCache = {
   ledger: ctx ? readLedgerSync(ctx.ledgerPath) : readLedgerSync(''),
   items: [],
@@ -126,6 +135,7 @@ async function switchActiveProject(
     gameProc = new GameProcessManager(nextCtx);
     captureWatcher.rebind(nextCtx);
     customTabsWatcher.rebind(nextCtx);
+    designDocsWatcher.rebind(nextCtx);
     cache.ledger = readLedgerSync(nextCtx.ledgerPath);
     cache.items = [];
     cache.waveformCache.clear();
@@ -358,6 +368,16 @@ const server = http.createServer(async (req, res) => {
       );
       return sendJson(res, 200, { ledger });
     }
+    if (method === 'POST' && pathname === '/api/ledger/design') {
+      const body = await readJsonBody(req);
+      const ledger = updateSectionVerdict(
+        activeCtx,
+        cache,
+        'design_reviews',
+        body as Parameters<typeof updateSectionVerdict>[3]
+      );
+      return sendJson(res, 200, { ledger });
+    }
     if (method === 'POST' && pathname === '/api/ledger/custom') {
       const body = await readJsonBody(req);
       const tabId = String(body.tabId || '');
@@ -441,6 +461,44 @@ const server = http.createServer(async (req, res) => {
       const { ledger, removedCropImage } = deleteCaptureAnnotation(activeCtx, cache, rel, id);
       removeCropPngSafe(activeCtx, removedCropImage);
       return sendJson(res, 200, { ledger });
+    }
+
+    // Optional Game Design Self-Analysis Suite (docs/GAME_DESIGN.md, design_rubric.json, design_audit.json)
+    if (method === 'GET' && pathname === '/api/design') {
+      const payload = await readDesignWorkspacePayload(activeCtx, cache);
+      return sendJson(res, 200, payload);
+    }
+    if (method === 'GET' && pathname === '/api/design/events') {
+      designDocsWatcher.addClient(req, res);
+      return;
+    }
+    if (method === 'PUT' && pathname === '/api/design/gdd') {
+      const body = await readJsonBody(req);
+      const gdd = await writeGddAtomic(activeCtx, String(body.content ?? ''));
+      designDocsWatcher.broadcast({ type: 'changed', file: 'GAME_DESIGN.md', ts: Date.now() });
+      return sendJson(res, 200, { ok: true, gdd });
+    }
+    if (method === 'PUT' && pathname === '/api/design/rubric') {
+      const body = await readJsonBody(req);
+      const rubric = writeDesignRubricAtomic(activeCtx, body as Parameters<typeof writeDesignRubricAtomic>[1]);
+      designDocsWatcher.broadcast({ type: 'changed', file: 'design_rubric.json', ts: Date.now() });
+      return sendJson(res, 200, { ok: true, rubric });
+    }
+    if (method === 'POST' && pathname === '/api/design/rubric/reset') {
+      const rubric = resetDesignRubric(activeCtx);
+      designDocsWatcher.broadcast({ type: 'changed', file: 'design_rubric.json', ts: Date.now() });
+      return sendJson(res, 200, { ok: true, rubric });
+    }
+    if (method === 'POST' && pathname === '/api/design/audit/suggestion') {
+      const body = await readJsonBody(req);
+      const result = await updateAuditSuggestion(activeCtx, cache, {
+        id: String(body.id || ''),
+        decision: body.decision as Parameters<typeof updateAuditSuggestion>[2]['decision'],
+        edited_change: typeof body.edited_change === 'string' ? body.edited_change : undefined,
+        developer_note: typeof body.developer_note === 'string' ? body.developer_note : undefined,
+      });
+      designDocsWatcher.broadcast({ type: 'changed', file: 'design_audit.json', ts: Date.now() });
+      return sendJson(res, 200, { ok: true, ...result });
     }
 
     // Playtest Captures Gallery, Live Watcher (SSE), Snap, Ingest & Crop Export
@@ -718,6 +776,7 @@ server.listen(apiPort, '127.0.0.1', () => {
 const cleanup = async () => {
   captureWatcher.close();
   customTabsWatcher.close();
+  designDocsWatcher.close();
   if (gameProc) await gameProc.stop();
   process.exit(0);
 };

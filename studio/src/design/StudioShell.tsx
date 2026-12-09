@@ -68,6 +68,14 @@ const RailIcon: React.FC<{ id: string }> = ({ id }) => {
       </svg>
     );
   }
+  if (id === 'design') {
+    return (
+      <svg {...common}>
+        <circle cx="12" cy="12" r="9" />
+        <polygon points="15.5,8.5 13.5,13.5 8.5,15.5 10.5,10.5" />
+      </svg>
+    );
+  }
   if (id === 'sprites') {
     return (
       <svg {...common}>
@@ -179,6 +187,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   const totalQueueCount =
     ledgerApi.badges.assets +
     ledgerApi.badges.tuning +
+    ledgerApi.badges.design +
     ledgerApi.badges.sprites +
     ledgerApi.badges.levels +
     ledgerApi.badges.combat +

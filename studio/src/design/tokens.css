@@ -12,6 +12,7 @@
   --text-muted: #667085;
 
   --accent: #f0883e;
+  --accent-hover: #f59b56;
   --accent-soft: rgba(240, 136, 62, 0.14);
   --accent-cyan: #58d1eb;
 
@@ -101,12 +102,20 @@ button.primary {
 }
 
 button.primary:hover:not(:disabled) {
-  filter: brightness(1.07);
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: #0b0d10;
 }
 
 button.active {
   background: var(--accent-soft);
   border-color: rgba(240, 136, 62, 0.55);
+  color: var(--accent);
+}
+
+button.active:hover:not(:disabled) {
+  background: rgba(240, 136, 62, 0.22);
+  border-color: rgba(240, 136, 62, 0.72);
   color: var(--accent);
 }
 

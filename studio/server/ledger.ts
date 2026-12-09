@@ -73,6 +73,7 @@ function defaultLedger(): ReviewLedger {
     combat_reviews: {},
     capture_reviews: {},
     data_reviews: {},
+    design_reviews: {},
     custom_reviews: {},
   };
 }
@@ -112,6 +113,10 @@ export function readLedgerSync(ledgerPath: string): ReviewLedger {
         parsed.data_reviews && typeof parsed.data_reviews === 'object'
           ? parsed.data_reviews
           : {},
+      design_reviews:
+        parsed.design_reviews && typeof parsed.design_reviews === 'object'
+          ? parsed.design_reviews
+          : {},
       custom_reviews:
         parsed.custom_reviews && typeof parsed.custom_reviews === 'object'
           ? parsed.custom_reviews
@@ -141,6 +146,7 @@ export function writeLedgerAtomic(ledgerPath: string, ledger: ReviewLedger): Rev
     combat_reviews: ledger.combat_reviews || {},
     capture_reviews: ledger.capture_reviews || {},
     data_reviews: ledger.data_reviews || {},
+    design_reviews: ledger.design_reviews || {},
     custom_reviews: ledger.custom_reviews || {},
   };
   const tmp = `${ledgerPath}.tmp`;
@@ -268,7 +274,12 @@ export function updateAssetVerdict(
 export function updateSectionVerdict(
   ctx: ResolvedStudioContext,
   cache: LedgerStateCache,
-  section: 'animation_reviews' | 'combat_reviews' | 'level_entity_reviews' | 'data_reviews',
+  section:
+    | 'animation_reviews'
+    | 'combat_reviews'
+    | 'level_entity_reviews'
+    | 'data_reviews'
+    | 'design_reviews',
   payload: { key: string; status?: ReviewStatus; tags?: string[]; note?: string }
 ): ReviewLedger {
   if (!payload.key) throw new Error('Missing review key');
@@ -289,6 +300,28 @@ export function updateSectionVerdict(
   const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
   cache.ledger = saved;
   return saved;
+}
+
+export function deleteSectionVerdict(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  section:
+    | 'animation_reviews'
+    | 'combat_reviews'
+    | 'level_entity_reviews'
+    | 'data_reviews'
+    | 'design_reviews',
+  key: string
+): ReviewLedger {
+  if (!key) throw new Error('Missing review key');
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  if (key in ledger[section]) {
+    delete ledger[section][key];
+    const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+    cache.ledger = saved;
+    return saved;
+  }
+  return ledger;
 }
 
 export function upsertLevelPin(

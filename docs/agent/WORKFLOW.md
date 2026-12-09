@@ -19,9 +19,11 @@ Keep all edits for a game inside `<game-dir>/`. Do not modify `director-console/
 |---|---|
 | `studio.config.json` | Project title, genre, `assetsDir`, `dataDir`, `capturesDir`, `ledgerPath`, enabled `tabs`, `capture` hotkeys, and `commands` (`play`, `linter`, optional `captureViews`). |
 | `pipeline.config.json` | Asset sourcing rules (`allow_local_library`, `local_library_path`, `allow_open_source`, `allow_paid_packs`, `allow_ai_generation`, `allow_drive_reuse`), visual/audio presets, and review target tiers. |
-| `docs/GAME_DESIGN.md` | Living design document covering core loop, controls, readability/art direction, and current milestone scope. |
+| `docs/GAME_DESIGN.md` | Living design document covering target feeling, pillars, core loop, controls, readability/art direction, current milestone scope, and Parking Lot. |
+| `docs/design_rubric.json` | Optional per-game editable rubric used when the **Design Audit** module is enabled. |
+| `docs/design_audit.json` | Structured self-analysis report written by your coding agent and triaged in the optional **Design Audit** tab. |
 | `docs/local_asset_inventory.json` | Searchable catalog of reusable assets scanned from `local_library_path` (when configured). |
-| `docs/review_ledger.json` | Unified review queue written by Director's Console (`assets`, `animation_reviews`, `level_pins`, `level_entity_reviews`, `combat_reviews`, `capture_reviews`, `data_reviews`, `custom_reviews`, `general_feedback`). |
+| `docs/review_ledger.json` | Unified review queue written by Director's Console (`assets`, `animation_reviews`, `level_pins`, `level_entity_reviews`, `combat_reviews`, `capture_reviews`, `data_reviews`, `design_reviews`, `custom_reviews`, `general_feedback`). |
 | `docs/captures/` | Playtest screenshots (`*.png`), optional companion metadata (`*.meta.json`), and user-drawn issue crops (`_crops/*.png`). |
 | `.director/tabs/*.tsx` | Per-game custom Director's Console tabs hot-reloaded by the studio. |
 
@@ -45,6 +47,7 @@ When the user pastes the output of **Copy Review Prompt** (or asks to *"process 
    - `assets` (`status` in `redo` / `edit`)
    - `capture_reviews` (open `annotations` + top-level notes)
    - `data_reviews` (Tuning tab feedback)
+   - `design_reviews` (accepted & tailored changes from the optional **Design Audit** tab — also update `docs/GAME_DESIGN.md` where noted)
    - `custom_reviews` (feedback from per-game custom tabs under `.director/tabs/`)
    - `animation_reviews`, `level_pins`, `level_entity_reviews`, `combat_reviews`, `general_feedback`
 2. **Visually Inspect Captures & Crops:** Whenever `capture_reviews` has open annotations, visually inspect both the full screenshot (`docs/captures/<rel>`) and any cropped cutout (`docs/captures/_crops/<id>.png`) using your harness's file/image viewer. Use the attached `world_pos`, `camera`, `level_id`, and `nearby_entities` metadata to pinpoint the exact asset, data entry, or system involved.

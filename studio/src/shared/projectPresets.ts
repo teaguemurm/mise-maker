@@ -348,9 +348,10 @@ export function buildKickoffPrompt(
     (on ? enabledSources : disabledSources).push(desc);
   }
 
-  const allOptionalTabs = ['sprites', 'levels', 'combat'];
+  const allSchemaLabs = ['sprites', 'levels', 'combat'];
+  const allOptionalTabs = ['design', ...allSchemaLabs];
   const activeOptionalTabs = allOptionalTabs.filter((t) => req.tabs.includes(t));
-  const disabledOptionalTabs = allOptionalTabs.filter((t) => !req.tabs.includes(t));
+  const disabledOptionalTabs = allSchemaLabs.filter((t) => !req.tabs.includes(t));
 
   const pitchBlock = req.pitch.trim()
     ? req.pitch.trim()

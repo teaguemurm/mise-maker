@@ -35,6 +35,9 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
   const queuedData = Object.entries(ledger.data_reviews || {}).filter(
     ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim()
   );
+  const queuedDesign = Object.entries(ledger.design_reviews || {}).filter(
+    ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim()
+  );
   const queuedCaptures = Object.entries(ledger.capture_reviews || {}).filter(([, rev]) => {
     const openAnns = (rev.annotations || []).filter((a) => a.status === 'open');
     return openAnns.length > 0 || rev.status === 'redo' || rev.status === 'edit' || rev.note.trim();
@@ -59,6 +62,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
   const totalCount =
     queuedAssets.length +
     queuedData.length +
+    queuedDesign.length +
     queuedAnims.length +
     openPins.length +
     queuedEntities.length +
@@ -187,6 +191,43 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                 </button>
               </div>
               {queuedData.map(([key, v]) => (
+                <div
+                  key={key}
+                  style={{
+                    padding: '7px 9px',
+                    background: 'var(--bg-elevated)',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+                    <span className="mono" style={{ fontSize: 11.5 }}>{key}</span>
+                    <span className={`pill pill-${v.status}`}>{v.status}</span>
+                  </div>
+                  {v.note && <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}>{v.note}</div>}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {queuedDesign.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600 }}>
+                  Design Audit ({queuedDesign.length})
+                </span>
+                <button
+                  className="ghost"
+                  style={{ fontSize: 11, padding: '2px 6px' }}
+                  onClick={() => {
+                    onJumpToTab('design');
+                    onClose();
+                  }}
+                >
+                  Open →
+                </button>
+              </div>
+              {queuedDesign.map(([key, v]) => (
                 <div
                   key={key}
                   style={{

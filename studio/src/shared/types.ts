@@ -137,6 +137,7 @@ export interface ReviewLedger {
   combat_reviews: Record<string, SimpleReviewEntry>;
   capture_reviews: Record<string, CaptureReviewEntry>;
   data_reviews: Record<string, SimpleReviewEntry>;
+  design_reviews: Record<string, SimpleReviewEntry>;
   custom_reviews: Record<string, Record<string, SimpleReviewEntry>>;
 }
 
@@ -444,6 +445,7 @@ export interface ChangesSummary {
     combatReviews: number;
     openCaptureIssues: number;
     dataReviews: number;
+    designReviews: number;
     customReviews: number;
     hasGeneralFeedback: boolean;
   };
@@ -746,4 +748,88 @@ export interface CreateProjectResponse {
   createdFiles: string[];
   gitInitialized: boolean;
   kickoffPrompt: string;
+}
+
+// Optional Game Design Self-Analysis Suite (docs/GAME_DESIGN.md, design_rubric.json, design_audit.json)
+export interface DesignRubricCategory {
+  id: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  criteria: string[];
+  builtIn?: boolean;
+}
+
+export interface DesignRubric {
+  version: number;
+  updated_at: string;
+  attribution: string;
+  categories: DesignRubricCategory[];
+}
+
+export type DesignAuditCategoryStatus =
+  | 'strong'
+  | 'attention'
+  | 'opportunity'
+  | 'not_applicable';
+
+export type DesignAuditDecision = 'pending' | 'accepted' | 'parked' | 'dismissed';
+
+export type DesignAuditPriority = 'high' | 'medium' | 'low';
+
+export interface DesignAuditCategoryReport {
+  category_id: string;
+  category_name: string;
+  status: DesignAuditCategoryStatus;
+  summary: string;
+  strengths: string[];
+  observations: string[];
+}
+
+export interface DesignAuditSuggestion {
+  id: string;
+  category_id: string;
+  title: string;
+  target_feeling: string;
+  root_problem: string;
+  proposed_change: string;
+  affected_files: string[];
+  gdd_update?: string;
+  priority: DesignAuditPriority;
+  decision: DesignAuditDecision;
+  edited_change?: string;
+  developer_note?: string;
+  updated_at?: string;
+}
+
+export interface DesignAuditReport {
+  version: number;
+  generated_at: string;
+  summary: string;
+  gdd_checked: boolean;
+  categories: DesignAuditCategoryReport[];
+  suggestions: DesignAuditSuggestion[];
+}
+
+export interface DesignGddPayload {
+  exists: boolean;
+  path: string;
+  content: string;
+  mtimeMs: number | null;
+  headings: string[];
+  driftCommits: number | null;
+  isGitRepo: boolean;
+}
+
+export interface DesignWorkspacePayload {
+  gdd: DesignGddPayload;
+  rubric: DesignRubric;
+  rubricExistsOnDisk: boolean;
+  audit: DesignAuditReport | null;
+  auditExistsOnDisk: boolean;
+  stats: {
+    assetCount: number;
+    captureCount: number;
+    dataFileCount: number;
+  };
 }

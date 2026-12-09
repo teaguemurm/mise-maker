@@ -257,7 +257,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', fontWeight: 600 }}>
-              Specialized Genre Labs (Optional per Project)
+              Optional Modules &amp; Genre Labs (Per Project)
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {OPTIONAL_LAB_TABS.map((lab) => {

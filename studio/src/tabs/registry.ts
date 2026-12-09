@@ -7,6 +7,7 @@ import type { CaptureHotkeyConfig, CommandResult, StudioConfig } from '../shared
 import { AssetReviewTab } from './AssetReviewTab.tsx';
 import { CapturesTab } from './CapturesTab.tsx';
 import { CombatTimingLabTab } from './CombatTimingLabTab.tsx';
+import { DesignAuditTab } from './DesignAuditTab.tsx';
 import { LevelBlueprintTab } from './LevelBlueprintTab.tsx';
 import { PipelineTab } from './PipelineTab.tsx';
 import { SpriteAnimLabTab } from './SpriteAnimLabTab.tsx';
@@ -64,6 +65,17 @@ export const TAB_REGISTRY: StudioTabDefinition[] = [
     genres: '*',
     badgeCount: (api) => api.badges.tuning,
     Component: TuningTab,
+  },
+  {
+    id: 'design',
+    label: 'Design Audit',
+    description: 'Optional living GAME_DESIGN.md anchor, editable universal design rubric & agent self-analysis triage.',
+    tier: 'lab',
+    schemaHint: 'docs/GAME_DESIGN.md · docs/design_audit.json',
+    shortcut: '3',
+    genres: '*',
+    badgeCount: (api) => api.badges.design,
+    Component: DesignAuditTab,
   },
   {
     id: 'sprites',
