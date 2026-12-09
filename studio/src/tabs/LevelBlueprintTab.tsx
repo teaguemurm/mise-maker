@@ -5,8 +5,11 @@ import { LabEmptyState } from '../design/LabEmptyState.tsx';
 import { PopoverMenu } from '../design/PopoverMenu.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { VerdictPanel } from '../design/VerdictPanel.tsx';
-import type { LevelDef, LevelPin } from '../shared/types.ts';
+import { buildLabSetupBundle, copyPromptText } from '../shared/labSetupPrompts.ts';
+import type { LevelDef, LevelPin, TuningFileDocument, TuningFileSummary } from '../shared/types.ts';
+import { parseWorldGrid, type WorldGridMap } from '../shared/worldGrid.ts';
 import type { StudioTabContext } from './registry.ts';
+import { WorldGridView } from './WorldGridView.tsx';
 
 interface LevelRecord {
   path: string;
@@ -48,8 +51,12 @@ type SelectedMapEntity =
   | { kind: 'entity'; entity: MapEntityItem }
   | { kind: 'pin'; id: string; pin: LevelPin };
 
-export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyApi, onSelectTab }) => {
+export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyApi, toolRoot, onSelectTab }) => {
   const [levels, setLevels] = useState<LevelRecord[]>([]);
+  const [gridMaps, setGridMaps] = useState<WorldGridMap[]>([]);
+  const [activeMapKey, setActiveMapKey] = useState('');
+  const [jumpDefaults, setJumpDefaults] = useState<{ peakPx: number; spanPx: number } | undefined>(undefined);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [loadHint, setLoadHint] = useState<string | undefined>(undefined);
   const [captures, setCaptures] = useState<CaptureItem[]>([]);
@@ -74,20 +81,97 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
   const [activeCaptureUrl, setActiveCaptureUrl] = useState<string | null>(null);
   const [statusNote, setStatusNote] = useState('');
 
+  const setupBundle = useMemo(
+    () => buildLabSetupBundle('levels', config, toolRoot),
+    [config, toolRoot]
+  );
+
+  const handleCopySetup = async () => {
+    await copyPromptText(setupBundle.primaryPrompt);
+    setCopiedPrompt(true);
+    window.setTimeout(() => setCopiedPrompt(false), 1800);
+  };
+
   const loadLevels = useCallback(async () => {
     try {
-      const resp = await fetch('/api/data/levels');
-      if (!resp.ok) return;
-      const json = (await resp.json()) as { levels?: LevelRecord[]; captures?: CaptureItem[]; hint?: string };
-      setLevels(json.levels || []);
-      setCaptures(json.captures || []);
-      setLoadHint(json.hint);
-      if (json.levels?.length && !selectedPath) {
-        setSelectedPath(json.levels[0].path);
+      const [resp, filesResp] = await Promise.all([
+        fetch('/api/data/levels'),
+        fetch('/api/data/all'),
+      ]);
+
+      let roomLevels: LevelRecord[] = [];
+      if (resp.ok) {
+        const json = (await resp.json()) as { levels?: LevelRecord[]; captures?: CaptureItem[]; hint?: string };
+        // Filter strictly to valid Room Blueprint LevelDef entries
+        roomLevels = (json.levels || []).filter(
+          (l) => l.data && Array.isArray(l.data.rooms) && Array.isArray(l.data.walls)
+        );
+        setLevels(roomLevels);
+        setCaptures(json.captures || []);
+        setLoadHint(json.hint);
+        if (roomLevels.length && !selectedPath) {
+          setSelectedPath(roomLevels[0].path);
+        }
+        if (json.captures?.length && !activeCaptureUrl) {
+          setActiveCaptureUrl(`/api/files/capture/${encodeURIComponent(json.captures[0].rel)}`);
+        }
       }
-      if (json.captures?.length && !activeCaptureUrl) {
-        setActiveCaptureUrl(`/api/files/capture/${encodeURIComponent(json.captures[0].rel)}`);
+
+      const discoveredGrids: WorldGridMap[] = [];
+      if (filesResp.ok) {
+        const listJson = (await filesResp.json()) as { files?: TuningFileSummary[] };
+        const allFiles = listJson.files || [];
+        const mapCandidates = allFiles.filter(
+          (f) => /(level|map|board|puzzle|stage|arena|grid)/i.test(f.rel) || f.ext === 'tmj' || f.ext === 'ldtk'
+        );
+        for (const f of mapCandidates.slice(0, 25)) {
+          try {
+            const r = await fetch(`/api/data/file?path=${encodeURIComponent(f.rel)}`);
+            if (!r.ok) continue;
+            const doc = (await r.json()) as TuningFileDocument;
+            if (doc.mode !== 'structured') continue;
+            const parsed = parseWorldGrid(f.rel, doc.data);
+            if (parsed) discoveredGrids.push(parsed);
+          } catch {
+            // ignore
+          }
+        }
+        // Optional jump physics lookup from data/movement.*
+        const moveFile = allFiles.find((f) => /(movement|physics|player)/i.test(f.name));
+        if (moveFile) {
+          try {
+            const mr = await fetch(`/api/data/file?path=${encodeURIComponent(moveFile.rel)}`);
+            if (mr.ok) {
+              const mdoc = (await mr.json()) as TuningFileDocument;
+              if (mdoc.mode === 'structured' && mdoc.data && typeof mdoc.data === 'object') {
+                const d = mdoc.data as Record<string, unknown>;
+                const g = Number(d.gravity ?? 1400);
+                const v0 =
+                  typeof d.jump_height === 'number'
+                    ? Math.sqrt(2 * g * d.jump_height)
+                    : Number(d.jump_velocity ?? d.jump_speed ?? 520);
+                const spd = Number(d.move_speed ?? d.max_speed ?? 240);
+                const fallMult = Number(d.fall_gravity_multiplier ?? d.fall_multiplier ?? 1.35);
+                if (g > 0 && v0 > 0 && spd > 0) {
+                  const peak = (v0 * v0) / (2 * g);
+                  const totalAir = v0 / g + Math.sqrt((2 * peak) / (g * Math.max(0.5, fallMult)));
+                  setJumpDefaults({ peakPx: Math.round(peak), spanPx: Math.round(spd * totalAir) });
+                }
+              }
+            }
+          } catch {
+            // ignore
+          }
+        }
       }
+      setGridMaps(discoveredGrids);
+
+      setActiveMapKey((prev) => {
+        if (prev) return prev;
+        if (roomLevels.length > 0) return `room::${roomLevels[0].path}`;
+        if (discoveredGrids.length > 0) return `grid::${discoveredGrids[0].fileRel}`;
+        return '';
+      });
     } finally {
       setLoaded(true);
     }
@@ -1164,15 +1248,55 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
     </div>
   );
 
-  if (loaded && levels.length === 0) {
-    const ext = config.dataFormat === 'json' ? 'json' : 'ron';
+  const allMapOptions = useMemo(
+    () => [
+      ...levels.map((l) => ({ key: `room::${l.path}`, label: l.data.name || l.path, kindBadge: 'Rooms' })),
+      ...gridMaps.map((g) => ({
+        key: `grid::${g.fileRel}`,
+        label: g.name,
+        kindBadge: g.mode === 'tactical-hex' ? 'Hex' : g.mode === 'tactical-square' ? 'Grid' : 'Tilemap',
+      })),
+    ],
+    [levels, gridMaps]
+  );
+
+  const selectedGridMap = useMemo(() => {
+    if (activeMapKey.startsWith('grid::')) {
+      const rel = activeMapKey.slice('grid::'.length);
+      return gridMaps.find((g) => g.fileRel === rel) || null;
+    }
+    if (levels.length === 0 && gridMaps.length > 0) return gridMaps[0];
+    return null;
+  }, [activeMapKey, gridMaps, levels.length]);
+
+  if (selectedGridMap) {
+    return (
+      <WorldGridView
+        map={selectedGridMap}
+        allMapOptions={allMapOptions}
+        activeMapKey={`grid::${selectedGridMap.fileRel}`}
+        onSelectMapKey={(key) => {
+          setActiveMapKey(key);
+          if (key.startsWith('room::')) setSelectedPath(key.slice('room::'.length));
+        }}
+        ledgerApi={ledgerApi}
+        jumpDefaults={jumpDefaults}
+        onCopySetupPrompt={() => void handleCopySetup()}
+        copiedPrompt={copiedPrompt}
+      />
+    );
+  }
+
+  if (loaded && levels.length === 0 && gridMaps.length === 0) {
     return (
       <LabEmptyState
-        title="2D World Blueprint — No Level Schemas Found"
-        description="This specialized lab renders top-down 2D room/wall/gate/light/enemy maps with spatial feedback pins and optional live Bevy camera teleporting. If your game uses a custom level format, edit it in the Tuning tab instead."
-        expectedPath={`${config.dataDir}/levels/*.${ext}`}
+        title="2D World & Grid — No Maps or Boards Found"
+        description="Inspect 2D tilemaps & side-scroller levels (Tiled .tmj, LDtk .ldtk, or simple JSON with a Jump-Arc clearance ruler), square/hex tactical & puzzle grids, or top-down room blueprints — all sharing spatial feedback pins."
+        expectedPath={setupBundle.expectedPath}
+        contractDoc={setupBundle.contractDocRel}
         hint={loadHint}
-        wiringPrompt={`Wire up the Director's Console 2D World Blueprint for ${config.title} (${config.gameDir || config.project}): create level schema files in ${config.dataDir}/levels/*.${ext} matching LevelDef (id, name, tile_size, player_spawn, rooms, walls, gates, secret_walls, torches, spawns, pickups, camera_bookmarks)${ext === 'ron' ? ' and expose the "level" kind in data_codec' : ''}.`}
+        wiringPrompt={setupBundle.primaryPrompt}
+        promptActions={setupBundle.actions}
         onOpenTuning={() => onSelectTab('tuning')}
         onOpenSettings={() => onSelectTab('pipeline')}
       />

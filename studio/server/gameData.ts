@@ -88,7 +88,7 @@ function resolveSafeDataPath(ctx: ResolvedStudioContext, relDataPath: string): s
   return candidate;
 }
 
-const TUNING_EXTS = new Set(['.json', '.ron', '.toml', '.yaml', '.yml']);
+const TUNING_EXTS = new Set(['.json', '.ron', '.toml', '.yaml', '.yml', '.tmj', '.ldtk']);
 
 function singularizeFolder(name: string): string {
   if (name.endsWith('ies') && name.length > 3) return name.slice(0, -3) + 'y';
@@ -165,7 +165,7 @@ export function listAllTuningFiles(ctx: ResolvedStudioContext): TuningFileSummar
 
 function detectTuningFormat(fullPath: string): TuningFileDocument['format'] {
   const ext = path.extname(fullPath).toLowerCase();
-  if (ext === '.json') return 'json';
+  if (ext === '.json' || ext === '.tmj' || ext === '.ldtk') return 'json';
   if (ext === '.ron') return 'ron';
   if (ext === '.toml') return 'toml';
   if (ext === '.yaml' || ext === '.yml') return 'yaml';

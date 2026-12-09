@@ -1,0 +1,594 @@
+import React, { useMemo, useState } from 'react';
+import { CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
+import { SplitInspector } from '../design/SplitInspector.tsx';
+import { VerdictPanel } from '../design/VerdictPanel.tsx';
+import type { ReviewLedgerApi } from '../design/useReviewLedger.ts';
+import type { LevelPin, ReviewStatus } from '../shared/types.ts';
+import type { WorldGridCell, WorldGridEntity, WorldGridMap } from '../shared/worldGrid.ts';
+
+export interface WorldGridViewProps {
+  map: WorldGridMap;
+  allMapOptions: Array<{ key: string; label: string; kindBadge: string }>;
+  activeMapKey: string;
+  onSelectMapKey: (key: string) => void;
+  ledgerApi: ReviewLedgerApi;
+  jumpDefaults?: { peakPx: number; spanPx: number };
+  onCopySetupPrompt: () => void;
+  copiedPrompt: boolean;
+}
+
+type GridSelection =
+  | { kind: 'entity'; entity: WorldGridEntity }
+  | { kind: 'cell'; col: number; row: number; cell?: WorldGridCell }
+  | { kind: 'pin'; pin: LevelPin };
+
+const PIN_CATEGORIES = ['layout', 'clearance', 'pacing', 'sightline', 'encounter', 'polish'];
+
+function hexCenter(col: number, row: number, r: number): { cx: number; cy: number } {
+  const w = Math.sqrt(3) * r;
+  const h = 1.5 * r;
+  const offsetX = row % 2 === 1 ? w / 2 : 0;
+  return {
+    cx: 28 + col * w + w / 2 + offsetX,
+    cy: 28 + row * h + r,
+  };
+}
+
+function hexPoints(cx: number, cy: number, r: number): string {
+  const pts: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    const ang = ((60 * i - 30) * Math.PI) / 180;
+    pts.push(`${(cx + r * Math.cos(ang)).toFixed(1)},${(cy + r * Math.sin(ang)).toFixed(1)}`);
+  }
+  return pts.join(' ');
+}
+
+export const WorldGridView: React.FC<WorldGridViewProps> = ({
+  map,
+  allMapOptions,
+  activeMapKey,
+  onSelectMapKey,
+  ledgerApi,
+  jumpDefaults,
+  onCopySetupPrompt,
+  copiedPrompt,
+}) => {
+  const [backdrop, setBackdrop] = useState<StageBackdrop>('dark');
+  const [zoom, setZoom] = useState(1);
+  const [pinMode, setPinMode] = useState(false);
+  const [jumpRulerOn, setJumpRulerOn] = useState(false);
+  const [jumpOrigin, setJumpOrigin] = useState<{ x: number; y: number } | null>(null);
+  const [jumpPeakPx, setJumpPeakPx] = useState(jumpDefaults?.peakPx ?? 96);
+  const [jumpSpanPx, setJumpSpanPx] = useState(jumpDefaults?.spanPx ?? 170);
+  const [jumpDir, setJumpDir] = useState<1 | -1>(1);
+  const [selected, setSelected] = useState<GridSelection | null>(null);
+  const [hoveredCoord, setHoveredCoord] = useState<{ col: number; row: number } | null>(null);
+
+  const cellLookup = useMemo(() => {
+    const m = new Map<string, WorldGridCell>();
+    for (const c of map.cells) m.set(`${c.col},${c.row}`, c);
+    return m;
+  }, [map.cells]);
+
+  const mapPins = useMemo(
+    () => (ledgerApi.ledger.level_pins || []).filter((p) => p.level === map.id),
+    [ledgerApi.ledger.level_pins, map.id]
+  );
+
+  const isHex = map.mode === 'tactical-hex';
+  const cellPx = Math.max(20, Math.min(48, map.tileSize));
+  const hexR = Math.max(18, Math.min(30, Math.round(cellPx * 0.58)));
+
+  const svgSize = useMemo(() => {
+    if (isHex) {
+      const w = Math.sqrt(3) * hexR;
+      return {
+        width: Math.ceil(56 + (map.cols + 0.5) * w),
+        height: Math.ceil(56 + map.rows * 1.5 * hexR + hexR),
+      };
+    }
+    return {
+      width: Math.ceil(40 + map.cols * cellPx),
+      height: Math.ceil(40 + map.rows * cellPx),
+    };
+  }, [isHex, hexR, map.cols, map.rows, cellPx]);
+
+  const cellToSvg = (col: number, row: number): { cx: number; cy: number } => {
+    if (isHex) return hexCenter(col, row, hexR);
+    return {
+      cx: 20 + (col + 0.5) * cellPx,
+      cy: 20 + (row + 0.5) * cellPx,
+    };
+  };
+
+  const handleCellClick = async (col: number, row: number) => {
+    const pos = cellToSvg(col, row);
+    if (jumpRulerOn && map.mode === 'tilemap') {
+      setJumpOrigin({ x: pos.cx, y: pos.cy });
+      return;
+    }
+    if (pinMode) {
+      const wx = Math.round((col + 0.5) * map.tileSize);
+      const wy = Math.round((row + 0.5) * map.tileSize);
+      await ledgerApi.saveLevelPin({
+        level: map.id,
+        room_id: `cell_${col}_${row}`,
+        x: wx,
+        y: wy,
+        elevation: 0,
+        category: map.mode === 'tilemap' ? 'clearance' : 'layout',
+        note: '',
+      });
+      setPinMode(false);
+      return;
+    }
+    setSelected({ kind: 'cell', col, row, cell: cellLookup.get(`${col},${row}`) });
+  };
+
+  // Build SVG jump parabola path scaled from world pixels to SVG pixels
+  const jumpArcPath = useMemo(() => {
+    if (!jumpOrigin || !jumpRulerOn || map.mode !== 'tilemap') return '';
+    const scale = cellPx / Math.max(1, map.tileSize);
+    const spanSvg = jumpSpanPx * scale * jumpDir;
+    const peakSvg = jumpPeakPx * scale;
+    const pts: string[] = [];
+    for (let i = 0; i <= 24; i++) {
+      const t = i / 24;
+      const x = jumpOrigin.x + spanSvg * t;
+      const y = jumpOrigin.y - 4 * peakSvg * t * (1 - t);
+      pts.push(`${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`);
+    }
+    return pts.join(' ');
+  }, [jumpOrigin, jumpRulerOn, map.mode, map.tileSize, cellPx, jumpSpanPx, jumpPeakPx, jumpDir]);
+
+  const leftPane = (
+    <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div>
+        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
+          Maps & Boards ({allMapOptions.length})
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {allMapOptions.map((opt) => (
+            <button
+              key={opt.key}
+              type="button"
+              className={opt.key === activeMapKey ? 'active' : 'ghost'}
+              onClick={() => onSelectMapKey(opt.key)}
+              style={{ justifyContent: 'space-between', textAlign: 'left', fontSize: 12 }}
+            >
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{opt.label}</span>
+              <span className="pill pill-unreviewed" style={{ fontSize: 9 }}>
+                {opt.kindBadge}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Legend */}
+      {map.legend.length > 0 && (
+        <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 10 }}>
+          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
+            Tile Legend
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {map.legend.map((item) => (
+              <div key={item.code} style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 11.5 }}>
+                <span
+                  style={{
+                    width: 12,
+                    height: 12,
+                    borderRadius: 3,
+                    background: item.color,
+                    border: '1px solid rgba(255,255,255,0.18)',
+                    flexShrink: 0,
+                  }}
+                />
+                <span>{item.label}</span>
+                <span className="mono" style={{ color: 'var(--text-muted)', fontSize: 10, marginLeft: 'auto' }}>
+                  {item.code}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Entities */}
+      <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 10 }}>
+        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
+          Entities ({map.entities.length})
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+          {map.entities.map((ent) => {
+            const isSel = selected?.kind === 'entity' && selected.entity.id === ent.id;
+            return (
+              <button
+                key={ent.id}
+                type="button"
+                className={isSel ? 'active' : 'ghost'}
+                onClick={() => setSelected({ kind: 'entity', entity: ent })}
+                style={{ justifyContent: 'space-between', fontSize: 11.5 }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: ent.color }} />
+                  {ent.label}
+                </span>
+                <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                  ({Math.round(ent.col)},{Math.round(ent.row)})
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Spatial Pins */}
+      <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 10 }}>
+        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
+          Spatial Pins ({mapPins.length})
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {mapPins.map((pin) => (
+            <button
+              key={pin.id}
+              type="button"
+              className={selected?.kind === 'pin' && selected.pin.id === pin.id ? 'active' : 'ghost'}
+              onClick={() => setSelected({ kind: 'pin', pin })}
+              style={{ justifyContent: 'space-between', fontSize: 11.5 }}
+            >
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {pin.note || `${pin.category} @ ${pin.room_id}`}
+              </span>
+              <span className={`pill ${pin.status === 'open' ? 'pill-edit' : 'pill-approved'}`}>{pin.status}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+
+  const centerPane = (
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+      <div
+        style={{
+          padding: '8px 12px',
+          borderBottom: '1px solid var(--border-subtle)',
+          background: 'var(--bg-panel)',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 8,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <strong style={{ fontSize: 13.5 }}>{map.name}</strong>
+          <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+            {map.cols}×{map.rows} ({map.mode})
+            {hoveredCoord ? ` · cell (${hoveredCoord.col}, ${hoveredCoord.row})` : ''}
+          </span>
+        </div>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className={pinMode ? 'primary' : ''}
+            onClick={() => {
+              setPinMode((v) => !v);
+              setJumpRulerOn(false);
+            }}
+            style={{ fontSize: 11.5 }}
+          >
+            {pinMode ? 'Click Tile to Drop Pin…' : '+ Drop Spatial Pin'}
+          </button>
+          {map.mode === 'tilemap' && (
+            <button
+              type="button"
+              className={jumpRulerOn ? 'active' : ''}
+              onClick={() => {
+                setJumpRulerOn((v) => !v);
+                setPinMode(false);
+              }}
+              style={{ fontSize: 11.5 }}
+            >
+              Jump Ruler
+            </button>
+          )}
+          <button type="button" className="ghost" style={{ fontSize: 11.5 }} onClick={onCopySetupPrompt}>
+            {copiedPrompt ? 'Copied Setup Prompt!' : 'Setup Prompt'}
+          </button>
+        </div>
+      </div>
+
+      {jumpRulerOn && map.mode === 'tilemap' && (
+        <div
+          style={{
+            padding: '6px 12px',
+            borderBottom: '1px solid var(--border-subtle)',
+            background: 'var(--bg-elevated)',
+            display: 'flex',
+            gap: 12,
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            fontSize: 11.5,
+          }}
+        >
+          <span style={{ color: 'var(--accent-cyan)' }}>Click any ledge/tile to project jump arc:</span>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            Peak px:
+            <input
+              type="number"
+              value={jumpPeakPx}
+              onChange={(e) => setJumpPeakPx(Math.max(16, Number(e.target.value) || 64))}
+              style={{ width: 64, padding: '2px 5px' }}
+            />
+          </label>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            Span px:
+            <input
+              type="number"
+              value={jumpSpanPx}
+              onChange={(e) => setJumpSpanPx(Math.max(24, Number(e.target.value) || 120))}
+              style={{ width: 64, padding: '2px 5px' }}
+            />
+          </label>
+          <button type="button" style={{ fontSize: 11 }} onClick={() => setJumpDir((d) => (d === 1 ? -1 : 1))}>
+            Dir: {jumpDir === 1 ? 'Right →' : '← Left'}
+          </button>
+        </div>
+      )}
+
+      <div style={{ flex: 1, minHeight: 0 }}>
+        <CanvasStage backdrop={backdrop} onBackdropChange={setBackdrop} zoom={zoom} onZoomChange={setZoom}>
+          <svg width={svgSize.width} height={svgSize.height} viewBox={`0 0 ${svgSize.width} ${svgSize.height}`}>
+            {/* Grid cells */}
+            {Array.from({ length: map.rows }).map((_, row) =>
+              Array.from({ length: map.cols }).map((__, col) => {
+                const cell = cellLookup.get(`${col},${row}`);
+                const isSel = selected?.kind === 'cell' && selected.col === col && selected.row === row;
+                if (isHex) {
+                  const { cx, cy } = hexCenter(col, row, hexR);
+                  return (
+                    <g
+                      key={`${col},${row}`}
+                      onMouseEnter={() => setHoveredCoord({ col, row })}
+                      onClick={() => void handleCellClick(col, row)}
+                      style={{ cursor: pinMode || jumpRulerOn ? 'crosshair' : 'pointer' }}
+                    >
+                      <polygon
+                        points={hexPoints(cx, cy, hexR - 1)}
+                        fill={cell ? cell.color : '#161b26'}
+                        fillOpacity={cell ? 0.85 : 0.65}
+                        stroke={isSel ? '#f0883e' : 'rgba(255,255,255,0.12)'}
+                        strokeWidth={isSel ? 2.2 : 1}
+                      />
+                      <text
+                        x={cx}
+                        y={cy + 3}
+                        textAnchor="middle"
+                        fill="rgba(236,239,244,0.45)"
+                        fontSize={8.5}
+                        fontFamily="var(--font-mono)"
+                      >
+                        {col},{row}
+                      </text>
+                    </g>
+                  );
+                }
+                const x = 20 + col * cellPx;
+                const y = 20 + row * cellPx;
+                return (
+                  <g
+                    key={`${col},${row}`}
+                    onMouseEnter={() => setHoveredCoord({ col, row })}
+                    onClick={() => void handleCellClick(col, row)}
+                    style={{ cursor: pinMode || jumpRulerOn ? 'crosshair' : 'pointer' }}
+                  >
+                    <rect
+                      x={x}
+                      y={y}
+                      width={cellPx}
+                      height={cellPx}
+                      fill={cell ? cell.color : 'rgba(255,255,255,0.025)'}
+                      stroke={isSel ? '#f0883e' : 'rgba(255,255,255,0.08)'}
+                      strokeWidth={isSel ? 2 : 0.8}
+                    />
+                    {map.mode === 'tactical-square' && cellPx >= 28 && (
+                      <text
+                        x={x + 3}
+                        y={y + 10}
+                        fill="rgba(236,239,244,0.35)"
+                        fontSize={8}
+                        fontFamily="var(--font-mono)"
+                      >
+                        {col},{row}
+                      </text>
+                    )}
+                  </g>
+                );
+              })
+            )}
+
+            {/* Entities */}
+            {map.entities.map((ent) => {
+              const pos = cellToSvg(ent.col, ent.row);
+              const isSel = selected?.kind === 'entity' && selected.entity.id === ent.id;
+              return (
+                <g
+                  key={ent.id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelected({ kind: 'entity', entity: ent });
+                  }}
+                  style={{ cursor: 'pointer' }}
+                >
+                  <circle
+                    cx={pos.cx}
+                    cy={pos.cy}
+                    r={isSel ? 11 : 8.5}
+                    fill={ent.color}
+                    stroke={isSel ? '#ffffff' : '#0b0d10'}
+                    strokeWidth={isSel ? 2.4 : 1.5}
+                  />
+                  <text
+                    x={pos.cx}
+                    y={pos.cy - 12}
+                    textAnchor="middle"
+                    fill="#eceff4"
+                    fontSize={9.5}
+                    fontWeight={600}
+                  >
+                    {ent.label}
+                  </text>
+                </g>
+              );
+            })}
+
+            {/* Jump Ruler Arc */}
+            {jumpArcPath && jumpOrigin && (
+              <g style={{ pointerEvents: 'none' }}>
+                <path d={jumpArcPath} fill="none" stroke="#58d1eb" strokeWidth={2.5} strokeDasharray="5 3" />
+                <circle cx={jumpOrigin.x} cy={jumpOrigin.y} r={5} fill="#58d1eb" />
+              </g>
+            )}
+
+            {/* Spatial Pins */}
+            {mapPins.map((pin) => {
+              const col = Math.floor(pin.x / Math.max(1, map.tileSize));
+              const row = Math.floor(pin.y / Math.max(1, map.tileSize));
+              const pos = cellToSvg(col, row);
+              const isSel = selected?.kind === 'pin' && selected.pin.id === pin.id;
+              return (
+                <g
+                  key={pin.id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelected({ kind: 'pin', pin });
+                  }}
+                  style={{ cursor: 'pointer' }}
+                >
+                  <circle
+                    cx={pos.cx}
+                    cy={pos.cy}
+                    r={isSel ? 9 : 7}
+                    fill={pin.status === 'open' ? '#f0883e' : '#3fb950'}
+                    stroke="#ffffff"
+                    strokeWidth={1.8}
+                  />
+                </g>
+              );
+            })}
+          </svg>
+        </CanvasStage>
+      </div>
+    </div>
+  );
+
+  // Right pane: Pin editor, Entity/Cell VerdictPanel, or General Map Feedback
+  const rightPane = (() => {
+    if (selected?.kind === 'pin') {
+      const pin = mapPins.find((p) => p.id === selected.pin.id) || selected.pin;
+      return (
+        <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <strong style={{ fontSize: 13 }}>Spatial Pin — {pin.room_id}</strong>
+            <span className={`pill ${pin.status === 'open' ? 'pill-edit' : 'pill-approved'}`}>{pin.status}</span>
+          </div>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5 }}>
+            Category
+            <select
+              value={pin.category}
+              onChange={(e) => void ledgerApi.saveLevelPin({ ...pin, category: e.target.value })}
+            >
+              {PIN_CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5 }}>
+            Feedback for Agent
+            <textarea
+              rows={5}
+              value={pin.note}
+              onChange={(e) => void ledgerApi.saveLevelPin({ ...pin, note: e.target.value })}
+              placeholder="Describe the layout, jump clearance, or tactical issue at this cell…"
+            />
+          </label>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              className="primary"
+              onClick={() =>
+                void ledgerApi.saveLevelPin({ ...pin, status: pin.status === 'open' ? 'resolved' : 'open' })
+              }
+            >
+              {pin.status === 'open' ? 'Mark Resolved' : 'Reopen'}
+            </button>
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => {
+                void ledgerApi.removeLevelPin(pin.id);
+                setSelected(null);
+              }}
+            >
+              Delete Pin
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (selected?.kind === 'entity' || selected?.kind === 'cell') {
+      const key =
+        selected.kind === 'entity'
+          ? `${map.id}::${selected.entity.kind}::${selected.entity.id}`
+          : `${map.id}::cell::${selected.col}_${selected.row}`;
+      const rev = ledgerApi.ledger.level_entity_reviews?.[key] || {
+        status: 'unreviewed' as ReviewStatus,
+        tags: [],
+        note: '',
+        updated_at: '',
+      };
+      return (
+        <VerdictPanel
+          title={
+            selected.kind === 'entity'
+              ? `${selected.entity.label} (${selected.entity.kind})`
+              : `Cell (${selected.col}, ${selected.row})`
+          }
+          subtitle={
+            selected.kind === 'entity'
+              ? `Grid (${Math.round(selected.entity.col)}, ${Math.round(selected.entity.row)}) · ${map.fileRel}`
+              : `${selected.cell ? `${selected.cell.label} [${selected.cell.code}]` : 'Empty cell'} · ${map.fileRel}`
+          }
+          modality="level_entity"
+          showTargetTier={false}
+          status={rev.status}
+          tags={rev.tags}
+          note={rev.note}
+          onChange={(patch) => void ledgerApi.setLevelEntityVerdict({ key, ...patch })}
+        />
+      );
+    }
+
+    return (
+      <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <strong style={{ fontSize: 13 }}>General Map Feedback — {map.name}</strong>
+        <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+          Click any tile or entity to attach targeted feedback, or use <strong>+ Drop Spatial Pin</strong> to mark an exact cell for your LLM.
+        </p>
+        <textarea
+          rows={6}
+          value={ledgerApi.ledger.level_general_feedback?.[map.id] || ''}
+          onChange={(e) => void ledgerApi.setLevelGeneralFeedback(map.id, e.target.value)}
+          placeholder="Notes on pacing, jump clearances, chokepoints, or tactical variety…"
+        />
+      </div>
+    );
+  })();
+
+  return <SplitInspector left={leftPane} center={centerPane} right={rightPane} leftWidth={265} rightWidth={315} />;
+};
