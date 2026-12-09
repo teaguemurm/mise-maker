@@ -1,0 +1,27 @@
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# Python & uv
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.uv/
+
+# Node, Vite & TypeScript
+studio/node_modules/
+studio/dist/
+.vite/
+*.tsbuildinfo
+npm-debug.log*
+
+# Secrets, Env & Temp
+.env
+.env.*
+*.tmp
+*.bak
+*.log

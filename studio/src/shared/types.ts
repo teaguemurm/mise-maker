@@ -1,0 +1,328 @@
+export type ReviewStatus =
+  | 'unreviewed'
+  | 'approved'
+  | 'edit'
+  | 'redo'
+  | 're-review'
+  | 'deferred';
+
+export type AssetModality = 'visual' | 'audio' | 'model';
+
+export interface PreviousNote {
+  status: string;
+  tags: string[];
+  note: string;
+  target_tier: string;
+  updated_at: string;
+}
+
+export interface StagingCandidate {
+  key: string;
+  slot: string;
+  rel: string;
+  label: string;
+  meta: Record<string, unknown>;
+}
+
+export interface AssetItem {
+  key: string;
+  rel: string;
+  slot: string;
+  modality: AssetModality;
+  category: string;
+  status: ReviewStatus;
+  tags: string[];
+  note: string;
+  target_tier: string;
+  winner_candidate: string | null;
+  previous_notes: PreviousNote[];
+  updated_at: string;
+  sha256: string;
+  git_changed: boolean;
+  ref_count: number;
+  refs: string[];
+  warnings: string[];
+  raw_rel: string | null;
+  meta: Record<string, unknown>;
+  candidates?: StagingCandidate[];
+}
+
+export interface SimpleReviewEntry {
+  status: ReviewStatus;
+  tags: string[];
+  note: string;
+  updated_at: string;
+}
+
+export interface LevelPin {
+  id: string;
+  level: string;
+  room_id: string;
+  x: number;
+  y: number;
+  elevation: number;
+  status: 'open' | 'resolved';
+  category: string;
+  note: string;
+  updated_at: string;
+}
+
+export interface ReviewLedger {
+  version: number;
+  updated_at: string;
+  tool_feedback: string;
+  assets: Record<string, Record<string, unknown>>;
+  animation_reviews: Record<string, SimpleReviewEntry>;
+  level_pins: LevelPin[];
+  combat_reviews: Record<string, SimpleReviewEntry>;
+}
+
+export interface StudioConfig {
+  project: string;
+  title: string;
+  genre: string;
+  defaultLevel: string;
+  assetsDir: string;
+  dataDir: string;
+  capturesDir: string;
+  ledgerPath: string;
+  stagingDir?: string;
+  bevyRemoteUrl: string;
+  tabs: string[];
+  dataFormat: 'ron' | 'json';
+  codec?: {
+    bin: string;
+    buildCmd?: string[];
+  };
+  commands?: {
+    linter?: string[];
+    captureViews?: string[];
+  };
+  gameDir?: string;
+}
+
+// Game Data Schemas (exact mirror of crates/game_data serde structs)
+export interface Vec2Def {
+  x: number;
+  y: number;
+}
+
+export interface RoomDef {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  elevation: number;
+  floor_texture: string;
+  ambient_tint: [number, number, number];
+  description: string;
+}
+
+export interface WallRect {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  elevation: number;
+  texture: string;
+}
+
+export interface ShortcutGateDef {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  lever_x: number;
+  lever_y: number;
+  lever_room_id: string;
+  texture: string;
+}
+
+export interface SecretWallDef {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  hp: number;
+  texture: string;
+  reveal_room_id: string;
+}
+
+export interface TorchLightDef {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  intensity: number;
+  color: [number, number, number];
+  flicker_hz: number;
+  texture: string;
+}
+
+export interface EnemySpawnDef {
+  id: string;
+  enemy_id: string;
+  room_id: string;
+  x: number;
+  y: number;
+  elevation: number;
+}
+
+export interface PickupDef {
+  id: string;
+  kind: string;
+  room_id: string;
+  x: number;
+  y: number;
+  elevation: number;
+  icon_texture: string;
+  label: string;
+}
+
+export interface CameraBookmark {
+  name: string;
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+export interface LevelDef {
+  id: string;
+  name: string;
+  tile_size: number;
+  player_spawn: Vec2Def;
+  player_radius: number;
+  rooms: RoomDef[];
+  walls: WallRect[];
+  gates: ShortcutGateDef[];
+  secret_walls: SecretWallDef[];
+  torches: TorchLightDef[];
+  spawns: EnemySpawnDef[];
+  pickups: PickupDef[];
+  camera_bookmarks: CameraBookmark[];
+}
+
+export interface RectI {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface FrameBoxOverlay {
+  frame_index: number;
+  hurtbox: RectI | null;
+  hitbox: RectI | null;
+  anchor_offset: [number, number];
+}
+
+export interface AnimationClipDef {
+  name: string;
+  fps: number;
+  loop_mode: 'Loop' | 'PingPong' | 'Once';
+  frames: number[];
+  frame_boxes: FrameBoxOverlay[];
+}
+
+export interface SpriteSheetDef {
+  id: string;
+  name: string;
+  texture: string;
+  cell_width: number;
+  cell_height: number;
+  columns: number;
+  rows: number;
+  foot_anchor: [number, number];
+  clips: AnimationClipDef[];
+}
+
+export interface AttackStepDef {
+  id: string;
+  name: string;
+  damage: number;
+  stagger: number;
+  stamina_cost: number;
+  reach_px: number;
+  arc_degrees: number;
+  shape: 'Arc' | 'Thrust' | 'Cleave';
+  windup_frames: number;
+  active_frames: number;
+  recovery_frames: number;
+  cancel_from_frame: number;
+  dash_lunge_px: number;
+  sfx_swing: string;
+  sfx_hit: string;
+}
+
+export interface WeaponDef {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  parry_window_frames: number;
+  parry_recovery_frames: number;
+  stamina_regen_per_sec: number;
+  attacks: AttackStepDef[];
+}
+
+export interface WeaponsFile {
+  weapons: WeaponDef[];
+}
+
+export interface EnemyDef {
+  id: string;
+  name: string;
+  sprite_sheet: string;
+  max_hp: number;
+  move_speed: number;
+  aggro_radius: number;
+  attack_range: number;
+  is_ranged: boolean;
+  windup_frames: number;
+  active_frames: number;
+  recovery_frames: number;
+  damage: number;
+  sfx_telegraph: string;
+  sfx_hit: string;
+}
+
+export interface EnemiesFile {
+  enemies: EnemyDef[];
+}
+
+export interface BevySnapshot {
+  level_id: string;
+  camera: { x: number; y: number; zoom: number };
+  player?: {
+    x: number;
+    y: number;
+    elevation: number;
+    hp: number;
+    max_hp: number;
+    stamina: number;
+    weapon: string;
+    state: string;
+  };
+  entities: Array<{
+    id: string;
+    kind: string;
+    x: number;
+    y: number;
+    hp?: number;
+  }>;
+}
+
+export interface CommandResult {
+  action: string;
+  ok: boolean;
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+  durationMs: number;
+  extra?: Record<string, unknown>;
+}

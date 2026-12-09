@@ -1,0 +1,43 @@
+import type { ResolvedStudioContext } from './config.ts';
+
+export interface BrpProxyResponse {
+  connected: boolean;
+  url: string;
+  result?: unknown;
+  error?: string;
+}
+
+export async function callBevyRemote(
+  ctx: ResolvedStudioContext,
+  method: string,
+  params?: unknown,
+  timeoutMs = 2500
+): Promise<BrpProxyResponse> {
+  const url = ctx.config.bevyRemoteUrl;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const body = JSON.stringify({
+      jsonrpc: '2.0',
+      id: Date.now(),
+      method,
+      ...(params !== undefined ? { params } : {}),
+    });
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      signal: controller.signal,
+    });
+    const data = (await resp.json()) as { result?: unknown; error?: { message?: string } };
+    if (data.error) {
+      return { connected: true, url, error: data.error.message || JSON.stringify(data.error) };
+    }
+    return { connected: true, url, result: data.result };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { connected: false, url, error: msg };
+  } finally {
+    clearTimeout(timer);
+  }
+}

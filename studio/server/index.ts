@@ -1,0 +1,211 @@
+import http from 'node:http';
+import { callBevyRemote } from './bevyProxy.ts';
+import { runAllowlistedCommand } from './commands.ts';
+import { loadStudioContext } from './config.ts';
+import { resolveSafeFile, streamFileWithRange } from './files.ts';
+import { listCaptures, listDataFiles, readSchemaFile, writeSchemaFile } from './gameData.ts';
+import {
+  deleteLevelPin,
+  getWaveform,
+  type LedgerStateCache,
+  readLedgerSync,
+  rescanAssets,
+  updateAssetVerdict,
+  updateSectionVerdict,
+  updateToolFeedback,
+  upsertLevelPin,
+} from './ledger.ts';
+
+const ctx = loadStudioContext();
+const cache: LedgerStateCache = {
+  ledger: readLedgerSync(ctx.ledgerPath),
+  items: [],
+  waveformCache: new Map(),
+};
+
+function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
+  const data = JSON.stringify(body);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': String(Buffer.byteLength(data)),
+    'Cache-Control': 'no-cache',
+  });
+  res.end(data);
+}
+
+async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  const text = Buffer.concat(chunks).toString('utf-8').trim();
+  if (!text) return {};
+  return JSON.parse(text) as Record<string, unknown>;
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url || '/', `http://127.0.0.1:${ctx.apiPort}`);
+  const pathname = url.pathname;
+  const method = (req.method || 'GET').toUpperCase();
+
+  try {
+    // Health & Config
+    if (method === 'GET' && pathname === '/api/health') {
+      return sendJson(res, 200, { ok: true, project: ctx.config.project, gameDir: ctx.gameDir });
+    }
+    if (method === 'GET' && pathname === '/api/config') {
+      return sendJson(res, 200, ctx.config);
+    }
+
+    // Allowlisted File Streaming with HTTP Range
+    if (method === 'GET' && pathname.startsWith('/api/files/')) {
+      const rest = pathname.slice('/api/files/'.length);
+      const slash = rest.indexOf('/');
+      if (slash <= 0) return sendJson(res, 400, { error: 'Missing slot or path' });
+      const slot = decodeURIComponent(rest.slice(0, slash));
+      const rel = decodeURIComponent(rest.slice(slash + 1));
+      const full = resolveSafeFile(ctx, slot, rel);
+      return streamFileWithRange(req, res, full);
+    }
+
+    // Audio Waveform Peaks
+    if (method === 'GET' && pathname === '/api/waveform') {
+      const slot = url.searchParams.get('slot') || 'asset';
+      const rel = url.searchParams.get('rel') || '';
+      const full = resolveSafeFile(ctx, slot, rel);
+      const wf = await getWaveform(ctx, cache, full);
+      return sendJson(res, 200, wf);
+    }
+
+    // Unified Ledger & Asset Scan
+    if (method === 'GET' && pathname === '/api/ledger') {
+      if (cache.items.length === 0) {
+        await rescanAssets(ctx, cache);
+      } else {
+        cache.ledger = readLedgerSync(ctx.ledgerPath);
+      }
+      return sendJson(res, 200, { ledger: cache.ledger, items: cache.items });
+    }
+    if (method === 'POST' && pathname === '/api/ledger/rescan') {
+      const out = await rescanAssets(ctx, cache);
+      return sendJson(res, 200, out);
+    }
+    if (method === 'POST' && pathname === '/api/ledger/verdict') {
+      const body = await readJsonBody(req);
+      const ledger = updateAssetVerdict(ctx, cache, body as Parameters<typeof updateAssetVerdict>[2]);
+      return sendJson(res, 200, { ledger });
+    }
+    if (method === 'POST' && pathname === '/api/ledger/animation') {
+      const body = await readJsonBody(req);
+      const ledger = updateSectionVerdict(
+        ctx,
+        cache,
+        'animation_reviews',
+        body as Parameters<typeof updateSectionVerdict>[3]
+      );
+      return sendJson(res, 200, { ledger });
+    }
+    if (method === 'POST' && pathname === '/api/ledger/combat') {
+      const body = await readJsonBody(req);
+      const ledger = updateSectionVerdict(
+        ctx,
+        cache,
+        'combat_reviews',
+        body as Parameters<typeof updateSectionVerdict>[3]
+      );
+      return sendJson(res, 200, { ledger });
+    }
+    if (method === 'POST' && pathname === '/api/ledger/pin') {
+      const body = await readJsonBody(req);
+      const ledger = upsertLevelPin(ctx, cache, body as Parameters<typeof upsertLevelPin>[2]);
+      return sendJson(res, 200, { ledger });
+    }
+    if (method === 'DELETE' && pathname.startsWith('/api/ledger/pin/')) {
+      const pinId = decodeURIComponent(pathname.slice('/api/ledger/pin/'.length));
+      const ledger = deleteLevelPin(ctx, cache, pinId);
+      return sendJson(res, 200, { ledger });
+    }
+    if (method === 'POST' && pathname === '/api/ledger/tool-feedback') {
+      const body = await readJsonBody(req);
+      const ledger = updateToolFeedback(ctx, cache, String(body.tool_feedback ?? ''));
+      return sendJson(res, 200, { ledger });
+    }
+
+    // Declarative Game Data (via Rust data_codec — zero TS RON parser!)
+    if (method === 'GET' && pathname === '/api/data/levels') {
+      const files = listDataFiles(ctx, 'levels');
+      const levels = await Promise.all(
+        files.map(async (rel) => ({ path: rel, data: await readSchemaFile(ctx, 'level', rel) }))
+      );
+      return sendJson(res, 200, { levels, captures: listCaptures(ctx) });
+    }
+    if (method === 'GET' && pathname === '/api/data/sprites') {
+      const files = listDataFiles(ctx, 'sprites');
+      const sprites = await Promise.all(
+        files.map(async (rel) => ({ path: rel, data: await readSchemaFile(ctx, 'sprite', rel) }))
+      );
+      return sendJson(res, 200, { sprites });
+    }
+    if (method === 'PUT' && pathname === '/api/data/sprites') {
+      const body = await readJsonBody(req);
+      await writeSchemaFile(ctx, 'sprite', String(body.path), body.data);
+      return sendJson(res, 200, { ok: true });
+    }
+    if (method === 'GET' && pathname === '/api/data/combat') {
+      const weapons = await readSchemaFile(ctx, 'weapons', 'combat/weapons.ron');
+      const enemies = await readSchemaFile(ctx, 'enemies', 'combat/enemies.ron');
+      return sendJson(res, 200, { weapons, enemies });
+    }
+    if (method === 'PUT' && pathname === '/api/data/combat/weapons') {
+      const body = await readJsonBody(req);
+      await writeSchemaFile(ctx, 'weapons', 'combat/weapons.ron', body);
+      return sendJson(res, 200, { ok: true });
+    }
+    if (method === 'PUT' && pathname === '/api/data/combat/enemies') {
+      const body = await readJsonBody(req);
+      await writeSchemaFile(ctx, 'enemies', 'combat/enemies.ron', body);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // Live Bevy Remote Protocol (BRP) Proxy
+    if (method === 'GET' && pathname === '/api/bevy/status') {
+      const resp = await callBevyRemote(ctx, 'director/get_snapshot');
+      return sendJson(res, 200, resp);
+    }
+    if (method === 'POST' && pathname === '/api/bevy/rpc') {
+      const body = await readJsonBody(req);
+      const rpcMethod = String(body.method || '');
+      if (!rpcMethod) return sendJson(res, 400, { error: 'Missing RPC method' });
+      const resp = await callBevyRemote(ctx, rpcMethod, body.params);
+      return sendJson(res, 200, resp);
+    }
+
+    // Allowlisted Safe Local Actions
+    if (method === 'POST' && pathname === '/api/actions/run') {
+      const body = await readJsonBody(req);
+      const result = await runAllowlistedCommand(
+        ctx,
+        cache,
+        String(body.action || ''),
+        (body.params as Record<string, unknown>) || {}
+      );
+      return sendJson(res, 200, result);
+    }
+
+    return sendJson(res, 404, { error: `Not found: ${method} ${pathname}` });
+  } catch (err) {
+    const status = (err as { statusCode?: number })?.statusCode || 500;
+    const message = err instanceof Error ? err.message : String(err);
+    return sendJson(res, status, { error: message });
+  }
+});
+
+// Initial background scan so first UI paint is instant
+rescanAssets(ctx, cache).catch((err) => {
+  console.warn('[sidecar] initial asset scan warning:', err instanceof Error ? err.message : err);
+});
+
+server.listen(ctx.apiPort, '127.0.0.1', () => {
+  console.log(`[director-console sidecar] listening on http://127.0.0.1:${ctx.apiPort}`);
+  console.log(`[director-console sidecar] gameDir = ${ctx.gameDir} (${ctx.config.title} / ${ctx.config.genre})`);
+});

@@ -1,0 +1,73 @@
+# Director's Console — Architecture
+
+## 1. Two-Repo Boundary (`director-console` vs. Game Repo)
+
+`director-console` is strictly game-agnostic. Every game connects to it via a single declarative `<game-dir>/studio.config.json` file:
+
+```json
+{
+  "project": "cindervault",
+  "title": "Cindervault",
+  "genre": "2d-action-roguelike",
+  "defaultLevel": "wing_01",
+  "assetsDir": "assets",
+  "dataDir": "data",
+  "capturesDir": "docs/captures",
+  "ledgerPath": "docs/review_ledger.json",
+  "stagingDir": "assets/_staging",
+  "bevyRemoteUrl": "http://127.0.0.1:15702",
+  "tabs": ["assets", "sprites", "levels", "combat"],
+  "dataFormat": "ron",
+  "codec": {
+    "bin": "target/debug/data_codec",
+    "buildCmd": ["cargo", "build", "-p", "game_data", "--bin", "data_codec"]
+  },
+  "commands": {
+    "linter": ["cargo", "test", "-p", "game_data"],
+    "captureViews": ["cargo", "run", "-p", "game_app", "--", "--capture-views"]
+  }
+}
+```
+
+## 2. Single Source of Truth for Declarative Data (No Custom TS RON Parser)
+
+Rather than maintaining fragile regex/hand-written RON parsers in TypeScript, the sidecar delegates RON ↔ JSON conversion to the game's zero-Bevy Rust `game_data` binary (`data_codec`):
+- `data_codec ron2json <kind> <path>` → emits validated JSON to stdout.
+- `data_codec json2ron <kind> <path>` → validates JSON from stdin against the Rust `serde` structs and atomically writes pretty-formatted `.ron`.
+- Games using plain JSON (`"dataFormat": "json"`) bypass the codec automatically.
+
+## 3. Local API Sidecar (`studio/server/`)
+
+A lightweight Node 26 TypeScript HTTP server (`127.0.0.1:4174`, proxied through Vite at `/api/*`) providing:
+- **Allowlisted File Streaming (`files.ts`):** Serves files strictly inside allowlisted root slots (`asset`, `raw`, `staging`, `capture`, `preview`) with path-traversal protection and full HTTP `206 Partial Content` `Range` support for instant audio scrubbing.
+- **Unified Ledger Persistence (`ledger.ts`):** Atomic temp-file-rename read/write for `<game-dir>/docs/review_ledger.json`, invoking `tools/asset_review.py scan-json` & `waveform` so SHA-256 change detection (`re-review` + `previous_notes`), glTF metadata, and waveform peaks stay 100% consistent with CLI runs.
+- **Game Schema Bridge (`gameData.ts`):** Lists, reads, and writes real level, sprite-sheet, and combat schema files via `data_codec`.
+- **Bevy Remote Proxy (`bevyProxy.ts`):** Forwards JSON-RPC calls to `bevy_remote` (`127.0.0.1:15702`) with fast offline detection so the browser stays single-origin with zero CORS pain.
+- **Allowlisted Local Action Runner (`commands.ts`):** Executes only hardcoded action IDs (`rescan`, `linter`, `capture-views`, `refinish-preview`, `promote-seed`) — never arbitrary shell strings — returning structured exit status and live stdout/stderr output.
+
+## 4. Bevy Remote Protocol (`bevy_remote`) Contract
+
+Any Bevy game integrates with the Level Blueprint & Live Bridge tab by enabling `RemotePlugin` + `RemoteHttpPlugin` and exposing four custom `director/*` RPC methods alongside standard `bevy/query` / `bevy/get`:
+- `director/get_snapshot` → `{ level_id, camera: { x, y, zoom }, player: { x, y, elevation, hp, max_hp, stamina, weapon, state }, entities: [...] }`
+- `director/teleport_camera` → params `{ x, y, zoom? }` moves the live Bevy camera to inspect any room/coordinate.
+- `director/capture_view` → params `{ name, x?, y?, zoom? }` triggers a native Metal screenshot into `<game-dir>/docs/captures/<name>.png`.
+- `director/reload_data` → reloads RON definitions on demand.
+
+## 5. Locked Studio Design System (`studio/src/design/`)
+
+Every tab is composed exclusively from shared dark-studio primitives so dynamically added genre tabs always share one visual language and keyboard/mouse grammar:
+- `tokens.css` — dark studio surface hierarchy, crisp hairline borders, semantic verdict accents, nearest-neighbor image utilities, checkerboard alpha backdrop.
+- `StudioShell` — top bar (project/genre badge, live Bevy status pill, allowlisted Command Action bar with live stdout toast, `Copy Review Prompt`, `Tool Feedback` popover, `?` hotkey trigger, tab switcher `1`–`4` with live badge counts).
+- `SplitInspector` — consistent master-detail layout.
+- `CanvasStage` — wheel zoom, drag pan, backdrop cycle (`dark`/`light`/`checker`/`crypt`), pixel grid toggle, fit/1×–8× zoom.
+- `VerdictPanel` — Approve (`A`), Edit (`E`), Redo (`R`), Defer (`D`), modality-filtered Target Tiers, quick tags, **Feedback for Agent** note field, `previous_notes` history.
+- `Lightbox` (`F` / `Esc`, `2×2` tile-seam `T`, backdrop `C`) and `HotkeyHelpModal` (`?`).
+- Hooks: `useReviewLedger()`, `useBevyRemote()`, `useHotkeys()` (auto-disabled inside inputs/textareas).
+
+## 6. Pluggable Genre Tab Registry (`studio/src/tabs/registry.ts`)
+
+Tabs register as `{ id, label, shortcut, genres, badgeCount, Component }` and are filtered dynamically by `<game-dir>/studio.config.json`:
+1. **`assets` (`1` — Always On):** Visual 2D / 3D / Audio triage, Web Audio `0.75×–1.5×` pitch stress-tester, loop toggle, staging seed selector, re-finish alpha-cutout preview.
+2. **`sprites` (`2` — 2D/2.5D):** Real sprite-sheet grid slicer, FPS/loop/ping-pong/onion-skin player, foot-anchor crosshair, frame-by-frame hitbox/hurtbox overlays, per-clip verdicts.
+3. **`levels` (`3` — Spatial/Action):** Real multi-elevation level map, room/wall/light/spawn inspector, spatial feedback pins, live Bevy camera teleport & Metal capture preview.
+4. **`combat` (`4` — Action/Roguelike):** Real 60fps Windup/Active/Recovery/Parry/Cancel frame scrubber, 2D reach/arc visualizer, stamina curve, live RON timing save & feel feedback.
