@@ -2,7 +2,15 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import type { AssetItem, LevelPin, ReviewLedger, ReviewStatus } from '../src/shared/types.ts';
+import type {
+  AssetItem,
+  CaptureAnnotation,
+  CaptureCropRect,
+  CaptureReviewEntry,
+  LevelPin,
+  ReviewLedger,
+  ReviewStatus,
+} from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
 
 const execFileAsync = promisify(execFile);
@@ -34,6 +42,7 @@ function defaultLedger(): ReviewLedger {
     level_entity_reviews: {},
     level_general_feedback: {},
     combat_reviews: {},
+    capture_reviews: {},
   };
 }
 
@@ -64,6 +73,10 @@ export function readLedgerSync(ledgerPath: string): ReviewLedger {
         parsed.combat_reviews && typeof parsed.combat_reviews === 'object'
           ? parsed.combat_reviews
           : {},
+      capture_reviews:
+        parsed.capture_reviews && typeof parsed.capture_reviews === 'object'
+          ? parsed.capture_reviews
+          : {},
     };
   } catch {
     return defaultLedger();
@@ -87,6 +100,7 @@ export function writeLedgerAtomic(ledgerPath: string, ledger: ReviewLedger): Rev
     level_entity_reviews: ledger.level_entity_reviews || {},
     level_general_feedback: ledger.level_general_feedback || {},
     combat_reviews: ledger.combat_reviews || {},
+    capture_reviews: ledger.capture_reviews || {},
   };
   const tmp = `${ledgerPath}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', 'utf-8');
@@ -287,4 +301,161 @@ export function updateLevelGeneralFeedback(
   const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
   cache.ledger = saved;
   return saved;
+}
+
+function defaultCaptureReview(now: string): CaptureReviewEntry {
+  return {
+    status: 'unreviewed',
+    tags: [],
+    note: '',
+    annotations: [],
+    updated_at: now,
+  };
+}
+
+function clamp01(n: number): number {
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(1, Math.round(n * 10000) / 10000));
+}
+
+function sanitizeCrop(crop: CaptureCropRect): CaptureCropRect {
+  const x = clamp01(crop.x);
+  const y = clamp01(crop.y);
+  const w = clamp01(Math.min(crop.w, 1 - x));
+  const h = clamp01(Math.min(crop.h, 1 - y));
+  return { x, y, w: Math.max(0.002, w), h: Math.max(0.002, h) };
+}
+
+export function updateCaptureReview(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  payload: {
+    rel: string;
+    status?: ReviewStatus;
+    tags?: string[];
+    note?: string;
+  }
+): ReviewLedger {
+  if (!payload.rel) throw new Error('Missing capture rel');
+  if (payload.status && !VALID_STATUSES.has(payload.status)) {
+    throw new Error(`Invalid status: ${payload.status}`);
+  }
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  const now = new Date().toISOString();
+  const existing = ledger.capture_reviews[payload.rel] || defaultCaptureReview(now);
+  ledger.capture_reviews[payload.rel] = {
+    status: payload.status ?? existing.status,
+    tags:
+      payload.tags !== undefined
+        ? Array.from(new Set(payload.tags.map((t) => t.trim()).filter(Boolean))).sort()
+        : existing.tags || [],
+    note: payload.note !== undefined ? String(payload.note) : existing.note || '',
+    annotations: Array.isArray(existing.annotations) ? existing.annotations : [],
+    updated_at: now,
+  };
+  const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+  cache.ledger = saved;
+  return saved;
+}
+
+export function upsertCaptureAnnotation(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  payload: {
+    rel: string;
+    annotation: Partial<CaptureAnnotation> & { crop: CaptureCropRect };
+  }
+): { ledger: ReviewLedger; annotation: CaptureAnnotation } {
+  if (!payload.rel) throw new Error('Missing capture rel');
+  if (!payload.annotation?.crop) throw new Error('Missing annotation crop rect');
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  const now = new Date().toISOString();
+  const existing = ledger.capture_reviews[payload.rel] || defaultCaptureReview(now);
+  const list = Array.isArray(existing.annotations) ? [...existing.annotations] : [];
+  const annIn = payload.annotation;
+  const id =
+    annIn.id && /^[a-zA-Z0-9_-]+$/.test(annIn.id)
+      ? annIn.id
+      : `cann_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const idx = list.findIndex((a) => a.id === id);
+  const prev = idx >= 0 ? list[idx] : null;
+  const nextAnn: CaptureAnnotation = {
+    id,
+    label: annIn.label ?? prev?.label ?? `#${list.length + 1}`,
+    crop: sanitizeCrop(annIn.crop),
+    crop_image: annIn.crop_image !== undefined ? annIn.crop_image : prev?.crop_image,
+    category: annIn.category ?? prev?.category ?? 'visual',
+    tags:
+      annIn.tags !== undefined
+        ? Array.from(new Set(annIn.tags.map((t) => t.trim()).filter(Boolean))).sort()
+        : prev?.tags || [],
+    note: annIn.note !== undefined ? String(annIn.note) : prev?.note || '',
+    status: annIn.status ?? prev?.status ?? 'open',
+    world_pos: annIn.world_pos !== undefined ? annIn.world_pos : (prev?.world_pos ?? null),
+    nearby_entities:
+      annIn.nearby_entities !== undefined ? annIn.nearby_entities : (prev?.nearby_entities || []),
+    linked_pin_id:
+      annIn.linked_pin_id !== undefined ? annIn.linked_pin_id : (prev?.linked_pin_id ?? null),
+    updated_at: now,
+  };
+  if (idx >= 0) {
+    list[idx] = nextAnn;
+  } else {
+    list.push(nextAnn);
+  }
+  const hasOpen = list.some((a) => a.status === 'open');
+  const nextStatus: ReviewStatus =
+    existing.status === 'unreviewed' && hasOpen ? 'edit' : existing.status;
+
+  ledger.capture_reviews[payload.rel] = {
+    ...existing,
+    status: nextStatus,
+    annotations: list,
+    updated_at: now,
+  };
+  const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+  cache.ledger = saved;
+  return { ledger: saved, annotation: nextAnn };
+}
+
+export function deleteCaptureAnnotation(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  rel: string,
+  annotationId: string
+): { ledger: ReviewLedger; removedCropImage?: string } {
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  const existing = ledger.capture_reviews[rel];
+  if (!existing) return { ledger };
+  let removedCropImage: string | undefined;
+  const remaining = (existing.annotations || []).filter((a) => {
+    if (a.id === annotationId) {
+      removedCropImage = a.crop_image;
+      return false;
+    }
+    return true;
+  });
+  ledger.capture_reviews[rel] = {
+    ...existing,
+    annotations: remaining,
+    updated_at: new Date().toISOString(),
+  };
+  const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+  cache.ledger = saved;
+  return { ledger: saved, removedCropImage };
+}
+
+export function removeCaptureReview(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  rel: string
+): ReviewLedger {
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  if (rel in ledger.capture_reviews) {
+    delete ledger.capture_reviews[rel];
+    const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+    cache.ledger = saved;
+    return saved;
+  }
+  return ledger;
 }

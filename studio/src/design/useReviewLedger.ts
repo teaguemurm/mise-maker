@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
   AssetItem,
+  CaptureAnnotation,
+  CaptureCropRect,
   LevelPin,
   ReviewLedger,
   ReviewStatus,
@@ -17,6 +19,7 @@ const EMPTY_LEDGER: ReviewLedger = {
   level_entity_reviews: {},
   level_general_feedback: {},
   combat_reviews: {},
+  capture_reviews: {},
 };
 
 export interface ReviewLedgerApi {
@@ -56,6 +59,18 @@ export interface ReviewLedgerApi {
   setGeneralFeedback: (text: string) => Promise<void>;
   saveLevelPin: (pin: Partial<LevelPin> & { level: string; x: number; y: number }) => Promise<void>;
   removeLevelPin: (pinId: string) => Promise<void>;
+  setCaptureVerdict: (payload: {
+    rel: string;
+    status?: ReviewStatus;
+    tags?: string[];
+    note?: string;
+  }) => Promise<void>;
+  saveCaptureAnnotation: (payload: {
+    rel: string;
+    annotation: Partial<CaptureAnnotation> & { crop: CaptureCropRect };
+    cropPngBase64?: string;
+  }) => Promise<CaptureAnnotation | null>;
+  removeCaptureAnnotation: (rel: string, id: string) => Promise<void>;
   setToolFeedback: (text: string) => Promise<void>;
   buildReviewPromptMarkdown: () => string;
   badges: {
@@ -63,6 +78,7 @@ export interface ReviewLedgerApi {
     sprites: number;
     levels: number;
     combat: number;
+    captures: number;
   };
 }
 
@@ -196,6 +212,57 @@ export function useReviewLedger(): ReviewLedgerApi {
   const removeLevelPin = useCallback(async (pinId: string) => {
     const resp = await fetch(`/api/ledger/pin/${encodeURIComponent(pinId)}`, {
       method: 'DELETE',
+    });
+    if (resp.ok) {
+      const data = (await resp.json()) as { ledger: ReviewLedger };
+      setLedger(data.ledger);
+    }
+  }, []);
+
+  const setCaptureVerdict = useCallback(
+    async (payload: { rel: string; status?: ReviewStatus; tags?: string[]; note?: string }) => {
+      const resp = await fetch('/api/ledger/capture', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as { ledger: ReviewLedger };
+        setLedger(data.ledger);
+      }
+    },
+    []
+  );
+
+  const saveCaptureAnnotation = useCallback(
+    async (payload: {
+      rel: string;
+      annotation: Partial<CaptureAnnotation> & { crop: CaptureCropRect };
+      cropPngBase64?: string;
+    }): Promise<CaptureAnnotation | null> => {
+      const resp = await fetch('/api/ledger/capture/annotation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          ledger: ReviewLedger;
+          annotation: CaptureAnnotation;
+        };
+        setLedger(data.ledger);
+        return data.annotation;
+      }
+      return null;
+    },
+    []
+  );
+
+  const removeCaptureAnnotation = useCallback(async (rel: string, id: string) => {
+    const resp = await fetch('/api/ledger/capture/annotation', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rel, id }),
     });
     if (resp.ok) {
       const data = (await resp.json()) as { ledger: ReviewLedger };
@@ -340,6 +407,39 @@ export function useReviewLedger(): ReviewLedgerApi {
       lines.push('');
     }
 
+    const captureEntries = Object.entries(ledger.capture_reviews || {}).filter(([, rev]) => {
+      const openAnns = (rev.annotations || []).filter((a) => a.status === 'open');
+      return (
+        openAnns.length > 0 ||
+        rev.status === 'redo' ||
+        rev.status === 'edit' ||
+        rev.note.trim().length > 0
+      );
+    });
+    if (captureEntries.length > 0) {
+      lines.push(`### Playtest Screenshot & Crop Annotations (${captureEntries.length} captures)`);
+      for (const [rel, rev] of captureEntries) {
+        const openAnns = (rev.annotations || []).filter((a) => a.status === 'open');
+        lines.push(`- **\`docs/captures/${rel}\`** [**${rev.status}**]${rev.tags?.length ? ` (${rev.tags.join(', ')})` : ''}`);
+        if (rev.note?.trim()) {
+          lines.push(`  - Whole-frame note: ${rev.note.trim()}`);
+        }
+        for (const ann of openAnns) {
+          const pct = `x=${Math.round(ann.crop.x * 100)}%, y=${Math.round(ann.crop.y * 100)}%, w=${Math.round(ann.crop.w * 100)}%, h=${Math.round(ann.crop.h * 100)}%`;
+          const cropRef = ann.crop_image ? ` · crop image: \`docs/captures/${ann.crop_image}\`` : '';
+          const worldRef = ann.world_pos ? ` · world \`(${ann.world_pos.x}, ${ann.world_pos.y})\`` : '';
+          const entityRef = ann.nearby_entities?.length
+            ? ` · nearby: ${ann.nearby_entities.join(', ')}`
+            : '';
+          const tagRef = ann.tags?.length ? ` (${ann.tags.join(', ')})` : '';
+          lines.push(
+            `  - **${ann.label}** [${ann.category}]${tagRef}: ${ann.note.trim() || '(no comment)'} — region \`${pct}\`${cropRef}${worldRef}${entityRef}`
+          );
+        }
+      }
+      lines.push('');
+    }
+
     if (ledger.general_feedback?.trim()) {
       lines.push('### General Game Feedback');
       lines.push(ledger.general_feedback.trim());
@@ -373,7 +473,16 @@ export function useReviewLedger(): ReviewLedgerApi {
     const combat = Object.values(ledger.combat_reviews || {}).filter(
       (v) => v.status === 'redo' || v.status === 'edit'
     ).length;
-    return { assets, sprites, levels, combat };
+    let captures = 0;
+    for (const rev of Object.values(ledger.capture_reviews || {})) {
+      const openAnns = (rev.annotations || []).filter((a) => a.status === 'open').length;
+      if (openAnns > 0) {
+        captures += openAnns;
+      } else if (rev.status === 'redo' || rev.status === 'edit') {
+        captures += 1;
+      }
+    }
+    return { assets, sprites, levels, combat, captures };
   }, [items, ledger]);
 
   return {
@@ -391,6 +500,9 @@ export function useReviewLedger(): ReviewLedgerApi {
     setGeneralFeedback,
     saveLevelPin,
     removeLevelPin,
+    setCaptureVerdict,
+    saveCaptureAnnotation,
+    removeCaptureAnnotation,
     setToolFeedback,
     buildReviewPromptMarkdown,
     badges,

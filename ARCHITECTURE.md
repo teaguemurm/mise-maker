@@ -16,7 +16,12 @@
   "ledgerPath": "docs/review_ledger.json",
   "stagingDir": "assets/_staging",
   "bevyRemoteUrl": "http://127.0.0.1:15702",
-  "tabs": ["assets", "sprites", "levels", "combat"],
+  "tabs": ["assets", "sprites", "levels", "combat", "captures"],
+  "capture": {
+    "silentHotkey": "Backslash",
+    "pauseHotkey": "F10",
+    "autoFocusNew": true
+  },
   "dataFormat": "ron",
   "codec": {
     "bin": "target/debug/data_codec",
@@ -46,6 +51,7 @@ A lightweight Node 26 TypeScript HTTP server (`127.0.0.1:4174`, proxied through 
 - **Allowlisted Local Action Runner (`commands.ts`):** Executes only hardcoded action IDs (`rescan`, `linter`, `capture-views`, `refinish-preview`, `promote-seed`) — never arbitrary shell strings — returning structured exit status and live stdout/stderr output.
 - **Managed Game Process (`gameProcess.ts`) & Change Tracker (`changes.ts`):** Launches/stops/restarts `<game-dir>` via `studio.config.json`'s `commands.play` inside a detached POSIX process group with a 500-line timestamped stdout/stderr ring buffer (`/api/game/*`), and surfaces `git status` + ledger review counts (`/api/changes`).
 - **Editable Asset Pipeline (`pipeline.ts`):** Reads/writes `<game-dir>/pipeline.config.json` (`/api/pipeline`), discovers cached local LoRAs & palettes, exposes `assets/provenance.json` + `CREDITS.md` (`/api/pipeline/provenance`), and runs allowlisted `ingest-pack` & `rebuild-credits` commands.
+- **Playtest Captures & Live Watcher (`captures.ts`):** Watches `<game-dir>/docs/captures/` via `fs.watch` and pushes real-time Server-Sent Events (`/api/captures/events`), lists screenshots enriched with optional companion `<name>.meta.json` engine snapshots (`/api/captures`), proxies live capture requests (`/api/captures/snap`), saves client-cropped cutouts to `docs/captures/_crops/<id>.png` (`/api/captures/crop`), and persists configurable playtest hotkeys into `<game-dir>/studio.config.json` (`PUT /api/config/capture`).
 
 ## 4. Bevy Remote Protocol (`bevy_remote`) Contract
 
@@ -57,6 +63,9 @@ Any Bevy game integrates with the Level Blueprint & Live Bridge tab by enabling 
 - `director/get_telemetry` / `director/clear_telemetry` → movement breadcrumbs, combat/parry/damage/death events, and per-room dwell timers rendered on the Level Blueprint.
 - `director/capture_view` → params `{ name, x?, y?, zoom? }` triggers a native Metal screenshot into `<game-dir>/docs/captures/<name>.png`.
 - `director/reload_data` → reloads RON definitions on demand.
+
+### Playtest Capture Hotkeys & `.meta.json` Contract
+Any Bevy game can optionally read `capture.silentHotkey` (default `Backslash` / `\`) and `capture.pauseHotkey` (default `F10`) from `<game-dir>/studio.config.json` (configurable in the **Captures** tab). Pressing the capture hotkey saves `docs/captures/playtest_<timestamp>.png` alongside an optional companion `docs/captures/playtest_<timestamp>.meta.json` containing `{ captured_at, source, paused_on_capture, level_id, room_id, camera: { x, y, zoom }, viewport: { width, height }, player, entities }`. The sidecar detects new captures immediately via `fs.watch` and projects drawn crop boxes back into Bevy world coordinates when `camera` + `viewport` are present.
 
 ## 5. Locked Studio Design System (`studio/src/design/`)
 
@@ -76,4 +85,5 @@ Tabs register as `{ id, label, shortcut, genres, badgeCount, Component }` and ar
 2. **`sprites` (`2` — 2D/2.5D):** Real sprite-sheet grid slicer, FPS/loop/ping-pong/onion-skin player, foot-anchor crosshair, frame-by-frame hitbox/hurtbox overlays, per-clip verdicts.
 3. **`levels` (`3` — Spatial/Action):** Real multi-elevation level map, room/wall/light/spawn inspector, spatial feedback pins, live Bevy camera teleport & Metal capture preview.
 4. **`combat` (`4` — Action/Roguelike):** Real 60fps Windup/Active/Recovery/Parry/Cancel frame scrubber, 2D reach/arc visualizer, stamina curve, live RON timing save & feel feedback.
-5. **`pipeline` (`5` — Always On):** Source-agnostic Asset Pipeline editor for `<game-dir>/pipeline.config.json` (sourcing/tier toggles, visual models/LoRAs/prompts/pixelize/foot-anchor packer, editable ffmpeg audio DSP presets, and local `.zip`/folder Pack Ingest + `CREDITS.md`).
+5. **`captures` (`5` — Always On):** Live playtest screenshot inbox (SSE-synced), drag-to-crop region annotation with cropped cutout export (`_crops/*.png`), configurable capture hotkeys (`\` default), screen-to-world coordinate projection, and one-click promotion to World Blueprint pins.
+6. **`pipeline` (`,` — Always On / Settings):** Source-agnostic Asset Pipeline editor for `<game-dir>/pipeline.config.json` (sourcing/tier toggles, visual models/LoRAs/prompts/pixelize/foot-anchor packer, editable ffmpeg audio DSP presets, and local `.zip`/folder Pack Ingest + `CREDITS.md`).

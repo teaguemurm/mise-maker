@@ -57,6 +57,7 @@ EXTRA_LEDGER_DEFAULTS: dict[str, Any] = {
     "level_entity_reviews": {},
     "level_general_feedback": {},
     "combat_reviews": {},
+    "capture_reviews": {},
 }
 
 

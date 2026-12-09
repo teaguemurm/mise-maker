@@ -67,6 +67,63 @@ export interface LevelPin {
   updated_at: string;
 }
 
+export interface CaptureCropRect {
+  x: number; // normalized 0..1 from image left
+  y: number; // normalized 0..1 from image top
+  w: number; // normalized 0..1 width
+  h: number; // normalized 0..1 height
+}
+
+export interface CaptureMeta {
+  captured_at: string;
+  source: 'hotkey' | 'studio' | 'batch' | 'unknown';
+  paused_on_capture?: boolean;
+  level_id?: string;
+  room_id?: string;
+  camera?: { x: number; y: number; zoom: number };
+  viewport?: { width: number; height: number };
+  player?: BevySnapshot['player'];
+  entities?: BevySnapshot['entities'];
+}
+
+export interface CaptureAnnotation {
+  id: string;
+  label: string;
+  crop: CaptureCropRect;
+  crop_image?: string;
+  category: string;
+  tags: string[];
+  note: string;
+  status: 'open' | 'resolved';
+  world_pos?: { x: number; y: number } | null;
+  nearby_entities?: string[];
+  linked_pin_id?: string | null;
+  updated_at: string;
+}
+
+export interface CaptureReviewEntry {
+  status: ReviewStatus;
+  tags: string[];
+  note: string;
+  annotations: CaptureAnnotation[];
+  updated_at: string;
+}
+
+export interface CaptureGalleryItem {
+  rel: string;
+  name: string;
+  mtimeMs: number;
+  sizeBytes: number;
+  meta: CaptureMeta | null;
+  review: CaptureReviewEntry;
+}
+
+export interface CaptureHotkeyConfig {
+  silentHotkey: string;
+  pauseHotkey: string;
+  autoFocusNew: boolean;
+}
+
 export interface ReviewLedger {
   version: number;
   updated_at: string;
@@ -78,6 +135,7 @@ export interface ReviewLedger {
   level_entity_reviews: Record<string, SimpleReviewEntry>;
   level_general_feedback: Record<string, string>;
   combat_reviews: Record<string, SimpleReviewEntry>;
+  capture_reviews: Record<string, CaptureReviewEntry>;
 }
 
 export interface StudioConfig {
@@ -92,6 +150,7 @@ export interface StudioConfig {
   stagingDir?: string;
   bevyRemoteUrl: string;
   tabs: string[];
+  capture: CaptureHotkeyConfig;
   dataFormat: 'ron' | 'json';
   codec?: {
     bin: string;
@@ -380,6 +439,7 @@ export interface ChangesSummary {
     entityReviews: number;
     animReviews: number;
     combatReviews: number;
+    openCaptureIssues: number;
     hasGeneralFeedback: boolean;
   };
   updatedAt: string;

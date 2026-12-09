@@ -6,7 +6,7 @@ import { useGameProcess } from './design/useGameProcess.ts';
 import { useHotkeys } from './design/useHotkeys.ts';
 import { usePipelineConfig } from './design/usePipelineConfig.ts';
 import { useReviewLedger } from './design/useReviewLedger.ts';
-import type { CommandResult, StudioConfig } from './shared/types.ts';
+import type { CaptureHotkeyConfig, CommandResult, StudioConfig } from './shared/types.ts';
 import { resolveActiveTabs } from './tabs/registry.ts';
 
 const FALLBACK_CONFIG: StudioConfig = {
@@ -19,7 +19,12 @@ const FALLBACK_CONFIG: StudioConfig = {
   capturesDir: 'docs/captures',
   ledgerPath: 'docs/review_ledger.json',
   bevyRemoteUrl: 'http://127.0.0.1:15702',
-  tabs: ['assets', 'sprites', 'levels', 'combat'],
+  tabs: ['assets', 'sprites', 'levels', 'combat', 'captures'],
+  capture: {
+    silentHotkey: 'Backslash',
+    pauseHotkey: 'F10',
+    autoFocusNew: true,
+  },
   dataFormat: 'ron',
 };
 
@@ -43,6 +48,30 @@ export const App: React.FC = () => {
         document.title = `${cfg.title} — Director's Console`;
       })
       .catch(() => {});
+  }, []);
+
+  const updateCaptureConfig = useCallback(async (patch: Partial<CaptureHotkeyConfig>) => {
+    setConfig((prev) => ({
+      ...prev,
+      capture: {
+        ...prev.capture,
+        ...patch,
+      },
+    }));
+    try {
+      const resp = await fetch('/api/config/capture', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as { config?: StudioConfig; capture?: CaptureHotkeyConfig };
+        if (data.config) setConfig(data.config);
+        else if (data.capture) setConfig((prev) => ({ ...prev, capture: data.capture! }));
+      }
+    } catch {
+      // keep optimistic update
+    }
   }, []);
 
   const tabs = useMemo(() => resolveActiveTabs(config), [config]);
@@ -126,6 +155,7 @@ export const App: React.FC = () => {
           bevyApi={bevyApi}
           pipelineApi={pipelineApi}
           runAction={runAction}
+          updateCaptureConfig={updateCaptureConfig}
         />
       </StudioShell>
       <HotkeyHelpModal open={hotkeysOpen} onClose={() => setHotkeysOpen(false)} />

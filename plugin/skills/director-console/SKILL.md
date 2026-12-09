@@ -40,6 +40,7 @@ Before inviting the developer to inspect a milestone:
 
 ## 5. Processing the Unified Review Queue (`docs/review_ledger.json`)
 When the developer says *"process the queue"* (or pastes the output of **Copy Review Prompt**):
-1. Read `<game-dir>/docs/review_ledger.json` (containing `assets`, `animation_reviews`, `level_pins`, `combat_reviews`, and `tool_feedback`).
-2. **Feedback Semantics:** Treat all notes as **Feedback for Agent**. Never paste raw negative critique verbatim into image/audio generation prompts (avoids negative-prompt leakage). Translate critiques into clean positive physical descriptions, approved style reference images, or targeted DSP/RON parameter updates.
-3. Replace revised assets **in-place** (never `_v2`), push with `drive_sync.py push ... --force`, re-run `tools/asset_review.py scan --game-dir <game-dir> --scope all` (SHA-256 automatically flips changed assets to `re-review` while preserving `previous_notes`), and re-run `cargo test` + `--capture-views`.
+1. Read `<game-dir>/docs/review_ledger.json` (containing `assets`, `animation_reviews`, `level_pins`, `combat_reviews`, `capture_reviews`, and `tool_feedback`).
+2. **Playtest Screenshot & Crop Annotations (`capture_reviews`):** When open annotations exist, inspect both the full frame (`docs/captures/<rel>`) and any saved crop cutout (`docs/captures/_crops/<id>.png`) via `read_file`, using the attached world coordinates, room/level metadata, and nearby entities to locate the exact asset, level object, or code responsible.
+3. **Feedback Semantics:** Treat all notes as **Feedback for Agent**. Never paste raw negative critique verbatim into image/audio generation prompts (avoids negative-prompt leakage). Translate critiques into clean positive physical descriptions, approved style reference images, or targeted DSP/RON parameter updates.
+4. Replace revised assets **in-place** (never `_v2`), push with `drive_sync.py push ... --force`, re-run `tools/asset_review.py scan --game-dir <game-dir> --scope all` (SHA-256 automatically flips changed assets to `re-review` while preserving `previous_notes`), and re-run `cargo test` + `--capture-views`.

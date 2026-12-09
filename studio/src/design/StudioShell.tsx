@@ -75,6 +75,16 @@ const RailIcon: React.FC<{ id: string }> = ({ id }) => {
       </svg>
     );
   }
+  if (id === 'captures') {
+    return (
+      <svg {...common}>
+        <path d="M6 2v4M2 6h4" />
+        <path d="M18 22v-4M22 18h-4" />
+        <rect x="6" y="6" width="12" height="12" rx="1.5" />
+        <circle cx="12" cy="12" r="2.5" />
+      </svg>
+    );
+  }
   if (id === 'pipeline') {
     return (
       <svg {...common}>
@@ -148,7 +158,8 @@ export const StudioShell: React.FC<StudioShellProps> = ({
     ledgerApi.badges.assets +
     ledgerApi.badges.sprites +
     ledgerApi.badges.levels +
-    ledgerApi.badges.combat;
+    ledgerApi.badges.combat +
+    ledgerApi.badges.captures;
 
   const changedFileCount = gameProcApi.changes?.files.length || 0;
 

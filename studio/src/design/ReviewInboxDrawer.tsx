@@ -32,6 +32,10 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
   const queuedCombat = Object.entries(ledger.combat_reviews || {}).filter(
     ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim()
   );
+  const queuedCaptures = Object.entries(ledger.capture_reviews || {}).filter(([, rev]) => {
+    const openAnns = (rev.annotations || []).filter((a) => a.status === 'open');
+    return openAnns.length > 0 || rev.status === 'redo' || rev.status === 'edit' || rev.note.trim();
+  });
 
   const handleCopy = async () => {
     const md = ledgerApi.buildReviewPromptMarkdown();
@@ -50,7 +54,12 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
   };
 
   const totalCount =
-    queuedAssets.length + queuedAnims.length + openPins.length + queuedEntities.length + queuedCombat.length;
+    queuedAssets.length +
+    queuedAnims.length +
+    openPins.length +
+    queuedEntities.length +
+    queuedCombat.length +
+    queuedCaptures.length;
 
   return (
     <div
@@ -280,6 +289,61 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                   {v.note && <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}>{v.note}</div>}
                 </div>
               ))}
+            </div>
+          )}
+
+          {queuedCaptures.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600 }}>
+                  Playtest Captures ({queuedCaptures.length})
+                </span>
+                <button
+                  className="ghost"
+                  style={{ fontSize: 11, padding: '2px 6px' }}
+                  onClick={() => {
+                    onJumpToTab('captures');
+                    onClose();
+                  }}
+                >
+                  Open →
+                </button>
+              </div>
+              {queuedCaptures.map(([rel, rev]) => {
+                const openAnns = (rev.annotations || []).filter((a) => a.status === 'open');
+                return (
+                  <div
+                    key={rel}
+                    style={{
+                      padding: '7px 9px',
+                      background: 'var(--bg-elevated)',
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+                      <span style={{ fontSize: 12, fontWeight: 500 }}>{rel}</span>
+                      <span className={`pill pill-${rev.status}`}>
+                        {openAnns.length > 0 ? `${openAnns.length} crop${openAnns.length === 1 ? '' : 's'}` : rev.status}
+                      </span>
+                    </div>
+                    {rev.note && (
+                      <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}>
+                        {rev.note}
+                      </div>
+                    )}
+                    {openAnns.map((ann) => (
+                      <div
+                        key={ann.id}
+                        style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}
+                      >
+                        <strong style={{ color: 'var(--accent)' }}>{ann.label}</strong> [{ann.category}]:{' '}
+                        {ann.note || '(no comment)'}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
             </div>
           )}
 

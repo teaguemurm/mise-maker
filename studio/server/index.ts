@@ -1,8 +1,16 @@
 import http from 'node:http';
 import { callBevyRemote } from './bevyProxy.ts';
+import {
+  CaptureWatcher,
+  deleteCaptureBundle,
+  listRichCaptures,
+  removeCropPngSafe,
+  saveCropPng,
+  snapLiveCapture,
+} from './captures.ts';
 import { getChangesSummary } from './changes.ts';
 import { runAllowlistedCommand } from './commands.ts';
-import { loadStudioContext } from './config.ts';
+import { loadStudioContext, updateCaptureConfigAtomic } from './config.ts';
 import { resolveSafeFile, streamFileWithRange } from './files.ts';
 import { listCaptures, listDataFiles, readSchemaFile, writeSchemaFile } from './gameData.ts';
 import { GameProcessManager } from './gameProcess.ts';
@@ -12,21 +20,25 @@ import {
   writePipelineConfigAtomic,
 } from './pipeline.ts';
 import {
+  deleteCaptureAnnotation,
   deleteLevelPin,
   getWaveform,
   type LedgerStateCache,
   readLedgerSync,
   rescanAssets,
   updateAssetVerdict,
+  updateCaptureReview,
   updateGeneralFeedback,
   updateLevelGeneralFeedback,
   updateSectionVerdict,
   updateToolFeedback,
+  upsertCaptureAnnotation,
   upsertLevelPin,
 } from './ledger.ts';
 
 const ctx = loadStudioContext();
 const gameProc = new GameProcessManager(ctx);
+const captureWatcher = new CaptureWatcher(ctx);
 const cache: LedgerStateCache = {
   ledger: readLedgerSync(ctx.ledgerPath),
   items: [],
@@ -65,6 +77,11 @@ const server = http.createServer(async (req, res) => {
     }
     if (method === 'GET' && pathname === '/api/config') {
       return sendJson(res, 200, ctx.config);
+    }
+    if (method === 'PUT' && pathname === '/api/config/capture') {
+      const body = await readJsonBody(req);
+      const capture = updateCaptureConfigAtomic(ctx, body);
+      return sendJson(res, 200, { capture, config: ctx.config });
     }
 
     // Allowlisted File Streaming with HTTP Range
@@ -164,6 +181,75 @@ const server = http.createServer(async (req, res) => {
         String(body.text ?? '')
       );
       return sendJson(res, 200, { ledger });
+    }
+    if (method === 'POST' && pathname === '/api/ledger/capture') {
+      const body = await readJsonBody(req);
+      const ledger = updateCaptureReview(ctx, cache, body as Parameters<typeof updateCaptureReview>[2]);
+      return sendJson(res, 200, { ledger });
+    }
+    if (method === 'POST' && pathname === '/api/ledger/capture/annotation') {
+      const body = await readJsonBody(req);
+      const rel = String(body.rel || '');
+      const annIn = (body.annotation || {}) as Record<string, unknown>;
+      const cropPngBase64 = typeof body.cropPngBase64 === 'string' ? body.cropPngBase64 : '';
+      const result = upsertCaptureAnnotation(ctx, cache, {
+        rel,
+        annotation: annIn as Parameters<typeof upsertCaptureAnnotation>[2]['annotation'],
+      });
+      if (cropPngBase64) {
+        const cropRel = saveCropPng(ctx, result.annotation.id, cropPngBase64);
+        const savedWithCrop = upsertCaptureAnnotation(ctx, cache, {
+          rel,
+          annotation: { ...result.annotation, crop_image: cropRel },
+        });
+        return sendJson(res, 200, savedWithCrop);
+      }
+      return sendJson(res, 200, result);
+    }
+    if (method === 'DELETE' && pathname === '/api/ledger/capture/annotation') {
+      const body = await readJsonBody(req);
+      const rel = String(body.rel || '');
+      const id = String(body.id || '');
+      if (!rel || !id) return sendJson(res, 400, { error: 'Missing rel or id' });
+      const { ledger, removedCropImage } = deleteCaptureAnnotation(ctx, cache, rel, id);
+      removeCropPngSafe(ctx, removedCropImage);
+      return sendJson(res, 200, { ledger });
+    }
+
+    // Playtest Captures Gallery, Live Watcher (SSE), Snap & Crop Export
+    if (method === 'GET' && pathname === '/api/captures') {
+      cache.ledger = readLedgerSync(ctx.ledgerPath);
+      return sendJson(res, 200, { captures: listRichCaptures(ctx, cache.ledger) });
+    }
+    if (method === 'GET' && pathname === '/api/captures/events') {
+      captureWatcher.addClient(req, res);
+      return;
+    }
+    if (method === 'POST' && pathname === '/api/captures/snap') {
+      const body = await readJsonBody(req);
+      const result = await snapLiveCapture(ctx, {
+        pause: Boolean(body.pause),
+        namePrefix: typeof body.namePrefix === 'string' ? body.namePrefix : 'playtest',
+      });
+      if (result.ok && result.rel) {
+        captureWatcher.broadcast({ type: 'added_or_updated', rel: result.rel, ts: Date.now() });
+      }
+      return sendJson(res, result.ok ? 200 : 503, result);
+    }
+    if (method === 'POST' && pathname === '/api/captures/crop') {
+      const body = await readJsonBody(req);
+      const cropRel = saveCropPng(
+        ctx,
+        String(body.annotationId || ''),
+        String(body.pngBase64 || '')
+      );
+      return sendJson(res, 200, { ok: true, cropRel });
+    }
+    if (method === 'DELETE' && pathname.startsWith('/api/captures/')) {
+      const rel = decodeURIComponent(pathname.slice('/api/captures/'.length));
+      const ledger = deleteCaptureBundle(ctx, cache, rel);
+      captureWatcher.broadcast({ type: 'removed', rel, ts: Date.now() });
+      return sendJson(res, 200, { ok: true, ledger });
     }
 
     // Managed Game Process (Play / Stop / Restart / Live Logs) & Change Tracker
@@ -281,6 +367,7 @@ server.listen(ctx.apiPort, '127.0.0.1', () => {
 });
 
 const cleanup = async () => {
+  captureWatcher.close();
   await gameProc.stop();
   process.exit(0);
 };

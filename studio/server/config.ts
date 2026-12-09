@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { StudioConfig } from '../src/shared/types.ts';
+import type { CaptureHotkeyConfig, StudioConfig } from '../src/shared/types.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const STUDIO_ROOT = path.resolve(__dirname, '..');
@@ -46,6 +46,48 @@ export function resolveGameDir(argv: string[] = process.argv.slice(2)): string {
   );
 }
 
+export const DEFAULT_CAPTURE_CONFIG: CaptureHotkeyConfig = {
+  silentHotkey: 'Backslash',
+  pauseHotkey: 'F10',
+  autoFocusNew: true,
+};
+
+function normalizeCaptureConfig(raw?: Partial<CaptureHotkeyConfig>): CaptureHotkeyConfig {
+  const silent =
+    typeof raw?.silentHotkey === 'string' && raw.silentHotkey.trim()
+      ? raw.silentHotkey.trim()
+      : DEFAULT_CAPTURE_CONFIG.silentHotkey;
+  const pause =
+    typeof raw?.pauseHotkey === 'string' && raw.pauseHotkey.trim()
+      ? raw.pauseHotkey.trim()
+      : DEFAULT_CAPTURE_CONFIG.pauseHotkey;
+  const autoFocusNew =
+    typeof raw?.autoFocusNew === 'boolean'
+      ? raw.autoFocusNew
+      : DEFAULT_CAPTURE_CONFIG.autoFocusNew;
+  return { silentHotkey: silent, pauseHotkey: pause, autoFocusNew };
+}
+
+export function updateCaptureConfigAtomic(
+  ctx: ResolvedStudioContext,
+  patch: Partial<CaptureHotkeyConfig>
+): CaptureHotkeyConfig {
+  const cfgPath = path.join(ctx.gameDir, 'studio.config.json');
+  const raw = fs.existsSync(cfgPath)
+    ? (JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as Record<string, unknown>)
+    : {};
+  const merged = normalizeCaptureConfig({
+    ...ctx.config.capture,
+    ...patch,
+  });
+  raw.capture = merged;
+  const tmp = `${cfgPath}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(raw, null, 2) + '\n', 'utf-8');
+  fs.renameSync(tmp, cfgPath);
+  ctx.config.capture = merged;
+  return merged;
+}
+
 export function loadStudioContext(argv: string[] = process.argv.slice(2)): ResolvedStudioContext {
   const gameDir = resolveGameDir(argv);
   const cfgPath = path.join(gameDir, 'studio.config.json');
@@ -65,7 +107,8 @@ export function loadStudioContext(argv: string[] = process.argv.slice(2)): Resol
     ledgerPath: parsed.ledgerPath || 'docs/review_ledger.json',
     stagingDir: parsed.stagingDir || 'assets/_staging',
     bevyRemoteUrl: parsed.bevyRemoteUrl || 'http://127.0.0.1:15702',
-    tabs: parsed.tabs && parsed.tabs.length > 0 ? parsed.tabs : ['assets', 'sprites', 'levels', 'combat'],
+    tabs: parsed.tabs && parsed.tabs.length > 0 ? parsed.tabs : ['assets', 'sprites', 'levels', 'combat', 'captures'],
+    capture: normalizeCaptureConfig(parsed.capture),
     dataFormat: parsed.dataFormat || 'ron',
     codec: parsed.codec,
     commands: parsed.commands,

@@ -10,7 +10,7 @@ const SECTIONS = [
   {
     title: 'Navigation',
     rows: [
-      ['1 – 4', 'Switch workspaces (Assets, Animation, World, Combat)'],
+      ['1 – 5', 'Switch workspaces (Assets, Animation, World, Combat, Captures)'],
       [',', 'Open Studio & Asset Settings'],
       ['/', 'Focus search / filter input'],
       ['?', 'Toggle this shortcuts guide'],
@@ -37,6 +37,15 @@ const SECTIONS = [
       ['Space', 'Play / pause audio, sprite clip, or combat scrubber'],
       ['← / →', 'Step single animation or combat frame'],
       ['L', 'Toggle seamless loop playback'],
+    ],
+  },
+  {
+    title: 'Captures & Cropping',
+    rows: [
+      ['X / H', 'Switch between Crop & Comment tool and Pan tool'],
+      ['Space + Drag', 'Temporarily pan canvas while in Crop tool'],
+      ['Cmd/Ctrl + Enter', 'Save active crop annotation comment'],
+      ['\\ (configurable)', 'Trigger live capture (customizable in Captures → Hotkeys)'],
     ],
   },
 ];

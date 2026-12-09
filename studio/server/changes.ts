@@ -65,6 +65,15 @@ export async function getChangesSummary(
   const combatReviews = Object.values(ledger.combat_reviews || {}).filter(
     (v) => v.status === 'redo' || v.status === 'edit'
   ).length;
+  let openCaptureIssues = 0;
+  for (const rev of Object.values(ledger.capture_reviews || {})) {
+    const openAnns = (rev.annotations || []).filter((a) => a.status === 'open').length;
+    if (openAnns > 0) {
+      openCaptureIssues += openAnns;
+    } else if (rev.status === 'redo' || rev.status === 'edit') {
+      openCaptureIssues += 1;
+    }
+  }
   const hasGeneralFeedback =
     Boolean(ledger.general_feedback?.trim()) ||
     Object.values(ledger.level_general_feedback || {}).some((t) => Boolean(t?.trim()));
@@ -81,6 +90,7 @@ export async function getChangesSummary(
       entityReviews,
       animReviews,
       combatReviews,
+      openCaptureIssues,
       hasGeneralFeedback,
     },
     updatedAt: new Date().toISOString(),

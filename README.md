@@ -32,3 +32,5 @@ STUDIO_GAME_DIR=/Users/teaguemm/Documents/Programming/cindervault npm run dev
 See [PIPELINE.md](PIPELINE.md) for the full 3-tier Visual + Audio generation, foot-anchor sprite packing (`tools/pack_spritesheet.py`), Google Drive reuse-first catalog (`tools/drive_sync.py`), and `asset_review.py` workflow.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the `studio.config.json` schema, `bevy_remote` RPC contract, Design System primitives, and pluggable tab registry.
+
+See [ROADMAP.md](ROADMAP.md) for planned future capabilities (including the native in-game Bevy annotation overlay, retroactive frame ring buffer, and voice pins).

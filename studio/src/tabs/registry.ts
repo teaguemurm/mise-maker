@@ -2,8 +2,9 @@ import type React from 'react';
 import type { BevyRemoteApi } from '../design/useBevyRemote.ts';
 import type { PipelineConfigApi } from '../design/usePipelineConfig.ts';
 import type { ReviewLedgerApi } from '../design/useReviewLedger.ts';
-import type { CommandResult, StudioConfig } from '../shared/types.ts';
+import type { CaptureHotkeyConfig, CommandResult, StudioConfig } from '../shared/types.ts';
 import { AssetReviewTab } from './AssetReviewTab.tsx';
+import { CapturesTab } from './CapturesTab.tsx';
 import { CombatTimingLabTab } from './CombatTimingLabTab.tsx';
 import { LevelBlueprintTab } from './LevelBlueprintTab.tsx';
 import { PipelineTab } from './PipelineTab.tsx';
@@ -15,6 +16,7 @@ export interface StudioTabContext {
   bevyApi: BevyRemoteApi;
   pipelineApi: PipelineConfigApi;
   runAction: (action: string, params?: Record<string, unknown>) => Promise<CommandResult>;
+  updateCaptureConfig: (patch: Partial<CaptureHotkeyConfig>) => Promise<void>;
 }
 
 export interface StudioTabDefinition {
@@ -65,6 +67,14 @@ export const TAB_REGISTRY: StudioTabDefinition[] = [
     Component: CombatTimingLabTab,
   },
   {
+    id: 'captures',
+    label: 'Captures',
+    shortcut: '5',
+    genres: '*',
+    badgeCount: (api) => api.badges.captures,
+    Component: CapturesTab,
+  },
+  {
     id: 'pipeline',
     label: 'Settings',
     shortcut: ',',
@@ -76,8 +86,9 @@ export const TAB_REGISTRY: StudioTabDefinition[] = [
 ];
 
 export function resolveActiveTabs(config: StudioConfig): StudioTabDefinition[] {
-  const requested = new Set(config.tabs || ['assets', 'pipeline']);
+  const requested = new Set(config.tabs || ['assets', 'captures', 'pipeline']);
   requested.add('assets');
+  requested.add('captures');
   requested.add('pipeline');
   const primary = TAB_REGISTRY.filter((tab) => {
     if (tab.isSettings) return false;
