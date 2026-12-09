@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AttachProjectModal } from './design/AttachProjectModal.tsx';
 import { HotkeyHelpModal } from './design/HotkeyHelpModal.tsx';
 import { NewGameModal } from './design/NewGameModal.tsx';
 import { StudioShell } from './design/StudioShell.tsx';
@@ -21,7 +22,7 @@ const FALLBACK_CONFIG: StudioConfig = {
   capturesDir: 'docs/captures',
   ledgerPath: 'docs/review_ledger.json',
   bevyRemoteUrl: 'http://127.0.0.1:15702',
-  tabs: ['assets', 'sprites', 'levels', 'combat', 'captures'],
+  tabs: ['assets', 'tuning', 'sprites', 'levels', 'combat', 'captures', 'pipeline'],
   capture: {
     silentHotkey: 'Backslash',
     pauseHotkey: 'F10',
@@ -33,19 +34,23 @@ const FALLBACK_CONFIG: StudioConfig = {
 interface StudioWorkspaceProps {
   config: StudioConfig;
   projectsApi: ProjectsApi;
-  newGameOpen: boolean;
+  modalOpen: boolean;
   onSwitchProject: (gameDir: string) => Promise<void>;
   onOpenNewGame: () => void;
+  onOpenAttachProject: () => void;
   updateCaptureConfig: (patch: Partial<CaptureHotkeyConfig>) => Promise<void>;
+  updateTabsConfig: (tabs: string[]) => Promise<void>;
 }
 
 const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   config,
   projectsApi,
-  newGameOpen,
+  modalOpen,
   onSwitchProject,
   onOpenNewGame,
+  onOpenAttachProject,
   updateCaptureConfig,
+  updateTabsConfig,
 }) => {
   const [activeTabId, setActiveTabId] = useState('assets');
   const [hotkeysOpen, setHotkeysOpen] = useState(false);
@@ -106,7 +111,7 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     return map;
   }, [tabs]);
 
-  useHotkeys(globalHotkeys, !hotkeysOpen && !newGameOpen);
+  useHotkeys(globalHotkeys, !hotkeysOpen && !modalOpen);
 
   const ActiveComponent = activeTab.Component;
 
@@ -129,6 +134,7 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         projectsApi={projectsApi}
         onSwitchProject={onSwitchProject}
         onOpenNewGame={onOpenNewGame}
+        onOpenAttachProject={onOpenAttachProject}
         onOpenHotkeys={() => setHotkeysOpen(true)}
         onRunAction={runAction}
         runningAction={runningAction}
@@ -142,6 +148,8 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           pipelineApi={pipelineApi}
           runAction={runAction}
           updateCaptureConfig={updateCaptureConfig}
+          updateTabsConfig={updateTabsConfig}
+          onSelectTab={setActiveTabId}
         />
       </StudioShell>
       <HotkeyHelpModal open={hotkeysOpen} onClose={() => setHotkeysOpen(false)} />
@@ -152,6 +160,7 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
 export const App: React.FC = () => {
   const [config, setConfig] = useState<StudioConfig>(FALLBACK_CONFIG);
   const [newGameOpen, setNewGameOpen] = useState(false);
+  const [attachOpen, setAttachOpen] = useState(false);
   const projectsApi = useProjects();
 
   useEffect(() => {
@@ -188,6 +197,27 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  const updateTabsConfig = useCallback(async (tabs: string[]) => {
+    setConfig((prev) => ({
+      ...prev,
+      tabs,
+    }));
+    try {
+      const resp = await fetch('/api/config/tabs', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tabs }),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as { config?: StudioConfig; tabs?: string[] };
+        if (data.config) setConfig(data.config);
+        else if (data.tabs) setConfig((prev) => ({ ...prev, tabs: data.tabs! }));
+      }
+    } catch {
+      // keep optimistic update
+    }
+  }, []);
+
   const handleSwitchProject = useCallback(
     async (gameDir: string) => {
       const nextCfg = await projectsApi.switchProject(gameDir);
@@ -199,6 +229,11 @@ export const App: React.FC = () => {
     [projectsApi]
   );
 
+  const handleAttachedProject = useCallback((nextCfg: StudioConfig) => {
+    setConfig(nextCfg);
+    document.title = `${nextCfg.title} — Director's Console`;
+  }, []);
+
   const workspaceKey = config.gameDir || config.project;
 
   return (
@@ -207,10 +242,12 @@ export const App: React.FC = () => {
         key={workspaceKey}
         config={config}
         projectsApi={projectsApi}
-        newGameOpen={newGameOpen}
+        modalOpen={newGameOpen || attachOpen}
         onSwitchProject={handleSwitchProject}
         onOpenNewGame={() => setNewGameOpen(true)}
+        onOpenAttachProject={() => setAttachOpen(true)}
         updateCaptureConfig={updateCaptureConfig}
+        updateTabsConfig={updateTabsConfig}
       />
       <NewGameModal
         open={newGameOpen}
@@ -218,6 +255,13 @@ export const App: React.FC = () => {
         projectsApi={projectsApi}
         activeGameDir={config.gameDir || projectsApi.activeGameDir}
         onSwitchProject={handleSwitchProject}
+      />
+      <AttachProjectModal
+        open={attachOpen}
+        onClose={() => setAttachOpen(false)}
+        projectsApi={projectsApi}
+        onSwitchProject={handleSwitchProject}
+        onAttached={handleAttachedProject}
       />
     </>
   );

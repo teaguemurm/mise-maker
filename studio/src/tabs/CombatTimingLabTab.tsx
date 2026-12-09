@@ -1,13 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { LabEmptyState } from '../design/LabEmptyState.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { useHotkeys } from '../design/useHotkeys.ts';
 import { VerdictPanel } from '../design/VerdictPanel.tsx';
 import type { AttackStepDef, EnemiesFile, WeaponsFile } from '../shared/types.ts';
 import type { StudioTabContext } from './registry.ts';
 
-export const CombatTimingLabTab: React.FC<StudioTabContext> = ({ ledgerApi, bevyApi }) => {
+export const CombatTimingLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyApi, onSelectTab }) => {
   const [weaponsFile, setWeaponsFile] = useState<WeaponsFile>({ weapons: [] });
   const [enemiesFile, setEnemiesFile] = useState<EnemiesFile>({ enemies: [] });
+  const [loaded, setLoaded] = useState(false);
+  const [loadHint, setLoadHint] = useState<string | undefined>(undefined);
   const [selectedWeaponId, setSelectedWeaponId] = useState('');
   const [selectedAttackId, setSelectedAttackId] = useState('');
   const [frame, setFrame] = useState(0);
@@ -16,14 +19,21 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({ ledgerApi, bevy
   const [saveMsg, setSaveMsg] = useState('');
 
   const loadCombat = useCallback(async () => {
-    const resp = await fetch('/api/data/combat');
-    if (!resp.ok) return;
-    const json = (await resp.json()) as { weapons: WeaponsFile; enemies: EnemiesFile };
-    setWeaponsFile(json.weapons);
-    setEnemiesFile(json.enemies);
-    if (json.weapons.weapons.length && !selectedWeaponId) {
-      setSelectedWeaponId(json.weapons.weapons[0].id);
-      setSelectedAttackId(json.weapons.weapons[0].attacks[0]?.id || '');
+    try {
+      const resp = await fetch('/api/data/combat');
+      if (!resp.ok) return;
+      const json = (await resp.json()) as { weapons?: WeaponsFile; enemies?: EnemiesFile; hint?: string };
+      const weapons = json.weapons || { weapons: [] };
+      const enemies = json.enemies || { enemies: [] };
+      setWeaponsFile(weapons);
+      setEnemiesFile(enemies);
+      setLoadHint(json.hint);
+      if (weapons.weapons.length && !selectedWeaponId) {
+        setSelectedWeaponId(weapons.weapons[0].id);
+        setSelectedAttackId(weapons.weapons[0].attacks[0]?.id || '');
+      }
+    } finally {
+      setLoaded(true);
     }
   }, [selectedWeaponId]);
 
@@ -450,6 +460,21 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({ ledgerApi, bevy
       onChange={(patch) => void ledgerApi.setCombatVerdict({ key: reviewKey, ...patch })}
     />
   ) : null;
+
+  if (loaded && weaponsFile.weapons.length === 0) {
+    const ext = config.dataFormat === 'json' ? 'json' : 'ron';
+    return (
+      <LabEmptyState
+        title="Melee Timing Lab — No Melee Combat Schemas Found"
+        description="This specialized lab scrubs 60fps melee windup, active hitbox, recovery, cancel, and parry windows. For ranged weapons, wave tables, or custom combat stats, use the universal Tuning tab instead."
+        expectedPath={`${config.dataDir}/combat/weapons.${ext}`}
+        hint={loadHint}
+        wiringPrompt={`Wire up the Director's Console Melee Timing Lab for ${config.title} (${config.gameDir || config.project}): create ${config.dataDir}/combat/weapons.${ext} (and optionally enemies.${ext}) matching WeaponsFile (weapons[].attacks[] with windup_frames, active_frames, recovery_frames, cancel_from_frame, damage, reach_px, arc_degrees)${ext === 'ron' ? ' and expose the "weapons"/"enemies" kinds in data_codec' : ''}.`}
+        onOpenTuning={() => onSelectTab('tuning')}
+        onOpenSettings={() => onSelectTab('pipeline')}
+      />
+    );
+  }
 
   return <SplitInspector left={leftPane} center={centerPane} right={rightPane} />;
 };

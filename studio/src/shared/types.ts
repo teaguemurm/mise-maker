@@ -136,6 +136,7 @@ export interface ReviewLedger {
   level_general_feedback: Record<string, string>;
   combat_reviews: Record<string, SimpleReviewEntry>;
   capture_reviews: Record<string, CaptureReviewEntry>;
+  data_reviews: Record<string, SimpleReviewEntry>;
 }
 
 export interface StudioConfig {
@@ -155,6 +156,7 @@ export interface StudioConfig {
   codec?: {
     bin: string;
     buildCmd?: string[];
+    kinds?: Record<string, string>;
   };
   commands?: {
     play?: string[];
@@ -440,6 +442,7 @@ export interface ChangesSummary {
     animReviews: number;
     combatReviews: number;
     openCaptureIssues: number;
+    dataReviews: number;
     hasGeneralFeedback: boolean;
   };
   updatedAt: string;
@@ -568,25 +571,102 @@ export interface ProjectSummary {
   lastOpenedAt?: string;
 }
 
+export interface UnattachedSiblingFolder {
+  name: string;
+  gameDir: string;
+  detectedEngine: NewGameEngine;
+}
+
 export interface ProjectsListPayload {
   activeGameDir: string;
   defaultParentDir: string;
   toolRoot: string;
   projects: ProjectSummary[];
+  unattachedSiblings?: UnattachedSiblingFolder[];
+}
+
+export interface InspectProjectResponse {
+  ok: true;
+  gameDir: string;
+  exists: boolean;
+  isToolRoot: boolean;
+  hasStudioConfig: boolean;
+  hasPipelineConfig: boolean;
+  detectedTitle: string;
+  detectedSlug: string;
+  detectedEngine: NewGameEngine;
+  detectedGenre: string;
+  detectedDataFormat: 'ron' | 'json';
+  detectedAssetsDir: string;
+  detectedDataDir: string;
+  detectedPlayCmd: string[];
+  detectedTabs: string[];
+  hasDataCodec: boolean;
+  counts: {
+    assetFiles: number;
+    dataFiles: number;
+  };
+}
+
+export interface AttachProjectRequest {
+  gameDir: string;
+  title: string;
+  genre: string;
+  engine: NewGameEngine;
+  dataFormat: 'ron' | 'json';
+  assetsDir: string;
+  dataDir: string;
+  tabs: string[];
+  playCmd?: string[];
+  createPipelineConfig?: boolean;
+}
+
+export interface TuningFileSummary {
+  rel: string;
+  name: string;
+  folder: string;
+  ext: string;
+  sizeBytes: number;
+  mtimeMs: number;
+}
+
+export interface TuningFileDocument {
+  rel: string;
+  format: 'json' | 'ron' | 'toml' | 'yaml' | 'text';
+  mode: 'structured' | 'raw';
+  codecKind?: string;
+  data?: unknown;
+  rawText: string;
+  warning?: string;
 }
 
 export type NewGameEngine = 'bevy' | 'web' | 'godot' | 'custom';
-export type NewGameVisualStyle = 'pixel-art' | 'stylized-2d' | 'lowpoly-3d' | 'minimal-procedural';
-export type NewGameAudioScope = 'full' | 'sfx-only' | 'minimal';
-export type NewGameMilestone = 'greybox-first' | 'vertical-slice';
+export type NewGameVisualStyle = 'pixel-art' | 'stylized-2d' | 'lowpoly-3d' | 'minimal-procedural' | 'other';
+export type NewGameAudioScope = 'full' | 'sfx-only' | 'minimal' | 'other';
+export type NewGameMilestone = 'greybox-first' | 'vertical-slice' | 'other';
+
+export interface ReferenceLinkItem {
+  id: string;
+  urlOrTitle: string;
+  note: string;
+}
+
+export interface ReferenceFileAttachment {
+  name: string;
+  mimeType: string;
+  dataBase64: string;
+  note?: string;
+}
 
 export interface CreateProjectRequest {
   title: string;
   slug: string;
   parentDir: string;
   genre: string;
+  customGenre?: string;
   tabs: string[];
   engine: NewGameEngine;
+  customEngine?: string;
   dataFormat: 'ron' | 'json';
   sourcing: {
     allow_drive_reuse: boolean;
@@ -598,13 +678,18 @@ export interface CreateProjectRequest {
   defaultVisualTier: string;
   defaultAudioTier: string;
   visualStyle: NewGameVisualStyle;
+  customVisualStyle?: string;
   audioScope: NewGameAudioScope;
+  customAudioScope?: string;
   milestone: NewGameMilestone;
+  customMilestone?: string;
   enableCaptureHotkey: boolean;
   enableCaptureViews: boolean;
   enableBevyRemote: boolean;
   initGit: boolean;
   pitch: string;
+  referenceLinks?: ReferenceLinkItem[];
+  referenceFiles?: ReferenceFileAttachment[];
 }
 
 export interface CreateProjectResponse {

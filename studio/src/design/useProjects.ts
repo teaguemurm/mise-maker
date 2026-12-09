@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import type {
+  AttachProjectRequest,
   CreateProjectRequest,
   CreateProjectResponse,
+  InspectProjectResponse,
   ProjectsListPayload,
   ProjectSummary,
   StudioConfig,
+  UnattachedSiblingFolder,
 } from '../shared/types.ts';
 
 export interface ProjectsApi {
   projects: ProjectSummary[];
+  unattachedSiblings: UnattachedSiblingFolder[];
   activeGameDir: string;
   defaultParentDir: string;
   toolRoot: string;
@@ -18,10 +22,13 @@ export interface ProjectsApi {
   refresh: () => Promise<void>;
   switchProject: (gameDir: string) => Promise<StudioConfig | null>;
   createProject: (req: CreateProjectRequest) => Promise<CreateProjectResponse>;
+  inspectProject: (gameDir: string) => Promise<InspectProjectResponse>;
+  attachProject: (req: AttachProjectRequest) => Promise<{ config: StudioConfig; createdFiles: string[] }>;
 }
 
 export function useProjects(): ProjectsApi {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [unattachedSiblings, setUnattachedSiblings] = useState<UnattachedSiblingFolder[]>([]);
   const [activeGameDir, setActiveGameDir] = useState('');
   const [defaultParentDir, setDefaultParentDir] = useState('');
   const [toolRoot, setToolRoot] = useState('');
@@ -31,6 +38,7 @@ export function useProjects(): ProjectsApi {
 
   const applyList = useCallback((payload: ProjectsListPayload) => {
     setProjects(payload.projects || []);
+    setUnattachedSiblings(payload.unattachedSiblings || []);
     setActiveGameDir(payload.activeGameDir || '');
     setDefaultParentDir(payload.defaultParentDir || '');
     setToolRoot(payload.toolRoot || '');
@@ -115,8 +123,58 @@ export function useProjects(): ProjectsApi {
     [applyList, refresh]
   );
 
+  const inspectProject = useCallback(async (gameDir: string): Promise<InspectProjectResponse> => {
+    const resp = await fetch('/api/projects/inspect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameDir }),
+    });
+    const data = (await resp.json()) as InspectProjectResponse & { error?: string };
+    if (!resp.ok || !data.ok) {
+      throw new Error(data.error || `Failed to inspect folder (${resp.status})`);
+    }
+    return data;
+  }, []);
+
+  const attachProject = useCallback(
+    async (req: AttachProjectRequest): Promise<{ config: StudioConfig; createdFiles: string[] }> => {
+      setSwitching(true);
+      setError(null);
+      try {
+        const resp = await fetch('/api/projects/attach', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(req),
+        });
+        const data = (await resp.json()) as {
+          config?: StudioConfig;
+          projects?: ProjectsListPayload;
+          createdFiles?: string[];
+          error?: string;
+        };
+        if (!resp.ok || !data.config) {
+          throw new Error(data.error || `Failed to attach project (${resp.status})`);
+        }
+        if (data.projects) {
+          applyList(data.projects);
+        } else {
+          await refresh();
+        }
+        return { config: data.config, createdFiles: data.createdFiles || [] };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setError(msg);
+        throw new Error(msg);
+      } finally {
+        setSwitching(false);
+      }
+    },
+    [applyList, refresh]
+  );
+
   return {
     projects,
+    unattachedSiblings,
     activeGameDir,
     defaultParentDir,
     toolRoot,
@@ -126,5 +184,7 @@ export function useProjects(): ProjectsApi {
     refresh,
     switchProject,
     createProject,
+    inspectProject,
+    attachProject,
   };
 }

@@ -31,19 +31,20 @@ const AUDIO_TIERS = [
   { value: 'tier3-lyria', label: 'Generate Music Score' },
 ];
 
-const TAGS_BY_MODALITY: Record<AssetModality | 'animation' | 'combat' | 'level_entity', string[]> = {
+const TAGS_BY_MODALITY: Record<AssetModality | 'animation' | 'combat' | 'level_entity' | 'tuning', string[]> = {
   visual: ['edge-fringe', 'seam-visible', 'color-off', 'silhouette', 'crop', 'too-noisy'],
   model: ['uv-stretch', 'scale-off', 'poly-budget', 'pivot-off', 'blurry'],
   audio: ['tonal-bleed', 'click-onset', 'loop-seam', 'pitch-weird', 'too-long', 'too-quiet'],
   animation: ['foot-jitter', 'too-slow', 'too-fast', 'hitbox-offset', 'pose-read'],
   combat: ['windup-short', 'windup-long', 'recovery-heavy', 'reach-short', 'stamina-heavy', 'parry-tight'],
   level_entity: ['layout', 'lighting', 'sightline', 'encounter', 'clearance', 'polish'],
+  tuning: ['too-high', 'too-low', 'pacing', 'balance', 'economy', 'feel'],
 };
 
 export interface VerdictPanelProps {
   title: string;
   subtitle?: string;
-  modality: AssetModality | 'animation' | 'combat' | 'level_entity';
+  modality: AssetModality | 'animation' | 'combat' | 'level_entity' | 'tuning';
   status: ReviewStatus;
   tags: string[];
   note: string;

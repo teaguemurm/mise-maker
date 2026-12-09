@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BACKDROP_ORDER, CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
+import { LabEmptyState } from '../design/LabEmptyState.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { useHotkeys } from '../design/useHotkeys.ts';
 import { VerdictPanel } from '../design/VerdictPanel.tsx';
@@ -12,8 +13,10 @@ interface SpriteFileRecord {
   data: SpriteSheetDef;
 }
 
-export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ ledgerApi, bevyApi }) => {
+export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyApi, onSelectTab }) => {
   const [records, setRecords] = useState<SpriteFileRecord[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [loadHint, setLoadHint] = useState<string | undefined>(undefined);
   const [selectedPath, setSelectedPath] = useState('');
   const [selectedClipName, setSelectedClipName] = useState('');
   const [playing, setPlaying] = useState(true);
@@ -33,13 +36,18 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ ledgerApi, bevyAp
   const pingDirRef = useRef(1);
 
   const loadSprites = useCallback(async () => {
-    const resp = await fetch('/api/data/sprites');
-    if (!resp.ok) return;
-    const json = (await resp.json()) as { sprites: SpriteFileRecord[] };
-    setRecords(json.sprites || []);
-    if (json.sprites?.length && !selectedPath) {
-      setSelectedPath(json.sprites[0].path);
-      setSelectedClipName(json.sprites[0].data.clips[0]?.name || '');
+    try {
+      const resp = await fetch('/api/data/sprites');
+      if (!resp.ok) return;
+      const json = (await resp.json()) as { sprites?: SpriteFileRecord[]; hint?: string };
+      setRecords(json.sprites || []);
+      setLoadHint(json.hint);
+      if (json.sprites?.length && !selectedPath) {
+        setSelectedPath(json.sprites[0].path);
+        setSelectedClipName(json.sprites[0].data.clips[0]?.name || '');
+      }
+    } finally {
+      setLoaded(true);
     }
   }, [selectedPath]);
 
@@ -532,6 +540,21 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ ledgerApi, bevyAp
       }
     />
   ) : null;
+
+  if (loaded && records.length === 0) {
+    const ext = config.dataFormat === 'json' ? 'json' : 'ron';
+    return (
+      <LabEmptyState
+        title="2D Sprite Lab — No Sprite Sheets Found"
+        description="This specialized lab slices 2D sprite sheets, previews loop/ping-pong animations with onion skinning, and edits foot-anchor crosshairs and frame-by-frame hitboxes."
+        expectedPath={`${config.dataDir}/sprites/*.${ext}`}
+        hint={loadHint}
+        wiringPrompt={`Wire up the Director's Console 2D Sprite Lab for ${config.title} (${config.gameDir || config.project}): create sprite sheet schema files in ${config.dataDir}/sprites/*.${ext} matching SpriteSheetDef (id, name, texture, cell_width, cell_height, columns, rows, foot_anchor, clips[])${ext === 'ron' ? ' and expose the "sprite" kind in data_codec' : ''}.`}
+        onOpenTuning={() => onSelectTab('tuning')}
+        onOpenSettings={() => onSelectTab('pipeline')}
+      />
+    );
+  }
 
   return <SplitInspector left={leftPane} center={centerPane} right={rightPane} />;
 };

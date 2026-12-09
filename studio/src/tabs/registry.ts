@@ -9,6 +9,7 @@ import { CombatTimingLabTab } from './CombatTimingLabTab.tsx';
 import { LevelBlueprintTab } from './LevelBlueprintTab.tsx';
 import { PipelineTab } from './PipelineTab.tsx';
 import { SpriteAnimLabTab } from './SpriteAnimLabTab.tsx';
+import { TuningTab } from './TuningTab.tsx';
 
 export interface StudioTabContext {
   config: StudioConfig;
@@ -17,11 +18,16 @@ export interface StudioTabContext {
   pipelineApi: PipelineConfigApi;
   runAction: (action: string, params?: Record<string, unknown>) => Promise<CommandResult>;
   updateCaptureConfig: (patch: Partial<CaptureHotkeyConfig>) => Promise<void>;
+  updateTabsConfig: (tabs: string[]) => Promise<void>;
+  onSelectTab: (tabId: string) => void;
 }
 
 export interface StudioTabDefinition {
   id: string;
   label: string;
+  description: string;
+  tier: 'core' | 'lab';
+  schemaHint?: string;
   shortcut: string;
   genres: string[] | '*';
   isSettings?: boolean;
@@ -30,38 +36,61 @@ export interface StudioTabDefinition {
 }
 
 /**
- * Pluggable workspace registry. Engine-agnostic creative labels upfront;
- * Settings (Asset Pipeline & Sourcing) pins cleanly to the bottom of the left rail.
+ * Pluggable workspace registry.
+ * Core modules (Assets, Tuning, Captures, Settings) are always on for every game.
+ * Specialized Labs (2D Sprite Lab, 2D World Blueprint, Melee Timing Lab) are toggleable per project.
  */
 export const TAB_REGISTRY: StudioTabDefinition[] = [
   {
     id: 'assets',
     label: 'Assets',
+    description: 'Visual 2D, 3D glTF/GLB, and audio review queue with staging & finishing tools.',
+    tier: 'core',
     shortcut: '1',
     genres: '*',
     badgeCount: (api) => api.badges.assets,
     Component: AssetReviewTab,
   },
   {
-    id: 'sprites',
-    label: 'Animation',
+    id: 'tuning',
+    label: 'Tuning',
+    description: 'Schema-agnostic inspector & editor for all JSON, RON, TOML, and YAML files under data/.',
+    tier: 'core',
+    schemaHint: 'data/**/*.{json,ron,toml,yaml}',
     shortcut: '2',
+    genres: '*',
+    badgeCount: (api) => api.badges.tuning,
+    Component: TuningTab,
+  },
+  {
+    id: 'sprites',
+    label: '2D Sprite Lab',
+    description: '2D sprite-sheet frame slicer, foot anchor crosshair, and frame-by-frame hitbox overlays.',
+    tier: 'lab',
+    schemaHint: 'data/sprites/*.{json,ron}',
+    shortcut: '3',
     genres: ['2d-action-roguelike', '2d-platformer', '2.5d-rpg', 'top-down-action'],
     badgeCount: (api) => api.badges.sprites,
     Component: SpriteAnimLabTab,
   },
   {
     id: 'levels',
-    label: 'World',
-    shortcut: '3',
+    label: '2D World Blueprint',
+    description: 'Top-down room, wall, gate, light & enemy spawn map with spatial pins and live camera sync.',
+    tier: 'lab',
+    schemaHint: 'data/levels/*.{json,ron}',
+    shortcut: '4',
     genres: '*',
     badgeCount: (api) => api.badges.levels,
     Component: LevelBlueprintTab,
   },
   {
     id: 'combat',
-    label: 'Combat',
-    shortcut: '4',
+    label: 'Melee Timing Lab',
+    description: '60fps melee windup, active hitbox, recovery, cancel & parry frame scrubber.',
+    tier: 'lab',
+    schemaHint: 'data/combat/{weapons,enemies}.{json,ron}',
+    shortcut: '5',
     genres: ['2d-action-roguelike', '3d-action-rpg', 'fighting', 'top-down-action'],
     badgeCount: (api) => api.badges.combat,
     Component: CombatTimingLabTab,
@@ -69,7 +98,9 @@ export const TAB_REGISTRY: StudioTabDefinition[] = [
   {
     id: 'captures',
     label: 'Captures',
-    shortcut: '5',
+    description: 'Live playtest screenshot inbox with drag-to-crop annotations and world-coordinate projection.',
+    tier: 'core',
+    shortcut: '6',
     genres: '*',
     badgeCount: (api) => api.badges.captures,
     Component: CapturesTab,
@@ -77,6 +108,8 @@ export const TAB_REGISTRY: StudioTabDefinition[] = [
   {
     id: 'pipeline',
     label: 'Settings',
+    description: 'Workspace modules, asset sourcing channels, visual/audio finishing presets & pack ingest.',
+    tier: 'core',
     shortcut: ',',
     genres: '*',
     isSettings: true,
@@ -85,16 +118,18 @@ export const TAB_REGISTRY: StudioTabDefinition[] = [
   },
 ];
 
+export const CORE_TABS = TAB_REGISTRY.filter((t) => t.tier === 'core');
+export const OPTIONAL_LAB_TABS = TAB_REGISTRY.filter((t) => t.tier === 'lab');
+
 export function resolveActiveTabs(config: StudioConfig): StudioTabDefinition[] {
-  const requested = new Set(config.tabs || ['assets', 'captures', 'pipeline']);
+  const requested = new Set(config.tabs || ['assets', 'tuning', 'captures', 'pipeline']);
   requested.add('assets');
+  requested.add('tuning');
   requested.add('captures');
   requested.add('pipeline');
   const primary = TAB_REGISTRY.filter((tab) => {
     if (tab.isSettings) return false;
-    if (!requested.has(tab.id)) return false;
-    if (tab.genres === '*') return true;
-    return tab.genres.includes(config.genre) || requested.has(tab.id);
+    return requested.has(tab.id);
   }).map((tab, idx) => ({ ...tab, shortcut: String(idx + 1) }));
 
   const settings = TAB_REGISTRY.filter((t) => t.isSettings);

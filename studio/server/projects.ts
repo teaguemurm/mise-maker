@@ -6,20 +6,27 @@ import { promisify } from 'node:util';
 import {
   buildKickoffPrompt,
   ENGINE_PRESETS,
+  resolveGenreSlug,
   slugifyProjectName,
 } from '../src/shared/projectPresets.ts';
 import type {
+  AttachProjectRequest,
   CreateProjectRequest,
   CreateProjectResponse,
+  InspectProjectResponse,
+  NewGameEngine,
   PipelineConfig,
   ProjectsListPayload,
   ProjectSummary,
+  ReferenceFileAttachment,
   StudioConfig,
+  UnattachedSiblingFolder,
 } from '../src/shared/types.ts';
 import {
   DEFAULT_CAPTURE_CONFIG,
   getProjectsRegistryPath,
   loadStudioContextForDir,
+  normalizeTabsList,
   TOOL_ROOT,
 } from './config.ts';
 import { DEFAULT_PIPELINE_CONFIG } from './pipeline.ts';
@@ -126,6 +133,91 @@ function readProjectSummary(
   }
 }
 
+function detectEngineForDir(dirPath: string): NewGameEngine {
+  if (fs.existsSync(path.join(dirPath, 'Cargo.toml'))) return 'bevy';
+  if (fs.existsSync(path.join(dirPath, 'project.godot'))) return 'godot';
+  if (fs.existsSync(path.join(dirPath, 'package.json'))) return 'web';
+  return 'custom';
+}
+
+function humanizeFolderName(name: string): string {
+  return name
+    .replace(/[-_]+/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .trim() || 'Untitled Game';
+}
+
+function detectTitleForDir(dirPath: string): string {
+  const folderName = path.basename(dirPath);
+  try {
+    const godotPath = path.join(dirPath, 'project.godot');
+    if (fs.existsSync(godotPath)) {
+      const text = fs.readFileSync(godotPath, 'utf-8');
+      const m = text.match(/^config\/name="([^"]+)"/m);
+      if (m?.[1]?.trim()) return m[1].trim();
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    const pkgPath = path.join(dirPath, 'package.json');
+    if (fs.existsSync(pkgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as { name?: string };
+      if (parsed.name && typeof parsed.name === 'string' && parsed.name.trim()) {
+        return humanizeFolderName(parsed.name.replace(/^@[^/]+\//, ''));
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return humanizeFolderName(folderName);
+}
+
+function hasAnyFilesInDir(dirPath: string): boolean {
+  if (!fs.existsSync(dirPath)) return false;
+  try {
+    return fs.readdirSync(dirPath).some((f) => !f.startsWith('.'));
+  } catch {
+    return false;
+  }
+}
+
+function countFilesBounded(dirPath: string, exts?: Set<string>, limit = 250): { count: number; hasRon: boolean } {
+  let count = 0;
+  let hasRon = false;
+  if (!fs.existsSync(dirPath)) return { count, hasRon };
+  const skip = new Set(['.git', 'node_modules', 'target', '_staging', '.godot', 'dist']);
+
+  const walk = (cur: string, depth: number) => {
+    if (depth > 5 || count >= limit) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(cur, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const ent of entries) {
+      if (count >= limit) return;
+      if (ent.name.startsWith('.') || skip.has(ent.name)) continue;
+      const full = path.join(cur, ent.name);
+      if (ent.isDirectory()) {
+        walk(full, depth + 1);
+      } else if (ent.isFile()) {
+        const ext = path.extname(ent.name).toLowerCase();
+        if (ext === '.ron') hasRon = true;
+        if (!exts || exts.has(ext)) count++;
+      }
+    }
+  };
+  walk(dirPath, 0);
+  return { count, hasRon };
+}
+
+function isLikelyGameFolder(dirPath: string): boolean {
+  const markers = ['Cargo.toml', 'package.json', 'project.godot', 'assets', 'data'];
+  return markers.some((m) => fs.existsSync(path.join(dirPath, m)));
+}
+
 export function discoverProjects(
   activeGameDir: string,
   opts: ProjectServiceOptions = {}
@@ -143,6 +235,7 @@ export function discoverProjects(
 
   const candidates = new Set<string>();
   candidates.add(activeCanonical);
+  const unattachedSiblings: UnattachedSiblingFolder[] = [];
 
   if (fs.existsSync(defaultParentDir)) {
     try {
@@ -152,6 +245,12 @@ export function discoverProjects(
         if (canonicalDir(full) === canonicalDir(toolRoot)) continue;
         if (fs.existsSync(path.join(full, 'studio.config.json'))) {
           candidates.add(canonicalDir(full));
+        } else if (isLikelyGameFolder(full) && unattachedSiblings.length < 12) {
+          unattachedSiblings.push({
+            name: ent.name,
+            gameDir: canonicalDir(full),
+            detectedEngine: detectEngineForDir(full),
+          });
         }
       }
     } catch {
@@ -181,11 +280,232 @@ export function discoverProjects(
     return a.title.localeCompare(b.title);
   });
 
+  unattachedSiblings.sort((a, b) => a.name.localeCompare(b.name));
+
   return {
     activeGameDir: activeCanonical,
     defaultParentDir,
     toolRoot,
     projects,
+    unattachedSiblings,
+  };
+}
+
+export function inspectExistingProject(
+  gameDirRaw: string,
+  opts: ProjectServiceOptions = {}
+): InspectProjectResponse {
+  const toolRoot = canonicalDir(opts.toolRoot || TOOL_ROOT);
+  const resolved = resolveUserPath(gameDirRaw || '');
+  const exists = fs.existsSync(resolved) && fs.statSync(resolved).isDirectory();
+  const gameDir = exists ? canonicalDir(resolved) : resolved;
+  const isToolRoot = gameDir === toolRoot;
+  const detectedSlug = slugifyProjectName(path.basename(gameDir));
+
+  if (!exists) {
+    return {
+      ok: true,
+      gameDir,
+      exists: false,
+      isToolRoot,
+      hasStudioConfig: false,
+      hasPipelineConfig: false,
+      detectedTitle: humanizeFolderName(path.basename(gameDir)),
+      detectedSlug,
+      detectedEngine: 'custom',
+      detectedGenre: 'other',
+      detectedDataFormat: 'json',
+      detectedAssetsDir: 'assets',
+      detectedDataDir: 'data',
+      detectedPlayCmd: [],
+      detectedTabs: ['assets', 'tuning', 'captures', 'pipeline'],
+      hasDataCodec: false,
+      counts: { assetFiles: 0, dataFiles: 0 },
+    };
+  }
+
+  const hasStudioConfig = fs.existsSync(path.join(gameDir, 'studio.config.json'));
+  const hasPipelineConfig = fs.existsSync(path.join(gameDir, 'pipeline.config.json'));
+  const detectedEngine = detectEngineForDir(gameDir);
+
+  const assetsCandidates = ['assets', 'public/assets', 'static/assets', 'res'];
+  const detectedAssetsDir =
+    assetsCandidates.find((rel) => fs.existsSync(path.join(gameDir, rel))) || 'assets';
+
+  const dataCandidates = ['data', 'config', 'assets/data'];
+  const detectedDataDir =
+    dataCandidates.find((rel) => fs.existsSync(path.join(gameDir, rel))) || 'data';
+
+  const assetExts = new Set(['.png', '.jpg', '.jpeg', '.webp', '.glb', '.gltf', '.ogg', '.wav', '.mp3']);
+  const dataExts = new Set(['.json', '.ron', '.toml', '.yaml', '.yml']);
+  const assetScan = countFilesBounded(path.join(gameDir, detectedAssetsDir), assetExts);
+  const dataScan = countFilesBounded(path.join(gameDir, detectedDataDir), dataExts);
+
+  const hasDataCodec =
+    fs.existsSync(path.join(gameDir, 'target', 'debug', 'data_codec')) ||
+    fs.existsSync(path.join(gameDir, 'crates', 'game_data', 'src', 'bin', 'data_codec.rs'));
+  const detectedDataFormat: 'ron' | 'json' = dataScan.hasRon || hasDataCodec ? 'ron' : 'json';
+
+  const detectedTabs: string[] = ['assets', 'tuning'];
+  if (hasAnyFilesInDir(path.join(gameDir, detectedDataDir, 'sprites'))) detectedTabs.push('sprites');
+  if (hasAnyFilesInDir(path.join(gameDir, detectedDataDir, 'levels'))) detectedTabs.push('levels');
+  if (hasAnyFilesInDir(path.join(gameDir, detectedDataDir, 'combat'))) detectedTabs.push('combat');
+  detectedTabs.push('captures', 'pipeline');
+
+  let detectedPlayCmd = ENGINE_PRESETS[detectedEngine].playCmd
+    ? [...ENGINE_PRESETS[detectedEngine].playCmd!]
+    : [];
+  if (detectedEngine === 'web') {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(gameDir, 'package.json'), 'utf-8')) as {
+        scripts?: Record<string, string>;
+      };
+      if (pkg.scripts?.dev) detectedPlayCmd = ['npm', 'run', 'dev'];
+      else if (pkg.scripts?.start) detectedPlayCmd = ['npm', 'start'];
+      else detectedPlayCmd = [];
+    } catch {
+      // keep preset default
+    }
+  }
+
+  let detectedTitle = detectTitleForDir(gameDir);
+  let detectedGenre = detectedTabs.includes('combat')
+    ? '2d-action-roguelike'
+    : detectedTabs.includes('sprites')
+      ? '2d-platformer'
+      : 'other';
+
+  if (hasStudioConfig) {
+    try {
+      const parsed = JSON.parse(
+        fs.readFileSync(path.join(gameDir, 'studio.config.json'), 'utf-8')
+      ) as Partial<StudioConfig>;
+      if (parsed.title) detectedTitle = parsed.title;
+      if (parsed.genre) detectedGenre = parsed.genre;
+    } catch {
+      // ignore malformed existing config
+    }
+  }
+
+  return {
+    ok: true,
+    gameDir,
+    exists: true,
+    isToolRoot,
+    hasStudioConfig,
+    hasPipelineConfig,
+    detectedTitle,
+    detectedSlug,
+    detectedEngine,
+    detectedGenre,
+    detectedDataFormat,
+    detectedAssetsDir,
+    detectedDataDir,
+    detectedPlayCmd,
+    detectedTabs,
+    hasDataCodec,
+    counts: {
+      assetFiles: assetScan.count,
+      dataFiles: dataScan.count,
+    },
+  };
+}
+
+export function attachExistingProject(
+  rawReq: AttachProjectRequest,
+  opts: ProjectServiceOptions = {}
+): { ok: true; gameDir: string; createdFiles: string[]; config: StudioConfig } {
+  const toolRoot = canonicalDir(opts.toolRoot || TOOL_ROOT);
+  const resolved = resolveUserPath(rawReq.gameDir || '');
+  if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
+    throw Object.assign(new Error(`Folder does not exist: ${resolved}`), { statusCode: 404 });
+  }
+  const gameDir = canonicalDir(resolved);
+  if (gameDir === toolRoot) {
+    throw Object.assign(new Error('Cannot attach the director-console tool repository itself.'), {
+      statusCode: 400,
+    });
+  }
+
+  const createdFiles: string[] = [];
+  const studioCfgPath = path.join(gameDir, 'studio.config.json');
+  const pipelineCfgPath = path.join(gameDir, 'pipeline.config.json');
+  const capturesDir = path.join(gameDir, 'docs', 'captures');
+
+  if (!fs.existsSync(capturesDir)) {
+    fs.mkdirSync(capturesDir, { recursive: true });
+    createdFiles.push('docs/captures/');
+  }
+
+  // Strictly non-destructive: never overwrite an existing studio.config.json
+  if (!fs.existsSync(studioCfgPath)) {
+    const slug = slugifyProjectName(path.basename(gameDir));
+    const engine = ENGINE_PRESETS[rawReq.engine] || ENGINE_PRESETS.custom;
+    const playCmd =
+      Array.isArray(rawReq.playCmd) && rawReq.playCmd.length > 0
+        ? rawReq.playCmd.map((s) => String(s).trim()).filter(Boolean)
+        : engine.playCmd
+          ? [...engine.playCmd]
+          : [];
+    const commands: NonNullable<StudioConfig['commands']> = {};
+    if (playCmd.length > 0) commands.play = playCmd;
+    if (engine.linterCmd) commands.linter = [...engine.linterCmd];
+
+    const hasDataCodec =
+      fs.existsSync(path.join(gameDir, 'target', 'debug', 'data_codec')) ||
+      fs.existsSync(path.join(gameDir, 'crates', 'game_data', 'src', 'bin', 'data_codec.rs'));
+
+    const studioObj: Omit<StudioConfig, 'gameDir'> = {
+      project: slug,
+      title: String(rawReq.title || '').trim() || humanizeFolderName(path.basename(gameDir)),
+      genre: String(rawReq.genre || 'other').trim() || 'other',
+      defaultLevel: 'default',
+      assetsDir: String(rawReq.assetsDir || 'assets').trim() || 'assets',
+      dataDir: String(rawReq.dataDir || 'data').trim() || 'data',
+      capturesDir: 'docs/captures',
+      ledgerPath: 'docs/review_ledger.json',
+      stagingDir: 'assets/_staging',
+      bevyRemoteUrl: 'http://127.0.0.1:15702',
+      tabs: normalizeTabsList(rawReq.tabs),
+      capture: { ...DEFAULT_CAPTURE_CONFIG },
+      dataFormat: rawReq.dataFormat === 'ron' ? 'ron' : 'json',
+      ...(Object.keys(commands).length > 0 ? { commands } : {}),
+      ...(rawReq.engine === 'bevy' && rawReq.dataFormat === 'ron' && hasDataCodec
+        ? {
+            codec: {
+              bin: 'target/debug/data_codec',
+              buildCmd: ['cargo', 'build', '-p', 'game_data', '--bin', 'data_codec'],
+            },
+          }
+        : {}),
+    };
+
+    const tmp = `${studioCfgPath}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(studioObj, null, 2) + '\n', 'utf-8');
+    fs.renameSync(tmp, studioCfgPath);
+    createdFiles.push('studio.config.json');
+  }
+
+  if (rawReq.createPipelineConfig !== false && !fs.existsSync(pipelineCfgPath)) {
+    const tmp = `${pipelineCfgPath}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(DEFAULT_PIPELINE_CONFIG, null, 2) + '\n', 'utf-8');
+    fs.renameSync(tmp, pipelineCfgPath);
+    createdFiles.push('pipeline.config.json');
+  }
+
+  const resolvedCtx = loadStudioContextForDir(gameDir);
+  if (!opts.skipRegistryWrite) {
+    recordProjectOpened(resolvedCtx.gameDir, {
+      registryPath: opts.registryPath,
+      setAsLast: true,
+    });
+  }
+
+  return {
+    ok: true,
+    gameDir: resolvedCtx.gameDir,
+    createdFiles,
+    config: resolvedCtx.config,
   };
 }
 
@@ -212,6 +532,8 @@ function buildPipelineConfigFromRequest(req: CreateProjectRequest): PipelineConf
     cfg.visual.pixelize.auto_cutout_bg = true;
   } else if (req.visualStyle === 'lowpoly-3d') {
     cfg.visual.style_prefix = 'stylized low-poly 3D game asset, clean topology, readable silhouette';
+  } else if (req.visualStyle === 'other') {
+    cfg.visual.style_prefix = (req.customVisualStyle || '').trim();
   } else {
     cfg.visual.style_prefix = 'minimalist geometric game art, high contrast, clean shapes';
   }
@@ -233,14 +555,7 @@ function buildPipelineConfigFromRequest(req: CreateProjectRequest): PipelineConf
 
 function buildStudioConfigFromRequest(req: CreateProjectRequest, slug: string): Omit<StudioConfig, 'gameDir'> {
   const engine = ENGINE_PRESETS[req.engine] || ENGINE_PRESETS.custom;
-  const tabsSet = new Set<string>(['assets']);
-  for (const t of req.tabs || []) {
-    if (['assets', 'sprites', 'levels', 'combat', 'captures', 'pipeline'].includes(t)) {
-      tabsSet.add(t);
-    }
-  }
-  tabsSet.add('captures');
-  tabsSet.add('pipeline');
+  const tabs = normalizeTabsList(req.tabs);
 
   const commands: NonNullable<StudioConfig['commands']> = {};
   if (engine.playCmd) commands.play = [...engine.playCmd];
@@ -254,7 +569,7 @@ function buildStudioConfigFromRequest(req: CreateProjectRequest, slug: string): 
   const out: Omit<StudioConfig, 'gameDir'> = {
     project: slug,
     title: req.title.trim() || slug,
-    genre: (req.genre || 'custom').trim(),
+    genre: resolveGenreSlug(req),
     defaultLevel: 'default',
     assetsDir: 'assets',
     dataDir: 'data',
@@ -262,7 +577,7 @@ function buildStudioConfigFromRequest(req: CreateProjectRequest, slug: string): 
     ledgerPath: 'docs/review_ledger.json',
     stagingDir: 'assets/_staging',
     bevyRemoteUrl: 'http://127.0.0.1:15702',
-    tabs: Array.from(tabsSet),
+    tabs,
     capture: { ...DEFAULT_CAPTURE_CONFIG },
     dataFormat,
     ...(Object.keys(commands).length > 0 ? { commands } : {}),
@@ -324,13 +639,9 @@ export async function createNewProject(
   const createdFiles: string[] = [];
   fs.mkdirSync(targetDir, { recursive: true });
   fs.mkdirSync(path.join(targetDir, 'assets'), { recursive: true });
+  fs.mkdirSync(path.join(targetDir, 'data'), { recursive: true });
   fs.mkdirSync(path.join(targetDir, 'docs', 'captures'), { recursive: true });
-  createdFiles.push('assets/', 'docs/captures/');
-
-  if (req.tabs.some((t) => t === 'sprites' || t === 'levels' || t === 'combat')) {
-    fs.mkdirSync(path.join(targetDir, 'data'), { recursive: true });
-    createdFiles.push('data/');
-  }
+  createdFiles.push('assets/', 'data/', 'docs/captures/');
 
   const studioConfigObj = buildStudioConfigFromRequest(req, slug);
   fs.writeFileSync(studioCfgPath, JSON.stringify(studioConfigObj, null, 2) + '\n', 'utf-8');
@@ -358,6 +669,63 @@ export async function createNewProject(
     createdFiles.push('.gitignore');
   }
 
+  const MAX_REF_FILE_BYTES = 15 * 1024 * 1024;
+  const savedReferenceFiles: Array<{ rel: string; note?: string }> = [];
+  const rawFiles: ReferenceFileAttachment[] = Array.isArray(req.referenceFiles) ? req.referenceFiles : [];
+  if (rawFiles.length > 0) {
+    const refsDir = path.join(targetDir, 'docs', 'references');
+    fs.mkdirSync(refsDir, { recursive: true });
+    const usedNames = new Set<string>();
+    for (const file of rawFiles) {
+      if (!file || typeof file.name !== 'string' || typeof file.dataBase64 !== 'string') continue;
+      const base = path.basename(file.name).replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^\.+/, '');
+      if (!base) continue;
+      const ext = path.extname(base);
+      const stem = ext ? base.slice(0, -ext.length) : base;
+      let candidate = base;
+      let suffix = 2;
+      while (usedNames.has(candidate.toLowerCase()) || fs.existsSync(path.join(refsDir, candidate))) {
+        candidate = `${stem}_${suffix++}${ext}`;
+      }
+      const stripped = file.dataBase64.replace(/^data:[^;]+;base64,/, '').trim();
+      const buf = Buffer.from(stripped, 'base64');
+      if (buf.length === 0 || buf.length > MAX_REF_FILE_BYTES) continue;
+      fs.writeFileSync(path.join(refsDir, candidate), buf);
+      usedNames.add(candidate.toLowerCase());
+      const rel = `docs/references/${candidate}`;
+      savedReferenceFiles.push({ rel, note: file.note });
+      createdFiles.push(rel);
+    }
+  }
+
+  const validLinks = (req.referenceLinks || []).filter(
+    (l) => l && typeof l.urlOrTitle === 'string' && l.urlOrTitle.trim().length > 0
+  );
+  if (validLinks.length > 0 || savedReferenceFiles.length > 0) {
+    const refMdLines: string[] = [
+      `# ${req.title} — Reference Material & Inspirations`,
+      '',
+    ];
+    if (validLinks.length > 0) {
+      refMdLines.push('## Links & Inspirations');
+      for (const l of validLinks) {
+        const note = l.note?.trim() ? ` — ${l.note.trim()}` : '';
+        refMdLines.push(`- ${l.urlOrTitle.trim()}${note}`);
+      }
+      refMdLines.push('');
+    }
+    if (savedReferenceFiles.length > 0) {
+      refMdLines.push('## Attached Files');
+      for (const f of savedReferenceFiles) {
+        const note = f.note?.trim() ? ` — ${f.note.trim()}` : '';
+        refMdLines.push(`- \`${f.rel}\`${note}`);
+      }
+      refMdLines.push('');
+    }
+    fs.writeFileSync(path.join(targetDir, 'docs', 'REFERENCES.md'), refMdLines.join('\n'), 'utf-8');
+    createdFiles.push('docs/REFERENCES.md');
+  }
+
   let gitInitialized = false;
   if (req.initGit && !fs.existsSync(path.join(targetDir, '.git'))) {
     try {
@@ -380,6 +748,7 @@ export async function createNewProject(
   const kickoffPrompt = buildKickoffPrompt(req, {
     gameDir: resolvedCtx.gameDir,
     toolRoot,
+    savedReferenceFiles,
   });
 
   const project: ProjectSummary = {

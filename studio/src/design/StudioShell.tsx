@@ -26,6 +26,7 @@ export interface StudioShellProps {
   projectsApi: ProjectsApi;
   onSwitchProject: (gameDir: string) => Promise<void>;
   onOpenNewGame: () => void;
+  onOpenAttachProject: () => void;
   onOpenHotkeys: () => void;
   onRunAction: (action: string, params?: Record<string, unknown>) => Promise<CommandResult>;
   runningAction: string | null;
@@ -52,6 +53,18 @@ const RailIcon: React.FC<{ id: string }> = ({ id }) => {
         <rect x="14" y="3" width="7" height="7" rx="1.5" />
         <rect x="3" y="14" width="7" height="7" rx="1.5" />
         <rect x="14" y="14" width="7" height="7" rx="1.5" />
+      </svg>
+    );
+  }
+  if (id === 'tuning') {
+    return (
+      <svg {...common}>
+        <line x1="4" y1="6" x2="20" y2="6" />
+        <circle cx="9" cy="6" r="2" fill="#0d0f14" />
+        <line x1="4" y1="12" x2="20" y2="12" />
+        <circle cx="15" cy="12" r="2" fill="#0d0f14" />
+        <line x1="4" y1="18" x2="20" y2="18" />
+        <circle cx="10" cy="18" r="2" fill="#0d0f14" />
       </svg>
     );
   }
@@ -123,6 +136,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   projectsApi,
   onSwitchProject,
   onOpenNewGame,
+  onOpenAttachProject,
   onOpenHotkeys,
   onRunAction,
   runningAction,
@@ -164,6 +178,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
 
   const totalQueueCount =
     ledgerApi.badges.assets +
+    ledgerApi.badges.tuning +
     ledgerApi.badges.sprites +
     ledgerApi.badges.levels +
     ledgerApi.badges.combat +
@@ -315,6 +330,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
               projectsApi={projectsApi}
               onSwitchProject={onSwitchProject}
               onOpenNewGame={onOpenNewGame}
+              onOpenAttachProject={onOpenAttachProject}
             />
             <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>/</span>
             <span style={{ color: 'var(--text-secondary)', fontSize: 13, fontWeight: 500 }}>

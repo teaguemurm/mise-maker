@@ -102,6 +102,41 @@ export function resolveGameDir(argv: string[] = process.argv.slice(2)): string {
   );
 }
 
+export const CORE_TAB_IDS = ['assets', 'tuning', 'captures', 'pipeline'] as const;
+export const OPTIONAL_LAB_TAB_IDS = ['sprites', 'levels', 'combat'] as const;
+const ALL_VALID_TAB_IDS = new Set<string>([...CORE_TAB_IDS, ...OPTIONAL_LAB_TAB_IDS]);
+
+export function normalizeTabsList(rawTabs?: unknown): string[] {
+  const ordered: string[] = ['assets', 'tuning'];
+  const requested = new Set<string>(
+    Array.isArray(rawTabs)
+      ? rawTabs.filter((t): t is string => typeof t === 'string' && ALL_VALID_TAB_IDS.has(t))
+      : []
+  );
+  for (const lab of OPTIONAL_LAB_TAB_IDS) {
+    if (requested.has(lab)) ordered.push(lab);
+  }
+  ordered.push('captures', 'pipeline');
+  return ordered;
+}
+
+export function updateTabsConfigAtomic(
+  ctx: ResolvedStudioContext,
+  requestedTabs: string[]
+): string[] {
+  const cfgPath = path.join(ctx.gameDir, 'studio.config.json');
+  const raw = fs.existsSync(cfgPath)
+    ? (JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as Record<string, unknown>)
+    : {};
+  const normalized = normalizeTabsList(requestedTabs);
+  raw.tabs = normalized;
+  const tmp = `${cfgPath}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(raw, null, 2) + '\n', 'utf-8');
+  fs.renameSync(tmp, cfgPath);
+  ctx.config.tabs = normalized;
+  return normalized;
+}
+
 export const DEFAULT_CAPTURE_CONFIG: CaptureHotkeyConfig = {
   silentHotkey: 'Backslash',
   pauseHotkey: 'F10',
@@ -164,7 +199,10 @@ export function loadStudioContextForDir(gameDirInput: string, apiPort = 4174): R
     ledgerPath: parsed.ledgerPath || 'docs/review_ledger.json',
     stagingDir: parsed.stagingDir || 'assets/_staging',
     bevyRemoteUrl: parsed.bevyRemoteUrl || 'http://127.0.0.1:15702',
-    tabs: parsed.tabs && parsed.tabs.length > 0 ? parsed.tabs : ['assets', 'sprites', 'levels', 'combat', 'captures'],
+    tabs:
+      parsed.tabs && parsed.tabs.length > 0
+        ? normalizeTabsList(parsed.tabs)
+        : ['assets', 'tuning', 'sprites', 'levels', 'combat', 'captures', 'pipeline'],
     capture: normalizeCaptureConfig(parsed.capture),
     dataFormat: parsed.dataFormat || 'ron',
     codec: parsed.codec,

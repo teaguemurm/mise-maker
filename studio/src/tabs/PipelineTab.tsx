@@ -1,20 +1,28 @@
 import React, { useState } from 'react';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import type { AudioPresetConfig, TierOptionConfig } from '../shared/types.ts';
-import type { StudioTabContext } from './registry.ts';
+import { CORE_TABS, OPTIONAL_LAB_TABS, type StudioTabContext } from './registry.ts';
 
-type PipelineSection = 'sourcing' | 'visual' | 'audio' | 'ingest';
+type PipelineSection = 'workspace' | 'sourcing' | 'visual' | 'audio' | 'ingest';
 
 const SECTIONS: Array<{ id: PipelineSection; label: string; desc: string }> = [
+  { id: 'workspace', label: 'Workspace & Modules', desc: 'Enable or hide specialized genre labs for this project' },
   { id: 'sourcing', label: 'Sourcing & Approaches', desc: 'Open-source, paid packs, library reuse, optional AI' },
   { id: 'visual', label: 'Visual Style & Packing', desc: 'Style prompts, pixel finishing & sprite grid defaults' },
   { id: 'audio', label: 'Audio Mastering', desc: 'Loudness, EQ & duration curves' },
   { id: 'ingest', label: 'Import Packs & Credits', desc: 'Import local .zip/folder packs + CREDITS.md' },
 ];
 
-export const PipelineTab: React.FC<StudioTabContext> = ({ pipelineApi, runAction }) => {
-  const [section, setSection] = useState<PipelineSection>('sourcing');
+export const PipelineTab: React.FC<StudioTabContext> = ({
+  config,
+  pipelineApi,
+  runAction,
+  updateTabsConfig,
+  onSelectTab,
+}) => {
+  const [section, setSection] = useState<PipelineSection>('workspace');
   const [saveMsg, setSaveMsg] = useState('');
+  const [tabsBusy, setTabsBusy] = useState(false);
   const [newPresetName, setNewPresetName] = useState('');
 
   // Pack Ingest Form state
@@ -32,6 +40,20 @@ export const PipelineTab: React.FC<StudioTabContext> = ({ pipelineApi, runAction
   const [ingesting, setIngesting] = useState(false);
 
   const cfg = pipelineApi.config;
+
+  const handleToggleLab = async (tabId: string) => {
+    setTabsBusy(true);
+    setSaveMsg('');
+    try {
+      const current = new Set(config.tabs || []);
+      if (current.has(tabId)) current.delete(tabId);
+      else current.add(tabId);
+      await updateTabsConfig(Array.from(current));
+      setSaveMsg('Updated studio.config.json workspace modules');
+    } finally {
+      setTabsBusy(false);
+    }
+  };
 
   const handleSave = async () => {
     setSaveMsg('');
@@ -109,6 +131,136 @@ export const PipelineTab: React.FC<StudioTabContext> = ({ pipelineApi, runAction
     <div style={{ padding: 24, color: 'var(--text-muted)' }}>Loading pipeline configuration…</div>
   ) : (
     <div style={{ padding: 18, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* SECTION 0: WORKSPACE & MODULES */}
+      {section === 'workspace' && (
+        <>
+          <div>
+            <strong style={{ fontSize: 15 }}>Workspace Modules for {config.title}</strong>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+              Core workspaces are always enabled for every project. Toggle specialized genre labs below — changes save immediately to <span className="mono">studio.config.json</span>.
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', fontWeight: 600 }}>
+              Core Workspaces (Always On)
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
+              {CORE_TABS.map((tab) => (
+                <div
+                  key={tab.id}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-md)',
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border-subtle)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                    <strong style={{ fontSize: 12.5 }}>{tab.label}</strong>
+                    <span className="pill pill-approved">Core</span>
+                  </div>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                    {tab.description}
+                  </div>
+                  {tab.schemaHint && (
+                    <div className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                      {tab.schemaHint}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', fontWeight: 600 }}>
+              Specialized Genre Labs (Optional per Project)
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {OPTIONAL_LAB_TABS.map((lab) => {
+                const enabled = (config.tabs || []).includes(lab.id);
+                return (
+                  <div
+                    key={lab.id}
+                    style={{
+                      padding: '11px 13px',
+                      borderRadius: 'var(--radius-md)',
+                      background: enabled ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                      border: `1px solid ${enabled ? 'rgba(240, 136, 62, 0.45)' : 'var(--border-subtle)'}`,
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 12,
+                    }}
+                  >
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <strong style={{ fontSize: 13, color: enabled ? 'var(--accent)' : 'var(--text-primary)' }}>
+                          {lab.label}
+                        </strong>
+                        <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                          {lab.schemaHint}
+                        </span>
+                      </div>
+                      <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                        {lab.description}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                      {enabled && (
+                        <button
+                          type="button"
+                          className="ghost"
+                          onClick={() => onSelectTab(lab.id)}
+                          style={{ fontSize: 11, padding: '4px 8px' }}
+                        >
+                          Open →
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={tabsBusy}
+                        className={enabled ? 'primary' : ''}
+                        onClick={() => void handleToggleLab(lab.id)}
+                        style={{ fontSize: 11.5, padding: '5px 12px', minWidth: 74, justifyContent: 'center' }}
+                      >
+                        {enabled ? 'Enabled' : 'Enable'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div
+            style={{
+              padding: '10px 12px',
+              borderRadius: 'var(--radius-sm)',
+              background: 'var(--bg-panel)',
+              border: '1px solid var(--border-subtle)',
+              fontSize: 11.5,
+              color: 'var(--text-secondary)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+            }}
+          >
+            <div>
+              <strong>Project Paths:</strong>{' '}
+              <span className="mono" style={{ color: 'var(--text-primary)' }}>{config.gameDir || config.project}</span>
+            </div>
+            <div style={{ color: 'var(--text-muted)' }}>
+              Assets: <span className="mono">{config.assetsDir}</span> · Data: <span className="mono">{config.dataDir}</span> ({config.dataFormat.toUpperCase()}) · Captures: <span className="mono">{config.capturesDir}</span>
+            </div>
+          </div>
+        </>
+      )}
+
       {/* SECTION 1: SOURCING & TARGET TIERS */}
       {section === 'sourcing' && (
         <>

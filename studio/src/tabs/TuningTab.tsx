@@ -1,0 +1,1217 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Disclosure } from '../design/Disclosure.tsx';
+import { SplitInspector } from '../design/SplitInspector.tsx';
+import { useHotkeys } from '../design/useHotkeys.ts';
+import { VerdictPanel } from '../design/VerdictPanel.tsx';
+import type { TuningFileDocument, TuningFileSummary } from '../shared/types.ts';
+import type { StudioTabContext } from './registry.ts';
+
+type JsonPath = Array<string | number>;
+
+interface PrimaryRecordGroup {
+  arrayPath: JsonPath; // [] for root array, ['weapons'] for obj.weapons
+  label: string;
+  items: Array<{
+    index: number;
+    id: string;
+    label: string;
+  }>;
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
+function humanizeKey(raw: string): string {
+  return raw
+    .replace(/[_-]+/g, ' ')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function getAtPath(root: unknown, path: JsonPath): unknown {
+  let cur = root;
+  for (const seg of path) {
+    if (cur == null || typeof cur !== 'object') return undefined;
+    cur = (cur as Record<string | number, unknown>)[seg];
+  }
+  return cur;
+}
+
+function setAtPath(root: unknown, path: JsonPath, value: unknown): unknown {
+  if (path.length === 0) return value;
+  const [head, ...rest] = path;
+  if (Array.isArray(root) && typeof head === 'number') {
+    const next = [...root];
+    next[head] = setAtPath(next[head], rest, value);
+    return next;
+  }
+  if (isPlainObject(root)) {
+    return {
+      ...root,
+      [String(head)]: setAtPath(root[String(head)], rest, value),
+    };
+  }
+  return root;
+}
+
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== typeof b || a == null || b == null) return false;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    return a.every((v, idx) => deepEqual(v, b[idx]));
+  }
+  if (isPlainObject(a) && isPlainObject(b)) {
+    const ak = Object.keys(a);
+    const bk = Object.keys(b);
+    if (ak.length !== bk.length) return false;
+    return ak.every((k) => k in b && deepEqual(a[k], b[k]));
+  }
+  return false;
+}
+
+function extractRecordGroups(data: unknown): PrimaryRecordGroup[] {
+  const groups: PrimaryRecordGroup[] = [];
+  const buildGroup = (arr: unknown[], arrayPath: JsonPath, label: string) => {
+    if (arr.length === 0) return;
+    if (!arr.every((it) => isPlainObject(it))) return;
+    const hasIdentity = arr.some(
+      (it) =>
+        (typeof (it as Record<string, unknown>).id === 'string' && String((it as Record<string, unknown>).id).trim()) ||
+        (typeof (it as Record<string, unknown>).name === 'string' && String((it as Record<string, unknown>).name).trim())
+    );
+    if (!hasIdentity) return;
+    groups.push({
+      arrayPath,
+      label,
+      items: arr.map((it, idx) => {
+        const obj = it as Record<string, unknown>;
+        const idRaw =
+          (typeof obj.id === 'string' && obj.id.trim()) ||
+          (typeof obj.name === 'string' && obj.name.trim()) ||
+          String(idx);
+        const labelRaw =
+          (typeof obj.name === 'string' && obj.name.trim()) ||
+          (typeof obj.id === 'string' && obj.id.trim()) ||
+          `#${idx + 1}`;
+        return { index: idx, id: idRaw, label: labelRaw };
+      }),
+    });
+  };
+
+  if (Array.isArray(data)) {
+    buildGroup(data, [], 'Items');
+  } else if (isPlainObject(data)) {
+    for (const [k, v] of Object.entries(data)) {
+      if (Array.isArray(v)) {
+        buildGroup(v, [k], humanizeKey(k));
+      }
+    }
+  }
+  return groups;
+}
+
+function isShortNumericTuple(v: unknown): v is number[] {
+  return Array.isArray(v) && v.length >= 2 && v.length <= 4 && v.every((n) => typeof n === 'number');
+}
+
+function isPrimitiveArray(v: unknown): v is Array<string | number | boolean> {
+  return (
+    Array.isArray(v) &&
+    v.length > 0 &&
+    v.every((item) => typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean')
+  );
+}
+
+function smartStep(num: number): number {
+  if (!Number.isFinite(num)) return 1;
+  if (Number.isInteger(num)) return 1;
+  const abs = Math.abs(num);
+  if (abs < 0.2) return 0.01;
+  if (abs < 5) return 0.05;
+  return 0.1;
+}
+
+function looksLikeAssetPath(s: string): boolean {
+  return /\.(png|jpg|jpeg|webp|glb|gltf|ogg|wav|mp3|ron|json)$/i.test(s.trim());
+}
+
+function matchesFilter(key: string, value: unknown, query: string): boolean {
+  if (!query) return true;
+  if (key.toLowerCase().includes(query)) return true;
+  if (typeof value === 'string' && value.toLowerCase().includes(query)) return true;
+  if (typeof value === 'number' && String(value).includes(query)) return true;
+  if (isPlainObject(value)) {
+    return Object.entries(value).some(([k, v]) => matchesFilter(k, v, query));
+  }
+  if (Array.isArray(value)) {
+    return value.some((v, idx) => matchesFilter(String(idx), v, query));
+  }
+  return false;
+}
+
+interface FieldNodeProps {
+  label: string;
+  keyName: string;
+  path: JsonPath;
+  value: unknown;
+  baselineValue: unknown;
+  depth: number;
+  filterQuery: string;
+  onUpdate: (path: JsonPath, nextVal: unknown) => void;
+  onSelectRecord?: (arrayPath: JsonPath, index: number) => void;
+}
+
+const FieldNode: React.FC<FieldNodeProps> = ({
+  label,
+  keyName,
+  path,
+  value,
+  baselineValue,
+  depth,
+  filterQuery,
+  onUpdate,
+  onSelectRecord,
+}) => {
+  if (!matchesFilter(keyName, value, filterQuery)) return null;
+
+  const dirty = !deepEqual(value, baselineValue);
+
+  if (typeof value === 'number') {
+    return (
+      <label
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'minmax(150px, 1.15fr) minmax(110px, 0.85fr)',
+          alignItems: 'center',
+          gap: 10,
+          padding: '5px 8px',
+          borderRadius: 'var(--radius-sm)',
+          background: dirty ? 'rgba(240, 136, 62, 0.08)' : 'transparent',
+          border: `1px solid ${dirty ? 'rgba(240, 136, 62, 0.35)' : 'transparent'}`,
+        }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+          <span style={{ fontSize: 12, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 5 }}>
+            {dirty && <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--accent)', flexShrink: 0 }} />}
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
+          </span>
+          <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>{keyName}</span>
+        </div>
+        <input
+          type="number"
+          step={smartStep(value)}
+          value={Number.isFinite(value) ? value : 0}
+          onChange={(e) => {
+            const parsed = Number(e.target.value);
+            if (!Number.isNaN(parsed)) onUpdate(path, parsed);
+          }}
+          className="mono"
+          style={{ width: '100%', fontSize: 12, padding: '4px 7px' }}
+        />
+      </label>
+    );
+  }
+
+  if (typeof value === 'boolean') {
+    return (
+      <label
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+          padding: '6px 8px',
+          borderRadius: 'var(--radius-sm)',
+          background: dirty ? 'rgba(240, 136, 62, 0.08)' : 'transparent',
+          border: `1px solid ${dirty ? 'rgba(240, 136, 62, 0.35)' : 'transparent'}`,
+          cursor: 'pointer',
+        }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+          <span style={{ fontSize: 12, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 5 }}>
+            {dirty && <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--accent)', flexShrink: 0 }} />}
+            <span>{label}</span>
+          </span>
+          <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>{keyName}</span>
+        </div>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <input
+            type="checkbox"
+            checked={value}
+            onChange={(e) => onUpdate(path, e.target.checked)}
+          />
+          <span className="mono" style={{ fontSize: 11, color: value ? 'var(--status-approved)' : 'var(--text-muted)', minWidth: 34 }}>
+            {value ? 'true' : 'false'}
+          </span>
+        </span>
+      </label>
+    );
+  }
+
+  if (typeof value === 'string') {
+    const multiline = value.includes('\n') || value.length > 90;
+    const isAsset = looksLikeAssetPath(value);
+    return (
+      <label
+        style={{
+          display: 'grid',
+          gridTemplateColumns: multiline ? '1fr' : 'minmax(150px, 1.05fr) minmax(150px, 1.25fr)',
+          alignItems: multiline ? 'stretch' : 'center',
+          gap: multiline ? 5 : 10,
+          padding: '5px 8px',
+          borderRadius: 'var(--radius-sm)',
+          background: dirty ? 'rgba(240, 136, 62, 0.08)' : 'transparent',
+          border: `1px solid ${dirty ? 'rgba(240, 136, 62, 0.35)' : 'transparent'}`,
+        }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+          <span style={{ fontSize: 12, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 5 }}>
+            {dirty && <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--accent)', flexShrink: 0 }} />}
+            <span>{label}</span>
+            {isAsset && (
+              <span className="pill pill-unreviewed" style={{ fontSize: 9, padding: '0 4px' }}>
+                path
+              </span>
+            )}
+          </span>
+          <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>{keyName}</span>
+        </div>
+        {multiline ? (
+          <textarea
+            rows={3}
+            value={value}
+            onChange={(e) => onUpdate(path, e.target.value)}
+            style={{ width: '100%', fontSize: 12 }}
+          />
+        ) : (
+          <input
+            type="text"
+            value={value}
+            onChange={(e) => onUpdate(path, e.target.value)}
+            className={isAsset ? 'mono' : undefined}
+            style={{ width: '100%', fontSize: isAsset ? 11.5 : 12, padding: '4px 7px' }}
+          />
+        )}
+      </label>
+    );
+  }
+
+  if (value === null) {
+    return (
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          padding: '5px 8px',
+          fontSize: 12,
+        }}
+      >
+        <span style={{ color: 'var(--text-secondary)' }}>{label}</span>
+        <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>null</span>
+      </div>
+    );
+  }
+
+  if (isShortNumericTuple(value)) {
+    const axisLabels = value.length === 2 ? ['x', 'y'] : value.length === 3 ? ['x', 'y', 'z'] : ['0', '1', '2', '3'];
+    return (
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'minmax(150px, 1fr) 1.4fr',
+          alignItems: 'center',
+          gap: 10,
+          padding: '5px 8px',
+          borderRadius: 'var(--radius-sm)',
+          background: dirty ? 'rgba(240, 136, 62, 0.08)' : 'transparent',
+          border: `1px solid ${dirty ? 'rgba(240, 136, 62, 0.35)' : 'transparent'}`,
+        }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column' }}>
+          <span style={{ fontSize: 12, color: 'var(--text-primary)' }}>{label}</span>
+          <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>{keyName}</span>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: `repeat(${value.length}, minmax(0, 1fr))`, gap: 5 }}>
+          {value.map((n, idx) => (
+            <label key={idx} style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+              <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>{axisLabels[idx]}</span>
+              <input
+                type="number"
+                step={smartStep(n)}
+                value={n}
+                onChange={(e) => {
+                  const parsed = Number(e.target.value);
+                  if (!Number.isNaN(parsed)) {
+                    const next = [...value];
+                    next[idx] = parsed;
+                    onUpdate(path, next);
+                  }
+                }}
+                className="mono"
+                style={{ width: '100%', fontSize: 11.5, padding: '3px 5px' }}
+              />
+            </label>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (Array.isArray(value)) {
+    if (value.length === 0) {
+      return (
+        <div style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 8px', fontSize: 12 }}>
+          <span style={{ color: 'var(--text-secondary)' }}>{label}</span>
+          <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>[ ] (empty)</span>
+        </div>
+      );
+    }
+
+    if (isPrimitiveArray(value)) {
+      return (
+        <Disclosure title={`${label} (${value.length})`} defaultOpen={depth < 1 || Boolean(filterQuery)}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            {value.map((item, idx) => (
+              <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)', minWidth: 22 }}>#{idx}</span>
+                {typeof item === 'number' ? (
+                  <input
+                    type="number"
+                    step={smartStep(item)}
+                    value={item}
+                    onChange={(e) => {
+                      const parsed = Number(e.target.value);
+                      if (!Number.isNaN(parsed)) onUpdate([...path, idx], parsed);
+                    }}
+                    className="mono"
+                    style={{ flex: 1, fontSize: 11.5, padding: '3px 6px' }}
+                  />
+                ) : typeof item === 'boolean' ? (
+                  <input
+                    type="checkbox"
+                    checked={item}
+                    onChange={(e) => onUpdate([...path, idx], e.target.checked)}
+                  />
+                ) : (
+                  <input
+                    type="text"
+                    value={item}
+                    onChange={(e) => onUpdate([...path, idx], e.target.value)}
+                    style={{ flex: 1, fontSize: 11.5, padding: '3px 6px' }}
+                  />
+                )}
+              </div>
+            ))}
+          </div>
+        </Disclosure>
+      );
+    }
+
+    const canJumpToRecord =
+      Boolean(onSelectRecord) &&
+      depth === 0 &&
+      value.every((it) => isPlainObject(it));
+
+    return (
+      <Disclosure title={`${label} (${value.length} items)`} defaultOpen={depth < 1 || Boolean(filterQuery)}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {value.map((item, idx) => {
+            const obj = isPlainObject(item) ? item : null;
+            const itemTitle =
+              (obj && typeof obj.name === 'string' && obj.name.trim()) ||
+              (obj && typeof obj.id === 'string' && obj.id.trim()) ||
+              `Item #${idx + 1}`;
+            const baseItem = Array.isArray(baselineValue) ? baselineValue[idx] : undefined;
+
+            if (canJumpToRecord && onSelectRecord) {
+              const itemDirty = !deepEqual(item, baseItem);
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  className="ghost"
+                  onClick={() => onSelectRecord(path, idx)}
+                  style={{
+                    justifyContent: 'space-between',
+                    padding: '7px 10px',
+                    background: 'var(--bg-panel)',
+                    border: `1px solid ${itemDirty ? 'rgba(240, 136, 62, 0.45)' : 'var(--border-subtle)'}`,
+                    borderRadius: 'var(--radius-sm)',
+                    textAlign: 'left',
+                  }}
+                >
+                  <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-primary)' }}>
+                    {itemDirty ? '● ' : ''}
+                    {itemTitle}
+                  </span>
+                  <span style={{ fontSize: 11, color: 'var(--accent)' }}>Edit →</span>
+                </button>
+              );
+            }
+
+            return (
+              <Disclosure key={idx} title={itemTitle} defaultOpen={Boolean(filterQuery)}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  {obj ? (
+                    Object.entries(obj).map(([k, v]) => (
+                      <FieldNode
+                        key={k}
+                        label={humanizeKey(k)}
+                        keyName={k}
+                        path={[...path, idx, k]}
+                        value={v}
+                        baselineValue={isPlainObject(baseItem) ? baseItem[k] : undefined}
+                        depth={depth + 2}
+                        filterQuery={filterQuery}
+                        onUpdate={onUpdate}
+                      />
+                    ))
+                  ) : (
+                    <FieldNode
+                      label={`#${idx}`}
+                      keyName={String(idx)}
+                      path={[...path, idx]}
+                      value={item}
+                      baselineValue={baseItem}
+                      depth={depth + 2}
+                      filterQuery={filterQuery}
+                      onUpdate={onUpdate}
+                    />
+                  )}
+                </div>
+              </Disclosure>
+            );
+          })}
+        </div>
+      </Disclosure>
+    );
+  }
+
+  if (isPlainObject(value)) {
+    const entries = Object.entries(value);
+    const baseObj = isPlainObject(baselineValue) ? baselineValue : {};
+    return (
+      <Disclosure title={`${label} (${entries.length} fields)`} defaultOpen={depth < 1 || Boolean(filterQuery)}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {entries.map(([k, v]) => (
+            <FieldNode
+              key={k}
+              label={humanizeKey(k)}
+              keyName={k}
+              path={[...path, k]}
+              value={v}
+              baselineValue={baseObj[k]}
+              depth={depth + 1}
+              filterQuery={filterQuery}
+              onUpdate={onUpdate}
+            />
+          ))}
+        </div>
+      </Disclosure>
+    );
+  }
+
+  return null;
+};
+
+export const TuningTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyApi }) => {
+  const [files, setFiles] = useState<TuningFileSummary[]>([]);
+  const [loadingList, setLoadingList] = useState(true);
+  const [selectedRel, setSelectedRel] = useState('');
+  const [fileSearch, setFileSearch] = useState('');
+  const [fieldFilter, setFieldFilter] = useState('');
+
+  const [doc, setDoc] = useState<TuningFileDocument | null>(null);
+  const [loadingDoc, setLoadingDoc] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [viewMode, setViewMode] = useState<'form' | 'raw'>('form');
+  const [draftData, setDraftData] = useState<unknown>(null);
+  const [draftRaw, setDraftRaw] = useState('');
+  const [selectedRecord, setSelectedRecord] = useState<{ arrayPath: JsonPath; index: number; id: string; label: string } | null>(null);
+
+  const [saving, setSaving] = useState(false);
+  const [saveMsg, setSaveMsg] = useState('');
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const searchRef = useRef<HTMLInputElement | null>(null);
+
+  const loadFiles = useCallback(async () => {
+    setLoadingList(true);
+    try {
+      const resp = await fetch('/api/data/all');
+      if (!resp.ok) return;
+      const json = (await resp.json()) as { files?: TuningFileSummary[] };
+      const list = json.files || [];
+      setFiles(list);
+      setSelectedRel((prev) => (prev && list.some((f) => f.rel === prev) ? prev : list[0]?.rel || ''));
+    } finally {
+      setLoadingList(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadFiles();
+  }, [loadFiles]);
+
+  const loadDocument = useCallback(async (rel: string) => {
+    if (!rel) {
+      setDoc(null);
+      return;
+    }
+    setLoadingDoc(true);
+    setLoadError(null);
+    setSaveMsg('');
+    setSaveError(null);
+    setSelectedRecord(null);
+    setFieldFilter('');
+    try {
+      const resp = await fetch(`/api/data/file?path=${encodeURIComponent(rel)}`);
+      const data = (await resp.json()) as TuningFileDocument & { error?: string };
+      if (!resp.ok) throw new Error(data.error || `Failed to read ${rel}`);
+      setDoc(data);
+      setDraftData(data.mode === 'structured' ? structuredClone(data.data) : null);
+      setDraftRaw(data.rawText);
+      setViewMode(data.mode === 'structured' ? 'form' : 'raw');
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : String(err));
+      setDoc(null);
+    } finally {
+      setLoadingDoc(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selectedRel) void loadDocument(selectedRel);
+  }, [selectedRel, loadDocument]);
+
+  const recordGroups = useMemo(
+    () => (doc?.mode === 'structured' ? extractRecordGroups(draftData) : []),
+    [doc?.mode, draftData]
+  );
+
+  const isDirty = useMemo(() => {
+    if (!doc) return false;
+    if (viewMode === 'form' && doc.mode === 'structured') {
+      return !deepEqual(draftData, doc.data);
+    }
+    return draftRaw !== doc.rawText;
+  }, [doc, viewMode, draftData, draftRaw]);
+
+  const rawJsonError = useMemo(() => {
+    if (!doc || doc.format !== 'json' || viewMode !== 'raw') return null;
+    try {
+      JSON.parse(draftRaw);
+      return null;
+    } catch (err) {
+      return err instanceof Error ? err.message : 'Invalid JSON';
+    }
+  }, [doc, viewMode, draftRaw]);
+
+  const handleFieldUpdate = useCallback((path: JsonPath, nextVal: unknown) => {
+    setDraftData((prev: unknown) => setAtPath(prev, path, nextVal));
+    setSaveMsg('');
+    setSaveError(null);
+  }, []);
+
+  const handleRevert = useCallback(() => {
+    if (!doc) return;
+    setDraftData(doc.mode === 'structured' ? structuredClone(doc.data) : null);
+    setDraftRaw(doc.rawText);
+    setSaveMsg('');
+    setSaveError(null);
+  }, [doc]);
+
+  const handleSave = useCallback(
+    async (reloadGame = false) => {
+      if (!doc) return;
+      setSaving(true);
+      setSaveMsg('');
+      setSaveError(null);
+      try {
+        const mode: 'structured' | 'raw' =
+          viewMode === 'form' && doc.mode === 'structured' ? 'structured' : 'raw';
+        const resp = await fetch('/api/data/file', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            path: doc.rel,
+            mode,
+            data: mode === 'structured' ? draftData : undefined,
+            rawText: mode === 'raw' ? draftRaw : undefined,
+            codecKind: doc.codecKind,
+          }),
+        });
+        const saved = (await resp.json()) as TuningFileDocument & { error?: string };
+        if (!resp.ok) throw new Error(saved.error || `Failed to save ${doc.rel}`);
+        setDoc(saved);
+        setDraftData(saved.mode === 'structured' ? structuredClone(saved.data) : null);
+        setDraftRaw(saved.rawText);
+
+        if (reloadGame && bevyApi.connected) {
+          const reloaded = await bevyApi.reloadData();
+          setSaveMsg(reloaded ? `Saved ${doc.rel} & reloaded running game` : `Saved ${doc.rel} (reload RPC unavailable)`);
+        } else {
+          setSaveMsg(`Saved ${doc.rel}`);
+        }
+      } catch (err) {
+        setSaveError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setSaving(false);
+      }
+    },
+    [doc, viewMode, draftData, draftRaw, bevyApi]
+  );
+
+  // Cmd/Ctrl+S save shortcut
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (isDirty && !saving && !rawJsonError) {
+          void handleSave(false);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isDirty, saving, rawJsonError, handleSave]);
+
+  const reviewKey = useMemo(() => {
+    if (!selectedRel) return '';
+    return selectedRecord ? `${selectedRel}::${selectedRecord.id}` : selectedRel;
+  }, [selectedRel, selectedRecord]);
+
+  const reviewEntry = ledgerApi.ledger.data_reviews?.[reviewKey] || {
+    status: 'unreviewed' as const,
+    tags: [],
+    note: '',
+    updated_at: '',
+  };
+
+  useHotkeys(
+    {
+      '/': () => searchRef.current?.focus(),
+      a: () => reviewKey && void ledgerApi.setDataVerdict({ key: reviewKey, status: 'approved' }),
+      e: () => reviewKey && void ledgerApi.setDataVerdict({ key: reviewKey, status: 'edit' }),
+      r: () => reviewKey && void ledgerApi.setDataVerdict({ key: reviewKey, status: 'redo' }),
+      d: () => reviewKey && void ledgerApi.setDataVerdict({ key: reviewKey, status: 'deferred' }),
+    },
+    true
+  );
+
+  const filteredFiles = useMemo(() => {
+    const q = fileSearch.trim().toLowerCase();
+    if (!q) return files;
+    return files.filter((f) => f.rel.toLowerCase().includes(q));
+  }, [files, fileSearch]);
+
+  const groupedFiles = useMemo(() => {
+    const map = new Map<string, TuningFileSummary[]>();
+    for (const f of filteredFiles) {
+      const folder = f.folder || '(root)';
+      const list = map.get(folder) || [];
+      list.push(f);
+      map.set(folder, list);
+    }
+    return Array.from(map.entries());
+  }, [filteredFiles]);
+
+  const getFileBadgeCount = useCallback(
+    (rel: string) => {
+      let count = 0;
+      for (const [k, v] of Object.entries(ledgerApi.ledger.data_reviews || {})) {
+        if ((k === rel || k.startsWith(`${rel}::`)) && (v.status === 'redo' || v.status === 'edit')) {
+          count++;
+        }
+      }
+      return count;
+    },
+    [ledgerApi.ledger.data_reviews]
+  );
+
+  const handleCopyStarterPrompt = async () => {
+    const ext = config.dataFormat === 'ron' ? 'ron' : 'json';
+    const prompt = `Externalize key gameplay balance values for ${config.title} (${config.gameDir || config.project}) into clean declarative ${ext.toUpperCase()} files under ${config.dataDir}/ (for example weapons.${ext}, enemies.${ext}, or balance.${ext}) so I can tune numbers and leave balance feedback directly in Director's Console → Tuning.`;
+    try {
+      await navigator.clipboard.writeText(prompt);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = prompt;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    setCopiedPrompt(true);
+    window.setTimeout(() => setCopiedPrompt(false), 1800);
+  };
+
+  if (!loadingList && files.length === 0) {
+    return (
+      <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+        <div
+          style={{
+            maxWidth: 520,
+            width: '100%',
+            background: 'var(--bg-panel)',
+            border: '1px solid var(--border-subtle)',
+            borderRadius: 'var(--radius-lg)',
+            padding: '22px 24px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 12,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <strong style={{ fontSize: 15 }}>Tuning &amp; Balance Data</strong>
+            <span className="pill pill-unreviewed">{config.dataDir}/</span>
+          </div>
+          <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+            No data files found under <span className="mono">{config.dataDir}/</span> yet. Drop any{' '}
+            <span className="mono">.json</span>, <span className="mono">.ron</span>,{' '}
+            <span className="mono">.toml</span>, or <span className="mono">.yaml</span> config files there to inspect and tune weapon stats, wave curves, economy tables, or gameplay constants live.
+          </p>
+          <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+            <button type="button" className="primary" onClick={() => void handleCopyStarterPrompt()}>
+              {copiedPrompt ? 'Copied Prompt!' : 'Copy Agent Prompt to Create Tuning Data'}
+            </button>
+            <button type="button" onClick={() => void loadFiles()}>
+              Rescan {config.dataDir}/
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const leftPane = (
+    <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <input
+          ref={searchRef}
+          type="text"
+          placeholder={`Filter ${config.dataDir}/ (/)`}
+          value={fileSearch}
+          onChange={(e) => setFileSearch(e.target.value)}
+          style={{ flex: 1, fontSize: 12, padding: '5px 8px' }}
+        />
+        <button
+          type="button"
+          className="ghost"
+          title="Rescan data directory"
+          onClick={() => void loadFiles()}
+          style={{ padding: '4px 7px', fontSize: 12 }}
+        >
+          ↻
+        </button>
+      </div>
+
+      {groupedFiles.map(([folder, folderFiles]) => (
+        <div key={folder} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <div
+            className="mono"
+            style={{
+              fontSize: 10.5,
+              textTransform: 'uppercase',
+              letterSpacing: '0.04em',
+              color: 'var(--text-muted)',
+              padding: '0 2px',
+            }}
+          >
+            {folder}
+          </div>
+          {folderFiles.map((f) => {
+            const active = f.rel === selectedRel;
+            const badge = getFileBadgeCount(f.rel);
+            return (
+              <button
+                key={f.rel}
+                type="button"
+                className={active ? 'active' : 'ghost'}
+                onClick={() => setSelectedRel(f.rel)}
+                style={{
+                  justifyContent: 'space-between',
+                  padding: '6px 8px',
+                  fontSize: 12,
+                  textAlign: 'left',
+                }}
+              >
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {f.name}
+                </span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                  {badge > 0 && (
+                    <span className="pill pill-edit" style={{ fontSize: 9, padding: '0 4px' }}>
+                      {badge}
+                    </span>
+                  )}
+                  <span className="mono" style={{ fontSize: 9.5, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                    {f.ext}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ))}
+
+      {/* Smart sub-record picker for structured files with ID'd arrays (e.g. weapons[], enemies[]) */}
+      {recordGroups.length > 0 && (
+        <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <button
+            type="button"
+            className={!selectedRecord ? 'active' : 'ghost'}
+            onClick={() => setSelectedRecord(null)}
+            style={{ justifyContent: 'space-between', padding: '5px 8px', fontSize: 11.5 }}
+          >
+            <span>All File Fields</span>
+            <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>root</span>
+          </button>
+
+          {recordGroups.map((group) => (
+            <div key={group.arrayPath.join('.') || 'root'} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--text-secondary)', padding: '0 2px' }}>
+                {group.label} ({group.items.length})
+              </div>
+              {group.items.map((item) => {
+                const isSel =
+                  selectedRecord &&
+                  selectedRecord.index === item.index &&
+                  selectedRecord.arrayPath.join('.') === group.arrayPath.join('.');
+                const subRev = ledgerApi.ledger.data_reviews?.[`${selectedRel}::${item.id}`];
+                return (
+                  <button
+                    key={`${group.arrayPath.join('.')}:${item.index}`}
+                    type="button"
+                    className={isSel ? 'active' : 'ghost'}
+                    onClick={() =>
+                      setSelectedRecord({
+                        arrayPath: group.arrayPath,
+                        index: item.index,
+                        id: item.id,
+                        label: item.label,
+                      })
+                    }
+                    style={{ justifyContent: 'space-between', padding: '5px 8px', fontSize: 11.5, textAlign: 'left' }}
+                  >
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {item.label}
+                    </span>
+                    {subRev && subRev.status !== 'unreviewed' && (
+                      <span className={`pill pill-${subRev.status}`} style={{ fontSize: 9, padding: '0 4px', flexShrink: 0 }}>
+                        {subRev.status}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  const selectedRecordValue = selectedRecord
+    ? getAtPath(draftData, [...selectedRecord.arrayPath, selectedRecord.index])
+    : null;
+  const selectedRecordBaseline = selectedRecord
+    ? getAtPath(doc?.data, [...selectedRecord.arrayPath, selectedRecord.index])
+    : null;
+  const normalizedFilter = fieldFilter.trim().toLowerCase();
+
+  const centerPane = loadingDoc ? (
+    <div style={{ padding: 24, color: 'var(--text-muted)' }}>Loading {selectedRel}…</div>
+  ) : loadError ? (
+    <div style={{ padding: 24, color: 'var(--status-redo)', fontSize: 12.5 }}>{loadError}</div>
+  ) : !doc ? (
+    <div style={{ padding: 24, color: 'var(--text-muted)' }}>Select a data file on the left to inspect and tune.</div>
+  ) : (
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+      {/* Sticky File Action Header */}
+      <div
+        style={{
+          padding: '10px 16px',
+          borderBottom: '1px solid var(--border-subtle)',
+          background: 'var(--bg-panel)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+          flexWrap: 'wrap',
+          flexShrink: 0,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          <strong className="mono" style={{ fontSize: 13 }}>
+            {config.dataDir}/{doc.rel}
+          </strong>
+          {selectedRecord && (
+            <>
+              <span style={{ color: 'var(--text-muted)' }}>/</span>
+              <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--accent)' }}>
+                {selectedRecord.label}
+              </span>
+            </>
+          )}
+          <span className="pill pill-unreviewed" style={{ fontSize: 10 }}>
+            {doc.format.toUpperCase()}
+            {doc.codecKind ? ` · ${doc.codecKind}` : doc.mode === 'raw' ? ' · raw' : ''}
+          </span>
+          {isDirty && (
+            <span className="pill pill-edit" style={{ fontSize: 10 }}>
+              Unsaved
+            </span>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {doc.mode === 'structured' && (
+            <div
+              style={{
+                display: 'inline-flex',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid var(--border-subtle)',
+                overflow: 'hidden',
+              }}
+            >
+              <button
+                type="button"
+                className={viewMode === 'form' ? 'active' : 'ghost'}
+                onClick={() => setViewMode('form')}
+                style={{ border: 'none', borderRadius: 0, padding: '4px 9px', fontSize: 11.5 }}
+              >
+                Form
+              </button>
+              <button
+                type="button"
+                className={viewMode === 'raw' ? 'active' : 'ghost'}
+                onClick={() => {
+                  if (doc.format === 'json' && draftData !== null) {
+                    setDraftRaw(JSON.stringify(draftData, null, 2) + '\n');
+                  }
+                  setViewMode('raw');
+                }}
+                style={{ border: 'none', borderRadius: 0, padding: '4px 9px', fontSize: 11.5 }}
+              >
+                Raw
+              </button>
+            </div>
+          )}
+
+          {isDirty && (
+            <button type="button" className="ghost" onClick={handleRevert} style={{ fontSize: 11.5, padding: '4px 9px' }}>
+              Revert
+            </button>
+          )}
+          <button
+            type="button"
+            className="primary"
+            disabled={!isDirty || saving || Boolean(rawJsonError)}
+            onClick={() => void handleSave(false)}
+            style={{ fontSize: 11.5, padding: '4px 11px' }}
+          >
+            {saving ? 'Saving…' : 'Save'}
+          </button>
+          {bevyApi.connected && (
+            <button
+              type="button"
+              disabled={saving || Boolean(rawJsonError)}
+              onClick={() => void handleSave(true)}
+              title="Save file and call director/reload_data in the running game"
+              style={{ fontSize: 11.5, padding: '4px 9px' }}
+            >
+              Save &amp; Reload
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Notices */}
+      {(doc.warning || saveMsg || saveError || rawJsonError) && (
+        <div style={{ padding: '8px 16px 0', display: 'flex', flexDirection: 'column', gap: 6, flexShrink: 0 }}>
+          {doc.warning && (
+            <div
+              style={{
+                padding: '6px 10px',
+                borderRadius: 'var(--radius-sm)',
+                background: 'rgba(227, 179, 65, 0.1)',
+                border: '1px solid rgba(227, 179, 65, 0.35)',
+                color: 'var(--status-edit)',
+                fontSize: 11.5,
+              }}
+            >
+              {doc.warning}
+            </div>
+          )}
+          {(saveError || rawJsonError) && (
+            <div
+              style={{
+                padding: '6px 10px',
+                borderRadius: 'var(--radius-sm)',
+                background: 'rgba(248, 81, 73, 0.12)',
+                border: '1px solid rgba(248, 81, 73, 0.35)',
+                color: 'var(--status-redo)',
+                fontSize: 11.5,
+              }}
+            >
+              {saveError || rawJsonError}
+            </div>
+          )}
+          {saveMsg && !saveError && (
+            <div style={{ fontSize: 11.5, color: 'var(--accent-cyan)' }}>{saveMsg}</div>
+          )}
+        </div>
+      )}
+
+      {/* Body: Form View or Raw Editor */}
+      {viewMode === 'form' && doc.mode === 'structured' ? (
+        <div style={{ flex: 1, overflowY: 'auto', padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <input
+              type="text"
+              placeholder="Filter fields by name or value…"
+              value={fieldFilter}
+              onChange={(e) => setFieldFilter(e.target.value)}
+              style={{ maxWidth: 320, flex: 1, fontSize: 12, padding: '5px 8px' }}
+            />
+            {selectedRecord && (
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => setSelectedRecord(null)}
+                style={{ fontSize: 11.5, padding: '4px 8px' }}
+              >
+                ← Back to All Fields
+              </button>
+            )}
+          </div>
+
+          {selectedRecord && isPlainObject(selectedRecordValue) ? (
+            <div
+              style={{
+                padding: 12,
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--bg-panel)',
+                border: '1px solid var(--border-subtle)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 4,
+              }}
+            >
+              {Object.entries(selectedRecordValue).map(([k, v]) => (
+                <FieldNode
+                  key={k}
+                  label={humanizeKey(k)}
+                  keyName={k}
+                  path={[...selectedRecord.arrayPath, selectedRecord.index, k]}
+                  value={v}
+                  baselineValue={isPlainObject(selectedRecordBaseline) ? selectedRecordBaseline[k] : undefined}
+                  depth={0}
+                  filterQuery={normalizedFilter}
+                  onUpdate={handleFieldUpdate}
+                />
+              ))}
+            </div>
+          ) : isPlainObject(draftData) ? (
+            <div
+              style={{
+                padding: 12,
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--bg-panel)',
+                border: '1px solid var(--border-subtle)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+            >
+              {Object.entries(draftData).map(([k, v]) => (
+                <FieldNode
+                  key={k}
+                  label={humanizeKey(k)}
+                  keyName={k}
+                  path={[k]}
+                  value={v}
+                  baselineValue={isPlainObject(doc.data) ? doc.data[k] : undefined}
+                  depth={0}
+                  filterQuery={normalizedFilter}
+                  onUpdate={handleFieldUpdate}
+                  onSelectRecord={(arrPath, idx) => {
+                    const group = recordGroups.find((g) => g.arrayPath.join('.') === arrPath.join('.'));
+                    const item = group?.items.find((it) => it.index === idx);
+                    if (item) {
+                      setSelectedRecord({ arrayPath: arrPath, index: idx, id: item.id, label: item.label });
+                    }
+                  }}
+                />
+              ))}
+            </div>
+          ) : (
+            <FieldNode
+              label={doc.rel}
+              keyName={doc.rel}
+              path={[]}
+              value={draftData}
+              baselineValue={doc.data}
+              depth={0}
+              filterQuery={normalizedFilter}
+              onUpdate={handleFieldUpdate}
+              onSelectRecord={(arrPath, idx) => {
+                const group = recordGroups.find((g) => g.arrayPath.join('.') === arrPath.join('.'));
+                const item = group?.items.find((it) => it.index === idx);
+                if (item) {
+                  setSelectedRecord({ arrayPath: arrPath, index: idx, id: item.id, label: item.label });
+                }
+              }}
+            />
+          )}
+        </div>
+      ) : (
+        <div style={{ flex: 1, padding: '12px 16px', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+          <textarea
+            value={draftRaw}
+            onChange={(e) => {
+              setDraftRaw(e.target.value);
+              setSaveMsg('');
+              setSaveError(null);
+            }}
+            spellCheck={false}
+            className="mono"
+            style={{
+              flex: 1,
+              width: '100%',
+              resize: 'none',
+              fontSize: 12,
+              lineHeight: 1.5,
+              padding: 12,
+              background: '#0d0f14',
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
+
+  const rightPane = reviewKey ? (
+    <VerdictPanel
+      title={selectedRecord ? `${selectedRecord.label}` : doc?.rel || selectedRel}
+      subtitle={
+        selectedRecord
+          ? `${config.dataDir}/${selectedRel} · entry "${selectedRecord.id}"`
+          : `${config.dataDir}/${selectedRel}`
+      }
+      modality="tuning"
+      showTargetTier={false}
+      status={reviewEntry.status}
+      tags={reviewEntry.tags}
+      note={reviewEntry.note}
+      onChange={(patch) => void ledgerApi.setDataVerdict({ key: reviewKey, ...patch })}
+    />
+  ) : null;
+
+  return <SplitInspector left={leftPane} center={centerPane} right={rightPane} leftWidth={245} rightWidth={310} />;
+};

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
+import { LabEmptyState } from '../design/LabEmptyState.tsx';
 import { PopoverMenu } from '../design/PopoverMenu.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { VerdictPanel } from '../design/VerdictPanel.tsx';
@@ -47,8 +48,10 @@ type SelectedMapEntity =
   | { kind: 'entity'; entity: MapEntityItem }
   | { kind: 'pin'; id: string; pin: LevelPin };
 
-export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ ledgerApi, bevyApi }) => {
+export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyApi, onSelectTab }) => {
   const [levels, setLevels] = useState<LevelRecord[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [loadHint, setLoadHint] = useState<string | undefined>(undefined);
   const [captures, setCaptures] = useState<CaptureItem[]>([]);
   const [selectedPath, setSelectedPath] = useState('');
   const [elevationFilter, setElevationFilter] = useState<'all' | 0 | 1>('all');
@@ -72,16 +75,21 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ ledgerApi, bevyA
   const [statusNote, setStatusNote] = useState('');
 
   const loadLevels = useCallback(async () => {
-    const resp = await fetch('/api/data/levels');
-    if (!resp.ok) return;
-    const json = (await resp.json()) as { levels: LevelRecord[]; captures: CaptureItem[] };
-    setLevels(json.levels || []);
-    setCaptures(json.captures || []);
-    if (json.levels?.length && !selectedPath) {
-      setSelectedPath(json.levels[0].path);
-    }
-    if (json.captures?.length && !activeCaptureUrl) {
-      setActiveCaptureUrl(`/api/files/capture/${encodeURIComponent(json.captures[0].rel)}`);
+    try {
+      const resp = await fetch('/api/data/levels');
+      if (!resp.ok) return;
+      const json = (await resp.json()) as { levels?: LevelRecord[]; captures?: CaptureItem[]; hint?: string };
+      setLevels(json.levels || []);
+      setCaptures(json.captures || []);
+      setLoadHint(json.hint);
+      if (json.levels?.length && !selectedPath) {
+        setSelectedPath(json.levels[0].path);
+      }
+      if (json.captures?.length && !activeCaptureUrl) {
+        setActiveCaptureUrl(`/api/files/capture/${encodeURIComponent(json.captures[0].rel)}`);
+      }
+    } finally {
+      setLoaded(true);
     }
   }, [selectedPath, activeCaptureUrl]);
 
@@ -1155,6 +1163,21 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ ledgerApi, bevyA
       )}
     </div>
   );
+
+  if (loaded && levels.length === 0) {
+    const ext = config.dataFormat === 'json' ? 'json' : 'ron';
+    return (
+      <LabEmptyState
+        title="2D World Blueprint — No Level Schemas Found"
+        description="This specialized lab renders top-down 2D room/wall/gate/light/enemy maps with spatial feedback pins and optional live Bevy camera teleporting. If your game uses a custom level format, edit it in the Tuning tab instead."
+        expectedPath={`${config.dataDir}/levels/*.${ext}`}
+        hint={loadHint}
+        wiringPrompt={`Wire up the Director's Console 2D World Blueprint for ${config.title} (${config.gameDir || config.project}): create level schema files in ${config.dataDir}/levels/*.${ext} matching LevelDef (id, name, tile_size, player_spawn, rooms, walls, gates, secret_walls, torches, spawns, pickups, camera_bookmarks)${ext === 'ron' ? ' and expose the "level" kind in data_codec' : ''}.`}
+        onOpenTuning={() => onSelectTab('tuning')}
+        onOpenSettings={() => onSelectTab('pipeline')}
+      />
+    );
+  }
 
   return <SplitInspector left={leftPane} center={centerPane} right={rightPane} leftWidth={265} rightWidth={315} />;
 };

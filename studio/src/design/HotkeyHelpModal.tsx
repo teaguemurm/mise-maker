@@ -10,7 +10,7 @@ const SECTIONS = [
   {
     title: 'Navigation',
     rows: [
-      ['1 – 5', 'Switch workspaces (Assets, Animation, World, Combat, Captures)'],
+      ['1 – 6', 'Switch active workspaces (Assets, Tuning, enabled Labs, Captures)'],
       [',', 'Open Studio & Asset Settings'],
       ['/', 'Focus search / filter input'],
       ['?', 'Toggle this shortcuts guide'],

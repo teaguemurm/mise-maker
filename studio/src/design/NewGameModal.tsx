@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AUDIO_DEFAULT_TIERS,
   AUDIO_SCOPE_OPTIONS,
@@ -14,6 +14,8 @@ import type {
   CreateProjectRequest,
   CreateProjectResponse,
   NewGameEngine,
+  ReferenceFileAttachment,
+  ReferenceLinkItem,
 } from '../shared/types.ts';
 import { useHotkeys } from './useHotkeys.ts';
 import type { ProjectsApi } from './useProjects.ts';
@@ -26,13 +28,24 @@ export interface NewGameModalProps {
   onSwitchProject: (gameDir: string) => Promise<void>;
 }
 
-const STEP_LABELS = ['1. Basics & Stack', '2. Art & Assets', '3. Milestone & Pitch'];
+const STEP_LABELS = ['1. Basics & Stack', '2. Art & Assets', '3. Milestone, Refs & Pitch'];
 
 const OPTIONAL_TABS: Array<{ id: string; label: string; hint: string }> = [
-  { id: 'sprites', label: 'Animation', hint: '2D sprite-sheet slicer, foot anchor & hitboxes' },
-  { id: 'levels', label: 'World', hint: '2D room/wall/torch blueprint & spatial pins' },
-  { id: 'combat', label: 'Combat', hint: 'Melee frame scrubber (windup/active/recovery/parry)' },
+  { id: 'sprites', label: '2D Sprite Lab', hint: '2D sprite-sheet slicer, foot anchor & hitboxes (data/sprites/)' },
+  { id: 'levels', label: '2D World Blueprint', hint: 'Top-down room/wall/light map & spatial pins (data/levels/)' },
+  { id: 'combat', label: 'Melee Timing Lab', hint: '60fps melee windup/active/recovery/parry scrubber (data/combat/)' },
 ];
+
+const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
+    reader.readAsDataURL(file);
+  });
+}
 
 export const NewGameModal: React.FC<NewGameModalProps> = ({
   open,
@@ -47,7 +60,8 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
   );
   const [slugEdited, setSlugEdited] = useState(false);
   const [editLocation, setEditLocation] = useState(false);
-  const [showTabOverrides, setShowTabOverrides] = useState(false);
+  const [refUrlDraft, setRefUrlDraft] = useState('');
+  const [refNoteDraft, setRefNoteDraft] = useState('');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<CreateProjectResponse | null>(null);
@@ -55,6 +69,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedPath, setCopiedPath] = useState(false);
   const [switchingToNew, setSwitchingToNew] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Reset wizard whenever opened fresh
   useEffect(() => {
@@ -63,7 +78,8 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
     setForm(createDefaultProjectRequest(projectsApi.defaultParentDir));
     setSlugEdited(false);
     setEditLocation(false);
-    setShowTabOverrides(false);
+    setRefUrlDraft('');
+    setRefNoteDraft('');
     setCreating(false);
     setError(null);
     setCreated(null);
@@ -124,7 +140,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
       ...prev,
       genre: preset.genre,
       tabs: [...preset.defaultTabs],
-      visualStyle: preset.defaultVisualStyle,
+      visualStyle: preset.id === 'other' ? prev.visualStyle : preset.defaultVisualStyle,
     }));
   };
 
@@ -159,6 +175,75 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
     }));
   };
 
+  const addReferenceLink = () => {
+    const urlOrTitle = refUrlDraft.trim();
+    if (!urlOrTitle) return;
+    const item: ReferenceLinkItem = {
+      id: `ref_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      urlOrTitle,
+      note: refNoteDraft.trim(),
+    };
+    setForm((prev) => ({
+      ...prev,
+      referenceLinks: [...(prev.referenceLinks || []), item],
+    }));
+    setRefUrlDraft('');
+    setRefNoteDraft('');
+  };
+
+  const removeReferenceLink = (id: string) => {
+    setForm((prev) => ({
+      ...prev,
+      referenceLinks: (prev.referenceLinks || []).filter((r) => r.id !== id),
+    }));
+  };
+
+  const handleAttachFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setError(null);
+    const added: ReferenceFileAttachment[] = [];
+    for (const file of Array.from(files)) {
+      if (file.size > MAX_UPLOAD_BYTES) {
+        setError(`Skipped "${file.name}" (exceeds 12 MB limit). Paste its local path as a link instead.`);
+        continue;
+      }
+      try {
+        const dataUrl = await readFileAsDataUrl(file);
+        added.push({
+          name: file.name,
+          mimeType: file.type || 'application/octet-stream',
+          dataBase64: dataUrl,
+          note: '',
+        });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    }
+    if (added.length > 0) {
+      setForm((prev) => ({
+        ...prev,
+        referenceFiles: [...(prev.referenceFiles || []), ...added],
+      }));
+    }
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const updateAttachedFileNote = (index: number, note: string) => {
+    setForm((prev) => ({
+      ...prev,
+      referenceFiles: (prev.referenceFiles || []).map((f, idx) =>
+        idx === index ? { ...f, note } : f
+      ),
+    }));
+  };
+
+  const removeAttachedFile = (index: number) => {
+    setForm((prev) => ({
+      ...prev,
+      referenceFiles: (prev.referenceFiles || []).filter((_, idx) => idx !== index),
+    }));
+  };
+
   const handleCreate = async () => {
     setError(null);
     if (!form.title.trim()) {
@@ -166,6 +251,17 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
       setStep(1);
       return;
     }
+
+    // Include any unsubmitted link currently typed in the draft box
+    const pendingLinks = [...(form.referenceLinks || [])];
+    if (refUrlDraft.trim()) {
+      pendingLinks.push({
+        id: `ref_${Date.now().toString(36)}`,
+        urlOrTitle: refUrlDraft.trim(),
+        note: refNoteDraft.trim(),
+      });
+    }
+
     setCreating(true);
     try {
       const payload: CreateProjectRequest = {
@@ -173,6 +269,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
         title: form.title.trim(),
         slug: effectiveSlug,
         parentDir: form.parentDir.trim() || projectsApi.defaultParentDir,
+        referenceLinks: pendingLinks,
       };
       const res = await projectsApi.createProject(payload);
       setCreated(res);
@@ -220,6 +317,8 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
   };
 
   const isAlreadyActive = Boolean(created && activeGameDir === created.project.gameDir);
+  const referenceLinks = form.referenceLinks || [];
+  const referenceFiles = form.referenceFiles || [];
 
   return (
     <div
@@ -238,7 +337,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
-          width: 700,
+          width: 720,
           maxWidth: '94vw',
           maxHeight: '88vh',
           background: 'var(--bg-panel)',
@@ -268,7 +367,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
             <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
               {step === 4
                 ? 'Config files are ready — copy this prompt into a fresh Antigravity workspace opened on the new folder.'
-                : 'Configure your folder, tabs, and asset sourcing once; get a tailored kickoff prompt for Antigravity.'}
+                : 'Configure your folder, tabs, asset sourcing, and references; get a tailored kickoff prompt for Antigravity.'}
             </span>
           </div>
           <button className="ghost" onClick={onClose} style={{ padding: '4px 8px', fontSize: 12 }}>
@@ -419,17 +518,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <label style={{ fontSize: 12, fontWeight: 600 }}>Genre & Perspective</label>
-                  <button
-                    type="button"
-                    className="ghost"
-                    onClick={() => setShowTabOverrides((v) => !v)}
-                    style={{ fontSize: 11, padding: '2px 6px' }}
-                  >
-                    {showTabOverrides ? 'Hide Studio tabs' : `Studio tabs (${form.tabs.length + 2})`}
-                  </button>
-                </div>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>Genre &amp; Perspective</label>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
                   {GENRE_PRESETS.map((preset) => {
                     const selected = form.genre === preset.genre;
@@ -460,52 +549,62 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                   })}
                 </div>
 
-                {showTabOverrides && (
-                  <div
-                    style={{
-                      padding: 10,
-                      borderRadius: 'var(--radius-sm)',
-                      background: 'var(--bg-elevated)',
-                      border: '1px solid var(--border-subtle)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 6,
-                    }}
-                  >
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      <strong>Assets</strong>, <strong>Captures</strong>, and <strong>Settings</strong> are always enabled. Toggle genre-specific tabs:
-                    </div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                      {OPTIONAL_TABS.map((t) => {
-                        const checked = form.tabs.includes(t.id);
-                        return (
-                          <label
-                            key={t.id}
-                            title={t.hint}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 6,
-                              fontSize: 12,
-                              padding: '4px 8px',
-                              borderRadius: 'var(--radius-sm)',
-                              background: 'var(--bg-panel)',
-                              border: '1px solid var(--border-subtle)',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => toggleOptionalTab(t.id)}
-                            />
-                            <span>{t.label}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
+                {form.genre === 'other' && (
+                  <input
+                    type="text"
+                    placeholder="Describe your genre / perspective (e.g. First-person detective, Rhythm roguelite, Voxel automation)…"
+                    value={form.customGenre || ''}
+                    onChange={(e) => setForm((prev) => ({ ...prev, customGenre: e.target.value }))}
+                    style={{ width: '100%', padding: '7px 10px', fontSize: 12 }}
+                  />
                 )}
+
+                <div
+                  style={{
+                    padding: '10px 11px',
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border-subtle)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                    <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+                      Studio Modules
+                    </span>
+                    <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                      Always on: <strong>Assets</strong> · <strong>Tuning</strong> · <strong>Captures</strong> · <strong>Settings</strong>
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, alignItems: 'center' }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Specialized labs:</span>
+                    {OPTIONAL_TABS.map((t) => {
+                      const checked = form.tabs.includes(t.id);
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          title={t.hint}
+                          onClick={() => toggleOptionalTab(t.id)}
+                          style={{
+                            fontSize: 11.5,
+                            padding: '4px 9px',
+                            borderRadius: 'var(--radius-sm)',
+                            background: checked ? 'var(--accent-soft)' : 'var(--bg-panel)',
+                            borderColor: checked ? 'rgba(240, 136, 62, 0.55)' : 'var(--border-subtle)',
+                            color: checked ? 'var(--accent)' : 'var(--text-secondary)',
+                            fontWeight: checked ? 600 : 400,
+                          }}
+                        >
+                          {checked ? '✓ ' : '+ '}
+                          {t.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -540,6 +639,16 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                     );
                   })}
                 </div>
+
+                {form.engine === 'custom' && (
+                  <input
+                    type="text"
+                    placeholder="Optional: specify engine or framework (e.g. LÖVE2D, Python + Pygame, Unity, Decide with agent)…"
+                    value={form.customEngine || ''}
+                    onChange={(e) => setForm((prev) => ({ ...prev, customEngine: e.target.value }))}
+                    style={{ width: '100%', padding: '7px 10px', fontSize: 12 }}
+                  />
+                )}
               </div>
 
               {form.engine === 'bevy' && (
@@ -723,11 +832,20 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                     );
                   })}
                 </div>
+                {form.visualStyle === 'other' && (
+                  <input
+                    type="text"
+                    placeholder="Describe your visual style (e.g. 1-bit Obra Dinn dithering, PS1 vertex-lit 3D, botanical ink & watercolor)…"
+                    value={form.customVisualStyle || ''}
+                    onChange={(e) => setForm((prev) => ({ ...prev, customVisualStyle: e.target.value }))}
+                    style={{ width: '100%', padding: '7px 10px', fontSize: 12 }}
+                  />
+                )}
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <label style={{ fontSize: 12, fontWeight: 600 }}>Audio Scope</label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
                   {AUDIO_SCOPE_OPTIONS.map((opt) => {
                     const selected = form.audioScope === opt.id;
                     return (
@@ -756,16 +874,25 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                     );
                   })}
                 </div>
+                {form.audioScope === 'other' && (
+                  <input
+                    type="text"
+                    placeholder="Describe your audio plan (e.g. Dynamic synth stems + radio voice lines, rhythm-synced loops)…"
+                    value={form.customAudioScope || ''}
+                    onChange={(e) => setForm((prev) => ({ ...prev, customAudioScope: e.target.value }))}
+                    style={{ width: '100%', padding: '7px 10px', fontSize: 12 }}
+                  />
+                )}
               </div>
             </>
           )}
 
-          {/* STEP 3: MILESTONE, INTEGRATIONS & PITCH */}
+          {/* STEP 3: MILESTONE, REFERENCES & PITCH */}
           {step === 3 && (
             <>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <label style={{ fontSize: 12, fontWeight: 600 }}>First Milestone Strategy</label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
                   {MILESTONE_OPTIONS.map((opt) => {
                     const selected = form.milestone === opt.id;
                     return (
@@ -777,23 +904,32 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                           flexDirection: 'column',
                           alignItems: 'flex-start',
                           gap: 3,
-                          padding: '9px 11px',
+                          padding: '9px 10px',
                           textAlign: 'left',
                           borderRadius: 'var(--radius-md)',
                           background: selected ? 'var(--accent-soft)' : 'var(--bg-elevated)',
                           borderColor: selected ? 'rgba(240, 136, 62, 0.55)' : 'var(--border-subtle)',
                         }}
                       >
-                        <strong style={{ fontSize: 12, color: selected ? 'var(--accent)' : 'var(--text-primary)' }}>
+                        <strong style={{ fontSize: 11.5, color: selected ? 'var(--accent)' : 'var(--text-primary)' }}>
                           {opt.label}
                         </strong>
-                        <span style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.35 }}>
+                        <span style={{ fontSize: 10.5, color: 'var(--text-secondary)', lineHeight: 1.3 }}>
                           {opt.summary}
                         </span>
                       </button>
                     );
                   })}
                 </div>
+                {form.milestone === 'other' && (
+                  <input
+                    type="text"
+                    placeholder="Describe your first milestone target (e.g. Physics movement toy, Card combat loop in 1 encounter)…"
+                    value={form.customMilestone || ''}
+                    onChange={(e) => setForm((prev) => ({ ...prev, customMilestone: e.target.value }))}
+                    style={{ width: '100%', padding: '7px 10px', fontSize: 12 }}
+                  />
+                )}
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -871,6 +1007,204 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                 </div>
               </div>
 
+              {/* Reference Material, Links & Local Files */}
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                  padding: 12,
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <div>
+                    <label style={{ fontSize: 12, fontWeight: 600 }}>Reference Material, Links &amp; Moodboard (Optional)</label>
+                    <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 1 }}>
+                      Saved to <span className="mono">docs/REFERENCES.md</span> &amp; <span className="mono">docs/references/</span> and linked in the Kickoff Prompt.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    style={{ fontSize: 11.5, padding: '4px 9px', flexShrink: 0 }}
+                  >
+                    + Attach Files…
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    accept="image/*,.pdf,.md,.txt,.json,.ron"
+                    style={{ display: 'none' }}
+                    onChange={(e) => void handleAttachFiles(e.target.files)}
+                  />
+                </div>
+
+                {/* Add Link / Inspiration Row */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr auto', gap: 6 }}>
+                  <input
+                    type="text"
+                    placeholder="URL, game title, or local path (https://…, Steam/itch, Hades…)"
+                    value={refUrlDraft}
+                    onChange={(e) => setRefUrlDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        addReferenceLink();
+                      }
+                    }}
+                    style={{ fontSize: 11.5 }}
+                  />
+                  <input
+                    type="text"
+                    placeholder="Note (e.g. color palette, UI clarity, combat feel)"
+                    value={refNoteDraft}
+                    onChange={(e) => setRefNoteDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        addReferenceLink();
+                      }
+                    }}
+                    style={{ fontSize: 11.5 }}
+                  />
+                  <button
+                    type="button"
+                    disabled={!refUrlDraft.trim()}
+                    onClick={addReferenceLink}
+                    style={{ fontSize: 11.5, padding: '5px 10px' }}
+                  >
+                    + Add
+                  </button>
+                </div>
+
+                {/* Added Links List */}
+                {referenceLinks.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    {referenceLinks.map((ref) => (
+                      <div
+                        key={ref.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          padding: '5px 8px',
+                          borderRadius: 'var(--radius-sm)',
+                          background: 'var(--bg-panel)',
+                          border: '1px solid var(--border-subtle)',
+                          fontSize: 11.5,
+                        }}
+                      >
+                        <div style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          <span style={{ color: 'var(--accent-cyan)' }}>{ref.urlOrTitle}</span>
+                          {ref.note && <span style={{ color: 'var(--text-secondary)' }}> — {ref.note}</span>}
+                        </div>
+                        <button
+                          type="button"
+                          className="ghost"
+                          onClick={() => removeReferenceLink(ref.id)}
+                          title="Remove reference"
+                          style={{ padding: '1px 5px', fontSize: 11 }}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Attached Local Files List */}
+                {referenceFiles.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {referenceFiles.map((file, idx) => {
+                      const isImage = file.mimeType.startsWith('image/');
+                      return (
+                        <div
+                          key={`${file.name}-${idx}`}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            padding: '5px 8px',
+                            borderRadius: 'var(--radius-sm)',
+                            background: 'var(--bg-panel)',
+                            border: '1px solid var(--border-subtle)',
+                          }}
+                        >
+                          {isImage ? (
+                            <img
+                              src={file.dataBase64}
+                              alt={file.name}
+                              style={{
+                                width: 32,
+                                height: 32,
+                                objectFit: 'cover',
+                                borderRadius: 4,
+                                border: '1px solid var(--border-subtle)',
+                                flexShrink: 0,
+                              }}
+                            />
+                          ) : (
+                            <span
+                              className="mono"
+                              style={{
+                                width: 32,
+                                height: 32,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                borderRadius: 4,
+                                background: 'var(--bg-elevated)',
+                                fontSize: 10,
+                                color: 'var(--text-muted)',
+                                flexShrink: 0,
+                              }}
+                            >
+                              DOC
+                            </span>
+                          )}
+                          <span
+                            className="mono"
+                            style={{
+                              fontSize: 11,
+                              color: 'var(--text-primary)',
+                              maxWidth: 180,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                              flexShrink: 0,
+                            }}
+                            title={file.name}
+                          >
+                            {file.name}
+                          </span>
+                          <input
+                            type="text"
+                            placeholder="Optional note about this file…"
+                            value={file.note || ''}
+                            onChange={(e) => updateAttachedFileNote(idx, e.target.value)}
+                            style={{ flex: 1, fontSize: 11, padding: '4px 7px' }}
+                          />
+                          <button
+                            type="button"
+                            className="ghost"
+                            onClick={() => removeAttachedFile(idx)}
+                            title="Remove file"
+                            style={{ padding: '2px 6px', fontSize: 11 }}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
                   <label style={{ fontSize: 12, fontWeight: 600 }}>Your Game Idea (Optional)</label>
@@ -879,7 +1213,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                   </span>
                 </div>
                 <textarea
-                  rows={5}
+                  rows={4}
                   placeholder="Describe the core loop, player fantasy, controls, mood/references, or leave this blank and fill it in when pasting the prompt into Antigravity…"
                   value={form.pitch}
                   onChange={(e) => setForm((prev) => ({ ...prev, pitch: e.target.value }))}
@@ -920,7 +1254,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                   {created.project.gameDir}
                 </div>
                 <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                  Created: {created.createdFiles.map((f) => f).join(', ')}
+                  Created: {created.createdFiles.join(', ')}
                   {created.gitInitialized ? ' · git initialized' : ''}
                 </div>
               </div>

@@ -10,17 +10,41 @@ import {
 } from './captures.ts';
 import { getChangesSummary } from './changes.ts';
 import { runAllowlistedCommand } from './commands.ts';
-import { loadStudioContext, loadStudioContextForDir, updateCaptureConfigAtomic } from './config.ts';
+import {
+  loadStudioContext,
+  loadStudioContextForDir,
+  updateCaptureConfigAtomic,
+  updateTabsConfigAtomic,
+} from './config.ts';
 import { resolveSafeFile, streamFileWithRange } from './files.ts';
-import { listCaptures, listDataFiles, readSchemaFile, writeSchemaFile } from './gameData.ts';
+import {
+  listAllTuningFiles,
+  listCaptures,
+  listDataFiles,
+  readSchemaFile,
+  readTuningFile,
+  writeSchemaFile,
+  writeTuningFile,
+} from './gameData.ts';
 import { GameProcessManager } from './gameProcess.ts';
 import {
   readPipelinePayload,
   readProvenancePayload,
   writePipelineConfigAtomic,
 } from './pipeline.ts';
-import { createNewProject, discoverProjects, recordProjectOpened } from './projects.ts';
-import type { CreateProjectRequest, ProjectsListPayload, StudioConfig } from '../src/shared/types.ts';
+import {
+  attachExistingProject,
+  createNewProject,
+  discoverProjects,
+  inspectExistingProject,
+  recordProjectOpened,
+} from './projects.ts';
+import type {
+  AttachProjectRequest,
+  CreateProjectRequest,
+  ProjectsListPayload,
+  StudioConfig,
+} from '../src/shared/types.ts';
 import {
   deleteCaptureAnnotation,
   deleteLevelPin,
@@ -135,6 +159,17 @@ const server = http.createServer(async (req, res) => {
       const capture = updateCaptureConfigAtomic(ctx, body);
       return sendJson(res, 200, { capture, config: ctx.config });
     }
+    if (method === 'PUT' && pathname === '/api/config/tabs') {
+      const body = await readJsonBody(req);
+      if (!Array.isArray(body.tabs)) {
+        return sendJson(res, 400, { error: 'Expected tabs array' });
+      }
+      const tabs = updateTabsConfigAtomic(
+        ctx,
+        body.tabs.filter((t): t is string => typeof t === 'string')
+      );
+      return sendJson(res, 200, { tabs, config: ctx.config });
+    }
     if (method === 'GET' && pathname === '/api/projects') {
       return sendJson(res, 200, discoverProjects(ctx.gameDir));
     }
@@ -151,6 +186,21 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 201, {
         ...created,
         projects: discoverProjects(ctx.gameDir),
+      });
+    }
+    if (method === 'POST' && pathname === '/api/projects/inspect') {
+      const body = await readJsonBody(req);
+      const target = String(body.gameDir || '').trim();
+      if (!target) return sendJson(res, 400, { error: 'Missing gameDir' });
+      return sendJson(res, 200, inspectExistingProject(target));
+    }
+    if (method === 'POST' && pathname === '/api/projects/attach') {
+      const body = (await readJsonBody(req)) as unknown as AttachProjectRequest;
+      const attached = attachExistingProject(body);
+      const switched = await switchActiveProject(attached.gameDir);
+      return sendJson(res, 200, {
+        ...switched,
+        createdFiles: attached.createdFiles,
       });
     }
 
@@ -208,6 +258,16 @@ const server = http.createServer(async (req, res) => {
         ctx,
         cache,
         'combat_reviews',
+        body as Parameters<typeof updateSectionVerdict>[3]
+      );
+      return sendJson(res, 200, { ledger });
+    }
+    if (method === 'POST' && pathname === '/api/ledger/data') {
+      const body = await readJsonBody(req);
+      const ledger = updateSectionVerdict(
+        ctx,
+        cache,
+        'data_reviews',
         body as Parameters<typeof updateSectionVerdict>[3]
       );
       return sendJson(res, 200, { ledger });
@@ -357,20 +417,69 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, readProvenancePayload(ctx));
     }
 
+    // Universal Tuning Data Inspector (schema-agnostic JSON / auto-inferred RON / raw text)
+    if (method === 'GET' && pathname === '/api/data/all') {
+      const files = listAllTuningFiles(ctx);
+      return sendJson(res, 200, {
+        dataDir: ctx.config.dataDir,
+        files,
+      });
+    }
+    if (method === 'GET' && pathname === '/api/data/file') {
+      const rel = url.searchParams.get('path') || '';
+      if (!rel) return sendJson(res, 400, { error: 'Missing path query parameter' });
+      const doc = await readTuningFile(ctx, rel);
+      return sendJson(res, 200, doc);
+    }
+    if (method === 'PUT' && pathname === '/api/data/file') {
+      const body = await readJsonBody(req);
+      const doc = await writeTuningFile(ctx, {
+        path: String(body.path || ''),
+        mode: body.mode === 'structured' ? 'structured' : 'raw',
+        data: body.data,
+        rawText: typeof body.rawText === 'string' ? body.rawText : undefined,
+        codecKind: typeof body.codecKind === 'string' ? body.codecKind : undefined,
+      });
+      return sendJson(res, 200, doc);
+    }
+
     // Declarative Game Data (via Rust data_codec — zero TS RON parser!)
     if (method === 'GET' && pathname === '/api/data/levels') {
       const files = listDataFiles(ctx, 'levels');
-      const levels = await Promise.all(
-        files.map(async (rel) => ({ path: rel, data: await readSchemaFile(ctx, 'level', rel) }))
-      );
-      return sendJson(res, 200, { levels, captures: listCaptures(ctx) });
+      if (files.length === 0) {
+        return sendJson(res, 200, { levels: [], captures: listCaptures(ctx), missing: true });
+      }
+      try {
+        const levels = await Promise.all(
+          files.map(async (rel) => ({ path: rel, data: await readSchemaFile(ctx, 'level', rel) }))
+        );
+        return sendJson(res, 200, { levels, captures: listCaptures(ctx) });
+      } catch (err) {
+        return sendJson(res, 200, {
+          levels: [],
+          captures: listCaptures(ctx),
+          missing: true,
+          hint: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
     if (method === 'GET' && pathname === '/api/data/sprites') {
       const files = listDataFiles(ctx, 'sprites');
-      const sprites = await Promise.all(
-        files.map(async (rel) => ({ path: rel, data: await readSchemaFile(ctx, 'sprite', rel) }))
-      );
-      return sendJson(res, 200, { sprites });
+      if (files.length === 0) {
+        return sendJson(res, 200, { sprites: [], missing: true });
+      }
+      try {
+        const sprites = await Promise.all(
+          files.map(async (rel) => ({ path: rel, data: await readSchemaFile(ctx, 'sprite', rel) }))
+        );
+        return sendJson(res, 200, { sprites });
+      } catch (err) {
+        return sendJson(res, 200, {
+          sprites: [],
+          missing: true,
+          hint: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
     if (method === 'PUT' && pathname === '/api/data/sprites') {
       const body = await readJsonBody(req);
@@ -378,18 +487,41 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
     if (method === 'GET' && pathname === '/api/data/combat') {
-      const weapons = await readSchemaFile(ctx, 'weapons', 'combat/weapons.ron');
-      const enemies = await readSchemaFile(ctx, 'enemies', 'combat/enemies.ron');
-      return sendJson(res, 200, { weapons, enemies });
+      const combatFiles = listDataFiles(ctx, 'combat');
+      const weaponsRel = combatFiles.find((f) => /weapons\.(ron|json)$/i.test(f));
+      const enemiesRel = combatFiles.find((f) => /enemies\.(ron|json)$/i.test(f));
+      if (!weaponsRel) {
+        return sendJson(res, 200, {
+          weapons: { weapons: [] },
+          enemies: { enemies: [] },
+          missing: true,
+        });
+      }
+      try {
+        const weapons = await readSchemaFile(ctx, 'weapons', weaponsRel);
+        const enemies = enemiesRel
+          ? await readSchemaFile(ctx, 'enemies', enemiesRel)
+          : { enemies: [] };
+        return sendJson(res, 200, { weapons, enemies });
+      } catch (err) {
+        return sendJson(res, 200, {
+          weapons: { weapons: [] },
+          enemies: { enemies: [] },
+          missing: true,
+          hint: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
     if (method === 'PUT' && pathname === '/api/data/combat/weapons') {
       const body = await readJsonBody(req);
-      await writeSchemaFile(ctx, 'weapons', 'combat/weapons.ron', body);
+      const ext = ctx.config.dataFormat === 'json' ? 'json' : 'ron';
+      await writeSchemaFile(ctx, 'weapons', `combat/weapons.${ext}`, body);
       return sendJson(res, 200, { ok: true });
     }
     if (method === 'PUT' && pathname === '/api/data/combat/enemies') {
       const body = await readJsonBody(req);
-      await writeSchemaFile(ctx, 'enemies', 'combat/enemies.ron', body);
+      const ext = ctx.config.dataFormat === 'json' ? 'json' : 'ron';
+      await writeSchemaFile(ctx, 'enemies', `combat/enemies.${ext}`, body);
       return sendJson(res, 200, { ok: true });
     }
 

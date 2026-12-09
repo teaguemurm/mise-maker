@@ -64,6 +64,14 @@ export const GENRE_PRESETS: GenrePreset[] = [
     defaultTabs: ['assets'],
     defaultVisualStyle: 'minimal-procedural',
   },
+  {
+    id: 'other',
+    label: 'Other / Custom',
+    genre: 'other',
+    summary: 'Define your own genre or hybrid perspective (rhythm, detective, VR, etc.).',
+    defaultTabs: ['assets'],
+    defaultVisualStyle: 'other',
+  },
 ];
 
 export interface EnginePreset {
@@ -141,6 +149,11 @@ export const VISUAL_STYLE_PRESETS: VisualStylePreset[] = [
     label: 'Minimal / Geometric / Procedural',
     summary: 'Code-drawn shapes, typography, shaders, and minimal external art.',
   },
+  {
+    id: 'other',
+    label: 'Other / Custom Style',
+    summary: 'Describe your own visual direction (e.g. 1-bit dither, PS1 retro 3D, watercolor).',
+  },
 ];
 
 export interface SourcingTierChoice {
@@ -171,6 +184,7 @@ export const AUDIO_SCOPE_OPTIONS: Array<{ id: NewGameAudioScope; label: string; 
   { id: 'full', label: 'Full SFX + Music + Ambience', summary: 'Complete soundscape once gameplay locks in.' },
   { id: 'sfx-only', label: 'Core SFX Only', summary: 'Tactile UI and gameplay feedback without heavy music production.' },
   { id: 'minimal', label: 'Silent / Minimal Prototype', summary: 'Skip audio initially to focus 100% on core mechanics.' },
+  { id: 'other', label: 'Other / Custom', summary: 'Specify your own audio plan (e.g. voiceover, adaptive synth, rhythm stems).' },
 ];
 
 export const MILESTONE_OPTIONS: Array<{ id: NewGameMilestone; label: string; summary: string }> = [
@@ -183,6 +197,11 @@ export const MILESTONE_OPTIONS: Array<{ id: NewGameMilestone; label: string; sum
     id: 'vertical-slice',
     label: 'Art-Directed Vertical Slice',
     summary: 'Establish the visual palette, key assets, and one polished playable scene/encounter right away.',
+  },
+  {
+    id: 'other',
+    label: 'Other / Custom Milestone',
+    summary: 'Define your own first target (e.g. mechanics sandbox, dialogue prototype, shader test).',
   },
 ];
 
@@ -203,8 +222,10 @@ export function createDefaultProjectRequest(defaultParentDir = ''): CreateProjec
     slug: '',
     parentDir: defaultParentDir,
     genre: preset.genre,
+    customGenre: '',
     tabs: [...preset.defaultTabs],
     engine: 'bevy',
+    customEngine: '',
     dataFormat: 'json',
     sourcing: {
       allow_drive_reuse: true,
@@ -216,13 +237,18 @@ export function createDefaultProjectRequest(defaultParentDir = ''): CreateProjec
     defaultVisualTier: 'tier0-opensource',
     defaultAudioTier: 'tier0-opensource',
     visualStyle: preset.defaultVisualStyle,
+    customVisualStyle: '',
     audioScope: 'sfx-only',
+    customAudioScope: '',
     milestone: 'greybox-first',
+    customMilestone: '',
     enableCaptureHotkey: true,
     enableCaptureViews: true,
     enableBevyRemote: false,
     initGit: true,
     pitch: '',
+    referenceLinks: [],
+    referenceFiles: [],
   };
 }
 
@@ -230,14 +256,53 @@ function tierLabel(choices: SourcingTierChoice[], value: string): string {
   return choices.find((c) => c.value === value)?.label || value;
 }
 
+export function resolveGenreSlug(req: Pick<CreateProjectRequest, 'genre' | 'customGenre'>): string {
+  if (req.genre === 'other') {
+    const custom = (req.customGenre || '').trim();
+    if (!custom) return 'custom';
+    const slug = custom
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40);
+    return slug || 'custom';
+  }
+  return (req.genre || 'custom').trim();
+}
+
 export function buildKickoffPrompt(
   req: CreateProjectRequest,
-  paths: { gameDir: string; toolRoot: string }
+  paths: { gameDir: string; toolRoot: string; savedReferenceFiles?: Array<{ rel: string; note?: string }> }
 ): string {
   const engine = ENGINE_PRESETS[req.engine];
   const style = VISUAL_STYLE_PRESETS.find((v) => v.id === req.visualStyle);
   const audioScope = AUDIO_SCOPE_OPTIONS.find((a) => a.id === req.audioScope);
   const milestone = MILESTONE_OPTIONS.find((m) => m.id === req.milestone);
+
+  const genreDisplay =
+    req.genre === 'other' && req.customGenre?.trim()
+      ? `${req.customGenre.trim()} (\`${resolveGenreSlug(req)}\`)`
+      : `\`${resolveGenreSlug(req)}\``;
+
+  const engineDisplay =
+    req.engine === 'custom' && req.customEngine?.trim()
+      ? `${req.customEngine.trim()} (Custom)`
+      : engine.label;
+
+  const visualStyleDisplay =
+    req.visualStyle === 'other' && req.customVisualStyle?.trim()
+      ? `Custom — ${req.customVisualStyle.trim()}`
+      : `${style?.label || req.visualStyle} — ${style?.summary || ''}`;
+
+  const audioScopeDisplay =
+    req.audioScope === 'other' && req.customAudioScope?.trim()
+      ? `Custom — ${req.customAudioScope.trim()}`
+      : `${audioScope?.label || req.audioScope} — ${audioScope?.summary || ''}`;
+
+  const milestoneDisplay =
+    req.milestone === 'other' && req.customMilestone?.trim()
+      ? `**Custom Milestone** — ${req.customMilestone.trim()}`
+      : `**${milestone?.label || req.milestone}** — ${milestone?.summary || ''}`;
 
   const enabledSources: string[] = [];
   const disabledSources: string[] = [];
@@ -265,19 +330,41 @@ export function buildKickoffPrompt(
     '## My Game Idea',
     pitchBlock,
     '',
+  ];
+
+  const validLinks = (req.referenceLinks || []).filter((r) => r.urlOrTitle.trim().length > 0);
+  const savedFiles = paths.savedReferenceFiles || [];
+  if (validLinks.length > 0 || savedFiles.length > 0) {
+    lines.push('## Reference Material & Inspirations');
+    for (const ref of validLinks) {
+      const note = ref.note.trim() ? ` — ${ref.note.trim()}` : '';
+      lines.push(`- ${ref.urlOrTitle.trim()}${note}`);
+    }
+    if (savedFiles.length > 0) {
+      lines.push('- **Local reference files saved in repo** (inspect with `read_file` before designing or sourcing art):');
+      for (const f of savedFiles) {
+        const note = f.note?.trim() ? ` — ${f.note.trim()}` : '';
+        lines.push(`  - \`${f.rel}\`${note}`);
+      }
+    }
+    lines.push('- All references are also logged in `docs/REFERENCES.md`.');
+    lines.push('');
+  }
+
+  lines.push(
     '## Workspace & Director\'s Console Setup (Already Configured)',
     `- **Game Directory:** \`${paths.gameDir}\``,
     `- **Director's Console Tooling:** \`${paths.toolRoot}\` (shared asset tools live under \`${paths.toolRoot}/tools/\`)`,
     `- **Config Files Created:** \`studio.config.json\` and \`pipeline.config.json\` are already initialized in the game directory.`,
-    `- **Genre Tag:** \`${req.genre}\``,
-    `- **Engine / Stack:** ${engine.label}`,
+    `- **Genre:** ${genreDisplay}`,
+    `- **Engine / Stack:** ${engineDisplay}`,
     `- **Data Format:** \`${req.dataFormat}\`${
       req.dataFormat === 'json'
         ? ' (use clean JSON data files — do NOT build a `data_codec` RON bridge unless asked later)'
         : ' (expose a zero-Bevy `game_data` crate + `data_codec` binary matching `studio.config.json`)'
     }`,
-    `- **Active Studio Tabs:** \`assets\`, \`captures\`, \`pipeline\`${activeOptionalTabs.length ? `, ${activeOptionalTabs.map((t) => `\`${t}\``).join(', ')}` : ''}`,
-  ];
+    `- **Active Studio Tabs:** \`assets\`, \`tuning\`, \`captures\`, \`pipeline\`${activeOptionalTabs.length ? `, ${activeOptionalTabs.map((t) => `\`${t}\``).join(', ')}` : ''}`,
+  );
 
   if (disabledOptionalTabs.length > 0) {
     lines.push(
@@ -288,10 +375,10 @@ export function buildKickoffPrompt(
   lines.push(
     '',
     '## Asset Sourcing & Art Direction',
-    `- **Visual Style:** ${style?.label || req.visualStyle} — ${style?.summary || ''}`,
+    `- **Visual Style:** ${visualStyleDisplay}`,
     `- **Primary Visual Sourcing:** ${tierLabel(VISUAL_DEFAULT_TIERS, req.defaultVisualTier)}`,
     `- **Primary Audio Sourcing:** ${tierLabel(AUDIO_DEFAULT_TIERS, req.defaultAudioTier)}`,
-    `- **Audio Scope:** ${audioScope?.label || req.audioScope} — ${audioScope?.summary || ''}`,
+    `- **Audio Scope:** ${audioScopeDisplay}`,
     `- **Allowed Sources:** ${enabledSources.length ? enabledSources.join('; ') : 'Procedural / code-drawn only'}`,
   );
 
@@ -306,7 +393,7 @@ export function buildKickoffPrompt(
   lines.push(
     '',
     '## First Milestone & Workflow',
-    `- **Goal:** **${milestone?.label || req.milestone}** — ${milestone?.summary || ''}`,
+    `- **Goal:** ${milestoneDisplay}`,
     '- **Step 1 (Design Doc):** Create a concise living `docs/GAME_DESIGN.md` covering the core loop, player controls, camera/readability rules, and immediate Milestone 1 scope before writing heavy code.',
     `- **Step 2 (Playable Build):** Wire the project so the configured play command (${engine.playCmd ? `\`${engine.playCmd.join(' ')}\`` : 'in `studio.config.json`'}) launches cleanly from the Director's Console **▶ Play** button.`
   );

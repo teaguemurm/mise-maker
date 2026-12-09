@@ -43,6 +43,7 @@ function defaultLedger(): ReviewLedger {
     level_general_feedback: {},
     combat_reviews: {},
     capture_reviews: {},
+    data_reviews: {},
   };
 }
 
@@ -77,6 +78,10 @@ export function readLedgerSync(ledgerPath: string): ReviewLedger {
         parsed.capture_reviews && typeof parsed.capture_reviews === 'object'
           ? parsed.capture_reviews
           : {},
+      data_reviews:
+        parsed.data_reviews && typeof parsed.data_reviews === 'object'
+          ? parsed.data_reviews
+          : {},
     };
   } catch {
     return defaultLedger();
@@ -101,6 +106,7 @@ export function writeLedgerAtomic(ledgerPath: string, ledger: ReviewLedger): Rev
     level_general_feedback: ledger.level_general_feedback || {},
     combat_reviews: ledger.combat_reviews || {},
     capture_reviews: ledger.capture_reviews || {},
+    data_reviews: ledger.data_reviews || {},
   };
   const tmp = `${ledgerPath}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', 'utf-8');
@@ -199,7 +205,7 @@ export function updateAssetVerdict(
 export function updateSectionVerdict(
   ctx: ResolvedStudioContext,
   cache: LedgerStateCache,
-  section: 'animation_reviews' | 'combat_reviews' | 'level_entity_reviews',
+  section: 'animation_reviews' | 'combat_reviews' | 'level_entity_reviews' | 'data_reviews',
   payload: { key: string; status?: ReviewStatus; tags?: string[]; note?: string }
 ): ReviewLedger {
   if (!payload.key) throw new Error('Missing review key');

@@ -7,6 +7,7 @@ export interface ProjectSwitcherProps {
   projectsApi: ProjectsApi;
   onSwitchProject: (gameDir: string) => Promise<void>;
   onOpenNewGame: () => void;
+  onOpenAttachProject: () => void;
 }
 
 function formatGenreShort(raw: string): string {
@@ -30,10 +31,9 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
   projectsApi,
   onSwitchProject,
   onOpenNewGame,
+  onOpenAttachProject,
 }) => {
   const [open, setOpen] = useState(false);
-  const [showCustomPath, setShowCustomPath] = useState(false);
-  const [customPath, setCustomPath] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
@@ -67,18 +67,9 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
     try {
       await onSwitchProject(gameDir);
       setOpen(false);
-      setShowCustomPath(false);
-      setCustomPath('');
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : String(err));
     }
-  };
-
-  const handleOpenCustom = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = customPath.trim();
-    if (!trimmed) return;
-    await handleSelect(trimmed);
   };
 
   return (
@@ -231,67 +222,41 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
             </div>
           )}
 
-          {showCustomPath ? (
-            <form onSubmit={(e) => void handleOpenCustom(e)} style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4, borderTop: '1px solid var(--border-subtle)' }}>
-              <input
-                type="text"
-                autoFocus
-                placeholder="/path/to/game-folder (with studio.config.json)"
-                value={customPath}
-                onChange={(e) => setCustomPath(e.target.value)}
-                className="mono"
-                style={{ width: '100%', fontSize: 11 }}
-              />
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() => {
-                    setShowCustomPath(false);
-                    setLocalError(null);
-                  }}
-                  style={{ fontSize: 11, padding: '3px 8px' }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={!customPath.trim() || projectsApi.switching}
-                  style={{ fontSize: 11, padding: '3px 10px' }}
-                >
-                  Open
-                </button>
-              </div>
-            </form>
-          ) : (
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-                paddingTop: 6,
-                borderTop: '1px solid var(--border-subtle)',
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+              paddingTop: 6,
+              borderTop: '1px solid var(--border-subtle)',
+            }}
+          >
+            <button
+              className="primary"
+              onClick={() => {
+                setOpen(false);
+                onOpenNewGame();
               }}
+              style={{ width: '100%', justifyContent: 'center', padding: '7px 10px', fontSize: 12 }}
             >
-              <button
-                className="primary"
-                onClick={() => {
-                  setOpen(false);
-                  onOpenNewGame();
-                }}
-                style={{ width: '100%', justifyContent: 'center', padding: '7px 10px', fontSize: 12 }}
-              >
-                + New Game…
-              </button>
-              <button
-                className="ghost"
-                onClick={() => setShowCustomPath(true)}
-                style={{ width: '100%', justifyContent: 'center', padding: '4px 8px', fontSize: 11 }}
-              >
-                Open another folder path…
-              </button>
-            </div>
-          )}
+              + New Game…
+            </button>
+            <button
+              className="ghost"
+              onClick={() => {
+                setOpen(false);
+                onOpenAttachProject();
+              }}
+              style={{ width: '100%', justifyContent: 'center', gap: 6, padding: '5px 8px', fontSize: 11.5 }}
+            >
+              <span>Attach Existing Folder…</span>
+              {projectsApi.unattachedSiblings.length > 0 && (
+                <span className="pill pill-unreviewed" style={{ fontSize: 9.5, padding: '0 5px' }}>
+                  {projectsApi.unattachedSiblings.length} found
+                </span>
+              )}
+            </button>
+          </div>
         </div>
       )}
     </div>

@@ -2,6 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import type { TuningFileDocument, TuningFileSummary } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
 
 const execFileAsync = promisify(execFile);
@@ -76,12 +77,258 @@ export async function writeSchemaFile(
 }
 
 function resolveSafeDataPath(ctx: ResolvedStudioContext, relDataPath: string): string {
+  if (!fs.existsSync(ctx.dataDir)) {
+    throw Object.assign(new Error(`Data directory not found: ${ctx.config.dataDir}`), { statusCode: 404 });
+  }
   const root = fs.realpathSync(ctx.dataDir);
   const candidate = path.resolve(root, relDataPath);
   if (candidate !== root && !candidate.startsWith(root + path.sep)) {
     throw Object.assign(new Error('Data path traversal denied'), { statusCode: 403 });
   }
   return candidate;
+}
+
+const TUNING_EXTS = new Set(['.json', '.ron', '.toml', '.yaml', '.yml']);
+
+function singularizeFolder(name: string): string {
+  if (name.endsWith('ies') && name.length > 3) return name.slice(0, -3) + 'y';
+  if (name.endsWith('s') && name.length > 2) return name.slice(0, -1);
+  return name;
+}
+
+export function inferCodecKinds(ctx: ResolvedStudioContext, relDataPath: string): string[] {
+  const normalizedRel = relDataPath.replace(/\\/g, '/').replace(/^\/+/, '');
+  const out: string[] = [];
+  const add = (k?: string) => {
+    const clean = (k || '').trim().toLowerCase();
+    if (clean && !out.includes(clean)) out.push(clean);
+  };
+
+  if (ctx.config.codec?.kinds?.[normalizedRel]) {
+    add(ctx.config.codec.kinds[normalizedRel]);
+  }
+  const ext = path.posix.extname(normalizedRel);
+  const stem = path.posix.basename(normalizedRel, ext);
+  add(stem);
+
+  const dir = path.posix.dirname(normalizedRel);
+  if (dir && dir !== '.') {
+    const parent = path.posix.basename(dir);
+    add(singularizeFolder(parent));
+    add(parent);
+  }
+
+  return out;
+}
+
+export function listAllTuningFiles(ctx: ResolvedStudioContext): TuningFileSummary[] {
+  if (!fs.existsSync(ctx.dataDir)) return [];
+  const root = fs.realpathSync(ctx.dataDir);
+  const results: TuningFileSummary[] = [];
+
+  const walk = (cur: string, depth: number) => {
+    if (depth > 5 || results.length >= 250) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(cur, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const ent of entries) {
+      if (results.length >= 250) return;
+      if (ent.name.startsWith('.') || ent.name.endsWith('.tmp')) continue;
+      const full = path.join(cur, ent.name);
+      if (ent.isDirectory()) {
+        walk(full, depth + 1);
+      } else if (ent.isFile()) {
+        const ext = path.extname(ent.name).toLowerCase();
+        if (!TUNING_EXTS.has(ext)) continue;
+        const st = fs.statSync(full);
+        const rel = path.relative(root, full).split(path.sep).join('/');
+        const folder = path.posix.dirname(rel) === '.' ? '' : path.posix.dirname(rel);
+        results.push({
+          rel,
+          name: ent.name,
+          folder,
+          ext: ext.slice(1),
+          sizeBytes: st.size,
+          mtimeMs: st.mtimeMs,
+        });
+      }
+    }
+  };
+
+  walk(root, 0);
+  results.sort((a, b) => a.rel.localeCompare(b.rel));
+  return results;
+}
+
+function detectTuningFormat(fullPath: string): TuningFileDocument['format'] {
+  const ext = path.extname(fullPath).toLowerCase();
+  if (ext === '.json') return 'json';
+  if (ext === '.ron') return 'ron';
+  if (ext === '.toml') return 'toml';
+  if (ext === '.yaml' || ext === '.yml') return 'yaml';
+  return 'text';
+}
+
+export async function readTuningFile(
+  ctx: ResolvedStudioContext,
+  relDataPath: string
+): Promise<TuningFileDocument> {
+  const fullPath = resolveSafeDataPath(ctx, relDataPath);
+  if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
+    throw Object.assign(new Error(`Data file not found: ${relDataPath}`), { statusCode: 404 });
+  }
+  const rawText = fs.readFileSync(fullPath, 'utf-8');
+  const format = detectTuningFormat(fullPath);
+
+  if (format === 'json') {
+    try {
+      const data = JSON.parse(rawText);
+      return { rel: relDataPath, format, mode: 'structured', data, rawText };
+    } catch (err) {
+      return {
+        rel: relDataPath,
+        format,
+        mode: 'raw',
+        rawText,
+        warning: `Invalid JSON syntax (${err instanceof Error ? err.message : String(err)}) — opened in raw mode.`,
+      };
+    }
+  }
+
+  if (format === 'ron') {
+    if (!ctx.config.codec?.bin) {
+      return {
+        rel: relDataPath,
+        format,
+        mode: 'raw',
+        rawText,
+        warning: 'No data_codec configured in studio.config.json — editing raw RON directly.',
+      };
+    }
+
+    let binPath: string;
+    try {
+      binPath = await ensureCodecBinary(ctx);
+    } catch (err) {
+      return {
+        rel: relDataPath,
+        format,
+        mode: 'raw',
+        rawText,
+        warning: `data_codec unavailable (${err instanceof Error ? err.message : String(err)}) — editing raw RON directly.`,
+      };
+    }
+
+    const candidates = inferCodecKinds(ctx, relDataPath);
+    for (const kind of candidates) {
+      try {
+        const { stdout } = await execFileAsync(binPath, ['ron2json', kind, fullPath], {
+          cwd: ctx.gameDir,
+          maxBuffer: 10 * 1024 * 1024,
+        });
+        const data = JSON.parse(stdout);
+        return {
+          rel: relDataPath,
+          format,
+          mode: 'structured',
+          codecKind: kind,
+          data,
+          rawText,
+        };
+      } catch {
+        // try next inferred kind
+      }
+    }
+
+    return {
+      rel: relDataPath,
+      format,
+      mode: 'raw',
+      rawText,
+      warning: `data_codec did not recognize schema kind (tried: ${candidates.join(', ')}) — editing raw RON directly.`,
+    };
+  }
+
+  return {
+    rel: relDataPath,
+    format,
+    mode: 'raw',
+    rawText,
+  };
+}
+
+export async function writeTuningFile(
+  ctx: ResolvedStudioContext,
+  payload: {
+    path: string;
+    mode: 'structured' | 'raw';
+    data?: unknown;
+    rawText?: string;
+    codecKind?: string;
+  }
+): Promise<TuningFileDocument> {
+  const relDataPath = String(payload.path || '').trim();
+  if (!relDataPath) {
+    throw Object.assign(new Error('Missing data file path'), { statusCode: 400 });
+  }
+  const fullPath = resolveSafeDataPath(ctx, relDataPath);
+  const format = detectTuningFormat(fullPath);
+
+  if (payload.mode === 'structured') {
+    if (format === 'json') {
+      const jsonText = JSON.stringify(payload.data, null, 2) + '\n';
+      const tmp = `${fullPath}.tmp`;
+      fs.writeFileSync(tmp, jsonText, 'utf-8');
+      fs.renameSync(tmp, fullPath);
+      return readTuningFile(ctx, relDataPath);
+    }
+    if (format === 'ron') {
+      const kind = (payload.codecKind || '').trim() || inferCodecKinds(ctx, relDataPath)[0];
+      if (!kind) {
+        throw Object.assign(new Error('Missing codecKind for structured RON write'), { statusCode: 400 });
+      }
+      const binPath = await ensureCodecBinary(ctx);
+      const jsonText = JSON.stringify(payload.data, null, 2) + '\n';
+      await new Promise<void>((resolve, reject) => {
+        const child = spawn(binPath, ['json2ron', kind, fullPath], { cwd: ctx.gameDir });
+        let stderr = '';
+        child.stderr.on('data', (d) => {
+          stderr += String(d);
+        });
+        child.on('error', reject);
+        child.on('close', (code) => {
+          if (code === 0) resolve();
+          else reject(Object.assign(new Error(stderr.trim() || `data_codec exited with code ${code}`), { statusCode: 400 }));
+        });
+        child.stdin.write(jsonText);
+        child.stdin.end();
+      });
+      return readTuningFile(ctx, relDataPath);
+    }
+    throw Object.assign(new Error(`Structured write is not supported for .${format} files; use raw mode.`), {
+      statusCode: 400,
+    });
+  }
+
+  const rawText = String(payload.rawText ?? '');
+  if (format === 'json') {
+    try {
+      JSON.parse(rawText);
+    } catch (err) {
+      throw Object.assign(
+        new Error(`Invalid JSON: ${err instanceof Error ? err.message : String(err)}`),
+        { statusCode: 400 }
+      );
+    }
+  }
+  const normalized = rawText.endsWith('\n') ? rawText : rawText + '\n';
+  const tmp = `${fullPath}.tmp`;
+  fs.writeFileSync(tmp, normalized, 'utf-8');
+  fs.renameSync(tmp, fullPath);
+  return readTuningFile(ctx, relDataPath);
 }
 
 export function listDataFiles(ctx: ResolvedStudioContext, subdir: string): string[] {
