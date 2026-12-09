@@ -508,7 +508,7 @@ export function useReviewLedger(): ReviewLedgerApi {
       ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim().length > 0
     );
     if (combatEntries.length > 0) {
-      lines.push(`### Melee Timing Lab Feedback (${combatEntries.length} items)`);
+      lines.push(`### Action & Feel Lab Feedback (${combatEntries.length} items)`);
       for (const [key, v] of combatEntries) {
         lines.push(`- \`${key}\` [**${v.status}**] ${v.tags.length ? `(${v.tags.join(', ')}) ` : ''}${v.note || ''}`);
       }

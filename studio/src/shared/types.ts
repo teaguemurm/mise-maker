@@ -313,6 +313,7 @@ export interface SpriteSheetDef {
 export interface AttackStepDef {
   id: string;
   name: string;
+  kind?: 'melee' | 'ranged' | 'ability';
   damage: number;
   stagger: number;
   stamina_cost: number;
@@ -324,6 +325,13 @@ export interface AttackStepDef {
   recovery_frames: number;
   cancel_from_frame: number;
   dash_lunge_px: number;
+  projectile_speed?: number;
+  spread_deg?: number;
+  pellet_count?: number;
+  burst_count?: number;
+  cooldown_frames?: number;
+  reload_frames?: number;
+  aoe_radius?: number;
   sfx_swing: string;
   sfx_hit: string;
 }
