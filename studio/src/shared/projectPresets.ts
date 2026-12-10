@@ -349,7 +349,9 @@ export function buildKickoffPrompt(
   const activeOptionalTabs = allOptionalTabs.filter((t) => req.tabs.includes(t));
   const disabledOptionalTabs = allSchemaLabs.filter((t) => !req.tabs.includes(t));
 
-  const activeLabContracts: string[] = [];
+  const activeLabContracts: string[] = [
+    `\`${paths.toolRoot}/docs/agent/PERFORMANCE.md\``,
+  ];
   if (req.tabs.includes('simulations')) activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/SIMULATIONS.md\``);
   if (req.tabs.includes('combat')) activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/ACTION_FEEL.md\``);
   if (req.tabs.includes('narrative')) activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/NARRATIVE.md\``);

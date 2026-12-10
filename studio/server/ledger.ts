@@ -76,6 +76,7 @@ function defaultLedger(): ReviewLedger {
     design_reviews: {},
     simulation_reviews: {},
     narrative_reviews: {},
+    perf_reviews: {},
     custom_reviews: {},
   };
 }
@@ -127,6 +128,10 @@ export function readLedgerSync(ledgerPath: string): ReviewLedger {
         parsed.narrative_reviews && typeof parsed.narrative_reviews === 'object'
           ? parsed.narrative_reviews
           : {},
+      perf_reviews:
+        parsed.perf_reviews && typeof parsed.perf_reviews === 'object'
+          ? parsed.perf_reviews
+          : {},
       custom_reviews:
         parsed.custom_reviews && typeof parsed.custom_reviews === 'object'
           ? parsed.custom_reviews
@@ -159,6 +164,7 @@ export function writeLedgerAtomic(ledgerPath: string, ledger: ReviewLedger): Rev
     design_reviews: ledger.design_reviews || {},
     simulation_reviews: ledger.simulation_reviews || {},
     narrative_reviews: ledger.narrative_reviews || {},
+    perf_reviews: ledger.perf_reviews || {},
     custom_reviews: ledger.custom_reviews || {},
   };
   const tmp = `${ledgerPath}.tmp`;
@@ -304,7 +310,8 @@ export function updateSectionVerdict(
     | 'data_reviews'
     | 'design_reviews'
     | 'simulation_reviews'
-    | 'narrative_reviews',
+    | 'narrative_reviews'
+    | 'perf_reviews',
   payload: { key: string; status?: ReviewStatus; tags?: string[]; note?: string }
 ): ReviewLedger {
   if (!payload.key) throw new Error('Missing review key');
@@ -337,7 +344,8 @@ export function deleteSectionVerdict(
     | 'data_reviews'
     | 'design_reviews'
     | 'simulation_reviews'
-    | 'narrative_reviews',
+    | 'narrative_reviews'
+    | 'perf_reviews',
   key: string
 ): ReviewLedger {
   if (!key) throw new Error('Missing review key');

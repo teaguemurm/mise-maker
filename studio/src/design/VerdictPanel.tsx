@@ -33,7 +33,7 @@ const AUDIO_TIERS = [
 ];
 
 const TAGS_BY_MODALITY: Record<
-  AssetModality | 'animation' | 'combat' | 'level_entity' | 'tuning' | 'simulation' | 'narrative',
+  AssetModality | 'animation' | 'combat' | 'level_entity' | 'tuning' | 'simulation' | 'narrative' | 'performance',
   string[]
 > = {
   visual: ['edge-fringe', 'seam-visible', 'color-off', 'silhouette', 'crop', 'too-noisy'],
@@ -45,12 +45,13 @@ const TAGS_BY_MODALITY: Record<
   tuning: ['too-high', 'too-low', 'pacing', 'balance', 'economy', 'feel'],
   simulation: ['overtuned', 'undertuned', 'swingy-rng', 'ai-smell', 'timeout', 'economy-trap'],
   narrative: ['pacing-slow', 'wall-of-text', 'out-of-character', 'choice-fake', 'tone-off', 'broken-flag'],
+  performance: ['cpu-spike', 'gpu-bound', 'draw-calls', 'gc-pause', 'memory-leak', 'oversized-asset', 'o-n2-loop', 'shader-cost'],
 };
 
 export interface VerdictPanelProps {
   title: string;
   subtitle?: string;
-  modality: AssetModality | 'animation' | 'combat' | 'level_entity' | 'tuning' | 'simulation' | 'narrative';
+  modality: AssetModality | 'animation' | 'combat' | 'level_entity' | 'tuning' | 'simulation' | 'narrative' | 'performance';
   status: ReviewStatus;
   tags: string[];
   note: string;

@@ -469,12 +469,45 @@ async function boot() {
   sfx.slash = new Audio('/assets/audio/slash.ogg');
   sfx.hit = new Audio('/assets/audio/hit.ogg');
   await loadData(true);
+  const perfStart = performance.now();
+  let perfBatch = [];
+  let lastPerfFlush = perfStart;
   let last = performance.now();
   const loop = (now) => {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
+    const t0 = performance.now();
     update(dt);
+    const t1 = performance.now();
     draw();
+    const t2 = performance.now();
+    if (!state.paused) {
+      const mem = performance.memory ? Math.round((performance.memory.usedJSHeapSize / (1024 * 1024)) * 10) / 10 : undefined;
+      const zone = state.player && state.player.x > 420 ? 'shrine_bridge' : 'courtyard';
+      perfBatch.push({
+        t_ms: Math.round((t2 - perfStart) * 10) / 10,
+        frame_ms: Math.round((t2 - t0) * 1000) / 1000,
+        phases: {
+          update_physics: Math.round((t1 - t0) * 1000) / 1000,
+          render_canvas: Math.round((t2 - t1) * 1000) / 1000,
+        },
+        entities: (state.player ? 1 : 0) + (state.knight ? 1 : 0) + state.bolts.length,
+        draw_calls: 18 + state.bolts.length * 2 + (state.slashFx > 0 ? 3 : 0),
+        room_id: zone,
+        scene: 'stage_01',
+        ...(mem !== undefined ? { mem_mb: mem } : {}),
+      });
+      if (t2 - lastPerfFlush >= 450 && perfBatch.length > 0) {
+        const frames = perfBatch;
+        perfBatch = [];
+        lastPerfFlush = t2;
+        void fetch(`${DIRECTOR_API}/api/perf/ingest`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ engine: 'canvas2d', scene: 'stage_01', target_fps: 60, frames }),
+        }).catch(() => {});
+      }
+    }
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);

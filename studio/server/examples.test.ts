@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { extractNarrativeGraph } from '../src/shared/narrativeGraph.ts';
+import { diffPerfRuns } from '../src/shared/perfAnalysis.ts';
 import { diffSimulationRuns } from '../src/shared/simDiff.ts';
 import type {
   EnemiesFile,
@@ -20,9 +21,10 @@ import { getCompiledCustomTabBundle, listCustomTabs } from './customTabs.ts';
 import { readDesignWorkspacePayload } from './designAudit.ts';
 import { listAllTuningFiles, readSchemaFile, readTuningFile } from './gameData.ts';
 import { GameProcessManager } from './gameProcess.ts';
-import { rescanAssets } from './ledger.ts';
+import { rescanAssets, updateSectionVerdict } from './ledger.ts';
 import { scanAssetsNode } from './nodeAssetScanner.ts';
 import { readPipelinePayload, readProvenancePayload } from './pipeline.ts';
+import { auditAssetBudgets, listPerfRuns, readPerfRun } from './perf.ts';
 import { discoverProjects } from './projects.ts';
 import { listSimulationRuns, readSimulationRun } from './simulations.ts';
 
@@ -108,6 +110,15 @@ describe('bundled demo & test games (examples/)', () => {
       const design = await readDesignWorkspacePayload(ctx, { ledger, items, waveformCache: new Map() });
       assert.equal(design.gdd.exists, true);
       assert.equal(design.audit?.suggestions.length, 3);
+
+      // Pre-seeded performance snapshots & baseline diff
+      const perfRuns = listPerfRuns(ctx);
+      assert.equal(perfRuns.length, 2);
+      const perfCurr = readPerfRun(ctx, perfRuns[0].file);
+      const perfBase = readPerfRun(ctx, perfRuns[1].file);
+      const perfDiff = diffPerfRuns(perfCurr, perfBase);
+      assert.ok(perfDiff.deltas.p95_ms < 0, 'batched_particles should improve P95 over baseline');
+      assert.ok(perfDiff.deltas.hitch_count < 0, 'batched_particles should reduce hitches');
 
       // Playable web server launches cleanly, reports running state & local URL, and stops cleanly
       const proc = new GameProcessManager(ctx);
@@ -200,13 +211,33 @@ describe('bundled demo & test games (examples/)', () => {
       const mods = new Set(items.map((i) => i.modality));
       assert.ok(mods.has('visual') && mods.has('audio') && mods.has('model'), 'Lantern Ward should exercise visual, audio, and 3D model modalities');
 
-      // Also verify full rescanAssets() (python-uv when available) normalizes .glb to modality 'model' & preserves narrative/design reviews
-      const fullScan = await rescanAssets(ctx, { ledger, items, waveformCache: new Map() });
+      // Also verify full rescanAssets() (python-uv when available) normalizes .glb to modality 'model' & preserves narrative/design/perf reviews
+      const scanCache = { ledger, items, waveformCache: new Map() };
+      updateSectionVerdict(ctx, scanCache, 'perf_reviews', {
+        key: 'lantern::budget::test',
+        status: 'edit',
+        tags: ['oversized-asset'],
+        note: 'Preserve perf_reviews across uv rescan',
+      });
+      const fullScan = await rescanAssets(ctx, scanCache);
       const glbItem = fullScan.items.find((i) => i.rel.endsWith('relic_chest.glb'));
       assert.ok(glbItem, 'relic_chest.glb should appear in rescanAssets');
       assert.equal(glbItem.modality, 'model', 'relic_chest.glb must have modality "model"');
       assert.ok(Object.keys(fullScan.ledger.narrative_reviews).length >= 2, 'rescanAssets must preserve narrative_reviews');
       assert.ok(Object.keys(fullScan.ledger.design_reviews).length >= 1, 'rescanAssets must preserve design_reviews');
+      assert.equal(
+        fullScan.ledger.perf_reviews['lantern::budget::test']?.status,
+        'edit',
+        'rescanAssets must preserve perf_reviews'
+      );
+
+      // Static multi-modality asset budget audit (visual + audio + 3D GLB)
+      const budgetReport = auditAssetBudgets(ctx);
+      assert.ok(budgetReport.totals.visual_count > 0);
+      assert.ok(budgetReport.totals.audio_count > 0);
+      assert.ok(budgetReport.totals.model_count > 0);
+      const glbBudget = budgetReport.items.find((i) => i.rel.endsWith('relic_chest.glb'));
+      assert.ok(glbBudget && (glbBudget.mesh_count ?? 0) >= 1, 'GLB budget audit should parse mesh count');
 
       // Narrative Graph: clean dialogue + WIP quest with linter issues
       const innDoc = await readTuningFile(ctx, 'dialogue/innkeeper.json');

@@ -45,7 +45,7 @@ function makeTempGame(extraConfig: Record<string, unknown> = {}): string {
 
 describe('workspace modules config', () => {
   it('always preserves core tabs, preserves valid custom tab slugs, and filters invalid IDs', () => {
-    assert.deepEqual(normalizeTabsList([]), ['assets', 'tuning', 'captures', 'pipeline']);
+    assert.deepEqual(normalizeTabsList([]), ['assets', 'tuning', 'captures', 'performance', 'pipeline']);
     assert.deepEqual(normalizeTabsList(['combat', 'deck-balancer', '../bad', 'INVALID!', 'sprites']), [
       'assets',
       'tuning',
@@ -53,6 +53,7 @@ describe('workspace modules config', () => {
       'combat',
       'deck-balancer',
       'captures',
+      'performance',
       'pipeline',
     ]);
   });
@@ -62,10 +63,10 @@ describe('workspace modules config', () => {
     try {
       const ctx = loadStudioContextForDir(dir);
       const updated = updateTabsConfigAtomic(ctx, ['levels', 'combat']);
-      assert.deepEqual(updated, ['assets', 'tuning', 'levels', 'combat', 'captures', 'pipeline']);
+      assert.deepEqual(updated, ['assets', 'tuning', 'levels', 'combat', 'captures', 'performance', 'pipeline']);
 
       const reloaded = loadStudioContextForDir(dir);
-      assert.deepEqual(reloaded.config.tabs, ['assets', 'tuning', 'levels', 'combat', 'captures', 'pipeline']);
+      assert.deepEqual(reloaded.config.tabs, ['assets', 'tuning', 'levels', 'combat', 'captures', 'performance', 'pipeline']);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

@@ -112,7 +112,7 @@ export function resolveGameDir(argv: string[] = process.argv.slice(2)): string {
   );
 }
 
-export const CORE_TAB_IDS = ['assets', 'tuning', 'captures', 'pipeline'] as const;
+export const CORE_TAB_IDS = ['assets', 'tuning', 'captures', 'performance', 'pipeline'] as const;
 export const OPTIONAL_LAB_TAB_IDS = ['design', 'balance', 'simulations', 'narrative', 'sprites', 'levels', 'combat'] as const;
 const CORE_TAB_SET = new Set<string>(CORE_TAB_IDS);
 const OPTIONAL_LAB_SET = new Set<string>(OPTIONAL_LAB_TAB_IDS);
@@ -136,7 +136,7 @@ export function normalizeTabsList(rawTabs?: unknown): string[] {
       ordered.push(id);
     }
   }
-  ordered.push('captures', 'pipeline');
+  ordered.push('captures', 'performance', 'pipeline');
   return ordered;
 }
 

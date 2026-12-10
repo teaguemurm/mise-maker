@@ -1,0 +1,1957 @@
+{
+  "version": 1,
+  "label": "baseline_stage01",
+  "created_at": "2026-04-01T14:00:00.000Z",
+  "source": "benchmark",
+  "target_fps": 60,
+  "engine": "canvas2d",
+  "scene": "stage_01",
+  "git": {
+    "sha": "7e01f06",
+    "branch": "main",
+    "dirty": false
+  },
+  "frames": [
+    {
+      "t_ms": 0,
+      "frame_ms": 9.8,
+      "phases": {
+        "physics": 1.6,
+        "ai": 1.1,
+        "particles": 2.1,
+        "render": 4.5
+      },
+      "entities": 14,
+      "draw_calls": 30,
+      "particles": 28,
+      "mem_mb": 44,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 16.7,
+      "frame_ms": 10.02,
+      "phases": {
+        "physics": 1.64,
+        "ai": 1.1,
+        "particles": 2.13,
+        "render": 4.65
+      },
+      "entities": 14,
+      "draw_calls": 30,
+      "particles": 29,
+      "mem_mb": 44,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 33.3,
+      "frame_ms": 10.24,
+      "phases": {
+        "physics": 1.69,
+        "ai": 1.1,
+        "particles": 2.16,
+        "render": 4.79
+      },
+      "entities": 14,
+      "draw_calls": 30,
+      "particles": 30,
+      "mem_mb": 44.1,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 50,
+      "frame_ms": 10.42,
+      "phases": {
+        "physics": 1.72,
+        "ai": 1.1,
+        "particles": 2.19,
+        "render": 4.91
+      },
+      "entities": 14,
+      "draw_calls": 31,
+      "particles": 31,
+      "mem_mb": 44.1,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 66.7,
+      "frame_ms": 10.57,
+      "phases": {
+        "physics": 1.75,
+        "ai": 1.1,
+        "particles": 2.22,
+        "render": 5
+      },
+      "entities": 14,
+      "draw_calls": 31,
+      "particles": 32,
+      "mem_mb": 44.1,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 83.4,
+      "frame_ms": 10.7,
+      "phases": {
+        "physics": 1.77,
+        "ai": 1.1,
+        "particles": 2.26,
+        "render": 5.07
+      },
+      "entities": 14,
+      "draw_calls": 31,
+      "particles": 33,
+      "mem_mb": 44.1,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 100,
+      "frame_ms": 10.77,
+      "phases": {
+        "physics": 1.78,
+        "ai": 1.1,
+        "particles": 2.29,
+        "render": 5.1
+      },
+      "entities": 14,
+      "draw_calls": 32,
+      "particles": 34,
+      "mem_mb": 44.2,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 116.7,
+      "frame_ms": 10.79,
+      "phases": {
+        "physics": 1.78,
+        "ai": 1.1,
+        "particles": 2.32,
+        "render": 5.09
+      },
+      "entities": 14,
+      "draw_calls": 32,
+      "particles": 35,
+      "mem_mb": 44.2,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 133.4,
+      "frame_ms": 10.76,
+      "phases": {
+        "physics": 1.76,
+        "ai": 1.1,
+        "particles": 2.35,
+        "render": 5.05
+      },
+      "entities": 14,
+      "draw_calls": 32,
+      "particles": 36,
+      "mem_mb": 44.2,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 150,
+      "frame_ms": 10.69,
+      "phases": {
+        "physics": 1.74,
+        "ai": 1.1,
+        "particles": 2.38,
+        "render": 4.97
+      },
+      "entities": 14,
+      "draw_calls": 32,
+      "particles": 37,
+      "mem_mb": 44.3,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 166.7,
+      "frame_ms": 10.59,
+      "phases": {
+        "physics": 1.71,
+        "ai": 1.1,
+        "particles": 2.42,
+        "render": 4.86
+      },
+      "entities": 14,
+      "draw_calls": 33,
+      "particles": 38,
+      "mem_mb": 44.3,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 183.4,
+      "frame_ms": 10.45,
+      "phases": {
+        "physics": 1.67,
+        "ai": 1.1,
+        "particles": 2.45,
+        "render": 4.73
+      },
+      "entities": 14,
+      "draw_calls": 33,
+      "particles": 39,
+      "mem_mb": 44.3,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 200,
+      "frame_ms": 10.29,
+      "phases": {
+        "physics": 1.63,
+        "ai": 1.1,
+        "particles": 2.48,
+        "render": 4.58
+      },
+      "entities": 14,
+      "draw_calls": 33,
+      "particles": 40,
+      "mem_mb": 44.4,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 216.7,
+      "frame_ms": 10.29,
+      "phases": {
+        "physics": 1.62,
+        "ai": 1.1,
+        "particles": 2.51,
+        "render": 4.56
+      },
+      "entities": 14,
+      "draw_calls": 33,
+      "particles": 41,
+      "mem_mb": 44.4,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 233.4,
+      "frame_ms": 10.51,
+      "phases": {
+        "physics": 1.66,
+        "ai": 1.1,
+        "particles": 2.54,
+        "render": 4.71
+      },
+      "entities": 14,
+      "draw_calls": 34,
+      "particles": 42,
+      "mem_mb": 44.4,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 250.1,
+      "frame_ms": 10.24,
+      "phases": {
+        "physics": 1.7,
+        "ai": 1.1,
+        "particles": 2.1,
+        "render": 4.84
+      },
+      "entities": 14,
+      "draw_calls": 30,
+      "particles": 28,
+      "mem_mb": 44.5,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 266.7,
+      "frame_ms": 10.42,
+      "phases": {
+        "physics": 1.74,
+        "ai": 1.1,
+        "particles": 2.13,
+        "render": 4.95
+      },
+      "entities": 14,
+      "draw_calls": 30,
+      "particles": 29,
+      "mem_mb": 44.5,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 283.4,
+      "frame_ms": 10.56,
+      "phases": {
+        "physics": 1.76,
+        "ai": 1.1,
+        "particles": 2.16,
+        "render": 5.04
+      },
+      "entities": 14,
+      "draw_calls": 30,
+      "particles": 30,
+      "mem_mb": 44.5,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 300.1,
+      "frame_ms": 10.66,
+      "phases": {
+        "physics": 1.78,
+        "ai": 1.1,
+        "particles": 2.19,
+        "render": 5.09
+      },
+      "entities": 14,
+      "draw_calls": 31,
+      "particles": 31,
+      "mem_mb": 44.5,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 316.7,
+      "frame_ms": 10.7,
+      "phases": {
+        "physics": 1.78,
+        "ai": 1.1,
+        "particles": 2.22,
+        "render": 5.1
+      },
+      "entities": 14,
+      "draw_calls": 31,
+      "particles": 32,
+      "mem_mb": 44.6,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 333.4,
+      "frame_ms": 10.71,
+      "phases": {
+        "physics": 1.77,
+        "ai": 1.1,
+        "particles": 2.26,
+        "render": 5.08
+      },
+      "entities": 14,
+      "draw_calls": 31,
+      "particles": 33,
+      "mem_mb": 44.6,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 350.1,
+      "frame_ms": 10.66,
+      "phases": {
+        "physics": 1.75,
+        "ai": 1.1,
+        "particles": 2.29,
+        "render": 5.02
+      },
+      "entities": 14,
+      "draw_calls": 32,
+      "particles": 34,
+      "mem_mb": 44.6,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 366.7,
+      "frame_ms": 10.57,
+      "phases": {
+        "physics": 1.73,
+        "ai": 1.1,
+        "particles": 2.32,
+        "render": 4.92
+      },
+      "entities": 14,
+      "draw_calls": 32,
+      "particles": 35,
+      "mem_mb": 44.7,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 383.4,
+      "frame_ms": 10.44,
+      "phases": {
+        "physics": 1.69,
+        "ai": 1.1,
+        "particles": 2.35,
+        "render": 4.8
+      },
+      "entities": 14,
+      "draw_calls": 32,
+      "particles": 36,
+      "mem_mb": 44.7,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 400.1,
+      "frame_ms": 10.3,
+      "phases": {
+        "physics": 1.65,
+        "ai": 1.1,
+        "particles": 2.38,
+        "render": 4.67
+      },
+      "entities": 14,
+      "draw_calls": 32,
+      "particles": 37,
+      "mem_mb": 44.7,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 416.8,
+      "frame_ms": 10.15,
+      "phases": {
+        "physics": 1.61,
+        "ai": 1.1,
+        "particles": 2.42,
+        "render": 4.52
+      },
+      "entities": 14,
+      "draw_calls": 33,
+      "particles": 38,
+      "mem_mb": 44.8,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 433.4,
+      "frame_ms": 10.32,
+      "phases": {
+        "physics": 1.64,
+        "ai": 1.1,
+        "particles": 2.45,
+        "render": 4.63
+      },
+      "entities": 14,
+      "draw_calls": 33,
+      "particles": 39,
+      "mem_mb": 44.8,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 450.1,
+      "frame_ms": 10.53,
+      "phases": {
+        "physics": 1.68,
+        "ai": 1.1,
+        "particles": 2.48,
+        "render": 4.77
+      },
+      "entities": 14,
+      "draw_calls": 33,
+      "particles": 40,
+      "mem_mb": 44.8,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 466.8,
+      "frame_ms": 10.72,
+      "phases": {
+        "physics": 1.72,
+        "ai": 1.1,
+        "particles": 2.51,
+        "render": 4.89
+      },
+      "entities": 14,
+      "draw_calls": 33,
+      "particles": 41,
+      "mem_mb": 44.8,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 483.4,
+      "frame_ms": 10.88,
+      "phases": {
+        "physics": 1.75,
+        "ai": 1.1,
+        "particles": 2.54,
+        "render": 4.99
+      },
+      "entities": 14,
+      "draw_calls": 34,
+      "particles": 42,
+      "mem_mb": 44.9,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 500.1,
+      "frame_ms": 10.53,
+      "phases": {
+        "physics": 1.77,
+        "ai": 1.1,
+        "particles": 2.1,
+        "render": 5.06
+      },
+      "entities": 14,
+      "draw_calls": 30,
+      "particles": 28,
+      "mem_mb": 44.9,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 516.8,
+      "frame_ms": 10.61,
+      "phases": {
+        "physics": 1.78,
+        "ai": 1.1,
+        "particles": 2.13,
+        "render": 5.1
+      },
+      "entities": 14,
+      "draw_calls": 30,
+      "particles": 29,
+      "mem_mb": 44.9,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 533.4,
+      "frame_ms": 10.63,
+      "phases": {
+        "physics": 1.78,
+        "ai": 1.1,
+        "particles": 2.16,
+        "render": 5.09
+      },
+      "entities": 14,
+      "draw_calls": 30,
+      "particles": 30,
+      "mem_mb": 45,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 550.1,
+      "frame_ms": 10.61,
+      "phases": {
+        "physics": 1.77,
+        "ai": 1.1,
+        "particles": 2.19,
+        "render": 5.05
+      },
+      "entities": 14,
+      "draw_calls": 31,
+      "particles": 31,
+      "mem_mb": 45,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 566.8,
+      "frame_ms": 10.54,
+      "phases": {
+        "physics": 1.74,
+        "ai": 1.1,
+        "particles": 2.22,
+        "render": 4.98
+      },
+      "entities": 14,
+      "draw_calls": 31,
+      "particles": 32,
+      "mem_mb": 45,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 583.5,
+      "frame_ms": 10.44,
+      "phases": {
+        "physics": 1.71,
+        "ai": 1.1,
+        "particles": 2.26,
+        "render": 4.87
+      },
+      "entities": 14,
+      "draw_calls": 31,
+      "particles": 33,
+      "mem_mb": 45,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 600.1,
+      "frame_ms": 10.31,
+      "phases": {
+        "physics": 1.67,
+        "ai": 1.1,
+        "particles": 2.29,
+        "render": 4.75
+      },
+      "entities": 14,
+      "draw_calls": 32,
+      "particles": 34,
+      "mem_mb": 45.1,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 616.8,
+      "frame_ms": 10.15,
+      "phases": {
+        "physics": 1.63,
+        "ai": 1.1,
+        "particles": 2.32,
+        "render": 4.6
+      },
+      "entities": 14,
+      "draw_calls": 32,
+      "particles": 35,
+      "mem_mb": 45.1,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 633.5,
+      "frame_ms": 10.11,
+      "phases": {
+        "physics": 1.61,
+        "ai": 1.1,
+        "particles": 2.35,
+        "render": 4.55
+      },
+      "entities": 14,
+      "draw_calls": 32,
+      "particles": 36,
+      "mem_mb": 45.1,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 650.1,
+      "frame_ms": 10.33,
+      "phases": {
+        "physics": 1.66,
+        "ai": 1.1,
+        "particles": 2.38,
+        "render": 4.69
+      },
+      "entities": 14,
+      "draw_calls": 32,
+      "particles": 37,
+      "mem_mb": 45.2,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 666.8,
+      "frame_ms": 10.55,
+      "phases": {
+        "physics": 1.7,
+        "ai": 1.1,
+        "particles": 2.42,
+        "render": 4.83
+      },
+      "entities": 14,
+      "draw_calls": 33,
+      "particles": 38,
+      "mem_mb": 45.2,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 683.5,
+      "frame_ms": 10.72,
+      "phases": {
+        "physics": 1.73,
+        "ai": 1.1,
+        "particles": 2.45,
+        "render": 4.94
+      },
+      "entities": 14,
+      "draw_calls": 33,
+      "particles": 39,
+      "mem_mb": 45.2,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 700.1,
+      "frame_ms": 10.87,
+      "phases": {
+        "physics": 1.76,
+        "ai": 1.1,
+        "particles": 2.48,
+        "render": 5.03
+      },
+      "entities": 14,
+      "draw_calls": 33,
+      "particles": 40,
+      "mem_mb": 45.3,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 716.8,
+      "frame_ms": 10.96,
+      "phases": {
+        "physics": 1.77,
+        "ai": 1.1,
+        "particles": 2.51,
+        "render": 5.08
+      },
+      "entities": 14,
+      "draw_calls": 33,
+      "particles": 41,
+      "mem_mb": 45.3,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 733.5,
+      "frame_ms": 11.02,
+      "phases": {
+        "physics": 1.78,
+        "ai": 1.1,
+        "particles": 2.54,
+        "render": 5.1
+      },
+      "entities": 14,
+      "draw_calls": 34,
+      "particles": 42,
+      "mem_mb": 45.3,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 750.2,
+      "frame_ms": 10.55,
+      "phases": {
+        "physics": 1.77,
+        "ai": 1.1,
+        "particles": 2.1,
+        "render": 5.08
+      },
+      "entities": 14,
+      "draw_calls": 30,
+      "particles": 28,
+      "mem_mb": 45.4,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 766.8,
+      "frame_ms": 10.52,
+      "phases": {
+        "physics": 1.76,
+        "ai": 1.1,
+        "particles": 2.13,
+        "render": 5.03
+      },
+      "entities": 14,
+      "draw_calls": 30,
+      "particles": 29,
+      "mem_mb": 45.4,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 783.5,
+      "frame_ms": 10.43,
+      "phases": {
+        "physics": 1.73,
+        "ai": 1.1,
+        "particles": 2.16,
+        "render": 4.94
+      },
+      "entities": 14,
+      "draw_calls": 30,
+      "particles": 30,
+      "mem_mb": 45.4,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 800.2,
+      "frame_ms": 10.31,
+      "phases": {
+        "physics": 1.7,
+        "ai": 1.1,
+        "particles": 2.19,
+        "render": 4.82
+      },
+      "entities": 14,
+      "draw_calls": 31,
+      "particles": 31,
+      "mem_mb": 45.4,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 816.8,
+      "frame_ms": 10.17,
+      "phases": {
+        "physics": 1.66,
+        "ai": 1.1,
+        "particles": 2.22,
+        "render": 4.69
+      },
+      "entities": 14,
+      "draw_calls": 31,
+      "particles": 32,
+      "mem_mb": 45.5,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 833.5,
+      "frame_ms": 10.01,
+      "phases": {
+        "physics": 1.61,
+        "ai": 1.1,
+        "particles": 2.26,
+        "render": 4.54
+      },
+      "entities": 14,
+      "draw_calls": 31,
+      "particles": 33,
+      "mem_mb": 45.5,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 850.2,
+      "frame_ms": 10.13,
+      "phases": {
+        "physics": 1.63,
+        "ai": 1.1,
+        "particles": 2.29,
+        "render": 4.61
+      },
+      "entities": 14,
+      "draw_calls": 32,
+      "particles": 34,
+      "mem_mb": 45.5,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 866.8,
+      "frame_ms": 10.35,
+      "phases": {
+        "physics": 1.68,
+        "ai": 1.1,
+        "particles": 2.32,
+        "render": 4.75
+      },
+      "entities": 14,
+      "draw_calls": 32,
+      "particles": 35,
+      "mem_mb": 45.6,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 883.5,
+      "frame_ms": 10.54,
+      "phases": {
+        "physics": 1.71,
+        "ai": 1.1,
+        "particles": 2.35,
+        "render": 4.88
+      },
+      "entities": 14,
+      "draw_calls": 32,
+      "particles": 36,
+      "mem_mb": 45.6,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 900.2,
+      "frame_ms": 10.7,
+      "phases": {
+        "physics": 1.74,
+        "ai": 1.1,
+        "particles": 2.38,
+        "render": 4.98
+      },
+      "entities": 14,
+      "draw_calls": 32,
+      "particles": 37,
+      "mem_mb": 45.6,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 916.9,
+      "frame_ms": 10.85,
+      "phases": {
+        "physics": 1.77,
+        "ai": 1.1,
+        "particles": 2.42,
+        "render": 5.06
+      },
+      "entities": 14,
+      "draw_calls": 33,
+      "particles": 38,
+      "mem_mb": 45.6,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 933.5,
+      "frame_ms": 10.92,
+      "phases": {
+        "physics": 1.78,
+        "ai": 1.1,
+        "particles": 2.45,
+        "render": 5.09
+      },
+      "entities": 14,
+      "draw_calls": 33,
+      "particles": 39,
+      "mem_mb": 45.7,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 950.2,
+      "frame_ms": 10.96,
+      "phases": {
+        "physics": 1.78,
+        "ai": 1.1,
+        "particles": 2.48,
+        "render": 5.1
+      },
+      "entities": 14,
+      "draw_calls": 33,
+      "particles": 40,
+      "mem_mb": 45.7,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 966.9,
+      "frame_ms": 10.94,
+      "phases": {
+        "physics": 1.77,
+        "ai": 1.1,
+        "particles": 2.51,
+        "render": 5.06
+      },
+      "entities": 14,
+      "draw_calls": 33,
+      "particles": 41,
+      "mem_mb": 45.7,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 983.5,
+      "frame_ms": 10.88,
+      "phases": {
+        "physics": 1.75,
+        "ai": 1.1,
+        "particles": 2.54,
+        "render": 4.99
+      },
+      "entities": 14,
+      "draw_calls": 34,
+      "particles": 42,
+      "mem_mb": 45.8,
+      "room_id": "courtyard",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1000.2,
+      "frame_ms": 16.87,
+      "phases": {
+        "physics": 2.12,
+        "ai": 1.6,
+        "particles": 5.36,
+        "render": 7.29
+      },
+      "entities": 36,
+      "draw_calls": 84,
+      "particles": 130,
+      "mem_mb": 45.8,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1016.9,
+      "frame_ms": 16.74,
+      "phases": {
+        "physics": 2.08,
+        "ai": 1.6,
+        "particles": 5.39,
+        "render": 7.17
+      },
+      "entities": 36,
+      "draw_calls": 85,
+      "particles": 131,
+      "mem_mb": 45.8,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1033.5,
+      "frame_ms": 16.58,
+      "phases": {
+        "physics": 2.04,
+        "ai": 1.6,
+        "particles": 5.42,
+        "render": 7.02
+      },
+      "entities": 36,
+      "draw_calls": 85,
+      "particles": 132,
+      "mem_mb": 45.9,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1050.2,
+      "frame_ms": 16.5,
+      "phases": {
+        "physics": 2.01,
+        "ai": 1.6,
+        "particles": 5.46,
+        "render": 6.93
+      },
+      "entities": 36,
+      "draw_calls": 85,
+      "particles": 133,
+      "mem_mb": 45.9,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1066.9,
+      "frame_ms": 16.71,
+      "phases": {
+        "physics": 2.05,
+        "ai": 1.6,
+        "particles": 5.49,
+        "render": 7.07
+      },
+      "entities": 36,
+      "draw_calls": 86,
+      "particles": 134,
+      "mem_mb": 45.9,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1083.6,
+      "frame_ms": 16.92,
+      "phases": {
+        "physics": 2.09,
+        "ai": 1.6,
+        "particles": 5.52,
+        "render": 7.21
+      },
+      "entities": 36,
+      "draw_calls": 86,
+      "particles": 135,
+      "mem_mb": 46,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1100.2,
+      "frame_ms": 17.11,
+      "phases": {
+        "physics": 2.13,
+        "ai": 1.6,
+        "particles": 5.55,
+        "render": 7.33
+      },
+      "entities": 36,
+      "draw_calls": 86,
+      "particles": 136,
+      "mem_mb": 46,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1116.9,
+      "frame_ms": 17.26,
+      "phases": {
+        "physics": 2.16,
+        "ai": 1.6,
+        "particles": 5.58,
+        "render": 7.42
+      },
+      "entities": 36,
+      "draw_calls": 86,
+      "particles": 137,
+      "mem_mb": 46,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1133.6,
+      "frame_ms": 17.37,
+      "phases": {
+        "physics": 2.17,
+        "ai": 1.6,
+        "particles": 5.62,
+        "render": 7.48
+      },
+      "entities": 36,
+      "draw_calls": 87,
+      "particles": 138,
+      "mem_mb": 46,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1150.2,
+      "frame_ms": 17.43,
+      "phases": {
+        "physics": 2.18,
+        "ai": 1.6,
+        "particles": 5.65,
+        "render": 7.5
+      },
+      "entities": 36,
+      "draw_calls": 87,
+      "particles": 139,
+      "mem_mb": 46.1,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1166.9,
+      "frame_ms": 17.45,
+      "phases": {
+        "physics": 2.18,
+        "ai": 1.6,
+        "particles": 5.68,
+        "render": 7.49
+      },
+      "entities": 36,
+      "draw_calls": 87,
+      "particles": 140,
+      "mem_mb": 46.1,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1183.6,
+      "frame_ms": 17.4,
+      "phases": {
+        "physics": 2.16,
+        "ai": 1.6,
+        "particles": 5.71,
+        "render": 7.43
+      },
+      "entities": 36,
+      "draw_calls": 87,
+      "particles": 141,
+      "mem_mb": 46.1,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1200.2,
+      "frame_ms": 41.13,
+      "phases": {
+        "physics": 2.14,
+        "ai": 2.5,
+        "particles": 22.24,
+        "render": 13.75
+      },
+      "entities": 50,
+      "draw_calls": 138,
+      "particles": 320,
+      "mem_mb": 46.2,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01",
+      "events": [
+        "ash_burst",
+        "knight_volley"
+      ]
+    },
+    {
+      "t_ms": 1216.9,
+      "frame_ms": 40.98,
+      "phases": {
+        "physics": 2.1,
+        "ai": 2.5,
+        "particles": 22.24,
+        "render": 13.64
+      },
+      "entities": 50,
+      "draw_calls": 138,
+      "particles": 320,
+      "mem_mb": 46.2,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01",
+      "events": [
+        "ash_burst",
+        "knight_volley"
+      ]
+    },
+    {
+      "t_ms": 1233.6,
+      "frame_ms": 17.08,
+      "phases": {
+        "physics": 2.06,
+        "ai": 1.6,
+        "particles": 5.81,
+        "render": 7.11
+      },
+      "entities": 36,
+      "draw_calls": 88,
+      "particles": 144,
+      "mem_mb": 46.2,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1250.3,
+      "frame_ms": 16.92,
+      "phases": {
+        "physics": 2.02,
+        "ai": 1.6,
+        "particles": 5.84,
+        "render": 6.96
+      },
+      "entities": 36,
+      "draw_calls": 89,
+      "particles": 145,
+      "mem_mb": 46.3,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1266.9,
+      "frame_ms": 16.99,
+      "phases": {
+        "physics": 2.03,
+        "ai": 1.6,
+        "particles": 5.87,
+        "render": 6.99
+      },
+      "entities": 36,
+      "draw_calls": 89,
+      "particles": 146,
+      "mem_mb": 46.3,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1283.6,
+      "frame_ms": 17.2,
+      "phases": {
+        "physics": 2.07,
+        "ai": 1.6,
+        "particles": 5.9,
+        "render": 7.13
+      },
+      "entities": 36,
+      "draw_calls": 89,
+      "particles": 147,
+      "mem_mb": 46.3,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1300.3,
+      "frame_ms": 17.41,
+      "phases": {
+        "physics": 2.11,
+        "ai": 1.6,
+        "particles": 5.94,
+        "render": 7.26
+      },
+      "entities": 36,
+      "draw_calls": 89,
+      "particles": 148,
+      "mem_mb": 46.3,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1316.9,
+      "frame_ms": 17.58,
+      "phases": {
+        "physics": 2.14,
+        "ai": 1.6,
+        "particles": 5.97,
+        "render": 7.37
+      },
+      "entities": 36,
+      "draw_calls": 90,
+      "particles": 149,
+      "mem_mb": 46.4,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1333.6,
+      "frame_ms": 16.43,
+      "phases": {
+        "physics": 2.16,
+        "ai": 1.6,
+        "particles": 4.72,
+        "render": 7.45
+      },
+      "entities": 36,
+      "draw_calls": 79,
+      "particles": 110,
+      "mem_mb": 46.4,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1350.3,
+      "frame_ms": 16.52,
+      "phases": {
+        "physics": 2.18,
+        "ai": 1.6,
+        "particles": 4.75,
+        "render": 7.49
+      },
+      "entities": 36,
+      "draw_calls": 79,
+      "particles": 111,
+      "mem_mb": 46.4,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1366.9,
+      "frame_ms": 16.56,
+      "phases": {
+        "physics": 2.18,
+        "ai": 1.6,
+        "particles": 4.78,
+        "render": 7.5
+      },
+      "entities": 36,
+      "draw_calls": 79,
+      "particles": 112,
+      "mem_mb": 46.5,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1383.6,
+      "frame_ms": 16.56,
+      "phases": {
+        "physics": 2.17,
+        "ai": 1.6,
+        "particles": 4.82,
+        "render": 7.47
+      },
+      "entities": 36,
+      "draw_calls": 80,
+      "particles": 113,
+      "mem_mb": 46.5,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1400.3,
+      "frame_ms": 16.5,
+      "phases": {
+        "physics": 2.15,
+        "ai": 1.6,
+        "particles": 4.85,
+        "render": 7.4
+      },
+      "entities": 36,
+      "draw_calls": 80,
+      "particles": 114,
+      "mem_mb": 46.5,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1417,
+      "frame_ms": 16.41,
+      "phases": {
+        "physics": 2.12,
+        "ai": 1.6,
+        "particles": 4.88,
+        "render": 7.31
+      },
+      "entities": 36,
+      "draw_calls": 80,
+      "particles": 115,
+      "mem_mb": 46.5,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1433.6,
+      "frame_ms": 16.27,
+      "phases": {
+        "physics": 2.08,
+        "ai": 1.6,
+        "particles": 4.91,
+        "render": 7.18
+      },
+      "entities": 36,
+      "draw_calls": 80,
+      "particles": 116,
+      "mem_mb": 46.6,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1450.3,
+      "frame_ms": 16.12,
+      "phases": {
+        "physics": 2.04,
+        "ai": 1.6,
+        "particles": 4.94,
+        "render": 7.04
+      },
+      "entities": 36,
+      "draw_calls": 81,
+      "particles": 117,
+      "mem_mb": 46.6,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1467,
+      "frame_ms": 40.55,
+      "phases": {
+        "physics": 2,
+        "ai": 2.5,
+        "particles": 22.24,
+        "render": 13.31
+      },
+      "entities": 50,
+      "draw_calls": 138,
+      "particles": 320,
+      "mem_mb": 46.6,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01",
+      "events": [
+        "ash_burst",
+        "knight_volley"
+      ]
+    },
+    {
+      "t_ms": 1483.6,
+      "frame_ms": 16.21,
+      "phases": {
+        "physics": 2.05,
+        "ai": 1.6,
+        "particles": 5.01,
+        "render": 7.05
+      },
+      "entities": 36,
+      "draw_calls": 81,
+      "particles": 119,
+      "mem_mb": 46.7,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1500.3,
+      "frame_ms": 16.42,
+      "phases": {
+        "physics": 2.09,
+        "ai": 1.6,
+        "particles": 5.04,
+        "render": 7.19
+      },
+      "entities": 36,
+      "draw_calls": 82,
+      "particles": 120,
+      "mem_mb": 46.7,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1517,
+      "frame_ms": 16.6,
+      "phases": {
+        "physics": 2.12,
+        "ai": 1.6,
+        "particles": 5.07,
+        "render": 7.31
+      },
+      "entities": 36,
+      "draw_calls": 82,
+      "particles": 121,
+      "mem_mb": 46.7,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1533.6,
+      "frame_ms": 16.76,
+      "phases": {
+        "physics": 2.15,
+        "ai": 1.6,
+        "particles": 5.1,
+        "render": 7.41
+      },
+      "entities": 36,
+      "draw_calls": 82,
+      "particles": 122,
+      "mem_mb": 46.8,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1550.3,
+      "frame_ms": 16.88,
+      "phases": {
+        "physics": 2.17,
+        "ai": 1.6,
+        "particles": 5.14,
+        "render": 7.47
+      },
+      "entities": 36,
+      "draw_calls": 82,
+      "particles": 123,
+      "mem_mb": 46.8,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1567,
+      "frame_ms": 16.95,
+      "phases": {
+        "physics": 2.18,
+        "ai": 1.6,
+        "particles": 5.17,
+        "render": 7.5
+      },
+      "entities": 36,
+      "draw_calls": 83,
+      "particles": 124,
+      "mem_mb": 46.8,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1583.7,
+      "frame_ms": 16.97,
+      "phases": {
+        "physics": 2.18,
+        "ai": 1.6,
+        "particles": 5.2,
+        "render": 7.49
+      },
+      "entities": 36,
+      "draw_calls": 83,
+      "particles": 125,
+      "mem_mb": 46.9,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1600.3,
+      "frame_ms": 16.93,
+      "phases": {
+        "physics": 2.16,
+        "ai": 1.6,
+        "particles": 5.23,
+        "render": 7.44
+      },
+      "entities": 36,
+      "draw_calls": 83,
+      "particles": 126,
+      "mem_mb": 46.9,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1617,
+      "frame_ms": 16.86,
+      "phases": {
+        "physics": 2.14,
+        "ai": 1.6,
+        "particles": 5.26,
+        "render": 7.36
+      },
+      "entities": 36,
+      "draw_calls": 84,
+      "particles": 127,
+      "mem_mb": 46.9,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1633.7,
+      "frame_ms": 16.76,
+      "phases": {
+        "physics": 2.11,
+        "ai": 1.6,
+        "particles": 5.3,
+        "render": 7.25
+      },
+      "entities": 36,
+      "draw_calls": 84,
+      "particles": 128,
+      "mem_mb": 46.9,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1650.3,
+      "frame_ms": 16.62,
+      "phases": {
+        "physics": 2.07,
+        "ai": 1.6,
+        "particles": 5.33,
+        "render": 7.12
+      },
+      "entities": 36,
+      "draw_calls": 84,
+      "particles": 129,
+      "mem_mb": 47,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1667,
+      "frame_ms": 16.46,
+      "phases": {
+        "physics": 2.02,
+        "ai": 1.6,
+        "particles": 5.36,
+        "render": 6.98
+      },
+      "entities": 36,
+      "draw_calls": 84,
+      "particles": 130,
+      "mem_mb": 47,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1683.7,
+      "frame_ms": 16.48,
+      "phases": {
+        "physics": 2.02,
+        "ai": 1.6,
+        "particles": 5.39,
+        "render": 6.97
+      },
+      "entities": 36,
+      "draw_calls": 85,
+      "particles": 131,
+      "mem_mb": 47,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1700.3,
+      "frame_ms": 16.7,
+      "phases": {
+        "physics": 2.06,
+        "ai": 1.6,
+        "particles": 5.42,
+        "render": 7.12
+      },
+      "entities": 36,
+      "draw_calls": 85,
+      "particles": 132,
+      "mem_mb": 47.1,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1717,
+      "frame_ms": 16.91,
+      "phases": {
+        "physics": 2.1,
+        "ai": 1.6,
+        "particles": 5.46,
+        "render": 7.25
+      },
+      "entities": 36,
+      "draw_calls": 85,
+      "particles": 133,
+      "mem_mb": 47.1,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1733.7,
+      "frame_ms": 41.14,
+      "phases": {
+        "physics": 2.14,
+        "ai": 2.5,
+        "particles": 22.24,
+        "render": 13.76
+      },
+      "entities": 50,
+      "draw_calls": 138,
+      "particles": 320,
+      "mem_mb": 47.1,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01",
+      "events": [
+        "ash_burst",
+        "knight_volley"
+      ]
+    },
+    {
+      "t_ms": 1750.4,
+      "frame_ms": 41.24,
+      "phases": {
+        "physics": 2.16,
+        "ai": 2.5,
+        "particles": 22.24,
+        "render": 13.84
+      },
+      "entities": 50,
+      "draw_calls": 138,
+      "particles": 320,
+      "mem_mb": 47.1,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01",
+      "events": [
+        "ash_burst",
+        "knight_volley"
+      ]
+    },
+    {
+      "t_ms": 1767,
+      "frame_ms": 17.32,
+      "phases": {
+        "physics": 2.18,
+        "ai": 1.6,
+        "particles": 5.55,
+        "render": 7.49
+      },
+      "entities": 36,
+      "draw_calls": 86,
+      "particles": 136,
+      "mem_mb": 47.2,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1783.7,
+      "frame_ms": 17.36,
+      "phases": {
+        "physics": 2.18,
+        "ai": 1.6,
+        "particles": 5.58,
+        "render": 7.5
+      },
+      "entities": 36,
+      "draw_calls": 86,
+      "particles": 137,
+      "mem_mb": 47.2,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1800.4,
+      "frame_ms": 17.36,
+      "phases": {
+        "physics": 2.17,
+        "ai": 1.6,
+        "particles": 5.62,
+        "render": 7.47
+      },
+      "entities": 36,
+      "draw_calls": 87,
+      "particles": 138,
+      "mem_mb": 47.2,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1817,
+      "frame_ms": 17.31,
+      "phases": {
+        "physics": 2.15,
+        "ai": 1.6,
+        "particles": 5.65,
+        "render": 7.41
+      },
+      "entities": 36,
+      "draw_calls": 87,
+      "particles": 139,
+      "mem_mb": 47.3,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1833.7,
+      "frame_ms": 17.23,
+      "phases": {
+        "physics": 2.13,
+        "ai": 1.6,
+        "particles": 5.68,
+        "render": 7.32
+      },
+      "entities": 36,
+      "draw_calls": 87,
+      "particles": 140,
+      "mem_mb": 47.3,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1850.4,
+      "frame_ms": 17.1,
+      "phases": {
+        "physics": 2.09,
+        "ai": 1.6,
+        "particles": 5.71,
+        "render": 7.2
+      },
+      "entities": 36,
+      "draw_calls": 87,
+      "particles": 141,
+      "mem_mb": 47.3,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1867,
+      "frame_ms": 16.95,
+      "phases": {
+        "physics": 2.05,
+        "ai": 1.6,
+        "particles": 5.74,
+        "render": 7.06
+      },
+      "entities": 36,
+      "draw_calls": 88,
+      "particles": 142,
+      "mem_mb": 47.4,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1883.7,
+      "frame_ms": 16.79,
+      "phases": {
+        "physics": 2,
+        "ai": 1.6,
+        "particles": 5.78,
+        "render": 6.91
+      },
+      "entities": 36,
+      "draw_calls": 88,
+      "particles": 143,
+      "mem_mb": 47.4,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1900.4,
+      "frame_ms": 16.98,
+      "phases": {
+        "physics": 2.04,
+        "ai": 1.6,
+        "particles": 5.81,
+        "render": 7.03
+      },
+      "entities": 36,
+      "draw_calls": 88,
+      "particles": 144,
+      "mem_mb": 47.4,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1917.1,
+      "frame_ms": 17.19,
+      "phases": {
+        "physics": 2.08,
+        "ai": 1.6,
+        "particles": 5.84,
+        "render": 7.17
+      },
+      "entities": 36,
+      "draw_calls": 89,
+      "particles": 145,
+      "mem_mb": 47.5,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1933.7,
+      "frame_ms": 17.39,
+      "phases": {
+        "physics": 2.12,
+        "ai": 1.6,
+        "particles": 5.87,
+        "render": 7.3
+      },
+      "entities": 36,
+      "draw_calls": 89,
+      "particles": 146,
+      "mem_mb": 47.5,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1950.4,
+      "frame_ms": 17.55,
+      "phases": {
+        "physics": 2.15,
+        "ai": 1.6,
+        "particles": 5.9,
+        "render": 7.4
+      },
+      "entities": 36,
+      "draw_calls": 89,
+      "particles": 147,
+      "mem_mb": 47.5,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1967.1,
+      "frame_ms": 17.67,
+      "phases": {
+        "physics": 2.17,
+        "ai": 1.6,
+        "particles": 5.94,
+        "render": 7.46
+      },
+      "entities": 36,
+      "draw_calls": 89,
+      "particles": 148,
+      "mem_mb": 47.5,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    },
+    {
+      "t_ms": 1983.7,
+      "frame_ms": 17.75,
+      "phases": {
+        "physics": 2.18,
+        "ai": 1.6,
+        "particles": 5.97,
+        "render": 7.5
+      },
+      "entities": 36,
+      "draw_calls": 90,
+      "particles": 149,
+      "mem_mb": 47.6,
+      "room_id": "shrine_bridge",
+      "scene": "stage_01"
+    }
+  ],
+  "notes": "Pre-optimization pass — individual particle draws spike on Shrine Bridge ash bursts."
+}

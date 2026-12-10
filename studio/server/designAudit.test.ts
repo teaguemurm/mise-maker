@@ -51,13 +51,14 @@ describe('optional design audit module registration', () => {
   it('stays off by default in project presets and normalizes cleanly when toggled', () => {
     const defaultReq = createDefaultProjectRequest('/tmp/games');
     assert.ok(!defaultReq.tabs.includes('design'), 'design tab must be off by default');
-    assert.deepEqual(normalizeTabsList([]), ['assets', 'tuning', 'captures', 'pipeline']);
+    assert.deepEqual(normalizeTabsList([]), ['assets', 'tuning', 'captures', 'performance', 'pipeline']);
     assert.deepEqual(normalizeTabsList(['design', 'levels']), [
       'assets',
       'tuning',
       'design',
       'levels',
       'captures',
+      'performance',
       'pipeline',
     ]);
   });

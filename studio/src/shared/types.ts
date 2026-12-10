@@ -140,6 +140,7 @@ export interface ReviewLedger {
   design_reviews: Record<string, SimpleReviewEntry>;
   simulation_reviews: Record<string, SimpleReviewEntry>;
   narrative_reviews: Record<string, SimpleReviewEntry>;
+  perf_reviews: Record<string, SimpleReviewEntry>;
   custom_reviews: Record<string, Record<string, SimpleReviewEntry>>;
 }
 
@@ -167,6 +168,7 @@ export interface StudioConfig {
     linter?: string[];
     captureViews?: string[];
     simulate?: string[];
+    benchmark?: string[];
   };
   demo?: {
     assetStrategy?: 'open-source' | 'generated' | 'mixed';
@@ -464,6 +466,7 @@ export interface ChangesSummary {
     designReviews: number;
     simulationReviews: number;
     narrativeReviews: number;
+    perfReviews: number;
     customReviews: number;
     hasGeneralFeedback: boolean;
   };
@@ -978,4 +981,291 @@ export interface SimRunSummary {
   elapsed_s: number;
   alert_count: number;
   smell_count: number;
+}
+
+// Performance Profiler, Live Telemetry & Static Asset Budgets (docs/perf/*.json)
+export interface PerfFrameSample {
+  /** Elapsed milliseconds from session start (or frame index * 16.67) */
+  t_ms: number;
+  /** Total wall-clock frame time in milliseconds */
+  frame_ms: number;
+  /** Named per-system / per-phase durations in milliseconds */
+  phases?: Record<string, number>;
+  /** Optional runtime counters on this frame */
+  entities?: number;
+  draw_calls?: number;
+  particles?: number;
+  triangles?: number;
+  mem_mb?: number;
+  /** Optional spatial / scene attribution */
+  scene?: string;
+  room_id?: string;
+  /** Optional notable markers on this frame (e.g. spawn_wave, gc_pause, asset_load) */
+  events?: string[];
+}
+
+export interface PerfPhaseSummary {
+  name: string;
+  avg_ms: number;
+  p95_ms: number;
+  max_ms: number;
+  spike_avg_ms: number;
+  pct_of_frame: number;
+  samples: number;
+}
+
+export interface PerfZoneSummary {
+  id: string;
+  frames: number;
+  avg_ms: number;
+  p95_ms: number;
+  max_ms: number;
+  hitches: number;
+  top_phase?: string;
+}
+
+export interface PerfHitchSample {
+  index: number;
+  t_ms: number;
+  frame_ms: number;
+  over_budget_ms: number;
+  top_phase?: string;
+  top_phase_ms?: number;
+  phases?: Record<string, number>;
+  entities?: number;
+  draw_calls?: number;
+  particles?: number;
+  triangles?: number;
+  mem_mb?: number;
+  scene?: string;
+  room_id?: string;
+  events?: string[];
+}
+
+export interface PerfComputedSummary {
+  frame_count: number;
+  duration_s: number;
+  target_fps: number;
+  budget_ms: number;
+  hitch_threshold_ms: number;
+  avg_ms: number;
+  avg_fps: number;
+  p50_ms: number;
+  p95_ms: number;
+  p99_ms: number;
+  max_ms: number;
+  one_pct_low_fps: number;
+  hitch_count: number;
+  hitch_rate: number;
+  over_budget_rate: number;
+  peak_entities?: number;
+  peak_draw_calls?: number;
+  peak_particles?: number;
+  peak_triangles?: number;
+  peak_mem_mb?: number;
+  mem_slope_mb_per_min?: number;
+}
+
+export type PerfAlertSeverity = 'critical' | 'warn' | 'info';
+export type PerfAlertKind = 'budget' | 'hitch' | 'phase' | 'memory' | 'correlation' | 'zone';
+
+export interface PerfAlert {
+  id: string;
+  severity: PerfAlertSeverity;
+  kind: PerfAlertKind;
+  title: string;
+  detail: string;
+  targetKey: string;
+}
+
+export interface PerfKpi {
+  id: string;
+  label: string;
+  value: number;
+  unit?: string;
+  higher_is_better?: boolean;
+}
+
+export interface PerfRunSnapshot {
+  version: number;
+  label: string;
+  created_at: string;
+  source?: 'benchmark' | 'live' | 'manual';
+  target_fps?: number;
+  hitch_threshold_ms?: number;
+  engine?: string;
+  scene?: string;
+  git?: {
+    sha?: string;
+    branch?: string;
+    dirty?: boolean;
+  };
+  hardware?: {
+    os?: string;
+    cpu?: string;
+    gpu?: string;
+    browser?: string;
+  };
+  duration_s?: number;
+  summary?: Partial<PerfComputedSummary>;
+  frames?: PerfFrameSample[];
+  phases?: Array<{
+    name: string;
+    avg_ms: number;
+    p95_ms?: number;
+    max_ms?: number;
+    spike_avg_ms?: number;
+    pct_of_frame?: number;
+  }>;
+  zones?: PerfZoneSummary[];
+  kpis?: PerfKpi[];
+  notes?: string;
+}
+
+export interface PerfRunSummary {
+  file: string;
+  label: string;
+  created_at: string;
+  mtimeMs: number;
+  sizeBytes: number;
+  source: 'benchmark' | 'live' | 'manual';
+  engine?: string;
+  scene?: string;
+  git?: PerfRunSnapshot['git'];
+  target_fps: number;
+  frame_count: number;
+  duration_s: number;
+  avg_ms: number;
+  p95_ms: number;
+  p99_ms: number;
+  one_pct_low_fps: number;
+  hitch_count: number;
+  alert_count: number;
+  top_phase?: string;
+}
+
+export type PerfCounterMetric = 'entities' | 'draw_calls' | 'particles' | 'mem_mb' | 'triangles';
+
+export interface PerfCorrelation {
+  metric: PerfCounterMetric;
+  label: string;
+  r: number;
+  samples: number;
+  slope: number;
+  minX: number;
+  maxX: number;
+}
+
+export interface PerfPhaseDelta {
+  name: string;
+  current_avg_ms: number;
+  baseline_avg_ms: number;
+  delta_avg_ms: number;
+  current_p95_ms: number;
+  baseline_p95_ms: number;
+  delta_p95_ms: number;
+}
+
+export interface PerfZoneDelta {
+  id: string;
+  current_p95_ms: number;
+  baseline_p95_ms: number;
+  delta_p95_ms: number;
+  current_hitches: number;
+  baseline_hitches: number;
+  delta_hitches: number;
+}
+
+export interface PerfDiffResult {
+  currentSummary: PerfComputedSummary;
+  baselineSummary: PerfComputedSummary;
+  deltas: {
+    avg_ms: number;
+    p95_ms: number;
+    p99_ms: number;
+    one_pct_low_fps: number;
+    hitch_count: number;
+    hitch_rate: number;
+    peak_mem_mb: number | null;
+    peak_draw_calls: number | null;
+  };
+  phaseDeltas: PerfPhaseDelta[];
+  zoneDeltas: PerfZoneDelta[];
+}
+
+export type AssetBudgetSeverity = 'ok' | 'warn' | 'critical';
+
+export interface AssetBudgetItem {
+  key: string;
+  rel: string;
+  modality: AssetModality;
+  category: string;
+  ext: string;
+  disk_bytes: number;
+  width?: number;
+  height?: number;
+  is_pot?: boolean;
+  vram_bytes?: number;
+  mesh_count?: number;
+  triangle_count?: number;
+  embedded_images?: number;
+  severity: AssetBudgetSeverity;
+  warnings: string[];
+}
+
+export interface AssetBudgetReport {
+  generated_at: string;
+  totals: {
+    count: number;
+    visual_count: number;
+    audio_count: number;
+    model_count: number;
+    disk_bytes: number;
+    vram_bytes: number;
+    audio_bytes: number;
+    model_bytes: number;
+    warn_count: number;
+    critical_count: number;
+  };
+  build_outputs: Array<{
+    label: string;
+    path: string;
+    bytes: number;
+    detail?: string;
+  }>;
+  items: AssetBudgetItem[];
+}
+
+export interface ProcessPerfSample {
+  available: boolean;
+  running: boolean;
+  pid: number | null;
+  url: string | null;
+  isWebProcess: boolean;
+  rss_mb: number | null;
+  cpu_pct: number | null;
+  process_count: number;
+  ts: number;
+}
+
+export interface LivePerfBrief {
+  frame_count: number;
+  last_ingest_at: string | null;
+  engine?: string;
+  scene?: string;
+  target_fps: number;
+  avg_ms: number;
+  p95_ms: number;
+  hitch_count: number;
+}
+
+export interface LivePerfStatus {
+  frame_count: number;
+  last_ingest_at: string | null;
+  engine?: string;
+  scene?: string;
+  target_fps: number;
+  summary: PerfComputedSummary | null;
+  recent_frames: PerfFrameSample[];
+  phases: PerfPhaseSummary[];
 }

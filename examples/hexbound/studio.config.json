@@ -16,6 +16,7 @@
     "simulations",
     "levels",
     "captures",
+    "performance",
     "pipeline"
   ],
   "capture": {

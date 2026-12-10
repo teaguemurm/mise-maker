@@ -276,5 +276,33 @@ export async function runAllowlistedCommand(
     return { action, ok: r.exitCode === 0, ...r, extra: { suggestedOut } };
   }
 
+  if (action === 'benchmark') {
+    const benchCmd = ctx.config.commands?.benchmark;
+    if (!benchCmd || benchCmd.length === 0) {
+      throw Object.assign(
+        new Error('No commands.benchmark configured in studio.config.json'),
+        { statusCode: 400 }
+      );
+    }
+    const [cmd, ...args] = benchCmd;
+    const rawLabel =
+      String(params.label || 'benchmark')
+        .trim()
+        .replace(/[^a-zA-Z0-9_-]+/g, '_')
+        .slice(0, 48) || 'benchmark';
+    const durationS = Math.max(1, Math.min(300, Math.round(Number(params.durationS ?? 10) || 10)));
+    const perfDir = path.join(ctx.gameDir, 'docs', 'perf');
+    fs.mkdirSync(perfDir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+$/, '').replace('T', '_');
+    const suggestedOut = path.join(perfDir, `${stamp}_${rawLabel}.json`);
+    const r = await runSpawn(cmd, args, ctx.gameDir, {
+      DIRECTOR_PERF_LABEL: rawLabel,
+      DIRECTOR_PERF_DURATION_S: String(durationS),
+      DIRECTOR_PERF_OUT: suggestedOut,
+      STUDIO_GAME_DIR: ctx.gameDir,
+    });
+    return { action, ok: r.exitCode === 0, ...r, extra: { suggestedOut } };
+  }
+
   throw Object.assign(new Error(`Action '${action}' is not in the allowlist.`), { statusCode: 403 });
 }

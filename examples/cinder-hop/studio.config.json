@@ -17,6 +17,7 @@
     "levels",
     "combat",
     "captures",
+    "performance",
     "pipeline"
   ],
   "capture": {

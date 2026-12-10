@@ -2,33 +2,47 @@
 
 This document tracks planned evolutions and high-leverage ideas for `director-console` and its engine integration contracts.
 
+> **Scope & Stabilization Discipline:** The optional built-in genre tabs exist as **living examples and starter workbenches** that demonstrate how the console adapts to different game types — meant to be toggleable, editable, and disposable rather than bloated permanent mini-editors. Once **Performance & Budget Triage** lands, **new built-in tabs are feature-frozen** so focus stays on rock-solid polish, a first-class **Local Bundled MCP Server**, and effortless agent-authored `.director/tabs/*.tsx` customization.
+
 ---
 
-## 1. Local Bundled MCP Server (`director-console-mcp`) *(High Priority)*
+## 1. Local Bundled MCP Server (`director-console-mcp`) *(Top Priority)*
 
-Today, Director's Console bridges back to coding agents via **Copy Review Prompt** and `docs/review_ledger.json`. Keeping clipboard prompts as the zero-setup fallback is great for onboarding, while bundling a thin local **Model Context Protocol (MCP)** server on top of the existing sidecar API (`127.0.0.1:4174`) removes copy-paste friction for daily agentic workflows across **Claude Code**, **Cursor**, **Codex**, **Antigravity**, and any other MCP client.
+Today, Director's Console bridges back to coding agents via **Copy Review Prompt** and `docs/review_ledger.json`. Keeping clipboard prompts as the zero-setup fallback is great for onboarding, while bundling a thin local **Model Context Protocol (MCP)** server on top of the existing sidecar API (`127.0.0.1:4174`) turns Director's Console into a closed-loop teammate across **Claude Code**, **Cursor**, **Codex**, **Antigravity**, and any other MCP client.
 
 ### Core Capabilities
-- **Direct Review Queue Tools:** `get_open_review_queue`, `get_asset_review`, `get_capture_annotations` (returning cropped cutout paths, full screenshot paths, `world_pos`, `camera`, `level_id`, and `nearby_entities`), `get_design_audit`, and `mark_items_ready_for_re_review` (never auto-approving human verdicts).
-- **Live Data, Simulation & Action Execution:** Expose allowlisted read/write wrappers around `/api/data/*`, `/api/simulations/*`, and `/api/commands/*` (`run_linter`, `run_simulation`, `rescan_assets`, `promote_seed`) so agents can tune, test, and diff outcomes inside a single loop.
-- **Autonomous Playtest & Capture Loop:** Expose `trigger_capture` / `capture_views` / `get_telemetry` (via `bevy_remote`, Playwright/Phaser scripts, or Godot's live bridge) so coding agents can autonomously run scripted playtest scenarios, drop screenshots + simulation snapshots into Director's Console, and queue them for asynchronous human review.
-- **Zero-Friction Setup:** Bundled right inside the repo (`npm run mcp` or `stdio` entrypoint) with one-click MCP config snippets inside **Settings** for Claude Code, Cursor, Codex, and Antigravity.
+- **Semantic Review Queue Tools:** `review_get_open_items` (returning cropped cutout image paths/buffers, full screenshot paths, `world_pos`, `camera`, `level_id`, `nearby_entities`, and open git context), `review_get_asset`, `review_get_design_audit`, and `review_mark_ready_for_verification` (transitions items to `re-review` / needs verification with a fix summary — never allowing an agent to auto-approve human verdicts).
+- **Self-Healing Custom Tabs:** Expose `console_get_custom_tab_errors` so when an agent authors or edits `<game-dir>/.director/tabs/*.tsx`, it can read `esbuild` compilation and runtime boundary errors directly and self-heal broken tabs in a single turn.
+- **Live Data, Simulation & Regression Execution:** Expose allowlisted wrappers around `/api/data/*`, `/api/simulations/*`, and `/api/commands/*` (`run_linter`, `run_simulation`, `rescan_assets`, `promote_seed`) so agents can tune, run Monte Carlo regressions, and diff outcomes in one loop.
+- **Autonomous Verification & Capture Loop:** Expose `capture_request_verification_snap` / `capture_views` / `get_telemetry` (via `bevy_remote`, Playwright/Phaser scripts, or future engine bridges) so coding agents can boot to a saved camera pose or repro state, verify their own visual fixes, and queue Before/After comparisons for asynchronous human review.
+- **Zero-Friction Setup:** Bundled right inside the repo (`npm run mcp` / `stdio` entrypoint) with one-click MCP config snippets inside **Settings** for Claude Code, Cursor, Codex, and Antigravity.
 
 ---
 
-## 2. Godot 4 Flagship Stack Blueprint *(Next Flagship Stack)*
+## 2. Performance & Frame-Time Budget Triage *(Last Built-In Tab Before Feature Freeze)*
 
-Alongside **TypeScript + Phaser** and **Rust + Bevy**, **Godot 4** is the next logical flagship stack: it combines massive indie mindshare with text-based scene and resource files (`.tscn` / `.tres`) that coding agents can inspect and edit reliably without black-box binary lock-in.
-
-### Core Capabilities
-- **Stack Guide & Scaffolder (`docs/agent/STACK_GODOT.md`):** Add Godot 4 to the Create New Game wizard, Attach Existing Project auto-detector (`project.godot`), and tailored Kickoff / Integration prompts.
-- **Drop-In Capture & Telemetry Autoload (`director_bridge.gd`):** A tiny dev-only GDScript autoload reading `studio.config.json` hotkeys (`\` silent snap, `F10` pause + snap) and writing `docs/captures/playtest_<ts>.png` + `.meta.json` (camera pose, viewport, player state, nearby nodes) so world-space crop projection works identically to Phaser and Bevy.
-- **Optional Local HTTP/WebSocket Live Bridge:** Mirror the `director/*` live RPC contract (`get_snapshot`, `teleport_camera`, `teleport_player`, `capture_view`, `reload_data`, `get_telemetry`) over a lightweight localhost listener in debug builds, unlocking live Level Blueprint teleportation and Before/After re-capture verification without requiring a forked engine.
-- **Declarative Data & Resource Support:** First-class support for JSON/TOML/YAML `data/` alongside optional `.tres` inspection in **Tuning** and **World & Grid**.
+Coding agents routinely introduce silent performance regressions (`O(n²)` update loops, per-frame allocations, oversized uncompressed textures, runaway entity counts). Adding lightweight runtime performance telemetry closes that blind spot:
+- **Runtime Metrics in `.meta.json` & Live Bridge:** Optionally record frame-time percentiles (`p50`/`p95`/`p99`), FPS dips, draw calls, entity counts, and texture/heap memory alongside playtest captures and live snapshots.
+- **Budget Guardrails & Diffing:** Define per-game budgets in `studio.config.json` (e.g., `16.6ms` frame target, max draw calls, max texture MB), highlight spikes and commit-over-commit regressions, and file structured perf review items straight into `docs/review_ledger.json` and MCP.
 
 ---
 
-## 3. Native In-Game Annotation Overlay *(Option 2 — Planned Evolution)*
+## 3. Save-State "Repro Cartridges" & Autonomous Overnight QA Inbox
+
+Move Director's Console from purely reactive human bug-spotting to a proactive **Agent Run → Morning Review Inbox** loop:
+- **Save-State & Determinism Snapshots:** Allow `F10` / `\` captures to optionally serialize a lightweight state snapshot (save JSON + RNG seed + input buffer) alongside `.meta.json` so an agent via MCP can boot straight into minute 20 of a run to reproduce an issue.
+- **Headless Playtest & Invariant Sweeps:** Let scripted agent runs / bot fuzzers execute across multiple seeds overnight and automatically drop screenshots + `.meta.json` into **Captures** whenever an invariant triggers (OOB fall, frame-time spike, soft-lock, asset error).
+
+---
+
+## 4. Next Engine Bridges: Three.js / R3F & Thin Godot 4 QA Bridge
+
+- **Three.js / React Three Fiber (Next Full Editorless Stack):** Like Phaser and Bevy, R3F is code-first, widely used with coding agents, and has no native visual editor — making Director's Console's full Core + `.glb` asset triage + Captures + Perf loop immediately high-value.
+- **Godot 4 (Thin QA / Captures / Assets / MCP Bridge):** Because Godot 4 already has a mature built-in visual editor (Inspector, TileMap, AnimationPlayer), avoid duplicating editor UI. Instead, ship a lightweight GDScript `Autoload` (`director_bridge.gd`) + `docs/agent/STACK_GODOT.md` focused strictly on what Godot lacks natively: `\`/`F10` playtest captures with `.meta.json` world-space projection, optional localhost live bridge for camera teleport / verification re-captures, asset provenance/`CREDITS.md`, simulations, and MCP routing.
+
+---
+
+## 5. Native In-Game Annotation Overlay *(Option 2 — Planned Evolution)*
 
 The current **Captures** tab (Option 1) pairs an in-game screenshot hotkey (`\` by default, configurable in the web app) with cropping and commenting inside the Web Director's Console. The next evolution brings lightweight visual pinning and cropping **directly inside the running Bevy game window** so single-monitor playtesting needs zero window switching.
 
@@ -44,7 +58,7 @@ The current **Captures** tab (Option 1) pairs an in-game screenshot hotkey (`\` 
 
 ---
 
-## 4. Retroactive Rolling Frame Ring Buffer *(Option 3)*
+## 6. Retroactive Rolling Frame Ring Buffer *(Option 3)*
 
 For fast-paced action/combat games where animation hitboxes, parry windows, or particle glitches vanish before a human can react:
 - Keep a lightweight rolling ring buffer of the last **3–5 seconds** (e.g., 60–120 frames at 20–30 fps) in memory while playtesting.
@@ -52,14 +66,14 @@ For fast-paced action/combat games where animation hitboxes, parry windows, or p
 
 ---
 
-## 5. Push-to-Talk Voice Notes While Playtesting
+## 7. Push-to-Talk Voice Notes While Playtesting
 
 - Hold a configurable PTT key while playing to speak an observation aloud (e.g., *"the wall torch clips through the archway on the right"*).
 - On release, capture the frame + `.meta.json` and transcribe the audio locally (e.g., `whisper.cpp`) or via API into a draft entry under `capture_reviews`, letting you review and crop it after the run without ever stopping to type.
 
 ---
 
-## 6. One-Click Before / After Re-Capture Verification
+## 8. One-Click Before / After Re-Capture Verification
 
 - Because every playtest capture saves its exact `camera: { x, y, zoom }` and `level_id`, add a **Re-Capture & Compare** action on resolved annotations inside the **Captures** tab.
 - Clicking it calls `director/capture_view` at the saved camera pose and renders an interactive side-by-side / swipe slider comparing the original issue crop against the newly captured frame.

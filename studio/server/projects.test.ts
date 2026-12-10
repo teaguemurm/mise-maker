@@ -103,7 +103,7 @@ describe('projects server module', () => {
         fs.readFileSync(path.join(res.project.gameDir, 'studio.config.json'), 'utf-8')
       ) as StudioConfig;
       assert.equal(studioCfg.genre, 'strategy-puzzle');
-      assert.deepEqual(studioCfg.tabs, ['assets', 'tuning', 'captures', 'pipeline']);
+      assert.deepEqual(studioCfg.tabs, ['assets', 'tuning', 'captures', 'performance', 'pipeline']);
       assert.equal(studioCfg.codec, undefined);
       assert.deepEqual(studioCfg.commands?.play, ['npm', 'run', 'dev', '--', '--port', '5175']);
 

@@ -41,6 +41,15 @@ import {
   SimulationsWatcher,
 } from './simulations.ts';
 import {
+  auditAssetBudgets,
+  deletePerfRun,
+  listPerfRuns,
+  LivePerfBuffer,
+  PerfWatcher,
+  readPerfRun,
+  sampleProcessPerf,
+} from './perf.ts';
+import {
   listAllTuningFiles,
   listCaptures,
   listDataFiles,
@@ -97,6 +106,8 @@ const captureWatcher = new CaptureWatcher(ctx);
 const customTabsWatcher = new CustomTabsWatcher(ctx);
 const designDocsWatcher = new DesignDocsWatcher(ctx);
 const simulationsWatcher = new SimulationsWatcher(ctx);
+const perfWatcher = new PerfWatcher(ctx);
+const livePerfBuffer = new LivePerfBuffer((payload) => perfWatcher.broadcast(payload));
 const cache: LedgerStateCache = {
   ledger: ctx ? readLedgerSync(ctx.ledgerPath) : readLedgerSync(''),
   items: [],
@@ -144,6 +155,8 @@ async function switchActiveProject(
     customTabsWatcher.rebind(nextCtx);
     designDocsWatcher.rebind(nextCtx);
     simulationsWatcher.rebind(nextCtx);
+    livePerfBuffer.clear();
+    perfWatcher.rebind(nextCtx);
     cache.ledger = readLedgerSync(nextCtx.ledgerPath);
     cache.items = [];
     cache.waveformCache.clear();
@@ -203,8 +216,11 @@ const server = http.createServer(async (req, res) => {
   const method = (req.method || 'GET').toUpperCase();
 
   try {
-    // Localhost CORS preflight for browser-game capture ingest (e.g. TS + Phaser)
-    if (method === 'OPTIONS' && pathname === '/api/captures/ingest') {
+    // Localhost CORS preflight for browser-game capture & perf ingest (e.g. TS + Phaser)
+    if (
+      method === 'OPTIONS' &&
+      (pathname === '/api/captures/ingest' || pathname === '/api/perf/ingest')
+    ) {
       applyLocalhostCors(req, res);
       res.writeHead(204);
       res.end();
@@ -406,6 +422,16 @@ const server = http.createServer(async (req, res) => {
       );
       return sendJson(res, 200, { ledger });
     }
+    if (method === 'POST' && pathname === '/api/ledger/perf') {
+      const body = await readJsonBody(req);
+      const ledger = updateSectionVerdict(
+        activeCtx,
+        cache,
+        'perf_reviews',
+        body as Parameters<typeof updateSectionVerdict>[3]
+      );
+      return sendJson(res, 200, { ledger });
+    }
     if (method === 'POST' && pathname === '/api/ledger/custom') {
       const body = await readJsonBody(req);
       const tabId = String(body.tabId || '');
@@ -549,6 +575,57 @@ const server = http.createServer(async (req, res) => {
       const file = decodeURIComponent(pathname.slice('/api/simulations/'.length));
       deleteSimulationRun(activeCtx, file);
       simulationsWatcher.broadcast({ type: 'deleted', file, ts: Date.now() });
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // Performance Profiler, Live Telemetry Ingest, Asset Budgets & Process Metrics
+    if (method === 'GET' && pathname === '/api/perf') {
+      return sendJson(res, 200, {
+        runs: listPerfRuns(activeCtx),
+        hasRunner: Boolean(activeCtx.config.commands?.benchmark?.length),
+        live: livePerfBuffer.getSummaryBrief(),
+      });
+    }
+    if (method === 'GET' && pathname === '/api/perf/events') {
+      perfWatcher.addClient(req, res);
+      return;
+    }
+    if (method === 'GET' && pathname === '/api/perf/live') {
+      return sendJson(res, 200, livePerfBuffer.getLiveStatus());
+    }
+    if (method === 'POST' && pathname === '/api/perf/ingest') {
+      applyLocalhostCors(req, res);
+      const body = await readJsonBody(req);
+      const result = livePerfBuffer.ingestBatch(body);
+      return sendJson(res, 200, { ok: true, ...result });
+    }
+    if (method === 'POST' && pathname === '/api/perf/live/save') {
+      const body = await readJsonBody(req);
+      const label = typeof body.label === 'string' && body.label.trim() ? body.label.trim() : 'live_capture';
+      const saved = await livePerfBuffer.freezeToSnapshot(activeCtx, label);
+      perfWatcher.broadcast({ type: 'changed', file: saved.file, ts: Date.now() });
+      return sendJson(res, 200, { ok: true, ...saved });
+    }
+    if (method === 'POST' && pathname === '/api/perf/live/clear') {
+      livePerfBuffer.clear();
+      return sendJson(res, 200, { ok: true });
+    }
+    if (method === 'GET' && pathname === '/api/perf/budgets') {
+      return sendJson(res, 200, auditAssetBudgets(activeCtx));
+    }
+    if (method === 'GET' && pathname === '/api/perf/process') {
+      const sample = await sampleProcessPerf(gameProc ? gameProc.getStatus() : null);
+      return sendJson(res, 200, sample);
+    }
+    if (method === 'GET' && pathname.startsWith('/api/perf/')) {
+      const file = decodeURIComponent(pathname.slice('/api/perf/'.length));
+      const snapshot = readPerfRun(activeCtx, file);
+      return sendJson(res, 200, { file, snapshot });
+    }
+    if (method === 'DELETE' && pathname.startsWith('/api/perf/')) {
+      const file = decodeURIComponent(pathname.slice('/api/perf/'.length));
+      deletePerfRun(activeCtx, file);
+      perfWatcher.broadcast({ type: 'deleted', file, ts: Date.now() });
       return sendJson(res, 200, { ok: true });
     }
 
@@ -829,6 +906,7 @@ const cleanup = async () => {
   customTabsWatcher.close();
   designDocsWatcher.close();
   simulationsWatcher.close();
+  perfWatcher.close();
   if (gameProc) await gameProc.stop();
   process.exit(0);
 };

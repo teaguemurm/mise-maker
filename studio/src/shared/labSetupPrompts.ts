@@ -229,6 +229,57 @@ export function buildLabSetupBundle(
     };
   }
 
+  if (labId === 'performance') {
+    const doc = docPath(toolRoot, 'docs/agent/PERFORMANCE.md');
+    const probePrompt = [
+      `# Wire Director's Console: Live Performance Telemetry Probe`,
+      '',
+      `Project: ${hdr}`,
+      '',
+      `Please add a lightweight dev-only performance probe to our game loop so Director's Console's **Performance** tab can monitor real-time frame times, hitch spikes, phase breakdowns, and room/scene hotspots.`,
+      '',
+      `## Steps`,
+      `1. Read the contract and drop-in helper examples in \`${doc}\`.`,
+      `2. Measure wall-clock \`frame_ms\` and key named \`phases\` (e.g. \`physics\`, \`ai\`, \`particles\`, \`render\`) plus relevant counters (\`entities\`, \`draw_calls\`, \`particles\`, \`mem_mb\`) and the current \`scene\` / \`room_id\`.`,
+      `3. Batch samples (~400ms flush interval) and POST to \`http://127.0.0.1:4174/api/perf/ingest\` (failing silently if the sidecar is offline, gated to dev builds only).`,
+      `4. Verify live frames stream into Director's Console **Performance → Live Monitor** and can be saved into \`docs/perf/\`.`,
+    ].join('\n');
+
+    const benchPrompt = [
+      `# Wire Director's Console: Repeatable Performance Benchmark Harness`,
+      '',
+      `Project: ${hdr}`,
+      '',
+      `Please add a deterministic stress benchmark script so we can compare before/after optimization snapshots in Director's Console **Performance → Compare**.`,
+      '',
+      `## Steps`,
+      `1. Read \`${doc}\` for the \`PerfRunSnapshot\` (\`version: 1\`) schema and \`DIRECTOR_PERF_*\` env vars.`,
+      `2. Create a repeatable stress benchmark scenario exercising our heaviest gameplay loop (many entities, particles, AI, or rendering load) and write a \`PerfRunSnapshot\` JSON to \`DIRECTOR_PERF_OUT\` (or \`docs/perf/<timestamp>_<label>.json\`).`,
+      `3. Wire \`studio.config.json\` → \`commands.benchmark\` so clicking **▶ Run Benchmark** in Director's Console runs the harness cleanly.`,
+      `4. Run an initial \`baseline\` snapshot and verify it loads in \`GET http://127.0.0.1:4174/api/perf\`.`,
+    ].join('\n');
+
+    const budgetPrompt = [
+      `# Audit & Optimize Flagged Asset Performance Budgets`,
+      '',
+      `Project: ${hdr}`,
+      '',
+      `Please inspect \`GET http://127.0.0.1:4174/api/perf/budgets\` (and any flagged items in \`docs/review_ledger.json\` → \`perf_reviews\`) and optimize assets exceeding VRAM, texture dimension, uncompressed audio, or 3D triangle budgets without sacrificing visual quality.`,
+    ].join('\n');
+
+    return {
+      labId,
+      contractDocRel: 'docs/agent/PERFORMANCE.md',
+      expectedPath: 'docs/perf/*.json · POST /api/perf/ingest · assets/ budgets',
+      primaryPrompt: probePrompt,
+      actions: [
+        { id: 'performance:probe', label: 'Copy Runtime Perf Probe Prompt', prompt: probePrompt, primary: true },
+        { id: 'performance:benchmark', label: 'Copy Benchmark Harness Prompt', prompt: benchPrompt },
+        { id: 'performance:budgets', label: 'Copy Asset Budget Prompt', prompt: budgetPrompt },
+      ],
+    };
+  }
+
   const fallback = `Wire up the "${labId}" lab for ${hdr}.`;
   return {
     labId,

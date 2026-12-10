@@ -26,7 +26,7 @@ const MOCK_CONFIG: StudioConfig = {
 
 describe('centralized labSetupPrompts & genre kickoff contracts', () => {
   it('generates project-aware setup prompts and multi-mode actions for every optional lab', () => {
-    for (const id of ['simulations', 'balance', 'combat', 'narrative', 'levels', 'sprites', 'design']) {
+    for (const id of ['simulations', 'balance', 'combat', 'narrative', 'levels', 'sprites', 'design', 'performance']) {
       const bundle = buildLabSetupBundle(id, MOCK_CONFIG, '/tmp/director-console');
       assert.equal(bundle.labId, id);
       assert.ok(bundle.primaryPrompt.includes('Starlight Tactics'));
@@ -41,6 +41,10 @@ describe('centralized labSetupPrompts & genre kickoff contracts', () => {
 
     const levelsBundle = buildLabSetupBundle('levels', MOCK_CONFIG, '/tmp/director-console');
     assert.equal(levelsBundle.actions.length, 3);
+
+    const perfBundle = buildLabSetupBundle('performance', MOCK_CONFIG, '/tmp/director-console');
+    assert.equal(perfBundle.actions.length, 3);
+    assert.equal(perfBundle.contractDocRel, 'docs/agent/PERFORMANCE.md');
   });
 
   it('links enabled lab contract docs in new-project kickoff prompts', () => {

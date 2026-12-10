@@ -11,6 +11,7 @@ import { CombatTimingLabTab } from './CombatTimingLabTab.tsx';
 import { DesignAuditTab } from './DesignAuditTab.tsx';
 import { LevelBlueprintTab } from './LevelBlueprintTab.tsx';
 import { NarrativeGraphTab } from './NarrativeGraphTab.tsx';
+import { PerformanceTab } from './PerformanceTab.tsx';
 import { PipelineTab } from './PipelineTab.tsx';
 import { SimulationsTab } from './SimulationsTab.tsx';
 import { SpriteAnimLabTab } from './SpriteAnimLabTab.tsx';
@@ -157,6 +158,17 @@ export const TAB_REGISTRY: StudioTabDefinition[] = [
     Component: CapturesTab,
   },
   {
+    id: 'performance',
+    label: 'Performance',
+    description: 'Frame-time timeline, hitch & phase attribution, live telemetry monitor, asset VRAM/size budgets, and baseline diffs.',
+    tier: 'core',
+    schemaHint: 'docs/perf/*.json · /api/perf/ingest · assets/ budgets',
+    shortcut: '7',
+    genres: '*',
+    badgeCount: (api) => api.badges.performance,
+    Component: PerformanceTab,
+  },
+  {
     id: 'pipeline',
     label: 'Settings',
     description: 'Workspace modules, asset sourcing channels, visual/audio finishing presets & pack ingest.',
@@ -176,14 +188,15 @@ export function resolveActiveTabs(
   config: StudioConfig,
   customTabs: StudioTabDefinition[] = []
 ): StudioTabDefinition[] {
-  const requested = new Set(config.tabs || ['assets', 'tuning', 'captures', 'pipeline']);
+  const requested = new Set(config.tabs || ['assets', 'tuning', 'captures', 'performance', 'pipeline']);
   requested.add('assets');
   requested.add('tuning');
   requested.add('captures');
+  requested.add('performance');
   requested.add('pipeline');
 
   const builtInBeforeCaptures = TAB_REGISTRY.filter((tab) => {
-    if (tab.isSettings || tab.id === 'captures') return false;
+    if (tab.isSettings || tab.id === 'captures' || tab.id === 'performance') return false;
     return requested.has(tab.id);
   });
 
@@ -191,8 +204,8 @@ export function resolveActiveTabs(
   const builtInIds = new Set(TAB_REGISTRY.map((t) => t.id));
   const activeCustom = customTabs.filter((tab) => !builtInIds.has(tab.id));
 
-  const captures = TAB_REGISTRY.filter((t) => t.id === 'captures');
-  const primary = [...builtInBeforeCaptures, ...activeCustom, ...captures].map((tab, idx) => ({
+  const trailingCore = TAB_REGISTRY.filter((t) => t.id === 'captures' || t.id === 'performance');
+  const primary = [...builtInBeforeCaptures, ...activeCustom, ...trailingCore].map((tab, idx) => ({
     ...tab,
     shortcut: idx < 9 ? String(idx + 1) : '',
   }));

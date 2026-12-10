@@ -149,6 +149,13 @@ const RailIcon: React.FC<{ id: string }> = ({ id }) => {
       </svg>
     );
   }
+  if (id === 'performance') {
+    return (
+      <svg {...common}>
+        <polyline points="2,13 6,13 9,5 13,19 16,10 18,13 22,13" />
+      </svg>
+    );
+  }
   if (id === 'pipeline') {
     return (
       <svg {...common}>

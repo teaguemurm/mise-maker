@@ -86,6 +86,9 @@ export async function getChangesSummary(
   const narrativeReviews = Object.values(ledger.narrative_reviews || {}).filter(
     (v) => v.status === 'redo' || v.status === 'edit' || v.note?.trim()
   ).length;
+  const perfReviews = Object.values(ledger.perf_reviews || {}).filter(
+    (v) => v.status === 'redo' || v.status === 'edit' || v.note?.trim()
+  ).length;
   let customReviews = 0;
   for (const section of Object.values(ledger.custom_reviews || {})) {
     for (const v of Object.values(section || {})) {
@@ -115,6 +118,7 @@ export async function getChangesSummary(
       designReviews,
       simulationReviews,
       narrativeReviews,
+      perfReviews,
       customReviews,
       hasGeneralFeedback,
     },
