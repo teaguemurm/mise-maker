@@ -114,9 +114,15 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           shortcut: t.shortcut,
           badgeCount: t.badgeCount(ledgerApi),
           isSettings: t.isSettings,
+          tier: t.tier,
         }))}
         activeTabId={activeTab.id}
         onSelectTab={setActiveTabId}
+        onHideTab={(tabId) => {
+          const next = (config.tabs || []).filter((id) => id !== tabId);
+          void updateTabsConfig(next);
+          if (activeTab.id === tabId) setActiveTabId('assets');
+        }}
         ledgerApi={ledgerApi}
         bevyApi={bevyApi}
         gameProcApi={gameProcApi}

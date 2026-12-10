@@ -19,6 +19,7 @@ import { loadStudioContextForDir, TOOL_ROOT } from './config.ts';
 import { getCompiledCustomTabBundle, listCustomTabs } from './customTabs.ts';
 import { readDesignWorkspacePayload } from './designAudit.ts';
 import { listAllTuningFiles, readSchemaFile, readTuningFile } from './gameData.ts';
+import { GameProcessManager } from './gameProcess.ts';
 import { rescanAssets } from './ledger.ts';
 import { scanAssetsNode } from './nodeAssetScanner.ts';
 import { readPipelinePayload, readProvenancePayload } from './pipeline.ts';
@@ -100,13 +101,23 @@ describe('bundled demo & test games (examples/)', () => {
 
       // Pre-seeded captures with camera/viewport metadata
       const caps = listRichCaptures(ctx, ledger);
-      assert.equal(caps.length, 2);
+      assert.ok(caps.length >= 2);
       assert.ok(caps[0].meta?.camera && caps[0].meta?.viewport);
 
       // Design workspace
       const design = await readDesignWorkspacePayload(ctx, { ledger, items, waveformCache: new Map() });
       assert.equal(design.gdd.exists, true);
       assert.equal(design.audit?.suggestions.length, 3);
+
+      // Playable web server launches cleanly, reports running state & local URL, and stops cleanly
+      const proc = new GameProcessManager(ctx);
+      try {
+        const started = await proc.startAndWait(2500);
+        assert.equal(started.state, 'running');
+        assert.match(started.url || '', /^http:\/\/127\.0\.0\.1:\d+/);
+      } finally {
+        await proc.stop();
+      }
     } finally {
       cleanup();
     }

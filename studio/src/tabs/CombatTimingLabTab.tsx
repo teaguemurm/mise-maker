@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { LabEmptyState } from '../design/LabEmptyState.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { useHotkeys } from '../design/useHotkeys.ts';
@@ -90,6 +91,7 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
   toolRoot,
   onSelectTab,
 }) => {
+  const ctxMenu = useContextMenu();
   const [mode, setMode] = useState<LabMode>('combat');
   const [weaponsFile, setWeaponsFile] = useState<WeaponsFile>({ weapons: [] });
   const [enemiesFile, setEnemiesFile] = useState<EnemiesFile>({ enemies: [] });
@@ -510,6 +512,43 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
                           setSelectedWeaponId(w.id);
                           setSelectedAttackId(a.id);
                         }}
+                        onContextMenu={(e) => {
+                          setCombatSel({ kind: 'weapon' });
+                          setSelectedWeaponId(w.id);
+                          setSelectedAttackId(a.id);
+                          const cKey = `weapon::${w.id}::${a.id}`;
+                          const curStatus = rev?.status || 'unreviewed';
+                          ctxMenu.openMenu(
+                            e,
+                            [
+                              {
+                                id: 'approve',
+                                label: 'Approve Attack',
+                                checked: curStatus === 'approved',
+                                onSelect: () => ledgerApi.setCombatVerdict({ key: cKey, status: 'approved' }),
+                              },
+                              {
+                                id: 'edit',
+                                label: 'Tweak Attack',
+                                checked: curStatus === 'edit',
+                                onSelect: () => ledgerApi.setCombatVerdict({ key: cKey, status: 'edit' }),
+                              },
+                              {
+                                id: 'redo',
+                                label: 'Replace Attack',
+                                checked: curStatus === 'redo',
+                                onSelect: () => ledgerApi.setCombatVerdict({ key: cKey, status: 'redo' }),
+                              },
+                              {
+                                id: 'copy-id',
+                                label: 'Copy Attack ID',
+                                separatorBefore: true,
+                                onSelect: () => void copyClipboardText(`${w.id}::${a.id}`),
+                              },
+                            ],
+                            `${w.name} · ${a.name}`
+                          );
+                        }}
                         style={{ justifyContent: 'space-between', fontSize: 12 }}
                       >
                         <span>
@@ -551,6 +590,41 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
                     type="button"
                     className={isSel ? 'active' : ''}
                     onClick={() => setCombatSel({ kind: 'enemy', enemyId: e.id })}
+                    onContextMenu={(ev) => {
+                      setCombatSel({ kind: 'enemy', enemyId: e.id });
+                      const cKey = `enemy::${e.id}`;
+                      const curStatus = rev?.status || 'unreviewed';
+                      ctxMenu.openMenu(
+                        ev,
+                        [
+                          {
+                            id: 'approve',
+                            label: 'Approve Enemy',
+                            checked: curStatus === 'approved',
+                            onSelect: () => ledgerApi.setCombatVerdict({ key: cKey, status: 'approved' }),
+                          },
+                          {
+                            id: 'edit',
+                            label: 'Tweak Enemy',
+                            checked: curStatus === 'edit',
+                            onSelect: () => ledgerApi.setCombatVerdict({ key: cKey, status: 'edit' }),
+                          },
+                          {
+                            id: 'redo',
+                            label: 'Replace Enemy',
+                            checked: curStatus === 'redo',
+                            onSelect: () => ledgerApi.setCombatVerdict({ key: cKey, status: 'redo' }),
+                          },
+                          {
+                            id: 'copy-id',
+                            label: 'Copy Enemy ID',
+                            separatorBefore: true,
+                            onSelect: () => void copyClipboardText(e.id),
+                          },
+                        ],
+                        e.name
+                      );
+                    }}
                     style={{
                       width: '100%',
                       flexDirection: 'column',
@@ -1289,5 +1363,10 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
     />
   ) : null;
 
-  return <SplitInspector left={leftPane} center={centerPane} right={rightPane} />;
+  return (
+    <>
+      <SplitInspector left={leftPane} center={centerPane} right={rightPane} />
+      <ContextMenu {...ctxMenu.menuProps} />
+    </>
+  );
 };

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BACKDROP_ORDER, CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
+import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
 import { LabEmptyState } from '../design/LabEmptyState.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
@@ -31,6 +32,7 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi
   const [zoom, setZoom] = useState(6);
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState('');
+  const ctxMenu = useContextMenu();
 
   const imgRef = useRef<HTMLImageElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -292,6 +294,41 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi
                   key={c.name}
                   className={c.name === clip?.name ? 'active' : 'ghost'}
                   onClick={() => setSelectedClipName(c.name)}
+                  onContextMenu={(e) => {
+                    setSelectedClipName(c.name);
+                    const clipKey = `${sheet.id}::${c.name}`;
+                    const curStatus = rev?.status || 'unreviewed';
+                    ctxMenu.openMenu(
+                      e,
+                      [
+                        {
+                          id: 'approve',
+                          label: 'Approve Clip',
+                          checked: curStatus === 'approved',
+                          onSelect: () => ledgerApi.setAnimationVerdict({ key: clipKey, status: 'approved' }),
+                        },
+                        {
+                          id: 'edit',
+                          label: 'Tweak Clip',
+                          checked: curStatus === 'edit',
+                          onSelect: () => ledgerApi.setAnimationVerdict({ key: clipKey, status: 'edit' }),
+                        },
+                        {
+                          id: 'redo',
+                          label: 'Replace Clip',
+                          checked: curStatus === 'redo',
+                          onSelect: () => ledgerApi.setAnimationVerdict({ key: clipKey, status: 'redo' }),
+                        },
+                        {
+                          id: 'copy-key',
+                          label: 'Copy Clip Key',
+                          separatorBefore: true,
+                          onSelect: () => void copyClipboardText(clipKey),
+                        },
+                      ],
+                      clipKey
+                    );
+                  }}
                   style={{ justifyContent: 'space-between', padding: '6px 8px' }}
                 >
                   <span>{c.name}</span>
@@ -558,5 +595,10 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi
     );
   }
 
-  return <SplitInspector left={leftPane} center={centerPane} right={rightPane} />;
+  return (
+    <>
+      <SplitInspector left={leftPane} center={centerPane} right={rightPane} />
+      <ContextMenu {...ctxMenu.menuProps} />
+    </>
+  );
 };

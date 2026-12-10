@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
+import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { LabEmptyState } from '../design/LabEmptyState.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { VerdictPanel } from '../design/VerdictPanel.tsx';
@@ -39,6 +40,7 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
   const [nodeSearch, setNodeSearch] = useState('');
   const [backdrop, setBackdrop] = useState<StageBackdrop>('dark');
   const [zoom, setZoom] = useState(1);
+  const ctxMenu = useContextMenu();
 
   // Interactive playthrough state
   const [playNodeId, setPlayNodeId] = useState('');
@@ -287,6 +289,58 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
                     setSelectedNodeId(n.id);
                     setPlayNodeId(n.id);
                   }}
+                  onContextMenu={(e) => {
+                    setSelectedNodeId(n.id);
+                    const nodeKey = activeFile ? `${activeFile.rel}::${n.id}` : n.id;
+                    const curStatus = rev?.status || 'unreviewed';
+                    ctxMenu.openMenu(
+                      e,
+                      [
+                        {
+                          id: 'play-from',
+                          label: 'Start Playthrough from Here',
+                          onSelect: () => {
+                            setSelectedNodeId(n.id);
+                            setPlayNodeId(n.id);
+                            setPlayTrail([n.id]);
+                            setViewMode('play');
+                          },
+                        },
+                        {
+                          id: 'approve',
+                          label: 'Approve',
+                          separatorBefore: true,
+                          checked: curStatus === 'approved',
+                          onSelect: () => ledgerApi.setNarrativeVerdict({ key: nodeKey, status: 'approved' }),
+                        },
+                        {
+                          id: 'edit',
+                          label: 'Tweak',
+                          checked: curStatus === 'edit',
+                          onSelect: () => ledgerApi.setNarrativeVerdict({ key: nodeKey, status: 'edit' }),
+                        },
+                        {
+                          id: 'redo',
+                          label: 'Replace',
+                          checked: curStatus === 'redo',
+                          onSelect: () => ledgerApi.setNarrativeVerdict({ key: nodeKey, status: 'redo' }),
+                        },
+                        {
+                          id: 'reset',
+                          label: 'Reset to Unreviewed',
+                          disabled: curStatus === 'unreviewed',
+                          onSelect: () => ledgerApi.setNarrativeVerdict({ key: nodeKey, status: 'unreviewed' }),
+                        },
+                        {
+                          id: 'copy-id',
+                          label: 'Copy Node ID',
+                          separatorBefore: true,
+                          onSelect: () => void copyClipboardText(n.id),
+                        },
+                      ],
+                      n.id
+                    );
+                  }}
                   style={{
                     flexDirection: 'column',
                     alignItems: 'stretch',
@@ -484,6 +538,52 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
                       onClick={() => {
                         setSelectedNodeId(n.id);
                         setPlayNodeId(n.id);
+                      }}
+                      onContextMenu={(e) => {
+                        setSelectedNodeId(n.id);
+                        const nodeKey = activeFile ? `${activeFile.rel}::${n.id}` : n.id;
+                        const curStatus = ledgerApi.ledger.narrative_reviews?.[nodeKey]?.status || 'unreviewed';
+                        ctxMenu.openMenu(
+                          e,
+                          [
+                            {
+                              id: 'play-from',
+                              label: 'Start Playthrough from Here',
+                              onSelect: () => {
+                                setSelectedNodeId(n.id);
+                                setPlayNodeId(n.id);
+                                setPlayTrail([n.id]);
+                                setViewMode('play');
+                              },
+                            },
+                            {
+                              id: 'approve',
+                              label: 'Approve',
+                              separatorBefore: true,
+                              checked: curStatus === 'approved',
+                              onSelect: () => ledgerApi.setNarrativeVerdict({ key: nodeKey, status: 'approved' }),
+                            },
+                            {
+                              id: 'edit',
+                              label: 'Tweak',
+                              checked: curStatus === 'edit',
+                              onSelect: () => ledgerApi.setNarrativeVerdict({ key: nodeKey, status: 'edit' }),
+                            },
+                            {
+                              id: 'redo',
+                              label: 'Replace',
+                              checked: curStatus === 'redo',
+                              onSelect: () => ledgerApi.setNarrativeVerdict({ key: nodeKey, status: 'redo' }),
+                            },
+                            {
+                              id: 'copy-id',
+                              label: 'Copy Node ID',
+                              separatorBefore: true,
+                              onSelect: () => void copyClipboardText(n.id),
+                            },
+                          ],
+                          n.id
+                        );
                       }}
                       style={{ cursor: 'pointer' }}
                     >
@@ -775,5 +875,10 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
     />
   ) : null;
 
-  return <SplitInspector left={leftPane} center={centerPane} right={rightPane} />;
+  return (
+    <>
+      <SplitInspector left={leftPane} center={centerPane} right={rightPane} />
+      <ContextMenu {...ctxMenu.menuProps} />
+    </>
+  );
 };

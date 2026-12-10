@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BACKDROP_ORDER, CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
+import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
 import { Lightbox } from '../design/Lightbox.tsx';
 import { PopoverMenu } from '../design/PopoverMenu.tsx';
@@ -18,7 +19,8 @@ const AudioPlayerStage: React.FC<{
   item: AssetItem;
   onSelectWinner: (candRel: string) => void;
   onPromoteSeed: (candRel: string, targetRel: string) => Promise<CommandResult>;
-}> = ({ item, onSelectWinner, onPromoteSeed }) => {
+  onCandidateContextMenu?: (e: React.MouseEvent, candRel: string, candLabel: string) => void;
+}> = ({ item, onSelectWinner, onPromoteSeed, onCandidateContextMenu }) => {
   const candidates = item.candidates && item.candidates.length > 0 ? item.candidates : null;
   const [activeCandIdx, setActiveCandIdx] = useState(0);
   const activeSlot = candidates ? candidates[activeCandIdx]?.slot || 'staging' : item.slot;
@@ -258,6 +260,7 @@ const AudioPlayerStage: React.FC<{
                   setActiveCandIdx(idx);
                   onSelectWinner(c.rel);
                 }}
+                onContextMenu={(e) => onCandidateContextMenu?.(e, c.rel, c.label)}
               >
                 {c.label} {item.winner_candidate === c.rel ? '★' : ''}
               </button>
@@ -363,6 +366,7 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ ledgerApi, pipeline
   const [refinishCutout, setRefinishCutout] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const ctxMenu = useContextMenu();
 
   useEffect(() => {
     if (pipelineApi.config) {
@@ -503,6 +507,70 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ ledgerApi, pipeline
             <div
               key={it.key}
               onClick={() => setSelectedKey(it.key)}
+              onContextMenu={(e) => {
+                setSelectedKey(it.key);
+                ctxMenu.openMenu(
+                  e,
+                  [
+                    {
+                      id: 'approve',
+                      label: 'Approve',
+                      shortcut: 'A',
+                      checked: it.status === 'approved',
+                      onSelect: () => ledgerApi.setAssetVerdict({ key: it.key, status: 'approved' }),
+                    },
+                    {
+                      id: 'edit',
+                      label: 'Tweak',
+                      shortcut: 'E',
+                      checked: it.status === 'edit',
+                      onSelect: () => ledgerApi.setAssetVerdict({ key: it.key, status: 'edit' }),
+                    },
+                    {
+                      id: 'redo',
+                      label: 'Replace',
+                      shortcut: 'R',
+                      checked: it.status === 'redo',
+                      onSelect: () => ledgerApi.setAssetVerdict({ key: it.key, status: 'redo' }),
+                    },
+                    {
+                      id: 'deferred',
+                      label: 'Later',
+                      shortcut: 'D',
+                      checked: it.status === 'deferred',
+                      onSelect: () => ledgerApi.setAssetVerdict({ key: it.key, status: 'deferred' }),
+                    },
+                    ...(it.modality === 'visual'
+                      ? [
+                          {
+                            id: 'fullscreen',
+                            label: 'Open Fullscreen',
+                            shortcut: 'F',
+                            separatorBefore: true,
+                            onSelect: () => {
+                              setSelectedKey(it.key);
+                              setLightboxOpen(true);
+                            },
+                          },
+                        ]
+                      : []),
+                    {
+                      id: 'copy-path',
+                      label: 'Copy Asset Path',
+                      separatorBefore: it.modality !== 'visual',
+                      onSelect: () => void copyClipboardText(it.key),
+                    },
+                    {
+                      id: 'reset',
+                      label: 'Reset to Unreviewed',
+                      separatorBefore: true,
+                      disabled: it.status === 'unreviewed',
+                      onSelect: () => ledgerApi.setAssetVerdict({ key: it.key, status: 'unreviewed' }),
+                    },
+                  ],
+                  it.key
+                );
+              }}
               style={{
                 padding: '8px 10px',
                 cursor: 'pointer',
@@ -576,6 +644,35 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ ledgerApi, pipeline
       item={selected}
       onSelectWinner={(candRel) => void ledgerApi.setAssetVerdict({ key: selected.key, winner_candidate: candRel })}
       onPromoteSeed={(candRel, targetRel) => runAction('promote-seed', { candidateRel: candRel, targetRel })}
+      onCandidateContextMenu={(e, candRel, candLabel) =>
+        ctxMenu.openMenu(
+          e,
+          [
+            {
+              id: 'select-winner',
+              label: 'Mark as Winner ★',
+              checked: selected.winner_candidate === candRel,
+              onSelect: () => ledgerApi.setAssetVerdict({ key: selected.key, winner_candidate: candRel }),
+            },
+            {
+              id: 'promote',
+              label: 'Promote to Canonical Audio',
+              separatorBefore: true,
+              onSelect: async () => {
+                const targetRel = `audio/${candRel.replace(/(_seed\d+|_c\d+)(?=\.[^.]+$)/i, '')}`;
+                await runAction('promote-seed', { candidateRel: candRel, targetRel });
+              },
+            },
+            {
+              id: 'copy-cand',
+              label: 'Copy Staging Path',
+              separatorBefore: true,
+              onSelect: () => void copyClipboardText(`assets/_staging/${candRel}`),
+            },
+          ],
+          candLabel
+        )
+      }
     />
   ) : selected.modality === 'model' ? (
     <div style={{ padding: 20, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -820,6 +917,7 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ ledgerApi, pipeline
         onBackdropChange={setBackdrop}
         onClose={() => setLightboxOpen(false)}
       />
+      <ContextMenu {...ctxMenu.menuProps} />
     </>
   );
 };

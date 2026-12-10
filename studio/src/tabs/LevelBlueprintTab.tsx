@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
+import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
 import { LabEmptyState } from '../design/LabEmptyState.tsx';
 import { PopoverMenu } from '../design/PopoverMenu.tsx';
@@ -80,6 +81,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
   const [zoom, setZoom] = useState(1);
   const [activeCaptureUrl, setActiveCaptureUrl] = useState<string | null>(null);
   const [statusNote, setStatusNote] = useState('');
+  const ctxMenu = useContextMenu();
 
   const setupBundle = useMemo(
     () => buildLabSetupBundle('levels', config, toolRoot),
@@ -326,6 +328,152 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
     if (found) setSelected({ kind: 'entity', entity: found });
   };
 
+  const dropPinAtWorld = async (x: number, y: number) => {
+    if (!level) return;
+    const hit = findRoomAt(x, y);
+    const id = `pin_${Date.now().toString(36)}`;
+    const newPin: LevelPin = {
+      id,
+      level: level.id,
+      room_id: hit.id,
+      x,
+      y,
+      elevation: hit.elevation,
+      status: 'open',
+      category: 'layout',
+      note: '',
+      updated_at: new Date().toISOString(),
+    };
+    await ledgerApi.saveLevelPin(newPin);
+    setSelected({ kind: 'pin', id, pin: newPin });
+  };
+
+  const openMapContextMenu = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (!level) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const sx = ((e.clientX - rect.left) / rect.width) * bounds.w;
+    const sy = ((e.clientY - rect.top) / rect.height) * bounds.h;
+    const { x, y } = toWorld(sx, sy);
+    const hit = findRoomAt(x, y);
+    ctxMenu.openMenu(
+      e,
+      [
+        {
+          id: 'drop-pin',
+          label: `Drop Review Pin Here`,
+          onSelect: () => dropPinAtWorld(x, y),
+        },
+        {
+          id: 'focus-cam',
+          label: 'Focus Live Camera Here',
+          disabled: !bevyApi.connected,
+          separatorBefore: true,
+          onSelect: () => handleFocusCamera(x, y, 0.65),
+        },
+        {
+          id: 'tp-player',
+          label: 'Teleport Player Here',
+          disabled: !bevyApi.connected,
+          onSelect: () => handleMovePlayer(x, y),
+        },
+        {
+          id: 'copy-coords',
+          label: `Copy World (${Math.round(x)}, ${Math.round(y)})`,
+          separatorBefore: true,
+          onSelect: () => void copyClipboardText(`(${Math.round(x)}, ${Math.round(y)})`),
+        },
+      ],
+      `${hit.id.replace(/_/g, ' ')} · (${Math.round(x)}, ${Math.round(y)})`
+    );
+  };
+
+  const openPinContextMenu = (e: React.MouseEvent, p: LevelPin) => {
+    setSelected({ kind: 'pin', id: p.id, pin: p });
+    const nextStatus: LevelPin['status'] = p.status === 'open' ? 'resolved' : 'open';
+    ctxMenu.openMenu(
+      e,
+      [
+        {
+          id: 'toggle-pin',
+          label: p.status === 'open' ? 'Mark Resolved' : 'Re-Open Pin',
+          onSelect: async () => {
+            const updated: LevelPin = { ...p, status: nextStatus };
+            setSelected({ kind: 'pin', id: updated.id, pin: updated });
+            await ledgerApi.saveLevelPin(updated);
+          },
+        },
+        {
+          id: 'focus-cam',
+          label: 'Focus Live Camera',
+          disabled: !bevyApi.connected,
+          onSelect: () => handleFocusCamera(p.x, p.y, 0.55),
+        },
+        {
+          id: 'copy-pin',
+          label: `Copy World (${Math.round(p.x)}, ${Math.round(p.y)})`,
+          separatorBefore: true,
+          onSelect: () => void copyClipboardText(`(${Math.round(p.x)}, ${Math.round(p.y)})`),
+        },
+        {
+          id: 'delete-pin',
+          label: 'Delete Pin',
+          confirmLabel: 'Click again to delete',
+          danger: true,
+          separatorBefore: true,
+          onSelect: async () => {
+            await ledgerApi.removeLevelPin(p.id);
+            if (selected?.kind === 'pin' && selected.id === p.id) setSelected(null);
+          },
+        },
+      ],
+      `${p.room_id.replace(/_/g, ' ')} (${p.category})`
+    );
+  };
+
+  const openEntityContextMenu = (e: React.MouseEvent, ent: MapEntityItem) => {
+    if (!level) return;
+    setSelected({ kind: 'entity', entity: ent });
+    const key = entityReviewKey(level.id, ent.kind, ent.id);
+    const curStatus = ledgerApi.ledger.level_entity_reviews[key]?.status || 'unreviewed';
+    ctxMenu.openMenu(
+      e,
+      [
+        {
+          id: 'approve',
+          label: 'Approve',
+          checked: curStatus === 'approved',
+          onSelect: () => ledgerApi.setLevelEntityVerdict({ key, status: 'approved' }),
+        },
+        {
+          id: 'edit',
+          label: 'Tweak',
+          checked: curStatus === 'edit',
+          onSelect: () => ledgerApi.setLevelEntityVerdict({ key, status: 'edit' }),
+        },
+        {
+          id: 'redo',
+          label: 'Replace',
+          checked: curStatus === 'redo',
+          onSelect: () => ledgerApi.setLevelEntityVerdict({ key, status: 'redo' }),
+        },
+        {
+          id: 'focus-cam',
+          label: 'Focus Live Camera',
+          disabled: !bevyApi.connected,
+          separatorBefore: true,
+          onSelect: () => handleFocusCamera(ent.x, ent.y, 0.6),
+        },
+        {
+          id: 'copy-id',
+          label: 'Copy Entity ID',
+          separatorBefore: true,
+          onSelect: () => void copyClipboardText(ent.id),
+        },
+      ],
+      ent.label
+    );
+  };
+
   const handleSvgClick = async (e: React.MouseEvent<SVGSVGElement>) => {
     if (!level || (!pinMode && !e.shiftKey)) return;
     const svg = e.currentTarget;
@@ -440,6 +588,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
                   key={`${ent.kind}-${ent.id}`}
                   className={isSel ? 'active' : 'ghost'}
                   onClick={() => setSelected({ kind: 'entity', entity: ent })}
+                  onContextMenu={(e) => openEntityContextMenu(e, ent)}
                   style={{ justifyContent: 'space-between', textAlign: 'left', padding: '5px 8px' }}
                 >
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12 }}>
@@ -472,6 +621,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
                 key={p.id}
                 className={selected?.kind === 'pin' && selected.id === p.id ? 'active' : 'ghost'}
                 onClick={() => setSelected({ kind: 'pin', id: p.id, pin: p })}
+                onContextMenu={(e) => openPinContextMenu(e, p)}
                 style={{ justifyContent: 'space-between', textAlign: 'left', padding: '4px 7px', fontSize: 11 }}
               >
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -701,6 +851,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
           height={Math.min(460, Math.round(bounds.h * 0.6))}
           viewBox={`0 0 ${bounds.w} ${bounds.h}`}
           onClick={(e) => void handleSvgClick(e)}
+          onContextMenu={(e) => openMapContextMenu(e)}
           style={{
             background: '#0a0c10',
             border: '1px solid var(--border-subtle)',
@@ -1027,6 +1178,8 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
                   e.stopPropagation();
                   setSelected({ kind: 'pin', id: p.id, pin: p });
                 }}
+                onContextMenu={(e) => openPinContextMenu(e, p)}
+                style={{ cursor: 'pointer' }}
               >
                 <circle
                   cx={toSvgX(p.x)}
@@ -1303,5 +1456,10 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
     );
   }
 
-  return <SplitInspector left={leftPane} center={centerPane} right={rightPane} leftWidth={265} rightWidth={315} />;
+  return (
+    <>
+      <SplitInspector left={leftPane} center={centerPane} right={rightPane} leftWidth={265} rightWidth={315} />
+      <ContextMenu {...ctxMenu.menuProps} />
+    </>
+  );
 };

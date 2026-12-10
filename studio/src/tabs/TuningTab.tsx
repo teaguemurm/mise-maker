@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { useHotkeys } from '../design/useHotkeys.ts';
@@ -529,6 +530,7 @@ export const TuningTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyA
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [viewMode, setViewMode] = useState<'form' | 'raw'>('form');
+  const ctxMenu = useContextMenu();
   const [draftData, setDraftData] = useState<unknown>(null);
   const [draftRaw, setDraftRaw] = useState('');
   const [selectedRecord, setSelectedRecord] = useState<{ arrayPath: JsonPath; index: number; id: string; label: string } | null>(null);
@@ -833,6 +835,42 @@ export const TuningTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyA
                 type="button"
                 className={active ? 'active' : 'ghost'}
                 onClick={() => setSelectedRel(f.rel)}
+                onContextMenu={(e) => {
+                  setSelectedRel(f.rel);
+                  const curStatus = ledgerApi.ledger.data_reviews?.[f.rel]?.status || 'unreviewed';
+                  ctxMenu.openMenu(
+                    e,
+                    [
+                      {
+                        id: 'open-raw',
+                        label: 'Open in Raw Text Mode',
+                        onSelect: () => {
+                          setSelectedRel(f.rel);
+                          setViewMode('raw');
+                        },
+                      },
+                      {
+                        id: 'copy-rel',
+                        label: `Copy Path (data/${f.rel})`,
+                        onSelect: () => void copyClipboardText(`data/${f.rel}`),
+                      },
+                      {
+                        id: 'approve-file',
+                        label: 'Approve File',
+                        separatorBefore: true,
+                        checked: curStatus === 'approved',
+                        onSelect: () => ledgerApi.setDataVerdict({ key: f.rel, status: 'approved' }),
+                      },
+                      {
+                        id: 'edit-file',
+                        label: 'Mark File Tweak',
+                        checked: curStatus === 'edit',
+                        onSelect: () => ledgerApi.setDataVerdict({ key: f.rel, status: 'edit' }),
+                      },
+                    ],
+                    f.rel
+                  );
+                }}
                 style={{
                   justifyContent: 'space-between',
                   padding: '6px 8px',
@@ -1213,5 +1251,10 @@ export const TuningTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyA
     />
   ) : null;
 
-  return <SplitInspector left={leftPane} center={centerPane} right={rightPane} leftWidth={245} rightWidth={310} />;
+  return (
+    <>
+      <SplitInspector left={leftPane} center={centerPane} right={rightPane} leftWidth={245} rightWidth={310} />
+      <ContextMenu {...ctxMenu.menuProps} />
+    </>
+  );
 };

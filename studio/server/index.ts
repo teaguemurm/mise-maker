@@ -608,7 +608,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, gameProc!.getStatus(since));
     }
     if (method === 'POST' && pathname === '/api/game/start') {
-      return sendJson(res, 200, gameProc!.start());
+      return sendJson(res, 200, await gameProc!.startAndWait());
     }
     if (method === 'POST' && pathname === '/api/game/stop') {
       return sendJson(res, 200, await gameProc!.stop());

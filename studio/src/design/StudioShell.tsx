@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { CommandResult, StudioConfig } from '../shared/types.ts';
+import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { ProjectSwitcher } from './ProjectSwitcher.tsx';
 import { ReviewInboxDrawer } from './ReviewInboxDrawer.tsx';
 import type { BevyRemoteApi } from './useBevyRemote.ts';
@@ -13,6 +14,7 @@ export interface TabSummary {
   shortcut: string;
   badgeCount: number;
   isSettings?: boolean;
+  tier?: 'core' | 'lab' | 'custom';
 }
 
 export interface StudioShellProps {
@@ -20,6 +22,7 @@ export interface StudioShellProps {
   tabs: TabSummary[];
   activeTabId: string;
   onSelectTab: (id: string) => void;
+  onHideTab?: (id: string) => void;
   ledgerApi: ReviewLedgerApi;
   bevyApi: BevyRemoteApi;
   gameProcApi: GameProcessApi;
@@ -76,6 +79,41 @@ const RailIcon: React.FC<{ id: string }> = ({ id }) => {
       </svg>
     );
   }
+  if (id === 'balance') {
+    return (
+      <svg {...common}>
+        <polyline points="4,19 4,5" />
+        <polyline points="4,19 20,19" />
+        <circle cx="9" cy="14" r="1.6" fill="currentColor" stroke="none" />
+        <circle cx="13.5" cy="10.5" r="1.6" fill="currentColor" stroke="none" />
+        <circle cx="18" cy="7.5" r="1.6" fill="currentColor" stroke="none" />
+        <path d="M8.5 14.5L13.5 10.5L18 7.5" opacity="0.55" />
+      </svg>
+    );
+  }
+  if (id === 'simulations') {
+    return (
+      <svg {...common}>
+        <rect x="3" y="3" width="18" height="18" rx="3" />
+        <circle cx="8.5" cy="8.5" r="1.3" fill="currentColor" stroke="none" />
+        <circle cx="15.5" cy="8.5" r="1.3" fill="currentColor" stroke="none" />
+        <circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none" />
+        <circle cx="8.5" cy="15.5" r="1.3" fill="currentColor" stroke="none" />
+        <circle cx="15.5" cy="15.5" r="1.3" fill="currentColor" stroke="none" />
+      </svg>
+    );
+  }
+  if (id === 'narrative') {
+    return (
+      <svg {...common}>
+        <circle cx="6" cy="12" r="2.5" />
+        <circle cx="18" cy="6.5" r="2.5" />
+        <circle cx="18" cy="17.5" r="2.5" />
+        <path d="M8.5 11L15.5 7.5" />
+        <path d="M8.5 13L15.5 16.5" />
+      </svg>
+    );
+  }
   if (id === 'sprites') {
     return (
       <svg {...common}>
@@ -119,12 +157,32 @@ const RailIcon: React.FC<{ id: string }> = ({ id }) => {
       </svg>
     );
   }
+  // Custom per-game tab icon (sparkle / module diamond)
   return (
     <svg {...common}>
-      <circle cx="12" cy="12" r="9" />
+      <path d="M12 3l2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4z" />
     </svg>
   );
 };
+
+function isLikelyWebPlayCmd(cmd?: string[]): boolean {
+  if (!cmd || cmd.length === 0) return false;
+  const bin = cmd[0].toLowerCase();
+  const joined = cmd.join(' ').toLowerCase();
+  return (
+    bin === 'node' ||
+    bin === 'npm' ||
+    bin === 'pnpm' ||
+    bin === 'yarn' ||
+    bin === 'bun' ||
+    bin === 'npx' ||
+    bin === 'vite' ||
+    joined.includes('http.server') ||
+    joined.includes('play.mjs')
+  );
+}
+
+const RAIL_STORAGE_KEY = 'director-console:rail-collapsed';
 
 function formatGenreLabel(raw: string): string {
   return raw
@@ -138,6 +196,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   tabs,
   activeTabId,
   onSelectTab,
+  onHideTab,
   ledgerApi,
   bevyApi,
   gameProcApi,
@@ -155,11 +214,78 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   const [inboxOpen, setInboxOpen] = useState(false);
   const [bottomPanel, setBottomPanel] = useState<'none' | 'logs' | 'changes'>('none');
   const [toastExpanded, setToastExpanded] = useState(false);
+  const [railCollapsed, setRailCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(RAIL_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
   const logEndRef = useRef<HTMLDivElement | null>(null);
   const prevErrCountRef = useRef(0);
+  const pendingPopupRef = useRef<Window | null>(null);
+  const ctxMenu = useContextMenu();
+
+  const toggleRail = () => {
+    setRailCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(RAIL_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // ignore storage restrictions
+      }
+      return next;
+    });
+  };
 
   const gState = gameProcApi.status.state;
   const isRunning = gState === 'running' || gState === 'starting';
+  const gameUrl = gameProcApi.status.url || null;
+
+  useEffect(() => {
+    if (gameUrl && pendingPopupRef.current && !pendingPopupRef.current.closed) {
+      pendingPopupRef.current.location.href = gameUrl;
+      pendingPopupRef.current = null;
+    }
+  }, [gameUrl]);
+
+  useEffect(() => {
+    if ((gState === 'exited' || gState === 'stopped') && pendingPopupRef.current) {
+      if (!pendingPopupRef.current.closed) pendingPopupRef.current.close();
+      pendingPopupRef.current = null;
+    }
+  }, [gState]);
+
+  const handlePlay = async () => {
+    let popup: Window | null = null;
+    if (isLikelyWebPlayCmd(config.commands?.play)) {
+      popup = window.open('', '_blank');
+      if (popup) {
+        try {
+          popup.document.title = `Launching ${config.title}…`;
+          popup.document.body.style.cssText =
+            'margin:0;height:100vh;background:#0d0f14;color:#cbd5e1;display:flex;align-items:center;justify-content:center;font-family:ui-sans-serif,system-ui,sans-serif;font-size:14px;';
+          popup.document.body.textContent = `Launching ${config.title}…`;
+        } catch {
+          // ignore cross-origin or restricted doc
+        }
+        pendingPopupRef.current = popup;
+      }
+    }
+    const next = await gameProcApi.start();
+    if (next?.url) {
+      if (popup && !popup.closed) {
+        popup.location.href = next.url;
+        pendingPopupRef.current = null;
+      } else {
+        window.open(next.url, '_blank', 'noopener');
+      }
+    } else if (next && (next.state === 'exited' || next.state === 'stopped')) {
+      if (popup && !popup.closed) popup.close();
+      pendingPopupRef.current = null;
+      setBottomPanel('logs');
+    }
+  };
 
   useEffect(() => {
     if (gameProcApi.status.errorCount > prevErrCountRef.current) {
@@ -184,51 +310,92 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   const settingsTab = tabs.find((t) => t.isSettings);
   const activeTab = tabs.find((t) => t.id === activeTabId);
 
-  const totalQueueCount =
-    ledgerApi.badges.assets +
-    ledgerApi.badges.tuning +
-    ledgerApi.badges.design +
-    ledgerApi.badges.sprites +
-    ledgerApi.badges.levels +
-    ledgerApi.badges.combat +
-    ledgerApi.badges.captures;
+  const totalQueueCount = tabs.reduce((sum, tab) => sum + (tab.isSettings ? 0 : tab.badgeCount), 0);
 
   const changedFileCount = gameProcApi.changes?.files.length || 0;
 
   return (
     <div style={{ display: 'flex', height: '100%', width: '100%', overflow: 'hidden' }}>
-      {/* Slim Left Icon Rail (54px) */}
+      {/* Collapsible Left Navigation Sidebar (196px expanded by default, 54px icon rail collapsed) */}
       <aside
         style={{
-          width: 54,
+          width: railCollapsed ? 54 : 196,
           background: '#0d0f14',
           borderRight: '1px solid var(--border-subtle)',
           display: 'flex',
           flexDirection: 'column',
-          alignItems: 'center',
+          alignItems: railCollapsed ? 'center' : 'stretch',
           justifyContent: 'space-between',
-          padding: '10px 0',
+          padding: railCollapsed ? '10px 0' : '10px 8px',
           flexShrink: 0,
+          transition: 'width 140ms ease',
+          overflow: 'hidden',
         }}
       >
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: railCollapsed ? 'center' : 'stretch',
+            gap: 4,
+            minHeight: 0,
+            overflowY: 'auto',
+          }}
+        >
           <div
-            title={`${config.title} — Creative Studio`}
             style={{
-              width: 30,
-              height: 30,
-              borderRadius: 7,
-              background: 'var(--accent-soft)',
-              color: 'var(--accent)',
               display: 'flex',
               alignItems: 'center',
-              justifyContent: 'center',
-              fontWeight: 700,
-              fontSize: 15,
-              marginBottom: 8,
+              justifyContent: railCollapsed ? 'center' : 'space-between',
+              gap: 8,
+              padding: railCollapsed ? '0 0 8px' : '0 4px 10px',
             }}
           >
-            ◆
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+              <div
+                title={`${config.title} — Creative Studio`}
+                style={{
+                  width: 28,
+                  height: 28,
+                  borderRadius: 7,
+                  background: 'var(--accent-soft)',
+                  color: 'var(--accent)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontWeight: 700,
+                  fontSize: 14,
+                  flexShrink: 0,
+                }}
+              >
+                ◆
+              </div>
+              {!railCollapsed && (
+                <span
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 600,
+                    letterSpacing: '0.03em',
+                    color: 'var(--text-secondary)',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  Studio
+                </span>
+              )}
+            </div>
+            {!railCollapsed && (
+              <button
+                className="ghost"
+                onClick={toggleRail}
+                title="Collapse sidebar to icons"
+                style={{ width: 24, height: 24, padding: 0, justifyContent: 'center', fontSize: 12, color: 'var(--text-muted)' }}
+              >
+                «
+              </button>
+            )}
           </div>
 
           {primaryTabs.map((tab) => {
@@ -237,66 +404,184 @@ export const StudioShell: React.FC<StudioShellProps> = ({
               <button
                 key={tab.id}
                 onClick={() => onSelectTab(tab.id)}
-                title={`${tab.label} (${tab.shortcut})`}
+                onContextMenu={(e) =>
+                  ctxMenu.openMenu(
+                    e,
+                    [
+                      ...(tab.id !== activeTabId
+                        ? [
+                            {
+                              id: 'open-tab',
+                              label: `Switch to ${tab.label}`,
+                              shortcut: tab.shortcut || undefined,
+                              onSelect: () => onSelectTab(tab.id),
+                            },
+                          ]
+                        : []),
+                      ...(tab.tier === 'lab' && onHideTab
+                        ? [
+                            {
+                              id: 'hide-tab',
+                              label: `Hide "${tab.label}" Tab`,
+                              danger: true,
+                              separatorBefore: tab.id !== activeTabId,
+                              onSelect: () => onHideTab(tab.id),
+                            },
+                          ]
+                        : []),
+                      {
+                        id: 'toggle-rail',
+                        label: railCollapsed ? 'Expand Sidebar (Show Labels)' : 'Collapse Sidebar to Icons',
+                        separatorBefore: true,
+                        onSelect: toggleRail,
+                      },
+                      ...(settingsTab
+                        ? [
+                            {
+                              id: 'workspace-settings',
+                              label: 'Manage Workspace Modules…',
+                              onSelect: () => onSelectTab(settingsTab.id),
+                            },
+                          ]
+                        : []),
+                    ],
+                    tab.label
+                  )
+                }
+                title={tab.shortcut ? `${tab.label} (${tab.shortcut})` : tab.label}
                 className="ghost"
                 style={{
                   position: 'relative',
-                  width: 38,
-                  height: 38,
-                  padding: 0,
-                  justifyContent: 'center',
+                  width: railCollapsed ? 38 : '100%',
+                  height: railCollapsed ? 38 : 34,
+                  padding: railCollapsed ? 0 : '0 9px',
+                  justifyContent: railCollapsed ? 'center' : 'space-between',
+                  gap: 9,
                   borderRadius: 8,
                   background: active ? 'var(--bg-elevated)' : 'transparent',
-                  color: active ? 'var(--text-primary)' : 'var(--text-muted)',
+                  color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
                   borderColor: active ? 'var(--border-strong)' : 'transparent',
                 }}
               >
-                <RailIcon id={tab.id} />
-                {tab.badgeCount > 0 && (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 9,
+                    minWidth: 0,
+                    color: active ? 'var(--text-primary)' : 'var(--text-muted)',
+                  }}
+                >
+                  <span style={{ display: 'inline-flex', flexShrink: 0 }}>
+                    <RailIcon id={tab.id} />
+                  </span>
+                  {!railCollapsed && (
+                    <span
+                      style={{
+                        fontSize: 12.5,
+                        fontWeight: active ? 600 : 500,
+                        color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {tab.label}
+                    </span>
+                  )}
+                </span>
+
+                {railCollapsed ? (
+                  tab.badgeCount > 0 && (
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: 4,
+                        right: 4,
+                        minWidth: 14,
+                        height: 14,
+                        padding: '0 3px',
+                        borderRadius: 999,
+                        background: 'var(--accent)',
+                        color: '#0b0d10',
+                        fontSize: 9,
+                        fontWeight: 700,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      {tab.badgeCount}
+                    </span>
+                  )
+                ) : tab.badgeCount > 0 ? (
                   <span
                     style={{
-                      position: 'absolute',
-                      top: 4,
-                      right: 4,
-                      minWidth: 14,
-                      height: 14,
-                      padding: '0 3px',
+                      minWidth: 18,
+                      height: 16,
+                      padding: '0 5px',
                       borderRadius: 999,
                       background: 'var(--accent)',
                       color: '#0b0d10',
-                      fontSize: 9,
+                      fontSize: 10,
                       fontWeight: 700,
-                      display: 'flex',
+                      display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',
+                      flexShrink: 0,
                     }}
                   >
                     {tab.badgeCount}
                   </span>
-                )}
+                ) : tab.shortcut ? (
+                  <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)', opacity: 0.65, flexShrink: 0 }}>
+                    {tab.shortcut}
+                  </span>
+                ) : null}
               </button>
             );
           })}
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: railCollapsed ? 'center' : 'stretch',
+            gap: 4,
+            paddingTop: 8,
+            borderTop: '1px solid var(--border-subtle)',
+          }}
+        >
           {settingsTab && (
             <button
               onClick={() => onSelectTab(settingsTab.id)}
               title={`Settings (${settingsTab.shortcut})`}
               className="ghost"
               style={{
-                width: 38,
-                height: 38,
-                padding: 0,
-                justifyContent: 'center',
+                width: railCollapsed ? 38 : '100%',
+                height: railCollapsed ? 38 : 34,
+                padding: railCollapsed ? 0 : '0 9px',
+                justifyContent: railCollapsed ? 'center' : 'space-between',
                 borderRadius: 8,
                 background: activeTabId === settingsTab.id ? 'var(--bg-elevated)' : 'transparent',
                 color: activeTabId === settingsTab.id ? 'var(--text-primary)' : 'var(--text-muted)',
                 borderColor: activeTabId === settingsTab.id ? 'var(--border-strong)' : 'transparent',
               }}
             >
-              <RailIcon id="pipeline" />
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                <RailIcon id="pipeline" />
+                {!railCollapsed && (
+                  <span style={{ fontSize: 12.5, color: activeTabId === settingsTab.id ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
+                    Settings
+                  </span>
+                )}
+              </span>
+              {!railCollapsed && (
+                <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)', opacity: 0.65 }}>
+                  {settingsTab.shortcut}
+                </span>
+              )}
             </button>
           )}
           <button
@@ -304,17 +589,39 @@ export const StudioShell: React.FC<StudioShellProps> = ({
             title="Keyboard Shortcuts (?)"
             className="ghost"
             style={{
-              width: 34,
-              height: 34,
-              padding: 0,
-              justifyContent: 'center',
+              width: railCollapsed ? 34 : '100%',
+              height: 32,
+              padding: railCollapsed ? 0 : '0 9px',
+              justifyContent: railCollapsed ? 'center' : 'space-between',
               borderRadius: 8,
               fontSize: 12,
               fontWeight: 600,
+              color: 'var(--text-muted)',
             }}
           >
-            ?
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+              <span style={{ width: 18, textAlign: 'center', display: 'inline-block' }}>?</span>
+              {!railCollapsed && <span style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--text-secondary)' }}>Shortcuts</span>}
+            </span>
           </button>
+          {railCollapsed && (
+            <button
+              className="ghost"
+              onClick={toggleRail}
+              title="Expand sidebar with labels"
+              style={{
+                width: 34,
+                height: 28,
+                padding: 0,
+                justifyContent: 'center',
+                borderRadius: 8,
+                fontSize: 12,
+                color: 'var(--text-muted)',
+              }}
+            >
+              »
+            </button>
+          )}
         </div>
       </aside>
 
@@ -356,8 +663,8 @@ export const StudioShell: React.FC<StudioShellProps> = ({
               <button
                 className="primary"
                 disabled={gameProcApi.busy}
-                onClick={() => void gameProcApi.start()}
-                title="Launch playable game window"
+                onClick={() => void handlePlay()}
+                title="Launch playable game"
                 style={{ padding: '5px 12px', fontSize: 12 }}
               >
                 ▶ Play
@@ -381,7 +688,10 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                     gap: 5,
                     fontSize: 11,
                     padding: '0 6px',
-                    color: bevyApi.connected ? 'var(--status-approved)' : 'var(--status-edit)',
+                    color:
+                      bevyApi.connected || gState === 'running'
+                        ? 'var(--status-approved)'
+                        : 'var(--status-edit)',
                   }}
                 >
                   <span
@@ -389,11 +699,37 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                       width: 6,
                       height: 6,
                       borderRadius: '50%',
-                      background: bevyApi.connected ? 'var(--status-approved)' : 'var(--status-edit)',
+                      background:
+                        bevyApi.connected || gState === 'running'
+                          ? 'var(--status-approved)'
+                          : 'var(--status-edit)',
                     }}
                   />
-                  {bevyApi.connected ? 'Live' : 'Starting…'}
+                  {bevyApi.connected ? 'Live' : gState === 'running' ? 'Running' : 'Starting…'}
                 </span>
+                {gameUrl && (
+                  <a
+                    href={gameUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    title={`Open ${gameUrl} in a new tab`}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 3,
+                      padding: '3px 7px',
+                      fontSize: 11,
+                      fontWeight: 600,
+                      color: 'var(--accent-cyan)',
+                      textDecoration: 'none',
+                      borderRadius: 4,
+                      background: 'rgba(88, 209, 235, 0.1)',
+                      border: '1px solid rgba(88, 209, 235, 0.25)',
+                    }}
+                  >
+                    Open ↗
+                  </a>
+                )}
                 <button
                   className="ghost"
                   disabled={gameProcApi.busy}
@@ -679,7 +1015,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
         <div
           style={{
             position: 'fixed',
-            left: 66,
+            left: railCollapsed ? 66 : 208,
             bottom: 36,
             zIndex: 80,
             width: 460,
@@ -730,6 +1066,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
         ledgerApi={ledgerApi}
         onJumpToTab={onSelectTab}
       />
+      <ContextMenu {...ctxMenu.menuProps} />
     </div>
   );
 };

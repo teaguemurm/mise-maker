@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import {
   buildDesignAuditPrompt,
@@ -187,6 +188,7 @@ export const DesignAuditTab: React.FC<StudioTabContext> = ({
   const [promptScopeCategory, setPromptScopeCategory] = useState<string>('all');
   const [filterCategoryId, setFilterCategoryId] = useState<string>('all');
   const [decisionFilter, setDecisionFilter] = useState<DecisionFilter>('all');
+  const ctxMenu = useContextMenu();
   const [selectedSuggestionId, setSelectedSuggestionId] = useState<string | null>(null);
   const [draftChange, setDraftChange] = useState('');
   const [draftNote, setDraftNote] = useState('');
@@ -421,24 +423,26 @@ export const DesignAuditTab: React.FC<StudioTabContext> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [subView, gddDirty, gddSaving, handleSaveGdd]);
 
-  const handleTriage = async (decision: DesignAuditDecision) => {
-    if (!selectedSuggestion) return;
+  const handleTriage = async (decision: DesignAuditDecision, overrideSug?: DesignAuditSuggestion) => {
+    const target = overrideSug || selectedSuggestion;
+    if (!target) return;
     setTriageSaving(true);
     setStatusMsg('');
     try {
-      const trimmedEdit = draftChange.trim();
+      const isCurrent = target.id === selectedSuggestion?.id;
+      const trimmedEdit = isCurrent ? draftChange.trim() : (target.edited_change || '').trim();
       const editedValue =
-        trimmedEdit && trimmedEdit !== selectedSuggestion.proposed_change.trim()
+        trimmedEdit && trimmedEdit !== target.proposed_change.trim()
           ? trimmedEdit
           : undefined;
       const resp = await fetch('/api/design/audit/suggestion', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          id: selectedSuggestion.id,
+          id: target.id,
           decision,
           edited_change: editedValue ?? '',
-          developer_note: draftNote,
+          developer_note: isCurrent ? draftNote : target.developer_note || '',
         }),
       });
       if (!resp.ok) throw new Error(await resp.text());
@@ -1170,6 +1174,50 @@ export const DesignAuditTab: React.FC<StudioTabContext> = ({
                   <div
                     key={sug.id}
                     onClick={() => setSelectedSuggestionId(sug.id)}
+                    onContextMenu={(e) => {
+                      setSelectedSuggestionId(sug.id);
+                      ctxMenu.openMenu(
+                        e,
+                        [
+                          {
+                            id: 'accept',
+                            label: 'Accept (Queue for Agent)',
+                            checked: sug.decision === 'accepted',
+                            onSelect: () => handleTriage('accepted', sug),
+                          },
+                          {
+                            id: 'park',
+                            label: 'Park in GDD Parking Lot',
+                            checked: sug.decision === 'parked',
+                            onSelect: () => handleTriage('parked', sug),
+                          },
+                          {
+                            id: 'dismiss',
+                            label: 'Dismiss (Intentional Choice)',
+                            checked: sug.decision === 'dismissed',
+                            onSelect: () => handleTriage('dismissed', sug),
+                          },
+                          {
+                            id: 'pending',
+                            label: 'Reset to Pending',
+                            disabled: sug.decision === 'pending',
+                            separatorBefore: true,
+                            onSelect: () => handleTriage('pending', sug),
+                          },
+                          ...(sug.affected_files.length > 0
+                            ? [
+                                {
+                                  id: 'copy-files',
+                                  label: 'Copy Affected Files',
+                                  separatorBefore: true,
+                                  onSelect: () => void copyClipboardText(sug.affected_files.join(', ')),
+                                },
+                              ]
+                            : []),
+                        ],
+                        sug.title
+                      );
+                    }}
                     style={{
                       padding: '11px 13px',
                       borderRadius: 'var(--radius-md)',
@@ -1571,6 +1619,7 @@ export const DesignAuditTab: React.FC<StudioTabContext> = ({
       <div style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
         <SplitInspector left={leftPane} center={centerPane} right={rightPane} leftWidth={280} rightWidth={340} />
       </div>
+      <ContextMenu {...ctxMenu.menuProps} />
     </div>
   );
 };

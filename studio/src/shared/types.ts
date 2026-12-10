@@ -440,6 +440,7 @@ export interface GameProcessStatus {
   state: 'stopped' | 'starting' | 'running' | 'exited';
   pid: number | null;
   command: string;
+  url?: string | null;
   startedAt: string | null;
   exitCode: number | null;
   errorCount: number;

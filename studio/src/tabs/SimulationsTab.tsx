@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import {
   DeltaBadge,
   HeatmapGrid,
@@ -67,6 +68,7 @@ export const SimulationsTab: React.FC<StudioTabContext> = ({
   const [loaded, setLoaded] = useState(false);
   const [activeFile, setActiveFile] = useState('');
   const [baselineFile, setBaselineFile] = useState('');
+  const ctxMenu = useContextMenu();
   const [snapshots, setSnapshots] = useState<Record<string, SimRunSnapshot>>({});
   const [subView, setSubView] = useState<SubView>('overview');
   const [groupFilter, setGroupFilter] = useState('all');
@@ -198,6 +200,25 @@ export const SimulationsTab: React.FC<StudioTabContext> = ({
     }
   };
 
+  const handleDeleteSnapshot = async (fileName: string) => {
+    if (fileName.startsWith('local:')) {
+      setRuns((prev) => prev.filter((r) => r.file !== fileName));
+      if (baselineFile === fileName) setBaselineFile('');
+      if (activeFile === fileName) setActiveFile('');
+      return;
+    }
+    try {
+      const resp = await fetch(`/api/simulations/${encodeURIComponent(fileName)}`, { method: 'DELETE' });
+      if (resp.ok) {
+        if (baselineFile === fileName) setBaselineFile('');
+        if (activeFile === fileName) setActiveFile('');
+        await loadRunsList(true);
+      }
+    } catch {
+      // ignore network error
+    }
+  };
+
   const handleCopySetup = async () => {
     await copyPromptText(setupBundle.primaryPrompt);
     setCopiedPrompt(true);
@@ -256,6 +277,40 @@ export const SimulationsTab: React.FC<StudioTabContext> = ({
     );
   }, [ledgerApi.ledger.simulation_reviews, selectedTarget]);
 
+  // Entities & diagnostics view prep (must stay above any early return to satisfy Rules of Hooks)
+  const entities = activeRun?.entities || [];
+  const entityGroups = useMemo(
+    () => ['all', ...Array.from(new Set(entities.map((e) => e.group).filter((g): g is string => Boolean(g))))],
+    [entities]
+  );
+  const filteredEntities = useMemo(
+    () => entities.filter((e) => groupFilter === 'all' || e.group === groupFilter),
+    [entities, groupFilter]
+  );
+  const baseEntityMap = useMemo(
+    () => new Map((baselineRun?.entities || []).map((e) => [e.id, e])),
+    [baselineRun]
+  );
+
+  const matrices = activeRun?.matrices || [];
+  const activeMatrix =
+    matrices.find((m) => m.id === selectedMatrixId) || matrices[0] || null;
+
+  const smells = activeRun?.smells || [];
+  const smellKinds = useMemo(
+    () => ['all', ...Array.from(new Set(smells.map((s) => s.kind)))],
+    [smells]
+  );
+  const filteredSmells = useMemo(
+    () => smells.filter((s) => smellFilter === 'all' || s.kind === smellFilter),
+    [smells, smellFilter]
+  );
+
+  const baseKpiMap = useMemo(
+    () => new Map((baselineRun?.kpis || []).map((k) => [k.id, k])),
+    [baselineRun]
+  );
+
   if (loaded && runs.length === 0) {
     return (
       <LabEmptyState
@@ -296,6 +351,41 @@ export const SimulationsTab: React.FC<StudioTabContext> = ({
               <div
                 key={r.file}
                 onClick={() => setActiveFile(r.file)}
+                onContextMenu={(e) =>
+                  ctxMenu.openMenu(
+                    e,
+                    [
+                      {
+                        id: 'set-active',
+                        label: 'View as Active Run',
+                        checked: isActive,
+                        onSelect: () => setActiveFile(r.file),
+                      },
+                      {
+                        id: 'set-baseline',
+                        label: isBase ? 'Clear Baseline Comparison' : 'Set as Comparison Baseline',
+                        checked: isBase,
+                        disabled: isActive && !isBase,
+                        onSelect: () => setBaselineFile(isBase ? '' : r.file),
+                      },
+                      {
+                        id: 'copy-file',
+                        label: 'Copy Snapshot Filename',
+                        separatorBefore: true,
+                        onSelect: () => void copyClipboardText(r.file),
+                      },
+                      {
+                        id: 'delete-run',
+                        label: 'Delete Snapshot',
+                        confirmLabel: 'Click again to delete',
+                        danger: true,
+                        separatorBefore: true,
+                        onSelect: () => handleDeleteSnapshot(r.file),
+                      },
+                    ],
+                    r.label
+                  )
+                }
                 style={{
                   padding: '8px 9px',
                   borderRadius: 'var(--radius-sm)',
@@ -416,40 +506,6 @@ export const SimulationsTab: React.FC<StudioTabContext> = ({
         </label>
       </div>
     </div>
-  );
-
-  // Entities view prep
-  const entities = activeRun?.entities || [];
-  const entityGroups = useMemo(
-    () => ['all', ...Array.from(new Set(entities.map((e) => e.group).filter((g): g is string => Boolean(g))))],
-    [entities]
-  );
-  const filteredEntities = useMemo(
-    () => entities.filter((e) => groupFilter === 'all' || e.group === groupFilter),
-    [entities, groupFilter]
-  );
-  const baseEntityMap = useMemo(
-    () => new Map((baselineRun?.entities || []).map((e) => [e.id, e])),
-    [baselineRun]
-  );
-
-  const matrices = activeRun?.matrices || [];
-  const activeMatrix =
-    matrices.find((m) => m.id === selectedMatrixId) || matrices[0] || null;
-
-  const smells = activeRun?.smells || [];
-  const smellKinds = useMemo(
-    () => ['all', ...Array.from(new Set(smells.map((s) => s.kind)))],
-    [smells]
-  );
-  const filteredSmells = useMemo(
-    () => smells.filter((s) => smellFilter === 'all' || s.kind === smellFilter),
-    [smells, smellFilter]
-  );
-
-  const baseKpiMap = useMemo(
-    () => new Map((baselineRun?.kpis || []).map((k) => [k.id, k])),
-    [baselineRun]
   );
 
   const centerPane = !activeRun ? (
@@ -1173,5 +1229,10 @@ export const SimulationsTab: React.FC<StudioTabContext> = ({
     </div>
   );
 
-  return <SplitInspector left={leftPane} center={centerPane} right={rightPane} />;
+  return (
+    <>
+      <SplitInspector left={leftPane} center={centerPane} right={rightPane} />
+      <ContextMenu {...ctxMenu.menuProps} />
+    </>
+  );
 };

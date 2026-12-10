@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
+import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { VerdictPanel } from '../design/VerdictPanel.tsx';
 import type { ReviewLedgerApi } from '../design/useReviewLedger.ts';
@@ -56,6 +57,7 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
   const [backdrop, setBackdrop] = useState<StageBackdrop>('dark');
   const [zoom, setZoom] = useState(1);
   const [pinMode, setPinMode] = useState(false);
+  const ctxMenu = useContextMenu();
   const [jumpRulerOn, setJumpRulerOn] = useState(false);
   const [jumpOrigin, setJumpOrigin] = useState<{ x: number; y: number } | null>(null);
   const [jumpPeakPx, setJumpPeakPx] = useState(jumpDefaults?.peakPx ?? 96);
@@ -99,6 +101,123 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
       cx: 20 + (col + 0.5) * cellPx,
       cy: 20 + (row + 0.5) * cellPx,
     };
+  };
+
+  const dropPinAtCell = async (col: number, row: number) => {
+    const wx = Math.round((col + 0.5) * map.tileSize);
+    const wy = Math.round((row + 0.5) * map.tileSize);
+    await ledgerApi.saveLevelPin({
+      level: map.id,
+      room_id: `cell_${col}_${row}`,
+      x: wx,
+      y: wy,
+      elevation: 0,
+      category: map.mode === 'tilemap' ? 'clearance' : 'layout',
+      note: '',
+    });
+  };
+
+  const openCellContextMenu = (e: React.MouseEvent, col: number, row: number) => {
+    const cell = cellLookup.get(`${col},${row}`);
+    setSelected({ kind: 'cell', col, row, cell });
+    ctxMenu.openMenu(
+      e,
+      [
+        {
+          id: 'drop-pin',
+          label: `Drop Spatial Pin at (${col}, ${row})`,
+          onSelect: () => dropPinAtCell(col, row),
+        },
+        ...(map.mode === 'tilemap'
+          ? [
+              {
+                id: 'jump-ruler',
+                label: 'Start Jump-Arc Ruler Here',
+                onSelect: () => {
+                  const pos = cellToSvg(col, row);
+                  setJumpRulerOn(true);
+                  setJumpOrigin({ x: pos.cx, y: pos.cy });
+                },
+              },
+            ]
+          : []),
+        {
+          id: 'copy-coord',
+          label: `Copy Cell (${col}, ${row})`,
+          separatorBefore: true,
+          onSelect: () => void copyClipboardText(`(${col}, ${row})`),
+        },
+      ],
+      cell ? `${cell.label} (${col}, ${row})` : `Cell (${col}, ${row})`
+    );
+  };
+
+  const openEntityContextMenu = (e: React.MouseEvent, ent: WorldGridEntity) => {
+    setSelected({ kind: 'entity', entity: ent });
+    const entKey = `${map.id}::${ent.kind}::${ent.id}`;
+    const curStatus = ledgerApi.ledger.level_entity_reviews?.[entKey]?.status || 'unreviewed';
+    ctxMenu.openMenu(
+      e,
+      [
+        {
+          id: 'approve',
+          label: 'Approve',
+          checked: curStatus === 'approved',
+          onSelect: () => ledgerApi.setLevelEntityVerdict({ key: entKey, status: 'approved' }),
+        },
+        {
+          id: 'edit',
+          label: 'Tweak',
+          checked: curStatus === 'edit',
+          onSelect: () => ledgerApi.setLevelEntityVerdict({ key: entKey, status: 'edit' }),
+        },
+        {
+          id: 'redo',
+          label: 'Replace',
+          checked: curStatus === 'redo',
+          onSelect: () => ledgerApi.setLevelEntityVerdict({ key: entKey, status: 'redo' }),
+        },
+        {
+          id: 'copy-ent',
+          label: 'Copy Entity ID',
+          separatorBefore: true,
+          onSelect: () => void copyClipboardText(ent.id),
+        },
+      ],
+      ent.label
+    );
+  };
+
+  const openPinContextMenu = (e: React.MouseEvent, pin: LevelPin) => {
+    setSelected({ kind: 'pin', pin });
+    const nextStatus: LevelPin['status'] = pin.status === 'open' ? 'resolved' : 'open';
+    ctxMenu.openMenu(
+      e,
+      [
+        {
+          id: 'toggle-pin',
+          label: pin.status === 'open' ? 'Mark Resolved' : 'Re-Open Pin',
+          onSelect: () => ledgerApi.saveLevelPin({ ...pin, status: nextStatus }),
+        },
+        {
+          id: 'copy-pin',
+          label: `Copy Coords (${Math.round(pin.x)}, ${Math.round(pin.y)})`,
+          onSelect: () => void copyClipboardText(`(${Math.round(pin.x)}, ${Math.round(pin.y)})`),
+        },
+        {
+          id: 'delete-pin',
+          label: 'Delete Pin',
+          confirmLabel: 'Click again to delete',
+          danger: true,
+          separatorBefore: true,
+          onSelect: async () => {
+            await ledgerApi.removeLevelPin(pin.id);
+            if (selected?.kind === 'pin' && selected.pin.id === pin.id) setSelected(null);
+          },
+        },
+      ],
+      pin.room_id
+    );
   };
 
   const handleCellClick = async (col: number, row: number) => {
@@ -208,6 +327,7 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
                 type="button"
                 className={isSel ? 'active' : 'ghost'}
                 onClick={() => setSelected({ kind: 'entity', entity: ent })}
+                onContextMenu={(e) => openEntityContextMenu(e, ent)}
                 style={{ justifyContent: 'space-between', fontSize: 11.5 }}
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -235,6 +355,7 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
               type="button"
               className={selected?.kind === 'pin' && selected.pin.id === pin.id ? 'active' : 'ghost'}
               onClick={() => setSelected({ kind: 'pin', pin })}
+              onContextMenu={(e) => openPinContextMenu(e, pin)}
               style={{ justifyContent: 'space-between', fontSize: 11.5 }}
             >
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -353,6 +474,7 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
                       key={`${col},${row}`}
                       onMouseEnter={() => setHoveredCoord({ col, row })}
                       onClick={() => void handleCellClick(col, row)}
+                      onContextMenu={(e) => openCellContextMenu(e, col, row)}
                       style={{ cursor: pinMode || jumpRulerOn ? 'crosshair' : 'pointer' }}
                     >
                       <polygon
@@ -382,6 +504,7 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
                     key={`${col},${row}`}
                     onMouseEnter={() => setHoveredCoord({ col, row })}
                     onClick={() => void handleCellClick(col, row)}
+                    onContextMenu={(e) => openCellContextMenu(e, col, row)}
                     style={{ cursor: pinMode || jumpRulerOn ? 'crosshair' : 'pointer' }}
                   >
                     <rect
@@ -420,6 +543,7 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
                     e.stopPropagation();
                     setSelected({ kind: 'entity', entity: ent });
                   }}
+                  onContextMenu={(e) => openEntityContextMenu(e, ent)}
                   style={{ cursor: 'pointer' }}
                 >
                   <circle
@@ -465,6 +589,7 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
                     e.stopPropagation();
                     setSelected({ kind: 'pin', pin });
                   }}
+                  onContextMenu={(e) => openPinContextMenu(e, pin)}
                   style={{ cursor: 'pointer' }}
                 >
                   <circle
@@ -590,5 +715,10 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
     );
   })();
 
-  return <SplitInspector left={leftPane} center={centerPane} right={rightPane} leftWidth={265} rightWidth={315} />;
+  return (
+    <>
+      <SplitInspector left={leftPane} center={centerPane} right={rightPane} leftWidth={265} rightWidth={315} />
+      <ContextMenu {...ctxMenu.menuProps} />
+    </>
+  );
 };

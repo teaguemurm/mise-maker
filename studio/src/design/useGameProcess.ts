@@ -5,9 +5,9 @@ export interface GameProcessApi {
   status: GameProcessStatus;
   changes: ChangesSummary | null;
   busy: boolean;
-  start: () => Promise<void>;
+  start: () => Promise<GameProcessStatus | null>;
   stop: () => Promise<void>;
-  restart: () => Promise<void>;
+  restart: () => Promise<GameProcessStatus | null>;
   clearLogs: () => Promise<void>;
   refreshChanges: () => Promise<void>;
 }
@@ -16,6 +16,7 @@ const EMPTY_STATUS: GameProcessStatus = {
   state: 'stopped',
   pid: null,
   command: '',
+  url: null,
   startedAt: null,
   exitCode: null,
   errorCount: 0,
@@ -62,11 +63,16 @@ export function useGameProcess(): GameProcessApi {
     return () => window.clearInterval(id);
   }, [status.state, pollStatus]);
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (): Promise<GameProcessStatus | null> => {
     setBusy(true);
     try {
       const resp = await fetch('/api/game/start', { method: 'POST' });
-      if (resp.ok) setStatus((await resp.json()) as GameProcessStatus);
+      if (resp.ok) {
+        const next = (await resp.json()) as GameProcessStatus;
+        setStatus(next);
+        return next;
+      }
+      return null;
     } finally {
       setBusy(false);
     }
@@ -82,11 +88,16 @@ export function useGameProcess(): GameProcessApi {
     }
   }, []);
 
-  const restart = useCallback(async () => {
+  const restart = useCallback(async (): Promise<GameProcessStatus | null> => {
     setBusy(true);
     try {
       const resp = await fetch('/api/game/restart', { method: 'POST' });
-      if (resp.ok) setStatus((await resp.json()) as GameProcessStatus);
+      if (resp.ok) {
+        const next = (await resp.json()) as GameProcessStatus;
+        setStatus(next);
+        return next;
+      }
+      return null;
     } finally {
       setBusy(false);
     }

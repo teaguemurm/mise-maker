@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { StageBackdrop } from '../design/CanvasStage.tsx';
+import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { Lightbox } from '../design/Lightbox.tsx';
 import { PopoverMenu } from '../design/PopoverMenu.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
@@ -153,6 +154,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   updateCaptureConfig,
 }) => {
   const [captures, setCaptures] = useState<CaptureGalleryItem[]>([]);
+  const ctxMenu = useContextMenu();
   const [loading, setLoading] = useState(true);
   const [selectedRel, setSelectedRel] = useState<string>('');
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
@@ -857,6 +859,59 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
             <button
               key={cap.rel}
               onClick={() => setSelectedRel(cap.rel)}
+              onContextMenu={(e) => {
+                setSelectedRel(cap.rel);
+                ctxMenu.openMenu(
+                  e,
+                  [
+                    {
+                      id: 'approve',
+                      label: 'Approve',
+                      shortcut: 'A',
+                      checked: cap.review.status === 'approved',
+                      onSelect: () => ledgerApi.setCaptureVerdict({ rel: cap.rel, status: 'approved' }),
+                    },
+                    {
+                      id: 'edit',
+                      label: 'Tweak',
+                      shortcut: 'E',
+                      checked: cap.review.status === 'edit',
+                      onSelect: () => ledgerApi.setCaptureVerdict({ rel: cap.rel, status: 'edit' }),
+                    },
+                    {
+                      id: 'redo',
+                      label: 'Replace',
+                      shortcut: 'R',
+                      checked: cap.review.status === 'redo',
+                      onSelect: () => ledgerApi.setCaptureVerdict({ rel: cap.rel, status: 'redo' }),
+                    },
+                    {
+                      id: 'fullscreen',
+                      label: 'Open Fullscreen',
+                      shortcut: 'F',
+                      separatorBefore: true,
+                      onSelect: () => {
+                        setSelectedRel(cap.rel);
+                        setLightboxOpen(true);
+                      },
+                    },
+                    {
+                      id: 'copy-path',
+                      label: 'Copy Capture Path',
+                      onSelect: () => void copyClipboardText(`docs/captures/${cap.rel}`),
+                    },
+                    {
+                      id: 'delete',
+                      label: 'Delete Capture',
+                      confirmLabel: 'Click again to delete',
+                      danger: true,
+                      separatorBefore: true,
+                      onSelect: () => handleDeleteCapture(cap.rel),
+                    },
+                  ],
+                  cap.name
+                );
+              }}
               style={{
                 display: 'flex',
                 flexDirection: 'column',
@@ -1665,6 +1720,48 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                 onMouseEnter={() => setHoveredAnnId(ann.id)}
                 onMouseLeave={() => setHoveredAnnId((cur) => (cur === ann.id ? null : cur))}
                 onClick={() => setSelectedAnnId(ann.id)}
+                onContextMenu={(e) => {
+                  setSelectedAnnId(ann.id);
+                  const nextStatus = ann.status === 'open' ? 'resolved' : 'open';
+                  ctxMenu.openMenu(
+                    e,
+                    [
+                      {
+                        id: 'toggle-status',
+                        label: ann.status === 'open' ? 'Mark Resolved' : 'Re-Open Annotation',
+                        onSelect: () =>
+                          ledgerApi.saveCaptureAnnotation({
+                            rel: selected.rel,
+                            annotation: mergedAnn({ status: nextStatus }),
+                          }),
+                      },
+                      ...(ann.world_pos
+                        ? [
+                            {
+                              id: 'copy-world',
+                              label: `Copy World (${Math.round(ann.world_pos.x)}, ${Math.round(ann.world_pos.y)})`,
+                              onSelect: () =>
+                                void copyClipboardText(
+                                  `(${Math.round(ann.world_pos!.x)}, ${Math.round(ann.world_pos!.y)})`
+                                ),
+                            },
+                          ]
+                        : []),
+                      {
+                        id: 'delete-ann',
+                        label: 'Delete Annotation',
+                        confirmLabel: 'Click again to delete',
+                        danger: true,
+                        separatorBefore: true,
+                        onSelect: async () => {
+                          await ledgerApi.removeCaptureAnnotation(selected.rel, ann.id);
+                          if (selectedAnnId === ann.id) setSelectedAnnId(null);
+                        },
+                      },
+                    ],
+                    ann.label
+                  );
+                }}
                 style={{
                   padding: 10,
                   borderRadius: 'var(--radius-md)',
@@ -1897,6 +1994,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
           onBackdropChange={setLightboxBackdrop}
         />
       )}
+      <ContextMenu {...ctxMenu.menuProps} />
     </>
   );
 };

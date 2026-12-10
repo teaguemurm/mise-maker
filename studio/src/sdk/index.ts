@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import { CanvasStage } from '../design/CanvasStage.tsx';
+import { ContextMenu, useContextMenu } from '../design/ContextMenu.tsx';
 import {
   DeltaBadge,
   HeatmapGrid,
@@ -24,6 +25,7 @@ import type {
 export type { StudioTabContext } from '../tabs/registry.ts';
 export {
   CanvasStage,
+  ContextMenu,
   DeltaBadge,
   HeatmapGrid,
   HistogramChart,
@@ -32,6 +34,7 @@ export {
   SortableTable,
   SplitInspector,
   StackedDriverBar,
+  useContextMenu,
   useHotkeys,
   VerdictPanel,
 };
@@ -249,6 +252,7 @@ export interface DirectorSdkRuntime {
   jsxRuntime: typeof jsxRuntime;
   SplitInspector: typeof SplitInspector;
   CanvasStage: typeof CanvasStage;
+  ContextMenu: typeof ContextMenu;
   VerdictPanel: typeof VerdictPanel;
   Lightbox: typeof Lightbox;
   DeltaBadge: typeof DeltaBadge;
@@ -257,6 +261,7 @@ export interface DirectorSdkRuntime {
   HeatmapGrid: typeof HeatmapGrid;
   HistogramChart: typeof HistogramChart;
   StackedDriverBar: typeof StackedDriverBar;
+  useContextMenu: typeof useContextMenu;
   useHotkeys: typeof useHotkeys;
   useGameData: typeof useGameData;
   useCustomReview: typeof useCustomReview;
@@ -276,6 +281,7 @@ export function registerDirectorSdkGlobal(): void {
     jsxRuntime,
     SplitInspector,
     CanvasStage,
+    ContextMenu,
     VerdictPanel,
     Lightbox,
     DeltaBadge,
@@ -284,6 +290,7 @@ export function registerDirectorSdkGlobal(): void {
     HeatmapGrid,
     HistogramChart,
     StackedDriverBar,
+    useContextMenu,
     useHotkeys,
     useGameData,
     useCustomReview,
