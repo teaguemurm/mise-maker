@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "updated_at": "2026-04-02T10:00:00+00:00",
+  "assets": {
+    "units/vanguard.png": {
+      "source_type": "generated",
+      "license": "Generated-In-House",
+      "author": "Director's Console Generator Pipeline",
+      "pack_name": "Hexbound Procedural Emblem Generator",
+      "source_url": "",
+      "attribution_required": false,
+      "finish_mode": "supersampled-lanczos",
+      "ingested_at": "2026-04-02T10:00:00+00:00"
+    },
+    "units/arcanist.png": {
+      "source_type": "generated",
+      "license": "Generated-In-House",
+      "author": "Director's Console Generator Pipeline",
+      "pack_name": "Hexbound Procedural Emblem Generator",
+      "source_url": "",
+      "attribution_required": false,
+      "finish_mode": "supersampled-lanczos",
+      "ingested_at": "2026-04-02T10:00:00+00:00"
+    },
+    "units/skirmisher.png": {
+      "source_type": "generated",
+      "license": "Generated-In-House",
+      "author": "Director's Console Generator Pipeline",
+      "pack_name": "Hexbound Procedural Emblem Generator",
+      "source_url": "",
+      "attribution_required": false,
+      "finish_mode": "supersampled-lanczos",
+      "ingested_at": "2026-04-02T10:00:00+00:00"
+    },
+    "cards/ember_lance.png": {
+      "source_type": "generated",
+      "license": "Generated-In-House",
+      "author": "Director's Console Generator Pipeline",
+      "pack_name": "Hexbound Procedural Card Art Generator",
+      "source_url": "",
+      "attribution_required": false,
+      "finish_mode": "supersampled-lanczos",
+      "ingested_at": "2026-04-02T10:00:00+00:00"
+    },
+    "cards/iron_aegis.png": {
+      "source_type": "generated",
+      "license": "Generated-In-House",
+      "author": "Director's Console Generator Pipeline",
+      "pack_name": "Hexbound Procedural Card Art Generator",
+      "source_url": "",
+      "attribution_required": false,
+      "finish_mode": "supersampled-lanczos",
+      "ingested_at": "2026-04-02T10:00:00+00:00"
+    },
+    "cards/gale_step.png": {
+      "source_type": "generated",
+      "license": "Generated-In-House",
+      "author": "Director's Console Generator Pipeline",
+      "pack_name": "Hexbound Procedural Card Art Generator",
+      "source_url": "",
+      "attribution_required": false,
+      "finish_mode": "supersampled-lanczos",
+      "ingested_at": "2026-04-02T10:00:00+00:00"
+    },
+    "textures/hex_stone.png": {
+      "source_type": "generated",
+      "license": "Generated-In-House",
+      "author": "Director's Console Generator Pipeline",
+      "pack_name": "Hexbound Procedural Tile Generator",
+      "source_url": "",
+      "attribution_required": false,
+      "finish_mode": "seamless-64px",
+      "ingested_at": "2026-04-02T10:00:00+00:00"
+    },
+    "audio/card_play.wav": {
+      "source_type": "procedural-dsp",
+      "license": "Generated-In-House",
+      "author": "Director's Console Generator Pipeline",
+      "pack_name": "FFmpeg DSP + gen_audio.py finish (ui)",
+      "source_url": "",
+      "attribution_required": false,
+      "finish_mode": "audio-dsp",
+      "ingested_at": "2026-04-02T10:00:00+00:00"
+    },
+    "audio/hex_move.wav": {
+      "source_type": "procedural-dsp",
+      "license": "Generated-In-House",
+      "author": "Director's Console Generator Pipeline",
+      "pack_name": "FFmpeg DSP + gen_audio.py finish (ui)",
+      "source_url": "",
+      "attribution_required": false,
+      "finish_mode": "audio-dsp",
+      "ingested_at": "2026-04-02T10:00:00+00:00"
+    },
+    "audio/attack_hit.wav": {
+      "source_type": "procedural-dsp",
+      "license": "Generated-In-House",
+      "author": "Director's Console Generator Pipeline",
+      "pack_name": "FFmpeg DSP + gen_audio.py finish (impact_dry)",
+      "source_url": "",
+      "attribution_required": false,
+      "finish_mode": "audio-dsp",
+      "ingested_at": "2026-04-02T10:00:00+00:00"
+    }
+  }
+}

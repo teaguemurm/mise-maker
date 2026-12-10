@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "sourcing": {
+    "allow_local_library": false,
+    "local_library_path": "",
+    "allow_drive_reuse": false,
+    "allow_open_source": false,
+    "allow_paid_packs": false,
+    "allow_ai_generation": true,
+    "auto_generate_credits": true,
+    "sync_to_drive": false,
+    "preferred_licenses": [
+      "Generated-In-House"
+    ]
+  },
+  "visual": {
+    "default_tier": "ai-generate-hero",
+    "local_model": "",
+    "gen_size": 512,
+    "steps": 16,
+    "quantize": 8,
+    "style_prefix": "stylized fantasy tactical emblem art, twilight indigo backdrop, crisp metallic rim light",
+    "style_suffix": "no text, centered composition, game icon",
+    "palette": "",
+    "loras": [],
+    "pixelize": {
+      "size": 128,
+      "colors": 32,
+      "dither": "none",
+      "alpha_threshold": 128,
+      "auto_cutout_bg": false
+    },
+    "sprite_packer": {
+      "cell_w": 64,
+      "cell_h": 64,
+      "cols": 4,
+      "foot_margin": 2,
+      "target_height": 56,
+      "alpha_threshold": 128,
+      "auto_cutout_bg": false,
+      "align": "center"
+    }
+  },
+  "audio": {
+    "default_tier": "tier1-dsp",
+    "candidates": 2,
+    "foley_suffix": "tactile tabletop card and stone piece foley, dry, no music"
+  }
+}

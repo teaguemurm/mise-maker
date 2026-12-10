@@ -1,0 +1,531 @@
+{
+  "version": 1,
+  "label": "v2_current",
+  "created_at": "2026-12-10T13:39:30.579Z",
+  "seed_count": 25,
+  "trial_count": 450,
+  "suites": [
+    "skirmish",
+    "puzzle"
+  ],
+  "elapsed_s": 0.004,
+  "tuning_snapshot": {
+    "unit_count": 6,
+    "card_count": 8,
+    "ember_lance_cost": 1,
+    "ember_lance_power": 15
+  },
+  "entities_snapshot": {
+    "ember_lance": {
+      "cost": 1,
+      "power": 15,
+      "range": 3
+    },
+    "cinder_volley": {
+      "cost": 3,
+      "power": 16,
+      "range": 3
+    },
+    "flare_spark": {
+      "cost": 1,
+      "power": 6,
+      "range": 2
+    },
+    "iron_aegis": {
+      "cost": 2,
+      "power": 11,
+      "range": 1
+    },
+    "stone_bulwark": {
+      "cost": 3,
+      "power": 15,
+      "range": 1
+    },
+    "warden_vow": {
+      "cost": 4,
+      "power": 20,
+      "range": 2
+    },
+    "gale_step": {
+      "cost": 1,
+      "power": 7,
+      "range": 2
+    },
+    "zephyr_feint": {
+      "cost": 2,
+      "power": 12,
+      "range": 2
+    }
+  },
+  "kpis": [
+    {
+      "id": "win_rate",
+      "label": "Overall Win Rate",
+      "value": 0.624,
+      "unit": "%",
+      "higher_is_better": true
+    },
+    {
+      "id": "avg_turns",
+      "label": "Avg Match Turns",
+      "value": 5.17,
+      "unit": "turns"
+    },
+    {
+      "id": "timeout_rate",
+      "label": "Timeout Rate",
+      "value": 0,
+      "unit": "%",
+      "higher_is_better": false
+    }
+  ],
+  "alerts": [
+    {
+      "id": "outlier_ember_lance",
+      "severity": "high",
+      "area": "cards",
+      "message": "Ember Lance efficiency is 15 power/energy (Win rate 88.0%) — strongly over-tuned vs peer cards.",
+      "target_key": "ember_lance"
+    }
+  ],
+  "entities": [
+    {
+      "id": "ember_lance",
+      "name": "Ember Lance",
+      "group": "Pyre",
+      "win_rate": 0.88,
+      "pick_rate": 0.484,
+      "cost": 1,
+      "efficiency": 15,
+      "survival": 0.802,
+      "samples": 150,
+      "metrics": {
+        "avg_damage": 44,
+        "power": 15
+      }
+    },
+    {
+      "id": "cinder_volley",
+      "name": "Cinder Volley",
+      "group": "Pyre",
+      "win_rate": 0.88,
+      "pick_rate": 0.504,
+      "cost": 3,
+      "efficiency": 5.33,
+      "survival": 0.802,
+      "samples": 150,
+      "metrics": {
+        "avg_damage": 19.3,
+        "power": 16
+      }
+    },
+    {
+      "id": "flare_spark",
+      "name": "Flare Spark",
+      "group": "Pyre",
+      "win_rate": 0.88,
+      "pick_rate": 0.487,
+      "cost": 1,
+      "efficiency": 6,
+      "survival": 0.802,
+      "samples": 150,
+      "metrics": {
+        "avg_damage": 20.8,
+        "power": 6
+      }
+    },
+    {
+      "id": "iron_aegis",
+      "name": "Iron Aegis",
+      "group": "Bastion",
+      "win_rate": 0.287,
+      "pick_rate": 0.616,
+      "cost": 2,
+      "efficiency": 5.5,
+      "survival": 0.565,
+      "samples": 150,
+      "metrics": {
+        "avg_damage": 17.2,
+        "power": 11
+      }
+    },
+    {
+      "id": "stone_bulwark",
+      "name": "Stone Bulwark",
+      "group": "Bastion",
+      "win_rate": 0.287,
+      "pick_rate": 0.702,
+      "cost": 3,
+      "efficiency": 5,
+      "survival": 0.565,
+      "samples": 150,
+      "metrics": {
+        "avg_damage": 16.2,
+        "power": 15
+      }
+    },
+    {
+      "id": "warden_vow",
+      "name": "Warden's Vow",
+      "group": "Bastion",
+      "win_rate": 0.287,
+      "pick_rate": 0.682,
+      "cost": 4,
+      "efficiency": 5,
+      "survival": 0.565,
+      "samples": 150,
+      "metrics": {
+        "avg_damage": 15.9,
+        "power": 20
+      }
+    },
+    {
+      "id": "gale_step",
+      "name": "Gale Step",
+      "group": "Gale",
+      "win_rate": 0.707,
+      "pick_rate": 0.891,
+      "cost": 1,
+      "efficiency": 7,
+      "survival": 0.733,
+      "samples": 150,
+      "metrics": {
+        "avg_damage": 22.2,
+        "power": 7
+      }
+    },
+    {
+      "id": "zephyr_feint",
+      "name": "Zephyr Feint",
+      "group": "Gale",
+      "win_rate": 0.707,
+      "pick_rate": 0.931,
+      "cost": 2,
+      "efficiency": 6,
+      "survival": 0.733,
+      "samples": 150,
+      "metrics": {
+        "avg_damage": 19.6,
+        "power": 12
+      }
+    }
+  ],
+  "matrices": [
+    {
+      "id": "school_vs_school",
+      "title": "Card School × Opponent School Win Rate",
+      "rows": [
+        "Pyre",
+        "Bastion",
+        "Gale"
+      ],
+      "cols": [
+        "Pyre",
+        "Bastion",
+        "Gale"
+      ],
+      "labels": {
+        "Pyre": "Pyre",
+        "Bastion": "Bastion",
+        "Gale": "Gale"
+      },
+      "cells": {
+        "Pyre": {
+          "Pyre": {
+            "value": 0.68,
+            "samples": 50,
+            "detail": "Avg 4.1 turns"
+          },
+          "Bastion": {
+            "value": 1,
+            "samples": 50,
+            "detail": "Avg 4.7 turns"
+          },
+          "Gale": {
+            "value": 0.96,
+            "samples": 50,
+            "detail": "Avg 4.4 turns"
+          }
+        },
+        "Bastion": {
+          "Pyre": {
+            "value": 0.02,
+            "samples": 50,
+            "detail": "Avg 4.8 turns"
+          },
+          "Bastion": {
+            "value": 0.66,
+            "samples": 50,
+            "detail": "Avg 7.1 turns"
+          },
+          "Gale": {
+            "value": 0.18,
+            "samples": 50,
+            "detail": "Avg 6.1 turns"
+          }
+        },
+        "Gale": {
+          "Pyre": {
+            "value": 0.22,
+            "samples": 50,
+            "detail": "Avg 4.7 turns"
+          },
+          "Bastion": {
+            "value": 1,
+            "samples": 50,
+            "detail": "Avg 5.9 turns"
+          },
+          "Gale": {
+            "value": 0.9,
+            "samples": 50,
+            "detail": "Avg 5.8 turns"
+          }
+        }
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "bridge_ambush",
+      "label": "Bridge Ambush (Hex)",
+      "suite": "skirmish",
+      "difficulty": "normal",
+      "strategy": "balanced",
+      "samples": 225,
+      "win_rate": 0.72,
+      "timeout_rate": 0,
+      "avg_duration": 5.28,
+      "outcome_sd": 0.449
+    },
+    {
+      "id": "vault_puzzle",
+      "label": "Vault Gambit (Square)",
+      "suite": "puzzle",
+      "difficulty": "hard",
+      "strategy": "balanced",
+      "samples": 225,
+      "win_rate": 0.529,
+      "timeout_rate": 0,
+      "avg_duration": 5.32,
+      "outcome_sd": 0.499
+    }
+  ],
+  "distributions": [
+    {
+      "id": "turns",
+      "title": "Match Duration (Turns)",
+      "unit": "turns",
+      "values": [
+        3,
+        3,
+        4,
+        6,
+        4,
+        4,
+        4,
+        3,
+        3,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        5,
+        3,
+        4,
+        5,
+        4,
+        5,
+        4,
+        5,
+        5,
+        5,
+        5,
+        4,
+        5,
+        5,
+        4,
+        4,
+        5,
+        6,
+        6,
+        3,
+        4,
+        6,
+        4,
+        4,
+        5,
+        4,
+        4,
+        4,
+        3,
+        6,
+        5,
+        4,
+        5,
+        4,
+        5,
+        3,
+        4,
+        4,
+        4,
+        4,
+        4,
+        5,
+        5,
+        6,
+        3,
+        4,
+        5,
+        6,
+        3,
+        4,
+        5,
+        3,
+        3,
+        4,
+        4,
+        4,
+        4,
+        6,
+        4,
+        5,
+        4,
+        6,
+        5,
+        4,
+        6,
+        5,
+        6,
+        5,
+        5,
+        5,
+        6,
+        5,
+        5,
+        4,
+        5,
+        5,
+        7,
+        5,
+        6,
+        5,
+        4,
+        4,
+        7,
+        7,
+        7,
+        8,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        6,
+        6,
+        6,
+        7,
+        7,
+        7,
+        7,
+        6,
+        6,
+        7,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        7,
+        7,
+        6,
+        7,
+        6,
+        7,
+        6,
+        6,
+        5,
+        4,
+        5,
+        5,
+        4,
+        4,
+        4,
+        4,
+        5,
+        5,
+        6,
+        4,
+        6,
+        4,
+        5,
+        4,
+        5,
+        5,
+        5,
+        4,
+        6,
+        6,
+        5,
+        5,
+        6,
+        6,
+        5,
+        6,
+        6,
+        5
+      ]
+    }
+  ],
+  "drivers": [
+    {
+      "id": "loss_causes",
+      "title": "Primary Loss Drivers",
+      "items": [
+        {
+          "label": "Burst Spike",
+          "value": 149,
+          "color": "#f85149"
+        },
+        {
+          "label": "Bridge Chokepoint",
+          "value": 2,
+          "color": "#e3b341"
+        },
+        {
+          "label": "Energy Starvation",
+          "value": 18,
+          "color": "#a371f7"
+        },
+        {
+          "label": "Timeout",
+          "value": 0,
+          "color": "#58d1eb"
+        }
+      ]
+    }
+  ],
+  "smells": []
+}

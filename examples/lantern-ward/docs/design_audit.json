@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "generated_at": "2026-04-02T11:15:00.000Z",
+  "summary": "Lantern Ward establishes strong tavern-to-crypt atmosphere and cleanly proves dual-path exploration. The primary gaps are three unfinished quest links in data/quests/crypt_seal.json and a subtle contrast bump needed on the cracked secret wall.",
+  "gdd_checked": true,
+  "categories": [
+    {
+      "category_id": "vision-feeling",
+      "category_name": "Vision, Target Feeling & Focus",
+      "status": "strong",
+      "summary": "Warm hearth vs. cool teal vault lighting immediately anchors the sanctuary mood.",
+      "strengths": [
+        "Pixelized Mara portrait blends cleanly with Kenney CC0 Tiny Dungeon stonework.",
+        "Seamless DSP ambience loop reinforces dungeon tension without distracting melody."
+      ],
+      "observations": [
+        "Outer Nave guard sightline is easy to bypass once the player spots the north alcove."
+      ]
+    },
+    {
+      "category_id": "mystery-clues-pacing",
+      "category_name": "Mystery Clues & Dual-Path Pacing (Custom)",
+      "status": "attention",
+      "summary": "innkeeper.json passes with zero issues, while crypt_seal.json still carries 3 WIP flow defects.",
+      "strengths": [
+        "Flag-gated dialogue in innkeeper.json rewards both finding the Signet and staying undetected."
+      ],
+      "observations": [
+        "data/quests/crypt_seal.json has a broken link (missing_boss_chamber), an orphan node (scrapped_side_clue), and an unmarked dead end (locked_door_wip)."
+      ]
+    }
+  ],
+  "suggestions": [
+    {
+      "id": "sug_lantern_fix_quest_links",
+      "category_id": "mystery-clues-pacing",
+      "title": "Resolve the 3 broken/orphan/dead-end nodes in crypt_seal.json",
+      "target_feeling": "Seamless, trustworthy mystery progression",
+      "root_problem": "The WIP quest graph terminates unexpectedly when the player inspects the locked gate without a key.",
+      "proposed_change": "Wire gate_opened to a new vault_entered end node, connect locked_door_wip back to find_gate, and either prune or link scrapped_side_clue.",
+      "affected_files": [
+        "data/quests/crypt_seal.json"
+      ],
+      "priority": "high",
+      "decision": "pending"
+    },
+    {
+      "id": "sug_lantern_secret_wall_glint",
+      "category_id": "onboarding-readability",
+      "title": "Highlight cracked_east_alcove once Mara grants knows_secret_wall",
+      "target_feeling": "Satisfying 'aha!' discovery when acting on tavern intel",
+      "root_problem": "Players who receive Mara's hint still have to bump along the east Nave wall blindly.",
+      "proposed_change": "Render a subtle cyan dust shimmer on cracked_east_alcove whenever flags.knows_secret_wall is true.",
+      "affected_files": [
+        "game.js",
+        "data/levels/sanctuary.json"
+      ],
+      "priority": "medium",
+      "decision": "accepted",
+      "updated_at": "2026-04-02T11:18:00.000Z"
+    },
+    {
+      "id": "sug_lantern_minimap_radar",
+      "category_id": "onboarding-readability",
+      "title": "Add permanent corner minimap showing secret wall locations",
+      "target_feeling": "Zero-friction navigation",
+      "root_problem": "Some players miss the secret north passage on their first run.",
+      "proposed_change": "Draw an always-on HUD minimap with icon markers for all walls.",
+      "affected_files": [
+        "game.js"
+      ],
+      "priority": "low",
+      "decision": "dismissed",
+      "developer_note": "Spoiling secret walls on a minimap undermines the lantern-lit discovery pillar.",
+      "updated_at": "2026-04-02T11:19:00.000Z"
+    }
+  ]
+}

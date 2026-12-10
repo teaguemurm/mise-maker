@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "updated_at": "2026-04-02T11:10:00.000Z",
+  "attribution": "Universal defaults + Lantern Ward custom mystery rubric lens",
+  "categories": [
+    {
+      "id": "vision-feeling",
+      "name": "Vision, Target Feeling & Focus",
+      "description": "Does the playable slice deliver atmospheric mystery and clear player intent?",
+      "enabled": true,
+      "builtIn": true,
+      "criteria": [
+        "Core premise and emotional target are immediately legible in the opening room.",
+        "Scope stays focused on the 3-room sanctuary loop without mechanic bloat."
+      ]
+    },
+    {
+      "id": "mystery-clues-pacing",
+      "name": "Mystery Clues & Dual-Path Pacing (Custom)",
+      "description": "Custom project lens checking clue signposting, flag continuity, and stealth/key alternate routes.",
+      "enabled": true,
+      "builtIn": false,
+      "criteria": [
+        "Every locked gate has at least two legible solutions (social/key path and environmental/secret path).",
+        "Dialogue flags set in one file are consumed meaningfully without dead-end or orphan quest nodes.",
+        "Mixed CC0 tiles and pixelized hero portraits remain visually cohesive under torchlight."
+      ]
+    },
+    {
+      "id": "onboarding-readability",
+      "name": "First-Minute Clarity & Signposting",
+      "description": "Can a first-time player spot Mara, the Warden's Signet, and the cracked alcove naturally?",
+      "enabled": true,
+      "builtIn": true,
+      "criteria": [
+        "Interactable NPCs and pickups show clear proximity cues without wall-of-text tutorials.",
+        "Secret wall cracks are subtle enough to feel rewarding yet readable when hinted."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "id": "innkeeper_intro",
+  "title": "The Broken Lantern — Mara (Innkeeper)",
+  "start": "greeting",
+  "nodes": [
+    {
+      "id": "greeting",
+      "speaker": "Mara (Innkeeper)",
+      "text": "Rain's been hammering the shutters since dusk. Looking for shelter, or asking after the sealed crypt?",
+      "choices": [
+        {
+          "text": "Ask about the crypt below the Nave.",
+          "next": "crypt_rumor",
+          "effects": { "asked_about_crypt": true }
+        },
+        {
+          "text": "Show the Warden's Signet.",
+          "next": "signet_branch",
+          "condition": "has_signet"
+        },
+        {
+          "text": "Ask quietly about the east wall.",
+          "next": "quiet_hint",
+          "condition": "!alerted_guards"
+        },
+        {
+          "text": "Just warming by the hearth.",
+          "next": "hearth_end"
+        }
+      ]
+    },
+    {
+      "id": "crypt_rumor",
+      "speaker": "Mara (Innkeeper)",
+      "text": "Keep your voice down. Two patrols went past the iron gate last week and only one lantern came back lit.",
+      "choices": [
+        {
+          "text": "Show the Warden's Signet.",
+          "next": "signet_branch",
+          "condition": "has_signet"
+        },
+        {
+          "text": "I'll investigate the Nave myself.",
+          "next": "hearth_end"
+        }
+      ]
+    },
+    {
+      "id": "quiet_hint",
+      "speaker": "Mara (Innkeeper)",
+      "text": "You didn't wake the watchman — good. Tap the cracked brick on the north-east alcove; the mortar's been loose for years.",
+      "effects": { "knows_secret_wall": true },
+      "next": "hearth_end"
+    },
+    {
+      "id": "signet_branch",
+      "speaker": "Mara (Innkeeper)",
+      "text": "So the Council finally sent a Lanternbearer. Take the cellar lever key — the sanctuary relic still waits behind the gate.",
+      "effects": { "has_cellar_key": true },
+      "end": true
+    },
+    {
+      "id": "hearth_end",
+      "speaker": "Mara (Innkeeper)",
+      "text": "Stew's on the iron hook. Keep your lantern low if you cross the Nave.",
+      "end": true
+    }
+  ]
+}

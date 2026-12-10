@@ -1,0 +1,217 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-10T13:53:24+00:00",
+  "tool_feedback": "",
+  "assets": {
+    "assets/audio/attack_hit.wav": {
+      "sha256": "26911af5d2ea4121d7c93c5333c82e65d8fe6f0536094caca724fd09e0d84e14",
+      "modality": "audio",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00",
+      "cached_meta": {
+        "size_bytes": 49470,
+        "duration_sec": 0.28,
+        "sample_rate": 44100,
+        "channels": 2,
+        "peak_db": -4.2
+      }
+    },
+    "assets/audio/card_play.wav": {
+      "sha256": "9a7d20b4598a382cadb1c1481c5650223d0924ec7ba952d6645df0f20ee3b865",
+      "modality": "audio",
+      "status": "edit",
+      "tags": [
+        "pitch-check"
+      ],
+      "note": "Audition card_play_seed1 vs card_play_seed2 in staging — seed1 has a snappier attack transient.",
+      "target_tier": "tier1-dsp",
+      "winner_candidate": "card_play_seed1.wav",
+      "previous_notes": [],
+      "updated_at": "2026-04-02T10:12:00.000Z",
+      "cached_meta": {
+        "size_bytes": 35338,
+        "duration_sec": 0.2,
+        "sample_rate": 44100,
+        "channels": 2,
+        "peak_db": -4.1
+      }
+    },
+    "assets/audio/hex_move.wav": {
+      "sha256": "0ec449c12f958c823bdba2d29ed61be1012011cc03ae8ca7752b49c2dd10cb13",
+      "modality": "audio",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00",
+      "cached_meta": {
+        "size_bytes": 38870,
+        "duration_sec": 0.22,
+        "sample_rate": 44100,
+        "channels": 2,
+        "peak_db": -4.0
+      }
+    },
+    "assets/cards/ember_lance.png": {
+      "sha256": "40b3ba41fa400b06f7ab546cca61a563a65b5cf62a61f4aaa1bf47db3e20fbdb",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00"
+    },
+    "assets/cards/gale_step.png": {
+      "sha256": "4f6754958a0e0072e5734d8d149640db724855fce9c3f3293efc4ec6fe53309e",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00"
+    },
+    "assets/cards/iron_aegis.png": {
+      "sha256": "c4d722210f62c1c8ab622b9d884234094ef2292bd45de9fb565f3196d2940e55",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00"
+    },
+    "assets/textures/hex_stone.png": {
+      "sha256": "e9477acdf9f3be33f5b49ec8c75958b3a8f77d7baae680f16bd97305b716d992",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00"
+    },
+    "assets/units/arcanist.png": {
+      "sha256": "9b56cf5a83514e30243c6029a99e0aec53a05f4ad9bb21142d6b14bfcf052b30",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00"
+    },
+    "assets/units/skirmisher.png": {
+      "sha256": "ae17e1db8f2381353da1dea2135c483876a8092f874c9a8e1144507e705064cb",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00"
+    },
+    "assets/units/vanguard.png": {
+      "sha256": "cd4d4a63041ad75ab3cc15beca34886ed8904ed4a05de4a7abff9756c8ec86f8",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00"
+    },
+    "staging/card_play_seed1": {
+      "sha256": "b567c4b419f841bc64a8793d5d812820b71ac63ccb6f68cc03da05dc6479ec0d",
+      "modality": "staging",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00"
+    },
+    "staging/card_play_seed2": {
+      "sha256": "f78cb9db4d3b3ce2bcd1026a385e4c03be734645653d193799c62ff92bfdd7d7",
+      "modality": "staging",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00"
+    }
+  },
+  "general_feedback": "",
+  "animation_reviews": {},
+  "level_pins": [
+    {
+      "id": "pin_hex_bridge_choke",
+      "level": "boards/bridge_ambush.json",
+      "room_id": "bridge_ambush",
+      "x": 4,
+      "y": 3,
+      "elevation": 0,
+      "status": "open",
+      "category": "balance",
+      "note": "Stone Bridge (+2 Def) is the only crossing — test adding a fordable shallow hex at (4, 5).",
+      "updated_at": "2026-04-02T10:13:00.000Z"
+    }
+  ],
+  "level_entity_reviews": {},
+  "level_general_feedback": {},
+  "combat_reviews": {},
+  "capture_reviews": {},
+  "data_reviews": {
+    "cards.json::ember_lance": {
+      "status": "edit",
+      "tags": [
+        "overpowered"
+      ],
+      "note": "Ember Lance at cost 1 / power 15 is 2.4x above curve — try cost 2 / power 12 and re-run simulations.",
+      "updated_at": "2026-04-02T10:14:00.000Z"
+    }
+  },
+  "design_reviews": {},
+  "simulation_reviews": {
+    "entity::ember_lance": {
+      "status": "edit",
+      "tags": [
+        "outlier"
+      ],
+      "note": "Pyre school dominates all matchups in v2_current because Ember Lance jumped to 15 pwr/energy.",
+      "updated_at": "2026-04-02T10:14:30.000Z"
+    }
+  },
+  "narrative_reviews": {},
+  "custom_reviews": {
+    "deck-curve": {
+      "ember_lance": {
+        "status": "edit",
+        "tags": [
+          "undercosted",
+          "overpowered"
+        ],
+        "note": "Raise cost to 2 or trim power to 10 in data/cards.json.",
+        "updated_at": "2026-04-02T10:15:00.000Z"
+      }
+    }
+  }
+}

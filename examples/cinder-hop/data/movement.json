@@ -1,0 +1,14 @@
+{
+  "move_speed": 245,
+  "accel": 1900,
+  "decel": 2300,
+  "air_control": 0.78,
+  "jump_velocity": 520,
+  "gravity": 1480,
+  "fall_gravity_multiplier": 1.45,
+  "coyote_ms": 110,
+  "jump_buffer_ms": 120,
+  "dash_speed": 580,
+  "dash_duration_ms": 140,
+  "dash_cooldown_ms": 520
+}

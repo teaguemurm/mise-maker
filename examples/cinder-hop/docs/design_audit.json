@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "generated_at": "2026-04-01T14:30:00.000Z",
+  "summary": "Cinder Hop nails responsive baseline platforming and clean CC0 cohesion. Jump clearance across the Stage 01 spike pit is comfortable, while the Ash Patrol telegraph contrast and mid-air dash cancel window have quick high-leverage polish opportunities.",
+  "gdd_checked": true,
+  "categories": [
+    {
+      "category_id": "vision-feeling",
+      "category_name": "Vision, Target Feeling & Focus",
+      "status": "strong",
+      "summary": "Tight vertical slice aligned closely with snappy precision-platformer pillars.",
+      "strengths": [
+        "Clear 1-screen goal readability — the Cinder Shrine stands out immediately on spawn.",
+        "100% CC0 provenance is cleanly tracked with zero visual style clash."
+      ],
+      "observations": [
+        "Movement tuning in data/movement.json already separates rise and fall gravity cleanly."
+      ]
+    },
+    {
+      "category_id": "core-loop-feel",
+      "category_name": "Core Loop, Game Feel & Clarity",
+      "status": "attention",
+      "summary": "Melee slash recovery slightly delays jump-cancelling after a quick hit.",
+      "strengths": [
+        "110ms coyote time and 120ms jump buffer prevent frustrating edge misses."
+      ],
+      "observations": [
+        "In data/combat/weapons.json, light_slash_1 cancel_from_frame (13) sits near end of recovery."
+      ]
+    }
+  ],
+  "suggestions": [
+    {
+      "id": "sug_cinder_early_cancel",
+      "category_id": "core-loop-feel",
+      "title": "Allow earlier jump/dash cancel on Quick Slash recovery",
+      "target_feeling": "Effortless hit-and-run agility",
+      "root_problem": "Players feel briefly rooted after landing a Quick Slash near the Ash Patrol knight.",
+      "proposed_change": "Lower light_slash_1.cancel_from_frame from 13 to 11 in data/combat/weapons.json so players can dash away right after active frames end.",
+      "affected_files": [
+        "data/combat/weapons.json"
+      ],
+      "priority": "high",
+      "decision": "pending"
+    },
+    {
+      "id": "sug_cinder_telegraph_flash",
+      "category_id": "core-loop-feel",
+      "title": "Add crisp amber flash during Ash Patrol windup frames",
+      "target_feeling": "Instant, fair parry & dodge readability",
+      "root_problem": "During fast movement, the knight's crouch frame can blend into the stone floor.",
+      "proposed_change": "Draw a brief 6-frame bright spark ring above Ash Patrol right before its active strike window.",
+      "affected_files": [
+        "game.js",
+        "data/combat/enemies.json"
+      ],
+      "priority": "medium",
+      "decision": "accepted",
+      "updated_at": "2026-04-01T14:35:00.000Z"
+    },
+    {
+      "id": "sug_cinder_double_jump",
+      "category_id": "vision-feeling",
+      "title": "Add mid-air double jump to base kit",
+      "target_feeling": "Forgiving aerial traversal",
+      "root_problem": "Single jump + dash requires deliberate timing on the upper Stage 02 platforms.",
+      "proposed_change": "Grant a second mid-air jump in data/movement.json.",
+      "affected_files": [
+        "data/movement.json"
+      ],
+      "priority": "low",
+      "decision": "dismissed",
+      "developer_note": "Intentional design choice — single jump + dash keeps gaps tense and meaningful.",
+      "updated_at": "2026-04-01T14:36:00.000Z"
+    }
+  ]
+}

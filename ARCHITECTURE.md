@@ -2,7 +2,7 @@
 
 ## 1. Two-Repo Boundary (`director-console` vs. Game Repo)
 
-`director-console` is strictly game-agnostic. Every game connects to it via a single declarative `<game-dir>/studio.config.json` file:
+`director-console` is strictly game-agnostic (with three small zero-dependency demo/fixture micro-games bundled under `examples/` for demos and automated tab testing, surfaced in the Welcome Launcher and Project Switcher). Every game connects to it via a single declarative `<game-dir>/studio.config.json` file:
 
 ```json
 {

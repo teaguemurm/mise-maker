@@ -1,0 +1,41 @@
+{
+  "captured_at": "2026-04-01T14:12:00Z",
+  "source": "hotkey",
+  "paused_on_capture": false,
+  "level_id": "stage_01",
+  "room_id": "main_courtyard",
+  "camera": {
+    "x": 384,
+    "y": 208,
+    "zoom": 1.0
+  },
+  "viewport": {
+    "width": 768,
+    "height": 416
+  },
+  "player": {
+    "x": 244,
+    "y": 220,
+    "elevation": 0,
+    "hp": 100,
+    "max_hp": 100,
+    "stamina": 88,
+    "weapon": "ember_blade",
+    "state": "jump"
+  },
+  "entities": [
+    {
+      "id": "ash_knight_1",
+      "kind": "enemy",
+      "x": 500,
+      "y": 332,
+      "hp": 72
+    },
+    {
+      "id": "cinder_shrine",
+      "kind": "goal",
+      "x": 688,
+      "y": 336
+    }
+  ]
+}

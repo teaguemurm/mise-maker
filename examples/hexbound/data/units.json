@@ -1,0 +1,82 @@
+{
+  "units": [
+    {
+      "id": "vanguard",
+      "name": "Sunward Vanguard",
+      "faction": "Sunward",
+      "role": "Tank",
+      "cost": 3,
+      "hp": 34,
+      "attack": 8,
+      "armor": 3,
+      "move": 2,
+      "range": 1,
+      "icon": "units/vanguard.png"
+    },
+    {
+      "id": "arcanist",
+      "name": "Solar Arcanist",
+      "faction": "Sunward",
+      "role": "Ranged",
+      "cost": 4,
+      "hp": 22,
+      "attack": 13,
+      "armor": 1,
+      "move": 2,
+      "range": 3,
+      "icon": "units/arcanist.png"
+    },
+    {
+      "id": "skirmisher",
+      "name": "Gale Skirmisher",
+      "faction": "Sunward",
+      "role": "Flanker",
+      "cost": 2,
+      "hp": 20,
+      "attack": 9,
+      "armor": 1,
+      "move": 3,
+      "range": 1,
+      "icon": "units/skirmisher.png"
+    },
+    {
+      "id": "iron_halberd",
+      "name": "Ironveil Halberd",
+      "faction": "Ironveil",
+      "role": "Tank",
+      "cost": 3,
+      "hp": 32,
+      "attack": 9,
+      "armor": 2,
+      "move": 2,
+      "range": 1,
+      "icon": "units/vanguard.png"
+    },
+    {
+      "id": "ash_crossbow",
+      "name": "Ironveil Crossbow",
+      "faction": "Ironveil",
+      "role": "Ranged",
+      "cost": 3,
+      "hp": 19,
+      "attack": 11,
+      "armor": 1,
+      "move": 2,
+      "range": 3,
+      "icon": "units/arcanist.png"
+    },
+    {
+      "id": "dusk_raider",
+      "name": "Dusk Raider",
+      "faction": "Ironveil",
+      "role": "Flanker",
+      "cost": 2,
+      "hp": 21,
+      "attack": 8,
+      "armor": 1,
+      "move": 3,
+      "range": 1,
+      "icon": "units/skirmisher.png"
+    }
+  ]
+}

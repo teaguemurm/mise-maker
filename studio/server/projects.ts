@@ -132,7 +132,8 @@ export function rememberDefaultLocalLibraryPath(
 function readProjectSummary(
   gameDir: string,
   activeCanonical: string,
-  lastOpenedMap: Map<string, string>
+  lastOpenedMap: Map<string, string>,
+  examplesRoot?: string
 ): ProjectSummary | null {
   const cfgPath = path.join(gameDir, 'studio.config.json');
   if (!fs.existsSync(cfgPath)) return null;
@@ -140,6 +141,9 @@ function readProjectSummary(
     const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as Partial<StudioConfig>;
     const canon = canonicalDir(gameDir);
     const project = parsed.project || path.basename(gameDir);
+    const isExample = Boolean(
+      examplesRoot && (canon === examplesRoot || canon.startsWith(examplesRoot + path.sep))
+    );
     return {
       project,
       title: parsed.title || project,
@@ -149,6 +153,8 @@ function readProjectSummary(
       dataFormat: parsed.dataFormat === 'json' ? 'json' : 'ron',
       active: canon === activeCanonical,
       lastOpenedAt: lastOpenedMap.get(canon),
+      ...(isExample ? { isExample: true } : {}),
+      ...(parsed.demo ? { demo: parsed.demo } : {}),
     };
   } catch {
     return null;
@@ -296,6 +302,22 @@ export function discoverProjects(
     }
   }
 
+  const examplesDir = path.join(toolRoot, 'examples');
+  const examplesRoot = fs.existsSync(examplesDir) ? canonicalDir(examplesDir) : undefined;
+  if (examplesRoot) {
+    try {
+      for (const ent of fs.readdirSync(examplesRoot, { withFileTypes: true })) {
+        if (!ent.isDirectory() || ent.name.startsWith('.')) continue;
+        const full = path.join(examplesRoot, ent.name);
+        if (fs.existsSync(path.join(full, 'studio.config.json'))) {
+          candidates.add(canonicalDir(full));
+        }
+      }
+    } catch {
+      // ignore unreadable examples dir
+    }
+  }
+
   for (const entry of reg.recent) {
     if (fs.existsSync(path.join(entry.gameDir, 'studio.config.json'))) {
       candidates.add(canonicalDir(entry.gameDir));
@@ -304,12 +326,13 @@ export function discoverProjects(
 
   const projects: ProjectSummary[] = [];
   for (const dir of candidates) {
-    const summary = readProjectSummary(dir, activeCanonical, lastOpenedMap);
+    const summary = readProjectSummary(dir, activeCanonical, lastOpenedMap, examplesRoot);
     if (summary) projects.push(summary);
   }
 
   projects.sort((a, b) => {
     if (a.active !== b.active) return a.active ? -1 : 1;
+    if (Boolean(a.isExample) !== Boolean(b.isExample)) return a.isExample ? 1 : -1;
     if (a.lastOpenedAt && b.lastOpenedAt && a.lastOpenedAt !== b.lastOpenedAt) {
       return b.lastOpenedAt.localeCompare(a.lastOpenedAt);
     }

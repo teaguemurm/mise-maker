@@ -8,12 +8,22 @@ export interface WelcomeScreenProps {
   onSwitchProject: (gameDir: string) => Promise<void>;
 }
 
+function formatStrategyBadge(strategy?: 'open-source' | 'generated' | 'mixed'): { label: string; className: string } | null {
+  if (strategy === 'open-source') return { label: 'Open-Source CC0', className: 'pill pill-approved' };
+  if (strategy === 'generated') return { label: 'AI-Generated', className: 'pill pill-edit' };
+  if (strategy === 'mixed') return { label: 'Mixed Pipeline', className: 'pill pill-unreviewed' };
+  return null;
+}
+
 export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   projectsApi,
   onOpenNewGame,
   onOpenAttachProject,
   onSwitchProject,
 }) => {
+  const userProjects = projectsApi.projects.filter((p) => !p.isExample);
+  const bundledDemos = projectsApi.projects.filter((p) => p.isExample);
+
   return (
     <div
       style={{
@@ -114,7 +124,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           </button>
         </div>
 
-        {projectsApi.projects.length > 0 && (
+        {userProjects.length > 0 && (
           <div
             style={{
               padding: 14,
@@ -130,7 +140,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               Recent Projects
             </strong>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {projectsApi.projects.map((p) => (
+              {userProjects.map((p) => (
                 <button
                   key={p.gameDir}
                   type="button"
@@ -155,6 +165,75 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   </span>
                 </button>
               ))}
+            </div>
+          </div>
+        )}
+
+        {bundledDemos.length > 0 && (
+          <div
+            style={{
+              padding: 14,
+              borderRadius: 'var(--radius-md)',
+              background: 'var(--bg-panel)',
+              border: '1px solid var(--border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <strong style={{ fontSize: 12, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                Bundled Demo Games
+              </strong>
+              <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                Playable examples · Open-Source, Generated &amp; Mixed assets
+              </span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(215px, 1fr))', gap: 8 }}>
+              {bundledDemos.map((p) => {
+                const badge = formatStrategyBadge(p.demo?.assetStrategy);
+                return (
+                  <button
+                    key={p.gameDir}
+                    type="button"
+                    className="ghost"
+                    onClick={() => void onSwitchProject(p.gameDir)}
+                    style={{
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      padding: '11px 12px',
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-elevated)',
+                      textAlign: 'left',
+                    }}
+                  >
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 5, width: '100%' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, width: '100%' }}>
+                        <strong style={{ fontSize: 13.5, color: 'var(--text-primary)' }}>{p.title}</strong>
+                        {badge && (
+                          <span className={badge.className} style={{ fontSize: 9.5, padding: '1px 6px', whiteSpace: 'nowrap' }}>
+                            {badge.label}
+                          </span>
+                        )}
+                      </div>
+                      <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                        {p.demo?.tagline || p.genre}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                      <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                        {p.tabs.length} tabs
+                      </span>
+                      <span className="mono" style={{ fontSize: 11, color: 'var(--accent-cyan)' }}>
+                        Open Demo →
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}

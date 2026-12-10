@@ -1,0 +1,224 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-10T13:50:18+00:00",
+  "tool_feedback": "",
+  "assets": {
+    "assets/audio/hit.ogg": {
+      "sha256": "f0e982611e97512fee5f777986b67e8b435434b601f94992ec044f7e89fb5acb",
+      "modality": "audio",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00",
+      "cached_meta": {
+        "size_bytes": 5827,
+        "duration_sec": 0.139,
+        "sample_rate": 44100,
+        "channels": 2,
+        "peak_db": null
+      }
+    },
+    "assets/audio/jump.ogg": {
+      "sha256": "c60069ed7108678dd6a1306404d168a93cc2575cda37b06add9dd6c4d46352a3",
+      "modality": "audio",
+      "status": "edit",
+      "tags": [
+        "too-bright"
+      ],
+      "note": "Compare jump_seed1 and jump_seed2 in staging — jump_seed1 feels punchier at 1.12x pitch.",
+      "target_tier": "tier0-opensource",
+      "winner_candidate": "jump_seed1.ogg",
+      "previous_notes": [],
+      "updated_at": "2026-04-01T14:38:00.000Z",
+      "cached_meta": {
+        "size_bytes": 6733,
+        "duration_sec": 0.47,
+        "sample_rate": 44100,
+        "channels": 2,
+        "peak_db": null
+      }
+    },
+    "assets/audio/slash.ogg": {
+      "sha256": "276403e72c3b71c47bc24db3083970c23f8e5551ffa78f436f83483c56f3f0bb",
+      "modality": "audio",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00",
+      "cached_meta": {
+        "size_bytes": 11134,
+        "duration_sec": 0.4,
+        "sample_rate": 48000,
+        "channels": 2,
+        "peak_db": null
+      }
+    },
+    "assets/sprites/hero_sheet.png": {
+      "sha256": "c5b75d242373086df7d65076506abfa238385bf075b5169f5c63b60e5f2e698a",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00"
+    },
+    "assets/sprites/knight_sheet.png": {
+      "sha256": "809a7884f11cd75657d2aad92aa20b38862cc41afb08cb762ddf0254648a234a",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00"
+    },
+    "assets/textures/cinder_shrine.png": {
+      "sha256": "c958abb4618f9b670006b3baff4cc96937762e4d022065c4fde8656d54e033bd",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00"
+    },
+    "assets/textures/grass_tile.png": {
+      "sha256": "6b9d8accdcbdf4f972680b1ed73a789a615ae77800ee4512fd81d1f806901063",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00"
+    },
+    "assets/textures/platform_tile.png": {
+      "sha256": "a98ee90c7a5543f9b68842079cb51896300356daa65f5ab8d8ba0e0cb24e7418",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00"
+    },
+    "assets/textures/spikes.png": {
+      "sha256": "0cfd92ad99927634fae1d853a02214c121ab75c4b7566a4f8b5b0897e84af564",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00"
+    },
+    "assets/textures/stone_tile.png": {
+      "sha256": "d6afda40bb4be0c33975d0a460ef0ad7b784e2124a8b4aaca86c287ebe26ebdc",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00"
+    },
+    "staging/jump_seed1": {
+      "sha256": "ba05824140aa5965ea980cd12a52c3a021bb10ffafce648a7aae75c3c62187c6",
+      "modality": "staging",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00"
+    },
+    "staging/jump_seed2": {
+      "sha256": "b0075a514c7ba0dc1b59a8a012fb48fed80e335559221182f4d903a759a11351",
+      "modality": "staging",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00"
+    }
+  },
+  "general_feedback": "",
+  "animation_reviews": {
+    "hero::slash": {
+      "status": "edit",
+      "tags": [
+        "hitbox-tight"
+      ],
+      "note": "Extend frame 3 slash hitbox 2px forward so hitting Ash Patrol from max comfortable spacing never whiffs.",
+      "updated_at": "2026-04-01T14:38:00.000Z"
+    }
+  },
+  "level_pins": [
+    {
+      "id": "pin_cinder_spike_gap",
+      "level": "levels/stage_01.json",
+      "room_id": "stage_01",
+      "x": 10,
+      "y": 11,
+      "elevation": 0,
+      "status": "open",
+      "category": "pacing",
+      "note": "Check 3-tile spike gap with Jump Ruler — consider adding a small torch cue right before col 9.",
+      "updated_at": "2026-04-01T14:39:00.000Z"
+    }
+  ],
+  "level_entity_reviews": {},
+  "level_general_feedback": {},
+  "combat_reviews": {
+    "ember_blade::light_slash_1": {
+      "status": "edit",
+      "tags": [
+        "cancel-late"
+      ],
+      "note": "Bring cancel_from_frame down from 13 to 11 for snappier hit-and-dash flow.",
+      "updated_at": "2026-04-01T14:39:30.000Z"
+    }
+  },
+  "capture_reviews": {
+    "playtest_20260401_gap_clearance.png": {
+      "status": "approved",
+      "tags": [
+        "readability"
+      ],
+      "note": "Spike pit silhouette and landing platform are super clear in motion.",
+      "annotations": [],
+      "updated_at": "2026-04-01T14:40:00.000Z"
+    }
+  },
+  "data_reviews": {},
+  "design_reviews": {
+    "sug_cinder_telegraph_flash": {
+      "status": "edit",
+      "tags": [
+        "design-audit"
+      ],
+      "note": "Add crisp amber flash during Ash Patrol windup frames.",
+      "updated_at": "2026-04-01T14:35:00.000Z"
+    }
+  },
+  "simulation_reviews": {},
+  "narrative_reviews": {},
+  "custom_reviews": {}
+}

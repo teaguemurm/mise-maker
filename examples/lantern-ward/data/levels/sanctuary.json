@@ -1,0 +1,117 @@
+{
+  "id": "sanctuary",
+  "name": "Lantern Ward — Outer Sanctuary",
+  "tile_size": 32,
+  "player_spawn": { "x": 112, "y": 240 },
+  "player_radius": 12,
+  "rooms": [
+    {
+      "id": "hearth_room",
+      "name": "Broken Lantern Hearth",
+      "x": 32,
+      "y": 144,
+      "width": 224,
+      "height": 192,
+      "elevation": 0,
+      "floor_texture": "textures/floor_stone.png",
+      "ambient_tint": [1.0, 0.88, 0.72],
+      "description": "Warm stone entryway where Mara keeps watch by the hearth."
+    },
+    {
+      "id": "outer_nave",
+      "name": "Outer Nave",
+      "x": 256,
+      "y": 96,
+      "width": 256,
+      "height": 288,
+      "elevation": 0,
+      "floor_texture": "textures/floor_stone.png",
+      "ambient_tint": [0.76, 0.84, 0.96],
+      "description": "Pillared hall patrolled by a lone Sanctuary Guard; holds the Warden's Signet."
+    },
+    {
+      "id": "relic_vault",
+      "name": "Inner Relic Vault",
+      "x": 512,
+      "y": 128,
+      "width": 224,
+      "height": 224,
+      "elevation": 1,
+      "floor_texture": "textures/floor_stone.png",
+      "ambient_tint": [0.68, 0.92, 0.98],
+      "description": "Raised crypt alcove housing the Spirit Lantern relic behind the iron gate and a secret north passage."
+    }
+  ],
+  "walls": [
+    { "id": "w_north_hearth", "x": 32, "y": 128, "width": 224, "height": 16, "elevation": 0, "texture": "textures/wall_brick.png" },
+    { "id": "w_south_hearth", "x": 32, "y": 336, "width": 224, "height": 16, "elevation": 0, "texture": "textures/wall_brick.png" },
+    { "id": "w_west_hearth", "x": 16, "y": 128, "width": 16, "height": 224, "elevation": 0, "texture": "textures/wall_brick.png" },
+    { "id": "w_north_nave", "x": 256, "y": 80, "width": 256, "height": 16, "elevation": 0, "texture": "textures/wall_brick.png" },
+    { "id": "w_south_nave", "x": 256, "y": 384, "width": 256, "height": 16, "elevation": 0, "texture": "textures/wall_brick.png" },
+    { "id": "w_vault_top", "x": 512, "y": 112, "width": 224, "height": 16, "elevation": 1, "texture": "textures/wall_brick.png" },
+    { "id": "w_vault_bot", "x": 512, "y": 352, "width": 224, "height": 16, "elevation": 1, "texture": "textures/wall_brick.png" },
+    { "id": "w_vault_east", "x": 736, "y": 112, "width": 16, "height": 256, "elevation": 1, "texture": "textures/wall_brick.png" },
+    { "id": "w_div_upper", "x": 504, "y": 128, "width": 16, "height": 80, "elevation": 0, "texture": "textures/wall_brick.png" },
+    { "id": "w_div_lower", "x": 504, "y": 272, "width": 16, "height": 80, "elevation": 0, "texture": "textures/wall_brick.png" }
+  ],
+  "gates": [
+    {
+      "id": "iron_vault_gate",
+      "x": 504,
+      "y": 208,
+      "width": 16,
+      "height": 64,
+      "lever_x": 452,
+      "lever_y": 324,
+      "lever_room_id": "outer_nave",
+      "texture": "textures/wall_brick.png"
+    }
+  ],
+  "secret_walls": [
+    {
+      "id": "cracked_east_alcove",
+      "x": 504,
+      "y": 144,
+      "width": 16,
+      "height": 48,
+      "hp": 1,
+      "texture": "textures/wall_brick.png",
+      "reveal_room_id": "relic_vault"
+    }
+  ],
+  "torches": [
+    { "id": "torch_hearth", "x": 144, "y": 176, "radius": 130, "intensity": 1.1, "color": [1.0, 0.72, 0.36], "flicker_hz": 5.5, "texture": "portraits/relic_lantern.png" },
+    { "id": "torch_nave", "x": 384, "y": 144, "radius": 145, "intensity": 0.95, "color": [1.0, 0.68, 0.32], "flicker_hz": 4.8, "texture": "portraits/relic_lantern.png" },
+    { "id": "torch_vault", "x": 640, "y": 240, "radius": 160, "intensity": 1.25, "color": [0.42, 0.88, 0.96], "flicker_hz": 3.2, "texture": "portraits/relic_lantern.png" }
+  ],
+  "spawns": [
+    { "id": "guard_nave_patrol", "enemy_id": "sanctuary_guard", "room_id": "outer_nave", "x": 384, "y": 240, "elevation": 0 }
+  ],
+  "pickups": [
+    {
+      "id": "warden_signet",
+      "kind": "quest_key",
+      "room_id": "outer_nave",
+      "x": 318,
+      "y": 148,
+      "elevation": 0,
+      "icon_texture": "textures/signet_icon.png",
+      "label": "Warden's Signet"
+    },
+    {
+      "id": "spirit_lantern_relic",
+      "kind": "relic",
+      "room_id": "relic_vault",
+      "x": 648,
+      "y": 240,
+      "elevation": 1,
+      "icon_texture": "portraits/relic_lantern.png",
+      "label": "Spirit Lantern Relic"
+    }
+  ],
+  "camera_bookmarks": [
+    { "name": "Hearth Entry", "x": 144, "y": 240, "zoom": 1.2 },
+    { "name": "Outer Nave Patrol", "x": 384, "y": 240, "zoom": 1.0 },
+    { "name": "Relic Vault", "x": 624, "y": 240, "zoom": 1.3 }
+  ]
+}

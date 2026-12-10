@@ -1,0 +1,55 @@
+{
+  "compressionlevel": -1,
+  "height": 11,
+  "infinite": false,
+  "orientation": "orthogonal",
+  "renderorder": "right-down",
+  "tileheight": 32,
+  "tilewidth": 32,
+  "type": "map",
+  "version": "1.10",
+  "width": 20,
+  "tilesets": [
+    { "firstgid": 1, "name": "cinder_tiles" }
+  ],
+  "layers": [
+    {
+      "id": 1,
+      "name": "Terrain",
+      "type": "tilelayer",
+      "width": 20,
+      "height": 11,
+      "visible": true,
+      "opacity": 1,
+      "x": 0,
+      "y": 0,
+      "data": [
+        0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+        0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+        0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+        0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+        0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+        0,0,0,0,0,0,0,0,3,3,3,0,0,0,0,0,0,0,0,0,
+        0,0,0,0,0,0,0,0,0,0,0,0,0,3,3,3,0,0,0,0,
+        0,0,0,3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+        0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+        1,1,1,1,1,1,4,4,4,4,1,1,1,1,4,4,1,1,1,1,
+        2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Entities",
+      "type": "objectgroup",
+      "visible": true,
+      "opacity": 1,
+      "x": 0,
+      "y": 0,
+      "objects": [
+        { "id": 1, "name": "Player Start", "type": "spawn", "x": 48, "y": 272, "width": 24, "height": 24 },
+        { "id": 2, "name": "Bridge Guard", "type": "enemy", "x": 368, "y": 272, "width": 24, "height": 24 },
+        { "id": 3, "name": "Upper Shrine", "type": "goal", "x": 576, "y": 272, "width": 24, "height": 24 }
+      ]
+    }
+  ]
+}

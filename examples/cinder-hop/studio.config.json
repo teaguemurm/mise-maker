@@ -1,0 +1,38 @@
+{
+  "project": "cinder-hop",
+  "title": "Cinder Hop",
+  "genre": "2d-platformer",
+  "defaultLevel": "stage_01",
+  "assetsDir": "assets",
+  "dataDir": "data",
+  "capturesDir": "docs/captures",
+  "ledgerPath": "docs/review_ledger.json",
+  "stagingDir": "assets/_staging",
+  "bevyRemoteUrl": "http://127.0.0.1:15702",
+  "tabs": [
+    "assets",
+    "tuning",
+    "design",
+    "sprites",
+    "levels",
+    "combat",
+    "captures",
+    "pipeline"
+  ],
+  "capture": {
+    "silentHotkey": "Backslash",
+    "pauseHotkey": "F10",
+    "autoFocusNew": true
+  },
+  "dataFormat": "json",
+  "commands": {
+    "play": [
+      "node",
+      "play.mjs"
+    ]
+  },
+  "demo": {
+    "assetStrategy": "open-source",
+    "tagline": "100% Open-Source CC0 platformer · Sprites, Action & Feel, Tilemap + Jump Ruler, Captures"
+  }
+}

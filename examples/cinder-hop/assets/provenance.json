@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-10T13:35:29+00:00",
+  "assets": {
+    "audio/hit.ogg": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Digital & Impact Audio",
+      "source_url": "https://kenney.nl/assets/digital-audio",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-10T13:35:29+00:00"
+    },
+    "audio/jump.ogg": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Digital & Impact Audio",
+      "source_url": "https://kenney.nl/assets/digital-audio",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-10T13:35:29+00:00"
+    },
+    "audio/slash.ogg": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Digital & Impact Audio",
+      "source_url": "https://kenney.nl/assets/digital-audio",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-10T13:35:29+00:00"
+    },
+    "sprites/hero_sheet.png": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Pixel Platformer",
+      "source_url": "https://kenney.nl/assets/pixel-platformer",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-10T13:35:29+00:00"
+    },
+    "sprites/knight_sheet.png": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Pixel Platformer",
+      "source_url": "https://kenney.nl/assets/pixel-platformer",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-10T13:35:29+00:00"
+    },
+    "textures/cinder_shrine.png": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Pixel Platformer",
+      "source_url": "https://kenney.nl/assets/pixel-platformer",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-10T13:35:29+00:00"
+    },
+    "textures/grass_tile.png": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Pixel Platformer",
+      "source_url": "https://kenney.nl/assets/pixel-platformer",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-10T13:35:29+00:00"
+    },
+    "textures/platform_tile.png": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Pixel Platformer",
+      "source_url": "https://kenney.nl/assets/pixel-platformer",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-10T13:35:29+00:00"
+    },
+    "textures/spikes.png": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Pixel Platformer",
+      "source_url": "https://kenney.nl/assets/pixel-platformer",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-10T13:35:29+00:00"
+    },
+    "textures/stone_tile.png": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Pixel Platformer",
+      "source_url": "https://kenney.nl/assets/pixel-platformer",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-10T13:35:29+00:00"
+    }
+  }
+}

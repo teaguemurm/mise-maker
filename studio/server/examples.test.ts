@@ -1,0 +1,233 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { extractNarrativeGraph } from '../src/shared/narrativeGraph.ts';
+import { diffSimulationRuns } from '../src/shared/simDiff.ts';
+import type {
+  EnemiesFile,
+  LevelDef,
+  SimRunSnapshot,
+  SpriteSheetDef,
+  WeaponsFile,
+} from '../src/shared/types.ts';
+import { parseWorldGrid } from '../src/shared/worldGrid.ts';
+import { listRichCaptures } from './captures.ts';
+import { loadStudioContextForDir, TOOL_ROOT } from './config.ts';
+import { getCompiledCustomTabBundle, listCustomTabs } from './customTabs.ts';
+import { readDesignWorkspacePayload } from './designAudit.ts';
+import { listAllTuningFiles, readSchemaFile, readTuningFile } from './gameData.ts';
+import { rescanAssets } from './ledger.ts';
+import { scanAssetsNode } from './nodeAssetScanner.ts';
+import { readPipelinePayload, readProvenancePayload } from './pipeline.ts';
+import { discoverProjects } from './projects.ts';
+import { listSimulationRuns, readSimulationRun } from './simulations.ts';
+
+function copyExampleToTemp(slug: string): { dir: string; cleanup: () => void } {
+  const src = path.join(TOOL_ROOT, 'examples', slug);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), `dc-ex-${slug}-`));
+  fs.cpSync(src, tmp, { recursive: true });
+  return {
+    dir: tmp,
+    cleanup: () => fs.rmSync(tmp, { recursive: true, force: true }),
+  };
+}
+
+describe('bundled demo & test games (examples/)', () => {
+  it('discovers all 3 bundled examples tagged isExample with distinct asset strategies', () => {
+    const tmpReg = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dc-ex-reg-')), 'projects.json');
+    try {
+      const list = discoverProjects(null, {
+        toolRoot: TOOL_ROOT,
+        scanParentDir: path.dirname(tmpReg),
+        registryPath: tmpReg,
+      });
+      const examples = list.projects.filter((p) => p.isExample);
+      assert.equal(examples.length, 3);
+      const bySlug = Object.fromEntries(examples.map((p) => [p.project, p]));
+      assert.equal(bySlug['cinder-hop']?.demo?.assetStrategy, 'open-source');
+      assert.equal(bySlug['hexbound']?.demo?.assetStrategy, 'generated');
+      assert.equal(bySlug['lantern-ward']?.demo?.assetStrategy, 'mixed');
+    } finally {
+      fs.rmSync(path.dirname(tmpReg), { recursive: true, force: true });
+    }
+  });
+
+  it('validates Cinder Hop (100% Open-Source CC0): sprites, combat, movement, tilemaps, staging & captures', async () => {
+    const { dir, cleanup } = copyExampleToTemp('cinder-hop');
+    try {
+      const ctx = loadStudioContextForDir(dir);
+      const pipe = readPipelinePayload(ctx);
+      assert.equal(pipe.config.sourcing.allow_open_source, true);
+      assert.equal(pipe.config.sourcing.allow_ai_generation, false);
+
+      const prov = readProvenancePayload(ctx);
+      assert.ok(Object.keys(prov.assets).length >= 10);
+      assert.ok(Object.values(prov.assets).every((e) => e.source_type === 'cc0' && e.license === 'CC0-1.0'));
+      assert.match(prov.creditsMarkdown, /Kenney/);
+
+      const { ledger, items } = scanAssetsNode(ctx);
+      const jump = items.find((i) => i.rel === 'audio/jump.ogg');
+      assert.ok(jump, 'jump.ogg should be discovered');
+      assert.equal(jump.candidates?.length, 2, 'jump.ogg should link 2 staging candidates');
+
+      // Sprites & referenced PNG textures
+      const hero = await readSchemaFile<SpriteSheetDef>(ctx, 'sprite', 'sprites/hero.json');
+      const knight = await readSchemaFile<SpriteSheetDef>(ctx, 'sprite', 'sprites/knight.json');
+      assert.ok(hero.clips.length >= 4);
+      assert.ok(knight.clips.length >= 2);
+      assert.ok(fs.existsSync(path.join(ctx.assetsDir, hero.texture)));
+      assert.ok(fs.existsSync(path.join(ctx.assetsDir, knight.texture)));
+
+      // Combat melee + ranged + enemies
+      const weapons = await readSchemaFile<WeaponsFile>(ctx, 'weapons', 'combat/weapons.json');
+      const enemies = await readSchemaFile<EnemiesFile>(ctx, 'enemies', 'combat/enemies.json');
+      assert.ok(weapons.weapons[0].attacks.some((a) => a.kind === 'melee'));
+      assert.ok(weapons.weapons[0].attacks.some((a) => a.kind === 'ranged' && typeof a.projectile_speed === 'number'));
+      assert.equal(enemies.enemies[0].id, 'ash_knight');
+
+      // Tilemap JSON + Tiled .tmj + movement physics
+      const stage1Doc = await readTuningFile(ctx, 'levels/stage_01.json');
+      const stage2Doc = await readTuningFile(ctx, 'levels/stage_02_tiled.tmj');
+      const g1 = parseWorldGrid('levels/stage_01.json', stage1Doc.data);
+      const g2 = parseWorldGrid('levels/stage_02_tiled.tmj', stage2Doc.data);
+      assert.equal(g1?.mode, 'tilemap');
+      assert.equal(g2?.mode, 'tilemap');
+      const moveDoc = await readTuningFile(ctx, 'movement.json');
+      assert.equal(moveDoc.mode, 'structured');
+
+      // Pre-seeded captures with camera/viewport metadata
+      const caps = listRichCaptures(ctx, ledger);
+      assert.equal(caps.length, 2);
+      assert.ok(caps[0].meta?.camera && caps[0].meta?.viewport);
+
+      // Design workspace
+      const design = await readDesignWorkspacePayload(ctx, { ledger, items, waveformCache: new Map() });
+      assert.equal(design.gdd.exists, true);
+      assert.equal(design.audit?.suggestions.length, 3);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('validates Hexbound (100% Generated): hex/square grids, TOML tuning, simulations diff + live runner, and custom tab', async () => {
+    const { dir, cleanup } = copyExampleToTemp('hexbound');
+    try {
+      const ctx = loadStudioContextForDir(dir);
+      const pipe = readPipelinePayload(ctx);
+      assert.equal(pipe.config.sourcing.allow_open_source, false);
+      assert.equal(pipe.config.sourcing.allow_ai_generation, true);
+
+      const prov = readProvenancePayload(ctx);
+      assert.ok(Object.keys(prov.assets).length >= 10);
+      assert.ok(Object.values(prov.assets).every((e) => e.license === 'Generated-In-House'));
+
+      const { ledger, items } = scanAssetsNode(ctx);
+      const cardSfx = items.find((i) => i.rel === 'audio/card_play.wav');
+      assert.ok(cardSfx, 'card_play.wav should be discovered');
+      assert.equal(cardSfx.candidates?.length, 2, 'card_play.wav should link 2 staging candidates');
+
+      // Hex + Square tactical grids
+      const hexDoc = await readTuningFile(ctx, 'boards/bridge_ambush.json');
+      const sqDoc = await readTuningFile(ctx, 'boards/vault_puzzle.json');
+      assert.equal(parseWorldGrid('boards/bridge_ambush.json', hexDoc.data)?.mode, 'tactical-hex');
+      assert.equal(parseWorldGrid('boards/vault_puzzle.json', sqDoc.data)?.mode, 'tactical-square');
+
+      // Multi-format TOML tuning file
+      const allData = listAllTuningFiles(ctx);
+      assert.ok(allData.some((f) => f.rel === 'rules.toml'));
+      const tomlDoc = await readTuningFile(ctx, 'rules.toml');
+      assert.equal(tomlDoc.format, 'toml');
+
+      // Pre-baked simulation snapshots & diff
+      const runs = listSimulationRuns(ctx);
+      assert.equal(runs.length, 2);
+      const curr = readSimulationRun(ctx, runs[0].file);
+      const base = readSimulationRun(ctx, runs[1].file);
+      const diff = diffSimulationRuns(curr, base);
+      assert.ok(diff.tuningDiff.length > 0 || diff.entityStatDiff.length > 0);
+      assert.ok(diff.entityMovers.length > 0);
+
+      // Execute live Monte Carlo runner into temp output
+      const liveOut = path.join(dir, 'docs', 'simulations', '2026-04-03_test_live.json');
+      execFileSync('node', [path.join(dir, 'scripts', 'run_sim.mjs')], {
+        env: { ...process.env, DIRECTOR_SIM_LABEL: 'test_live', DIRECTOR_SIM_SEEDS: '10', DIRECTOR_SIM_OUT: liveOut },
+      });
+      const liveSnap = JSON.parse(fs.readFileSync(liveOut, 'utf-8')) as SimRunSnapshot;
+      assert.equal(liveSnap.version, 1);
+      assert.equal(liveSnap.label, 'test_live');
+      assert.ok((liveSnap.entities?.length || 0) >= 8);
+
+      // Custom .director/tabs/deck-curve.tsx compiles cleanly via esbuild
+      const { tabs } = await listCustomTabs(ctx);
+      assert.equal(tabs.length, 1);
+      assert.equal(tabs[0].id, 'deck-curve');
+      assert.equal(tabs[0].compileError, undefined);
+      const compiled = await getCompiledCustomTabBundle(ctx, 'deck-curve');
+      assert.ok(compiled?.code);
+      assert.match(compiled.code, /DeckCurveTab|deck-curve/);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('validates Lantern Ward (Mixed + 3D): narrative clean + linter errors, Room Blueprint LevelDef, 3D GLB & custom rubric', async () => {
+    const { dir, cleanup } = copyExampleToTemp('lantern-ward');
+    try {
+      const ctx = loadStudioContextForDir(dir);
+      const pipe = readPipelinePayload(ctx);
+      assert.equal(pipe.config.sourcing.allow_open_source, true);
+      assert.equal(pipe.config.sourcing.allow_ai_generation, true);
+
+      const prov = readProvenancePayload(ctx);
+      const types = new Set(Object.values(prov.assets).map((e) => e.source_type));
+      assert.ok(types.has('cc0') && types.has('generated'), 'Lantern Ward provenance must contain both cc0 and generated assets');
+
+      const { ledger, items } = scanAssetsNode(ctx);
+      const mods = new Set(items.map((i) => i.modality));
+      assert.ok(mods.has('visual') && mods.has('audio') && mods.has('model'), 'Lantern Ward should exercise visual, audio, and 3D model modalities');
+
+      // Also verify full rescanAssets() (python-uv when available) normalizes .glb to modality 'model' & preserves narrative/design reviews
+      const fullScan = await rescanAssets(ctx, { ledger, items, waveformCache: new Map() });
+      const glbItem = fullScan.items.find((i) => i.rel.endsWith('relic_chest.glb'));
+      assert.ok(glbItem, 'relic_chest.glb should appear in rescanAssets');
+      assert.equal(glbItem.modality, 'model', 'relic_chest.glb must have modality "model"');
+      assert.ok(Object.keys(fullScan.ledger.narrative_reviews).length >= 2, 'rescanAssets must preserve narrative_reviews');
+      assert.ok(Object.keys(fullScan.ledger.design_reviews).length >= 1, 'rescanAssets must preserve design_reviews');
+
+      // Narrative Graph: clean dialogue + WIP quest with linter issues
+      const innDoc = await readTuningFile(ctx, 'dialogue/innkeeper.json');
+      const questDoc = await readTuningFile(ctx, 'quests/crypt_seal.json');
+      const innGraph = extractNarrativeGraph('dialogue/innkeeper.json', innDoc.data);
+      const questGraph = extractNarrativeGraph('quests/crypt_seal.json', questDoc.data);
+      assert.ok(innGraph);
+      assert.equal(
+        innGraph.issues.filter((i) => i.severity !== 'info').length,
+        0,
+        'innkeeper.json should have zero errors or warnings'
+      );
+      assert.ok(questGraph);
+      const kinds = new Set(questGraph.issues.map((i) => i.kind));
+      assert.ok(kinds.has('broken-link'), 'crypt_seal.json should trigger broken-link');
+      assert.ok(kinds.has('orphan'), 'crypt_seal.json should trigger orphan');
+      assert.ok(kinds.has('dead-end'), 'crypt_seal.json should trigger dead-end');
+
+      // Top-down Room Blueprint (LevelDef)
+      const level = await readSchemaFile<LevelDef>(ctx, 'level', 'levels/sanctuary.json');
+      assert.equal(level.rooms.length, 3);
+      assert.equal(level.gates.length, 1);
+      assert.equal(level.secret_walls.length, 1);
+      assert.equal(level.torches.length, 3);
+
+      // Custom design rubric & audit
+      const design = await readDesignWorkspacePayload(ctx, { ledger, items, waveformCache: new Map() });
+      assert.equal(design.rubricExistsOnDisk, true);
+      assert.ok(design.rubric.categories.some((c) => c.id === 'mystery-clues-pacing'));
+      assert.equal(design.audit?.suggestions.length, 3);
+    } finally {
+      cleanup();
+    }
+  });
+});

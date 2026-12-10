@@ -500,6 +500,8 @@ def scan_assets(
         for p in sorted(assets_dir.rglob("*")):
             if not p.is_file():
                 continue
+            if staging_res is not None and p.resolve().is_relative_to(staging_res):
+                continue
             if p.name in IGNORED_NAMES or p.name.endswith(IGNORED_SUFFIXES):
                 continue
             ext = p.suffix.lower()

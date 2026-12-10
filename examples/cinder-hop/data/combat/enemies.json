@@ -1,0 +1,20 @@
+{
+  "enemies": [
+    {
+      "id": "ash_knight",
+      "name": "Ash Patrol",
+      "sprite_sheet": "sprites/knight_sheet.png",
+      "max_hp": 72,
+      "move_speed": 95,
+      "aggro_radius": 210,
+      "attack_range": 52,
+      "is_ranged": false,
+      "windup_frames": 24,
+      "active_frames": 6,
+      "recovery_frames": 22,
+      "damage": 20,
+      "sfx_telegraph": "audio/slash.ogg",
+      "sfx_hit": "audio/hit.ogg"
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "id": "crypt_seal_wip",
+  "title": "Quest Draft: Unsealing the Crypt (WIP — Linter Demo)",
+  "start": "find_gate",
+  "nodes": [
+    {
+      "id": "find_gate",
+      "speaker": "Quest Log",
+      "text": "The iron shortcut gate seals off the inner Sanctuary Vault. Find the lever or speak with Mara.",
+      "choices": [
+        {
+          "text": "Pull the Sanctuary lever.",
+          "next": "gate_opened",
+          "condition": "has_cellar_key",
+          "effects": { "gate_open": true }
+        },
+        {
+          "text": "Inspect the rusty lock without a key.",
+          "next": "locked_door_wip"
+        }
+      ]
+    },
+    {
+      "id": "gate_opened",
+      "speaker": "Quest Log",
+      "text": "The portcullis rises with a dry groan, revealing stairs down toward the inner chamber.",
+      "next": "missing_boss_chamber"
+    },
+    {
+      "id": "locked_door_wip",
+      "speaker": "Quest Log",
+      "text": "The lock won't budge yet. (WIP: unmarked dead-end node intentionally missing next/end for linter testing.)"
+    },
+    {
+      "id": "scrapped_side_clue",
+      "speaker": "Quest Log",
+      "text": "An old chalk rubbing of the warden's crest. (WIP: intentionally unreachable orphan node for linter testing.)",
+      "end": true
+    }
+  ]
+}

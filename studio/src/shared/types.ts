@@ -168,6 +168,10 @@ export interface StudioConfig {
     captureViews?: string[];
     simulate?: string[];
   };
+  demo?: {
+    assetStrategy?: 'open-source' | 'generated' | 'mixed';
+    tagline?: string;
+  };
   gameDir?: string;
 }
 
@@ -588,6 +592,8 @@ export interface ProjectSummary {
   dataFormat: 'ron' | 'json';
   active: boolean;
   lastOpenedAt?: string;
+  isExample?: boolean;
+  demo?: StudioConfig['demo'];
 }
 
 export interface UnattachedSiblingFolder {

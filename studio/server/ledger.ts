@@ -183,7 +183,18 @@ export async function rescanAssets(
       });
       const parsed = JSON.parse(stdout) as { ledger: ReviewLedger; items: AssetItem[] };
       cache.ledger = readLedgerSync(ctx.ledgerPath);
-      cache.items = parsed.items || [];
+      cache.items = (parsed.items || [])
+        .filter((it) => !(it.slot === 'asset' && typeof it.rel === 'string' && it.rel.startsWith('_staging/')))
+        .map((it) => {
+          const rawMod = String(it.modality || '');
+          const modality: AssetItem['modality'] =
+            rawMod === 'models' || rawMod === '3d'
+              ? 'model'
+              : rawMod === 'audio' || rawMod === 'model'
+                ? (rawMod as AssetItem['modality'])
+                : 'visual';
+          return { ...it, modality };
+        });
       return { ledger: cache.ledger, items: cache.items, scanner: 'python-uv' };
     } catch (err) {
       console.warn(

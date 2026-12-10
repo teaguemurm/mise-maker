@@ -1,0 +1,41 @@
+{
+  "project": "hexbound",
+  "title": "Hexbound",
+  "genre": "strategy-puzzle",
+  "defaultLevel": "bridge_ambush",
+  "assetsDir": "assets",
+  "dataDir": "data",
+  "capturesDir": "docs/captures",
+  "ledgerPath": "docs/review_ledger.json",
+  "stagingDir": "assets/_staging",
+  "bevyRemoteUrl": "http://127.0.0.1:15702",
+  "tabs": [
+    "assets",
+    "tuning",
+    "balance",
+    "simulations",
+    "levels",
+    "captures",
+    "pipeline"
+  ],
+  "capture": {
+    "silentHotkey": "Backslash",
+    "pauseHotkey": "F10",
+    "autoFocusNew": true
+  },
+  "dataFormat": "json",
+  "commands": {
+    "play": [
+      "node",
+      "play.mjs"
+    ],
+    "simulate": [
+      "node",
+      "scripts/run_sim.mjs"
+    ]
+  },
+  "demo": {
+    "assetStrategy": "generated",
+    "tagline": "100% Generated hex tactics · Balance outliers, Live Monte Carlo Sims, Custom Tab, TOML"
+  }
+}

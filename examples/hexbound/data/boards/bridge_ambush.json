@@ -1,0 +1,31 @@
+{
+  "id": "bridge_ambush",
+  "name": "Bridge Ambush (Hex Skirmish)",
+  "gridType": "hex",
+  "cols": 9,
+  "rows": 7,
+  "tiles": [
+    { "col": 4, "row": 0, "terrain": "water", "label": "River", "color": "#264e78" },
+    { "col": 4, "row": 1, "terrain": "water", "label": "River", "color": "#264e78" },
+    { "col": 4, "row": 2, "terrain": "water", "label": "River", "color": "#264e78" },
+    { "col": 4, "row": 3, "terrain": "bridge", "label": "Stone Bridge (+2 Def)", "color": "#8b7355" },
+    { "col": 4, "row": 4, "terrain": "water", "label": "River", "color": "#264e78" },
+    { "col": 4, "row": 5, "terrain": "water", "label": "River", "color": "#264e78" },
+    { "col": 4, "row": 6, "terrain": "water", "label": "River", "color": "#264e78" },
+    { "col": 2, "row": 1, "terrain": "forest", "label": "Pine Grove", "color": "#2f6b47" },
+    { "col": 2, "row": 5, "terrain": "forest", "label": "Pine Grove", "color": "#2f6b47" },
+    { "col": 6, "row": 2, "terrain": "forest", "label": "Pine Grove", "color": "#2f6b47" },
+    { "col": 6, "row": 4, "terrain": "highground", "label": "Watch Ridge", "color": "#5f687a" }
+  ],
+  "entities": [
+    { "id": "p_vanguard", "kind": "ally", "label": "Vanguard", "col": 2, "row": 3, "color": "#f0b429" },
+    { "id": "p_arcanist", "kind": "ally", "label": "Arcanist", "col": 1, "row": 2, "color": "#a371f7" },
+    { "id": "p_skirmisher", "kind": "ally", "label": "Skirmisher", "col": 1, "row": 4, "color": "#58d1eb" },
+    { "id": "e_halberd", "kind": "enemy", "label": "Ironveil Halberd", "col": 6, "row": 3, "color": "#f85149" },
+    { "id": "e_crossbow", "kind": "enemy", "label": "Ironveil Crossbow", "col": 7, "row": 2, "color": "#f85149" },
+    { "id": "e_raider", "kind": "enemy", "label": "Dusk Raider", "col": 7, "row": 4, "color": "#f85149" }
+  ],
+  "objectives": [
+    { "id": "obj_bridge", "label": "Hold Stone Bridge", "col": 4, "row": 3 }
+  ]
+}

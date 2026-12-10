@@ -1,0 +1,93 @@
+{
+  "cards": [
+    {
+      "id": "ember_lance",
+      "name": "Ember Lance",
+      "school": "Pyre",
+      "rarity": "Rare",
+      "cost": 1,
+      "power": 15,
+      "range": 3,
+      "cooldown": 1,
+      "icon": "cards/ember_lance.png",
+      "note": "Intentional balance outlier: 15 power for 1 energy spikes Pyre win rates in Balance & Simulations."
+    },
+    {
+      "id": "cinder_volley",
+      "name": "Cinder Volley",
+      "school": "Pyre",
+      "rarity": "Uncommon",
+      "cost": 3,
+      "power": 16,
+      "range": 3,
+      "cooldown": 2,
+      "icon": "cards/ember_lance.png"
+    },
+    {
+      "id": "flare_spark",
+      "name": "Flare Spark",
+      "school": "Pyre",
+      "rarity": "Common",
+      "cost": 1,
+      "power": 6,
+      "range": 2,
+      "cooldown": 1,
+      "icon": "cards/ember_lance.png"
+    },
+    {
+      "id": "iron_aegis",
+      "name": "Iron Aegis",
+      "school": "Bastion",
+      "rarity": "Common",
+      "cost": 2,
+      "power": 11,
+      "range": 1,
+      "cooldown": 1,
+      "icon": "cards/iron_aegis.png"
+    },
+    {
+      "id": "stone_bulwark",
+      "name": "Stone Bulwark",
+      "school": "Bastion",
+      "rarity": "Uncommon",
+      "cost": 3,
+      "power": 15,
+      "range": 1,
+      "cooldown": 2,
+      "icon": "cards/iron_aegis.png"
+    },
+    {
+      "id": "warden_vow",
+      "name": "Warden's Vow",
+      "school": "Bastion",
+      "rarity": "Rare",
+      "cost": 4,
+      "power": 20,
+      "range": 2,
+      "cooldown": 3,
+      "icon": "cards/iron_aegis.png"
+    },
+    {
+      "id": "gale_step",
+      "name": "Gale Step",
+      "school": "Gale",
+      "rarity": "Common",
+      "cost": 1,
+      "power": 7,
+      "range": 2,
+      "cooldown": 1,
+      "icon": "cards/gale_step.png"
+    },
+    {
+      "id": "zephyr_feint",
+      "name": "Zephyr Feint",
+      "school": "Gale",
+      "rarity": "Uncommon",
+      "cost": 2,
+      "power": 12,
+      "range": 2,
+      "cooldown": 2,
+      "icon": "cards/gale_step.png"
+    }
+  ]
+}

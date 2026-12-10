@@ -26,6 +26,13 @@ function shortenPath(fullPath: string, defaultParentDir: string): string {
   return `…/${parts.slice(-2).join('/')}`;
 }
 
+function formatStrategyShort(strategy?: 'open-source' | 'generated' | 'mixed'): string | null {
+  if (strategy === 'open-source') return 'CC0';
+  if (strategy === 'generated') return 'Generated';
+  if (strategy === 'mixed') return 'Mixed';
+  return null;
+}
+
 export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
   config,
   projectsApi,
@@ -131,74 +138,122 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
               display: 'flex',
               flexDirection: 'column',
               gap: 4,
-              maxHeight: 240,
+              maxHeight: 280,
               overflowY: 'auto',
             }}
           >
-            {projectsApi.projects.map((p) => (
-              <button
-                key={p.gameDir}
-                className={p.active ? 'active' : 'ghost'}
-                disabled={projectsApi.switching}
-                onClick={() => void handleSelect(p.gameDir)}
-                style={{
-                  width: '100%',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  padding: '7px 9px',
-                  borderRadius: 'var(--radius-sm)',
-                  textAlign: 'left',
-                  border: p.active ? '1px solid rgba(240, 136, 62, 0.45)' : '1px solid transparent',
-                }}
-              >
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span
-                      style={{
-                        width: 6,
-                        height: 6,
-                        borderRadius: '50%',
-                        background: p.active ? 'var(--accent)' : 'var(--border-strong)',
-                        flexShrink: 0,
-                      }}
-                    />
-                    <span
-                      style={{
-                        fontSize: 12.5,
-                        fontWeight: 600,
-                        color: p.active ? 'var(--text-primary)' : 'var(--text-primary)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {p.title}
-                    </span>
-                  </div>
-                  <div
+            {(() => {
+              const userList = projectsApi.projects.filter((p) => !p.isExample);
+              const demoList = projectsApi.projects.filter((p) => p.isExample);
+              const renderItem = (p: (typeof projectsApi.projects)[number]) => {
+                const strat = formatStrategyShort(p.demo?.assetStrategy);
+                return (
+                  <button
+                    key={p.gameDir}
+                    className={p.active ? 'active' : 'ghost'}
+                    disabled={projectsApi.switching}
+                    onClick={() => void handleSelect(p.gameDir)}
                     style={{
-                      display: 'flex',
+                      width: '100%',
+                      justifyContent: 'space-between',
                       alignItems: 'center',
-                      gap: 6,
-                      paddingLeft: 12,
-                      fontSize: 10.5,
-                      color: 'var(--text-muted)',
+                      padding: '7px 9px',
+                      borderRadius: 'var(--radius-sm)',
+                      textAlign: 'left',
+                      border: p.active ? '1px solid rgba(240, 136, 62, 0.45)' : '1px solid transparent',
                     }}
                   >
-                    <span>{formatGenreShort(p.genre)}</span>
-                    <span>·</span>
-                    <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {shortenPath(p.gameDir, projectsApi.defaultParentDir)}
-                    </span>
-                  </div>
-                </div>
-                {p.active && (
-                  <span style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 700, flexShrink: 0 }}>
-                    ✓
-                  </span>
-                )}
-              </button>
-            ))}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span
+                          style={{
+                            width: 6,
+                            height: 6,
+                            borderRadius: '50%',
+                            background: p.active ? 'var(--accent)' : 'var(--border-strong)',
+                            flexShrink: 0,
+                          }}
+                        />
+                        <span
+                          style={{
+                            fontSize: 12.5,
+                            fontWeight: 600,
+                            color: 'var(--text-primary)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {p.title}
+                        </span>
+                        {strat && (
+                          <span
+                            className="mono"
+                            style={{
+                              fontSize: 9.5,
+                              padding: '0 5px',
+                              borderRadius: 4,
+                              background: 'var(--bg-elevated)',
+                              border: '1px solid var(--border-subtle)',
+                              color: 'var(--text-secondary)',
+                              flexShrink: 0,
+                            }}
+                          >
+                            {strat}
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          paddingLeft: 12,
+                          fontSize: 10.5,
+                          color: 'var(--text-muted)',
+                        }}
+                      >
+                        <span>{formatGenreShort(p.genre)}</span>
+                        <span>·</span>
+                        <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {p.isExample ? `examples/${p.project}` : shortenPath(p.gameDir, projectsApi.defaultParentDir)}
+                        </span>
+                      </div>
+                    </div>
+                    {p.active && (
+                      <span style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 700, flexShrink: 0 }}>
+                        ✓
+                      </span>
+                    )}
+                  </button>
+                );
+              };
+
+              return (
+                <>
+                  {userList.map(renderItem)}
+                  {demoList.length > 0 && (
+                    <>
+                      <div
+                        style={{
+                          fontSize: 10,
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.05em',
+                          color: 'var(--text-muted)',
+                          fontWeight: 600,
+                          padding: userList.length > 0 ? '8px 4px 2px' : '2px 4px',
+                          borderTop: userList.length > 0 ? '1px solid var(--border-subtle)' : 'none',
+                          marginTop: userList.length > 0 ? 4 : 0,
+                        }}
+                      >
+                        Bundled Demos ({demoList.length})
+                      </div>
+                      {demoList.map(renderItem)}
+                    </>
+                  )}
+                </>
+              );
+            })()}
 
             {projectsApi.projects.length === 0 && !projectsApi.loading && (
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)', padding: '6px 8px' }}>

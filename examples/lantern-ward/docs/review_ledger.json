@@ -1,0 +1,233 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-10T13:48:43+00:00",
+  "tool_feedback": "",
+  "assets": {
+    "assets/audio/crypt_ambience.wav": {
+      "sha256": "fb46ebcfc03127e8d24710deed4ac7ed84d0fd9dc45b9620895cb91d00d61c90",
+      "modality": "audio",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00",
+      "cached_meta": {
+        "size_bytes": 599754,
+        "duration_sec": 3.4,
+        "sample_rate": 44100,
+        "channels": 2,
+        "peak_db": -13.7
+      }
+    },
+    "assets/audio/door_unlock.ogg": {
+      "sha256": "4ab93bab96522d8eb109ff96dc57cb6765deb02448fe14c10472084be5bb2a0b",
+      "modality": "audio",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00",
+      "cached_meta": {
+        "size_bytes": 22848,
+        "duration_sec": 0.919,
+        "sample_rate": 48000,
+        "channels": 2,
+        "peak_db": null
+      }
+    },
+    "assets/audio/pickup_signet.ogg": {
+      "sha256": "8a91f969e932df709df80ee124d86a51389eed9b67f22e5e716bc2bbf60d8dab",
+      "modality": "audio",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00",
+      "cached_meta": {
+        "size_bytes": 25394,
+        "duration_sec": 0.846,
+        "sample_rate": 48000,
+        "channels": 2,
+        "peak_db": null
+      }
+    },
+    "assets/models/relic_chest.glb": {
+      "sha256": "5f66c05e59c893c9411ad061914f2490fb11e8bcbff8fe63be652166f2c54e07",
+      "modality": "models",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:42+00:00"
+    },
+    "assets/portraits/mara_innkeeper.png": {
+      "sha256": "a2cdc4c0d93cb189f525a00ae3f3fd078eb2dd4f7fac2d0c8bce57dbe43f031b",
+      "modality": "visual",
+      "status": "approved",
+      "tags": [
+        "cohesive-palette"
+      ],
+      "note": "64x64 pixelize.py finish harmonizes nicely with Kenney Tiny Dungeon stonework.",
+      "target_tier": "pixelize-cutout",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-04-02T11:20:00.000Z"
+    },
+    "assets/portraits/relic_lantern.png": {
+      "sha256": "d5f109c40503fc9a0d0dbf1b35b9fb68c38ed49327e23fe484435e3d00343df2",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:43+00:00"
+    },
+    "assets/textures/chest_icon.png": {
+      "sha256": "0b9fa753068061e816246437466d0c9d3100375ff12b77fe9459a801265c83c1",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:43+00:00"
+    },
+    "assets/textures/explorer.png": {
+      "sha256": "377b35acbce5129e8167df1f5d1d0420805990962a37a30f5784b88b81a40ec2",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:43+00:00"
+    },
+    "assets/textures/floor_stone.png": {
+      "sha256": "0d4f0c82ffb4c4158342fc0d7fc95cef22ff509003d711e84ec3b5ba3cee21f6",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:43+00:00"
+    },
+    "assets/textures/guard.png": {
+      "sha256": "b8a0a9376c1c3398a059a1e3226e8f8d6839c1d73ac53ea37425340d762055fd",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:43+00:00"
+    },
+    "assets/textures/mara_sprite.png": {
+      "sha256": "61af4b9f1f67aa761e89e516ac6d60371175875b78b073b7f6a8415517c66181",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:43+00:00"
+    },
+    "assets/textures/signet_icon.png": {
+      "sha256": "35af44a6fc76a09e7fe625c0becfeac809360774c6a845ec8024dd8db6f5fc3f",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:43+00:00"
+    },
+    "assets/textures/wall_brick.png": {
+      "sha256": "7541f8325e46dc4d5f0707819c0b6cbf48dab832727c2bca54a4380991b6cf10",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-10T13:48:43+00:00"
+    }
+  },
+  "general_feedback": "",
+  "animation_reviews": {},
+  "level_pins": [
+    {
+      "id": "pin_lantern_secret_hint",
+      "level": "levels/sanctuary.json",
+      "room_id": "outer_nave",
+      "x": 504,
+      "y": 168,
+      "elevation": 0,
+      "status": "open",
+      "category": "lighting",
+      "note": "Add a subtle cracked-mortar glint on cracked_east_alcove once Mara mentions the loose stone.",
+      "updated_at": "2026-04-02T11:21:00.000Z"
+    }
+  ],
+  "level_entity_reviews": {
+    "sanctuary::secret::cracked_east_alcove": {
+      "status": "edit",
+      "tags": [
+        "signposting"
+      ],
+      "note": "Make this secret wall shimmer faintly when knows_secret_wall flag is active.",
+      "updated_at": "2026-04-02T11:22:00.000Z"
+    }
+  },
+  "level_general_feedback": {},
+  "combat_reviews": {},
+  "capture_reviews": {},
+  "data_reviews": {},
+  "design_reviews": {
+    "sug_lantern_secret_wall_glint": {
+      "status": "edit",
+      "tags": [
+        "design-audit"
+      ],
+      "note": "Highlight cracked_east_alcove once Mara grants knows_secret_wall.",
+      "updated_at": "2026-04-02T11:18:00.000Z"
+    }
+  },
+  "simulation_reviews": {},
+  "narrative_reviews": {
+    "quests/crypt_seal.json::gate_opened": {
+      "status": "redo",
+      "tags": [
+        "broken-link"
+      ],
+      "note": "Fix missing_boss_chamber target — wire to a new vault_entered end node.",
+      "updated_at": "2026-04-02T11:23:00.000Z"
+    },
+    "dialogue/innkeeper.json::quiet_hint": {
+      "status": "approved",
+      "tags": [
+        "great-voice"
+      ],
+      "note": "Strong stealth reward branch when !alerted_guards is true.",
+      "updated_at": "2026-04-02T11:24:00.000Z"
+    }
+  },
+  "custom_reviews": {}
+}

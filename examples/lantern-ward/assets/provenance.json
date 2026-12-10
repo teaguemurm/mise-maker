@@ -1,0 +1,136 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-10T13:40:03+00:00",
+  "assets": {
+    "audio/door_unlock.ogg": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "RPG Audio",
+      "source_url": "https://kenney.nl/assets/rpg-audio",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-10T13:40:03+00:00"
+    },
+    "audio/pickup_signet.ogg": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "RPG Audio",
+      "source_url": "https://kenney.nl/assets/rpg-audio",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-10T13:40:03+00:00"
+    },
+    "models/relic_chest.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Mini Dungeon (3D)",
+      "source_url": "https://kenney.nl/assets/mini-dungeon",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-10T13:40:03+00:00"
+    },
+    "portraits/mara_innkeeper.png": {
+      "source_type": "generated",
+      "license": "Generated-In-House",
+      "author": "Director's Console Generator + pixelize.py",
+      "pack_name": "Lantern Ward Hero Art (Pixelized)",
+      "source_url": "",
+      "attribution_required": false,
+      "finish_mode": "pixelize",
+      "ingested_at": "2026-12-10T13:40:03+00:00"
+    },
+    "portraits/relic_lantern.png": {
+      "source_type": "generated",
+      "license": "Generated-In-House",
+      "author": "Director's Console Generator + pixelize.py",
+      "pack_name": "Lantern Ward Hero Art (Pixelized)",
+      "source_url": "",
+      "attribution_required": false,
+      "finish_mode": "pixelize",
+      "ingested_at": "2026-12-10T13:40:03+00:00"
+    },
+    "textures/chest_icon.png": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Tiny Dungeon",
+      "source_url": "https://kenney.nl/assets/tiny-dungeon",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-10T13:40:03+00:00"
+    },
+    "textures/explorer.png": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Tiny Dungeon",
+      "source_url": "https://kenney.nl/assets/tiny-dungeon",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-10T13:40:03+00:00"
+    },
+    "textures/floor_stone.png": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Tiny Dungeon",
+      "source_url": "https://kenney.nl/assets/tiny-dungeon",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-10T13:40:03+00:00"
+    },
+    "textures/guard.png": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Tiny Dungeon",
+      "source_url": "https://kenney.nl/assets/tiny-dungeon",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-10T13:40:03+00:00"
+    },
+    "textures/mara_sprite.png": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Tiny Dungeon",
+      "source_url": "https://kenney.nl/assets/tiny-dungeon",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-10T13:40:03+00:00"
+    },
+    "textures/signet_icon.png": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Tiny Dungeon",
+      "source_url": "https://kenney.nl/assets/tiny-dungeon",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-10T13:40:03+00:00"
+    },
+    "textures/wall_brick.png": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Tiny Dungeon",
+      "source_url": "https://kenney.nl/assets/tiny-dungeon",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-10T13:40:03+00:00"
+    },
+    "audio/crypt_ambience.wav": {
+      "source_type": "generated",
+      "license": "Generated-In-House",
+      "author": "FFmpeg DSP + gen_audio.py finish (ambience loop)",
+      "pack_name": "Lantern Ward Procedural Ambience",
+      "source_url": "",
+      "attribution_required": false,
+      "finish_mode": "audio-dsp",
+      "ingested_at": "2026-04-02T11:00:00+00:00"
+    }
+  }
+}

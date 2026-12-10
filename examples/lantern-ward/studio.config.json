@@ -1,0 +1,37 @@
+{
+  "project": "lantern-ward",
+  "title": "Lantern Ward",
+  "genre": "2.5d-rpg",
+  "defaultLevel": "sanctuary",
+  "assetsDir": "assets",
+  "dataDir": "data",
+  "capturesDir": "docs/captures",
+  "ledgerPath": "docs/review_ledger.json",
+  "stagingDir": "assets/_staging",
+  "bevyRemoteUrl": "http://127.0.0.1:15702",
+  "tabs": [
+    "assets",
+    "tuning",
+    "design",
+    "narrative",
+    "levels",
+    "captures",
+    "pipeline"
+  ],
+  "capture": {
+    "silentHotkey": "Backslash",
+    "pauseHotkey": "F10",
+    "autoFocusNew": true
+  },
+  "dataFormat": "json",
+  "commands": {
+    "play": [
+      "node",
+      "play.mjs"
+    ]
+  },
+  "demo": {
+    "assetStrategy": "mixed",
+    "tagline": "Mixed CC0 + Generated + 3D RPG · Narrative Graph & Linter, Room Blueprint, Custom Rubric"
+  }
+}

@@ -21,7 +21,10 @@ npm start
 ```
 Open **`http://127.0.0.1:5173`** (the local API sidecar runs on `http://127.0.0.1:4174`).
 
-On a fresh checkout with no projects yet, Director's Console boots cleanly into the **Welcome Launcher**.
+On a fresh checkout with no projects yet, Director's Console boots cleanly into the **Welcome Launcher**, where you can create/attach a game or immediately explore the **3 Bundled Demo Games** (`examples/`):
+- **Cinder Hop** (`examples/cinder-hop`, *100% Open-Source CC0*) — 2D action-platformer showcasing 2D Sprite Lab, Action & Feel Lab (melee + ranged + movement), Tilemap + Tiled `.tmj` + Jump Ruler, staging seeds, and live `\` captures.
+- **Hexbound** (`examples/hexbound`, *100% Generated*) — Turn-based hex tactics & cards showcasing Hex & Square tactical grids, Balance & Curves outliers, Before/After Simulation diffing + live `▶ Run Sim`, TOML tuning, and a custom `.director/tabs/deck-curve.tsx` tab.
+- **Lantern Ward** (`examples/lantern-ward`, *Mixed CC0 + Generated + 3D*) — Top-down sanctuary mystery showcasing Narrative Graph (clean dialogue + WIP linter warnings), Room Blueprint `LevelDef`, 3D `.glb` + seamless loop audio, custom Design Audit rubric, and mixed provenance/`CREDITS.md`.
 
 ### 2. Create a New Game or Attach an Existing Repo
 - **Create New Game:** Pick a flagship stack (**TypeScript + Phaser** or **Rust + Bevy**), optionally point at a **Local Asset Library folder** (pre-indexed into `docs/local_asset_inventory.json`), and create the folder. The wizard scaffolds `studio.config.json`, `pipeline.config.json`, `AGENTS.md`, `CLAUDE.md`, and `.director/README.md`, then generates a tailored **Kickoff Prompt**.
@@ -35,7 +38,7 @@ Paste the generated prompt into **Claude Code**, **Cursor**, **Codex**, or **Ant
 ---
 
 ## Repository Boundary
-- **`director-console` (this repo):** Reusable web studio UI (`studio/`), local API sidecar (`studio/server/`), harness-agnostic agent guides (`docs/agent/`), and optional Python asset pipeline tools (`tools/`). Contains **no** game-specific code or assets.
+- **`director-console` (this repo):** Reusable web studio UI (`studio/`), local API sidecar (`studio/server/`), harness-agnostic agent guides (`docs/agent/`), optional Python asset pipeline tools (`tools/`), and three tiny zero-dependency demo/test micro-games (`examples/`).
 - **Any Game Repo (`<game-dir>/`):** Pure game code, declarative `data/`, `assets/`, `studio.config.json`, `pipeline.config.json`, `AGENTS.md` / `CLAUDE.md`, `docs/GAME_DESIGN.md`, `docs/review_ledger.json`, `docs/captures/`, and per-game custom tabs in `.director/tabs/*.tsx`.
 
 ---

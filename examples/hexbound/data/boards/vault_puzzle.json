@@ -1,0 +1,21 @@
+{
+  "id": "vault_puzzle",
+  "name": "Vault Gambit (Square Tactical Puzzle)",
+  "gridType": "square",
+  "cols": 6,
+  "rows": 6,
+  "tiles": [
+    { "col": 2, "row": 1, "terrain": "pillar", "label": "Obsidian Pillar", "color": "#3d4658" },
+    { "col": 3, "row": 4, "terrain": "pillar", "label": "Obsidian Pillar", "color": "#3d4658" },
+    { "col": 2, "row": 3, "terrain": "rune", "label": "Charge Rune (+1 Energy)", "color": "#58d1eb" },
+    { "col": 4, "row": 2, "terrain": "hazard", "label": "Ember Grate", "color": "#d9534f" }
+  ],
+  "entities": [
+    { "id": "p_skirmisher", "kind": "ally", "label": "Skirmisher", "col": 0, "row": 3, "color": "#58d1eb" },
+    { "id": "p_vanguard", "kind": "ally", "label": "Vanguard", "col": 1, "row": 2, "color": "#f0b429" },
+    { "id": "e_halberd", "kind": "enemy", "label": "Vault Warden", "col": 4, "row": 3, "color": "#f85149" }
+  ],
+  "objectives": [
+    { "id": "obj_seal", "label": "Claim Vault Seal", "col": 5, "row": 2 }
+  ]
+}

@@ -1,0 +1,73 @@
+{
+  "weapons": [
+    {
+      "id": "ember_blade",
+      "name": "Ember Blade & Spark",
+      "description": "Snappy 2-hit melee combo paired with a ranged Spark Bolt to punish hovering or armored foes.",
+      "icon": "sprites/hero_sheet.png",
+      "parry_window_frames": 9,
+      "parry_recovery_frames": 14,
+      "stamina_regen_per_sec": 32,
+      "attacks": [
+        {
+          "id": "light_slash_1",
+          "name": "Quick Slash",
+          "kind": "melee",
+          "damage": 18,
+          "stagger": 10,
+          "stamina_cost": 10,
+          "reach_px": 48,
+          "arc_degrees": 115,
+          "shape": "Arc",
+          "windup_frames": 6,
+          "active_frames": 4,
+          "recovery_frames": 10,
+          "cancel_from_frame": 13,
+          "dash_lunge_px": 6,
+          "sfx_swing": "audio/slash.ogg",
+          "sfx_hit": "audio/hit.ogg"
+        },
+        {
+          "id": "heavy_cleave",
+          "name": "Cinder Cleave",
+          "kind": "melee",
+          "damage": 34,
+          "stagger": 24,
+          "stamina_cost": 22,
+          "reach_px": 62,
+          "arc_degrees": 145,
+          "shape": "Cleave",
+          "windup_frames": 14,
+          "active_frames": 6,
+          "recovery_frames": 18,
+          "cancel_from_frame": 28,
+          "dash_lunge_px": 14,
+          "sfx_swing": "audio/slash.ogg",
+          "sfx_hit": "audio/hit.ogg"
+        },
+        {
+          "id": "spark_bolt",
+          "name": "Spark Bolt",
+          "kind": "ranged",
+          "damage": 14,
+          "stagger": 6,
+          "stamina_cost": 16,
+          "reach_px": 240,
+          "arc_degrees": 18,
+          "shape": "Thrust",
+          "windup_frames": 8,
+          "active_frames": 3,
+          "recovery_frames": 12,
+          "cancel_from_frame": 16,
+          "dash_lunge_px": -4,
+          "projectile_speed": 560,
+          "spread_deg": 6,
+          "pellet_count": 1,
+          "cooldown_frames": 36,
+          "sfx_swing": "audio/jump.ogg",
+          "sfx_hit": "audio/hit.ogg"
+        }
+      ]
+    }
+  ]
+}
