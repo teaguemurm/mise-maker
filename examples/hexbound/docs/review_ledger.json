@@ -1,7 +1,8 @@
 {
   "version": 1,
-  "updated_at": "2026-12-10T14:08:48+00:00",
+  "updated_at": "2026-12-10T14:11:37.799Z",
   "tool_feedback": "",
+  "general_feedback": "",
   "assets": {
     "assets/audio/attack_hit.wav": {
       "sha256": "26911af5d2ea4121d7c93c5333c82e65d8fe6f0536094caca724fd09e0d84e14",
@@ -56,7 +57,7 @@
         "duration_sec": 0.22,
         "sample_rate": 44100,
         "channels": 2,
-        "peak_db": -4.0
+        "peak_db": -4
       }
     },
     "assets/cards/ember_lance.png": {
@@ -159,7 +160,6 @@
       "updated_at": "2026-12-10T13:48:42+00:00"
     }
   },
-  "general_feedback": "",
   "animation_reviews": {},
   "level_pins": [
     {
