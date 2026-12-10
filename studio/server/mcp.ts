@@ -1,5 +1,6 @@
 import http from 'node:http';
-import { tryResolveGameDir } from './config.ts';
+import os from 'node:os';
+import path from 'node:path';
 import { HttpProxyMcpBackend } from './mcpBackend.ts';
 import { createDirectorMcpServer } from './mcpServer.ts';
 
@@ -17,7 +18,10 @@ const apiUrl = (
   process.env.DIRECTOR_API_URL ||
   'http://127.0.0.1:4174'
 ).replace(/\/+$/, '');
-const gameDir = tryResolveGameDir(argv);
+const explicitGameDirRaw = parseArg(argv, '--game-dir') || process.env.STUDIO_GAME_DIR;
+const gameDir = explicitGameDirRaw
+  ? path.resolve(explicitGameDirRaw.replace(/^~(?=\/|$)/, os.homedir()))
+  : null;
 
 const backend = new HttpProxyMcpBackend({ apiUrl, gameDir });
 const mcpServer = createDirectorMcpServer(backend);

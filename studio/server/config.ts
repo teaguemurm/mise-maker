@@ -86,6 +86,9 @@ function findFirstSiblingGameDir(): string | null {
 }
 
 export function tryResolveGameDir(argv: string[] = process.argv.slice(2)): string | null {
+  if (process.env.DIRECTOR_LAUNCHER_MODE === '1' || argv.includes('--launcher')) {
+    return null;
+  }
   const fromArg = parseArgValue(argv, '--game-dir');
   const raw = fromArg || process.env.STUDIO_GAME_DIR;
   if (raw) {

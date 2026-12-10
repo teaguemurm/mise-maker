@@ -13,6 +13,10 @@
     "mcp": "npm --prefix studio run --silent mcp",
     "build": "npm --prefix studio run build",
     "typecheck": "npm --prefix studio run typecheck",
-    "test": "npm --prefix studio test"
+    "test": "npm --prefix studio test",
+    "e2e:install": "npm --prefix studio run e2e:install",
+    "test:e2e": "npm --prefix studio run test:e2e",
+    "test:e2e:ui": "npm --prefix studio run test:e2e:ui",
+    "test:all": "npm test && npm run typecheck && npm run test:e2e"
   }
 }

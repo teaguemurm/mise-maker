@@ -26,6 +26,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 
   return (
     <div
+      data-testid="welcome-screen"
       style={{
         minHeight: '100vh',
         background: 'var(--bg-base)',
@@ -196,6 +197,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   <button
                     key={p.gameDir}
                     type="button"
+                    data-testid={`welcome-demo-${p.project}`}
                     className="ghost"
                     onClick={() => void onSwitchProject(p.gameDir)}
                     style={{

@@ -2,7 +2,19 @@ const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 ctx.imageSmoothingEnabled = false;
 
-const DIRECTOR_API = 'http://127.0.0.1:4174';
+function resolveDirectorApiUrl() {
+  try {
+    const param = new URLSearchParams(window.location.search).get('directorApi');
+    if (param && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(param.trim())) {
+      return param.trim().replace(/\/+$/, '');
+    }
+  } catch {
+    // ignore
+  }
+  return 'http://127.0.0.1:4174';
+}
+
+const DIRECTOR_API = resolveDirectorApiUrl();
 const TILE = 32;
 
 const state = {

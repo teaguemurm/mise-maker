@@ -410,6 +410,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
             return (
               <button
                 key={tab.id}
+                data-testid={`rail-tab-${tab.id}`}
                 onClick={() => onSelectTab(tab.id)}
                 onContextMenu={(e) =>
                   ctxMenu.openMenu(
@@ -562,6 +563,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
         >
           {settingsTab && (
             <button
+              data-testid={`rail-tab-${settingsTab.id}`}
               onClick={() => onSelectTab(settingsTab.id)}
               title={`Settings (${settingsTab.shortcut})`}
               className="ghost"

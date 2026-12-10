@@ -1,0 +1,373 @@
+import assert from 'node:assert/strict';
+import { type ChildProcess, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { STUDIO_ROOT, TOOL_ROOT } from './config.ts';
+
+const TINY_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+
+function getFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      if (!addr || typeof addr === 'string') {
+        srv.close(() => reject(new Error('Failed to bind ephemeral port')));
+        return;
+      }
+      const { port } = addr;
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+async function waitForHealth(baseUrl: string, timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const resp = await fetch(`${baseUrl}/api/health`, { signal: AbortSignal.timeout(800) });
+      if (resp.ok) return;
+    } catch {
+      // retry until up
+    }
+    await new Promise((r) => setTimeout(r, 80));
+  }
+  throw new Error(`Timed out waiting for sidecar health at ${baseUrl}`);
+}
+
+function openSseWatcher(url: string): {
+  events: string[];
+  waitForEvent: (substring: string, timeoutMs?: number) => Promise<void>;
+  close: () => void;
+} {
+  const events: string[] = [];
+  let buf = '';
+  const req = http.get(url, { headers: { Accept: 'text/event-stream' } }, (res) => {
+    res.on('data', (chunk) => {
+      buf += String(chunk);
+      let idx: number;
+      while ((idx = buf.indexOf('\n\n')) !== -1) {
+        const frame = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        events.push(frame);
+      }
+    });
+  });
+  req.on('error', () => {
+    // ignore aborts on close
+  });
+  return {
+    events,
+    async waitForEvent(substring: string, timeoutMs = 6000) {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (events.some((e) => e.includes(substring))) return;
+        await new Promise((r) => setTimeout(r, 40));
+      }
+      throw new Error(`Timed out waiting for SSE event matching "${substring}". Received: ${events.join(' | ')}`);
+    },
+    close() {
+      req.destroy();
+    },
+  };
+}
+
+async function killChildCleanly(child: ChildProcess | null): Promise<void> {
+  if (!child || child.exitCode !== null || child.killed) return;
+  const exited = new Promise<void>((resolve) => {
+    child.once('exit', () => resolve());
+  });
+  child.kill('SIGTERM');
+  await Promise.race([exited, new Promise((r) => setTimeout(r, 2500))]);
+  if (child.exitCode === null) {
+    child.kill('SIGKILL');
+  }
+}
+
+test('Tier 1 E2E: spawned sidecar + SSE + Streamable HTTP /mcp + stdio mcp.ts + managed game process', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-e2e-tier1-'));
+  const cacheDir = path.join(tmpRoot, 'cache');
+  const hexDir = path.join(tmpRoot, 'hexbound');
+  const hopDir = path.join(tmpRoot, 'cinder-hop');
+  fs.mkdirSync(cacheDir, { recursive: true });
+  fs.cpSync(path.join(TOOL_ROOT, 'examples', 'hexbound'), hexDir, { recursive: true });
+  fs.cpSync(path.join(TOOL_ROOT, 'examples', 'cinder-hop'), hopDir, { recursive: true });
+
+  const apiPort = await getFreePort();
+  const gamePort = await getFreePort();
+  const baseUrl = `http://127.0.0.1:${apiPort}`;
+
+  // Configure temp cinder-hop play command to bind an ephemeral port
+  const hopCfgPath = path.join(hopDir, 'studio.config.json');
+  const hopCfg = JSON.parse(fs.readFileSync(hopCfgPath, 'utf-8')) as Record<string, unknown>;
+  hopCfg.commands = {
+    ...(hopCfg.commands as Record<string, unknown>),
+    play: ['node', '-e', `process.env.PORT='${gamePort}'; import('./play.mjs');`],
+  };
+  fs.writeFileSync(hopCfgPath, JSON.stringify(hopCfg, null, 2) + '\n', 'utf-8');
+
+  let sidecar: ChildProcess | null = null;
+  let mcpStdio: ChildProcess | null = null;
+  let sseCustom: ReturnType<typeof openSseWatcher> | null = null;
+  let sseCaptures: ReturnType<typeof openSseWatcher> | null = null;
+  let ssePerf: ReturnType<typeof openSseWatcher> | null = null;
+
+  try {
+    sidecar = spawn(process.execPath, ['--experimental-strip-types', 'server/index.ts'], {
+      cwd: STUDIO_ROOT,
+      env: {
+        ...process.env,
+        STUDIO_API_PORT: String(apiPort),
+        DIRECTOR_CONSOLE_CACHE: cacheDir,
+        DIRECTOR_LAUNCHER_MODE: '1',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    await waitForHealth(baseUrl);
+
+    // 1. Verify clean zero-project launcher boot
+    const health0 = (await (await fetch(`${baseUrl}/api/health`)).json()) as {
+      ok: boolean;
+      active: boolean;
+    };
+    assert.equal(health0.ok, true);
+    assert.equal(health0.active, false);
+
+    // 2. Switch to Hexbound, verify capabilities + Streamable HTTP /mcp + custom tab SSE
+    const swHex = await fetch(`${baseUrl}/api/projects/switch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameDir: hexDir }),
+    });
+    assert.equal(swHex.status, 200);
+
+    const caps = (await (await fetch(`${baseUrl}/api/capabilities`)).json()) as {
+      active: boolean;
+      project: { project: string };
+      customTabs: Array<{ id: string }>;
+    };
+    assert.equal(caps.active, true);
+    assert.equal(caps.project.project, 'hexbound');
+    assert.ok(caps.customTabs.some((t) => t.id === 'deck-curve'));
+
+    // Streamable HTTP /mcp initialize + custom_tabs_inspect
+    const mcpInit = await fetch(`${baseUrl}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-03-26', clientInfo: { name: 'e2e', version: '1.0' } },
+      }),
+    });
+    assert.equal(mcpInit.status, 200);
+    const sid = mcpInit.headers.get('mcp-session-id') || '';
+    assert.ok(sid.length > 0);
+
+    sseCustom = openSseWatcher(`${baseUrl}/api/custom-tabs/events`);
+    await sseCustom.waitForEvent('connected');
+
+    // Break deck-curve.tsx on disk, observe SSE changed + MCP compileError, then restore
+    const deckPath = path.join(hexDir, '.director', 'tabs', 'deck-curve.tsx');
+    const origDeck = fs.readFileSync(deckPath, 'utf-8');
+    fs.writeFileSync(deckPath, 'export const tabMeta = { id: "deck-curve" }; export default function X( { return <div/>; }', 'utf-8');
+    await sseCustom.waitForEvent('"changed"');
+
+    const brokenInspect = (await (
+      await fetch(`${baseUrl}/mcp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Mcp-Session-Id': sid },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'tools/call',
+          params: { name: 'custom_tabs_inspect', arguments: { tabId: 'deck-curve' } },
+        }),
+      })
+    ).json()) as { result: { content: Array<{ text: string }> } };
+    const brokenParsed = JSON.parse(brokenInspect.result.content[0].text);
+    assert.ok(brokenParsed.tab.compileError, 'expected esbuild compileError via /mcp');
+
+    fs.writeFileSync(deckPath, origDeck, 'utf-8');
+    sseCustom.close();
+    sseCustom = null;
+
+    // 3. Switch to Cinder Hop, verify live Capture + Perf SSE ingest
+    const swHop = await fetch(`${baseUrl}/api/projects/switch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameDir: hopDir }),
+    });
+    assert.equal(swHop.status, 200);
+
+    sseCaptures = openSseWatcher(`${baseUrl}/api/captures/events`);
+    ssePerf = openSseWatcher(`${baseUrl}/api/perf/events`);
+    await Promise.all([
+      sseCaptures.waitForEvent('connected'),
+      ssePerf.waitForEvent('connected'),
+    ]);
+
+    const ingestCap = (await (
+      await fetch(`${baseUrl}/api/captures/ingest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pngBase64: TINY_PNG_BASE64,
+          namePrefix: 'e2e_shot',
+          meta: {
+            source: 'hotkey',
+            level_id: 'stage_01',
+            camera: { x: 120, y: 64, zoom: 2 },
+            viewport: { width: 640, height: 360 },
+          },
+        }),
+      })
+    ).json()) as { ok: boolean; rel: string };
+    assert.equal(ingestCap.ok, true);
+    await sseCaptures.waitForEvent(ingestCap.rel);
+
+    // Add an annotation + crop PNG so MCP stdio can inspect it inline
+    const annResp = (await (
+      await fetch(`${baseUrl}/api/ledger/capture/annotation`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rel: ingestCap.rel,
+          cropPngBase64: TINY_PNG_BASE64,
+          annotation: {
+            id: 'e2e_ann_1',
+            label: '#1',
+            crop: { x: 0.2, y: 0.2, w: 0.3, h: 0.3 },
+            category: 'hitbox',
+            tags: ['ledge'],
+            note: 'Tighten ledge hitbox by 2px',
+            world_pos: { x: 132, y: 70 },
+          },
+        }),
+      })
+    ).json()) as { annotation: { id: string; crop_image: string } };
+    assert.equal(annResp.annotation.id, 'e2e_ann_1');
+
+    // Ingest live perf frames and verify SSE frame update
+    const ingestPerf = await fetch(`${baseUrl}/api/perf/ingest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        engine: 'phaser',
+        scene: 'stage_01',
+        target_fps: 60,
+        frames: [
+          { t_ms: 0, frame_ms: 14.2, phases: { physics: 4.1, render: 6.8 }, entities: 18 },
+          { t_ms: 16.6, frame_ms: 28.5, phases: { physics: 16.2, render: 7.1 }, entities: 19 },
+        ],
+      }),
+    });
+    assert.equal(ingestPerf.status, 200);
+    await ssePerf.waitForEvent('"type":"live"');
+    sseCaptures.close();
+    sseCaptures = null;
+    ssePerf.close();
+    ssePerf = null;
+
+    // 4. Spawn real stdio studio/server/mcp.ts proxying to our ephemeral sidecar
+    mcpStdio = spawn(
+      process.execPath,
+      ['--experimental-strip-types', 'server/mcp.ts', '--api-url', baseUrl],
+      { cwd: STUDIO_ROOT, stdio: ['pipe', 'pipe', 'pipe'] }
+    );
+    const stdioMsgs: Array<Record<string, unknown>> = [];
+    let outBuf = '';
+    mcpStdio.stdout!.on('data', (chunk) => {
+      outBuf += String(chunk);
+      let idx: number;
+      while ((idx = outBuf.indexOf('\n')) !== -1) {
+        const line = outBuf.slice(0, idx).trim();
+        outBuf = outBuf.slice(idx + 1);
+        if (line) stdioMsgs.push(JSON.parse(line));
+      }
+    });
+
+    const rpc = async (msg: Record<string, unknown>) => {
+      const targetId = msg.id;
+      mcpStdio!.stdin!.write(`${JSON.stringify(msg)}\n`);
+      const deadline = Date.now() + 6000;
+      while (Date.now() < deadline) {
+        const hit = stdioMsgs.find((m) => m.id === targetId);
+        if (hit) return hit;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      throw new Error(`Timed out waiting for stdio MCP response to ${String(msg.method)}`);
+    };
+
+    const initStdio = (await rpc({
+      jsonrpc: '2.0',
+      id: 10,
+      method: 'initialize',
+      params: { protocolVersion: '2025-03-26' },
+    })) as { result: { serverInfo: { name: string } } };
+    assert.equal(initStdio.result.serverInfo.name, 'director-console-mcp');
+
+    const capInspect = (await rpc({
+      jsonrpc: '2.0',
+      id: 11,
+      method: 'tools/call',
+      params: {
+        name: 'review_inspect_capture',
+        arguments: { rel: ingestCap.rel, annotationId: 'e2e_ann_1', includeCrops: true, includeFullImage: false },
+      },
+    })) as { result: { content: Array<{ type: string; data?: string; mimeType?: string }> } };
+    const cropImg = capInspect.result.content.find((b) => b.type === 'image');
+    assert.ok(cropImg, 'expected inline crop PNG over real stdio MCP proxy');
+    assert.equal(cropImg.data, TINY_PNG_BASE64);
+
+    const markResp = (await rpc({
+      jsonrpc: '2.0',
+      id: 12,
+      method: 'tools/call',
+      params: {
+        name: 'review_mark_addressed',
+        arguments: {
+          section: 'capture_reviews',
+          key: ingestCap.rel,
+          annotationId: 'e2e_ann_1',
+          summary: 'Adjusted ledge collider inset by 2px.',
+        },
+      },
+    })) as { result: { content: Array<{ text: string }> } };
+    const markJson = JSON.parse(markResp.result.content[0].text);
+    assert.equal(markJson.ok, true);
+    assert.equal(markJson.updated.agent_fix.summary, 'Adjusted ledge collider inset by 2px.');
+
+    // 5. Managed Game Process start -> HTTP reachability -> logs -> stop
+    const started = (await (
+      await fetch(`${baseUrl}/api/game/start`, { method: 'POST' })
+    ).json()) as { state: string; logs: Array<{ text: string }> };
+    assert.equal(started.state, 'running');
+
+    const gameHttp = await fetch(`http://127.0.0.1:${gamePort}/`, { signal: AbortSignal.timeout(3000) });
+    assert.equal(gameHttp.status, 200);
+    const html = await gameHttp.text();
+    assert.ok(html.includes('Cinder Hop'), 'expected live Cinder Hop HTML from managed game process');
+
+    const stopped = (await (
+      await fetch(`${baseUrl}/api/game/stop`, { method: 'POST' })
+    ).json()) as { state: string };
+    assert.equal(stopped.state, 'stopped');
+  } finally {
+    sseCustom?.close();
+    sseCaptures?.close();
+    ssePerf?.close();
+    await killChildCleanly(mcpStdio);
+    await killChildCleanly(sidecar);
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});

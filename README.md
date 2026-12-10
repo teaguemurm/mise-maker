@@ -75,6 +75,29 @@ npm run mcp -- --game-dir /path/to/your-game
 
 ---
 
+## Testing & End-to-End Verification
+```bash
+# Fast zero-browser suite: unit tests, MCP tests, anti-drift guards & Tier 1 sidecar/SSE/MCP process E2E
+npm test
+
+# Typecheck + production UI build
+npm run typecheck && npm run build
+
+# One-time Chromium download for real browser E2E (Playwright)
+npm run e2e:install
+
+# Tier 2 Playwright browser E2E (isolated ports 4274/5273, never mutates examples/)
+npm run test:e2e
+
+# Interactive Playwright UI debugger
+npm run test:e2e:ui
+
+# Full suite (unit + Tier 1 E2E + typecheck + Tier 2 Playwright E2E)
+npm run test:all
+```
+
+---
+
 ## Docs & Optional Integrations
 - **[docs/agent/MCP.md](docs/agent/MCP.md):** Local bundled MCP server setup (Streamable HTTP + `stdio`), 14 tools, resources, prompts, and `tabMeta.mcp` / `_<id>.mcp.ts` custom tab discovery contract.
 - **[docs/agent/WORKFLOW.md](docs/agent/WORKFLOW.md):** Harness-agnostic workflow, MCP-first loop, and ledger contract.

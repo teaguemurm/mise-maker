@@ -1290,6 +1290,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         ) : (
           <div
             ref={imgFrameRef}
+            data-testid="capture-stage-img"
             style={{
               position: 'relative',
               transform: `translate(${pan.x}px, ${pan.y}px)`,

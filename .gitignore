@@ -15,6 +15,8 @@ __pycache__/
 # Node, Vite & TypeScript
 studio/node_modules/
 studio/dist/
+studio/test-results/
+studio/playwright-report/
 .vite/
 *.tsbuildinfo
 npm-debug.log*
