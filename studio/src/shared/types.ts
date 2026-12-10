@@ -47,11 +47,18 @@ export interface AssetItem {
   candidates?: StagingCandidate[];
 }
 
+export interface AgentFixMetadata {
+  summary: string;
+  verification_capture?: string;
+  addressed_at: string;
+}
+
 export interface SimpleReviewEntry {
   status: ReviewStatus;
   tags: string[];
   note: string;
   updated_at: string;
+  agent_fix?: AgentFixMetadata;
 }
 
 export interface LevelPin {
@@ -65,6 +72,7 @@ export interface LevelPin {
   category: string;
   note: string;
   updated_at: string;
+  agent_fix?: AgentFixMetadata;
 }
 
 export interface CaptureCropRect {
@@ -99,6 +107,7 @@ export interface CaptureAnnotation {
   nearby_entities?: string[];
   linked_pin_id?: string | null;
   updated_at: string;
+  agent_fix?: AgentFixMetadata;
 }
 
 export interface CaptureReviewEntry {
@@ -107,6 +116,7 @@ export interface CaptureReviewEntry {
   note: string;
   annotations: CaptureAnnotation[];
   updated_at: string;
+  agent_fix?: AgentFixMetadata;
 }
 
 export interface CaptureGalleryItem {
@@ -654,6 +664,33 @@ export interface AttachProjectRequest {
   appendHarnessPointers?: boolean;
 }
 
+export interface CustomTabMcpMeta {
+  whenToUse?: string;
+  dataFiles?: string[];
+  reviewKeys?: string;
+  suggestedActions?: string[];
+  llmGuidance?: string;
+}
+
+export interface CustomTabMcpReadiness {
+  ready: boolean;
+  score: number;
+  checks: {
+    zeroCompileErrors: boolean;
+    zeroRuntimeErrors: boolean;
+    hasDescription: boolean;
+    hasWhenToUse: boolean;
+    hasDataFiles: boolean;
+    usesCustomReview: boolean;
+  };
+  suggestions: string[];
+}
+
+export interface CustomTabRuntimeError {
+  message: string;
+  reportedAt: string;
+}
+
 export interface CustomTabManifest {
   id: string;
   label: string;
@@ -661,6 +698,13 @@ export interface CustomTabManifest {
   file: string;
   mtimeMs: number;
   compileError?: string;
+  mcp?: CustomTabMcpMeta;
+  inferredDataFiles?: string[];
+  usesCustomReview?: boolean;
+  hasMcpCompanion?: boolean;
+  mcpCompanionFile?: string;
+  runtimeError?: CustomTabRuntimeError | null;
+  mcpReadiness?: CustomTabMcpReadiness;
 }
 
 export interface SystemCapabilities {

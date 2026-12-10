@@ -32,28 +32,35 @@ function writeFileIfMissing(filePath: string, content: string): boolean {
 
 function buildDirectorReadme(toolRoot: string): string {
   const customTabsDoc = path.join(toolRoot, 'docs', 'agent', 'CUSTOM_TABS.md');
+  const mcpDoc = path.join(toolRoot, 'docs', 'agent', 'MCP.md');
   return [
     '# Per-Game Custom Tabs (`.director/tabs/`)',
     '',
     'Drop game-specific React + TypeScript studio tabs in `.director/tabs/<tab-id>.tsx`.',
-    'Director\'s Console watches this folder, compiles each tab on demand with `esbuild`, and hot-reloads it live into the studio.',
+    'Director\'s Console watches this folder, compiles each tab on demand with `esbuild`, hot-reloads it live into the studio, and automatically exposes it to connected LLMs via MCP (`director://custom-tabs/<tab-id>`).',
     '',
-    '## Authoring Rules',
+    '## Authoring & MCP Discovery Rules',
     `- Full SDK & template guide: \`${customTabsDoc}\``,
-    '- Export `export const tabMeta = { id, label, description }` and `export default function Tab(ctx)`.',
+    `- Bundled MCP server guide: \`${mcpDoc}\``,
+    '- Export `export const tabMeta = { id, label, description, mcp: { whenToUse, dataFiles, reviewKeys, suggestedActions, llmGuidance } }` and `export default function Tab(ctx)`.',
+    '- Always populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `llmGuidance`) whenever creating or updating a tab so the MCP server knows when to offer this tab to future LLM sessions.',
     '- Import React from `\'react\'` and Studio primitives/hooks (`SplitInspector`, `CanvasStage`, `VerdictPanel`, `useGameData`, `useCustomReview`, `assetUrl`) from `\'@director/sdk\'`.',
     '- Prefix shared helper modules with `_` (e.g. `_helpers.ts`) so they are bundled without appearing as standalone tabs.',
-    '- Feedback written via `useCustomReview(tabMeta.id, ctx.ledgerApi)` automatically persists in `docs/review_ledger.json` (`custom_reviews`) and appears in **Copy Review Prompt**.',
+    '- Optional computed MCP metrics: add `.director/tabs/_<tab-id>.mcp.ts` exporting `export async function summarize(ctx)` if the tab computes domain outliers, curves, or health metrics that an LLM should inspect directly.',
+    '- Feedback written via `useCustomReview(tabMeta.id, ctx.ledgerApi)` automatically persists in `docs/review_ledger.json` (`custom_reviews`), surfaces in MCP (`review_get_queue`), and appears in **Copy Review Prompt**.',
+    '- After creating or editing a tab, verify zero compile/runtime errors and `mcpReadiness.ready === true` via the MCP tool `custom_tabs_inspect` (or `GET http://127.0.0.1:4174/api/custom-tabs`).',
     '',
   ].join('\n');
 }
 
 function buildNewProjectAgentsMd(opts: AgentDocsOptions): string {
   const workflowDoc = path.join(opts.toolRoot, 'docs', 'agent', 'WORKFLOW.md');
+  const mcpDoc = path.join(opts.toolRoot, 'docs', 'agent', 'MCP.md');
   const assetPipelineDoc = path.join(opts.toolRoot, 'docs', 'agent', 'ASSET_PIPELINE.md');
   const customTabsDoc = path.join(opts.toolRoot, 'docs', 'agent', 'CUSTOM_TABS.md');
   const designAuditDoc = path.join(opts.toolRoot, 'docs', 'agent', 'DESIGN_AUDIT.md');
   const simulationsDoc = path.join(opts.toolRoot, 'docs', 'agent', 'SIMULATIONS.md');
+  const performanceDoc = path.join(opts.toolRoot, 'docs', 'agent', 'PERFORMANCE.md');
   const actionFeelDoc = path.join(opts.toolRoot, 'docs', 'agent', 'ACTION_FEEL.md');
   const narrativeDoc = path.join(opts.toolRoot, 'docs', 'agent', 'NARRATIVE.md');
   const worldGridDoc = path.join(opts.toolRoot, 'docs', 'agent', 'WORLD_GRID.md');
@@ -84,17 +91,27 @@ function buildNewProjectAgentsMd(opts: AgentDocsOptions): string {
 
   lines.push(
     '',
+    '## Using Director\'s Console MCP (Preferred When Connected)',
+    'Director\'s Console launches a local MCP server automatically with the web console (`http://127.0.0.1:4174/mcp`, or via `stdio` with `npm run mcp`). When connected:',
+    '- Start sessions with `director_status` to check the active project, open review counts, live perf/bridge status, and per-game custom tabs.',
+    '- Pull open human feedback via `review_get_queue`, inspect cropped playtest captures + world metadata via `review_inspect_capture`, inspect frame budgets via `performance_inspect`, and validate `data/` edits via `game_data`.',
+    '- After verifying fixes (`run_studio_action`, `game_control`, or `capture_snap`), call `review_mark_addressed` with a concise fix summary. **Never attempt to approve human verdicts**—approval stays strictly with the human.',
+    '- If MCP is not connected, fall back cleanly to reading `docs/review_ledger.json` and pasted **Copy Review Prompt** instructions.',
+    '',
     '## Working Rules',
     '1. **Keep edits inside this game repo.** Never modify `director-console` core files for game-specific UI—create custom tabs in `.director/tabs/*.tsx` instead.',
-    '2. **Respect `pipeline.config.json`.** Only use enabled asset sourcing channels and track external pack licenses in `assets/provenance.json` / `assets/CREDITS.md`.',
-    '3. **Feedback-for-Agent semantics.** Treat all notes in `docs/review_ledger.json` as engineering/art direction for you—never paste negative critique verbatim into generation prompts.',
-    '4. **Inspect captures visually.** When processing `capture_reviews`, visually inspect both `docs/captures/<rel>` and any crop cutouts in `docs/captures/_crops/*.png`, using attached world/camera metadata to pinpoint the issue.',
-    '5. **Verify before handoff.** Run the configured `commands.linter` (tests/typecheck) and ensure `commands.play` launches cleanly.',
+    '2. **Evaluate MCP discoverability on every custom tab.** Whenever you create or modify `.director/tabs/<slug>.tsx`, populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `reviewKeys`, `suggestedActions`, `llmGuidance`), optionally add `.director/tabs/_<slug>.mcp.ts` (`summarize(ctx)`) for computed domain metrics, and verify zero errors + `mcpReadiness.ready === true` via `custom_tabs_inspect`.',
+    '3. **Respect `pipeline.config.json`.** Only use enabled asset sourcing channels and track external pack licenses in `assets/provenance.json` / `assets/CREDITS.md`.',
+    '4. **Feedback-for-Agent semantics.** Treat all notes in `docs/review_ledger.json` as engineering/art direction for you—never paste negative critique verbatim into generation prompts.',
+    '5. **Inspect captures visually.** When processing `capture_reviews`, visually inspect both `docs/captures/<rel>` and any crop cutouts in `docs/captures/_crops/*.png` (directly via `review_inspect_capture` when MCP is connected), using attached world/camera metadata to pinpoint the issue.',
+    '6. **Verify before handoff.** Run the configured `commands.linter` (tests/typecheck) and ensure `commands.play` launches cleanly.',
     '',
     '## Reference Guides (in Director\'s Console)',
     `- Workflow & Ledger Contract: \`${workflowDoc}\``,
+    `- Local Bundled MCP Server Contract: \`${mcpDoc}\``,
     `- Bring-Your-Own Asset Pipeline Contract: \`${assetPipelineDoc}\``,
-    `- Custom Tab Authoring Kit (\`@director/sdk\`): \`${customTabsDoc}\``,
+    `- Custom Tab Authoring Kit (\`@director/sdk\` & \`tabMeta.mcp\`): \`${customTabsDoc}\``,
+    `- Performance Profiler & Asset Budgets Contract: \`${performanceDoc}\``,
     `- Optional Design Self-Analysis Contract: \`${designAuditDoc}\``,
     `- Optional Lab Contracts: \`${simulationsDoc}\`, \`${actionFeelDoc}\`, \`${narrativeDoc}\`, \`${worldGridDoc}\``,
   );
@@ -109,11 +126,13 @@ function buildNewProjectAgentsMd(opts: AgentDocsOptions): string {
 
 function buildAttachGuideMd(opts: AgentDocsOptions): string {
   const workflowDoc = path.join(opts.toolRoot, 'docs', 'agent', 'WORKFLOW.md');
+  const mcpDoc = path.join(opts.toolRoot, 'docs', 'agent', 'MCP.md');
   const assetPipelineDoc = path.join(opts.toolRoot, 'docs', 'agent', 'ASSET_PIPELINE.md');
   const existingDoc = path.join(opts.toolRoot, 'docs', 'agent', 'EXISTING_PROJECT.md');
   const customTabsDoc = path.join(opts.toolRoot, 'docs', 'agent', 'CUSTOM_TABS.md');
   const designAuditDoc = path.join(opts.toolRoot, 'docs', 'agent', 'DESIGN_AUDIT.md');
   const simulationsDoc = path.join(opts.toolRoot, 'docs', 'agent', 'SIMULATIONS.md');
+  const performanceDoc = path.join(opts.toolRoot, 'docs', 'agent', 'PERFORMANCE.md');
   const actionFeelDoc = path.join(opts.toolRoot, 'docs', 'agent', 'ACTION_FEEL.md');
   const narrativeDoc = path.join(opts.toolRoot, 'docs', 'agent', 'NARRATIVE.md');
   const worldGridDoc = path.join(opts.toolRoot, 'docs', 'agent', 'WORLD_GRID.md');
@@ -141,17 +160,20 @@ function buildAttachGuideMd(opts: AgentDocsOptions): string {
 
   lines.push(
     '',
-    '## Integration Rules',
+    '## Integration & MCP Rules',
     '- Do **not** rewrite existing game architecture to fit a rigid template; add thin, non-invasive bindings.',
+    '- If connected to Director\'s Console MCP (`http://127.0.0.1:4174/mcp` or `stdio`), use `director_status`, `review_get_queue`, `review_inspect_capture`, `custom_tabs_inspect`, `performance_inspect`, and `review_mark_addressed` directly (never self-approving human verdicts).',
     '- Start with Tier 1 bindings (verify `commands.play` & `commands.linter`, wire the `\\` / `F10` playtest capture hotkey).',
-    '- Propose 1–2 high-leverage custom tabs in `.director/tabs/*.tsx` tailored to this game\'s real data files.',
+    '- Propose 1–2 high-leverage custom tabs in `.director/tabs/*.tsx` tailored to this game\'s real data files. Populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `llmGuidance`) and optionally add `_<slug>.mcp.ts` (`summarize(ctx)`) + verify via `custom_tabs_inspect` so MCP automatically offers them to future sessions.',
     '- Treat all notes in `docs/review_ledger.json` as **Feedback for Agent** and visually inspect capture screenshots/crops when resolving `capture_reviews`.',
     '',
     '## Reference Guides (in Director\'s Console)',
     `- Existing Project Integration Guide: \`${existingDoc}\``,
     `- Workflow & Ledger Contract: \`${workflowDoc}\``,
+    `- Local Bundled MCP Server Contract: \`${mcpDoc}\``,
     `- Bring-Your-Own Asset Pipeline Contract: \`${assetPipelineDoc}\``,
-    `- Custom Tab Authoring Kit (\`@director/sdk\`): \`${customTabsDoc}\``,
+    `- Custom Tab Authoring Kit (\`@director/sdk\` & \`tabMeta.mcp\`): \`${customTabsDoc}\``,
+    `- Performance Profiler & Asset Budgets Contract: \`${performanceDoc}\``,
     `- Optional Design Self-Analysis Contract: \`${designAuditDoc}\``,
     `- Optional Lab Contracts: \`${simulationsDoc}\`, \`${actionFeelDoc}\`, \`${narrativeDoc}\`, \`${worldGridDoc}\``,
   );

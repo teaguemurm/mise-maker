@@ -39,18 +39,22 @@ Respect `pipeline.config.json` strictly:
 
 ---
 
-## 4. Processing the Unified Review Queue (`docs/review_ledger.json`)
+## 4. Processing the Unified Review Queue (`docs/review_ledger.json` & Bundled MCP)
 
-When the user pastes the output of **Copy Review Prompt** (or asks to *"process the review queue"*):
+**MCP-First (Recommended When Connected):** Director's Console launches a local MCP server automatically with the web console (`http://127.0.0.1:4174/mcp`, or `stdio` via `npm run mcp` — see `docs/agent/MCP.md`). When MCP is connected:
+- Call `director_status` → `review_get_queue` → `review_inspect_capture` (inline crop PNGs + world/camera metadata) → `custom_tabs_inspect` / `performance_inspect` / `simulations_inspect` → apply fixes → verify via `run_studio_action` / `game_control` / `capture_snap` → call `review_mark_addressed` (never self-approving human verdicts).
+
+**Clipboard Fallback:** When the user pastes the output of **Copy Review Prompt** (or asks to *"process the review queue"* without MCP):
 
 1. **Read `<game-dir>/docs/review_ledger.json`** and inspect all open sections:
    - `assets` (`status` in `redo` / `edit`)
    - `capture_reviews` (open `annotations` + top-level notes)
    - `data_reviews` (Tuning tab feedback)
+   - `perf_reviews` (Performance profiler & asset/VRAM budget feedback)
    - `design_reviews` (accepted & tailored changes from the optional **Design Audit** tab — also update `docs/GAME_DESIGN.md` where noted)
    - `custom_reviews` (feedback from per-game custom tabs under `.director/tabs/`)
-   - `animation_reviews`, `level_pins`, `level_entity_reviews`, `combat_reviews`, `general_feedback`
-2. **Visually Inspect Captures & Crops:** Whenever `capture_reviews` has open annotations, visually inspect both the full screenshot (`docs/captures/<rel>`) and any cropped cutout (`docs/captures/_crops/<id>.png`) using your harness's file/image viewer. Use the attached `world_pos`, `camera`, `level_id`, and `nearby_entities` metadata to pinpoint the exact asset, data entry, or system involved.
+   - `simulation_reviews`, `narrative_reviews`, `animation_reviews`, `level_pins`, `level_entity_reviews`, `combat_reviews`, `general_feedback`
+2. **Visually Inspect Captures & Crops:** Whenever `capture_reviews` has open annotations, visually inspect both the full screenshot (`docs/captures/<rel>`) and any cropped cutout (`docs/captures/_crops/<id>.png`) using your harness's file/image viewer (or `review_inspect_capture` over MCP). Use the attached `world_pos`, `camera`, `level_id`, and `nearby_entities` metadata to pinpoint the exact asset, data entry, or system involved.
 3. **Feedback-for-Agent Semantics:** Every note in the ledger is written **to you as the engineering/art agent**. Never paste raw negative critique (e.g., *"too noisy, sword looks blurry"*) verbatim into generative prompts—translate critiques into clean positive specifications, targeted asset replacements, or code/data fixes.
 4. **Verify Before Handing Back:** Run the configured `commands.linter` / typecheck / tests and confirm the game still starts cleanly via `commands.play`.
 

@@ -1,0 +1,92 @@
+import http from 'node:http';
+import { tryResolveGameDir } from './config.ts';
+import { HttpProxyMcpBackend } from './mcpBackend.ts';
+import { createDirectorMcpServer } from './mcpServer.ts';
+
+function parseArg(argv: string[], flag: string): string | undefined {
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === flag && argv[i + 1]) return argv[i + 1];
+    if (argv[i].startsWith(`${flag}=`)) return argv[i].slice(flag.length + 1);
+  }
+  return undefined;
+}
+
+const argv = process.argv.slice(2);
+const apiUrl = (
+  parseArg(argv, '--api-url') ||
+  process.env.DIRECTOR_API_URL ||
+  'http://127.0.0.1:4174'
+).replace(/\/+$/, '');
+const gameDir = tryResolveGameDir(argv);
+
+const backend = new HttpProxyMcpBackend({ apiUrl, gameDir });
+const mcpServer = createDirectorMcpServer(backend);
+
+// Subscribe to sidecar custom-tabs SSE so connected MCP clients receive
+// notifications/resources/list_changed whenever .director/tabs/*.tsx changes.
+let sseReq: http.ClientRequest | null = null;
+let reconnectTimer: NodeJS.Timeout | null = null;
+let closed = false;
+
+function connectCustomTabEvents(): void {
+  if (closed) return;
+  try {
+    const parsed = new URL(`${apiUrl}/api/custom-tabs/events`);
+    sseReq = http.get(
+      {
+        hostname: parsed.hostname,
+        port: parsed.port || 80,
+        path: parsed.pathname,
+        headers: { Accept: 'text/event-stream' },
+      },
+      (res) => {
+        if (res.statusCode !== 200) {
+          res.resume();
+          scheduleReconnect();
+          return;
+        }
+        let buf = '';
+        res.on('data', (chunk) => {
+          buf += String(chunk);
+          let idx: number;
+          while ((idx = buf.indexOf('\n\n')) !== -1) {
+            const frame = buf.slice(0, idx);
+            buf = buf.slice(idx + 2);
+            if (frame.includes('"type":"changed"')) {
+              mcpServer.broadcastNotification('notifications/resources/list_changed');
+            }
+          }
+        });
+        res.on('end', scheduleReconnect);
+        res.on('error', scheduleReconnect);
+      }
+    );
+    sseReq.on('error', () => {
+      scheduleReconnect();
+    });
+  } catch {
+    scheduleReconnect();
+  }
+}
+
+function scheduleReconnect(): void {
+  if (closed || reconnectTimer) return;
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    connectCustomTabEvents();
+  }, 5000);
+  reconnectTimer.unref?.();
+}
+
+connectCustomTabEvents();
+mcpServer.startStdioLoop();
+
+const shutdown = () => {
+  closed = true;
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  if (sseReq) sseReq.destroy();
+  mcpServer.close();
+  process.exit(0);
+};
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

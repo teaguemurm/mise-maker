@@ -186,9 +186,57 @@ export default function BalanceLabTab(ctx: StudioTabContext) {
 
 ---
 
-## 4. Onboarding Best Practices
+## 4. MCP Discoverability & Evaluation (`tabMeta.mcp` + `_<id>.mcp.ts`)
+
+Director's Console automatically exposes every custom tab to connected LLMs via its bundled MCP server (`director://custom-tabs/<id>`, `director_status`, and `custom_tabs_inspect`). Whenever you create or update a custom tab, make it **MCP-ready**:
+
+### 1. Populate `tabMeta.mcp`
+```ts
+export const tabMeta = {
+  id: 'deck-curve',
+  label: 'Deck Curve',
+  description: 'Card cost curve & power-per-energy outlier analyzer.',
+  mcp: {
+    whenToUse: 'Use when balancing card costs, auditing power-per-energy outliers, or resolving Deck Curve feedback.',
+    dataFiles: ['cards.json'],
+    reviewKeys: 'Card IDs persisted under docs/review_ledger.json -> custom_reviews["deck-curve"].',
+    suggestedActions: ['simulate', 'linter'],
+    llmGuidance: 'Avoid cards exceeding 1.35x mean efficiency without a clear tactical downside.',
+  },
+};
+```
+Even if `dataFiles` is omitted, Director's Console statically infers files passed to `useGameData('...')` and tracks whether `useCustomReview(...)` is wired.
+
+### 2. Optional Computed Summary Companion (`.director/tabs/_<id>.mcp.ts`)
+If your tab computes domain metrics (outliers, economy ratios, curves, lint counts) that an LLM should query without parsing React JSX, add a sibling pure-TypeScript file prefixed with `_`:
+```ts
+// .director/tabs/_deck-curve.mcp.ts
+export async function summarize(ctx: {
+  gameDir: string;
+  dataDir: string;
+  tabId: string;
+  listDataFiles: () => Array<{ rel: string }>;
+  readData: (rel: string) => Promise<unknown>;
+  customReviews: Record<string, { status: string; note: string; tags: string[] }>;
+}) {
+  const cardsDoc = (await ctx.readData('cards.json')) as { cards?: Array<{ id: string; cost: number; power: number }> };
+  // Return compact JSON metrics for LLMs
+  return { cardCount: cardsDoc?.cards?.length ?? 0 };
+}
+```
+Because the file begins with `_`, it is ignored as a standalone UI tab and automatically discovered and executed on demand by `custom_tabs_inspect` and `director://custom-tabs/<id>`.
+
+### 3. Evaluate & Self-Heal Before Finishing
+Call `custom_tabs_inspect({ tabId: "<slug>", includeSummary: true })` (or `GET http://127.0.0.1:4174/api/custom-tabs`) and confirm:
+- `compileError` is absent and `runtimeError` is `null`
+- `mcpReadiness.ready === true` (and address any items in `mcpReadiness.suggestions`)
+- If a `_<slug>.mcp.ts` companion exists, `computedSummary.error` is absent.
+
+---
+
+## 5. Onboarding Best Practices
 
 When onboarding a new or existing game:
 1. Propose **1–2 concrete custom tabs** directly matched to the game's core loop (e.g., *Deck & Synergy Lab*, *Wave & Economy Simulator*, *Dialogue Graph Inspector*, *Vehicle/Physics Curve Tuner*) before building them.
 2. Keep each custom tab focused on real `data/*.json` files the game actually reads at runtime so edits in the tab immediately affect gameplay.
-3. Always verify the tab compiles cleanly (check `GET http://127.0.0.1:4174/api/custom-tabs` or inspect the tab in the browser) before handing back to the user.
+3. Always populate `tabMeta.mcp` and verify clean compilation + `mcpReadiness.ready === true` via `custom_tabs_inspect` (or `GET http://127.0.0.1:4174/api/custom-tabs`) before handing back to the user.

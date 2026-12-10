@@ -489,7 +489,7 @@ export function buildKickoffPrompt(
   }
 
   lines.push(
-    '- **Step 4 (Tailored Studio Custom Tabs):** As part of your initial plan, propose **1–2 game-specific custom Director\'s Console tabs** (to live in `.director/tabs/*.tsx` using `@director/sdk`, see `CUSTOM_TABS.md`) that will give us the highest leverage for balancing or authoring this game (e.g. Deck/Item Balancer, Wave Designer, Dialogue Inspector, Physics/Feel Tuner). Build them once our core `data/*.json` files exist.',
+    '- **Step 4 (Tailored Studio Custom Tabs & MCP Discoverability):** As part of your initial plan, propose **1–2 game-specific custom Director\'s Console tabs** (to live in `.director/tabs/*.tsx` using `@director/sdk`, see `CUSTOM_TABS.md` and `MCP.md`) that will give us the highest leverage for balancing or authoring this game (e.g. Deck/Item Balancer, Wave Designer, Dialogue Inspector, Physics/Feel Tuner). When creating them, always populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `llmGuidance`)—and optionally `_<slug>.mcp.ts` (`summarize(ctx)`)—then verify via `custom_tabs_inspect` so Director\'s Console MCP offers them cleanly to future sessions.',
     '- **Verification:** Run tests/typecheck and verify the game starts cleanly before inviting me to playtest.'
   );
 
@@ -562,7 +562,7 @@ export function buildAttachIntegrationPrompt(
         ? ' snapshot the canvas and `POST` `{ pngBase64, meta }` to `http://127.0.0.1:4174/api/captures/ingest` (see `STACK_PHASER.md`).'
         : ' write `docs/captures/playtest_<timestamp>.png` and optional companion `.meta.json` directly on disk.'
     }`,
-    '3. **Tier 2 Studio Mutation (Custom Tabs):** After inspecting the game\'s mechanics and data files, propose **1–2 bespoke custom tabs** (`.director/tabs/*.tsx` using `@director/sdk`) that would make iterating on this specific game dramatically faster (e.g., level/wave/card/economy/physics inspector).',
+    '3. **Tier 2 Studio Mutation (Custom Tabs & MCP Discoverability):** After inspecting the game\'s mechanics and data files, propose **1–2 bespoke custom tabs** (`.director/tabs/*.tsx` using `@director/sdk`) that would make iterating on this specific game dramatically faster (e.g., level/wave/card/economy/physics inspector). Whenever authoring a custom tab, populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `llmGuidance`) and optionally `_<slug>.mcp.ts` (`summarize(ctx)`), and verify via MCP `custom_tabs_inspect` so future sessions automatically discover it.',
     '',
     'Start by inspecting the repo and replying with your concise integration plan (Tiers 0–2) and which custom tabs you recommend.'
   );

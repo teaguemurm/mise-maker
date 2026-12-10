@@ -21,10 +21,15 @@ import {
   updateTabsConfigAtomic,
 } from './config.ts';
 import {
+  clearCustomTabRuntimeError,
   CustomTabsWatcher,
   getCompiledCustomTabBundle,
   listCustomTabs,
+  reportCustomTabRuntimeError,
+  runCustomTabMcpSummary,
 } from './customTabs.ts';
+import { InProcessSidecarBackend } from './mcpBackend.ts';
+import { createDirectorMcpServer } from './mcpServer.ts';
 import {
   DesignDocsWatcher,
   readDesignWorkspacePayload,
@@ -81,11 +86,14 @@ import type {
   StudioConfig,
 } from '../src/shared/types.ts';
 import {
+  buildOpenReviewQueue,
   deleteCaptureAnnotation,
   deleteLevelPin,
   getSystemCapabilities,
   getWaveform,
   type LedgerStateCache,
+  type MarkAddressedPayload,
+  markLedgerItemAddressed,
   readLedgerSync,
   rescanAssets,
   updateAssetVerdict,
@@ -103,7 +111,9 @@ const apiPort = getApiPort();
 let ctx: ResolvedStudioContext | null = tryLoadStudioContext();
 let gameProc: GameProcessManager | null = ctx ? new GameProcessManager(ctx) : null;
 const captureWatcher = new CaptureWatcher(ctx);
-const customTabsWatcher = new CustomTabsWatcher(ctx);
+const customTabsWatcher = new CustomTabsWatcher(ctx, () => {
+  mcpServer.broadcastNotification('notifications/resources/list_changed');
+});
 const designDocsWatcher = new DesignDocsWatcher(ctx);
 const simulationsWatcher = new SimulationsWatcher(ctx);
 const perfWatcher = new PerfWatcher(ctx);
@@ -114,6 +124,18 @@ const cache: LedgerStateCache = {
   waveformCache: new Map(),
 };
 let switchLock: Promise<void> = Promise.resolve();
+
+const mcpBackend = new InProcessSidecarBackend({
+  getCtx: () => ctx,
+  getGameProc: () => gameProc,
+  getCache: () => cache,
+  getLivePerfBuffer: () => livePerfBuffer,
+  switchProject: (targetGameDir) => switchActiveProject(targetGameDir),
+  broadcastCaptureUpdate: (rel) =>
+    captureWatcher.broadcast({ type: 'added_or_updated', rel, ts: Date.now() }),
+  apiPort,
+});
+const mcpServer = createDirectorMcpServer(mcpBackend);
 
 if (ctx) {
   try {
@@ -216,6 +238,12 @@ const server = http.createServer(async (req, res) => {
   const method = (req.method || 'GET').toUpperCase();
 
   try {
+    // Bundled MCP Streamable HTTP endpoint (launches automatically with Director's Console)
+    if (pathname === '/mcp') {
+      await mcpServer.handleHttpRequest(req, res);
+      return;
+    }
+
     // Localhost CORS preflight for browser-game capture & perf ingest (e.g. TS + Phaser)
     if (
       method === 'OPTIONS' &&
@@ -238,6 +266,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (method === 'GET' && pathname === '/api/system/capabilities') {
       return sendJson(res, 200, getSystemCapabilities());
+    }
+    if (method === 'GET' && pathname === '/api/capabilities') {
+      return sendJson(res, 200, await mcpBackend.getCapabilities());
     }
     if (method === 'GET' && pathname === '/api/config') {
       if (!ctx) {
@@ -309,6 +340,27 @@ const server = http.createServer(async (req, res) => {
       customTabsWatcher.addClient(req, res);
       return;
     }
+    if (method === 'POST' && pathname === '/api/custom-tabs/runtime-error') {
+      const body = await readJsonBody(req);
+      const tabId = String(body.tabId || '').trim();
+      const message = String(body.message || '').trim();
+      if (!tabId) return sendJson(res, 400, { error: 'Missing tabId' });
+      const recorded = reportCustomTabRuntimeError(activeCtx.gameDir, tabId, message);
+      return sendJson(res, 200, { ok: true, tabId, runtimeError: recorded });
+    }
+    if (method === 'DELETE' && pathname.startsWith('/api/custom-tabs/runtime-error/')) {
+      const tabId = decodeURIComponent(pathname.slice('/api/custom-tabs/runtime-error/'.length));
+      clearCustomTabRuntimeError(activeCtx.gameDir, tabId);
+      return sendJson(res, 200, { ok: true, tabId });
+    }
+    if (method === 'GET' && pathname.startsWith('/api/custom-tabs/') && pathname.endsWith('/mcp-summary')) {
+      const tabId = decodeURIComponent(
+        pathname.slice('/api/custom-tabs/'.length, -'/mcp-summary'.length)
+      );
+      cache.ledger = readLedgerSync(activeCtx.ledgerPath);
+      const summary = await runCustomTabMcpSummary(activeCtx, tabId, cache.ledger);
+      return sendJson(res, 200, summary);
+    }
     if (method === 'GET' && pathname.startsWith('/api/custom-tabs/')) {
       const tabId = decodeURIComponent(pathname.slice('/api/custom-tabs/'.length));
       const bundle = await getCompiledCustomTabBundle(activeCtx, tabId);
@@ -355,6 +407,16 @@ const server = http.createServer(async (req, res) => {
     }
     if (method === 'POST' && pathname === '/api/ledger/rescan') {
       const out = await rescanAssets(activeCtx, cache);
+      return sendJson(res, 200, out);
+    }
+    if (method === 'GET' && pathname === '/api/ledger/open-queue') {
+      const section = url.searchParams.get('section') || 'all';
+      cache.ledger = readLedgerSync(activeCtx.ledgerPath);
+      return sendJson(res, 200, buildOpenReviewQueue(cache.ledger, section));
+    }
+    if (method === 'POST' && pathname === '/api/ledger/agent-addressed') {
+      const body = (await readJsonBody(req)) as unknown as MarkAddressedPayload;
+      const out = markLedgerItemAddressed(activeCtx, cache, body);
       return sendJson(res, 200, out);
     }
     if (method === 'POST' && pathname === '/api/ledger/verdict') {
@@ -894,6 +956,7 @@ if (ctx) {
 
 server.listen(apiPort, '127.0.0.1', () => {
   console.log(`[director-console sidecar] listening on http://127.0.0.1:${apiPort}`);
+  console.log(`[director-console sidecar] MCP Streamable HTTP ready at http://127.0.0.1:${apiPort}/mcp`);
   if (ctx) {
     console.log(`[director-console sidecar] gameDir = ${ctx.gameDir} (${ctx.config.title} / ${ctx.config.genre})`);
   } else {
@@ -902,6 +965,7 @@ server.listen(apiPort, '127.0.0.1', () => {
 });
 
 const cleanup = async () => {
+  mcpServer.close();
   captureWatcher.close();
   customTabsWatcher.close();
   designDocsWatcher.close();

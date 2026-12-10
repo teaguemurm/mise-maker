@@ -6,6 +6,13 @@ export const tabMeta = {
   id: 'deck-curve',
   label: 'Deck Curve',
   description: 'Custom per-game card cost curve & power-per-energy outlier analyzer.',
+  mcp: {
+    whenToUse: 'Use when balancing card energy costs, auditing power-per-energy outliers, or resolving Deck Curve custom review notes.',
+    dataFiles: ['cards.json'],
+    reviewKeys: 'Card IDs (e.g. "ember_lance") persisted under docs/review_ledger.json -> custom_reviews["deck-curve"].',
+    suggestedActions: ['simulate', 'linter'],
+    llmGuidance: 'Flag or rebalance cards whose power/cost efficiency exceeds 1.35x the deck average unless they carry a clear tactical downside.',
+  },
 };
 
 interface CardEntry {

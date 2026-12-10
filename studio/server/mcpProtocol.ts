@@ -1,0 +1,458 @@
+import crypto from 'node:crypto';
+import type http from 'node:http';
+import readline from 'node:readline';
+
+export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-03-26', '2024-11-05'] as const;
+export const DEFAULT_PROTOCOL_VERSION = '2025-03-26';
+
+export interface McpTextContent {
+  type: 'text';
+  text: string;
+}
+
+export interface McpImageContent {
+  type: 'image';
+  data: string;
+  mimeType: string;
+}
+
+export type McpContentBlock = McpTextContent | McpImageContent;
+
+export interface McpToolResult {
+  content: McpContentBlock[];
+  isError?: boolean;
+}
+
+export interface McpToolDefinition {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  handler: (args: Record<string, unknown>) => Promise<McpToolResult>;
+}
+
+export interface McpResourceDefinition {
+  uri: string;
+  name: string;
+  description: string;
+  mimeType: string;
+}
+
+export interface McpResourceTemplate {
+  uriTemplate: string;
+  name: string;
+  description: string;
+  mimeType: string;
+}
+
+export interface McpResourceContent {
+  uri: string;
+  mimeType: string;
+  text?: string;
+  blob?: string;
+}
+
+export interface McpPromptArgument {
+  name: string;
+  description: string;
+  required?: boolean;
+}
+
+export interface McpPromptDefinition {
+  name: string;
+  description: string;
+  arguments?: McpPromptArgument[];
+  handler: (args: Record<string, string>) => Promise<{
+    description?: string;
+    messages: Array<{
+      role: 'user' | 'assistant';
+      content: McpContentBlock;
+    }>;
+  }>;
+}
+
+interface JsonRpcRequest {
+  jsonrpc?: string;
+  id?: string | number | null;
+  method?: string;
+  params?: Record<string, unknown>;
+}
+
+interface JsonRpcResponse {
+  jsonrpc: '2.0';
+  id: string | number | null;
+  result?: unknown;
+  error?: { code: number; message: string; data?: unknown };
+}
+
+export class McpProtocolServer {
+  private readonly serverInfo: { name: string; version: string };
+  private readonly tools = new Map<string, McpToolDefinition>();
+  private readonly prompts = new Map<string, McpPromptDefinition>();
+  private listResourcesFn: () => Promise<McpResourceDefinition[]> = async () => [];
+  private resourceTemplates: McpResourceTemplate[] = [];
+  private readResourceFn: (uri: string) => Promise<McpResourceContent> = async (uri) => {
+    throw Object.assign(new Error(`Resource not found: ${uri}`), { code: -32002 });
+  };
+
+  private readonly sseClients = new Set<http.ServerResponse>();
+  private readonly sessions = new Map<string, { createdAt: number }>();
+  private stdioWriter: ((line: string) => void) | null = null;
+
+  constructor(info: { name: string; version: string }) {
+    this.serverInfo = info;
+  }
+
+  registerTool(def: McpToolDefinition): void {
+    this.tools.set(def.name, def);
+  }
+
+  registerPrompt(def: McpPromptDefinition): void {
+    this.prompts.set(def.name, def);
+  }
+
+  setResourceHandlers(handlers: {
+    list: () => Promise<McpResourceDefinition[]>;
+    templates?: McpResourceTemplate[];
+    read: (uri: string) => Promise<McpResourceContent>;
+  }): void {
+    this.listResourcesFn = handlers.list;
+    this.resourceTemplates = handlers.templates || [];
+    this.readResourceFn = handlers.read;
+  }
+
+  getRegisteredToolNames(): string[] {
+    return Array.from(this.tools.keys());
+  }
+
+  getRegisteredPromptNames(): string[] {
+    return Array.from(this.prompts.keys());
+  }
+
+  broadcastNotification(method: string, params?: Record<string, unknown>): void {
+    const payload = JSON.stringify({
+      jsonrpc: '2.0',
+      method,
+      ...(params ? { params } : {}),
+    });
+    if (this.stdioWriter) {
+      try {
+        this.stdioWriter(payload);
+      } catch {
+        // ignore broken pipe
+      }
+    }
+    const sseFrame = `event: message\ndata: ${payload}\n\n`;
+    for (const res of this.sseClients) {
+      try {
+        res.write(sseFrame);
+      } catch {
+        this.sseClients.delete(res);
+      }
+    }
+  }
+
+  async handleMessage(raw: unknown): Promise<JsonRpcResponse | null> {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32600, message: 'Invalid JSON-RPC request object' },
+      };
+    }
+
+    const msg = raw as JsonRpcRequest;
+    const isNotification = msg.id === undefined;
+    const id = msg.id ?? null;
+    const method = typeof msg.method === 'string' ? msg.method : '';
+    const params =
+      msg.params && typeof msg.params === 'object' && !Array.isArray(msg.params)
+        ? msg.params
+        : {};
+
+    if (!method) {
+      if (isNotification) return null;
+      return {
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32600, message: 'Missing JSON-RPC method' },
+      };
+    }
+
+    // Notifications require no response
+    if (method === 'notifications/initialized' || method === 'notifications/cancelled') {
+      return null;
+    }
+
+    try {
+      let result: unknown;
+
+      if (method === 'initialize') {
+        const requested =
+          typeof params.protocolVersion === 'string' ? params.protocolVersion : DEFAULT_PROTOCOL_VERSION;
+        const protocolVersion = (SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(requested)
+          ? requested
+          : DEFAULT_PROTOCOL_VERSION;
+        result = {
+          protocolVersion,
+          capabilities: {
+            tools: { listChanged: false },
+            resources: { subscribe: false, listChanged: true },
+            prompts: { listChanged: false },
+          },
+          serverInfo: this.serverInfo,
+          instructions:
+            'Director\'s Console MCP connects you directly to the active game studio sidecar. Call `director_status` first to discover the active project, enabled modules, open review counts, and per-game custom tabs (`.director/tabs/*.tsx`). Never approve human verdicts—use `review_mark_addressed` after verifying fixes.',
+        };
+      } else if (method === 'ping') {
+        result = {};
+      } else if (method === 'tools/list') {
+        result = {
+          tools: Array.from(this.tools.values()).map((t) => ({
+            name: t.name,
+            description: t.description,
+            inputSchema: t.inputSchema,
+          })),
+        };
+      } else if (method === 'tools/call') {
+        const name = String(params.name || '');
+        const tool = this.tools.get(name);
+        if (!tool) {
+          return isNotification
+            ? null
+            : {
+                jsonrpc: '2.0',
+                id,
+                error: { code: -32602, message: `Unknown MCP tool: ${name}` },
+              };
+        }
+        const toolArgs =
+          params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments)
+            ? (params.arguments as Record<string, unknown>)
+            : {};
+        try {
+          result = await tool.handler(toolArgs);
+        } catch (err) {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          result = {
+            isError: true,
+            content: [{ type: 'text', text: `Tool error (${name}): ${errMsg}` }],
+          } satisfies McpToolResult;
+        }
+      } else if (method === 'resources/list') {
+        const resources = await this.listResourcesFn();
+        result = { resources };
+      } else if (method === 'resources/templates/list') {
+        result = { resourceTemplates: this.resourceTemplates };
+      } else if (method === 'resources/read') {
+        const uri = String(params.uri || '');
+        if (!uri) {
+          throw Object.assign(new Error('Missing resource uri'), { code: -32602 });
+        }
+        const content = await this.readResourceFn(uri);
+        result = { contents: [content] };
+      } else if (method === 'prompts/list') {
+        result = {
+          prompts: Array.from(this.prompts.values()).map((p) => ({
+            name: p.name,
+            description: p.description,
+            arguments: p.arguments || [],
+          })),
+        };
+      } else if (method === 'prompts/get') {
+        const name = String(params.name || '');
+        const prompt = this.prompts.get(name);
+        if (!prompt) {
+          throw Object.assign(new Error(`Unknown MCP prompt: ${name}`), { code: -32602 });
+        }
+        const rawArgs =
+          params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments)
+            ? (params.arguments as Record<string, unknown>)
+            : {};
+        const strArgs: Record<string, string> = {};
+        for (const [k, v] of Object.entries(rawArgs)) {
+          if (v !== undefined && v !== null) strArgs[k] = String(v);
+        }
+        result = await prompt.handler(strArgs);
+      } else {
+        if (isNotification) return null;
+        return {
+          jsonrpc: '2.0',
+          id,
+          error: { code: -32601, message: `Method not found: ${method}` },
+        };
+      }
+
+      if (isNotification) return null;
+      return { jsonrpc: '2.0', id, result };
+    } catch (err) {
+      if (isNotification) return null;
+      const code =
+        typeof (err as { code?: unknown })?.code === 'number'
+          ? ((err as { code: number }).code)
+          : -32603;
+      const message = err instanceof Error ? err.message : String(err);
+      return {
+        jsonrpc: '2.0',
+        id,
+        error: { code, message },
+      };
+    }
+  }
+
+  /**
+   * Mounts MCP Streamable HTTP (2025-03-26) on `/mcp` inside the sidecar HTTP server.
+   */
+  async handleHttpRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    const method = (req.method || 'GET').toUpperCase();
+    const origin = req.headers.origin;
+    if (origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version');
+      res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id');
+    }
+
+    if (method === 'OPTIONS') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    if (method === 'GET') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+      });
+      res.write(': director-console-mcp stream ready\n\n');
+      this.sseClients.add(res);
+      req.on('close', () => {
+        this.sseClients.delete(res);
+      });
+      return;
+    }
+
+    if (method === 'DELETE') {
+      const sid = String(req.headers['mcp-session-id'] || '').trim();
+      if (sid) this.sessions.delete(sid);
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    if (method !== 'POST') {
+      res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'Method Not Allowed' }));
+      return;
+    }
+
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    const rawText = Buffer.concat(chunks).toString('utf-8').trim();
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32700, message: 'Parse error: invalid JSON body' },
+        })
+      );
+      return;
+    }
+
+    let sessionId = String(req.headers['mcp-session-id'] || '').trim();
+    const isInit =
+      !Array.isArray(parsed) &&
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      (parsed as JsonRpcRequest).method === 'initialize';
+
+    if (isInit) {
+      sessionId = crypto.randomUUID();
+      this.sessions.set(sessionId, { createdAt: Date.now() });
+    }
+
+    const messages = Array.isArray(parsed) ? parsed : [parsed];
+    const responses: JsonRpcResponse[] = [];
+    for (const m of messages) {
+      const resp = await this.handleMessage(m);
+      if (resp) responses.push(resp);
+    }
+
+    if (responses.length === 0) {
+      const headers: Record<string, string> = {};
+      if (sessionId) headers['Mcp-Session-Id'] = sessionId;
+      res.writeHead(202, headers);
+      res.end();
+      return;
+    }
+
+    const outBody = JSON.stringify(Array.isArray(parsed) ? responses : responses[0]);
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Length': String(Buffer.byteLength(outBody)),
+      'Cache-Control': 'no-cache',
+    };
+    if (sessionId) headers['Mcp-Session-Id'] = sessionId;
+    res.writeHead(200, headers);
+    res.end(outBody);
+  }
+
+  /**
+   * Starts a newline-delimited JSON-RPC 2.0 loop over stdin/stdout (stdio MCP transport).
+   */
+  startStdioLoop(
+    input: NodeJS.ReadableStream = process.stdin,
+    output: NodeJS.WritableStream = process.stdout
+  ): void {
+    this.stdioWriter = (line: string) => {
+      output.write(`${line}\n`);
+    };
+
+    const rl = readline.createInterface({ input, crlfDelay: Infinity });
+    rl.on('line', (line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      void (async () => {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(trimmed);
+        } catch {
+          this.stdioWriter?.(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              id: null,
+              error: { code: -32700, message: 'Parse error: invalid JSON line' },
+            })
+          );
+          return;
+        }
+        const messages = Array.isArray(parsed) ? parsed : [parsed];
+        for (const m of messages) {
+          const resp = await this.handleMessage(m);
+          if (resp) {
+            this.stdioWriter?.(JSON.stringify(resp));
+          }
+        }
+      })();
+    });
+  }
+
+  close(): void {
+    for (const res of this.sseClients) {
+      try {
+        res.end();
+      } catch {
+        // ignore
+      }
+    }
+    this.sseClients.clear();
+  }
+}

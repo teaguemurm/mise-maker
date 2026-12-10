@@ -38,6 +38,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
   const [customTabName, setCustomTabName] = useState('');
   const [customTabPurpose, setCustomTabPurpose] = useState('');
   const [copiedCustomPrompt, setCopiedCustomPrompt] = useState(false);
+  const [copiedMcpKey, setCopiedMcpKey] = useState<string | null>(null);
   const [copiedLabPromptId, setCopiedLabPromptId] = useState<string | null>(null);
   const [pipelineRecipe, setPipelineRecipe] = useState<AssetPipelineRecipeId>('cloud-api');
   const [pipelineToolsHint, setPipelineToolsHint] = useState('');
@@ -143,18 +144,32 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
     const customTabsDoc = toolRoot
       ? `${toolRoot}/docs/agent/CUSTOM_TABS.md`
       : 'director-console/docs/agent/CUSTOM_TABS.md';
+    const mcpDoc = toolRoot
+      ? `${toolRoot}/docs/agent/MCP.md`
+      : 'director-console/docs/agent/MCP.md';
     const prompt = [
       `Please build a custom Director's Console tab for **${config.title}** at \`.director/tabs/${slug}.tsx\`.`,
       '',
       `- **Tab Label:** ${label} (\`id: "${slug}"\`)`,
       `- **Purpose & Data:** ${purpose}`,
-      `- **Authoring Guide:** Read \`${customTabsDoc}\` first and import only from \`react\` and \`@director/sdk\` (\`SplitInspector\`, \`CanvasStage\`, \`VerdictPanel\`, \`useGameData\`, \`useCustomReview\`, \`assetUrl\`).`,
-      '- **Verification:** Confirm the tab compiles cleanly via `GET http://127.0.0.1:4174/api/custom-tabs` (zero `compileError`) so it hot-reloads directly into the console.',
+      `- **Authoring Guide:** Read \`${customTabsDoc}\` (and \`${mcpDoc}\`) first and import only from \`react\` and \`@director/sdk\` (\`SplitInspector\`, \`CanvasStage\`, \`VerdictPanel\`, \`useGameData\`, \`useCustomReview\`, \`assetUrl\`).`,
+      '- **MCP Discoverability (`tabMeta.mcp`):** Populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `reviewKeys`, `suggestedActions`, `llmGuidance`) so Director\'s Console MCP automatically knows when to surface this tab to future LLM sessions. If the tab computes domain outliers/curves/metrics useful to an LLM, also add a lightweight `.director/tabs/_' + slug + '.mcp.ts` exporting `export async function summarize(ctx)`.',
+      `- **Verification:** Confirm zero compile/runtime errors and \`mcpReadiness.ready === true\` via the MCP tool \`custom_tabs_inspect({ tabId: "${slug}", includeSummary: true })\` (or \`GET http://127.0.0.1:4174/api/custom-tabs\`) so it hot-reloads directly into the console.`,
     ].join('\n');
     try {
       await navigator.clipboard.writeText(prompt);
       setCopiedCustomPrompt(true);
       setTimeout(() => setCopiedCustomPrompt(false), 1800);
+    } catch {
+      // clipboard blocked
+    }
+  };
+
+  const handleCopyMcpSnippet = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedMcpKey(key);
+      setTimeout(() => setCopiedMcpKey((prev) => (prev === key ? null : prev)), 1800);
     } catch {
       // clipboard blocked
     }
@@ -422,11 +437,42 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
                         </span>
                         {m.compileError ? (
                           <span className="pill pill-redo">Compile Error</span>
+                        ) : m.runtimeError ? (
+                          <span className="pill pill-redo">Runtime Error</span>
                         ) : (
                           <span className="pill pill-approved">Live</span>
                         )}
+                        {m.mcpReadiness && (
+                          <span
+                            className={`pill ${m.mcpReadiness.ready ? 'pill-approved' : 'pill-edit'}`}
+                            title={
+                              m.mcpReadiness.suggestions.length > 0
+                                ? m.mcpReadiness.suggestions.join(' • ')
+                                : 'Ready for MCP discovery (tabMeta.mcp populated)'
+                            }
+                          >
+                            {m.mcpReadiness.ready
+                              ? `MCP Ready (${m.mcpReadiness.score}%)`
+                              : `MCP Hint (${m.mcpReadiness.score}%)`}
+                          </span>
+                        )}
+                        {m.hasMcpCompanion && (
+                          <span className="pill" title={m.mcpCompanionFile || 'Computed MCP summary hook active'}>
+                            MCP Summary
+                          </span>
+                        )}
                       </div>
                       <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>{m.description}</span>
+                      {m.mcp?.whenToUse && (
+                        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                          <strong>MCP:</strong> {m.mcp.whenToUse}
+                        </span>
+                      )}
+                      {m.mcpReadiness && !m.mcpReadiness.ready && m.mcpReadiness.suggestions.length > 0 && (
+                        <span style={{ fontSize: 10.5, color: 'var(--status-edit)' }}>
+                          Tip: {m.mcpReadiness.suggestions[0]}
+                        </span>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -485,8 +531,8 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
               </div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                 <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  Copies a ready-to-paste prompt referencing <span className="mono">docs/agent/CUSTOM_TABS.md</span> and{' '}
-                  <span className="mono">@director/sdk</span>.
+                  Copies a ready-to-paste prompt referencing <span className="mono">docs/agent/CUSTOM_TABS.md</span>,{' '}
+                  <span className="mono">@director/sdk</span>, and <span className="mono">tabMeta.mcp</span>.
                 </span>
                 <button type="button" className="primary" onClick={() => void handleCopyCustomTabPrompt()}>
                   {copiedCustomPrompt ? 'Copied Prompt ✓' : 'Copy Custom Tab Prompt'}
@@ -494,6 +540,81 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
               </div>
             </div>
           </div>
+
+          {/* Connect Your Agent (Local Bundled MCP Server) */}
+          {(() => {
+            const mcpHttpUrl = 'http://127.0.0.1:4174/mcp';
+            const claudeHttpCmd = `claude mcp add --transport http director-console ${mcpHttpUrl}`;
+            const httpJsonConfig = JSON.stringify(
+              { mcpServers: { 'director-console': { url: mcpHttpUrl } } },
+              null,
+              2
+            );
+            const mcpEntryPath = toolRoot
+              ? `${toolRoot.replace(/\/+$/, '')}/studio/server/mcp.ts`
+              : 'director-console/studio/server/mcp.ts';
+            const stdioArgs = ['--experimental-strip-types', mcpEntryPath];
+            if (config.gameDir) stdioArgs.push('--game-dir', config.gameDir);
+            const stdioJsonConfig = JSON.stringify(
+              { mcpServers: { 'director-console': { command: 'node', args: stdioArgs } } },
+              null,
+              2
+            );
+            return (
+              <div
+                style={{
+                  padding: 12,
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-panel)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <strong style={{ fontSize: 12.5 }}>Connect Your Agent (Local Bundled MCP)</strong>
+                    <span className="pill pill-approved">Live on /mcp</span>
+                  </div>
+                  <span className="mono" style={{ fontSize: 11, color: 'var(--accent-cyan)' }}>
+                    {mcpHttpUrl}
+                  </span>
+                </div>
+                <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                  Director&apos;s Console launches a zero-dependency MCP server automatically alongside the web console.
+                  Connect Claude Code, Cursor, Codex, or Antigravity over Streamable HTTP (recommended) or{' '}
+                  <span className="mono">stdio</span> (supports read-only offline disk fallback).
+                </span>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="primary"
+                    style={{ fontSize: 11, padding: '4px 10px' }}
+                    onClick={() => void handleCopyMcpSnippet('claude-http', claudeHttpCmd)}
+                  >
+                    {copiedMcpKey === 'claude-http' ? 'Copied ✓' : 'Copy Claude Code (HTTP)'}
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost"
+                    style={{ fontSize: 11, padding: '4px 10px' }}
+                    onClick={() => void handleCopyMcpSnippet('http-json', httpJsonConfig)}
+                  >
+                    {copiedMcpKey === 'http-json' ? 'Copied ✓' : 'Copy HTTP MCP JSON (Cursor / Antigravity)'}
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost"
+                    style={{ fontSize: 11, padding: '4px 10px' }}
+                    onClick={() => void handleCopyMcpSnippet('stdio-json', stdioJsonConfig)}
+                  >
+                    {copiedMcpKey === 'stdio-json' ? 'Copied ✓' : 'Copy Stdio MCP JSON (Offline Fallback)'}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
 
           <div
             style={{

@@ -2,7 +2,12 @@ import { execFile, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import {
+  LEDGER_SIMPLE_SECTIONS,
+  type LedgerSimpleSection,
+} from '../src/shared/capabilities.ts';
 import type {
+  AgentFixMetadata,
   AssetItem,
   CaptureAnnotation,
   CaptureCropRect,
@@ -10,6 +15,7 @@ import type {
   LevelPin,
   ReviewLedger,
   ReviewStatus,
+  SimpleReviewEntry,
   SystemCapabilities,
 } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
@@ -59,7 +65,7 @@ export interface LedgerStateCache {
   waveformCache: Map<string, unknown>;
 }
 
-function defaultLedger(): ReviewLedger {
+export function defaultLedger(): ReviewLedger {
   return {
     version: 1,
     updated_at: new Date().toISOString(),
@@ -303,15 +309,7 @@ export function updateAssetVerdict(
 export function updateSectionVerdict(
   ctx: ResolvedStudioContext,
   cache: LedgerStateCache,
-  section:
-    | 'animation_reviews'
-    | 'combat_reviews'
-    | 'level_entity_reviews'
-    | 'data_reviews'
-    | 'design_reviews'
-    | 'simulation_reviews'
-    | 'narrative_reviews'
-    | 'perf_reviews',
+  section: LedgerSimpleSection,
   payload: { key: string; status?: ReviewStatus; tags?: string[]; note?: string }
 ): ReviewLedger {
   if (!payload.key) throw new Error('Missing review key');
@@ -636,4 +634,370 @@ export function updateCustomSectionVerdict(
   const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
   cache.ledger = saved;
   return saved;
+}
+
+function isActionableSimpleEntry(entry: SimpleReviewEntry | undefined): boolean {
+  if (!entry) return false;
+  if (entry.status === 'edit' || entry.status === 'redo' || entry.status === 're-review') return true;
+  if (entry.note && entry.note.trim().length > 0 && entry.status !== 'approved' && entry.status !== 'deferred') {
+    return true;
+  }
+  return false;
+}
+
+export interface OpenReviewQueueResult {
+  feedbackSemantics: string;
+  updatedAt: string;
+  totalOpenCount: number;
+  counts: Record<string, number>;
+  sections: {
+    assets?: Array<{
+      key: string;
+      status: string;
+      modality?: string;
+      tags: string[];
+      note: string;
+      target_tier?: string;
+      winner_candidate?: string | null;
+      agent_fix?: AgentFixMetadata;
+    }>;
+    capture_reviews?: Array<{
+      rel: string;
+      status: string;
+      tags: string[];
+      note: string;
+      agent_fix?: AgentFixMetadata;
+      open_annotations: CaptureAnnotation[];
+    }>;
+    level_pins?: LevelPin[];
+    level_general_feedback?: Record<string, string>;
+    custom_reviews?: Record<string, Record<string, SimpleReviewEntry>>;
+    general_feedback?: string;
+    tool_feedback?: string;
+  } & Partial<Record<LedgerSimpleSection, Record<string, SimpleReviewEntry>>>;
+}
+
+export function buildOpenReviewQueue(
+  ledger: ReviewLedger,
+  sectionFilter = 'all'
+): OpenReviewQueueResult {
+  const filter = (sectionFilter || 'all').trim().toLowerCase();
+  const aliasMap: Record<string, string> = {
+    all: 'all',
+    assets: 'assets',
+    captures: 'capture_reviews',
+    capture_reviews: 'capture_reviews',
+    tuning: 'data_reviews',
+    data: 'data_reviews',
+    data_reviews: 'data_reviews',
+    design: 'design_reviews',
+    design_reviews: 'design_reviews',
+    simulations: 'simulation_reviews',
+    simulation: 'simulation_reviews',
+    simulation_reviews: 'simulation_reviews',
+    narrative: 'narrative_reviews',
+    narrative_reviews: 'narrative_reviews',
+    perf: 'perf_reviews',
+    performance: 'perf_reviews',
+    perf_reviews: 'perf_reviews',
+    sprites: 'animation_reviews',
+    animation: 'animation_reviews',
+    animation_reviews: 'animation_reviews',
+    combat: 'combat_reviews',
+    combat_reviews: 'combat_reviews',
+    levels: 'levels',
+    level_pins: 'level_pins',
+    level_entity_reviews: 'level_entity_reviews',
+    custom: 'custom_reviews',
+    custom_reviews: 'custom_reviews',
+    general: 'general_feedback',
+    general_feedback: 'general_feedback',
+    tool_feedback: 'tool_feedback',
+  };
+  const resolved = aliasMap[filter] || filter;
+  const want = (key: string) =>
+    resolved === 'all' ||
+    resolved === key ||
+    (resolved === 'levels' &&
+      (key === 'level_pins' || key === 'level_entity_reviews' || key === 'level_general_feedback'));
+
+  const sections: OpenReviewQueueResult['sections'] = {};
+  const counts: Record<string, number> = {};
+  let totalOpenCount = 0;
+
+  // Assets
+  const openAssets: NonNullable<OpenReviewQueueResult['sections']['assets']> = [];
+  for (const [key, raw] of Object.entries(ledger.assets || {})) {
+    const status = String(raw?.status || 'unreviewed');
+    const note = String(raw?.note || '').trim();
+    if (
+      status === 'edit' ||
+      status === 'redo' ||
+      status === 're-review' ||
+      (note && status !== 'approved' && status !== 'deferred')
+    ) {
+      openAssets.push({
+        key,
+        status,
+        modality: typeof raw?.modality === 'string' ? raw.modality : undefined,
+        tags: Array.isArray(raw?.tags) ? (raw.tags as string[]) : [],
+        note,
+        target_tier: typeof raw?.target_tier === 'string' ? raw.target_tier : undefined,
+        winner_candidate:
+          typeof raw?.winner_candidate === 'string' ? raw.winner_candidate : null,
+        agent_fix: raw?.agent_fix as AgentFixMetadata | undefined,
+      });
+    }
+  }
+  counts.assets = openAssets.length;
+  totalOpenCount += openAssets.length;
+  if (want('assets') && openAssets.length > 0) sections.assets = openAssets;
+
+  // Simple sections (including perf_reviews)
+  for (const sec of LEDGER_SIMPLE_SECTIONS) {
+    const openMap: Record<string, SimpleReviewEntry> = {};
+    for (const [key, entry] of Object.entries(ledger[sec] || {})) {
+      if (isActionableSimpleEntry(entry)) {
+        openMap[key] = entry;
+      }
+    }
+    const n = Object.keys(openMap).length;
+    counts[sec] = n;
+    totalOpenCount += n;
+    if (want(sec) && n > 0) {
+      sections[sec] = openMap;
+    }
+  }
+
+  // Capture reviews
+  const openCaptures: NonNullable<OpenReviewQueueResult['sections']['capture_reviews']> = [];
+  let captureIssueCount = 0;
+  for (const [rel, entry] of Object.entries(ledger.capture_reviews || {})) {
+    const openAnnotations = (entry.annotations || []).filter((a) => a.status === 'open');
+    const topOpen =
+      entry.status === 'edit' ||
+      entry.status === 'redo' ||
+      entry.status === 're-review' ||
+      (Boolean(entry.note?.trim()) && entry.status !== 'approved' && entry.status !== 'deferred');
+    if (openAnnotations.length > 0 || topOpen) {
+      captureIssueCount += Math.max(1, openAnnotations.length);
+      openCaptures.push({
+        rel,
+        status: entry.status,
+        tags: entry.tags || [],
+        note: entry.note || '',
+        agent_fix: entry.agent_fix,
+        open_annotations: openAnnotations,
+      });
+    }
+  }
+  counts.capture_reviews = captureIssueCount;
+  totalOpenCount += captureIssueCount;
+  if (want('capture_reviews') && openCaptures.length > 0) sections.capture_reviews = openCaptures;
+
+  // Level pins & general level notes
+  const openPins = (ledger.level_pins || []).filter((p) => p.status === 'open');
+  counts.level_pins = openPins.length;
+  totalOpenCount += openPins.length;
+  if (want('level_pins') && openPins.length > 0) sections.level_pins = openPins;
+
+  const nonEmptyLevelNotes: Record<string, string> = {};
+  for (const [lvl, txt] of Object.entries(ledger.level_general_feedback || {})) {
+    if (txt && txt.trim()) nonEmptyLevelNotes[lvl] = txt.trim();
+  }
+  counts.level_general_feedback = Object.keys(nonEmptyLevelNotes).length;
+  totalOpenCount += counts.level_general_feedback;
+  if (want('level_general_feedback') && counts.level_general_feedback > 0) {
+    sections.level_general_feedback = nonEmptyLevelNotes;
+  }
+
+  // Custom tab reviews
+  const openCustom: Record<string, Record<string, SimpleReviewEntry>> = {};
+  let customCount = 0;
+  for (const [tabId, entries] of Object.entries(ledger.custom_reviews || {})) {
+    const tabOpen: Record<string, SimpleReviewEntry> = {};
+    for (const [key, entry] of Object.entries(entries || {})) {
+      if (isActionableSimpleEntry(entry)) {
+        tabOpen[key] = entry;
+        customCount++;
+      }
+    }
+    if (Object.keys(tabOpen).length > 0) openCustom[tabId] = tabOpen;
+  }
+  counts.custom_reviews = customCount;
+  totalOpenCount += customCount;
+  if (want('custom_reviews') && customCount > 0) sections.custom_reviews = openCustom;
+
+  // General & tool feedback
+  if (ledger.general_feedback?.trim()) {
+    counts.general_feedback = 1;
+    totalOpenCount += 1;
+    if (want('general_feedback')) sections.general_feedback = ledger.general_feedback.trim();
+  } else {
+    counts.general_feedback = 0;
+  }
+
+  if (ledger.tool_feedback?.trim()) {
+    counts.tool_feedback = 1;
+    if (want('tool_feedback')) sections.tool_feedback = ledger.tool_feedback.trim();
+  } else {
+    counts.tool_feedback = 0;
+  }
+
+  return {
+    feedbackSemantics:
+      'All notes are Feedback for Agent (engineering/art direction for you). Never paste raw negative critique verbatim into generative prompts—translate into positive specifications, targeted asset replacements, or code/data fixes. Agents must never self-approve human verdicts.',
+    updatedAt: ledger.updated_at,
+    totalOpenCount,
+    counts,
+    sections,
+  };
+}
+
+export interface MarkAddressedPayload {
+  section: string;
+  key: string;
+  summary: string;
+  tabId?: string;
+  annotationId?: string;
+  verificationCapture?: string;
+  status?: string;
+}
+
+/**
+ * Records an agent's fix summary on an open ledger item and transitions edit/redo
+ * items to `re-review`. Strictly rejects any attempt to set `approved`.
+ */
+export function markLedgerItemAddressed(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  payload: MarkAddressedPayload
+): { ledger: ReviewLedger; updated: Record<string, unknown> } {
+  if (payload.status && String(payload.status).toLowerCase() === 'approved') {
+    throw Object.assign(
+      new Error('Agents cannot approve review items. Human approval is required in Director\'s Console.'),
+      { statusCode: 403 }
+    );
+  }
+  const summary = String(payload.summary || '').trim();
+  if (!summary) {
+    throw Object.assign(new Error('Missing fix summary'), { statusCode: 400 });
+  }
+  const key = String(payload.key || '').trim();
+  if (!key) {
+    throw Object.assign(new Error('Missing review item key'), { statusCode: 400 });
+  }
+
+  const now = new Date().toISOString();
+  const agentFix: AgentFixMetadata = {
+    summary,
+    ...(payload.verificationCapture?.trim()
+      ? { verification_capture: payload.verificationCapture.trim() }
+      : {}),
+    addressed_at: now,
+  };
+
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  const rawSec = String(payload.section || '').trim();
+  let updated: Record<string, unknown> = {};
+
+  if (rawSec === 'assets') {
+    const prev = ledger.assets[key];
+    if (!prev) {
+      throw Object.assign(new Error(`Asset key not found in ledger: ${key}`), { statusCode: 404 });
+    }
+    const prevStatus = String(prev.status || 'unreviewed');
+    const nextStatus = prevStatus === 'edit' || prevStatus === 'redo' ? 're-review' : prevStatus;
+    prev.status = nextStatus;
+    prev.agent_fix = agentFix;
+    prev.updated_at = now;
+    ledger.assets[key] = prev;
+    updated = { section: 'assets', key, status: nextStatus, agent_fix: agentFix };
+    for (const item of cache.items) {
+      if (item.key === key) {
+        item.status = nextStatus as ReviewStatus;
+        item.updated_at = now;
+      }
+    }
+  } else if ((LEDGER_SIMPLE_SECTIONS as readonly string[]).includes(rawSec)) {
+    const sec = rawSec as LedgerSimpleSection;
+    const prev = ledger[sec][key];
+    if (!prev) {
+      throw Object.assign(new Error(`Item '${key}' not found in ${sec}`), { statusCode: 404 });
+    }
+    const nextStatus: ReviewStatus =
+      prev.status === 'edit' || prev.status === 'redo' ? 're-review' : prev.status;
+    ledger[sec][key] = {
+      ...prev,
+      status: nextStatus,
+      agent_fix: agentFix,
+      updated_at: now,
+    };
+    updated = { section: sec, key, status: nextStatus, agent_fix: agentFix };
+  } else if (rawSec === 'custom_reviews' || rawSec === 'custom') {
+    const tabId = String(payload.tabId || '').trim();
+    if (!tabId || !VALID_CUSTOM_TAB_RE.test(tabId)) {
+      throw Object.assign(new Error('Missing or invalid tabId for custom_reviews'), { statusCode: 400 });
+    }
+    const prev = ledger.custom_reviews[tabId]?.[key];
+    if (!prev) {
+      throw Object.assign(new Error(`Item '${key}' not found in custom_reviews[${tabId}]`), {
+        statusCode: 404,
+      });
+    }
+    const nextStatus: ReviewStatus =
+      prev.status === 'edit' || prev.status === 'redo' ? 're-review' : prev.status;
+    ledger.custom_reviews[tabId][key] = {
+      ...prev,
+      status: nextStatus,
+      agent_fix: agentFix,
+      updated_at: now,
+    };
+    updated = { section: 'custom_reviews', tabId, key, status: nextStatus, agent_fix: agentFix };
+  } else if (rawSec === 'capture_reviews' || rawSec === 'captures') {
+    const entry = ledger.capture_reviews[key];
+    if (!entry) {
+      throw Object.assign(new Error(`Capture review not found: ${key}`), { statusCode: 404 });
+    }
+    if (payload.annotationId) {
+      const ann = (entry.annotations || []).find((a) => a.id === payload.annotationId);
+      if (!ann) {
+        throw Object.assign(
+          new Error(`Annotation '${payload.annotationId}' not found on capture '${key}'`),
+          { statusCode: 404 }
+        );
+      }
+      ann.agent_fix = agentFix;
+      ann.updated_at = now;
+      entry.updated_at = now;
+      updated = {
+        section: 'capture_reviews',
+        key,
+        annotationId: ann.id,
+        status: ann.status,
+        agent_fix: agentFix,
+      };
+    } else {
+      const nextStatus: ReviewStatus =
+        entry.status === 'edit' || entry.status === 'redo' ? 're-review' : entry.status;
+      entry.status = nextStatus;
+      entry.agent_fix = agentFix;
+      entry.updated_at = now;
+      updated = { section: 'capture_reviews', key, status: nextStatus, agent_fix: agentFix };
+    }
+  } else if (rawSec === 'level_pins') {
+    const pin = (ledger.level_pins || []).find((p) => p.id === key);
+    if (!pin) {
+      throw Object.assign(new Error(`Level pin not found: ${key}`), { statusCode: 404 });
+    }
+    pin.agent_fix = agentFix;
+    pin.updated_at = now;
+    updated = { section: 'level_pins', key, status: pin.status, agent_fix: agentFix };
+  } else {
+    throw Object.assign(new Error(`Unsupported review section: ${rawSec}`), { statusCode: 400 });
+  }
+
+  const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+  cache.ledger = saved;
+  return { ledger: saved, updated };
 }

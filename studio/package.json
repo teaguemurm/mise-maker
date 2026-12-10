@@ -10,6 +10,7 @@
     "dev": "node --experimental-strip-types server/dev-runner.ts",
     "dev:ui": "vite",
     "dev:server": "node --experimental-strip-types server/index.ts",
+    "mcp": "node --experimental-strip-types server/mcp.ts",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test server/*.test.ts",

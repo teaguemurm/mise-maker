@@ -1,0 +1,406 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { PassThrough } from 'node:stream';
+import test from 'node:test';
+import { writeAttachProjectAgentDocs, writeNewProjectAgentDocs } from './agentDocs.ts';
+import { loadStudioContextForDir, TOOL_ROOT } from './config.ts';
+import { clearAllCustomTabRuntimeErrors, reportCustomTabRuntimeError } from './customTabs.ts';
+import {
+  type LedgerStateCache,
+  markLedgerItemAddressed,
+  readLedgerSync,
+  writeLedgerAtomic,
+} from './ledger.ts';
+import { HttpProxyMcpBackend, InProcessSidecarBackend } from './mcpBackend.ts';
+import { createDirectorMcpServer, MCP_TOOL_NAMES } from './mcpServer.ts';
+import { LivePerfBuffer } from './perf.ts';
+import { discoverProjects } from './projects.ts';
+
+const TINY_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+
+function makeInProcessMcp(gameDir: string) {
+  let ctx = loadStudioContextForDir(gameDir, 4174);
+  const cache: LedgerStateCache = {
+    ledger: readLedgerSync(ctx.ledgerPath),
+    items: [],
+    waveformCache: new Map(),
+  };
+  const livePerf = new LivePerfBuffer();
+  const backend = new InProcessSidecarBackend({
+    getCtx: () => ctx,
+    getGameProc: () => null,
+    getCache: () => cache,
+    getLivePerfBuffer: () => livePerf,
+    switchProject: async (nextDir) => {
+      ctx = loadStudioContextForDir(nextDir, 4174);
+      cache.ledger = readLedgerSync(ctx.ledgerPath);
+      return { config: ctx.config, projects: discoverProjects(ctx.gameDir) };
+    },
+    broadcastCaptureUpdate: () => {},
+    apiPort: 4174,
+  });
+  return { server: createDirectorMcpServer(backend), backend, getCtx: () => ctx, cache };
+}
+
+test('MCP Streamable HTTP handles initialize, tools/list, resources/list, and Hexbound custom tab summary', async () => {
+  const hexboundDir = path.join(TOOL_ROOT, 'examples', 'hexbound');
+  const { server: mcp } = makeInProcessMcp(hexboundDir);
+
+  const httpServer = http.createServer((req, res) => {
+    void mcp.handleHttpRequest(req, res);
+  });
+  await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
+  const addr = httpServer.address();
+  assert.ok(addr && typeof addr === 'object');
+  const url = `http://127.0.0.1:${addr.port}/mcp`;
+
+  try {
+    // Initialize
+    const initResp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-03-26', clientInfo: { name: 'test', version: '1.0' } },
+      }),
+    });
+    assert.equal(initResp.status, 200);
+    const sessionId = initResp.headers.get('mcp-session-id');
+    assert.ok(sessionId, 'expected Mcp-Session-Id header');
+    const initJson = (await initResp.json()) as { result: { serverInfo: { name: string } } };
+    assert.equal(initJson.result.serverInfo.name, 'director-console-mcp');
+
+    // tools/list
+    const toolsResp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Mcp-Session-Id': sessionId },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
+    });
+    const toolsJson = (await toolsResp.json()) as { result: { tools: Array<{ name: string }> } };
+    const names = toolsJson.result.tools.map((t) => t.name);
+    for (const expected of MCP_TOOL_NAMES) {
+      assert.ok(names.includes(expected), `missing tool ${expected}`);
+    }
+
+    // director_status surfaces deck-curve custom tab + MCP readiness
+    const statusResp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Mcp-Session-Id': sessionId },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'director_status', arguments: {} },
+      }),
+    });
+    const statusJson = (await statusResp.json()) as {
+      result: { content: Array<{ type: string; text: string }> };
+    };
+    const status = JSON.parse(statusJson.result.content[0].text);
+    assert.equal(status.config.project, 'hexbound');
+    const deckTab = status.customTabs.find((t: { id: string }) => t.id === 'deck-curve');
+    assert.ok(deckTab, 'expected deck-curve custom tab in director_status');
+    assert.equal(deckTab.mcpReady, true);
+    assert.equal(deckTab.hasMcpCompanion, true);
+    assert.ok(deckTab.whenToUse.includes('card'));
+
+    // custom_tabs_inspect executes _deck-curve.mcp.ts computed summary
+    const inspectResp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Mcp-Session-Id': sessionId },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: { name: 'custom_tabs_inspect', arguments: { tabId: 'deck-curve', includeSummary: true } },
+      }),
+    });
+    const inspectJson = (await inspectResp.json()) as {
+      result: { content: Array<{ type: string; text: string }> };
+    };
+    const inspected = JSON.parse(inspectJson.result.content[0].text);
+    assert.equal(inspected.tab.mcpReadiness.ready, true);
+    assert.equal(inspected.computedSummary.available, true);
+    assert.equal(inspected.computedSummary.error, undefined);
+    assert.ok(inspected.computedSummary.summary.cardCount > 0);
+    assert.ok(typeof inspected.computedSummary.summary.meanEfficiency === 'number');
+
+    // resources/list & resources/read for dynamic custom tab resource
+    const resListResp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Mcp-Session-Id': sessionId },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'resources/list' }),
+    });
+    const resListJson = (await resListResp.json()) as {
+      result: { resources: Array<{ uri: string }> };
+    };
+    const uris = resListJson.result.resources.map((r) => r.uri);
+    assert.ok(uris.includes('director://capabilities'));
+    assert.ok(uris.includes('director://sdk/custom-tabs'));
+    assert.ok(uris.includes('director://docs/MCP.md'));
+    assert.ok(uris.includes('director://docs/PERFORMANCE.md'));
+    assert.ok(uris.includes('director://custom-tabs/deck-curve'));
+
+    const resReadResp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Mcp-Session-Id': sessionId },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 6,
+        method: 'resources/read',
+        params: { uri: 'director://custom-tabs/deck-curve' },
+      }),
+    });
+    const resReadJson = (await resReadResp.json()) as {
+      result: { contents: Array<{ text: string }> };
+    };
+    const tabRes = JSON.parse(resReadJson.result.contents[0].text);
+    assert.equal(tabRes.tab.id, 'deck-curve');
+    assert.ok(tabRes.computedSummary.summary.cardCount > 0);
+  } finally {
+    mcp.close();
+    httpServer.close();
+  }
+});
+
+test('MCP stdio loop, inline capture crop images, performance_inspect, runtime errors, and human approval guardrail', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-mcp-test-'));
+  try {
+    // Copy cinder-hop fixture into temp dir so we can mutate ledger & tabs safely
+    const srcFixture = path.join(TOOL_ROOT, 'examples', 'cinder-hop');
+    fs.cpSync(srcFixture, tmpDir, { recursive: true });
+
+    // Seed a capture + crop PNG + open review annotation
+    const capDir = path.join(tmpDir, 'docs', 'captures');
+    const cropDir = path.join(capDir, '_crops');
+    fs.mkdirSync(cropDir, { recursive: true });
+    fs.writeFileSync(path.join(capDir, 'shot_01.png'), Buffer.from(TINY_PNG_BASE64, 'base64'));
+    fs.writeFileSync(path.join(cropDir, 'cann_1.png'), Buffer.from(TINY_PNG_BASE64, 'base64'));
+    fs.writeFileSync(
+      path.join(capDir, 'shot_01.meta.json'),
+      JSON.stringify({
+        captured_at: '2026-01-01T00:00:00.000Z',
+        source: 'hotkey',
+        level_id: 'stage_01',
+        camera: { x: 100, y: 50, zoom: 2 },
+        viewport: { width: 1280, height: 720 },
+      })
+    );
+
+    const ledgerPath = path.join(tmpDir, 'docs', 'review_ledger.json');
+    const ledger = readLedgerSync(ledgerPath);
+    ledger.data_reviews['movement.json'] = {
+      status: 'edit',
+      tags: ['jump-feel'],
+      note: 'Increase coyote time slightly.',
+      updated_at: '2026-01-01T00:00:00.000Z',
+    };
+    ledger.capture_reviews['shot_01.png'] = {
+      status: 'edit',
+      tags: ['hitbox'],
+      note: 'Check spike alignment',
+      updated_at: '2026-01-01T00:00:00.000Z',
+      annotations: [
+        {
+          id: 'cann_1',
+          label: '#1',
+          crop: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 },
+          crop_image: '_crops/cann_1.png',
+          category: 'hitbox',
+          tags: ['clipping'],
+          note: 'Player foot clips ledge',
+          status: 'open',
+          world_pos: { x: 144, y: 88 },
+          nearby_entities: ['player'],
+          updated_at: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+    };
+    writeLedgerAtomic(ledgerPath, ledger);
+
+    // Seed a custom tab missing mcp.whenToUse and report a runtime error
+    const customDir = path.join(tmpDir, '.director', 'tabs');
+    fs.mkdirSync(customDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(customDir, 'quick-view.tsx'),
+      `import React from 'react';
+import { useGameData } from '@director/sdk';
+export const tabMeta = { id: 'quick-view', label: 'Quick View', description: 'Inspect movement' };
+export default function QuickView() { useGameData('movement.json'); return <div>hi</div>; }`
+    );
+    reportCustomTabRuntimeError(tmpDir, 'quick-view', 'TypeError: Cannot read properties of null');
+
+    const { server: mcp, getCtx, cache } = makeInProcessMcp(tmpDir);
+
+    // Test stdio round-trip with PassThrough streams
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const responses: Array<Record<string, unknown>> = [];
+    let buf = '';
+    output.on('data', (chunk) => {
+      buf += String(chunk);
+      let idx: number;
+      while ((idx = buf.indexOf('\n')) !== -1) {
+        const line = buf.slice(0, idx).trim();
+        buf = buf.slice(idx + 1);
+        if (line) responses.push(JSON.parse(line));
+      }
+    });
+    mcp.startStdioLoop(input, output);
+
+    const sendRpc = async (msg: Record<string, unknown>) => {
+      const before = responses.length;
+      input.write(`${JSON.stringify(msg)}\n`);
+      for (let i = 0; i < 60; i++) {
+        if (responses.length > before) return responses[responses.length - 1];
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      throw new Error(`Timed out waiting for stdio MCP response for ${msg.method}`);
+    };
+
+    // 1. review_inspect_capture returns inline PNG image block for crop
+    const capResp = (await sendRpc({
+      jsonrpc: '2.0',
+      id: 10,
+      method: 'tools/call',
+      params: {
+        name: 'review_inspect_capture',
+        arguments: { rel: 'shot_01.png', annotationId: 'cann_1', includeCrops: true, includeFullImage: false },
+      },
+    })) as { result: { content: Array<{ type: string; data?: string; mimeType?: string; text?: string }> } };
+    const imgBlock = capResp.result.content.find((b) => b.type === 'image');
+    assert.ok(imgBlock, 'expected inline PNG image block for crop');
+    assert.equal(imgBlock.mimeType, 'image/png');
+    assert.equal(imgBlock.data, TINY_PNG_BASE64);
+
+    // 2. performance_inspect reads cinder-hop docs/perf runs & budgets
+    const perfOverview = (await sendRpc({
+      jsonrpc: '2.0',
+      id: 11,
+      method: 'tools/call',
+      params: { name: 'performance_inspect', arguments: { view: 'overview' } },
+    })) as { result: { content: Array<{ text: string }> } };
+    const perfData = JSON.parse(perfOverview.result.content[0].text);
+    assert.ok(Array.isArray(perfData.runs) && perfData.runs.length > 0, 'expected perf runs in cinder-hop');
+
+    const perfRunResp = (await sendRpc({
+      jsonrpc: '2.0',
+      id: 12,
+      method: 'tools/call',
+      params: { name: 'performance_inspect', arguments: { view: 'run', file: perfData.runs[0].file } },
+    })) as { result: { content: Array<{ text: string }> } };
+    const perfRun = JSON.parse(perfRunResp.result.content[0].text);
+    assert.ok(perfRun.summary.frame_count > 0);
+    assert.ok(Array.isArray(perfRun.phases));
+
+    // 3. custom_tabs_inspect reports runtimeError + inferredDataFiles + mcpReadiness suggestions
+    const ctResp = (await sendRpc({
+      jsonrpc: '2.0',
+      id: 13,
+      method: 'tools/call',
+      params: { name: 'custom_tabs_inspect', arguments: { tabId: 'quick-view' } },
+    })) as { result: { content: Array<{ text: string }> } };
+    const ctData = JSON.parse(ctResp.result.content[0].text);
+    assert.equal(ctData.tab.runtimeError.message, 'TypeError: Cannot read properties of null');
+    assert.deepEqual(ctData.tab.inferredDataFiles, ['movement.json']);
+    assert.equal(ctData.tab.mcpReadiness.ready, false);
+    assert.ok(ctData.tab.mcpReadiness.suggestions.some((s: string) => s.includes('whenToUse')));
+
+    // 4. review_mark_addressed transitions edit -> re-review and records agent_fix
+    const addrResp = (await sendRpc({
+      jsonrpc: '2.0',
+      id: 14,
+      method: 'tools/call',
+      params: {
+        name: 'review_mark_addressed',
+        arguments: {
+          section: 'data_reviews',
+          key: 'movement.json',
+          summary: 'Increased coyote_ms from 90 to 120 and verified jump arc.',
+          verificationCapture: 'shot_01.png',
+        },
+      },
+    })) as { result: { content: Array<{ text: string }> } };
+    const addrData = JSON.parse(addrResp.result.content[0].text);
+    assert.equal(addrData.ok, true);
+    assert.equal(addrData.updated.status, 're-review');
+    assert.equal(addrData.updated.agent_fix.verification_capture, 'shot_01.png');
+
+    // 5. Human-approval guardrail: direct attempt to pass status='approved' throws 403
+    assert.throws(
+      () =>
+        markLedgerItemAddressed(getCtx(), cache, {
+          section: 'data_reviews',
+          key: 'movement.json',
+          summary: 'Trying to approve',
+          status: 'approved',
+        }),
+      /Agents cannot approve/
+    );
+
+    // 6. Offline disk fallback works when sidecar port is closed
+    const offlineBackend = new HttpProxyMcpBackend({
+      apiUrl: 'http://127.0.0.1:1',
+      gameDir: tmpDir,
+    });
+    const offlineStatus = await offlineBackend.getStatus();
+    assert.equal(offlineStatus.mode, 'offline-disk');
+    assert.equal(offlineStatus.config?.project, 'cinder-hop');
+    await assert.rejects(() => offlineBackend.gameControl('status'), /sidecar is offline/i);
+
+    input.end();
+    mcp.close();
+  } finally {
+    clearAllCustomTabRuntimeErrors(tmpDir);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('new and attached project agent docs include MCP workflow and tabMeta.mcp evaluation rules', () => {
+  const newDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-docs-new-'));
+  const attachDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-docs-attach-'));
+  try {
+    writeNewProjectAgentDocs(newDir, {
+      title: 'Starfall',
+      genre: '2d-platformer',
+      engine: 'phaser',
+      dataFormat: 'json',
+      assetsDir: 'assets',
+      dataDir: 'data',
+      toolRoot: TOOL_ROOT,
+    });
+    const agentsMd = fs.readFileSync(path.join(newDir, 'AGENTS.md'), 'utf-8');
+    const customReadme = fs.readFileSync(path.join(newDir, '.director', 'README.md'), 'utf-8');
+    assert.ok(agentsMd.includes('http://127.0.0.1:4174/mcp'));
+    assert.ok(agentsMd.includes('tabMeta.mcp'));
+    assert.ok(agentsMd.includes('custom_tabs_inspect'));
+    assert.ok(agentsMd.includes('MCP.md'));
+    assert.ok(agentsMd.includes('PERFORMANCE.md'));
+    assert.ok(customReadme.includes('tabMeta.mcp'));
+    assert.ok(customReadme.includes('summarize(ctx)'));
+
+    writeAttachProjectAgentDocs(attachDir, {
+      title: 'Legacy Quest',
+      genre: '2.5d-rpg',
+      engine: 'bevy',
+      dataFormat: 'ron',
+      assetsDir: 'assets',
+      dataDir: 'data',
+      toolRoot: TOOL_ROOT,
+    });
+    const attachDoc = fs.readFileSync(path.join(attachDir, 'docs', 'DIRECTOR_CONSOLE.md'), 'utf-8');
+    assert.ok(attachDoc.includes('http://127.0.0.1:4174/mcp'));
+    assert.ok(attachDoc.includes('tabMeta.mcp'));
+    assert.ok(attachDoc.includes('custom_tabs_inspect'));
+    assert.ok(attachDoc.includes('MCP.md'));
+  } finally {
+    fs.rmSync(newDir, { recursive: true, force: true });
+    fs.rmSync(attachDir, { recursive: true, force: true });
+  }
+});

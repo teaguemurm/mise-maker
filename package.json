@@ -10,6 +10,7 @@
     "setup": "npm --prefix studio install",
     "start": "npm --prefix studio run dev",
     "dev": "npm --prefix studio run dev",
+    "mcp": "npm --prefix studio run --silent mcp",
     "build": "npm --prefix studio run build",
     "typecheck": "npm --prefix studio run typecheck",
     "test": "npm --prefix studio test"

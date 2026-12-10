@@ -2,8 +2,16 @@ import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
 import * as esbuild from 'esbuild';
-import type { CustomTabManifest } from '../src/shared/types.ts';
+import { DIRECTOR_SDK_EXPORTS } from '../src/shared/capabilities.ts';
+import type {
+  CustomTabManifest,
+  CustomTabMcpMeta,
+  CustomTabMcpReadiness,
+  CustomTabRuntimeError,
+  ReviewLedger,
+} from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
+import { listAllTuningFiles, readTuningFile } from './gameData.ts';
 
 const TAB_EXT_RE = /\.(tsx|ts|jsx|js)$/i;
 const IGNORE_FILE_RE = /(^_|^\.|\.test\.[a-z]+$|\.d\.ts$)/i;
@@ -16,6 +24,57 @@ interface CompiledTabEntry {
 }
 
 const compileCache = new Map<string, CompiledTabEntry>();
+const runtimeErrors = new Map<string, CustomTabRuntimeError>();
+const lastSeenMtime = new Map<string, number>();
+
+function canonicalGameDir(gameDir: string): string {
+  const resolved = path.resolve(gameDir);
+  try {
+    return fs.realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
+function runtimeErrorKey(gameDir: string, tabId: string): string {
+  return `${canonicalGameDir(gameDir)}::${tabId}`;
+}
+
+export function reportCustomTabRuntimeError(
+  gameDir: string,
+  tabId: string,
+  message: string
+): CustomTabRuntimeError {
+  const cleanId = tabId.trim();
+  const entry: CustomTabRuntimeError = {
+    message: String(message || 'Unknown custom tab runtime error').slice(0, 4000),
+    reportedAt: new Date().toISOString(),
+  };
+  runtimeErrors.set(runtimeErrorKey(gameDir, cleanId), entry);
+  return entry;
+}
+
+export function clearCustomTabRuntimeError(gameDir: string, tabId: string): void {
+  runtimeErrors.delete(runtimeErrorKey(gameDir, tabId.trim()));
+}
+
+export function clearAllCustomTabRuntimeErrors(gameDir?: string): void {
+  if (!gameDir) {
+    runtimeErrors.clear();
+    return;
+  }
+  const prefix = `${canonicalGameDir(gameDir)}::`;
+  for (const k of runtimeErrors.keys()) {
+    if (k.startsWith(prefix)) runtimeErrors.delete(k);
+  }
+}
+
+export function getCustomTabRuntimeError(
+  gameDir: string,
+  tabId: string
+): CustomTabRuntimeError | null {
+  return runtimeErrors.get(runtimeErrorKey(gameDir, tabId.trim())) || null;
+}
 
 function humanizeSlug(slug: string): string {
   return (
@@ -36,21 +95,172 @@ function slugFromFilename(fileName: string): string {
   return slug;
 }
 
+function extractBalancedObjectBody(source: string, openBraceIdx: number): string {
+  if (openBraceIdx < 0 || source[openBraceIdx] !== '{') return '';
+  let depth = 0;
+  let inQuote: string | null = null;
+  let escaped = false;
+  for (let i = openBraceIdx; i < source.length; i++) {
+    const ch = source[i];
+    if (inQuote) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === inQuote) {
+        inQuote = null;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      inQuote = ch;
+      continue;
+    }
+    if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) {
+        return source.slice(openBraceIdx + 1, i);
+      }
+    }
+  }
+  return '';
+}
+
+function readStringField(block: string, key: string): string | undefined {
+  const m = block.match(new RegExp(`\\b${key}\\s*:\\s*(['"\`])((?:\\\\.|(?!\\1)[\\s\\S])*?)\\1`));
+  if (!m?.[2]) return undefined;
+  return m[2].replace(/\\(['"`\\])/g, '$1').trim() || undefined;
+}
+
+function readStringArrayField(block: string, key: string): string[] | undefined {
+  const m = block.match(new RegExp(`\\b${key}\\s*:\\s*\\[([\\s\\S]*?)\\]`));
+  if (!m?.[1]) return undefined;
+  const items: string[] = [];
+  const itemRe = /(['"`])((?:\\.|(?!\1)[\s\S])*?)\1/g;
+  let im: RegExpExecArray | null;
+  while ((im = itemRe.exec(m[1])) !== null) {
+    const v = im[2].replace(/\\(['"`\\])/g, '$1').trim();
+    if (v) items.push(v);
+  }
+  return items.length > 0 ? Array.from(new Set(items)) : undefined;
+}
+
 function extractStaticTabMeta(
   source: string,
   fallbackId: string
-): { id: string; label: string; description: string } {
-  const metaBlockMatch = source.match(/export\s+const\s+tabMeta\s*(?::[^=]+)?=\s*\{([\s\S]*?)\}/);
-  const block = metaBlockMatch ? metaBlockMatch[1] : '';
-  const readField = (key: string): string | undefined => {
-    const m = block.match(new RegExp(`\\b${key}\\s*:\\s*(['"\`])([\\s\\S]*?)\\1`));
-    return m?.[2]?.trim();
-  };
-  const rawId = readField('id');
+): { id: string; label: string; description: string; mcp?: CustomTabMcpMeta } {
+  const declMatch = source.match(/export\s+const\s+tabMeta\s*(?::[^=]+)?=\s*\{/);
+  const block = declMatch && declMatch.index !== undefined
+    ? extractBalancedObjectBody(source, declMatch.index + declMatch[0].length - 1)
+    : '';
+  const rawId = readStringField(block, 'id');
   const id = rawId && VALID_TAB_ID_RE.test(rawId) ? rawId : fallbackId;
-  const label = readField('label') || humanizeSlug(id);
-  const description = readField('description') || `Per-game custom tab (${fallbackId})`;
-  return { id, label, description };
+  const label = readStringField(block, 'label') || humanizeSlug(id);
+  const description = readStringField(block, 'description') || `Per-game custom tab (${fallbackId})`;
+
+  let mcp: CustomTabMcpMeta | undefined;
+  const mcpMatch = block.match(/\bmcp\s*:\s*\{/);
+  if (mcpMatch && mcpMatch.index !== undefined) {
+    const mcpBlock = extractBalancedObjectBody(block, mcpMatch.index + mcpMatch[0].length - 1);
+    const parsed: CustomTabMcpMeta = {
+      ...(readStringField(mcpBlock, 'whenToUse') ? { whenToUse: readStringField(mcpBlock, 'whenToUse') } : {}),
+      ...(readStringArrayField(mcpBlock, 'dataFiles') ? { dataFiles: readStringArrayField(mcpBlock, 'dataFiles') } : {}),
+      ...(readStringField(mcpBlock, 'reviewKeys') ? { reviewKeys: readStringField(mcpBlock, 'reviewKeys') } : {}),
+      ...(readStringArrayField(mcpBlock, 'suggestedActions')
+        ? { suggestedActions: readStringArrayField(mcpBlock, 'suggestedActions') }
+        : {}),
+      ...(readStringField(mcpBlock, 'llmGuidance') ? { llmGuidance: readStringField(mcpBlock, 'llmGuidance') } : {}),
+    };
+    if (Object.keys(parsed).length > 0) {
+      mcp = parsed;
+    }
+  }
+
+  return { id, label, description, ...(mcp ? { mcp } : {}) };
+}
+
+function inferDataFilesFromSource(source: string): string[] {
+  const found = new Set<string>();
+  const re = /\buseGameData(?:\s*<[^>]*>)?\s*\(\s*(['"`])([^'"`]+)\1/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(source)) !== null) {
+    const val = m[2].trim();
+    if (val) found.add(val);
+  }
+  return Array.from(found);
+}
+
+function detectCustomReviewUsage(source: string): boolean {
+  return /\buseCustomReview\s*\(/.test(source);
+}
+
+function findMcpCompanionFile(tabsDir: string, tabId: string): string | null {
+  for (const ext of ['.ts', '.js', '.mjs']) {
+    const candidate = `_${tabId}.mcp${ext}`;
+    if (fs.existsSync(path.join(tabsDir, candidate))) {
+      return `.director/tabs/${candidate}`;
+    }
+  }
+  return null;
+}
+
+export function evaluateCustomTabMcpReadiness(manifest: CustomTabManifest): CustomTabMcpReadiness {
+  const zeroCompileErrors = !manifest.compileError;
+  const zeroRuntimeErrors = !manifest.runtimeError;
+  const hasDescription =
+    Boolean(manifest.description?.trim()) &&
+    !/^Per-game custom tab \(/.test(manifest.description.trim());
+  const hasWhenToUse = Boolean(manifest.mcp?.whenToUse?.trim());
+  const effectiveDataFiles = Array.from(
+    new Set([...(manifest.mcp?.dataFiles || []), ...(manifest.inferredDataFiles || [])])
+  );
+  const hasDataFiles = effectiveDataFiles.length > 0;
+  const usesCustomReview = Boolean(manifest.usesCustomReview);
+
+  const suggestions: string[] = [];
+  if (!zeroCompileErrors) {
+    suggestions.push('Fix the esbuild compileError so the tab hot-reloads cleanly.');
+  }
+  if (!zeroRuntimeErrors) {
+    suggestions.push('Fix the browser runtime error captured by CustomTabBoundary.');
+  }
+  if (!hasDescription) {
+    suggestions.push('Set a concise, game-specific tabMeta.description explaining what this tab inspects.');
+  }
+  if (!hasWhenToUse) {
+    suggestions.push('Add tabMeta.mcp.whenToUse so LLMs know when to consult this tab via MCP.');
+  }
+  if (!hasDataFiles) {
+    suggestions.push('Declare tabMeta.mcp.dataFiles (or pass an initial file to useGameData) so MCP links this tab to its data files.');
+  }
+  if (!usesCustomReview) {
+    suggestions.push('Wire useCustomReview(tabMeta.id, ctx.ledgerApi) so human verdicts in this tab flow into docs/review_ledger.json and MCP.');
+  }
+
+  let score = 0;
+  if (zeroCompileErrors) score += 30;
+  if (zeroRuntimeErrors) score += 20;
+  if (hasDescription) score += 10;
+  if (hasWhenToUse) score += 20;
+  if (hasDataFiles) score += 10;
+  if (usesCustomReview) score += 10;
+
+  const ready = zeroCompileErrors && zeroRuntimeErrors && hasDescription && hasWhenToUse;
+
+  return {
+    ready,
+    score,
+    checks: {
+      zeroCompileErrors,
+      zeroRuntimeErrors,
+      hasDescription,
+      hasWhenToUse,
+      hasDataFiles,
+      usesCustomReview,
+    },
+    suggestions,
+  };
 }
 
 const directorSdkPlugin: esbuild.Plugin = {
@@ -92,11 +302,7 @@ const directorSdkPlugin: esbuild.Plugin = {
           contents: [
             'const sdk = window.__DIRECTOR_SDK__;',
             'export default sdk;',
-            'export const {',
-            '  SplitInspector, CanvasStage, ContextMenu, VerdictPanel, Lightbox,',
-            '  DeltaBadge, SortableTable, ScatterPlot, HeatmapGrid, HistogramChart, StackedDriverBar,',
-            '  useContextMenu, useHotkeys, useGameData, useCustomReview, assetUrl,',
-            '} = sdk;',
+            `export const { ${DIRECTOR_SDK_EXPORTS.join(', ')} } = sdk;`,
           ].join('\n'),
           loader: 'js',
         };
@@ -110,15 +316,44 @@ export function getCustomTabsDir(ctx: ResolvedStudioContext): string {
   return path.join(ctx.gameDir, '.director', 'tabs');
 }
 
-async function compileCustomTabFile(fullPath: string, relFile: string): Promise<CompiledTabEntry> {
+async function compileCustomTabFile(
+  gameDir: string,
+  tabsDir: string,
+  fullPath: string,
+  relFile: string
+): Promise<CompiledTabEntry> {
   const stat = fs.statSync(fullPath);
+  const prevMtime = lastSeenMtime.get(fullPath);
   const cacheKey = `${fullPath}:${stat.mtimeMs}`;
   const cached = compileCache.get(cacheKey);
-  if (cached) return cached;
+
+  const enrich = (entry: CompiledTabEntry): CompiledTabEntry => {
+    const rtErr = getCustomTabRuntimeError(gameDir, entry.manifest.id);
+    const companionFile = findMcpCompanionFile(tabsDir, entry.manifest.id);
+    const manifest: CustomTabManifest = {
+      ...entry.manifest,
+      hasMcpCompanion: Boolean(companionFile),
+      ...(companionFile ? { mcpCompanionFile: companionFile } : { mcpCompanionFile: undefined }),
+      runtimeError: rtErr,
+    };
+    manifest.mcpReadiness = evaluateCustomTabMcpReadiness(manifest);
+    return { ...entry, manifest };
+  };
+
+  if (cached) {
+    return enrich(cached);
+  }
 
   const source = fs.readFileSync(fullPath, 'utf-8');
   const fallbackId = slugFromFilename(path.basename(fullPath));
   const meta = extractStaticTabMeta(source, fallbackId);
+  const inferredDataFiles = inferDataFilesFromSource(source);
+  const usesCustomReview = detectCustomReviewUsage(source);
+
+  if (prevMtime !== undefined && prevMtime !== stat.mtimeMs) {
+    clearCustomTabRuntimeError(gameDir, meta.id);
+  }
+  lastSeenMtime.set(fullPath, stat.mtimeMs);
 
   try {
     const result = await esbuild.build({
@@ -140,12 +375,15 @@ async function compileCustomTabFile(fullPath: string, relFile: string): Promise<
         description: meta.description,
         file: relFile,
         mtimeMs: stat.mtimeMs,
+        ...(meta.mcp ? { mcp: meta.mcp } : {}),
+        inferredDataFiles,
+        usesCustomReview,
       },
       fullPath,
       code,
     };
     compileCache.set(cacheKey, entry);
-    return entry;
+    return enrich(entry);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const entry: CompiledTabEntry = {
@@ -156,12 +394,93 @@ async function compileCustomTabFile(fullPath: string, relFile: string): Promise<
         file: relFile,
         mtimeMs: stat.mtimeMs,
         compileError: message,
+        ...(meta.mcp ? { mcp: meta.mcp } : {}),
+        inferredDataFiles,
+        usesCustomReview,
       },
       fullPath,
       code: `export const tabMeta = ${JSON.stringify(meta)};\nexport default function BrokenTab() { throw new Error(${JSON.stringify(message)}); }\n`,
     };
     compileCache.set(cacheKey, entry);
-    return entry;
+    return enrich(entry);
+  }
+}
+
+export async function runCustomTabMcpSummary(
+  ctx: ResolvedStudioContext,
+  tabId: string,
+  ledger: ReviewLedger
+): Promise<{
+  available: boolean;
+  companionFile?: string;
+  summary?: unknown;
+  error?: string;
+}> {
+  const cleanId = tabId.trim();
+  if (!VALID_TAB_ID_RE.test(cleanId)) {
+    return { available: false, error: `Invalid tab ID: ${tabId}` };
+  }
+  const tabsDir = getCustomTabsDir(ctx);
+  if (!fs.existsSync(tabsDir)) return { available: false };
+  const companionRel = findMcpCompanionFile(tabsDir, cleanId);
+  if (!companionRel) return { available: false };
+
+  const fullPath = path.join(ctx.gameDir, companionRel);
+  try {
+    const built = await esbuild.build({
+      entryPoints: [fullPath],
+      bundle: true,
+      format: 'esm',
+      platform: 'node',
+      target: 'node22',
+      write: false,
+    });
+    const code = built.outputFiles?.[0]?.text || '';
+    const dataUrl = `data:text/javascript;base64,${Buffer.from(code, 'utf-8').toString('base64')}`;
+    const mod = (await import(dataUrl)) as {
+      summarize?: (helperCtx: unknown) => unknown | Promise<unknown>;
+      default?: (helperCtx: unknown) => unknown | Promise<unknown>;
+    };
+    const fn = typeof mod.summarize === 'function' ? mod.summarize : typeof mod.default === 'function' ? mod.default : null;
+    if (!fn) {
+      return {
+        available: true,
+        companionFile: companionRel,
+        error: 'Companion module must export a `summarize(ctx)` function (or default function).',
+      };
+    }
+
+    const helperCtx = {
+      gameDir: ctx.gameDir,
+      dataDir: ctx.config.dataDir,
+      tabId: cleanId,
+      listDataFiles: () => listAllTuningFiles(ctx),
+      readData: async (rel: string) => {
+        const doc = await readTuningFile(ctx, rel);
+        return doc.mode === 'structured' ? doc.data : doc.rawText;
+      },
+      customReviews: ledger.custom_reviews?.[cleanId] || {},
+      ledger,
+    };
+
+    const result = await Promise.race([
+      Promise.resolve(fn(helperCtx)),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('Custom tab MCP summary timed out after 5000ms')), 5000)
+      ),
+    ]);
+
+    return {
+      available: true,
+      companionFile: companionRel,
+      summary: result,
+    };
+  } catch (err) {
+    return {
+      available: true,
+      companionFile: companionRel,
+      error: err instanceof Error ? err.message : String(err),
+    };
   }
 }
 
@@ -192,7 +511,7 @@ export async function listCustomTabs(
     if (!slug || !VALID_TAB_ID_RE.test(slug)) continue;
     const fullPath = path.join(tabsDir, fileName);
     const relFile = `.director/tabs/${fileName}`;
-    const compiled = await compileCustomTabFile(fullPath, relFile);
+    const compiled = await compileCustomTabFile(ctx.gameDir, tabsDir, fullPath, relFile);
     if (seenIds.has(compiled.manifest.id)) continue;
     seenIds.add(compiled.manifest.id);
     tabs.push(compiled.manifest);
@@ -216,7 +535,7 @@ export async function getCompiledCustomTabBundle(
     if (!ent.isFile() || !TAB_EXT_RE.test(ent.name) || IGNORE_FILE_RE.test(ent.name)) continue;
     const fullPath = path.join(tabsDir, ent.name);
     const relFile = `.director/tabs/${ent.name}`;
-    const compiled = await compileCustomTabFile(fullPath, relFile);
+    const compiled = await compileCustomTabFile(ctx.gameDir, tabsDir, fullPath, relFile);
     if (compiled.manifest.id === cleanId) {
       return { code: compiled.code, manifest: compiled.manifest };
     }
@@ -226,13 +545,15 @@ export async function getCompiledCustomTabBundle(
 
 export class CustomTabsWatcher {
   private ctx: ResolvedStudioContext | null;
+  private readonly onChanged?: () => void;
   private watcher: fs.FSWatcher | null = null;
   private parentWatcher: fs.FSWatcher | null = null;
   private clients = new Set<http.ServerResponse>();
   private debounceTimer: NodeJS.Timeout | null = null;
 
-  constructor(ctx: ResolvedStudioContext | null) {
+  constructor(ctx: ResolvedStudioContext | null, onChanged?: () => void) {
     this.ctx = ctx;
+    this.onChanged = onChanged;
     if (ctx) this.startWatching();
   }
 
@@ -326,6 +647,13 @@ export class CustomTabsWatcher {
         res.write(payload);
       } catch {
         this.clients.delete(res);
+      }
+    }
+    if (event.type === 'changed') {
+      try {
+        this.onChanged?.();
+      } catch {
+        // ignore
       }
     }
   }

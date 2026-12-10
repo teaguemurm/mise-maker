@@ -112,9 +112,29 @@ export class CustomTabBoundary extends React.Component<BoundaryProps, BoundarySt
     return { error };
   }
 
+  componentDidCatch(error: Error): void {
+    const message = error.stack || error.message || String(error);
+    fetch('/api/custom-tabs/runtime-error', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tabId: this.props.tabId,
+        file: this.props.file,
+        message,
+      }),
+    }).catch(() => {
+      // non-fatal if sidecar is temporarily unreachable
+    });
+  }
+
   componentDidUpdate(prevProps: BoundaryProps): void {
     if (prevProps.versionKey !== this.props.versionKey && this.state.error) {
       this.setState({ error: null });
+      fetch(`/api/custom-tabs/runtime-error/${encodeURIComponent(this.props.tabId)}`, {
+        method: 'DELETE',
+      }).catch(() => {
+        // non-fatal
+      });
     }
   }
 
@@ -126,7 +146,12 @@ export class CustomTabBoundary extends React.Component<BoundaryProps, BoundarySt
           file={this.props.file}
           kind="runtime"
           message={this.state.error.stack || this.state.error.message}
-          onRetry={() => this.setState({ error: null })}
+          onRetry={() => {
+            this.setState({ error: null });
+            fetch(`/api/custom-tabs/runtime-error/${encodeURIComponent(this.props.tabId)}`, {
+              method: 'DELETE',
+            }).catch(() => {});
+          }}
         />
       );
     }
