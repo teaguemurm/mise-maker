@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { buildInboxBuckets, type InboxItem, type InboxSummary } from '../shared/reviewQueue.ts';
 import type {
   AssetItem,
   CaptureAnnotation,
@@ -118,7 +119,10 @@ export interface ReviewLedgerApi {
   }) => Promise<CaptureAnnotation | null>;
   removeCaptureAnnotation: (rel: string, id: string) => Promise<void>;
   setToolFeedback: (text: string) => Promise<void>;
+  approveInboxItem: (item: InboxItem) => Promise<void>;
+  reopenInboxItem: (item: InboxItem) => Promise<void>;
   buildReviewPromptMarkdown: () => string;
+  inbox: InboxSummary;
   badges: {
     assets: number;
     tuning: number;
@@ -173,6 +177,30 @@ export function useReviewLedger(): ReviewLedgerApi {
 
   useEffect(() => {
     void refresh();
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource('/api/ledger/events');
+      es.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data) as { type?: string };
+          if (msg.type && msg.type !== 'connected') {
+            void refresh();
+          }
+        } catch {
+          // ignore keepalive
+        }
+      };
+    } catch {
+      // ignore if EventSource unavailable
+    }
+    const onFocus = () => {
+      void refresh();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      es?.close();
+      window.removeEventListener('focus', onFocus);
+    };
   }, [refresh]);
 
   const setAssetVerdict = useCallback(
@@ -342,7 +370,11 @@ export function useReviewLedger(): ReviewLedgerApi {
     (tabId: string): number => {
       const section = ledger.custom_reviews?.[tabId] || {};
       return Object.values(section).filter(
-        (v) => v.status === 'redo' || v.status === 'edit' || v.note?.trim().length > 0
+        (v) =>
+          v.status === 'redo' ||
+          v.status === 'edit' ||
+          v.status === 're-review' ||
+          (v.status !== 'approved' && v.status !== 'deferred' && v.note?.trim().length > 0)
       ).length;
     },
     [ledger.custom_reviews]
@@ -682,42 +714,133 @@ export function useReviewLedger(): ReviewLedgerApi {
     return lines.join('\n').trim();
   }, [items, ledger]);
 
+  const approveInboxItem = useCallback(
+    async (item: InboxItem) => {
+      if (item.section === 'assets') {
+        await setAssetVerdict({ key: item.key, status: 'approved' });
+      } else if (item.section === 'data_reviews') {
+        await setDataVerdict({ key: item.key, status: 'approved' });
+      } else if (item.section === 'perf_reviews') {
+        await setPerfVerdict({ key: item.key, status: 'approved' });
+      } else if (item.section === 'design_reviews') {
+        await setDesignVerdict({ key: item.key, status: 'approved' });
+      } else if (item.section === 'simulation_reviews') {
+        await setSimulationVerdict({ key: item.key, status: 'approved' });
+      } else if (item.section === 'narrative_reviews') {
+        await setNarrativeVerdict({ key: item.key, status: 'approved' });
+      } else if (item.section === 'animation_reviews') {
+        await setAnimationVerdict({ key: item.key, status: 'approved' });
+      } else if (item.section === 'level_entity_reviews') {
+        await setLevelEntityVerdict({ key: item.key, status: 'approved' });
+      } else if (item.section === 'combat_reviews') {
+        await setCombatVerdict({ key: item.key, status: 'approved' });
+      } else if (item.section === 'custom_reviews' && item.customTabId) {
+        await setCustomVerdict(item.customTabId, { key: item.key, status: 'approved' });
+      } else if (item.section === 'capture_reviews') {
+        await setCaptureVerdict({ rel: item.key, status: 'approved' });
+      } else if (item.section === 'capture_annotation' && item.captureRel && item.annotation) {
+        await saveCaptureAnnotation({
+          rel: item.captureRel,
+          annotation: { ...item.annotation, status: 'resolved' },
+        });
+      } else if (item.section === 'level_pins' && item.pin) {
+        await saveLevelPin({ ...item.pin, status: 'resolved' });
+      }
+    },
+    [
+      setAssetVerdict,
+      setDataVerdict,
+      setPerfVerdict,
+      setDesignVerdict,
+      setSimulationVerdict,
+      setNarrativeVerdict,
+      setAnimationVerdict,
+      setLevelEntityVerdict,
+      setCombatVerdict,
+      setCustomVerdict,
+      setCaptureVerdict,
+      saveCaptureAnnotation,
+      saveLevelPin,
+    ]
+  );
+
+  const reopenInboxItem = useCallback(
+    async (item: InboxItem) => {
+      if (item.section === 'assets') {
+        await setAssetVerdict({ key: item.key, status: 'edit' });
+      } else if (item.section === 'data_reviews') {
+        await setDataVerdict({ key: item.key, status: 'edit' });
+      } else if (item.section === 'perf_reviews') {
+        await setPerfVerdict({ key: item.key, status: 'edit' });
+      } else if (item.section === 'design_reviews') {
+        await setDesignVerdict({ key: item.key, status: 'edit' });
+      } else if (item.section === 'simulation_reviews') {
+        await setSimulationVerdict({ key: item.key, status: 'edit' });
+      } else if (item.section === 'narrative_reviews') {
+        await setNarrativeVerdict({ key: item.key, status: 'edit' });
+      } else if (item.section === 'animation_reviews') {
+        await setAnimationVerdict({ key: item.key, status: 'edit' });
+      } else if (item.section === 'level_entity_reviews') {
+        await setLevelEntityVerdict({ key: item.key, status: 'edit' });
+      } else if (item.section === 'combat_reviews') {
+        await setCombatVerdict({ key: item.key, status: 'edit' });
+      } else if (item.section === 'custom_reviews' && item.customTabId) {
+        await setCustomVerdict(item.customTabId, { key: item.key, status: 'edit' });
+      } else if (item.section === 'capture_reviews') {
+        await setCaptureVerdict({ rel: item.key, status: 'edit' });
+      } else if (item.section === 'capture_annotation' && item.captureRel && item.annotation) {
+        await saveCaptureAnnotation({
+          rel: item.captureRel,
+          annotation: { ...item.annotation, status: 'open' },
+        });
+      } else if (item.section === 'level_pins' && item.pin) {
+        await saveLevelPin({ ...item.pin, status: 'open' });
+      }
+    },
+    [
+      setAssetVerdict,
+      setDataVerdict,
+      setPerfVerdict,
+      setDesignVerdict,
+      setSimulationVerdict,
+      setNarrativeVerdict,
+      setAnimationVerdict,
+      setLevelEntityVerdict,
+      setCombatVerdict,
+      setCustomVerdict,
+      setCaptureVerdict,
+      saveCaptureAnnotation,
+      saveLevelPin,
+    ]
+  );
+
+  const inbox = useMemo(() => buildInboxBuckets(ledger, items), [ledger, items]);
+
   const badges = useMemo(() => {
     const assets = items.filter(
       (i) => i.status === 'redo' || i.status === 'edit' || i.status === 're-review'
     ).length;
-    const sprites = Object.values(ledger.animation_reviews || {}).filter(
-      (v) => v.status === 'redo' || v.status === 'edit'
-    ).length;
+    const isSimpleOpen = (v: { status: ReviewStatus; note?: string }) =>
+      v.status === 'redo' || v.status === 'edit' || v.status === 're-review';
+    const isSimpleOpenOrNote = (v: { status: ReviewStatus; note?: string }) =>
+      isSimpleOpen(v) || (v.status !== 'approved' && v.status !== 'deferred' && Boolean(v.note?.trim()));
+
+    const sprites = Object.values(ledger.animation_reviews || {}).filter(isSimpleOpen).length;
     const openPins = (ledger.level_pins || []).filter((p) => p.status === 'open').length;
-    const entityQueued = Object.values(ledger.level_entity_reviews || {}).filter(
-      (v) => v.status === 'redo' || v.status === 'edit'
-    ).length;
+    const entityQueued = Object.values(ledger.level_entity_reviews || {}).filter(isSimpleOpen).length;
     const levels = openPins + entityQueued;
-    const combat = Object.values(ledger.combat_reviews || {}).filter(
-      (v) => v.status === 'redo' || v.status === 'edit'
-    ).length;
-    const tuning = Object.values(ledger.data_reviews || {}).filter(
-      (v) => v.status === 'redo' || v.status === 'edit'
-    ).length;
-    const design = Object.values(ledger.design_reviews || {}).filter(
-      (v) => v.status === 'redo' || v.status === 'edit'
-    ).length;
-    const simulations = Object.values(ledger.simulation_reviews || {}).filter(
-      (v) => v.status === 'redo' || v.status === 'edit' || v.note.trim().length > 0
-    ).length;
-    const narrative = Object.values(ledger.narrative_reviews || {}).filter(
-      (v) => v.status === 'redo' || v.status === 'edit' || v.note.trim().length > 0
-    ).length;
-    const performance = Object.values(ledger.perf_reviews || {}).filter(
-      (v) => v.status === 'redo' || v.status === 'edit' || v.note.trim().length > 0
-    ).length;
+    const combat = Object.values(ledger.combat_reviews || {}).filter(isSimpleOpen).length;
+    const tuning = Object.values(ledger.data_reviews || {}).filter(isSimpleOpen).length;
+    const design = Object.values(ledger.design_reviews || {}).filter(isSimpleOpen).length;
+    const simulations = Object.values(ledger.simulation_reviews || {}).filter(isSimpleOpenOrNote).length;
+    const narrative = Object.values(ledger.narrative_reviews || {}).filter(isSimpleOpenOrNote).length;
+    const performance = Object.values(ledger.perf_reviews || {}).filter(isSimpleOpenOrNote).length;
     let captures = 0;
     for (const rev of Object.values(ledger.capture_reviews || {})) {
       const openAnns = (rev.annotations || []).filter((a) => a.status === 'open').length;
       if (openAnns > 0) {
         captures += openAnns;
-      } else if (rev.status === 'redo' || rev.status === 'edit') {
+      } else if (rev.status === 'redo' || rev.status === 'edit' || rev.status === 're-review') {
         captures += 1;
       }
     }
@@ -750,7 +873,10 @@ export function useReviewLedger(): ReviewLedgerApi {
     saveCaptureAnnotation,
     removeCaptureAnnotation,
     setToolFeedback,
+    approveInboxItem,
+    reopenInboxItem,
     buildReviewPromptMarkdown,
+    inbox,
     badges,
   };
 }

@@ -14,6 +14,9 @@ import {
   createNewProject,
   discoverProjects,
   inspectExistingProject,
+  pickDirectory,
+  recordProjectOpened,
+  removeProjectFromConsole,
 } from './projects.ts';
 
 function makeTempDir(prefix: string): string {
@@ -468,6 +471,168 @@ describe('projects server module', () => {
       );
       const claudeAgain = fs.readFileSync(path.join(existingPhaser, 'CLAUDE.md'), 'utf-8');
       assert.equal(claudeAgain.split('<!-- director-console:start -->').length - 1, 1);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('auto-detects Vite/Phaser public assets and src/game/config data dirs and strips pasted path quotes', () => {
+    const root = makeTempDir('dc-vite-layout-');
+    const fakeToolRoot = path.join(root, 'director-console');
+    const game = path.join(root, 'drone-demo');
+    fs.mkdirSync(fakeToolRoot, { recursive: true });
+    fs.mkdirSync(path.join(game, 'public', 'audio', 'music'), { recursive: true });
+    fs.mkdirSync(path.join(game, 'src', 'assets'), { recursive: true });
+    fs.mkdirSync(path.join(game, 'src', 'game', 'config'), { recursive: true });
+    fs.writeFileSync(
+      path.join(game, 'package.json'),
+      JSON.stringify({ name: 'drone-demo', scripts: { dev: 'vite' }, dependencies: { phaser: '^3.90.0' } }),
+      'utf-8'
+    );
+    fs.writeFileSync(path.join(game, 'src', 'assets', 'main.css'), 'body {}\n', 'utf-8');
+    fs.writeFileSync(path.join(game, 'public', 'audio', 'music', 'theme.ogg'), Buffer.from([1, 2, 3]));
+    fs.writeFileSync(path.join(game, 'src', 'game', 'config', 'weapons.json'), '{"weapons":[]}\n', 'utf-8');
+    fs.writeFileSync(path.join(game, 'src', 'game', 'config', 'perks.json'), '{"perks":[]}\n', 'utf-8');
+
+    try {
+      const inspected = inspectExistingProject(`'${game}'`, { toolRoot: fakeToolRoot });
+      assert.equal(inspected.exists, true);
+      assert.equal(inspected.detectedEngine, 'phaser');
+      assert.equal(inspected.detectedAssetsDir, 'public');
+      assert.equal(inspected.detectedDataDir, 'src/game/config');
+      assert.equal(inspected.counts.assetFiles, 1);
+      assert.equal(inspected.counts.dataFiles, 2);
+      assert.deepEqual(inspected.detectedPlayCmd, ['npm', 'run', 'dev', '--', '--port', '5175']);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('pickDirectory invokes native macOS/Linux/Windows pickers cleanly and handles cancellation', async () => {
+    const root = makeTempDir('dc-picker-test-');
+    try {
+      // macOS selection with trailing slash normalized cleanly
+      let darwinArgs: string[] = [];
+      const macPicked = await pickDirectory(
+        { prompt: 'Pick Game', defaultPath: root },
+        {
+          platform: 'darwin',
+          run: async (cmd, args) => {
+            assert.equal(cmd, 'osascript');
+            darwinArgs = args;
+            return { stdout: `${root}/\n`, stderr: '' };
+          },
+        }
+      );
+      assert.equal(macPicked.ok, true);
+      assert.equal(macPicked.cancelled, false);
+      assert.equal(macPicked.path, path.resolve(root));
+      assert.equal(darwinArgs[darwinArgs.length - 2], 'Pick Game');
+      assert.equal(darwinArgs[darwinArgs.length - 1], path.resolve(root));
+
+      // macOS cancel (-128)
+      const macCancelled = await pickDirectory(
+        { prompt: 'Pick Game' },
+        {
+          platform: 'darwin',
+          run: async () => {
+            throw Object.assign(new Error('Command failed'), {
+              stderr: 'execution error: User canceled. (-128)\n',
+            });
+          },
+        }
+      );
+      assert.deepEqual(macCancelled, { ok: true, path: null, cancelled: true });
+
+      // Linux zenity ENOENT falls back to kdialog
+      const seenCmds: string[] = [];
+      const linuxPicked = await pickDirectory(
+        { prompt: 'Pick Game', defaultPath: root },
+        {
+          platform: 'linux',
+          run: async (cmd) => {
+            seenCmds.push(cmd);
+            if (cmd === 'zenity') {
+              throw Object.assign(new Error('not found'), { code: 'ENOENT' });
+            }
+            return { stdout: `${root}\n`, stderr: '' };
+          },
+        }
+      );
+      assert.deepEqual(seenCmds, ['zenity', 'kdialog']);
+      assert.equal(linuxPicked.path, path.resolve(root));
+      assert.equal(linuxPicked.cancelled, false);
+
+      // Windows PowerShell cancel (empty stdout)
+      const winCancelled = await pickDirectory(
+        { prompt: 'Pick Game' },
+        {
+          platform: 'win32',
+          run: async (cmd) => {
+            assert.equal(cmd, 'powershell.exe');
+            return { stdout: '\r\n', stderr: '' };
+          },
+        }
+      );
+      assert.deepEqual(winCancelled, { ok: true, path: null, cancelled: true });
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('removes projects from console list (hiding siblings without deleting files), supports optional config delete, and un-hides on reopen', () => {
+    const root = makeTempDir('dc-remove-test-');
+    const regPath = path.join(root, 'projects.json');
+    const fakeToolRoot = path.join(root, 'director-console');
+    const demoDir = path.join(fakeToolRoot, 'examples', 'demo-game');
+    const siblingA = path.join(root, 'alpha-game');
+    const siblingB = path.join(root, 'beta-game');
+    fs.mkdirSync(demoDir, { recursive: true });
+    fs.mkdirSync(siblingA, { recursive: true });
+    fs.mkdirSync(siblingB, { recursive: true });
+    fs.writeFileSync(path.join(demoDir, 'studio.config.json'), JSON.stringify({ project: 'demo-game', title: 'Demo' }));
+    fs.writeFileSync(path.join(siblingA, 'studio.config.json'), JSON.stringify({ project: 'alpha-game', title: 'Alpha' }));
+    fs.writeFileSync(path.join(siblingB, 'studio.config.json'), JSON.stringify({ project: 'beta-game', title: 'Beta' }));
+    fs.writeFileSync(path.join(siblingB, 'README.md'), 'keep me\n');
+
+    try {
+      recordProjectOpened(siblingA, { registryPath: regPath });
+      recordProjectOpened(siblingB, { registryPath: regPath });
+
+      // Bundled demo games cannot be removed
+      assert.throws(
+        () => removeProjectFromConsole({ gameDir: demoDir }, { toolRoot: fakeToolRoot, registryPath: regPath }),
+        /Bundled demo games cannot be removed/
+      );
+
+      // 1. Non-destructive remove hides siblingA without deleting studio.config.json
+      const resA = removeProjectFromConsole(
+        { gameDir: siblingA, deleteStudioConfig: false },
+        { toolRoot: fakeToolRoot, registryPath: regPath }
+      );
+      assert.deepEqual(resA.deletedFiles, []);
+      assert.ok(fs.existsSync(path.join(siblingA, 'studio.config.json')));
+
+      const afterA = discoverProjects(null, { toolRoot: fakeToolRoot, scanParentDir: root, registryPath: regPath });
+      assert.ok(!afterA.projects.some((p) => p.project === 'alpha-game'));
+      assert.ok(afterA.projects.some((p) => p.project === 'beta-game'));
+
+      // Re-opening siblingA automatically un-hides it
+      recordProjectOpened(siblingA, { registryPath: regPath });
+      const reopened = discoverProjects(null, { toolRoot: fakeToolRoot, scanParentDir: root, registryPath: regPath });
+      assert.ok(reopened.projects.some((p) => p.project === 'alpha-game'));
+
+      // 2. Remove with deleteStudioConfig deletes only studio.config.json and leaves other files intact
+      const resB = removeProjectFromConsole(
+        { gameDir: siblingB, deleteStudioConfig: true },
+        { toolRoot: fakeToolRoot, registryPath: regPath }
+      );
+      assert.deepEqual(resB.deletedFiles, ['studio.config.json']);
+      assert.ok(!fs.existsSync(path.join(siblingB, 'studio.config.json')));
+      assert.equal(fs.readFileSync(path.join(siblingB, 'README.md'), 'utf-8'), 'keep me\n');
+
+      const afterB = discoverProjects(null, { toolRoot: fakeToolRoot, scanParentDir: root, registryPath: regPath });
+      assert.ok(!afterB.projects.some((p) => p.project === 'beta-game'));
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

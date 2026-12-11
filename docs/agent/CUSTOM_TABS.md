@@ -65,7 +65,12 @@ Always use the built-in dark studio CSS variables and classes (`primary`, `ghost
 
 ---
 
-## 3. Minimal Working Starter Template
+## 3. Three Minimal Starter Recipes
+
+Choose the closest pattern for your game and always pass `agentFix={review.agent_fix}` to `VerdictPanel` so agent fixes surface the **Ready for Re-Verify** banner automatically.
+
+### Recipe A: Ledger Triage List (`SplitInspector` + `useGameData` + `VerdictPanel`)
+Best for cards, items, enemies, abilities, quests, or loot tables:
 
 ```tsx
 import React, { useMemo, useState } from 'react';
@@ -73,114 +78,228 @@ import { SplitInspector, VerdictPanel, useCustomReview, useGameData } from '@dir
 import type { StudioTabContext } from '@director/sdk';
 
 export const tabMeta = {
-  id: 'balance-lab',
-  label: 'Balance Lab',
-  description: 'Inspect and tune core game cards/items with live ledger feedback.',
+  id: 'item-triage',
+  label: 'Item Triage',
+  description: 'Inspect and tune items with live ledger feedback.',
+  mcp: {
+    whenToUse: 'Use when balancing item cost/power or resolving item-triage feedback.',
+    dataFiles: ['items.json'],
+    reviewKeys: 'Item IDs stored under custom_reviews["item-triage"].',
+    suggestedActions: ['verify'],
+  },
 };
 
-interface ItemEntry {
-  id: string;
-  name: string;
-  cost: number;
-  power: number;
-  notes?: string;
-}
+interface ItemEntry { id: string; name: string; cost: number; power: number; }
 
-export default function BalanceLabTab(ctx: StudioTabContext) {
-  const { data, setData, save, saving, dirty, loading, error } = useGameData<{ items: ItemEntry[] }>(
-    'items.json'
-  );
+export default function ItemTriageTab(ctx: StudioTabContext) {
+  const { data, setData, save, saving, dirty, loading, error } = useGameData<{ items: ItemEntry[] }>('items.json');
   const { getReview, setVerdict } = useCustomReview(tabMeta.id, ctx.ledgerApi);
-  const [selectedId, setSelectedId] = useState<string>('');
-
+  const [selectedId, setSelectedId] = useState('');
   const items = data?.items ?? [];
-  const selected = useMemo(
-    () => items.find((it) => it.id === selectedId) ?? items[0] ?? null,
-    [items, selectedId]
-  );
+  const selected = useMemo(() => items.find((i) => i.id === selectedId) ?? items[0] ?? null, [items, selectedId]);
 
-  const updateSelected = (patch: Partial<ItemEntry>) => {
+  const update = (patch: Partial<ItemEntry>) => {
     if (!selected || !data) return;
-    setData({
-      ...data,
-      items: items.map((it) => (it.id === selected.id ? { ...it, ...patch } : it)),
-    });
+    setData({ ...data, items: items.map((i) => (i.id === selected.id ? { ...i, ...patch } : i)) });
   };
 
-  const left = (
-    <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <strong style={{ fontSize: 12 }}>Items ({items.length})</strong>
-        <button className="primary" disabled={!dirty || saving} onClick={() => void save()}>
-          {saving ? 'Saving…' : dirty ? 'Save *' : 'Saved'}
-        </button>
-      </div>
-      {items.map((it) => (
-        <button
-          key={it.id}
-          className={selected?.id === it.id ? 'active' : 'ghost'}
-          onClick={() => setSelectedId(it.id)}
-          style={{ justifyContent: 'space-between', textAlign: 'left', padding: '6px 8px' }}
-        >
-          <span>{it.name}</span>
-          <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-            {it.cost}g / {it.power}p
-          </span>
-        </button>
-      ))}
-    </div>
-  );
-
-  const center = loading ? (
-    <div style={{ padding: 20, color: 'var(--text-muted)' }}>Loading data/items.json…</div>
-  ) : error || !selected ? (
-    <div style={{ padding: 20, color: 'var(--text-muted)' }}>
-      {error || 'No items found in data/items.json.'}
-    </div>
-  ) : (
-    <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <strong style={{ fontSize: 16 }}>{selected.name}</strong>
-      <label style={{ display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 260 }}>
-        <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Cost: {selected.cost}</span>
-        <input
-          type="range"
-          min={0}
-          max={20}
-          value={selected.cost}
-          onChange={(e) => updateSelected({ cost: Number(e.target.value) })}
-        />
-      </label>
-      <label style={{ display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 260 }}>
-        <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Power: {selected.power}</span>
-        <input
-          type="range"
-          min={1}
-          max={50}
-          value={selected.power}
-          onChange={(e) => updateSelected({ power: Number(e.target.value) })}
-        />
-      </label>
-      <div className="mono" style={{ fontSize: 12, color: 'var(--accent-cyan)' }}>
-        Power / Cost Ratio: {selected.cost > 0 ? (selected.power / selected.cost).toFixed(2) : '∞'}
-      </div>
-    </div>
-  );
-
   const review = selected ? getReview(selected.id) : null;
-  const right = selected && review ? (
-    <VerdictPanel
-      title={`Feedback: ${selected.name}`}
-      modality="tuning"
-      showTargetTier={false}
-      status={review.status}
-      tags={review.tags}
-      note={review.note}
-      tagsOverride={['overpowered', 'underpowered', 'unclear-ui', 'rebalance']}
-      onChange={(patch) => void setVerdict(selected.id, patch)}
+  return (
+    <SplitInspector
+      left={
+        <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <strong style={{ fontSize: 12 }}>Items ({items.length})</strong>
+            <button className="primary" disabled={!dirty || saving} onClick={() => void save()}>
+              {saving ? 'Saving…' : dirty ? 'Save *' : 'Saved'}
+            </button>
+          </div>
+          {items.map((it) => (
+            <button key={it.id} className={selected?.id === it.id ? 'active' : 'ghost'} onClick={() => setSelectedId(it.id)} style={{ justifyContent: 'space-between' }}>
+              <span>{it.name}</span>
+              <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>{it.cost}g / {it.power}p</span>
+            </button>
+          ))}
+        </div>
+      }
+      center={
+        loading || error || !selected ? (
+          <div style={{ padding: 20, color: 'var(--text-muted)' }}>{error || 'Loading data/items.json…'}</div>
+        ) : (
+          <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <strong style={{ fontSize: 16 }}>{selected.name}</strong>
+            <label style={{ maxWidth: 260 }}>Cost: {selected.cost}
+              <input type="range" min={0} max={20} value={selected.cost} onChange={(e) => update({ cost: Number(e.target.value) })} />
+            </label>
+            <label style={{ maxWidth: 260 }}>Power: {selected.power}
+              <input type="range" min={1} max={50} value={selected.power} onChange={(e) => update({ power: Number(e.target.value) })} />
+            </label>
+          </div>
+        )
+      }
+      right={
+        selected && review ? (
+          <VerdictPanel
+            title={selected.name}
+            modality="tuning"
+            showTargetTier={false}
+            status={review.status}
+            tags={review.tags}
+            note={review.note}
+            agentFix={review.agent_fix}
+            onChange={(patch) => void setVerdict(selected.id, patch)}
+          />
+        ) : null
+      }
     />
-  ) : null;
+  );
+}
+```
 
-  return <SplitInspector left={left} center={center} right={right} />;
+### Recipe B: Interactive Canvas / Grid Inspector (`CanvasStage` + `assetUrl` + `VerdictPanel`)
+Best for bespoke boards, room layouts, shader/sprite previews, or spatial hitboxes:
+
+```tsx
+import React, { useState } from 'react';
+import { CanvasStage, SplitInspector, VerdictPanel, assetUrl, useCustomReview, useGameData } from '@director/sdk';
+import type { StudioTabContext } from '@director/sdk';
+
+export const tabMeta = {
+  id: 'board-inspector',
+  label: 'Board Inspector',
+  description: 'Inspect spatial encounters and tile sprites with live review pins.',
+  mcp: {
+    whenToUse: 'Use when auditing board geometry, spawn placements, or visual silhouettes.',
+    dataFiles: ['boards/arena_01.json'],
+    reviewKeys: 'Board IDs stored under custom_reviews["board-inspector"].',
+    suggestedActions: ['verify'],
+  },
+};
+
+export default function BoardInspectorTab(ctx: StudioTabContext) {
+  const { data } = useGameData<{ id: string; previewSprite?: string; cells: number[][] }>('boards/arena_01.json');
+  const { getReview, setVerdict } = useCustomReview(tabMeta.id, ctx.ledgerApi);
+  const [selectedCell, setSelectedCell] = useState('0,0');
+  const review = getReview(selectedCell);
+
+  return (
+    <SplitInspector
+      left={<div style={{ padding: 12, fontSize: 12 }}>Selected cell: <span className="mono">{selectedCell}</span></div>}
+      center={
+        <CanvasStage>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 40px)', gap: 2, padding: 12 }}>
+            {(data?.cells ?? [[0]]).flatMap((row, r) =>
+              row.map((val, c) => (
+                <button
+                  key={`${c},${r}`}
+                  onClick={() => setSelectedCell(`${c},${r}`)}
+                  style={{ width: 40, height: 40, padding: 0, justifyContent: 'center', background: val ? 'var(--accent-soft)' : 'var(--bg-elevated)' }}
+                >
+                  {data?.previewSprite && val === 1 ? <img src={assetUrl(data.previewSprite)} alt="" className="pixelated" width={24} height={24} /> : val}
+                </button>
+              ))
+            )}
+          </div>
+        </CanvasStage>
+      }
+      right={
+        <VerdictPanel
+          title={`Cell ${selectedCell}`}
+          modality="level_entity"
+          showTargetTier={false}
+          status={review.status}
+          tags={review.tags}
+          note={review.note}
+          agentFix={review.agent_fix}
+          onChange={(patch) => void setVerdict(selectedCell, patch)}
+        />
+      }
+    />
+  );
+}
+```
+
+### Recipe C: Metrics & Diff Table (`SortableTable` + `ScatterPlot` + `DeltaBadge`)
+Best for card/unit efficiency curves, DPS-vs-cost outliers, or economy progression tables (pair with `_<id>.mcp.ts`):
+
+```tsx
+import React, { useMemo, useState } from 'react';
+import { DeltaBadge, ScatterPlot, SortableTable, SplitInspector, VerdictPanel, useCustomReview, useGameData } from '@director/sdk';
+import type { StudioTabContext } from '@director/sdk';
+
+export const tabMeta = {
+  id: 'curve-audit',
+  label: 'Curve Audit',
+  description: 'Audit power-per-cost outliers with sortable table & scatter plot.',
+  mcp: {
+    whenToUse: 'Use when checking balance outliers across cards/units.',
+    dataFiles: ['cards.json'],
+    reviewKeys: 'Card IDs stored under custom_reviews["curve-audit"].',
+    suggestedActions: ['simulate', 'verify'],
+  },
+};
+
+interface Card { id: string; name: string; cost: number; power: number; }
+
+export default function CurveAuditTab(ctx: StudioTabContext) {
+  const { data } = useGameData<{ cards: Card[] }>('cards.json');
+  const { getReview, setVerdict } = useCustomReview(tabMeta.id, ctx.ledgerApi);
+  const cards = data?.cards ?? [];
+  const [selectedId, setSelectedId] = useState('');
+  const selected = cards.find((c) => c.id === selectedId) ?? cards[0] ?? null;
+  const meanEff = useMemo(() => {
+    const vals = cards.map((c) => c.power / Math.max(1, c.cost));
+    return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 1;
+  }, [cards]);
+  const review = selected ? getReview(selected.id) : null;
+
+  return (
+    <SplitInspector
+      center={
+        <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 14, overflow: 'auto' }}>
+          <ScatterPlot
+            points={cards.map((c) => ({ id: c.id, label: c.name, x: c.cost, y: c.power }))}
+            xLabel="Cost"
+            yLabel="Power"
+            selectedId={selected?.id}
+            onSelect={(id) => setSelectedId(id)}
+          />
+          <SortableTable
+            rows={cards}
+            rowKey={(r) => r.id}
+            selectedKey={selected?.id}
+            onSelect={(r) => setSelectedId(r.id)}
+            columns={[
+              { key: 'name', label: 'Card', render: (r) => r.name, sortValue: (r) => r.name },
+              { key: 'cost', label: 'Cost', align: 'right', render: (r) => r.cost, sortValue: (r) => r.cost },
+              { key: 'power', label: 'Power', align: 'right', render: (r) => r.power, sortValue: (r) => r.power },
+              {
+                key: 'delta',
+                label: 'vs Mean',
+                align: 'right',
+                render: (r) => <DeltaBadge delta={r.power / Math.max(1, r.cost) - meanEff} precision={2} />,
+                sortValue: (r) => r.power / Math.max(1, r.cost) - meanEff,
+              },
+            ]}
+          />
+        </div>
+      }
+      right={
+        selected && review ? (
+          <VerdictPanel
+            title={selected.name}
+            modality="tuning"
+            showTargetTier={false}
+            status={review.status}
+            tags={review.tags}
+            note={review.note}
+            agentFix={review.agent_fix}
+            onChange={(patch) => void setVerdict(selected.id, patch)}
+          />
+        ) : null
+      }
+    />
+  );
 }
 ```
 

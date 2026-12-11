@@ -305,6 +305,11 @@ export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer 
           type: 'string',
           description: 'Optional relative filename of a post-fix verification capture in docs/captures/.',
         },
+        runVerify: {
+          type: 'boolean',
+          description:
+            'Optional. When true, runs the project smoke verification command (`commands.verify` or `commands.linter`) and attaches the pass/fail result so the human sees smoke status before re-verifying.',
+        },
       },
       additionalProperties: false,
     },
@@ -318,7 +323,18 @@ export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer 
         verificationCapture:
           typeof args.verificationCapture === 'string' ? args.verificationCapture : undefined,
       });
-      return jsonText({ ok: true, ...res });
+      let verifyResult: { ok: boolean; exitCode: number; summary: string } | undefined;
+      if (args.runVerify === true) {
+        const vr = await backend.runAction('verify', {});
+        const summary = (vr.ok ? vr.stdout : vr.stderr || vr.stdout)
+          .split(/\r?\n/)
+          .filter((l) => l.trim().length > 0)
+          .slice(-4)
+          .join(' | ')
+          .slice(0, 240);
+        verifyResult = { ok: vr.ok, exitCode: vr.exitCode, summary };
+      }
+      return jsonText({ ok: true, ...res, ...(verifyResult ? { verify: verifyResult } : {}) });
     },
   });
 

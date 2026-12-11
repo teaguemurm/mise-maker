@@ -30,6 +30,11 @@
     "play": [
       "node",
       "play.mjs"
+    ],
+    "verify": [
+      "node",
+      "-e",
+      "const fs=require('fs'); for (const f of ['data/movement.json','data/combat/weapons.json','data/combat/enemies.json','data/levels/stage_01.json']) JSON.parse(fs.readFileSync(f,'utf8')); console.log('Cinder Hop JSON data smoke check OK');"
     ]
   },
   "demo": {

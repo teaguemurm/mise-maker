@@ -53,9 +53,10 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
       await gamePage.waitForTimeout(350);
       await gamePage.close();
 
-      // Director's Console Captures tab should receive the new playtest capture live via SSE
+      // Director's Console Captures tab should receive the new playtest capture live via SSE (with Repro State!)
       await expect(page.getByText(/cinder_hop_20\d+/i).first()).toBeVisible({ timeout: 8000 });
       await page.getByText(/cinder_hop_20\d+/i).first().click();
+      await expect(page.getByTestId('capture-repro-pill')).toBeVisible();
 
       // Drag a marquee crop box across the rendered screenshot
       const stageImg = page.getByTestId('capture-stage-img');
@@ -123,8 +124,11 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
       expect(imgBlock).toBeTruthy();
       expect(imgBlock!.mimeType).toBe('image/png');
       expect((imgBlock!.data || '').length).toBeGreaterThan(50);
+      const metaText = inspectResult.content.find((b) => b.type === 'text')?.text || '{}';
+      const inspectedPayload = JSON.parse(metaText) as { meta?: { repro?: { seed?: number } } };
+      expect(inspectedPayload.meta?.repro?.seed).toBe(42);
 
-      // Call review_mark_addressed via MCP and confirm agent_fix is recorded
+      // Call review_mark_addressed via MCP with verificationCapture + runVerify=true
       const markResult = await callMcp<{ content: Array<{ text: string }> }>('tools/call', {
         name: 'review_mark_addressed',
         arguments: {
@@ -132,14 +136,38 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
           key: capRel,
           annotationId: annId,
           summary: 'Adjusted ledge collider inset by 2px.',
+          verificationCapture: capRel,
+          runVerify: true,
         },
       });
       const marked = JSON.parse(markResult.content[0].text) as {
         ok: boolean;
-        updated: { agent_fix: { summary: string } };
+        updated: { agent_fix: { summary: string; verification_capture?: string } };
+        verify?: { ok: boolean };
       };
       expect(marked.ok).toBe(true);
       expect(marked.updated.agent_fix.summary).toBe('Adjusted ledge collider inset by 2px.');
+      expect(marked.updated.agent_fix.verification_capture).toBe(capRel);
+      expect(marked.verify?.ok).toBe(true);
+
+      // Live SSE updates the two-bucket Re-Verify badge & inline AgentFixBanner without page reload
+      await expect(page.getByTestId('reverify-badge')).toBeVisible({ timeout: 8000 });
+      await expect(page.getByTestId('agent-fix-banner').first()).toBeVisible();
+
+      // Open Before / After Swipe Comparison and toggle Side-by-Side
+      await page.getByTestId('agent-fix-banner').first().getByRole('button', { name: 'Compare Before/After' }).click();
+      await expect(page.getByTestId('capture-compare-swipe')).toBeVisible();
+      await page.getByTestId('capture-compare-mode-side').click();
+      await expect(page.getByTestId('capture-compare-side')).toBeVisible();
+      await page.getByTestId('capture-compare-toggle').click();
+
+      // Open Human <-> Agent Review Queue drawer, verify smoke check Passed, and Approve ✓
+      await page.getByTestId('topbar-review-queue-btn').click();
+      await expect(page.getByTestId('review-inbox-drawer')).toBeVisible();
+      await expect(page.getByTestId('inbox-smoke-bar')).toContainText('Passed');
+      await expect(page.getByTestId('review-inbox-drawer')).toContainText('Adjusted ledge collider inset by 2px.');
+      await page.getByTestId('review-inbox-drawer').getByRole('button', { name: 'Approve ✓' }).first().click();
+      await expect(page.getByTestId('reverify-badge')).toHaveCount(0, { timeout: 8000 });
 
       watcher.assertClean();
     } finally {

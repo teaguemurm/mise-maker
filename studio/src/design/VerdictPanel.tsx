@@ -1,5 +1,6 @@
 import React from 'react';
-import type { AssetModality, PreviousNote, ReviewStatus } from '../shared/types.ts';
+import type { AgentFixMetadata, AssetModality, PreviousNote, ReviewStatus } from '../shared/types.ts';
+import { AgentFixBanner } from './AgentFixBanner.tsx';
 import { Disclosure } from './Disclosure.tsx';
 
 const VISUAL_TIERS = [
@@ -60,6 +61,7 @@ export interface VerdictPanelProps {
   tagsOverride?: string[];
   showTargetTier?: boolean;
   previousNotes?: PreviousNote[];
+  agentFix?: AgentFixMetadata;
   onChange: (patch: {
     status?: ReviewStatus;
     tags?: string[];
@@ -81,6 +83,7 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
   tagsOverride,
   showTargetTier = true,
   previousNotes = [],
+  agentFix,
   onChange,
   extra,
 }) => {
@@ -107,6 +110,14 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
           </div>
         )}
       </div>
+
+      <AgentFixBanner
+        status={status}
+        agentFix={agentFix}
+        compact
+        onApprove={() => onChange({ status: 'approved' })}
+        onReopen={() => onChange({ status: 'edit' })}
+      />
 
       {/* Verdict Buttons */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Disclosure } from './Disclosure.tsx';
 import {
   AUDIO_DEFAULT_TIERS,
   AUDIO_SCOPE_OPTIONS,
@@ -71,6 +72,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedPath, setCopiedPath] = useState(false);
   const [switchingToNew, setSwitchingToNew] = useState(false);
+  const [pickingDirTarget, setPickingDirTarget] = useState<'parent' | 'library' | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Reset wizard whenever opened fresh
@@ -91,6 +93,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
     setCopiedPrompt(false);
     setCopiedPath(false);
     setSwitchingToNew(false);
+    setPickingDirTarget(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -246,6 +249,55 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
       ...prev,
       referenceFiles: (prev.referenceFiles || []).filter((_, idx) => idx !== index),
     }));
+  };
+
+  const handleBrowseParentDir = async () => {
+    setPickingDirTarget('parent');
+    setError(null);
+    try {
+      const picked = await projectsApi.pickDirectory({
+        prompt: 'Select Parent Folder for New Game',
+        defaultPath: form.parentDir.trim() || projectsApi.defaultParentDir || undefined,
+      });
+      if (picked) {
+        setForm((prev) => ({ ...prev, parentDir: picked }));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPickingDirTarget(null);
+    }
+  };
+
+  const handleBrowseLocalLibrary = async () => {
+    setPickingDirTarget('library');
+    setError(null);
+    try {
+      const picked = await projectsApi.pickDirectory({
+        prompt: 'Select Local Asset Library Folder',
+        defaultPath:
+          (form.sourcing.local_library_path || '').trim() ||
+          projectsApi.defaultLocalLibraryPath ||
+          projectsApi.defaultParentDir ||
+          undefined,
+      });
+      if (picked) {
+        setForm((prev) => ({
+          ...prev,
+          sourcing: {
+            ...prev.sourcing,
+            local_library_path: picked,
+            allow_local_library: true,
+          },
+          defaultVisualTier: 'tier0-local-library',
+          defaultAudioTier: 'tier0-local-library',
+        }));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPickingDirTarget(null);
+    }
   };
 
   const handleCreate = async () => {
@@ -494,16 +546,35 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                       border: '1px solid var(--border-subtle)',
                     }}
                   >
-                    <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: 'var(--text-secondary)' }}>
-                      Parent Directory
-                      <input
-                        type="text"
-                        className="mono"
-                        value={form.parentDir}
-                        onChange={(e) => setForm((prev) => ({ ...prev, parentDir: e.target.value }))}
-                        style={{ fontSize: 11.5 }}
-                      />
-                    </label>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <label htmlFor="new-game-parent-dir" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                        Parent Directory
+                      </label>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <input
+                          id="new-game-parent-dir"
+                          type="text"
+                          className="mono"
+                          value={form.parentDir}
+                          onChange={(e) => setForm((prev) => ({ ...prev, parentDir: e.target.value }))}
+                          style={{ flex: 1, fontSize: 11.5 }}
+                        />
+                        <button
+                          type="button"
+                          className="ghost"
+                          disabled={pickingDirTarget !== null}
+                          onClick={() => void handleBrowseParentDir()}
+                          style={{
+                            padding: '4px 9px',
+                            fontSize: 11,
+                            border: '1px solid var(--border-subtle)',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {pickingDirTarget === 'parent' ? 'Choosing…' : 'Browse…'}
+                        </button>
+                      </div>
+                    </div>
                     <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: 'var(--text-secondary)' }}>
                       Folder Slug
                       <input
@@ -576,38 +647,47 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
                     <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-primary)' }}>
-                      Studio Modules
+                      Core Workspaces (Always On)
                     </span>
                     <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                      Always on: <strong>Assets</strong> · <strong>Tuning</strong> · <strong>Captures</strong> · <strong>Settings</strong>
+                      <strong>Assets</strong> · <strong>Tuning</strong> · <strong>Captures</strong> · <strong>Performance</strong> · <strong>Settings</strong>
                     </span>
                   </div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, alignItems: 'center' }}>
-                    <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Specialized labs:</span>
-                    {OPTIONAL_TABS.map((t) => {
-                      const checked = form.tabs.includes(t.id);
-                      return (
-                        <button
-                          key={t.id}
-                          type="button"
-                          title={t.hint}
-                          onClick={() => toggleOptionalTab(t.id)}
-                          style={{
-                            fontSize: 11.5,
-                            padding: '4px 9px',
-                            borderRadius: 'var(--radius-sm)',
-                            background: checked ? 'var(--accent-soft)' : 'var(--bg-panel)',
-                            borderColor: checked ? 'rgba(240, 136, 62, 0.55)' : 'var(--border-subtle)',
-                            color: checked ? 'var(--accent)' : 'var(--text-secondary)',
-                            fontWeight: checked ? 600 : 400,
-                          }}
-                        >
-                          {checked ? '✓ ' : '+ '}
-                          {t.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <Disclosure
+                    title={`Optional Starter Labs (Examples${OPTIONAL_TABS.filter((t) => form.tabs.includes(t.id)).length > 0 ? ` · ${OPTIONAL_TABS.filter((t) => form.tabs.includes(t.id)).length} selected` : ''})`}
+                    defaultOpen={false}
+                  >
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4 }}>
+                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        Leave unchecked to start clean — you can toggle these anytime in Settings or let your agent author tailored tabs in <span className="mono">.director/tabs/*.tsx</span>.
+                      </span>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, alignItems: 'center' }}>
+                        {OPTIONAL_TABS.map((t) => {
+                          const checked = form.tabs.includes(t.id);
+                          return (
+                            <button
+                              key={t.id}
+                              type="button"
+                              title={t.hint}
+                              onClick={() => toggleOptionalTab(t.id)}
+                              style={{
+                                fontSize: 11.5,
+                                padding: '4px 9px',
+                                borderRadius: 'var(--radius-sm)',
+                                background: checked ? 'var(--accent-soft)' : 'var(--bg-panel)',
+                                borderColor: checked ? 'rgba(240, 136, 62, 0.55)' : 'var(--border-subtle)',
+                                color: checked ? 'var(--accent)' : 'var(--text-secondary)',
+                                fontWeight: checked ? 600 : 400,
+                              }}
+                            >
+                              {checked ? '✓ ' : '+ '}
+                              {t.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </Disclosure>
                 </div>
               </div>
 
@@ -728,32 +808,49 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
-                    <label style={{ fontSize: 12, fontWeight: 600 }}>Local Asset Library Folder (Optional — Scanned First)</label>
+                    <label htmlFor="new-game-local-library" style={{ fontSize: 12, fontWeight: 600 }}>Local Asset Library Folder (Optional — Scanned First)</label>
                     <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                       Pre-indexed into <span className="mono">docs/local_asset_inventory.json</span>
                     </span>
                   </div>
-                  <input
-                    type="text"
-                    className="mono"
-                    placeholder="e.g. ~/GameAssets or ~/Downloads/kenney-packs (leave blank to skip)"
-                    value={form.sourcing.local_library_path || ''}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      const hasPath = Boolean(val.trim());
-                      setForm((prev) => ({
-                        ...prev,
-                        sourcing: {
-                          ...prev.sourcing,
-                          local_library_path: val,
-                          allow_local_library: hasPath,
-                        },
-                        defaultVisualTier: hasPath ? 'tier0-local-library' : prev.defaultVisualTier,
-                        defaultAudioTier: hasPath ? 'tier0-local-library' : prev.defaultAudioTier,
-                      }));
-                    }}
-                    style={{ width: '100%', fontSize: 11.5, padding: '6px 9px' }}
-                  />
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input
+                      id="new-game-local-library"
+                      type="text"
+                      className="mono"
+                      placeholder="e.g. ~/GameAssets or ~/Downloads/kenney-packs (leave blank to skip)"
+                      value={form.sourcing.local_library_path || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const hasPath = Boolean(val.trim());
+                        setForm((prev) => ({
+                          ...prev,
+                          sourcing: {
+                            ...prev.sourcing,
+                            local_library_path: val,
+                            allow_local_library: hasPath,
+                          },
+                          defaultVisualTier: hasPath ? 'tier0-local-library' : prev.defaultVisualTier,
+                          defaultAudioTier: hasPath ? 'tier0-local-library' : prev.defaultAudioTier,
+                        }));
+                      }}
+                      style={{ flex: 1, fontSize: 11.5, padding: '6px 9px' }}
+                    />
+                    <button
+                      type="button"
+                      className="ghost"
+                      disabled={pickingDirTarget !== null}
+                      onClick={() => void handleBrowseLocalLibrary()}
+                      style={{
+                        padding: '6px 11px',
+                        fontSize: 11.5,
+                        border: '1px solid var(--border-subtle)',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {pickingDirTarget === 'library' ? 'Choosing…' : 'Browse…'}
+                    </button>
+                  </div>
                   <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                     Point to a folder of existing packs, sprites, or SFX on your machine. During onboarding your agent scans &amp; reuses these first before downloading or generating anything new.
                   </span>

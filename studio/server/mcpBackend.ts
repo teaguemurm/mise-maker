@@ -250,6 +250,7 @@ export interface InProcessSidecarHandles {
   getLivePerfBuffer: () => LivePerfBuffer;
   switchProject: (gameDir: string) => Promise<{ config: StudioConfig; projects: ProjectsListPayload }>;
   broadcastCaptureUpdate: (rel: string) => void;
+  broadcastLedgerUpdate?: () => void;
   apiPort: number;
 }
 
@@ -398,6 +399,7 @@ export class InProcessSidecarBackend implements McpBackend {
   async markAddressed(payload: MarkAddressedPayload) {
     const ctx = this.requireCtx();
     const { updated } = markLedgerItemAddressed(ctx, this.h.getCache(), payload);
+    this.h.broadcastLedgerUpdate?.();
     return { updated };
   }
 
@@ -451,7 +453,11 @@ export class InProcessSidecarBackend implements McpBackend {
 
   async runAction(action: string, params: Record<string, unknown> = {}): Promise<CommandResult> {
     const ctx = this.requireCtx();
-    return runAllowlistedCommand(ctx, this.h.getCache(), action, params);
+    const res = await runAllowlistedCommand(ctx, this.h.getCache(), action, params);
+    if (action === 'verify' || action === 'linter' || action === 'rescan' || action === 'promote-seed') {
+      this.h.broadcastLedgerUpdate?.();
+    }
+    return res;
   }
 
   async listGameData() {

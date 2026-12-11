@@ -1,4 +1,5 @@
 import React from 'react';
+import type { ProjectSummary } from '../shared/types.ts';
 import type { ProjectsApi } from './useProjects.ts';
 
 export interface WelcomeScreenProps {
@@ -6,6 +7,7 @@ export interface WelcomeScreenProps {
   onOpenNewGame: () => void;
   onOpenAttachProject: () => void;
   onSwitchProject: (gameDir: string) => Promise<void>;
+  onRequestRemoveProject: (project: ProjectSummary) => void;
 }
 
 function formatStrategyBadge(strategy?: 'open-source' | 'generated' | 'mixed'): { label: string; className: string } | null {
@@ -20,6 +22,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   onOpenNewGame,
   onOpenAttachProject,
   onSwitchProject,
+  onRequestRemoveProject,
 }) => {
   const userProjects = projectsApi.projects.filter((p) => !p.isExample);
   const bundledDemos = projectsApi.projects.filter((p) => p.isExample);
@@ -142,29 +145,65 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             </strong>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {userProjects.map((p) => (
-                <button
+                <div
                   key={p.gameDir}
-                  type="button"
-                  className="ghost"
-                  onClick={() => void onSwitchProject(p.gameDir)}
                   style={{
-                    justifyContent: 'space-between',
-                    padding: '8px 10px',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: 'var(--radius-sm)',
-                    textAlign: 'left',
+                    display: 'flex',
+                    alignItems: 'stretch',
+                    gap: 6,
                   }}
                 >
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    <strong style={{ fontSize: 13 }}>{p.title}</strong>
-                    <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      {p.gameDir}
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() => void onSwitchProject(p.gameDir)}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      justifyContent: 'space-between',
+                      padding: '8px 10px',
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: 'var(--radius-sm)',
+                      textAlign: 'left',
+                    }}
+                  >
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                      <strong style={{ fontSize: 13 }}>{p.title}</strong>
+                      <span
+                        className="mono"
+                        style={{
+                          fontSize: 11,
+                          color: 'var(--text-muted)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {p.gameDir}
+                      </span>
+                    </div>
+                    <span className="mono" style={{ fontSize: 11, color: 'var(--accent-cyan)', flexShrink: 0 }}>
+                      Open →
                     </span>
-                  </div>
-                  <span className="mono" style={{ fontSize: 11, color: 'var(--accent-cyan)' }}>
-                    Open →
-                  </span>
-                </button>
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost"
+                    aria-label={`Remove ${p.title}`}
+                    title={`Remove ${p.title} from Console…`}
+                    onClick={() => onRequestRemoveProject(p)}
+                    style={{
+                      padding: '0 10px',
+                      fontSize: 11.5,
+                      color: 'var(--text-muted)',
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: 'var(--radius-sm)',
+                      flexShrink: 0,
+                    }}
+                  >
+                    Remove
+                  </button>
+                </div>
               ))}
             </div>
           </div>
@@ -224,6 +263,31 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                       <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
                         {p.demo?.tagline || p.genre}
                       </span>
+                      {p.project === 'cinder-hop' && (
+                        <div
+                          data-testid="cinder-hop-quick-tour"
+                          style={{
+                            marginTop: 4,
+                            padding: '6px 8px',
+                            borderRadius: 5,
+                            background: 'rgba(88, 209, 235, 0.08)',
+                            border: '1px solid rgba(88, 209, 235, 0.25)',
+                            fontSize: 10.5,
+                            color: 'var(--text-secondary)',
+                            lineHeight: 1.45,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 2,
+                          }}
+                        >
+                          <strong style={{ fontSize: 10, color: 'var(--accent-cyan)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                            60-Second Tour
+                          </strong>
+                          <span>1. Hit <strong>▶ Play</strong> in the top bar</span>
+                          <span>2. Press <span className="kbd">\</span> in-game to snap a capture</span>
+                          <span>3. Open <strong>Captures</strong> &amp; drag-crop an issue</span>
+                        </div>
+                      )}
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
                       <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>

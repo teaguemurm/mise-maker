@@ -529,8 +529,10 @@ export class DesignDocsWatcher {
   rebind(nextCtx: ResolvedStudioContext | null): void {
     this.ctx = nextCtx;
     this.stopWatching();
-    this.startWatching();
-    this.broadcast({ type: 'rebound', ts: Date.now() });
+    if (nextCtx) {
+      this.startWatching();
+      this.broadcast({ type: 'rebound', ts: Date.now() });
+    }
   }
 
   addClient(req: http.IncomingMessage, res: http.ServerResponse): void {

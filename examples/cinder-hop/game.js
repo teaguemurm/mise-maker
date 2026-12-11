@@ -77,14 +77,19 @@ async function loadData(resetWorld = true) {
 }
 
 function resetEntities() {
+  const params = new URLSearchParams(window.location.search);
   const spawn = state.level.entities.find((e) => e.kind === 'spawn') || { col: 2, row: 10 };
   const enemyEnt = state.level.entities.find((e) => e.kind === 'enemy') || { col: 15, row: 10 };
   const eDef = state.enemies.enemies[0];
+  state.seed = Number(params.get('seed')) || 42;
   state.won = false;
   state.bolts = [];
+  const startX = Number.isFinite(Number(params.get('x'))) && params.has('x') ? Number(params.get('x')) : spawn.col * TILE + 6;
+  const startY = Number.isFinite(Number(params.get('y'))) && params.has('y') ? Number(params.get('y')) : spawn.row * TILE;
+  const startHp = Number.isFinite(Number(params.get('hp'))) && params.has('hp') ? Number(params.get('hp')) : 100;
   state.player = {
-    x: spawn.col * TILE + 6,
-    y: spawn.row * TILE,
+    x: startX,
+    y: startY,
     w: 20,
     h: 28,
     vx: 0,
@@ -97,7 +102,7 @@ function resetEntities() {
     dashCd: 0,
     slashCd: 0,
     boltCd: 0,
-    hp: 100,
+    hp: startHp,
     maxHp: 100,
     animT: 0,
     invuln: 0,
@@ -184,6 +189,22 @@ async function sendCapture(pausedOnCapture = false) {
       state: p.dashTime > 0 ? 'dash' : !p.grounded ? 'jump' : state.slashFx > 0 ? 'slash' : 'run',
     } : undefined,
     entities: k && k.alive ? [{ id: k.id, kind: 'enemy', x: Math.round(k.x + k.w / 2), y: Math.round(k.y + k.h / 2), hp: k.hp }] : [],
+    repro: {
+      seed: state.seed || 42,
+      url_params: p
+        ? {
+            seed: String(state.seed || 42),
+            x: String(Math.round(p.x)),
+            y: String(Math.round(p.y)),
+            hp: String(Math.round(p.hp)),
+          }
+        : undefined,
+      state: {
+        level_id: state.level?.id || 'stage_01',
+        player: p ? { x: Math.round(p.x), y: Math.round(p.y), vx: Math.round(p.vx), vy: Math.round(p.vy), hp: p.hp, grounded: p.grounded } : null,
+        knight: k ? { x: Math.round(k.x), y: Math.round(k.y), hp: k.hp, alive: k.alive } : null,
+      },
+    },
   };
   try {
     const resp = await fetch(`${DIRECTOR_API}/api/captures/ingest`, {

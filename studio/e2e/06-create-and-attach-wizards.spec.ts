@@ -63,15 +63,27 @@ test.describe('Create New Game & Attach Existing Project Wizards', () => {
       await page.getByRole('button', { name: /Switch Console to Nebula Drift/i }).click();
       await page.getByRole('button', { name: 'Done' }).click();
       await expect(page.getByTestId('rail-tab-assets')).toBeVisible();
+      // New games default cleanly to the 5 Core Workspaces only (no Genre Labs enabled by default)
+      await expect(page.getByTestId('rail-tab-tuning')).toBeVisible();
+      await expect(page.getByTestId('rail-tab-captures')).toBeVisible();
+      await expect(page.getByTestId('rail-tab-performance')).toBeVisible();
+      await expect(page.getByTestId('rail-tab-balance')).toHaveCount(0);
+      await expect(page.getByTestId('rail-tab-simulations')).toHaveCount(0);
 
-      // 2. Open Attach Existing Project from the Project Switcher dropdown
+      // 2. Open Attach Existing Project from the Project Switcher dropdown and pick folder via Browse…
+      await page.route('**/api/system/pick-directory', async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ ok: true, path: existingDir, cancelled: false }),
+        });
+      });
+
       await page.getByRole('button', { name: /Nebula Drift/i }).first().click();
       await page.getByRole('button', { name: /Attach Existing Folder/i }).click();
       await expect(page.getByText('Attach Existing Game Folder')).toBeVisible();
 
-      const folderInput = page.locator('form input[type="text"]').first();
-      await folderInput.fill(existingDir);
-      await page.getByRole('button', { name: 'Inspect' }).click();
+      await page.getByRole('button', { name: 'Browse…' }).first().click();
 
       await expect(page.getByRole('button', { name: 'Attach & Get Integration Prompt' })).toBeVisible();
       await page.getByRole('button', { name: 'Attach & Get Integration Prompt' }).click();
@@ -89,6 +101,27 @@ test.describe('Create New Game & Attach Existing Project Wizards', () => {
       expect(directorDoc).toContain('tabMeta.mcp');
 
       await page.getByRole('button', { name: /Open Project in Console/i }).click();
+
+      // 3. Remove active attached project via Project Switcher (keep files on disk) -> returns to Welcome Launcher
+      await page.getByRole('button', { name: /Legacy Game/i }).first().click();
+      await page.getByRole('button', { name: 'Remove Legacy Game' }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await page.getByRole('button', { name: 'Remove Project' }).click();
+
+      await expect(page.getByTestId('welcome-screen')).toBeVisible({ timeout: 10_000 });
+      expect(fs.existsSync(path.join(existingDir, 'studio.config.json'))).toBe(true);
+      await expect(page.getByRole('button', { name: 'Remove Legacy Game' })).toHaveCount(0);
+
+      // 4. Remove created project from Welcome Launcher with "Also delete studio.config.json"
+      await page.getByRole('button', { name: 'Remove Nebula Drift' }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await page.getByRole('checkbox').check();
+      await page.getByRole('button', { name: 'Remove & Delete Config' }).click();
+
+      await expect(page.getByRole('button', { name: 'Remove Nebula Drift' })).toHaveCount(0);
+      expect(fs.existsSync(path.join(createdDir, 'studio.config.json'))).toBe(false);
+      expect(fs.existsSync(path.join(createdDir, 'AGENTS.md'))).toBe(true);
+
       watcher.assertClean();
     } finally {
       await switchSidecarProject(path.join(TOOL_ROOT, 'examples', 'cinder-hop')).catch(() => {});

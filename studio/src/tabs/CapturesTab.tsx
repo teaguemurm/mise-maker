@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AgentFixBanner } from '../design/AgentFixBanner.tsx';
 import type { StageBackdrop } from '../design/CanvasStage.tsx';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
+import { Disclosure } from '../design/Disclosure.tsx';
 import { Lightbox } from '../design/Lightbox.tsx';
 import { PopoverMenu } from '../design/PopoverMenu.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
@@ -38,6 +40,7 @@ const QUICK_TAGS = [
 
 type FilterMode = 'all' | 'unreviewed' | 'open' | 'approved';
 type StageTool = 'crop' | 'pan';
+type CompareMode = 'off' | 'swipe' | 'side-by-side';
 type DragAction =
   | { kind: 'new'; startX: number; startY: number; curX: number; curY: number }
   | { kind: 'move'; annId: string; startX: number; startY: number; orig: CaptureCropRect }
@@ -182,6 +185,11 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [confirmDeleteRel, setConfirmDeleteRel] = useState<string | null>(null);
   const [recordingHotkey, setRecordingHotkey] = useState<'silent' | 'pause' | null>(null);
+  const [compareMode, setCompareMode] = useState<CompareMode>('off');
+  const [compareAfterRel, setCompareAfterRel] = useState<string>('');
+  const [swipePct, setSwipePct] = useState<number>(50);
+  const [recapturing, setRecapturing] = useState(false);
+  const [reproCopied, setReproCopied] = useState(false);
 
   // Local editable drafts for smooth typing
   const [wholeNoteDraft, setWholeNoteDraft] = useState('');
@@ -309,7 +317,8 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         filterMode === 'open' &&
         openAnns === 0 &&
         c.review.status !== 'edit' &&
-        c.review.status !== 'redo'
+        c.review.status !== 'redo' &&
+        c.review.status !== 're-review'
       ) {
         return false;
       }
@@ -344,6 +353,8 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     setConfirmDeleteRel(null);
     setPan({ x: 0, y: 0 });
     setFitMode(true);
+    setCompareMode('off');
+    setSwipePct(50);
     setWholeNoteDraft(selected?.review.note || '');
     const map: Record<string, string> = {};
     for (const a of selected?.review.annotations || []) {
@@ -351,6 +362,71 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     }
     setAnnNoteDrafts(map);
   }, [selected?.rel]);
+
+  const suggestedAfterRel = useMemo(() => {
+    if (!selected) return '';
+    if (selected.review.agent_fix?.verification_capture) {
+      return selected.review.agent_fix.verification_capture;
+    }
+    const annFix = (selected.review.annotations || []).find(
+      (a) => a.agent_fix?.verification_capture
+    );
+    if (annFix?.agent_fix?.verification_capture) {
+      return annFix.agent_fix.verification_capture;
+    }
+    const other = mergedCaptures.find((c) => c.rel !== selected.rel);
+    return other?.rel || '';
+  }, [selected, mergedCaptures]);
+
+  const effectiveCompareAfterRel = useMemo(() => {
+    if (compareAfterRel && mergedCaptures.some((c) => c.rel === compareAfterRel)) {
+      return compareAfterRel;
+    }
+    return suggestedAfterRel;
+  }, [compareAfterRel, mergedCaptures, suggestedAfterRel]);
+
+  const openCompare = useCallback(
+    (targetAfterRel?: string, mode: 'swipe' | 'side-by-side' = 'swipe') => {
+      const resolved = targetAfterRel?.trim() || suggestedAfterRel;
+      if (resolved) setCompareAfterRel(resolved);
+      setCompareMode(mode);
+      setSwipePct(50);
+    },
+    [suggestedAfterRel]
+  );
+
+  const handleRecaptureAndCompare = useCallback(async () => {
+    if (!selected) return;
+    setRecapturing(true);
+    try {
+      if (bevyApi.connected && selected.meta?.camera) {
+        const cam = selected.meta.camera;
+        await bevyApi.teleportCamera(cam.x, cam.y, cam.zoom);
+      }
+      const resp = await fetch('/api/captures/snap', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          label: `verify_${selected.name.replace(/\.[^.]+$/, '')}`,
+          pause: false,
+        }),
+      });
+      if (!resp.ok) {
+        showBanner('Live re-capture failed (is the game bridge connected?)');
+        return;
+      }
+      const data = (await resp.json()) as { rel?: string };
+      await fetchCaptures(selected.rel, false);
+      if (data.rel) {
+        setCompareAfterRel(data.rel);
+        setCompareMode('swipe');
+        setSwipePct(50);
+        showBanner(`Captured verification frame: ${data.rel}`);
+      }
+    } finally {
+      setRecapturing(false);
+    }
+  }, [selected, bevyApi, fetchCaptures, showBanner]);
 
   useEffect(() => {
     annNoteDraftsRef.current = annNoteDrafts;
@@ -1036,30 +1112,34 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 3, minWidth: 0 }}>
-          <button
-            className={tool === 'crop' ? 'active' : 'ghost'}
-            onClick={() => setTool('crop')}
-            title="Drag anywhere on screenshot to crop & comment (X)"
-            style={{ fontSize: 11, padding: '3px 7px', whiteSpace: 'nowrap' }}
-          >
-            ⬚ Crop
-          </button>
-          <button
-            className={tool === 'pan' ? 'active' : 'ghost'}
-            onClick={() => setTool('pan')}
-            title="Drag to pan canvas (H or hold Space)"
-            style={{ fontSize: 11, padding: '3px 7px', whiteSpace: 'nowrap' }}
-          >
-            ✋ Pan
-          </button>
-          <span style={{ width: 1, height: 15, background: 'var(--border-subtle)', margin: '0 2px', flexShrink: 0 }} />
-          <button
-            className={showBoxes ? 'active' : 'ghost'}
-            onClick={() => setShowBoxes((v) => !v)}
-            style={{ fontSize: 11, padding: '3px 7px', whiteSpace: 'nowrap' }}
-          >
-            Boxes ({annotations.length})
-          </button>
+          {compareMode === 'off' ? (
+            <>
+              <button
+                className={tool === 'crop' ? 'active' : 'ghost'}
+                onClick={() => setTool('crop')}
+                title="Drag anywhere on screenshot to crop & comment (X)"
+                style={{ fontSize: 11, padding: '3px 7px', whiteSpace: 'nowrap' }}
+              >
+                ⬚ Crop
+              </button>
+              <button
+                className={tool === 'pan' ? 'active' : 'ghost'}
+                onClick={() => setTool('pan')}
+                title="Drag to pan canvas (H or hold Space)"
+                style={{ fontSize: 11, padding: '3px 7px', whiteSpace: 'nowrap' }}
+              >
+                ✋ Pan
+              </button>
+              <span style={{ width: 1, height: 15, background: 'var(--border-subtle)', margin: '0 2px', flexShrink: 0 }} />
+              <button
+                className={showBoxes ? 'active' : 'ghost'}
+                onClick={() => setShowBoxes((v) => !v)}
+                style={{ fontSize: 11, padding: '3px 7px', whiteSpace: 'nowrap' }}
+              >
+                Boxes ({annotations.length})
+              </button>
+            </>
+          ) : null}
           <button
             className={pixelCrisp ? 'active' : 'ghost'}
             onClick={() => setPixelCrisp((v) => !v)}
@@ -1068,6 +1148,85 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
           >
             Crisp
           </button>
+
+          {selected && (mergedCaptures.length > 1 || Boolean(suggestedAfterRel)) && (
+            <>
+              <span style={{ width: 1, height: 15, background: 'var(--border-subtle)', margin: '0 2px', flexShrink: 0 }} />
+              <button
+                type="button"
+                data-testid="capture-compare-toggle"
+                className={compareMode !== 'off' ? 'active' : 'ghost'}
+                onClick={() => {
+                  if (compareMode === 'off') openCompare(effectiveCompareAfterRel, 'swipe');
+                  else setCompareMode('off');
+                }}
+                title="Compare Before vs. After capture with swipe slider or side-by-side"
+                style={{
+                  fontSize: 11,
+                  padding: '3px 8px',
+                  whiteSpace: 'nowrap',
+                  color: compareMode !== 'off' ? 'var(--accent-cyan)' : undefined,
+                }}
+              >
+                ⇄ {compareMode === 'off' ? 'Compare' : 'Exit Compare'}
+              </button>
+              {compareMode !== 'off' && (
+                <>
+                  <button
+                    type="button"
+                    data-testid="capture-compare-mode-swipe"
+                    className={compareMode === 'swipe' ? 'active' : 'ghost'}
+                    onClick={() => setCompareMode('swipe')}
+                    style={{ fontSize: 10.5, padding: '2px 7px', whiteSpace: 'nowrap' }}
+                  >
+                    Swipe
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="capture-compare-mode-side"
+                    className={compareMode === 'side-by-side' ? 'active' : 'ghost'}
+                    onClick={() => setCompareMode('side-by-side')}
+                    style={{ fontSize: 10.5, padding: '2px 7px', whiteSpace: 'nowrap' }}
+                  >
+                    Side-by-Side
+                  </button>
+                  <select
+                    data-testid="capture-compare-select"
+                    value={effectiveCompareAfterRel}
+                    onChange={(e) => setCompareAfterRel(e.target.value)}
+                    title="Select After capture to compare against"
+                    style={{ fontSize: 11, padding: '2px 6px', maxWidth: 165 }}
+                  >
+                    {mergedCaptures.map((c) => {
+                      const isAgentVer =
+                        c.rel === selected.review.agent_fix?.verification_capture ||
+                        (selected.review.annotations || []).some(
+                          (a) => a.agent_fix?.verification_capture === c.rel
+                        );
+                      return (
+                        <option key={c.rel} value={c.rel}>
+                          {isAgentVer ? `★ ${c.name} (Agent Fix)` : c.name}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </>
+              )}
+            </>
+          )}
+
+          {bevyApi.connected && selected && (
+            <button
+              type="button"
+              className="ghost"
+              disabled={recapturing}
+              onClick={() => void handleRecaptureAndCompare()}
+              title="Re-capture at saved camera pose and open Before/After comparison"
+              style={{ fontSize: 11, padding: '3px 8px', color: 'var(--accent-cyan)', whiteSpace: 'nowrap' }}
+            >
+              {recapturing ? 'Re-capturing…' : '↻ Re-Capture'}
+            </button>
+          )}
 
           {bevyApi.connected && isPaused && (
             <button
@@ -1287,6 +1446,173 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
               PNGs into <code className="mono">{config.capturesDir}</code>.
             </div>
           </div>
+        ) : compareMode !== 'off' && effectiveCompareAfterRel ? (
+          (() => {
+            const afterUrl = `/api/files/capture/${effectiveCompareAfterRel
+              .split('/')
+              .map(encodeURIComponent)
+              .join('/')}`;
+            if (compareMode === 'side-by-side') {
+              return (
+                <div
+                  data-testid="capture-compare-side"
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    padding: 16,
+                    display: 'grid',
+                    gridTemplateColumns: '1fr 1fr',
+                    gap: 12,
+                    alignItems: 'center',
+                    justifyItems: 'center',
+                    overflow: 'auto',
+                  }}
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxWidth: '100%', alignItems: 'center' }}>
+                    <span className="pill pill-edit" style={{ fontSize: 10 }}>
+                      BEFORE · {selected.name}
+                    </span>
+                    <img
+                      src={imgUrl}
+                      alt={`Before: ${selected.name}`}
+                      className={pixelCrisp ? 'pixelated' : ''}
+                      style={{ maxWidth: '100%', maxHeight: '72vh', objectFit: 'contain', borderRadius: 6, border: '1px solid var(--border-strong)' }}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxWidth: '100%', alignItems: 'center' }}>
+                    <span
+                      className="pill"
+                      style={{
+                        fontSize: 10,
+                        background: 'rgba(88, 209, 235, 0.2)',
+                        color: 'var(--accent-cyan)',
+                        borderColor: 'rgba(88, 209, 235, 0.45)',
+                      }}
+                    >
+                      AFTER · {effectiveCompareAfterRel}
+                    </span>
+                    <img
+                      src={afterUrl}
+                      alt={`After: ${effectiveCompareAfterRel}`}
+                      className={pixelCrisp ? 'pixelated' : ''}
+                      style={{ maxWidth: '100%', maxHeight: '72vh', objectFit: 'contain', borderRadius: 6, border: '1px solid rgba(88, 209, 235, 0.5)' }}
+                    />
+                  </div>
+                </div>
+              );
+            }
+            return (
+              <div
+                data-testid="capture-compare-swipe"
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 10,
+                  maxWidth: '94%',
+                  maxHeight: '94%',
+                }}
+                onMouseDown={(e) => e.stopPropagation()}
+              >
+                <div
+                  style={{
+                    position: 'relative',
+                    width: naturalSize.w ? Math.round(naturalSize.w * effectiveScale) : 'auto',
+                    height: naturalSize.h ? Math.round(naturalSize.h * effectiveScale) : 'auto',
+                    boxShadow: '0 16px 48px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(88, 209, 235, 0.35)',
+                    overflow: 'hidden',
+                    userSelect: 'none',
+                  }}
+                >
+                  {/* Before (left/full base) */}
+                  <img
+                    src={imgUrl}
+                    alt={`Before: ${selected.name}`}
+                    draggable={false}
+                    className={pixelCrisp ? 'pixelated' : ''}
+                    style={{ display: 'block', width: '100%', height: '100%', objectFit: 'contain' }}
+                  />
+                  {/* After (right reveal clipped by swipePct) */}
+                  <img
+                    src={afterUrl}
+                    alt={`After: ${effectiveCompareAfterRel}`}
+                    draggable={false}
+                    className={pixelCrisp ? 'pixelated' : ''}
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'contain',
+                      clipPath: `inset(0 0 0 ${swipePct}%)`,
+                    }}
+                  />
+                  {/* Divider line */}
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      bottom: 0,
+                      left: `${swipePct}%`,
+                      width: 2,
+                      background: 'var(--accent-cyan)',
+                      boxShadow: '0 0 10px rgba(88, 209, 235, 0.8)',
+                      pointerEvents: 'none',
+                    }}
+                  />
+                  <span
+                    style={{
+                      position: 'absolute',
+                      top: 8,
+                      left: 8,
+                      fontSize: 10,
+                      fontWeight: 700,
+                      padding: '2px 7px',
+                      borderRadius: 4,
+                      background: 'rgba(13, 15, 20, 0.85)',
+                      color: 'var(--status-edit)',
+                      border: '1px solid rgba(210, 153, 34, 0.5)',
+                    }}
+                  >
+                    BEFORE · {selected.name}
+                  </span>
+                  <span
+                    style={{
+                      position: 'absolute',
+                      top: 8,
+                      right: 8,
+                      fontSize: 10,
+                      fontWeight: 700,
+                      padding: '2px 7px',
+                      borderRadius: 4,
+                      background: 'rgba(13, 15, 20, 0.85)',
+                      color: 'var(--accent-cyan)',
+                      border: '1px solid rgba(88, 209, 235, 0.5)',
+                    }}
+                  >
+                    AFTER · {effectiveCompareAfterRel}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', maxWidth: 420 }}>
+                  <span className="mono" style={{ fontSize: 10.5, color: 'var(--status-edit)' }}>
+                    Before
+                  </span>
+                  <input
+                    data-testid="capture-compare-slider"
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={swipePct}
+                    onChange={(e) => setSwipePct(Number(e.target.value))}
+                    style={{ flex: 1 }}
+                  />
+                  <span className="mono" style={{ fontSize: 10.5, color: 'var(--accent-cyan)' }}>
+                    After ({100 - swipePct}%)
+                  </span>
+                </div>
+              </div>
+            );
+          })()
         ) : (
           <div
             ref={imgFrameRef}
@@ -1583,9 +1909,80 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                 {selected.meta.player.weapon}
               </span>
             )}
+            {selected.meta.repro && (
+              <span
+                data-testid="capture-repro-pill"
+                className="pill"
+                style={{
+                  background: 'rgba(88, 209, 235, 0.16)',
+                  color: 'var(--accent-cyan)',
+                  borderColor: 'rgba(88, 209, 235, 0.4)',
+                }}
+              >
+                Repro State{selected.meta.repro.seed !== undefined ? ` · seed ${selected.meta.repro.seed}` : ''}
+              </span>
+            )}
+          </div>
+        )}
+
+        {selected.meta?.repro && (
+          <div
+            style={{
+              padding: '7px 9px',
+              borderRadius: 'var(--radius-sm)',
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--border-subtle)',
+            }}
+          >
+            <Disclosure title="Repro State Snapshot" defaultOpen={false}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 6 }}>
+                {selected.meta.repro.replay_cmd && (
+                  <div className="mono" style={{ fontSize: 10.5, color: 'var(--accent-cyan)' }}>
+                    {selected.meta.repro.replay_cmd}
+                  </div>
+                )}
+                <pre
+                  className="mono"
+                  style={{
+                    margin: 0,
+                    padding: 7,
+                    fontSize: 10.5,
+                    maxHeight: 140,
+                    overflow: 'auto',
+                    background: 'var(--bg-input)',
+                    borderRadius: 4,
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  {JSON.stringify(selected.meta.repro, null, 2)}
+                </pre>
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => {
+                    void copyClipboardText(JSON.stringify(selected.meta!.repro, null, 2));
+                    setReproCopied(true);
+                    window.setTimeout(() => setReproCopied(false), 1600);
+                  }}
+                  style={{ fontSize: 10.5, padding: '2px 8px', alignSelf: 'flex-start' }}
+                >
+                  {reproCopied ? 'Copied Repro JSON ✓' : 'Copy Repro JSON'}
+                </button>
+              </div>
+            </Disclosure>
           </div>
         )}
       </div>
+
+      {/* Whole-Capture Agent Fix Re-Verify Banner */}
+      <AgentFixBanner
+        status={selected.review.status}
+        agentFix={selected.review.agent_fix}
+        compact
+        onApprove={() => void setWholeStatus('approved')}
+        onReopen={() => void setWholeStatus('edit')}
+        onCompareCapture={(verCap) => openCompare(verCap, 'swipe')}
+      />
 
       {/* Whole-Frame Status & General Note */}
       <div
@@ -1829,6 +2226,28 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                     </button>
                   </div>
                 </div>
+
+                {ann.status === 'open' && ann.agent_fix?.summary && (
+                  <AgentFixBanner
+                    status="re-review"
+                    agentFix={ann.agent_fix}
+                    compact
+                    approveLabel="Resolve ✓"
+                    onApprove={() =>
+                      void ledgerApi.saveCaptureAnnotation({
+                        rel: selected.rel,
+                        annotation: mergedAnn({ status: 'resolved' }),
+                      })
+                    }
+                    onReopen={() =>
+                      void ledgerApi.saveCaptureAnnotation({
+                        rel: selected.rel,
+                        annotation: mergedAnn({ status: 'open' }),
+                      })
+                    }
+                    onCompareCapture={(verCap) => openCompare(verCap, 'swipe')}
+                  />
+                )}
 
                 {/* Cropped Cutout Thumbnail */}
                 {ann.crop_image && (

@@ -560,8 +560,10 @@ export class CustomTabsWatcher {
   rebind(nextCtx: ResolvedStudioContext | null): void {
     this.stopWatchers();
     this.ctx = nextCtx;
-    if (nextCtx) this.startWatching();
-    this.broadcast({ type: 'changed', ts: Date.now() });
+    if (nextCtx) {
+      this.startWatching();
+      this.broadcast({ type: 'changed', ts: Date.now() });
+    }
   }
 
   private stopWatchers(): void {

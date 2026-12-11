@@ -2455,6 +2455,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
             status={selectedReview.status}
             tags={selectedReview.tags}
             note={selectedReview.note}
+            agentFix={selectedReview.agent_fix}
             showTargetTier={false}
             onChange={(patch) =>
               void ledgerApi.setPerfVerdict({

@@ -45,20 +45,22 @@ On a fresh checkout with no projects yet, Director's Console boots cleanly into 
 
 ## Workspaces Overview
 
-- **5 Core Workspaces (Always On):**
-  - **Assets:** 2D, 3D (`.glb`/glTF), and audio triage queue with SHA-256 automatic `re-review`, staging seed promotion, Web Audio pitch stress-tester, and alpha/tile-seam checks.
+- **5 Core Workspaces (Always On, Default for Every New Project):**
+  - **Assets:** Pure-Node 2D, 3D (`.glb`/glTF), and Web Audio triage queue with SHA-256 automatic `re-review`, staging seed promotion, pitch stress-tester, and alpha/tile-seam checks.
   - **Tuning:** Schema-agnostic editor for JSON, RON (via `data_codec`), TOML, and YAML files under `data/`.
-  - **Captures:** Live playtest screenshot inbox (`\` silent snap, `F10` pause+snap), drag-to-crop issue annotations, and screen-to-world coordinate projection via `.meta.json`.
+  - **Captures:** Live playtest screenshot inbox (`\` silent snap, `F10` pause+snap), drag-to-crop issue annotations, screen-to-world coordinate projection + optional **Repro State** snapshots, and **Before / After Swipe & Side-by-Side Comparison** for verification.
   - **Performance:** Frame-time timeline, hitch & phase attribution, live telemetry monitor (`/api/perf/ingest`), static asset/VRAM budgets, process RSS/CPU, and before/after benchmark diffs.
-  - **Settings (`,`):** Workspace module toggles, **Connect Your Agent (MCP)** snippets, custom tab prompt builder & MCP readiness badges, Local Asset Library scanner, sourcing policies (`allow_ai_generation` / Steam compliance), finishing presets, and Pack Ingest + `CREDITS.md`.
-- **7 Optional Starter Genre Labs** *(toggleable, disposable examples of how the console adapts per genre)*:
-  - **Design Audit**, **Balance & Curves**, **Simulations**, **Narrative Graph**, **2D Sprite Lab**, **2D World & Grid**, and **Action & Feel Lab**.
-- **Unlimited Per-Game Custom Tabs (`.director/tabs/*.tsx`):** Game-specific tools built by your agent and automatically exposed via MCP (`director://custom-tabs/<id>`).
+  - **Settings (`,`):** **Agent, MCP & Workspaces** (one-click MCP configs, custom tab prompt builder with 3 `@director/sdk` recipes), **Assets & Sourcing** (Local Asset Library + compliance policies), and the clearly optional **Python Finishing Add-On** (`uv`).
+- **Human ↔ Agent Review Queue (Always Visible):**
+  - Persistent two-bucket handoff badge (**Open for Agent** vs. **Ready for Your Re-Verify**) backed by `docs/review_ledger.json`, live SSE updates, `agent_fix` + `verification_capture` previews, project smoke-check status (`commands.verify`), and one-click **Approve / Re-open** — agents can never self-approve.
+- **Unlimited Per-Game Custom Tabs (`.director/tabs/*.tsx`):** Game-specific tools built by your agent using 3 starter `@director/sdk` recipes and automatically exposed via MCP (`director://custom-tabs/<id>`).
+- **Optional Starter Labs (Lazy-Loaded Examples, Off by Default):**
+  - Toggleable reference examples (**Design Audit**, **Balance & Curves**, **Simulations**, **Narrative Graph**, **2D Sprite Lab**, **2D World & Grid**, **Action & Feel Lab**) tucked inside Settings for inspiration or quick prototyping.
 
 ---
 
 ## Repository Boundary
-- **`director-console` (this repo):** Reusable web studio UI (`studio/`), local API sidecar + bundled MCP server (`studio/server/`), single-source capability registry (`studio/src/shared/capabilities.ts`), harness-agnostic agent guides (`docs/agent/`), optional Python asset finishing tools (`tools/`), and three tiny zero-dependency demo/test micro-games (`examples/`).
+- **`director-console` (this repo):** 100% Node.js web studio UI (`studio/`), local API sidecar + bundled MCP server (`studio/server/`), single-source capability registry (`studio/src/shared/capabilities.ts`), harness-agnostic agent guides (`docs/agent/`), strictly optional Python finishing add-on (`addons/python-finishing/`), and three tiny zero-dependency demo/test micro-games (`examples/`).
 - **Any Game Repo (`<game-dir>/`):** Pure game code, declarative `data/`, `assets/`, `studio.config.json`, `pipeline.config.json`, `AGENTS.md` / `CLAUDE.md`, `docs/GAME_DESIGN.md`, `docs/review_ledger.json`, `docs/captures/`, `docs/perf/`, `docs/simulations/`, and per-game custom tabs in `.director/tabs/*.tsx`.
 
 ---

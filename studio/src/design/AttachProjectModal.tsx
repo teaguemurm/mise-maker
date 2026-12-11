@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Disclosure } from './Disclosure.tsx';
 import { ENGINE_PRESETS, GENRE_PRESETS } from '../shared/projectPresets.ts';
 import type {
   AttachProjectRequest,
@@ -27,6 +28,8 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
 }) => {
   const [pathInput, setPathInput] = useState('');
   const [inspecting, setInspecting] = useState(false);
+  const [pickingFolder, setPickingFolder] = useState(false);
+  const [pickingLibrary, setPickingLibrary] = useState(false);
   const [attaching, setAttaching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [inspected, setInspected] = useState<InspectProjectResponse | null>(null);
@@ -55,6 +58,8 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
     if (!open) return;
     setPathInput('');
     setInspecting(false);
+    setPickingFolder(false);
+    setPickingLibrary(false);
     setAttaching(false);
     setError(null);
     setInspected(null);
@@ -85,13 +90,57 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
       setAssetsDir(res.detectedAssetsDir);
       setDataDir(res.detectedDataDir);
       setPlayCmdText(res.detectedPlayCmd.join(' '));
-      setSelectedLabs(res.detectedTabs.filter((t) => OPTIONAL_LAB_TABS.some((l) => l.id === t)));
+      setSelectedLabs(
+        res.hasStudioConfig
+          ? res.detectedTabs.filter((t) => OPTIONAL_LAB_TABS.some((l) => l.id === t))
+          : []
+      );
       setCreatePipelineConfig(!res.hasPipelineConfig);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setInspected(null);
     } finally {
       setInspecting(false);
+    }
+  };
+
+  const handleBrowseFolder = async () => {
+    setPickingFolder(true);
+    setError(null);
+    try {
+      const picked = await projectsApi.pickDirectory({
+        prompt: 'Select Existing Game Folder',
+        defaultPath: pathInput.trim() || projectsApi.defaultParentDir || undefined,
+      });
+      if (picked) {
+        await runInspect(picked);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPickingFolder(false);
+    }
+  };
+
+  const handleBrowseLibrary = async () => {
+    setPickingLibrary(true);
+    setError(null);
+    try {
+      const picked = await projectsApi.pickDirectory({
+        prompt: 'Select Local Asset Library Folder',
+        defaultPath:
+          localLibraryPath.trim() ||
+          projectsApi.defaultLocalLibraryPath ||
+          projectsApi.defaultParentDir ||
+          undefined,
+      });
+      if (picked) {
+        setLocalLibraryPath(picked);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPickingLibrary(false);
     }
   };
 
@@ -132,7 +181,7 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
         dataFormat,
         assetsDir: assetsDir.trim() || 'assets',
         dataDir: dataDir.trim() || 'data',
-        tabs: ['assets', 'tuning', ...selectedLabs, 'captures', 'pipeline'],
+        tabs: ['assets', 'tuning', ...selectedLabs, 'captures', 'performance', 'pipeline'],
         playCmd: playCmd.length > 0 ? playCmd : undefined,
         createPipelineConfig,
         localLibraryPath: localLibraryPath.trim() || undefined,
@@ -271,9 +320,10 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
             }}
             style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
           >
-            <label style={{ fontSize: 12, fontWeight: 600 }}>Folder Path</label>
+            <label htmlFor="attach-folder-path" style={{ fontSize: 12, fontWeight: 600 }}>Folder Path</label>
             <div style={{ display: 'flex', gap: 8 }}>
               <input
+                id="attach-folder-path"
                 type="text"
                 autoFocus
                 className="mono"
@@ -287,9 +337,24 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
                 style={{ flex: 1, fontSize: 12, padding: '7px 10px' }}
               />
               <button
+                type="button"
+                className="ghost"
+                disabled={pickingFolder || inspecting}
+                onClick={() => void handleBrowseFolder()}
+                title="Choose a folder using your system file picker"
+                style={{
+                  padding: '7px 12px',
+                  fontSize: 12,
+                  border: '1px solid var(--border-subtle)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {pickingFolder ? 'Choosing…' : 'Browse…'}
+              </button>
+              <button
                 type="submit"
                 className="primary"
-                disabled={!pathInput.trim() || inspecting}
+                disabled={!pathInput.trim() || inspecting || pickingFolder}
                 style={{ padding: '7px 14px', fontSize: 12 }}
               >
                 {inspecting ? 'Inspecting…' : 'Inspect'}
@@ -513,45 +578,74 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  Specialized Genre Labs (Core <strong>Assets</strong>, <strong>Tuning</strong>, <strong>Captures</strong>, <strong>Settings</strong> are always on):
+                  Core workspaces always on: <strong>Assets</strong> · <strong>Tuning</strong> · <strong>Captures</strong> · <strong>Performance</strong> · <strong>Settings</strong>
                 </span>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
-                  {OPTIONAL_LAB_TABS.map((lab) => {
-                    const on = selectedLabs.includes(lab.id);
-                    return (
-                      <button
-                        key={lab.id}
-                        type="button"
-                        title={lab.description}
-                        onClick={() => toggleLab(lab.id)}
-                        style={{
-                          fontSize: 11.5,
-                          padding: '4px 9px',
-                          background: on ? 'var(--accent-soft)' : 'var(--bg-panel)',
-                          borderColor: on ? 'rgba(240, 136, 62, 0.5)' : 'var(--border-subtle)',
-                          color: on ? 'var(--accent)' : 'var(--text-secondary)',
-                          fontWeight: on ? 600 : 400,
-                        }}
-                      >
-                        {on ? '✓ ' : '+ '}
-                        {lab.label}
-                      </button>
-                    );
-                  })}
-                </div>
+                <Disclosure
+                  title={`Optional Starter Labs (Examples${selectedLabs.length > 0 ? ` · ${selectedLabs.length} selected` : ''})`}
+                  defaultOpen={false}
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4 }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      Optional examples — leave unchecked to start clean and add custom tabs in <span className="mono">.director/tabs/*.tsx</span> as needed.
+                    </span>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
+                      {OPTIONAL_LAB_TABS.map((lab) => {
+                        const on = selectedLabs.includes(lab.id);
+                        return (
+                          <button
+                            key={lab.id}
+                            type="button"
+                            title={lab.description}
+                            onClick={() => toggleLab(lab.id)}
+                            style={{
+                              fontSize: 11.5,
+                              padding: '4px 9px',
+                              background: on ? 'var(--accent-soft)' : 'var(--bg-panel)',
+                              borderColor: on ? 'rgba(240, 136, 62, 0.5)' : 'var(--border-subtle)',
+                              color: on ? 'var(--accent)' : 'var(--text-secondary)',
+                              fontWeight: on ? 600 : 400,
+                            }}
+                          >
+                            {on ? '✓ ' : '+ '}
+                            {lab.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </Disclosure>
               </div>
 
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                Local Asset Library Folder (optional — pre-scanned into docs/local_asset_inventory.json)
-                <input
-                  type="text"
-                  className="mono"
-                  placeholder="e.g. ~/GameAssets (leave blank to skip)"
-                  value={localLibraryPath}
-                  onChange={(e) => setLocalLibraryPath(e.target.value)}
-                  style={{ fontSize: 11.5 }}
-                />
-              </label>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <label htmlFor="attach-local-library" style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                  Local Asset Library Folder (optional — pre-scanned into docs/local_asset_inventory.json)
+                </label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    id="attach-local-library"
+                    type="text"
+                    className="mono"
+                    placeholder="e.g. ~/GameAssets (leave blank to skip)"
+                    value={localLibraryPath}
+                    onChange={(e) => setLocalLibraryPath(e.target.value)}
+                    style={{ flex: 1, fontSize: 11.5 }}
+                  />
+                  <button
+                    type="button"
+                    className="ghost"
+                    disabled={pickingLibrary}
+                    onClick={() => void handleBrowseLibrary()}
+                    style={{
+                      padding: '5px 10px',
+                      fontSize: 11.5,
+                      border: '1px solid var(--border-subtle)',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {pickingLibrary ? 'Choosing…' : 'Browse…'}
+                  </button>
+                </div>
+              </div>
 
               {!inspected.hasPipelineConfig && (
                 <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: 'var(--text-secondary)', cursor: 'pointer' }}>

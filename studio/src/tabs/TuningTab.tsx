@@ -1247,6 +1247,7 @@ export const TuningTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyA
       status={reviewEntry.status}
       tags={reviewEntry.tags}
       note={reviewEntry.note}
+      agentFix={reviewEntry.agent_fix}
       onChange={(patch) => void ledgerApi.setDataVerdict({ key: reviewKey, ...patch })}
     />
   ) : null;

@@ -6,6 +6,8 @@ import type {
   InspectProjectResponse,
   ProjectsListPayload,
   ProjectSummary,
+  RemoveProjectRequest,
+  RemoveProjectResponse,
   StudioConfig,
   UnattachedSiblingFolder,
 } from '../shared/types.ts';
@@ -27,6 +29,73 @@ export interface ProjectsApi {
   attachProject: (
     req: AttachProjectRequest
   ) => Promise<{ config: StudioConfig; createdFiles: string[]; integrationPrompt: string }>;
+  removeProject: (req: RemoveProjectRequest) => Promise<RemoveProjectResponse>;
+  pickDirectory: (opts?: { prompt?: string; defaultPath?: string }) => Promise<string | null>;
+}
+
+async function fetchProjectJson<T>(
+  url: string,
+  init: RequestInit | undefined,
+  fallbackError: string
+): Promise<{ resp: Response; data: T }> {
+  let resp: Response;
+  try {
+    resp = await fetch(url, init);
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `Could not reach the Director's Console server (${detail}). Make sure Director's Console is running (\`npm start\`) and reload this page.`
+    );
+  }
+
+  const text = await resp.text();
+  if (!text.trim()) {
+    if (!resp.ok) {
+      throw new Error(
+        `Director's Console sidecar API is unreachable (HTTP ${resp.status}). Make sure the console is running (\`npm start\`) and try again.`
+      );
+    }
+    throw new Error(`${fallbackError} (empty server response)`);
+  }
+
+  let data: T;
+  try {
+    data = JSON.parse(text) as T;
+  } catch {
+    if (!resp.ok) {
+      throw new Error(
+        `Director's Console sidecar API returned HTTP ${resp.status}. Make sure the console is running (\`npm start\`) and try again.`
+      );
+    }
+    throw new Error(`${fallbackError} (invalid JSON response)`);
+  }
+
+  return { resp, data };
+}
+
+export async function pickDirectoryOnDisk(opts?: {
+  prompt?: string;
+  defaultPath?: string;
+}): Promise<string | null> {
+  const { resp, data } = await fetchProjectJson<{
+    ok?: boolean;
+    path?: string | null;
+    cancelled?: boolean;
+    error?: string;
+  }>(
+    '/api/system/pick-directory',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(opts || {}),
+    },
+    'Failed to open folder picker'
+  );
+  if (!resp.ok || !data.ok) {
+    throw new Error(data.error || `Failed to open folder picker (${resp.status})`);
+  }
+  if (data.cancelled || !data.path) return null;
+  return data.path;
 }
 
 export function useProjects(): ProjectsApi {
@@ -53,9 +122,12 @@ export function useProjects(): ProjectsApi {
     setLoading(true);
     setError(null);
     try {
-      const resp = await fetch('/api/projects');
-      if (!resp.ok) throw new Error(await resp.text());
-      const data = (await resp.json()) as ProjectsListPayload;
+      const { resp, data } = await fetchProjectJson<ProjectsListPayload & { error?: string }>(
+        '/api/projects',
+        undefined,
+        'Failed to load projects'
+      );
+      if (!resp.ok) throw new Error(data.error || `Failed to load projects (${resp.status})`);
       applyList(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -73,16 +145,19 @@ export function useProjects(): ProjectsApi {
       setSwitching(true);
       setError(null);
       try {
-        const resp = await fetch('/api/projects/switch', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ gameDir }),
-        });
-        const data = (await resp.json()) as {
+        const { resp, data } = await fetchProjectJson<{
           config?: StudioConfig;
           projects?: ProjectsListPayload;
           error?: string;
-        };
+        }>(
+          '/api/projects/switch',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ gameDir }),
+          },
+          'Failed to switch project'
+        );
         if (!resp.ok || !data.config) {
           throw new Error(data.error || `Failed to switch project (${resp.status})`);
         }
@@ -106,15 +181,20 @@ export function useProjects(): ProjectsApi {
   const createProject = useCallback(
     async (req: CreateProjectRequest): Promise<CreateProjectResponse> => {
       setError(null);
-      const resp = await fetch('/api/projects/create', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(req),
-      });
-      const data = (await resp.json()) as CreateProjectResponse & {
-        projects?: ProjectsListPayload;
-        error?: string;
-      };
+      const { resp, data } = await fetchProjectJson<
+        CreateProjectResponse & {
+          projects?: ProjectsListPayload;
+          error?: string;
+        }
+      >(
+        '/api/projects/create',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(req),
+        },
+        'Failed to create project'
+      );
       if (!resp.ok || !data.ok) {
         throw new Error(data.error || `Failed to create project (${resp.status})`);
       }
@@ -129,12 +209,15 @@ export function useProjects(): ProjectsApi {
   );
 
   const inspectProject = useCallback(async (gameDir: string): Promise<InspectProjectResponse> => {
-    const resp = await fetch('/api/projects/inspect', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ gameDir }),
-    });
-    const data = (await resp.json()) as InspectProjectResponse & { error?: string };
+    const { resp, data } = await fetchProjectJson<InspectProjectResponse & { error?: string }>(
+      '/api/projects/inspect',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ gameDir }),
+      },
+      'Failed to inspect folder'
+    );
     if (!resp.ok || !data.ok) {
       throw new Error(data.error || `Failed to inspect folder (${resp.status})`);
     }
@@ -148,18 +231,21 @@ export function useProjects(): ProjectsApi {
       setSwitching(true);
       setError(null);
       try {
-        const resp = await fetch('/api/projects/attach', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(req),
-        });
-        const data = (await resp.json()) as {
+        const { resp, data } = await fetchProjectJson<{
           config?: StudioConfig;
           projects?: ProjectsListPayload;
           createdFiles?: string[];
           integrationPrompt?: string;
           error?: string;
-        };
+        }>(
+          '/api/projects/attach',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(req),
+          },
+          'Failed to attach project'
+        );
         if (!resp.ok || !data.config) {
           throw new Error(data.error || `Failed to attach project (${resp.status})`);
         }
@@ -184,6 +270,45 @@ export function useProjects(): ProjectsApi {
     [applyList, refresh]
   );
 
+  const removeProject = useCallback(
+    async (req: RemoveProjectRequest): Promise<RemoveProjectResponse> => {
+      setSwitching(true);
+      setError(null);
+      try {
+        const { resp, data } = await fetchProjectJson<RemoveProjectResponse & { error?: string }>(
+          '/api/projects/remove',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(req),
+          },
+          'Failed to remove project'
+        );
+        if (!resp.ok || !data.ok) {
+          throw new Error(data.error || `Failed to remove project (${resp.status})`);
+        }
+        if (data.projects) {
+          applyList(data.projects);
+        } else {
+          await refresh();
+        }
+        return data;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setError(msg);
+        throw new Error(msg);
+      } finally {
+        setSwitching(false);
+      }
+    },
+    [applyList, refresh]
+  );
+
+  const pickDirectory = useCallback(
+    (opts?: { prompt?: string; defaultPath?: string }) => pickDirectoryOnDisk(opts),
+    []
+  );
+
   return {
     projects,
     unattachedSiblings,
@@ -199,5 +324,7 @@ export function useProjects(): ProjectsApi {
     createProject,
     inspectProject,
     attachProject,
+    removeProject,
+    pickDirectory,
   };
 }

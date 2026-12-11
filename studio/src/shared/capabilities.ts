@@ -49,6 +49,11 @@ export const ALLOWLISTED_STUDIO_ACTIONS: readonly StudioActionMeta[] = [
     description: 'Rescan game assets and update SHA-256 hashes (automatically moving modified approved files to re-review).',
   },
   {
+    id: 'verify',
+    label: 'Run Smoke Verification',
+    description: 'Run the project commands.verify smoke check (falling back to commands.linter) and record pass/fail status on the review ledger.',
+  },
+  {
     id: 'linter',
     label: 'Run Linter / Tests',
     description: 'Run the project commands.linter test/typecheck command configured in studio.config.json.',
@@ -76,7 +81,7 @@ export const ALLOWLISTED_STUDIO_ACTIONS: readonly StudioActionMeta[] = [
   {
     id: 'ingest-pack',
     label: 'Ingest Asset Pack',
-    description: 'Import an external/local asset pack via tools/ingest_pack.py and update provenance.json + CREDITS.md.',
+    description: 'Import an external/local asset pack via addons/python-finishing/ingest_pack.py and update provenance.json + CREDITS.md.',
     paramsHint: {
       source: 'Local path to .zip, folder, or file',
       targetSubdir: 'Subfolder under assets/ (default textures)',

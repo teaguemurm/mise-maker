@@ -17,13 +17,15 @@ export interface GenrePreset {
   defaultVisualStyle: NewGameVisualStyle;
 }
 
+export const CORE_DEFAULT_TABS: string[] = ['assets', 'tuning', 'captures', 'performance', 'pipeline'];
+
 export const GENRE_PRESETS: GenrePreset[] = [
   {
     id: '2d-action-roguelike',
     label: '2D Action / Roguelike',
     genre: '2d-action-roguelike',
     summary: 'Top-down or isometric combat, sprite sheets, rooms, attack frames & balance tables.',
-    defaultTabs: ['assets', 'balance', 'sprites', 'levels', 'combat'],
+    defaultTabs: [...CORE_DEFAULT_TABS],
     defaultVisualStyle: 'pixel-art',
   },
   {
@@ -31,7 +33,7 @@ export const GENRE_PRESETS: GenrePreset[] = [
     label: '2D Platformer / Metroidvania',
     genre: '2d-platformer',
     summary: 'Side-scrolling jump/dash feel, sprite animations, and tilemap levels with jump-arc ruler.',
-    defaultTabs: ['assets', 'sprites', 'levels', 'combat'],
+    defaultTabs: [...CORE_DEFAULT_TABS],
     defaultVisualStyle: 'pixel-art',
   },
   {
@@ -39,7 +41,7 @@ export const GENRE_PRESETS: GenrePreset[] = [
     label: '2D Top-Down / RPG',
     genre: '2.5d-rpg',
     summary: 'Exploration, characters, branching dialogue/quests, balance curves, and tiled worlds.',
-    defaultTabs: ['assets', 'balance', 'narrative', 'sprites', 'levels'],
+    defaultTabs: [...CORE_DEFAULT_TABS],
     defaultVisualStyle: 'pixel-art',
   },
   {
@@ -47,7 +49,7 @@ export const GENRE_PRESETS: GenrePreset[] = [
     label: '3D Exploration / Action',
     genre: '3d-action-rpg',
     summary: '3D scenes, combat/movement feel curves, balance tables, narrative & playtest captures.',
-    defaultTabs: ['assets', 'balance', 'narrative', 'combat'],
+    defaultTabs: [...CORE_DEFAULT_TABS],
     defaultVisualStyle: 'lowpoly-3d',
   },
   {
@@ -55,7 +57,7 @@ export const GENRE_PRESETS: GenrePreset[] = [
     label: 'Card / Strategy / Puzzle',
     genre: 'strategy-puzzle',
     summary: 'Tactical grids, balance scatter/curves, Monte Carlo balance sims, decks, turns, or puzzles.',
-    defaultTabs: ['assets', 'balance', 'simulations', 'levels'],
+    defaultTabs: [...CORE_DEFAULT_TABS],
     defaultVisualStyle: 'stylized-2d',
   },
   {
@@ -63,7 +65,7 @@ export const GENRE_PRESETS: GenrePreset[] = [
     label: 'Sim / Narrative / Sandbox',
     genre: 'sim-sandbox',
     summary: 'Systemic loops, Monte Carlo sims, economy balance curves, or branching narrative games.',
-    defaultTabs: ['assets', 'balance', 'simulations', 'narrative'],
+    defaultTabs: [...CORE_DEFAULT_TABS],
     defaultVisualStyle: 'minimal-procedural',
   },
   {
@@ -71,7 +73,7 @@ export const GENRE_PRESETS: GenrePreset[] = [
     label: 'Other / Custom',
     genre: 'other',
     summary: 'Define your own genre or hybrid perspective (rhythm, detective, VR, etc.).',
-    defaultTabs: ['assets'],
+    defaultTabs: [...CORE_DEFAULT_TABS],
     defaultVisualStyle: 'other',
   },
 ];
@@ -145,7 +147,7 @@ export const VISUAL_STYLE_PRESETS: VisualStylePreset[] = [
   {
     id: 'pixel-art',
     label: 'Crisp Pixel Art',
-    summary: 'Nearest-neighbor texels, pixelize.py palette finishing, foot-anchored sheets.',
+    summary: 'Nearest-neighbor texels, crisp palette lock, and foot-anchored sprite sheets.',
   },
   {
     id: 'stylized-2d',

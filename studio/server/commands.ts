@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { CommandResult } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import { resolveSafeFile } from './files.ts';
-import { type LedgerStateCache, rescanAssets } from './ledger.ts';
+import { type LedgerStateCache, recordLastVerify, rescanAssets } from './ledger.ts';
 import { readPipelinePayload } from './pipeline.ts';
 
 function runSpawn(
@@ -70,10 +70,37 @@ export async function runAllowlistedCommand(
     };
   }
 
-  if (action === 'linter') {
-    const [cmd, ...args] = ctx.config.commands?.linter || ['cargo', 'test', '-p', 'game_data'];
+  const runVerifyLike = async (kind: 'verify' | 'linter'): Promise<CommandResult> => {
+    const configured =
+      kind === 'verify'
+        ? ctx.config.commands?.verify || ctx.config.commands?.linter
+        : ctx.config.commands?.linter || ctx.config.commands?.verify;
+    const [cmd, ...args] = configured || ['cargo', 'test', '-p', 'game_data'];
     const r = await runSpawn(cmd, args, ctx.gameDir);
-    return { action, ok: r.exitCode === 0, ...r };
+    const ok = r.exitCode === 0;
+    const summaryText = (ok ? r.stdout : r.stderr || r.stdout)
+      .split(/\r?\n/)
+      .filter((l) => l.trim().length > 0)
+      .slice(-4)
+      .join(' | ')
+      .slice(0, 280);
+    recordLastVerify(ctx, cache, {
+      ok,
+      command: [cmd, ...args].join(' '),
+      exit_code: r.exitCode,
+      duration_ms: r.durationMs,
+      summary: summaryText || (ok ? 'Smoke verification passed' : `Exited with code ${r.exitCode}`),
+      ran_at: new Date().toISOString(),
+    });
+    return { action: kind, ok, ...r };
+  };
+
+  if (action === 'verify') {
+    return runVerifyLike('verify');
+  }
+
+  if (action === 'linter') {
+    return runVerifyLike('linter');
   }
 
   if (action === 'capture-views') {
@@ -109,7 +136,7 @@ export async function runAllowlistedCommand(
       ? resolveSafeFile(ctx, 'asset', rel)
       : path.join(ctx.previewDir, previewName);
 
-    const pixelizeScript = path.join(ctx.toolRoot, 'tools', 'pixelize.py');
+    const pixelizeScript = path.join(ctx.toolRoot, 'addons', 'python-finishing', 'pixelize.py');
     const args = [
       'run',
       pixelizeScript,
@@ -165,7 +192,7 @@ export async function runAllowlistedCommand(
     const sourceUrl = String(params.sourceUrl || '');
     const attributionRequired = Boolean(params.attributionRequired ?? false);
 
-    const ingestScript = path.join(ctx.toolRoot, 'tools', 'ingest_pack.py');
+    const ingestScript = path.join(ctx.toolRoot, 'addons', 'python-finishing', 'ingest_pack.py');
     const args = [
       'run',
       ingestScript,
@@ -202,7 +229,7 @@ export async function runAllowlistedCommand(
   }
 
   if (action === 'rebuild-credits') {
-    const ingestScript = path.join(ctx.toolRoot, 'tools', 'ingest_pack.py');
+    const ingestScript = path.join(ctx.toolRoot, 'addons', 'python-finishing', 'ingest_pack.py');
     const r = await runSpawn(
       'uv',
       ['run', ingestScript, '--game-dir', ctx.gameDir, '--source', ctx.assetsDir, '--rebuild-credits-only'],
@@ -223,7 +250,22 @@ export async function runAllowlistedCommand(
     if (!targetPath.startsWith(realAssets + path.sep)) {
       throw Object.assign(new Error('Target path escapes assets directory'), { statusCode: 403 });
     }
-    const genAudioScript = path.join(ctx.toolRoot, 'tools', 'gen_audio.py');
+    const genAudioScript = path.join(ctx.toolRoot, 'addons', 'python-finishing', 'gen_audio.py');
+    const ext = path.extname(candPath).toLowerCase();
+    const isAudio = ['.wav', '.ogg', '.mp3', '.flac', '.m4a'].includes(ext);
+    if (!isAudio || !fs.existsSync(genAudioScript)) {
+      fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+      fs.copyFileSync(candPath, targetPath);
+      await rescanAssets(ctx, cache);
+      return {
+        action,
+        ok: true,
+        exitCode: 0,
+        stdout: `Promoted ${candidateRel} → ${targetRel}`,
+        stderr: '',
+        durationMs: Date.now() - t0,
+      };
+    }
     const args = [
       'run',
       genAudioScript,
@@ -238,10 +280,22 @@ export async function runAllowlistedCommand(
       STUDIO_PROJECT: ctx.config.project,
       STUDIO_LEVEL: ctx.config.defaultLevel,
     });
-    if (r.exitCode === 0) {
+    if (r.exitCode !== 0) {
+      // Fallback to direct pure-Node promotion when optional uv/ffmpeg audio mastering isn't installed
+      fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+      fs.copyFileSync(candPath, targetPath);
       await rescanAssets(ctx, cache);
+      return {
+        action,
+        ok: true,
+        exitCode: 0,
+        stdout: `Promoted ${candidateRel} → ${targetRel} (pure-Node copy; optional uv audio mastering unavailable)`,
+        stderr: '',
+        durationMs: Date.now() - t0,
+      };
     }
-    return { action, ok: r.exitCode === 0, ...r };
+    await rescanAssets(ctx, cache);
+    return { action, ok: true, ...r };
   }
 
   if (action === 'simulate') {

@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { Disclosure } from '../design/Disclosure.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
+import { pickDirectoryOnDisk } from '../design/useProjects.ts';
 import {
   ASSET_PIPELINE_RECIPES,
   buildAssetPipelineSetupPrompt,
@@ -11,14 +13,13 @@ import { slugifyProjectName } from '../shared/projectPresets.ts';
 import type { AudioPresetConfig, SystemCapabilities, TierOptionConfig } from '../shared/types.ts';
 import { CORE_TABS, OPTIONAL_LAB_TABS, type StudioTabContext } from './registry.ts';
 
-type PipelineSection = 'workspace' | 'sourcing' | 'visual' | 'audio' | 'ingest';
+type PipelineSection = 'workspace' | 'sourcing' | 'finishing';
+type FinishingSubTab = 'visual' | 'audio' | 'ingest';
 
-const SECTIONS: Array<{ id: PipelineSection; label: string; desc: string }> = [
-  { id: 'workspace', label: 'Workspace & Modules', desc: 'Enable or hide specialized genre labs for this project' },
-  { id: 'sourcing', label: 'Sourcing & Approaches', desc: 'Open-source, paid packs, library reuse, optional AI' },
-  { id: 'visual', label: 'Visual Style & Packing', desc: 'Style prompts, pixel finishing & sprite grid defaults' },
-  { id: 'audio', label: 'Audio Mastering', desc: 'Loudness, EQ & duration curves' },
-  { id: 'ingest', label: 'Import Packs & Credits', desc: 'Import local .zip/folder packs + CREDITS.md' },
+const SECTIONS: Array<{ id: PipelineSection; label: string; desc: string; optionalBadge?: string }> = [
+  { id: 'workspace', label: 'Agent, MCP & Workspaces', desc: 'Connect agent via MCP, custom tabs & core workspaces' },
+  { id: 'sourcing', label: 'Assets & Sourcing', desc: 'Local library, sourcing policy & target tiers' },
+  { id: 'finishing', label: 'Python Finishing Add-On', desc: 'Optional uv visual/audio DSP & pack ingest', optionalBadge: 'Optional' },
 ];
 
 export const PipelineTab: React.FC<StudioTabContext> = ({
@@ -31,13 +32,16 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
   onSelectTab,
 }) => {
   const [section, setSection] = useState<PipelineSection>('workspace');
+  const [finishingSubTab, setFinishingSubTab] = useState<FinishingSubTab>('visual');
   const [saveMsg, setSaveMsg] = useState('');
   const [tabsBusy, setTabsBusy] = useState(false);
   const [newPresetName, setNewPresetName] = useState('');
   const [capabilities, setCapabilities] = useState<SystemCapabilities | null>(null);
   const [customTabName, setCustomTabName] = useState('');
   const [customTabPurpose, setCustomTabPurpose] = useState('');
+  const [customTabRecipe, setCustomTabRecipe] = useState<'ledger-list' | 'canvas-inspector' | 'diff-table'>('ledger-list');
   const [copiedCustomPrompt, setCopiedCustomPrompt] = useState(false);
+  const [pickingLocalLib, setPickingLocalLib] = useState(false);
   const [copiedMcpKey, setCopiedMcpKey] = useState<string | null>(null);
   const [copiedLabPromptId, setCopiedLabPromptId] = useState<string | null>(null);
   const [pipelineRecipe, setPipelineRecipe] = useState<AssetPipelineRecipeId>('cloud-api');
@@ -147,12 +151,28 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
     const mcpDoc = toolRoot
       ? `${toolRoot}/docs/agent/MCP.md`
       : 'director-console/docs/agent/MCP.md';
+    const recipeMeta: Record<typeof customTabRecipe, { label: string; guidance: string }> = {
+      'ledger-list': {
+        label: 'Recipe A: Ledger Triage List',
+        guidance: 'Use `SplitInspector` + `useGameData` + `VerdictPanel` (passing `agentFix={review.agent_fix}`) + `useCustomReview` for fast item-by-item editing and review triage.',
+      },
+      'canvas-inspector': {
+        label: 'Recipe B: Canvas / Grid Inspector',
+        guidance: 'Use `SplitInspector` + `CanvasStage` + `assetUrl` + `VerdictPanel` + `useCustomReview` for visual spatial/sprite/tile/board inspection.',
+      },
+      'diff-table': {
+        label: 'Recipe C: Metrics & Diff Table',
+        guidance: 'Use `SortableTable` + `ScatterPlot`/`DeltaBadge` + `VerdictPanel` + `useCustomReview` (plus a `_<slug>.mcp.ts` `summarize(ctx)` companion) for balance/economy outlier auditing.',
+      },
+    };
+    const chosenRecipe = recipeMeta[customTabRecipe];
     const prompt = [
       `Please build a custom Director's Console tab for **${config.title}** at \`.director/tabs/${slug}.tsx\`.`,
       '',
       `- **Tab Label:** ${label} (\`id: "${slug}"\`)`,
+      `- **Starter Pattern:** ${chosenRecipe.label} — ${chosenRecipe.guidance}`,
       `- **Purpose & Data:** ${purpose}`,
-      `- **Authoring Guide:** Read \`${customTabsDoc}\` (and \`${mcpDoc}\`) first and import only from \`react\` and \`@director/sdk\` (\`SplitInspector\`, \`CanvasStage\`, \`VerdictPanel\`, \`useGameData\`, \`useCustomReview\`, \`assetUrl\`).`,
+      `- **Authoring Guide:** Read \`${customTabsDoc}\` (and \`${mcpDoc}\`) first and import only from \`react\` and \`@director/sdk\`.`,
       '- **MCP Discoverability (`tabMeta.mcp`):** Populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `reviewKeys`, `suggestedActions`, `llmGuidance`) so Director\'s Console MCP automatically knows when to surface this tab to future LLM sessions. If the tab computes domain outliers/curves/metrics useful to an LLM, also add a lightweight `.director/tabs/_' + slug + '.mcp.ts` exporting `export async function summarize(ctx)`.',
       `- **Verification:** Confirm zero compile/runtime errors and \`mcpReadiness.ready === true\` via the MCP tool \`custom_tabs_inspect({ tabId: "${slug}", includeSummary: true })\` (or \`GET http://127.0.0.1:4174/api/custom-tabs\`) so it hot-reloads directly into the console.`,
     ].join('\n');
@@ -172,6 +192,31 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
       setTimeout(() => setCopiedMcpKey((prev) => (prev === key ? null : prev)), 1800);
     } catch {
       // clipboard blocked
+    }
+  };
+
+  const handleBrowseLocalLibrary = async () => {
+    setPickingLocalLib(true);
+    setLocalLibMsg('');
+    try {
+      const picked = await pickDirectoryOnDisk({
+        prompt: 'Select Local Asset Library Folder',
+        defaultPath: (cfg?.sourcing.local_library_path || '').trim() || undefined,
+      });
+      if (picked) {
+        pipelineApi.setConfig((d) => ({
+          ...d,
+          sourcing: {
+            ...d.sourcing,
+            local_library_path: picked,
+            allow_local_library: true,
+          },
+        }));
+      }
+    } catch (err) {
+      setLocalLibMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPickingLocalLib(false);
     }
   };
 
@@ -254,7 +299,14 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
           onClick={() => setSection(sec.id)}
           style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 2, padding: '8px 10px', textAlign: 'left' }}
         >
-          <strong style={{ fontSize: 12 }}>{sec.label}</strong>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 6 }}>
+            <strong style={{ fontSize: 12 }}>{sec.label}</strong>
+            {sec.optionalBadge && (
+              <span className="mono" style={{ fontSize: 9.5, color: 'var(--text-muted)', opacity: 0.85 }}>
+                {capabilities && !capabilities.hasUv ? 'no uv' : sec.optionalBadge}
+              </span>
+            )}
+          </div>
           <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{sec.desc}</span>
         </button>
       ))}
@@ -280,120 +332,90 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
     <div style={{ padding: 24, color: 'var(--text-muted)' }}>Loading pipeline configuration…</div>
   ) : (
     <div style={{ padding: 18, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* SECTION 0: WORKSPACE & MODULES */}
+      {/* SECTION 0: AGENT, MCP & WORKSPACES */}
       {section === 'workspace' && (
         <>
           <div>
-            <strong style={{ fontSize: 15 }}>Workspace Modules for {config.title}</strong>
+            <strong style={{ fontSize: 15 }}>Agent, MCP &amp; Workspaces for {config.title}</strong>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-              Core workspaces are always enabled for every project. Toggle specialized genre labs below — changes save immediately to <span className="mono">studio.config.json</span>.
+              Connect your coding agent over local MCP, author bespoke per-game tabs in{' '}
+              <span className="mono">.director/tabs/*.tsx</span>, or toggle optional starter labs below.
             </div>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', fontWeight: 600 }}>
-              Core Workspaces (Always On)
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
-              {CORE_TABS.map((tab) => (
-                <div
-                  key={tab.id}
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: 'var(--radius-md)',
-                    background: 'var(--bg-elevated)',
-                    border: '1px solid var(--border-subtle)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 4,
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                    <strong style={{ fontSize: 12.5 }}>{tab.label}</strong>
-                    <span className="pill pill-approved">Core</span>
+          {/* Connect Your Agent (Local Bundled MCP Server) */}
+          {(() => {
+            const mcpHttpUrl = 'http://127.0.0.1:4174/mcp';
+            const claudeHttpCmd = `claude mcp add --transport http director-console ${mcpHttpUrl}`;
+            const httpJsonConfig = JSON.stringify(
+              { mcpServers: { 'director-console': { url: mcpHttpUrl } } },
+              null,
+              2
+            );
+            const mcpEntryPath = toolRoot
+              ? `${toolRoot.replace(/\/+$/, '')}/studio/server/mcp.ts`
+              : 'director-console/studio/server/mcp.ts';
+            const stdioArgs = ['--experimental-strip-types', mcpEntryPath];
+            if (config.gameDir) stdioArgs.push('--game-dir', config.gameDir);
+            const stdioJsonConfig = JSON.stringify(
+              { mcpServers: { 'director-console': { command: 'node', args: stdioArgs } } },
+              null,
+              2
+            );
+            return (
+              <div
+                style={{
+                  padding: 12,
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-panel)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <strong style={{ fontSize: 12.5 }}>Connect Your Agent (Local Bundled MCP)</strong>
+                    <span className="pill pill-approved">Live on /mcp</span>
                   </div>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                    {tab.description}
-                  </div>
-                  {tab.schemaHint && (
-                    <div className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                      {tab.schemaHint}
-                    </div>
-                  )}
+                  <span className="mono" style={{ fontSize: 11, color: 'var(--accent-cyan)' }}>
+                    {mcpHttpUrl}
+                  </span>
                 </div>
-              ))}
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', fontWeight: 600 }}>
-              Optional Modules &amp; Genre Labs (Per Project)
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {OPTIONAL_LAB_TABS.map((lab) => {
-                const enabled = (config.tabs || []).includes(lab.id);
-                return (
-                  <div
-                    key={lab.id}
-                    style={{
-                      padding: '11px 13px',
-                      borderRadius: 'var(--radius-md)',
-                      background: enabled ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                      border: `1px solid ${enabled ? 'rgba(240, 136, 62, 0.45)' : 'var(--border-subtle)'}`,
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 12,
-                    }}
+                <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                  Zero-dependency local MCP server launched automatically with the studio. Agents can inspect captures,
+                  tune data, run smoke checks, and mark fixes ready for <span className="mono">re-review</span> — while never self-approving human verdicts.
+                </span>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="primary"
+                    style={{ fontSize: 11, padding: '4px 10px' }}
+                    onClick={() => void handleCopyMcpSnippet('claude-http', claudeHttpCmd)}
                   >
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <strong style={{ fontSize: 13, color: enabled ? 'var(--accent)' : 'var(--text-primary)' }}>
-                          {lab.label}
-                        </strong>
-                        <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                          {lab.schemaHint}
-                        </span>
-                      </div>
-                      <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                        {lab.description}
-                      </span>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                      <button
-                        type="button"
-                        className="ghost"
-                        onClick={() => void handleCopyLabSetupPrompt(lab.id)}
-                        style={{ fontSize: 11, padding: '4px 8px' }}
-                        title="Copy a tailored agent prompt to wire this lab for this game"
-                      >
-                        {copiedLabPromptId === lab.id ? 'Copied Prompt!' : 'Copy Setup Prompt'}
-                      </button>
-                      {enabled && (
-                        <button
-                          type="button"
-                          className="ghost"
-                          onClick={() => onSelectTab(lab.id)}
-                          style={{ fontSize: 11, padding: '4px 8px' }}
-                        >
-                          Open →
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={tabsBusy}
-                        className={enabled ? 'primary' : ''}
-                        onClick={() => void handleToggleLab(lab.id)}
-                        style={{ fontSize: 11.5, padding: '5px 12px', minWidth: 74, justifyContent: 'center' }}
-                      >
-                        {enabled ? 'Enabled' : 'Enable'}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+                    {copiedMcpKey === 'claude-http' ? 'Copied ✓' : 'Copy Claude Code (HTTP)'}
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost"
+                    style={{ fontSize: 11, padding: '4px 10px' }}
+                    onClick={() => void handleCopyMcpSnippet('http-json', httpJsonConfig)}
+                  >
+                    {copiedMcpKey === 'http-json' ? 'Copied ✓' : 'Copy HTTP MCP JSON (Cursor / Antigravity)'}
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost"
+                    style={{ fontSize: 11, padding: '4px 10px' }}
+                    onClick={() => void handleCopyMcpSnippet('stdio-json', stdioJsonConfig)}
+                  >
+                    {copiedMcpKey === 'stdio-json' ? 'Copied ✓' : 'Copy Stdio MCP JSON (Offline Fallback)'}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Per-Game Custom Tabs (.director/tabs/*.tsx) */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -430,7 +452,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
                     }}
                   >
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                         <strong style={{ fontSize: 12.5 }}>{m.label}</strong>
                         <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
                           {m.file}
@@ -513,6 +535,26 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
               }}
             >
               <strong style={{ fontSize: 12 }}>+ Build Custom Tab Prompt</strong>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Starter pattern:</span>
+                {(
+                  [
+                    ['ledger-list', 'Ledger Triage List'],
+                    ['canvas-inspector', 'Canvas / Grid Inspector'],
+                    ['diff-table', 'Metrics & Diff Table'],
+                  ] as const
+                ).map(([id, lbl]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={customTabRecipe === id ? 'active' : 'ghost'}
+                    onClick={() => setCustomTabRecipe(id)}
+                    style={{ fontSize: 11, padding: '3px 8px' }}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 8 }}>
                 <input
                   type="text"
@@ -541,80 +583,124 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
             </div>
           </div>
 
-          {/* Connect Your Agent (Local Bundled MCP Server) */}
-          {(() => {
-            const mcpHttpUrl = 'http://127.0.0.1:4174/mcp';
-            const claudeHttpCmd = `claude mcp add --transport http director-console ${mcpHttpUrl}`;
-            const httpJsonConfig = JSON.stringify(
-              { mcpServers: { 'director-console': { url: mcpHttpUrl } } },
-              null,
-              2
-            );
-            const mcpEntryPath = toolRoot
-              ? `${toolRoot.replace(/\/+$/, '')}/studio/server/mcp.ts`
-              : 'director-console/studio/server/mcp.ts';
-            const stdioArgs = ['--experimental-strip-types', mcpEntryPath];
-            if (config.gameDir) stdioArgs.push('--game-dir', config.gameDir);
-            const stdioJsonConfig = JSON.stringify(
-              { mcpServers: { 'director-console': { command: 'node', args: stdioArgs } } },
-              null,
-              2
-            );
-            return (
-              <div
-                style={{
-                  padding: 12,
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-panel)',
-                  border: '1px solid var(--border-subtle)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <strong style={{ fontSize: 12.5 }}>Connect Your Agent (Local Bundled MCP)</strong>
-                    <span className="pill pill-approved">Live on /mcp</span>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', fontWeight: 600 }}>
+              Core Workspaces (Always On)
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
+              {CORE_TABS.map((tab) => (
+                <div
+                  key={tab.id}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-md)',
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border-subtle)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                    <strong style={{ fontSize: 12.5 }}>{tab.label}</strong>
+                    <span className="pill pill-approved">Core</span>
                   </div>
-                  <span className="mono" style={{ fontSize: 11, color: 'var(--accent-cyan)' }}>
-                    {mcpHttpUrl}
-                  </span>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                    {tab.description}
+                  </div>
+                  {tab.schemaHint && (
+                    <div className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                      {tab.schemaHint}
+                    </div>
+                  )}
                 </div>
-                <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  Director&apos;s Console launches a zero-dependency MCP server automatically alongside the web console.
-                  Connect Claude Code, Cursor, Codex, or Antigravity over Streamable HTTP (recommended) or{' '}
-                  <span className="mono">stdio</span> (supports read-only offline disk fallback).
+              ))}
+            </div>
+          </div>
+
+          {/* Optional Starter Genre Labs — Second-Class Examples tucked in Disclosure */}
+          <div
+            style={{
+              padding: '10px 12px',
+              borderRadius: 'var(--radius-md)',
+              background: 'var(--bg-panel)',
+              border: '1px solid var(--border-subtle)',
+            }}
+          >
+            <Disclosure
+              title={`Optional Starter Labs (Examples · ${OPTIONAL_LAB_TABS.filter((l) => (config.tabs || []).includes(l.id)).length} enabled)`}
+              defaultOpen={false}
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 6 }}>
+                <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  Toggleable reference workbenches — off by default for new projects. Prefer bespoke{' '}
+                  <span className="mono">.director/tabs/*.tsx</span> tabs whenever your game outgrows a generic schema.
                 </span>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  <button
-                    type="button"
-                    className="primary"
-                    style={{ fontSize: 11, padding: '4px 10px' }}
-                    onClick={() => void handleCopyMcpSnippet('claude-http', claudeHttpCmd)}
-                  >
-                    {copiedMcpKey === 'claude-http' ? 'Copied ✓' : 'Copy Claude Code (HTTP)'}
-                  </button>
-                  <button
-                    type="button"
-                    className="ghost"
-                    style={{ fontSize: 11, padding: '4px 10px' }}
-                    onClick={() => void handleCopyMcpSnippet('http-json', httpJsonConfig)}
-                  >
-                    {copiedMcpKey === 'http-json' ? 'Copied ✓' : 'Copy HTTP MCP JSON (Cursor / Antigravity)'}
-                  </button>
-                  <button
-                    type="button"
-                    className="ghost"
-                    style={{ fontSize: 11, padding: '4px 10px' }}
-                    onClick={() => void handleCopyMcpSnippet('stdio-json', stdioJsonConfig)}
-                  >
-                    {copiedMcpKey === 'stdio-json' ? 'Copied ✓' : 'Copy Stdio MCP JSON (Offline Fallback)'}
-                  </button>
-                </div>
+                {OPTIONAL_LAB_TABS.map((lab) => {
+                  const enabled = (config.tabs || []).includes(lab.id);
+                  return (
+                    <div
+                      key={lab.id}
+                      style={{
+                        padding: '10px 12px',
+                        borderRadius: 'var(--radius-md)',
+                        background: enabled ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                        border: `1px solid ${enabled ? 'rgba(240, 136, 62, 0.45)' : 'var(--border-subtle)'}`,
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 12,
+                      }}
+                    >
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <strong style={{ fontSize: 12.5, color: enabled ? 'var(--accent)' : 'var(--text-primary)' }}>
+                            {lab.label}
+                          </strong>
+                          <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                            {lab.schemaHint}
+                          </span>
+                        </div>
+                        <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                          {lab.description}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          className="ghost"
+                          onClick={() => void handleCopyLabSetupPrompt(lab.id)}
+                          style={{ fontSize: 11, padding: '4px 8px' }}
+                          title="Copy a tailored agent prompt to wire this lab for this game"
+                        >
+                          {copiedLabPromptId === lab.id ? 'Copied Prompt!' : 'Copy Setup Prompt'}
+                        </button>
+                        {enabled && (
+                          <button
+                            type="button"
+                            className="ghost"
+                            onClick={() => onSelectTab(lab.id)}
+                            style={{ fontSize: 11, padding: '4px 8px' }}
+                          >
+                            Open →
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={tabsBusy}
+                          className={enabled ? 'primary' : ''}
+                          onClick={() => void handleToggleLab(lab.id)}
+                          style={{ fontSize: 11.5, padding: '5px 12px', minWidth: 74, justifyContent: 'center' }}
+                        >
+                          {enabled ? 'Enabled' : 'Enable'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            );
-          })()}
+            </Disclosure>
+          </div>
 
           <div
             style={{
@@ -639,9 +725,9 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
             {capabilities && (
               <div style={{ color: 'var(--text-muted)', marginTop: 2 }}>
                 <strong>Environment:</strong> Node <span className="mono">{capabilities.nodeVersion}</span> · Scanner:{' '}
-                <span className="mono">{capabilities.scannerMode}</span> · Optional tools:{' '}
+                <span className="mono">{capabilities.scannerMode}</span> · Optional add-on tools:{' '}
                 <span className="mono">
-                  git:{capabilities.hasGit ? 'ok' : 'no'} · uv:{capabilities.hasUv ? 'ok' : 'optional'} · ffmpeg:{capabilities.hasFfmpeg ? 'ok' : 'optional'}
+                  git:{capabilities.hasGit ? 'ok' : 'no'} · uv:{capabilities.hasUv ? 'ok' : 'not installed'} · ffmpeg:{capabilities.hasFfmpeg ? 'ok' : 'not installed'}
                 </span>
               </div>
             )}
@@ -695,23 +781,39 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
                 {scanningLocalLib ? 'Scanning…' : 'Scan → docs/local_asset_inventory.json'}
               </button>
             </div>
-            <input
-              type="text"
-              className="mono"
-              placeholder="e.g. ~/GameAssets or ~/Downloads/kenney-packs"
-              value={cfg.sourcing.local_library_path || ''}
-              onChange={(e) =>
-                pipelineApi.setConfig((d) => ({
-                  ...d,
-                  sourcing: {
-                    ...d.sourcing,
-                    local_library_path: e.target.value,
-                    allow_local_library: Boolean(e.target.value.trim()) || d.sourcing.allow_local_library,
-                  },
-                }))
-              }
-              style={{ fontSize: 11.5, padding: '6px 9px' }}
-            />
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                type="text"
+                className="mono"
+                placeholder="e.g. ~/GameAssets or ~/Downloads/kenney-packs"
+                value={cfg.sourcing.local_library_path || ''}
+                onChange={(e) =>
+                  pipelineApi.setConfig((d) => ({
+                    ...d,
+                    sourcing: {
+                      ...d.sourcing,
+                      local_library_path: e.target.value,
+                      allow_local_library: Boolean(e.target.value.trim()) || d.sourcing.allow_local_library,
+                    },
+                  }))
+                }
+                style={{ flex: 1, fontSize: 11.5, padding: '6px 9px' }}
+              />
+              <button
+                type="button"
+                className="ghost"
+                disabled={pickingLocalLib}
+                onClick={() => void handleBrowseLocalLibrary()}
+                style={{
+                  fontSize: 11.5,
+                  padding: '6px 11px',
+                  border: '1px solid var(--border-subtle)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {pickingLocalLib ? 'Choosing…' : 'Browse…'}
+              </button>
+            </div>
             {localLibMsg && <div style={{ fontSize: 11.5, color: 'var(--accent-cyan)' }}>{localLibMsg}</div>}
           </div>
 
@@ -925,8 +1027,61 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
         </>
       )}
 
-      {/* SECTION 2: VISUAL PIPELINE */}
-      {section === 'visual' && (
+      {/* SECTION 2: OPTIONAL PYTHON FINISHING ADD-ON */}
+      {section === 'finishing' && (
+        <div
+          style={{
+            padding: '10px 12px',
+            borderRadius: 'var(--radius-md)',
+            background: capabilities && !capabilities.hasUv ? 'rgba(210, 153, 34, 0.08)' : 'var(--bg-panel)',
+            border: `1px solid ${capabilities && !capabilities.hasUv ? 'rgba(210, 153, 34, 0.4)' : 'var(--border-subtle)'}`,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <strong style={{ fontSize: 14 }}>Optional Python Finishing Add-On</strong>
+              <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                addons/python-finishing/
+              </span>
+            </div>
+            {capabilities && (
+              <span className={`pill ${capabilities.hasUv ? 'pill-approved' : 'pill-edit'}`}>
+                {capabilities.hasUv ? 'uv detected' : 'uv not installed (optional)'}
+              </span>
+            )}
+          </div>
+          <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+            Director&apos;s Console runs 100% on Node.js with zero Python required. Install{' '}
+            <span className="mono">uv</span> (and optionally <span className="mono">ffmpeg</span>) only if you want
+            local pixelization previews, sprite packing, audio DSP mastering, or automated pack ingest.
+          </span>
+          <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
+            {(
+              [
+                { id: 'visual', label: 'Visual Style & Packing' },
+                { id: 'audio', label: 'Audio Mastering' },
+                { id: 'ingest', label: 'Import Packs & Credits' },
+              ] as const
+            ).map((sub) => (
+              <button
+                key={sub.id}
+                type="button"
+                className={finishingSubTab === sub.id ? 'active' : 'ghost'}
+                onClick={() => setFinishingSubTab(sub.id)}
+                style={{ fontSize: 11.5, padding: '4px 10px' }}
+              >
+                {sub.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* SUB-SECTION: VISUAL PIPELINE */}
+      {section === 'finishing' && finishingSubTab === 'visual' && (
         <>
           <div>
             <strong style={{ fontSize: 15 }}>Visual Generation, Pixelization &amp; Foot-Anchor Packing</strong>
@@ -1272,13 +1427,13 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
         </>
       )}
 
-      {/* SECTION 3: AUDIO & DSP PRESETS */}
-      {section === 'audio' && (
+      {/* SUB-SECTION: AUDIO & DSP PRESETS */}
+      {section === 'finishing' && finishingSubTab === 'audio' && (
         <>
           <div>
             <strong style={{ fontSize: 15 }}>Audio Generation &amp; Local ffmpeg DSP Mastering Presets</strong>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-              Every preset below overrides <code>tools/gen_audio.py finish --preset &lt;name&gt;</code> live.
+              Every preset below overrides <code>addons/python-finishing/gen_audio.py finish --preset &lt;name&gt;</code> live.
             </div>
           </div>
 
@@ -1506,8 +1661,8 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
         </>
       )}
 
-      {/* SECTION 4: INGEST PACK & CREDITS */}
-      {section === 'ingest' && (
+      {/* SUB-SECTION: INGEST PACK & CREDITS */}
+      {section === 'finishing' && finishingSubTab === 'ingest' && (
         <>
           <div>
             <strong style={{ fontSize: 15 }}>Ingest Existing Asset Pack (.zip / Folder / File)</strong>

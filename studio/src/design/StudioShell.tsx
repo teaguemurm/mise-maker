@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { CommandResult, StudioConfig } from '../shared/types.ts';
+import type { CommandResult, ProjectSummary, StudioConfig } from '../shared/types.ts';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { ProjectSwitcher } from './ProjectSwitcher.tsx';
 import { ReviewInboxDrawer } from './ReviewInboxDrawer.tsx';
@@ -30,6 +30,7 @@ export interface StudioShellProps {
   onSwitchProject: (gameDir: string) => Promise<void>;
   onOpenNewGame: () => void;
   onOpenAttachProject: () => void;
+  onRequestRemoveProject: (project: ProjectSummary) => void;
   onOpenHotkeys: () => void;
   onRunAction: (action: string, params?: Record<string, unknown>) => Promise<CommandResult>;
   runningAction: string | null;
@@ -211,6 +212,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   onSwitchProject,
   onOpenNewGame,
   onOpenAttachProject,
+  onRequestRemoveProject,
   onOpenHotkeys,
   onRunAction,
   runningAction,
@@ -317,7 +319,9 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   const settingsTab = tabs.find((t) => t.isSettings);
   const activeTab = tabs.find((t) => t.id === activeTabId);
 
-  const totalQueueCount = tabs.reduce((sum, tab) => sum + (tab.isSettings ? 0 : tab.badgeCount), 0);
+  const agentQueueCount = ledgerApi.inbox.counts.forAgent;
+  const reVerifyCount = ledgerApi.inbox.counts.reVerify;
+  const totalQueueCount = ledgerApi.inbox.counts.total;
 
   const changedFileCount = gameProcApi.changes?.files.length || 0;
 
@@ -561,6 +565,47 @@ export const StudioShell: React.FC<StudioShellProps> = ({
             borderTop: '1px solid var(--border-subtle)',
           }}
         >
+          {/* Persistent Human <-> Agent Handoff Badge in Sidebar */}
+          {!railCollapsed && (agentQueueCount > 0 || reVerifyCount > 0) && (
+            <button
+              type="button"
+              data-testid="sidebar-review-handoff"
+              onClick={() => setInboxOpen(true)}
+              title="Open Human <-> Agent Review Queue"
+              style={{
+                width: '100%',
+                padding: '7px 9px',
+                borderRadius: 8,
+                background: reVerifyCount > 0 ? 'rgba(88, 209, 235, 0.1)' : 'var(--bg-elevated)',
+                border: `1px solid ${reVerifyCount > 0 ? 'rgba(88, 209, 235, 0.42)' : 'var(--border-subtle)'}`,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'flex-start',
+                gap: 4,
+                marginBottom: 4,
+                textAlign: 'left',
+              }}
+            >
+              <span style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: reVerifyCount > 0 ? 'var(--accent-cyan)' : 'var(--text-muted)' }}>
+                Review Handoff
+              </span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, fontSize: 11 }}>
+                {reVerifyCount > 0 && (
+                  <span style={{ color: 'var(--accent-cyan)', fontWeight: 600 }}>
+                    {reVerifyCount} to re-verify
+                  </span>
+                )}
+                {reVerifyCount > 0 && agentQueueCount > 0 && (
+                  <span style={{ color: 'var(--text-muted)' }}>·</span>
+                )}
+                {agentQueueCount > 0 && (
+                  <span style={{ color: 'var(--status-edit)', fontWeight: 600 }}>
+                    {agentQueueCount} for agent
+                  </span>
+                )}
+              </div>
+            </button>
+          )}
           {settingsTab && (
             <button
               data-testid={`rail-tab-${settingsTab.id}`}
@@ -656,6 +701,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
               onSwitchProject={onSwitchProject}
               onOpenNewGame={onOpenNewGame}
               onOpenAttachProject={onOpenAttachProject}
+              onRequestRemoveProject={onRequestRemoveProject}
             />
             <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>/</span>
             <span style={{ color: 'var(--text-secondary)', fontSize: 13, fontWeight: 500 }}>
@@ -760,16 +806,47 @@ export const StudioShell: React.FC<StudioShellProps> = ({
               </div>
             )}
 
-            {/* Review Queue Button */}
+            {/* Review Queue Button (Two-Bucket: Agent Queue vs. Ready for Your Re-Verify) */}
             <button
+              data-testid="topbar-review-queue-btn"
               onClick={() => setInboxOpen(true)}
-              style={{ padding: '5px 11px', fontSize: 12 }}
-              title="Open Review Queue & General Notes"
+              style={{
+                padding: '5px 11px',
+                fontSize: 12,
+                gap: 6,
+                borderColor: reVerifyCount > 0 ? 'rgba(88, 209, 235, 0.5)' : undefined,
+              }}
+              title="Open Human <-> Agent Review Queue & Re-Verify Inbox"
             >
               <span>Review Queue</span>
-              {totalQueueCount > 0 && (
-                <span className="pill pill-edit" style={{ padding: '1px 6px', fontSize: 10 }}>
-                  {totalQueueCount}
+              {reVerifyCount > 0 && (
+                <span
+                  data-testid="reverify-badge"
+                  className="pill"
+                  style={{
+                    padding: '1px 6px',
+                    fontSize: 10,
+                    background: 'rgba(88, 209, 235, 0.2)',
+                    color: 'var(--accent-cyan)',
+                    borderColor: 'rgba(88, 209, 235, 0.45)',
+                    fontWeight: 700,
+                  }}
+                >
+                  {reVerifyCount} re-verify
+                </span>
+              )}
+              {agentQueueCount > 0 && (
+                <span
+                  data-testid="agent-queue-badge"
+                  className="pill pill-edit"
+                  style={{ padding: '1px 6px', fontSize: 10 }}
+                >
+                  {agentQueueCount} for agent
+                </span>
+              )}
+              {totalQueueCount === 0 && (
+                <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                  0
                 </span>
               )}
             </button>
@@ -1074,6 +1151,8 @@ export const StudioShell: React.FC<StudioShellProps> = ({
         onClose={() => setInboxOpen(false)}
         ledgerApi={ledgerApi}
         onJumpToTab={onSelectTab}
+        onRunAction={onRunAction}
+        runningAction={runningAction}
       />
       <ContextMenu {...ctxMenu.menuProps} />
     </div>

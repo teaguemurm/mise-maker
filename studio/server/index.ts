@@ -75,14 +75,18 @@ import {
   createNewProject,
   discoverProjects,
   inspectExistingProject,
+  pickDirectory,
   recordProjectOpened,
   rememberDefaultLocalLibraryPath,
+  removeProjectFromConsole,
 } from './projects.ts';
 import type {
   AttachProjectRequest,
   CaptureMeta,
   CreateProjectRequest,
   ProjectsListPayload,
+  RemoveProjectRequest,
+  RemoveProjectResponse,
   StudioConfig,
 } from '../src/shared/types.ts';
 import {
@@ -123,6 +127,17 @@ const cache: LedgerStateCache = {
   items: [],
   waveformCache: new Map(),
 };
+const ledgerSseClients = new Set<http.ServerResponse>();
+function broadcastLedgerUpdate(reason = 'updated') {
+  const payload = `data: ${JSON.stringify({ type: reason, ts: Date.now() })}\n\n`;
+  for (const client of Array.from(ledgerSseClients)) {
+    try {
+      client.write(payload);
+    } catch {
+      ledgerSseClients.delete(client);
+    }
+  }
+}
 let switchLock: Promise<void> = Promise.resolve();
 
 const mcpBackend = new InProcessSidecarBackend({
@@ -133,6 +148,7 @@ const mcpBackend = new InProcessSidecarBackend({
   switchProject: (targetGameDir) => switchActiveProject(targetGameDir),
   broadcastCaptureUpdate: (rel) =>
     captureWatcher.broadcast({ type: 'added_or_updated', rel, ts: Date.now() }),
+  broadcastLedgerUpdate: () => broadcastLedgerUpdate('agent_addressed'),
   apiPort,
 });
 const mcpServer = createDirectorMcpServer(mcpBackend);
@@ -212,6 +228,49 @@ async function switchActiveProject(
   return result;
 }
 
+async function removeProjectSerialized(
+  reqBody: RemoveProjectRequest
+): Promise<RemoveProjectResponse> {
+  let result!: RemoveProjectResponse;
+  const run = async () => {
+    const removed = removeProjectFromConsole(reqBody);
+    let wasActive = false;
+    if (ctx && path.resolve(ctx.gameDir) === path.resolve(removed.gameDir)) {
+      wasActive = true;
+      if (gameProc) await gameProc.stop();
+      ctx = null;
+      gameProc = null;
+      captureWatcher.rebind(null);
+      customTabsWatcher.rebind(null);
+      designDocsWatcher.rebind(null);
+      simulationsWatcher.rebind(null);
+      livePerfBuffer.clear();
+      perfWatcher.rebind(null);
+      cache.ledger = readLedgerSync('');
+      cache.items = [];
+      cache.waveformCache.clear();
+      console.log(`[director-console sidecar] removed active project = ${removed.gameDir} (returned to launcher mode)`);
+    } else {
+      console.log(`[director-console sidecar] removed project = ${removed.gameDir}`);
+    }
+    result = {
+      ok: true,
+      removedGameDir: removed.gameDir,
+      wasActive,
+      deletedFiles: removed.deletedFiles,
+      config: ctx?.config ?? null,
+      projects: discoverProjects(ctx?.gameDir ?? null),
+    };
+  };
+  const nextOp = switchLock.then(run, run);
+  switchLock = nextOp.then(
+    () => undefined,
+    () => undefined
+  );
+  await nextOp;
+  return result;
+}
+
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
   const data = JSON.stringify(body);
   res.writeHead(status, {
@@ -267,6 +326,13 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' && pathname === '/api/system/capabilities') {
       return sendJson(res, 200, getSystemCapabilities());
     }
+    if (method === 'POST' && pathname === '/api/system/pick-directory') {
+      const body = await readJsonBody(req);
+      const prompt = typeof body.prompt === 'string' ? body.prompt : undefined;
+      const defaultPath = typeof body.defaultPath === 'string' ? body.defaultPath : undefined;
+      const picked = await pickDirectory({ prompt, defaultPath });
+      return sendJson(res, 200, picked);
+    }
     if (method === 'GET' && pathname === '/api/capabilities') {
       return sendJson(res, 200, await mcpBackend.getCapabilities());
     }
@@ -309,6 +375,11 @@ const server = http.createServer(async (req, res) => {
         createdFiles: attached.createdFiles,
         integrationPrompt: attached.integrationPrompt,
       });
+    }
+    if (method === 'POST' && pathname === '/api/projects/remove') {
+      const body = (await readJsonBody(req)) as unknown as RemoveProjectRequest;
+      const removed = await removeProjectSerialized(body);
+      return sendJson(res, 200, removed);
     }
 
     // All routes below require an active project context
@@ -397,6 +468,20 @@ const server = http.createServer(async (req, res) => {
     }
 
     // Unified Ledger & Asset Scan
+    if (method === 'GET' && pathname === '/api/ledger/events') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache',
+        Connection: 'keep-alive',
+        'Access-Control-Allow-Origin': '*',
+      });
+      res.write(`data: ${JSON.stringify({ type: 'connected', ts: Date.now() })}\n\n`);
+      ledgerSseClients.add(res);
+      req.on('close', () => {
+        ledgerSseClients.delete(res);
+      });
+      return;
+    }
     if (method === 'GET' && pathname === '/api/ledger') {
       if (cache.items.length === 0) {
         await rescanAssets(activeCtx, cache);
@@ -417,6 +502,7 @@ const server = http.createServer(async (req, res) => {
     if (method === 'POST' && pathname === '/api/ledger/agent-addressed') {
       const body = (await readJsonBody(req)) as unknown as MarkAddressedPayload;
       const out = markLedgerItemAddressed(activeCtx, cache, body);
+      broadcastLedgerUpdate('agent_addressed');
       return sendJson(res, 200, out);
     }
     if (method === 'POST' && pathname === '/api/ledger/verdict') {
@@ -930,12 +1016,16 @@ const server = http.createServer(async (req, res) => {
     // Allowlisted Safe Local Actions
     if (method === 'POST' && pathname === '/api/actions/run') {
       const body = await readJsonBody(req);
+      const act = String(body.action || '');
       const result = await runAllowlistedCommand(
         activeCtx,
         cache,
-        String(body.action || ''),
+        act,
         (body.params as Record<string, unknown>) || {}
       );
+      if (act === 'verify' || act === 'linter') {
+        broadcastLedgerUpdate('verify');
+      }
       return sendJson(res, 200, result);
     }
 

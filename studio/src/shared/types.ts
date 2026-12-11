@@ -82,6 +82,14 @@ export interface CaptureCropRect {
   h: number; // normalized 0..1 height
 }
 
+export interface CaptureReproMeta {
+  seed?: string | number;
+  url_params?: Record<string, string>;
+  replay_cmd?: string;
+  state_file?: string;
+  state?: Record<string, unknown>;
+}
+
 export interface CaptureMeta {
   captured_at: string;
   source: 'hotkey' | 'studio' | 'batch' | 'unknown';
@@ -92,6 +100,7 @@ export interface CaptureMeta {
   viewport?: { width: number; height: number };
   player?: BevySnapshot['player'];
   entities?: BevySnapshot['entities'];
+  repro?: CaptureReproMeta;
 }
 
 export interface CaptureAnnotation {
@@ -134,11 +143,21 @@ export interface CaptureHotkeyConfig {
   autoFocusNew: boolean;
 }
 
+export interface LastVerifyStatus {
+  ok: boolean;
+  command: string;
+  exit_code: number;
+  duration_ms: number;
+  summary: string;
+  ran_at: string;
+}
+
 export interface ReviewLedger {
   version: number;
   updated_at: string;
   tool_feedback: string;
   general_feedback: string;
+  last_verify?: LastVerifyStatus;
   assets: Record<string, Record<string, unknown>>;
   animation_reviews: Record<string, SimpleReviewEntry>;
   level_pins: LevelPin[];
@@ -175,6 +194,7 @@ export interface StudioConfig {
   };
   commands?: {
     play?: string[];
+    verify?: string[];
     linter?: string[];
     captureViews?: string[];
     simulate?: string[];
@@ -662,6 +682,20 @@ export interface AttachProjectRequest {
   localLibraryPath?: string;
   writeAgentDocs?: boolean;
   appendHarnessPointers?: boolean;
+}
+
+export interface RemoveProjectRequest {
+  gameDir: string;
+  deleteStudioConfig?: boolean;
+}
+
+export interface RemoveProjectResponse {
+  ok: true;
+  removedGameDir: string;
+  wasActive: boolean;
+  deletedFiles: string[];
+  config: StudioConfig | null;
+  projects: ProjectsListPayload;
 }
 
 export interface CustomTabMcpMeta {

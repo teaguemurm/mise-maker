@@ -10,11 +10,6 @@ import { VerdictPanel } from '../design/VerdictPanel.tsx';
 import type { AssetItem, CommandResult, ReviewStatus } from '../shared/types.ts';
 import type { StudioTabContext } from './registry.ts';
 
-interface WaveformData {
-  peaks: number[];
-  duration_sec?: number;
-}
-
 const AudioPlayerStage: React.FC<{
   item: AssetItem;
   onSelectWinner: (candRel: string) => void;
@@ -64,23 +59,14 @@ const AudioPlayerStage: React.FC<{
     setActiveCandIdx(0);
   }, [item.key]);
 
-  // Load waveform peaks + decode AudioBuffer for pitch-shifted Web Audio stress testing
+  // Decode AudioBuffer in-browser via Web Audio API for waveform peaks + pitch-shifted stress testing
   useEffect(() => {
     let cancelled = false;
     stopPlayback();
     offsetRef.current = 0;
     setProgress(0);
+    setWaveform([]);
     bufferRef.current = null;
-
-    fetch(`/api/waveform?slot=${encodeURIComponent(activeSlot)}&rel=${encodeURIComponent(activeRel)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((wf: WaveformData | null) => {
-        if (!cancelled && wf && Array.isArray(wf.peaks)) {
-          setWaveform(wf.peaks);
-          if (wf.duration_sec) setDuration(wf.duration_sec);
-        }
-      })
-      .catch(() => {});
 
     fetch(fileUrl)
       .then((r) => r.arrayBuffer())
@@ -92,6 +78,23 @@ const AudioPlayerStage: React.FC<{
         if (!cancelled) {
           bufferRef.current = decoded;
           setDuration(decoded.duration);
+          const channel = decoded.getChannelData(0);
+          const bins = 120;
+          const step = Math.max(1, Math.floor(channel.length / bins));
+          const peaks: number[] = [];
+          let maxPeak = 0.001;
+          for (let b = 0; b < bins; b++) {
+            const start = b * step;
+            const end = Math.min(channel.length, start + step);
+            let peak = 0;
+            for (let i = start; i < end; i++) {
+              const v = Math.abs(channel[i] || 0);
+              if (v > peak) peak = v;
+            }
+            if (peak > maxPeak) maxPeak = peak;
+            peaks.push(peak);
+          }
+          setWaveform(peaks.map((p) => Math.max(0.03, p / maxPeak)));
         }
       })
       .catch(() => {});
@@ -859,6 +862,7 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ ledgerApi, pipeline
       targetTier={selected.target_tier}
       tierOptionsOverride={pipelineApi.getTargetTiers(selected.modality)}
       previousNotes={selected.previous_notes}
+      agentFix={(ledgerApi.ledger.assets?.[selected.key]?.agent_fix as import('../shared/types.ts').AgentFixMetadata | undefined)}
       onChange={(patch) => void ledgerApi.setAssetVerdict({ key: selected.key, ...patch })}
       extra={
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

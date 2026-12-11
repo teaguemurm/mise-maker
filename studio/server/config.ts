@@ -49,14 +49,42 @@ export function getProjectsRegistryPath(): string {
   return path.join(getAssetCacheRoot(), 'projects.json');
 }
 
+function canonicalPathSafe(p: string): string {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
+function readHiddenGameDirs(): Set<string> {
+  const hidden = new Set<string>();
+  try {
+    const regPath = getProjectsRegistryPath();
+    if (!fs.existsSync(regPath)) return hidden;
+    const raw = JSON.parse(fs.readFileSync(regPath, 'utf-8')) as { hidden?: unknown };
+    if (Array.isArray(raw.hidden)) {
+      for (const entry of raw.hidden) {
+        if (typeof entry === 'string' && entry.trim()) {
+          hidden.add(canonicalPathSafe(entry));
+        }
+      }
+    }
+  } catch {
+    // ignore corrupt cache file
+  }
+  return hidden;
+}
+
 function readLastSavedGameDir(): string | null {
   try {
     const regPath = getProjectsRegistryPath();
     if (!fs.existsSync(regPath)) return null;
     const raw = JSON.parse(fs.readFileSync(regPath, 'utf-8')) as { lastGameDir?: unknown };
     if (typeof raw.lastGameDir === 'string' && raw.lastGameDir.trim()) {
-      const candidate = path.resolve(raw.lastGameDir);
-      if (fs.existsSync(path.join(candidate, 'studio.config.json'))) {
+      const candidate = canonicalPathSafe(raw.lastGameDir);
+      const hidden = readHiddenGameDirs();
+      if (!hidden.has(candidate) && fs.existsSync(path.join(candidate, 'studio.config.json'))) {
         return candidate;
       }
     }
@@ -69,12 +97,14 @@ function readLastSavedGameDir(): string | null {
 function findFirstSiblingGameDir(): string | null {
   const parentDir = path.resolve(TOOL_ROOT, '..');
   if (!fs.existsSync(parentDir)) return null;
+  const hidden = readHiddenGameDirs();
   try {
     const entries = fs.readdirSync(parentDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
     for (const ent of entries) {
       if (!ent.isDirectory() || ent.name.startsWith('.')) continue;
-      const candidate = path.join(parentDir, ent.name);
-      if (candidate === TOOL_ROOT) continue;
+      const candidate = canonicalPathSafe(path.join(parentDir, ent.name));
+      if (candidate === canonicalPathSafe(TOOL_ROOT)) continue;
+      if (hidden.has(candidate)) continue;
       if (fs.existsSync(path.join(candidate, 'studio.config.json'))) {
         return candidate;
       }

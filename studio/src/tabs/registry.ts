@@ -1,21 +1,47 @@
-import type React from 'react';
+import React from 'react';
 import type { BevyRemoteApi } from '../design/useBevyRemote.ts';
 import type { CustomTabsApi } from '../design/useCustomTabs.ts';
 import type { PipelineConfigApi } from '../design/usePipelineConfig.ts';
 import type { ReviewLedgerApi } from '../design/useReviewLedger.ts';
 import type { CaptureHotkeyConfig, CommandResult, StudioConfig } from '../shared/types.ts';
-import { AssetReviewTab } from './AssetReviewTab.tsx';
-import { BalanceWorkbenchTab } from './BalanceWorkbenchTab.tsx';
-import { CapturesTab } from './CapturesTab.tsx';
-import { CombatTimingLabTab } from './CombatTimingLabTab.tsx';
-import { DesignAuditTab } from './DesignAuditTab.tsx';
-import { LevelBlueprintTab } from './LevelBlueprintTab.tsx';
-import { NarrativeGraphTab } from './NarrativeGraphTab.tsx';
-import { PerformanceTab } from './PerformanceTab.tsx';
-import { PipelineTab } from './PipelineTab.tsx';
-import { SimulationsTab } from './SimulationsTab.tsx';
-import { SpriteAnimLabTab } from './SpriteAnimLabTab.tsx';
-import { TuningTab } from './TuningTab.tsx';
+
+// Code-split every built-in tab so unused labs (and heavy views) never bloat initial studio boot
+const AssetReviewTab = React.lazy(() =>
+  import('./AssetReviewTab.tsx').then((m) => ({ default: m.AssetReviewTab }))
+);
+const BalanceWorkbenchTab = React.lazy(() =>
+  import('./BalanceWorkbenchTab.tsx').then((m) => ({ default: m.BalanceWorkbenchTab }))
+);
+const CapturesTab = React.lazy(() =>
+  import('./CapturesTab.tsx').then((m) => ({ default: m.CapturesTab }))
+);
+const CombatTimingLabTab = React.lazy(() =>
+  import('./CombatTimingLabTab.tsx').then((m) => ({ default: m.CombatTimingLabTab }))
+);
+const DesignAuditTab = React.lazy(() =>
+  import('./DesignAuditTab.tsx').then((m) => ({ default: m.DesignAuditTab }))
+);
+const LevelBlueprintTab = React.lazy(() =>
+  import('./LevelBlueprintTab.tsx').then((m) => ({ default: m.LevelBlueprintTab }))
+);
+const NarrativeGraphTab = React.lazy(() =>
+  import('./NarrativeGraphTab.tsx').then((m) => ({ default: m.NarrativeGraphTab }))
+);
+const PerformanceTab = React.lazy(() =>
+  import('./PerformanceTab.tsx').then((m) => ({ default: m.PerformanceTab }))
+);
+const PipelineTab = React.lazy(() =>
+  import('./PipelineTab.tsx').then((m) => ({ default: m.PipelineTab }))
+);
+const SimulationsTab = React.lazy(() =>
+  import('./SimulationsTab.tsx').then((m) => ({ default: m.SimulationsTab }))
+);
+const SpriteAnimLabTab = React.lazy(() =>
+  import('./SpriteAnimLabTab.tsx').then((m) => ({ default: m.SpriteAnimLabTab }))
+);
+const TuningTab = React.lazy(() =>
+  import('./TuningTab.tsx').then((m) => ({ default: m.TuningTab }))
+);
 
 export interface StudioTabContext {
   config: StudioConfig;
@@ -40,7 +66,7 @@ export interface StudioTabDefinition {
   genres: string[] | '*';
   isSettings?: boolean;
   badgeCount: (ledgerApi: ReviewLedgerApi) => number;
-  Component: React.FC<StudioTabContext>;
+  Component: React.ComponentType<StudioTabContext>;
 }
 
 /**

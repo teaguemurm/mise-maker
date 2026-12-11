@@ -6,7 +6,7 @@ This document tracks planned evolutions and high-leverage ideas for `director-co
 
 ---
 
-## 1. Local Bundled MCP Server (`director-console-mcp`) *(Top Priority)*
+## 1. Local Bundled MCP Server (`director-console-mcp`) *(Shipped)*
 
 Today, Director's Console bridges back to coding agents via **Copy Review Prompt** and `docs/review_ledger.json`. Keeping clipboard prompts as the zero-setup fallback is great for onboarding, while bundling a thin local **Model Context Protocol (MCP)** server on top of the existing sidecar API (`127.0.0.1:4174`) turns Director's Console into a closed-loop teammate across **Claude Code**, **Cursor**, **Codex**, **Antigravity**, and any other MCP client.
 
@@ -19,7 +19,7 @@ Today, Director's Console bridges back to coding agents via **Copy Review Prompt
 
 ---
 
-## 2. Performance & Frame-Time Budget Triage *(Last Built-In Tab Before Feature Freeze)*
+## 2. Performance & Frame-Time Budget Triage *(Shipped — Built-In Tabs Now Feature-Frozen)*
 
 Coding agents routinely introduce silent performance regressions (`O(n²)` update loops, per-frame allocations, oversized uncompressed textures, runaway entity counts). Adding lightweight runtime performance telemetry closes that blind spot:
 - **Runtime Metrics in `.meta.json` & Live Bridge:** Optionally record frame-time percentiles (`p50`/`p95`/`p99`), FPS dips, draw calls, entity counts, and texture/heap memory alongside playtest captures and live snapshots.
@@ -27,11 +27,11 @@ Coding agents routinely introduce silent performance regressions (`O(n²)` updat
 
 ---
 
-## 3. Save-State "Repro Cartridges" & Autonomous Overnight QA Inbox
+## 3. Save-State "Repro Cartridges" & Autonomous Overnight QA Inbox *(Repro Snapshots Shipped · Overnight Bot Sweeps Planned)*
 
 Move Director's Console from purely reactive human bug-spotting to a proactive **Agent Run → Morning Review Inbox** loop:
-- **Save-State & Determinism Snapshots:** Allow `F10` / `\` captures to optionally serialize a lightweight state snapshot (save JSON + RNG seed + input buffer) alongside `.meta.json` so an agent via MCP can boot straight into minute 20 of a run to reproduce an issue.
-- **Headless Playtest & Invariant Sweeps:** Let scripted agent runs / bot fuzzers execute across multiple seeds overnight and automatically drop screenshots + `.meta.json` into **Captures** whenever an invariant triggers (OOB fall, frame-time spike, soft-lock, asset error).
+- **Save-State & Determinism Snapshots *(Shipped)*:** `F10` / `\` captures now accept an optional `repro` block (`seed`, `url_params`, `replay_cmd`, inline `state` or `.repro.json` sidecar) surfaced in **Captures** and MCP `review_inspect_capture` (with a working reference in *Cinder Hop*).
+- **Headless Playtest & Invariant Sweeps *(Planned)*:** Let scripted agent runs / bot fuzzers execute across multiple seeds overnight and automatically drop screenshots + `.meta.json` into **Captures** whenever an invariant triggers (OOB fall, frame-time spike, soft-lock, asset error).
 
 ---
 
@@ -73,7 +73,6 @@ For fast-paced action/combat games where animation hitboxes, parry windows, or p
 
 ---
 
-## 8. One-Click Before / After Re-Capture Verification
+## 8. One-Click Before / After Re-Capture Verification *(Shipped)*
 
-- Because every playtest capture saves its exact `camera: { x, y, zoom }` and `level_id`, add a **Re-Capture & Compare** action on resolved annotations inside the **Captures** tab.
-- Clicking it calls `director/capture_view` at the saved camera pose and renders an interactive side-by-side / swipe slider comparing the original issue crop against the newly captured frame.
+- Because every playtest capture saves its exact `camera: { x, y, zoom }` and `level_id` (and MCP `review_mark_addressed` accepts `verificationCapture`), **Captures** now ships an interactive **Before / After Swipe Slider & Side-by-Side Comparison** mode plus live **Re-Capture** verification.

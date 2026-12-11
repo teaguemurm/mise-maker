@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { StudioConfig } from '../shared/types.ts';
+import type { ProjectSummary, StudioConfig } from '../shared/types.ts';
 import type { ProjectsApi } from './useProjects.ts';
 
 export interface ProjectSwitcherProps {
@@ -8,6 +8,7 @@ export interface ProjectSwitcherProps {
   onSwitchProject: (gameDir: string) => Promise<void>;
   onOpenNewGame: () => void;
   onOpenAttachProject: () => void;
+  onRequestRemoveProject: (project: ProjectSummary) => void;
 }
 
 function formatGenreShort(raw: string): string {
@@ -39,6 +40,7 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
   onSwitchProject,
   onOpenNewGame,
   onOpenAttachProject,
+  onRequestRemoveProject,
 }) => {
   const [open, setOpen] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -148,84 +150,116 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
               const renderItem = (p: (typeof projectsApi.projects)[number]) => {
                 const strat = formatStrategyShort(p.demo?.assetStrategy);
                 return (
-                  <button
+                  <div
                     key={p.gameDir}
-                    className={p.active ? 'active' : 'ghost'}
-                    disabled={projectsApi.switching}
-                    onClick={() => void handleSelect(p.gameDir)}
                     style={{
-                      width: '100%',
-                      justifyContent: 'space-between',
+                      display: 'flex',
                       alignItems: 'center',
-                      padding: '7px 9px',
-                      borderRadius: 'var(--radius-sm)',
-                      textAlign: 'left',
-                      border: p.active ? '1px solid rgba(240, 136, 62, 0.45)' : '1px solid transparent',
+                      gap: 4,
                     }}
                   >
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span
-                          style={{
-                            width: 6,
-                            height: 6,
-                            borderRadius: '50%',
-                            background: p.active ? 'var(--accent)' : 'var(--border-strong)',
-                            flexShrink: 0,
-                          }}
-                        />
-                        <span
-                          style={{
-                            fontSize: 12.5,
-                            fontWeight: 600,
-                            color: 'var(--text-primary)',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {p.title}
-                        </span>
-                        {strat && (
+                    <button
+                      className={p.active ? 'active' : 'ghost'}
+                      disabled={projectsApi.switching}
+                      onClick={() => void handleSelect(p.gameDir)}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '7px 9px',
+                        borderRadius: 'var(--radius-sm)',
+                        textAlign: 'left',
+                        border: p.active ? '1px solid rgba(240, 136, 62, 0.45)' : '1px solid transparent',
+                      }}
+                    >
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                           <span
-                            className="mono"
                             style={{
-                              fontSize: 9.5,
-                              padding: '0 5px',
-                              borderRadius: 4,
-                              background: 'var(--bg-elevated)',
-                              border: '1px solid var(--border-subtle)',
-                              color: 'var(--text-secondary)',
+                              width: 6,
+                              height: 6,
+                              borderRadius: '50%',
+                              background: p.active ? 'var(--accent)' : 'var(--border-strong)',
                               flexShrink: 0,
                             }}
+                          />
+                          <span
+                            style={{
+                              fontSize: 12.5,
+                              fontWeight: 600,
+                              color: 'var(--text-primary)',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
                           >
-                            {strat}
+                            {p.title}
                           </span>
-                        )}
+                          {strat && (
+                            <span
+                              className="mono"
+                              style={{
+                                fontSize: 9.5,
+                                padding: '0 5px',
+                                borderRadius: 4,
+                                background: 'var(--bg-elevated)',
+                                border: '1px solid var(--border-subtle)',
+                                color: 'var(--text-secondary)',
+                                flexShrink: 0,
+                              }}
+                            >
+                              {strat}
+                            </span>
+                          )}
+                        </div>
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            paddingLeft: 12,
+                            fontSize: 10.5,
+                            color: 'var(--text-muted)',
+                          }}
+                        >
+                          <span>{formatGenreShort(p.genre)}</span>
+                          <span>·</span>
+                          <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {p.isExample ? `examples/${p.project}` : shortenPath(p.gameDir, projectsApi.defaultParentDir)}
+                          </span>
+                        </div>
                       </div>
-                      <div
+                      {p.active && (
+                        <span style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 700, flexShrink: 0 }}>
+                          ✓
+                        </span>
+                      )}
+                    </button>
+                    {!p.isExample && (
+                      <button
+                        type="button"
+                        className="ghost"
+                        disabled={projectsApi.switching}
+                        aria-label={`Remove ${p.title}`}
+                        title={`Remove ${p.title} from Console…`}
+                        onClick={() => {
+                          setOpen(false);
+                          onRequestRemoveProject(p);
+                        }}
                         style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          paddingLeft: 12,
-                          fontSize: 10.5,
+                          padding: '5px 7px',
+                          fontSize: 13,
+                          lineHeight: 1,
                           color: 'var(--text-muted)',
+                          flexShrink: 0,
+                          borderRadius: 'var(--radius-sm)',
                         }}
                       >
-                        <span>{formatGenreShort(p.genre)}</span>
-                        <span>·</span>
-                        <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {p.isExample ? `examples/${p.project}` : shortenPath(p.gameDir, projectsApi.defaultParentDir)}
-                        </span>
-                      </div>
-                    </div>
-                    {p.active && (
-                      <span style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 700, flexShrink: 0 }}>
-                        ✓
-                      </span>
+                        ×
+                      </button>
                     )}
-                  </button>
+                  </div>
                 );
               };
 

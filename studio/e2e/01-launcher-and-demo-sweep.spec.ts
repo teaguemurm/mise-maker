@@ -15,6 +15,7 @@ test.describe('Welcome Launcher & 3-Demo Full Tab Smoke Sweep', () => {
     await page.goto('/');
     await expect(page.getByTestId('welcome-screen')).toBeVisible();
     await expect(page.getByTestId('welcome-demo-cinder-hop')).toBeVisible();
+    await expect(page.getByTestId('cinder-hop-quick-tour')).toBeVisible();
     await expect(page.getByTestId('welcome-demo-hexbound')).toBeVisible();
     await expect(page.getByTestId('welcome-demo-lantern-ward')).toBeVisible();
 

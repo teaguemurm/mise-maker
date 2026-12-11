@@ -1,7 +1,6 @@
-import { execFile, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import {
   LEDGER_SIMPLE_SECTIONS,
   type LedgerSimpleSection,
@@ -12,6 +11,7 @@ import type {
   CaptureAnnotation,
   CaptureCropRect,
   CaptureReviewEntry,
+  LastVerifyStatus,
   LevelPin,
   ReviewLedger,
   ReviewStatus,
@@ -21,7 +21,6 @@ import type {
 import type { ResolvedStudioContext } from './config.ts';
 import { scanAssetsNode } from './nodeAssetScanner.ts';
 
-const execFileAsync = promisify(execFile);
 const VALID_CUSTOM_TAB_RE = /^[a-z0-9][a-z0-9-_]{0,48}$/;
 
 let cachedCapabilities: SystemCapabilities | null = null;
@@ -45,7 +44,7 @@ export function getSystemCapabilities(forceRefresh = false): SystemCapabilities 
     hasUv,
     hasFfmpeg,
     hasGit,
-    scannerMode: hasUv ? 'python-uv' : 'node-builtin',
+    scannerMode: 'node-builtin',
   };
   return cachedCapabilities;
 }
@@ -96,6 +95,9 @@ export function readLedgerSync(ledgerPath: string): ReviewLedger {
       updated_at: parsed.updated_at || new Date().toISOString(),
       tool_feedback: typeof parsed.tool_feedback === 'string' ? parsed.tool_feedback : '',
       general_feedback: typeof parsed.general_feedback === 'string' ? parsed.general_feedback : '',
+      ...(parsed.last_verify && typeof parsed.last_verify === 'object'
+        ? { last_verify: parsed.last_verify }
+        : {}),
       assets: parsed.assets && typeof parsed.assets === 'object' ? parsed.assets : {},
       animation_reviews:
         parsed.animation_reviews && typeof parsed.animation_reviews === 'object'
@@ -159,6 +161,7 @@ export function writeLedgerAtomic(ledgerPath: string, ledger: ReviewLedger): Rev
     updated_at: new Date().toISOString(),
     tool_feedback: String(ledger.tool_feedback || ''),
     general_feedback: String(ledger.general_feedback || ''),
+    ...(ledger.last_verify ? { last_verify: ledger.last_verify } : {}),
     assets: sortedAssets,
     animation_reviews: ledger.animation_reviews || {},
     level_pins: Array.isArray(ledger.level_pins) ? ledger.level_pins : [],
@@ -182,40 +185,7 @@ export function writeLedgerAtomic(ledgerPath: string, ledger: ReviewLedger): Rev
 export async function rescanAssets(
   ctx: ResolvedStudioContext,
   cache: LedgerStateCache
-): Promise<{ ledger: ReviewLedger; items: AssetItem[]; scanner: 'python-uv' | 'node-builtin' }> {
-  const script = path.join(ctx.toolRoot, 'tools', 'asset_review.py');
-  const caps = getSystemCapabilities();
-
-  if (caps.hasUv && fs.existsSync(script)) {
-    try {
-      const args = ['run', script, 'scan-json', '--game-dir', ctx.gameDir, '--scope', 'all'];
-      const { stdout } = await execFileAsync('uv', args, {
-        cwd: ctx.gameDir,
-        maxBuffer: 25 * 1024 * 1024,
-      });
-      const parsed = JSON.parse(stdout) as { ledger: ReviewLedger; items: AssetItem[] };
-      cache.ledger = readLedgerSync(ctx.ledgerPath);
-      cache.items = (parsed.items || [])
-        .filter((it) => !(it.slot === 'asset' && typeof it.rel === 'string' && it.rel.startsWith('_staging/')))
-        .map((it) => {
-          const rawMod = String(it.modality || '');
-          const modality: AssetItem['modality'] =
-            rawMod === 'models' || rawMod === '3d'
-              ? 'model'
-              : rawMod === 'audio' || rawMod === 'model'
-                ? (rawMod as AssetItem['modality'])
-                : 'visual';
-          return { ...it, modality };
-        });
-      return { ledger: cache.ledger, items: cache.items, scanner: 'python-uv' };
-    } catch (err) {
-      console.warn(
-        '[sidecar] uv asset scan failed, falling back to built-in Node scanner:',
-        err instanceof Error ? err.message : err
-      );
-    }
-  }
-
+): Promise<{ ledger: ReviewLedger; items: AssetItem[]; scanner: 'node-builtin' }> {
   const out = scanAssetsNode(ctx);
   cache.ledger = out.ledger;
   cache.items = out.items;
@@ -223,7 +193,7 @@ export async function rescanAssets(
 }
 
 export async function getWaveform(
-  ctx: ResolvedStudioContext,
+  _ctx: ResolvedStudioContext,
   cache: LedgerStateCache,
   filePath: string
 ): Promise<unknown> {
@@ -232,26 +202,22 @@ export async function getWaveform(
   if (cache.waveformCache.has(key)) {
     return cache.waveformCache.get(key);
   }
-  const caps = getSystemCapabilities();
-  const script = path.join(ctx.toolRoot, 'tools', 'asset_review.py');
-  if (!caps.hasUv || !fs.existsSync(script)) {
-    const fallback = { peaks: [], duration: 0, fallback: true };
-    cache.waveformCache.set(key, fallback);
-    return fallback;
-  }
-  try {
-    const { stdout } = await execFileAsync('uv', ['run', script, 'waveform', filePath], {
-      cwd: ctx.gameDir,
-      maxBuffer: 4 * 1024 * 1024,
-    });
-    const wf = JSON.parse(stdout);
-    cache.waveformCache.set(key, wf);
-    return wf;
-  } catch {
-    const fallback = { peaks: [], duration: 0, fallback: true };
-    cache.waveformCache.set(key, fallback);
-    return fallback;
-  }
+  // Waveforms are decoded natively in-browser via Web Audio API (zero Python dependency).
+  const fallback = { peaks: [], duration: 0, fallback: true };
+  cache.waveformCache.set(key, fallback);
+  return fallback;
+}
+
+export function recordLastVerify(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  status: LastVerifyStatus
+): ReviewLedger {
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  ledger.last_verify = status;
+  const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+  cache.ledger = saved;
+  return saved;
 }
 
 export function updateAssetVerdict(
@@ -283,7 +249,12 @@ export function updateAssetVerdict(
     previous_notes: [],
   }) as Record<string, unknown>;
 
-  if (payload.status !== undefined) prev.status = payload.status;
+  if (payload.status !== undefined) {
+    prev.status = payload.status;
+    if (payload.status !== 're-review') {
+      delete prev.agent_fix;
+    }
+  }
   if (payload.tags !== undefined) prev.tags = Array.from(new Set(payload.tags.map((t) => t.trim()).filter(Boolean))).sort();
   if (payload.note !== undefined) prev.note = String(payload.note);
   if (payload.target_tier !== undefined) prev.target_tier = String(payload.target_tier);
@@ -889,11 +860,20 @@ export function markLedgerItemAddressed(
   }
 
   const now = new Date().toISOString();
+  const cleanVerificationCapture = payload.verificationCapture?.trim()
+    ? payload.verificationCapture.trim().replace(/^\/+/, '')
+    : undefined;
+  if (cleanVerificationCapture && (cleanVerificationCapture.includes('..') || cleanVerificationCapture.includes('\\'))) {
+    throw Object.assign(new Error('Invalid verificationCapture filename (must be relative to docs/captures/)'), {
+      statusCode: 400,
+    });
+  }
+  const verificationCaptureExists = cleanVerificationCapture
+    ? fs.existsSync(path.join(ctx.capturesDir, cleanVerificationCapture))
+    : true;
   const agentFix: AgentFixMetadata = {
     summary,
-    ...(payload.verificationCapture?.trim()
-      ? { verification_capture: payload.verificationCapture.trim() }
-      : {}),
+    ...(cleanVerificationCapture ? { verification_capture: cleanVerificationCapture } : {}),
     addressed_at: now,
   };
 
@@ -999,5 +979,8 @@ export function markLedgerItemAddressed(
 
   const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
   cache.ledger = saved;
+  if (cleanVerificationCapture && !verificationCaptureExists) {
+    updated.verification_capture_warning = `Capture '${cleanVerificationCapture}' was not found on disk under ${ctx.config.capturesDir}; verify the filename.`;
+  }
   return { ledger: saved, updated };
 }

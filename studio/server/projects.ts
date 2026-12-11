@@ -20,6 +20,7 @@ import type {
   ProjectsListPayload,
   ProjectSummary,
   ReferenceFileAttachment,
+  RemoveProjectRequest,
   StudioConfig,
   UnattachedSiblingFolder,
 } from '../src/shared/types.ts';
@@ -46,6 +47,7 @@ interface ProjectsRegistry {
   lastGameDir?: string;
   defaultLocalLibraryPath?: string;
   recent: RegistryEntry[];
+  hidden?: string[];
 }
 
 export interface ProjectServiceOptions {
@@ -56,7 +58,189 @@ export interface ProjectServiceOptions {
 }
 
 function resolveUserPath(raw: string): string {
-  return path.resolve(raw.trim().replace(/^~(?=\/|$)/, os.homedir()));
+  let cleaned = raw.trim();
+  if (
+    (cleaned.startsWith('"') && cleaned.endsWith('"') && cleaned.length >= 2) ||
+    (cleaned.startsWith("'") && cleaned.endsWith("'") && cleaned.length >= 2)
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  return path.resolve(cleaned.replace(/^~(?=\/|$)/, os.homedir()));
+}
+
+function resolveExistingDirectoryHint(raw?: string): string | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  const resolved = resolveUserPath(trimmed);
+  try {
+    if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) {
+      return resolved;
+    }
+    const parent = path.dirname(resolved);
+    if (parent && parent !== resolved && fs.existsSync(parent) && fs.statSync(parent).isDirectory()) {
+      return parent;
+    }
+  } catch {
+    // ignore unreadable hint
+  }
+  return null;
+}
+
+export interface PickDirectoryOptions {
+  prompt?: string;
+  defaultPath?: string;
+}
+
+export interface PickDirectoryResult {
+  ok: true;
+  path: string | null;
+  cancelled: boolean;
+}
+
+export interface PickDirectoryDeps {
+  platform?: NodeJS.Platform;
+  run?: (
+    cmd: string,
+    args: string[],
+    opts?: { env?: NodeJS.ProcessEnv }
+  ) => Promise<{ stdout: string; stderr: string }>;
+}
+
+/**
+ * Opens a native OS folder picker dialog (macOS Finder, Windows FolderBrowserDialog,
+ * Linux zenity/kdialog) and returns the selected absolute directory path.
+ */
+export async function pickDirectory(
+  opts: PickDirectoryOptions = {},
+  deps: PickDirectoryDeps = {}
+): Promise<PickDirectoryResult> {
+  const platform = deps.platform ?? process.platform;
+  const run =
+    deps.run ??
+    ((cmd: string, args: string[], execOpts?: { env?: NodeJS.ProcessEnv }) =>
+      execFileAsync(cmd, args, { env: execOpts?.env ?? process.env, maxBuffer: 1024 * 1024 }));
+
+  const prompt = (opts.prompt || 'Select Folder').trim().slice(0, 160) || 'Select Folder';
+  const startDir = resolveExistingDirectoryHint(opts.defaultPath);
+
+  if (platform === 'darwin') {
+    const script = [
+      'on run argv',
+      '  set promptText to item 1 of argv',
+      '  set startDir to item 2 of argv',
+      '  activate',
+      '  if startDir is not "" then',
+      '    set chosen to choose folder with prompt promptText default location (POSIX file startDir)',
+      '  else',
+      '    set chosen to choose folder with prompt promptText',
+      '  end if',
+      '  return POSIX path of chosen',
+      'end run',
+    ].join('\n');
+    try {
+      const { stdout } = await run('osascript', ['-e', script, '--', prompt, startDir || '']);
+      const picked = stdout.trim();
+      if (!picked) return { ok: true, path: null, cancelled: true };
+      return { ok: true, path: path.resolve(picked), cancelled: false };
+    } catch (err) {
+      const e = err as { stderr?: string; message?: string; code?: number | string };
+      const detail = `${e.stderr || ''} ${e.message || ''}`;
+      if (detail.includes('-128') || /user cancel/i.test(detail)) {
+        return { ok: true, path: null, cancelled: true };
+      }
+      throw Object.assign(
+        new Error(`Could not open macOS folder picker: ${e.stderr?.trim() || e.message || String(err)}`),
+        { statusCode: 500 }
+      );
+    }
+  }
+
+  if (platform === 'win32') {
+    const psScript = [
+      'Add-Type -AssemblyName System.Windows.Forms',
+      '$dialog = New-Object System.Windows.Forms.FolderBrowserDialog',
+      '$dialog.Description = $env:DC_PICK_PROMPT',
+      'if ($env:DC_PICK_START) { $dialog.SelectedPath = $env:DC_PICK_START }',
+      'if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dialog.SelectedPath }',
+    ].join('; ');
+    try {
+      const { stdout } = await run(
+        'powershell.exe',
+        ['-NoProfile', '-STA', '-Command', psScript],
+        {
+          env: {
+            ...process.env,
+            DC_PICK_PROMPT: prompt,
+            DC_PICK_START: startDir || '',
+          },
+        }
+      );
+      const picked = stdout.trim();
+      if (!picked) return { ok: true, path: null, cancelled: true };
+      return { ok: true, path: path.resolve(picked), cancelled: false };
+    } catch (err) {
+      const e = err as { stderr?: string; message?: string };
+      throw Object.assign(
+        new Error(`Could not open Windows folder picker: ${e.stderr?.trim() || e.message || String(err)}`),
+        { statusCode: 500 }
+      );
+    }
+  }
+
+  if (platform === 'linux') {
+    const zenityArgs = ['--file-selection', '--directory', `--title=${prompt}`];
+    if (startDir) {
+      zenityArgs.push(`--filename=${startDir.endsWith('/') ? startDir : `${startDir}/`}`);
+    }
+    try {
+      const { stdout } = await run('zenity', zenityArgs);
+      const picked = stdout.trim();
+      if (!picked) return { ok: true, path: null, cancelled: true };
+      return { ok: true, path: path.resolve(picked), cancelled: false };
+    } catch (err) {
+      const e = err as { code?: number | string; stderr?: string; message?: string };
+      if (e.code === 1) {
+        return { ok: true, path: null, cancelled: true };
+      }
+      if (e.code === 'ENOENT') {
+        try {
+          const { stdout } = await run('kdialog', [
+            '--getexistingdirectory',
+            startDir || os.homedir(),
+            '--title',
+            prompt,
+          ]);
+          const picked = stdout.trim();
+          if (!picked) return { ok: true, path: null, cancelled: true };
+          return { ok: true, path: path.resolve(picked), cancelled: false };
+        } catch (kErr) {
+          const ke = kErr as { code?: number | string; stderr?: string; message?: string };
+          if (ke.code === 1) {
+            return { ok: true, path: null, cancelled: true };
+          }
+          if (ke.code === 'ENOENT') {
+            throw Object.assign(
+              new Error('Native folder picker requires zenity or kdialog on Linux. Paste the folder path instead.'),
+              { statusCode: 501 }
+            );
+          }
+          throw Object.assign(
+            new Error(`Could not open Linux folder picker: ${ke.stderr?.trim() || ke.message || String(kErr)}`),
+            { statusCode: 500 }
+          );
+        }
+      }
+      throw Object.assign(
+        new Error(`Could not open Linux folder picker: ${e.stderr?.trim() || e.message || String(err)}`),
+        { statusCode: 500 }
+      );
+    }
+  }
+
+  throw Object.assign(
+    new Error(`Native folder picker is not supported on platform "${platform}". Paste the folder path instead.`),
+    { statusCode: 501 }
+  );
 }
 
 function canonicalDir(dirPath: string): string {
@@ -79,11 +263,21 @@ function readRegistry(registryPath: string): ProjectsRegistry {
             Boolean(r) && typeof r.gameDir === 'string' && typeof r.lastOpenedAt === 'string'
         )
       : [];
+    const hidden = Array.isArray(parsed.hidden)
+      ? Array.from(
+          new Set(
+            parsed.hidden
+              .filter((h): h is string => typeof h === 'string' && h.trim().length > 0)
+              .map((h) => canonicalDir(h))
+          )
+        )
+      : [];
     return {
       lastGameDir: typeof parsed.lastGameDir === 'string' ? parsed.lastGameDir : undefined,
       defaultLocalLibraryPath:
         typeof parsed.defaultLocalLibraryPath === 'string' ? parsed.defaultLocalLibraryPath : undefined,
       recent,
+      ...(hidden.length > 0 ? { hidden } : {}),
     };
   } catch {
     return { recent: [] };
@@ -106,12 +300,72 @@ export function recordProjectOpened(
   const reg = readRegistry(registryPath);
   const now = new Date().toISOString();
   const filtered = reg.recent.filter((r) => canonicalDir(r.gameDir) !== resolved);
+  const nextHidden = (reg.hidden || []).filter((h) => canonicalDir(h) !== resolved);
   const next: ProjectsRegistry = {
     lastGameDir: opts.setAsLast === false ? reg.lastGameDir : resolved,
     defaultLocalLibraryPath: reg.defaultLocalLibraryPath,
     recent: [{ gameDir: resolved, lastOpenedAt: now }, ...filtered].slice(0, 24),
+    ...(nextHidden.length > 0 ? { hidden: nextHidden } : {}),
   };
   writeRegistryAtomic(registryPath, next);
+}
+
+export function removeProjectFromConsole(
+  rawReq: RemoveProjectRequest,
+  opts: ProjectServiceOptions = {}
+): {
+  ok: true;
+  gameDir: string;
+  deletedFiles: string[];
+} {
+  const rawDir = String(rawReq.gameDir || '').trim();
+  if (!rawDir) {
+    throw Object.assign(new Error('Missing gameDir'), { statusCode: 400 });
+  }
+  const toolRoot = canonicalDir(opts.toolRoot || TOOL_ROOT);
+  const target = canonicalDir(resolveUserPath(rawDir));
+  if (target === toolRoot) {
+    throw Object.assign(new Error('Cannot remove the director-console repository.'), { statusCode: 400 });
+  }
+  const examplesDir = path.join(toolRoot, 'examples');
+  const examplesRoot = fs.existsSync(examplesDir) ? canonicalDir(examplesDir) : undefined;
+  if (examplesRoot && (target === examplesRoot || target.startsWith(examplesRoot + path.sep))) {
+    throw Object.assign(new Error('Bundled demo games cannot be removed.'), { statusCode: 400 });
+  }
+
+  const deletedFiles: string[] = [];
+  if (rawReq.deleteStudioConfig) {
+    const cfgPath = path.join(target, 'studio.config.json');
+    if (fs.existsSync(cfgPath) && fs.statSync(cfgPath).isFile()) {
+      fs.unlinkSync(cfgPath);
+      deletedFiles.push('studio.config.json');
+    }
+  }
+
+  if (!opts.skipRegistryWrite) {
+    const registryPath = opts.registryPath || getProjectsRegistryPath();
+    const reg = readRegistry(registryPath);
+    const nextRecent = reg.recent.filter((r) => canonicalDir(r.gameDir) !== target);
+    const prevHidden = (reg.hidden || []).map((h) => canonicalDir(h));
+    const nextHidden = rawReq.deleteStudioConfig
+      ? prevHidden.filter((h) => h !== target)
+      : Array.from(new Set([...prevHidden, target]));
+    const nextLast =
+      reg.lastGameDir && canonicalDir(reg.lastGameDir) === target ? undefined : reg.lastGameDir;
+    const next: ProjectsRegistry = {
+      ...(nextLast ? { lastGameDir: nextLast } : {}),
+      ...(reg.defaultLocalLibraryPath ? { defaultLocalLibraryPath: reg.defaultLocalLibraryPath } : {}),
+      recent: nextRecent,
+      ...(nextHidden.length > 0 ? { hidden: nextHidden } : {}),
+    };
+    writeRegistryAtomic(registryPath, next);
+  }
+
+  return {
+    ok: true,
+    gameDir: target,
+    deletedFiles,
+  };
 }
 
 export function rememberDefaultLocalLibraryPath(
@@ -270,6 +524,7 @@ export function discoverProjects(
   const activeCanonical = activeGameDir ? canonicalDir(activeGameDir) : '';
 
   const reg = readRegistry(registryPath);
+  const hiddenSet = new Set((reg.hidden || []).map((h) => canonicalDir(h)));
   const lastOpenedMap = new Map<string, string>();
   for (const entry of reg.recent) {
     lastOpenedMap.set(canonicalDir(entry.gameDir), entry.lastOpenedAt);
@@ -286,13 +541,16 @@ export function discoverProjects(
       for (const ent of fs.readdirSync(defaultParentDir, { withFileTypes: true })) {
         if (!ent.isDirectory() || ent.name.startsWith('.')) continue;
         const full = path.join(defaultParentDir, ent.name);
-        if (canonicalDir(full) === canonicalDir(toolRoot)) continue;
+        const canon = canonicalDir(full);
+        if (canon === canonicalDir(toolRoot)) continue;
         if (fs.existsSync(path.join(full, 'studio.config.json'))) {
-          candidates.add(canonicalDir(full));
+          if (!hiddenSet.has(canon)) {
+            candidates.add(canon);
+          }
         } else if (isLikelyGameFolder(full) && unattachedSiblings.length < 12) {
           unattachedSiblings.push({
             name: ent.name,
-            gameDir: canonicalDir(full),
+            gameDir: canon,
             detectedEngine: detectEngineForDir(full),
           });
         }
@@ -319,8 +577,9 @@ export function discoverProjects(
   }
 
   for (const entry of reg.recent) {
-    if (fs.existsSync(path.join(entry.gameDir, 'studio.config.json'))) {
-      candidates.add(canonicalDir(entry.gameDir));
+    const canon = canonicalDir(entry.gameDir);
+    if (!hiddenSet.has(canon) && fs.existsSync(path.join(entry.gameDir, 'studio.config.json'))) {
+      candidates.add(canon);
     }
   }
 
@@ -390,16 +649,39 @@ export function inspectExistingProject(
   const hasPipelineConfig = fs.existsSync(path.join(gameDir, 'pipeline.config.json'));
   const detectedEngine = detectEngineForDir(gameDir);
 
-  const assetsCandidates = ['assets', 'public/assets', 'static/assets', 'res'];
-  const detectedAssetsDir =
-    assetsCandidates.find((rel) => fs.existsSync(path.join(gameDir, rel))) || 'assets';
-
-  const dataCandidates = ['data', 'config', 'assets/data'];
-  const detectedDataDir =
-    dataCandidates.find((rel) => fs.existsSync(path.join(gameDir, rel))) || 'data';
-
-  const assetExts = new Set(['.png', '.jpg', '.jpeg', '.webp', '.glb', '.gltf', '.ogg', '.wav', '.mp3']);
+  const assetExts = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg', '.glb', '.gltf', '.ogg', '.wav', '.mp3', '.flac', '.m4a']);
   const dataExts = new Set(['.json', '.ron', '.toml', '.yaml', '.yml']);
+
+  const assetsCandidates = ['assets', 'public/assets', 'static/assets', 'res', 'public', 'resources', 'src/assets'];
+  const existingAssetDirs = assetsCandidates.filter((rel) => {
+    const full = path.join(gameDir, rel);
+    return fs.existsSync(full) && fs.statSync(full).isDirectory();
+  });
+  const detectedAssetsDir =
+    existingAssetDirs.find((rel) => countFilesBounded(path.join(gameDir, rel), assetExts, 1).count > 0) ||
+    existingAssetDirs[0] ||
+    'assets';
+
+  const dataCandidates = [
+    'data',
+    'config',
+    'assets/data',
+    'src/data',
+    'src/config',
+    'src/game/config',
+    'src/game/data',
+    'game/config',
+    'game/data',
+  ];
+  const existingDataDirs = dataCandidates.filter((rel) => {
+    const full = path.join(gameDir, rel);
+    return fs.existsSync(full) && fs.statSync(full).isDirectory();
+  });
+  const detectedDataDir =
+    existingDataDirs.find((rel) => countFilesBounded(path.join(gameDir, rel), dataExts, 1).count > 0) ||
+    existingDataDirs[0] ||
+    'data';
+
   const assetScan = countFilesBounded(path.join(gameDir, detectedAssetsDir), assetExts);
   const dataScan = countFilesBounded(path.join(gameDir, detectedDataDir), dataExts);
 

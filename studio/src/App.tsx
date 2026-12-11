@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { AttachProjectModal } from './design/AttachProjectModal.tsx';
 import { HotkeyHelpModal } from './design/HotkeyHelpModal.tsx';
 import { NewGameModal } from './design/NewGameModal.tsx';
+import { RemoveProjectModal } from './design/RemoveProjectModal.tsx';
 import { StudioShell } from './design/StudioShell.tsx';
 import { useBevyRemote } from './design/useBevyRemote.ts';
 import { useCustomTabs } from './design/useCustomTabs.ts';
@@ -11,7 +12,13 @@ import { usePipelineConfig } from './design/usePipelineConfig.ts';
 import { type ProjectsApi, useProjects } from './design/useProjects.ts';
 import { useReviewLedger } from './design/useReviewLedger.ts';
 import { WelcomeScreen } from './design/WelcomeScreen.tsx';
-import type { CaptureHotkeyConfig, CommandResult, StudioConfig } from './shared/types.ts';
+import type {
+  CaptureHotkeyConfig,
+  CommandResult,
+  ProjectSummary,
+  RemoveProjectResponse,
+  StudioConfig,
+} from './shared/types.ts';
 import { resolveActiveTabs } from './tabs/registry.ts';
 
 interface StudioWorkspaceProps {
@@ -21,6 +28,7 @@ interface StudioWorkspaceProps {
   onSwitchProject: (gameDir: string) => Promise<void>;
   onOpenNewGame: () => void;
   onOpenAttachProject: () => void;
+  onRequestRemoveProject: (project: ProjectSummary) => void;
   updateCaptureConfig: (patch: Partial<CaptureHotkeyConfig>) => Promise<void>;
   updateTabsConfig: (tabs: string[]) => Promise<void>;
 }
@@ -32,6 +40,7 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   onSwitchProject,
   onOpenNewGame,
   onOpenAttachProject,
+  onRequestRemoveProject,
   updateCaptureConfig,
   updateTabsConfig,
 }) => {
@@ -130,24 +139,42 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         onSwitchProject={onSwitchProject}
         onOpenNewGame={onOpenNewGame}
         onOpenAttachProject={onOpenAttachProject}
+        onRequestRemoveProject={onRequestRemoveProject}
         onOpenHotkeys={() => setHotkeysOpen(true)}
         onRunAction={runAction}
         runningAction={runningAction}
         lastToast={lastToast}
         onDismissToast={() => setLastToast(null)}
       >
-        <ActiveComponent
-          config={config}
-          ledgerApi={ledgerApi}
-          bevyApi={bevyApi}
-          pipelineApi={pipelineApi}
-          customTabsApi={customTabsApi}
-          toolRoot={projectsApi.toolRoot}
-          runAction={runAction}
-          updateCaptureConfig={updateCaptureConfig}
-          updateTabsConfig={updateTabsConfig}
-          onSelectTab={setActiveTabId}
-        />
+        <Suspense
+          fallback={
+            <div
+              style={{
+                flex: 1,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: 'var(--text-muted)',
+                fontSize: 12.5,
+              }}
+            >
+              Loading {activeTab.label}…
+            </div>
+          }
+        >
+          <ActiveComponent
+            config={config}
+            ledgerApi={ledgerApi}
+            bevyApi={bevyApi}
+            pipelineApi={pipelineApi}
+            customTabsApi={customTabsApi}
+            toolRoot={projectsApi.toolRoot}
+            runAction={runAction}
+            updateCaptureConfig={updateCaptureConfig}
+            updateTabsConfig={updateTabsConfig}
+            onSelectTab={setActiveTabId}
+          />
+        </Suspense>
       </StudioShell>
       <HotkeyHelpModal open={hotkeysOpen} onClose={() => setHotkeysOpen(false)} />
     </>
@@ -159,6 +186,7 @@ export const App: React.FC = () => {
   const [bootLoaded, setBootLoaded] = useState(false);
   const [newGameOpen, setNewGameOpen] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<ProjectSummary | null>(null);
   const projectsApi = useProjects();
 
   useEffect(() => {
@@ -262,6 +290,13 @@ export const App: React.FC = () => {
     document.title = `${nextCfg.title} — Director's Console`;
   }, []);
 
+  const handleRemovedProject = useCallback((res: RemoveProjectResponse) => {
+    if (res.wasActive) {
+      setConfig(res.config);
+      document.title = res.config ? `${res.config.title} — Director's Console` : "Director's Console";
+    }
+  }, []);
+
   const workspaceKey = config ? config.gameDir || config.project : 'launcher';
 
   return (
@@ -285,10 +320,11 @@ export const App: React.FC = () => {
           key={workspaceKey}
           config={config}
           projectsApi={projectsApi}
-          modalOpen={newGameOpen || attachOpen}
+          modalOpen={newGameOpen || attachOpen || Boolean(removeTarget)}
           onSwitchProject={handleSwitchProject}
           onOpenNewGame={() => setNewGameOpen(true)}
           onOpenAttachProject={() => setAttachOpen(true)}
+          onRequestRemoveProject={(p) => setRemoveTarget(p)}
           updateCaptureConfig={updateCaptureConfig}
           updateTabsConfig={updateTabsConfig}
         />
@@ -298,6 +334,7 @@ export const App: React.FC = () => {
           onOpenNewGame={() => setNewGameOpen(true)}
           onOpenAttachProject={() => setAttachOpen(true)}
           onSwitchProject={handleSwitchProject}
+          onRequestRemoveProject={(p) => setRemoveTarget(p)}
         />
       )}
       <NewGameModal
@@ -313,6 +350,12 @@ export const App: React.FC = () => {
         projectsApi={projectsApi}
         onSwitchProject={handleSwitchProject}
         onAttached={handleAttachedProject}
+      />
+      <RemoveProjectModal
+        project={removeTarget}
+        onClose={() => setRemoveTarget(null)}
+        projectsApi={projectsApi}
+        onRemoved={handleRemovedProject}
       />
     </>
   );

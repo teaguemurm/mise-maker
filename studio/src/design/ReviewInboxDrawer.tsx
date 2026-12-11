@@ -1,4 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import type { InboxItem } from '../shared/reviewQueue.ts';
+import type { CommandResult } from '../shared/types.ts';
+import { Disclosure } from './Disclosure.tsx';
 import { useHotkeys } from './useHotkeys.ts';
 import type { ReviewLedgerApi } from './useReviewLedger.ts';
 
@@ -7,6 +10,21 @@ export interface ReviewInboxDrawerProps {
   onClose: () => void;
   ledgerApi: ReviewLedgerApi;
   onJumpToTab: (tabId: string) => void;
+  onRunAction?: (action: string, params?: Record<string, unknown>) => Promise<CommandResult>;
+  runningAction?: string | null;
+}
+
+type DrawerView = 're-verify' | 'agent';
+
+function groupBySection(items: InboxItem[]): Array<{ tabId: string; label: string; items: InboxItem[] }> {
+  const map = new Map<string, { tabId: string; label: string; items: InboxItem[] }>();
+  for (const item of items) {
+    const key = `${item.tabId}:${item.sectionLabel}`;
+    const group = map.get(key) || { tabId: item.tabId, label: item.sectionLabel, items: [] };
+    group.items.push(item);
+    map.set(key, group);
+  }
+  return Array.from(map.values());
 }
 
 export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
@@ -14,43 +32,22 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
   onClose,
   ledgerApi,
   onJumpToTab,
+  onRunAction,
+  runningAction,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [busyUid, setBusyUid] = useState<string | null>(null);
+  const { ledger, inbox } = ledgerApi;
+  const [view, setView] = useState<DrawerView>(inbox.counts.reVerify > 0 ? 're-verify' : 'agent');
+
+  useEffect(() => {
+    if (!open) return;
+    if (inbox.counts.reVerify > 0) setView('re-verify');
+    else setView('agent');
+  }, [open, inbox.counts.reVerify]);
 
   useHotkeys({ Escape: onClose }, open);
   if (!open) return null;
-
-  const { ledger, items } = ledgerApi;
-  const queuedAssets = items.filter((i) => i.status === 'redo' || i.status === 'edit' || i.status === 're-review');
-  const queuedAnims = Object.entries(ledger.animation_reviews || {}).filter(
-    ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim()
-  );
-  const openPins = (ledger.level_pins || []).filter((p) => p.status === 'open');
-  const queuedEntities = Object.entries(ledger.level_entity_reviews || {}).filter(
-    ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim()
-  );
-  const queuedCombat = Object.entries(ledger.combat_reviews || {}).filter(
-    ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim()
-  );
-  const queuedData = Object.entries(ledger.data_reviews || {}).filter(
-    ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim()
-  );
-  const queuedDesign = Object.entries(ledger.design_reviews || {}).filter(
-    ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim()
-  );
-  const queuedSims = Object.entries(ledger.simulation_reviews || {}).filter(
-    ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim()
-  );
-  const queuedNarrative = Object.entries(ledger.narrative_reviews || {}).filter(
-    ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim()
-  );
-  const queuedPerf = Object.entries(ledger.perf_reviews || {}).filter(
-    ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim()
-  );
-  const queuedCaptures = Object.entries(ledger.capture_reviews || {}).filter(([, rev]) => {
-    const openAnns = (rev.annotations || []).filter((a) => a.status === 'open');
-    return openAnns.length > 0 || rev.status === 'redo' || rev.status === 'edit' || rev.note.trim();
-  });
 
   const handleCopy = async () => {
     const md = ledgerApi.buildReviewPromptMarkdown();
@@ -68,27 +65,37 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
     window.setTimeout(() => setCopied(false), 1800);
   };
 
-  const totalCount =
-    queuedAssets.length +
-    queuedData.length +
-    queuedDesign.length +
-    queuedSims.length +
-    queuedNarrative.length +
-    queuedPerf.length +
-    queuedAnims.length +
-    openPins.length +
-    queuedEntities.length +
-    queuedCombat.length +
-    queuedCaptures.length;
+  const handleApprove = async (item: InboxItem) => {
+    setBusyUid(item.uid);
+    try {
+      await ledgerApi.approveInboxItem(item);
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  const handleReopen = async (item: InboxItem) => {
+    setBusyUid(item.uid);
+    try {
+      await ledgerApi.reopenInboxItem(item);
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  const lastVerify = ledger.last_verify;
+  const reVerifyGroups = groupBySection(inbox.reVerify);
+  const agentGroups = groupBySection(inbox.forAgent);
 
   return (
     <div
+      data-testid="review-inbox-drawer"
       onClick={onClose}
       style={{
         position: 'fixed',
         inset: 0,
         zIndex: 85,
-        background: 'rgba(5, 7, 10, 0.52)',
+        background: 'rgba(5, 7, 10, 0.56)',
         display: 'flex',
         justifyContent: 'flex-end',
       }}
@@ -96,7 +103,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
-          width: 420,
+          width: 460,
           maxWidth: '94vw',
           height: '100%',
           background: 'var(--bg-panel)',
@@ -106,6 +113,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
           boxShadow: '-18px 0 48px rgba(0, 0, 0, 0.55)',
         }}
       >
+        {/* Header */}
         <div
           style={{
             padding: '14px 16px',
@@ -113,14 +121,15 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
+            gap: 8,
           }}
         >
           <div>
-            <strong style={{ fontSize: 14 }}>Review Queue</strong>
+            <strong style={{ fontSize: 14 }}>Human ↔ Agent Review Queue</strong>
             <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-              {totalCount === 0
-                ? 'All caught up — no open items queued'
-                : `${totalCount} item${totalCount === 1 ? '' : 's'} queued for the next pass`}
+              {inbox.counts.total === 0
+                ? 'All caught up — no open items or pending re-verifications'
+                : `${inbox.counts.reVerify} ready for your re-verify · ${inbox.counts.forAgent} open for agent`}
             </div>
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
@@ -133,445 +142,412 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
           </div>
         </div>
 
-        <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {/* General Game Notes */}
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-            <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600 }}>
-              General Game Notes
+        {/* Smoke Check Status Bar */}
+        {onRunAction && (
+          <div
+            data-testid="inbox-smoke-bar"
+            style={{
+              padding: '8px 16px',
+              borderBottom: '1px solid var(--border-subtle)',
+              background: 'var(--bg-base)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+              <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>Smoke Check:</span>
+              {lastVerify ? (
+                <span
+                  className={`pill ${lastVerify.ok ? 'pill-approved' : 'pill-redo'}`}
+                  title={lastVerify.summary || lastVerify.command}
+                >
+                  {lastVerify.ok ? 'Passed' : `Failed (exit ${lastVerify.exit_code})`}
+                </span>
+              ) : (
+                <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                  Not run yet
+                </span>
+              )}
+              {lastVerify?.ran_at && (
+                <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                  {new Date(lastVerify.ran_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              className="ghost"
+              disabled={runningAction !== null}
+              onClick={async () => {
+                await onRunAction('verify');
+                await ledgerApi.refresh();
+              }}
+              style={{ fontSize: 11, padding: '3px 8px', flexShrink: 0 }}
+              title="Run project commands.verify (falls back to commands.linter)"
+            >
+              {runningAction === 'verify' ? 'Running…' : '▶ Run Smoke Check'}
+            </button>
+          </div>
+        )}
+
+        {/* Two-Bucket Switcher */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: 6,
+            padding: '10px 16px',
+            borderBottom: '1px solid var(--border-subtle)',
+          }}
+        >
+          <button
+            type="button"
+            data-testid="inbox-tab-reverify"
+            className={view === 're-verify' ? 'active' : 'ghost'}
+            onClick={() => setView('re-verify')}
+            style={{
+              justifyContent: 'center',
+              gap: 6,
+              padding: '7px 10px',
+              fontSize: 12,
+              borderColor:
+                view === 're-verify' && inbox.counts.reVerify > 0 ? 'rgba(88, 209, 235, 0.55)' : undefined,
+            }}
+          >
+            <span>Ready to Re-Verify</span>
+            <span
+              className="pill"
+              style={{
+                padding: '1px 6px',
+                fontSize: 10,
+                background: inbox.counts.reVerify > 0 ? 'rgba(88, 209, 235, 0.2)' : 'var(--bg-elevated)',
+                color: inbox.counts.reVerify > 0 ? 'var(--accent-cyan)' : 'var(--text-muted)',
+              }}
+            >
+              {inbox.counts.reVerify}
             </span>
-            <textarea
-              rows={3}
-              value={ledger.general_feedback || ''}
-              onChange={(e) => void ledgerApi.setGeneralFeedback(e.target.value)}
-              placeholder="High-level playtest thoughts, feel, pacing, or ideas across the whole game…"
-            />
-          </label>
+          </button>
+          <button
+            type="button"
+            data-testid="inbox-tab-agent"
+            className={view === 'agent' ? 'active' : 'ghost'}
+            onClick={() => setView('agent')}
+            style={{
+              justifyContent: 'center',
+              gap: 6,
+              padding: '7px 10px',
+              fontSize: 12,
+            }}
+          >
+            <span>Open for Agent</span>
+            <span className={`pill ${inbox.counts.forAgent > 0 ? 'pill-edit' : ''}`} style={{ padding: '1px 6px', fontSize: 10 }}>
+              {inbox.counts.forAgent}
+            </span>
+          </button>
+        </div>
 
-          {/* Queued Sections */}
-          {queuedAssets.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600 }}>
-                  Assets ({queuedAssets.length})
-                </span>
-                <button
-                  className="ghost"
-                  style={{ fontSize: 11, padding: '2px 6px' }}
-                  onClick={() => {
-                    onJumpToTab('assets');
-                    onClose();
-                  }}
-                >
-                  Open →
-                </button>
-              </div>
-              {queuedAssets.map((it) => (
+        {/* Scrollable Content */}
+        <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {view === 're-verify' && (
+            <>
+              {inbox.reVerify.length === 0 ? (
                 <div
-                  key={it.key}
                   style={{
-                    padding: '7px 9px',
+                    padding: '18px 14px',
+                    borderRadius: 'var(--radius-md)',
                     background: 'var(--bg-elevated)',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border-subtle)',
+                    border: '1px dashed var(--border-strong)',
+                    fontSize: 12,
+                    color: 'var(--text-secondary)',
+                    lineHeight: 1.5,
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                    <span style={{ fontSize: 12, fontWeight: 500 }}>{it.key}</span>
-                    <span className={`pill pill-${it.status}`}>{it.status}</span>
+                  <strong>No fixes waiting for your sign-off.</strong>
+                  <div style={{ color: 'var(--text-muted)', marginTop: 4 }}>
+                    When your coding agent fixes an item and calls MCP <span className="mono">review_mark_addressed</span>{' '}
+                    (or modifies an approved asset on disk), it lands here for your final approval. Agents can never self-approve.
                   </div>
-                  {it.note && <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}>{it.note}</div>}
                 </div>
-              ))}
-            </div>
-          )}
-
-          {queuedData.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600 }}>
-                  Tuning &amp; Data ({queuedData.length})
-                </span>
-                <button
-                  className="ghost"
-                  style={{ fontSize: 11, padding: '2px 6px' }}
-                  onClick={() => {
-                    onJumpToTab('tuning');
-                    onClose();
-                  }}
-                >
-                  Open →
-                </button>
-              </div>
-              {queuedData.map(([key, v]) => (
-                <div
-                  key={key}
-                  style={{
-                    padding: '7px 9px',
-                    background: 'var(--bg-elevated)',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                    <span className="mono" style={{ fontSize: 11.5 }}>{key}</span>
-                    <span className={`pill pill-${v.status}`}>{v.status}</span>
-                  </div>
-                  {v.note && <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}>{v.note}</div>}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {queuedDesign.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600 }}>
-                  Design Audit ({queuedDesign.length})
-                </span>
-                <button
-                  className="ghost"
-                  style={{ fontSize: 11, padding: '2px 6px' }}
-                  onClick={() => {
-                    onJumpToTab('design');
-                    onClose();
-                  }}
-                >
-                  Open →
-                </button>
-              </div>
-              {queuedDesign.map(([key, v]) => (
-                <div
-                  key={key}
-                  style={{
-                    padding: '7px 9px',
-                    background: 'var(--bg-elevated)',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                    <span className="mono" style={{ fontSize: 11.5 }}>{key}</span>
-                    <span className={`pill pill-${v.status}`}>{v.status}</span>
-                  </div>
-                  {v.note && <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}>{v.note}</div>}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {queuedSims.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600 }}>
-                  Simulations ({queuedSims.length})
-                </span>
-                <button
-                  className="ghost"
-                  style={{ fontSize: 11, padding: '2px 6px' }}
-                  onClick={() => {
-                    onJumpToTab('simulations');
-                    onClose();
-                  }}
-                >
-                  Open →
-                </button>
-              </div>
-              {queuedSims.map(([key, v]) => (
-                <div
-                  key={key}
-                  style={{
-                    padding: '7px 9px',
-                    background: 'var(--bg-elevated)',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                    <span className="mono" style={{ fontSize: 11, overflowWrap: 'anywhere' }}>{key}</span>
-                    <span className={`pill pill-${v.status}`}>{v.status}</span>
-                  </div>
-                  {v.note && <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}>{v.note}</div>}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {queuedNarrative.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600 }}>
-                  Narrative ({queuedNarrative.length})
-                </span>
-                <button
-                  className="ghost"
-                  style={{ fontSize: 11, padding: '2px 6px' }}
-                  onClick={() => {
-                    onJumpToTab('narrative');
-                    onClose();
-                  }}
-                >
-                  Open →
-                </button>
-              </div>
-              {queuedNarrative.map(([key, v]) => (
-                <div
-                  key={key}
-                  style={{
-                    padding: '7px 9px',
-                    background: 'var(--bg-elevated)',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                    <span className="mono" style={{ fontSize: 11, overflowWrap: 'anywhere' }}>{key}</span>
-                    <span className={`pill pill-${v.status}`}>{v.status}</span>
-                  </div>
-                  {v.note && <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}>{v.note}</div>}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {queuedPerf.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600 }}>
-                  Performance ({queuedPerf.length})
-                </span>
-                <button
-                  className="ghost"
-                  style={{ fontSize: 11, padding: '2px 6px' }}
-                  onClick={() => {
-                    onJumpToTab('performance');
-                    onClose();
-                  }}
-                >
-                  Open →
-                </button>
-              </div>
-              {queuedPerf.map(([key, v]) => (
-                <div
-                  key={key}
-                  style={{
-                    padding: '7px 9px',
-                    background: 'var(--bg-elevated)',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                    <span className="mono" style={{ fontSize: 11, overflowWrap: 'anywhere' }}>{key}</span>
-                    <span className={`pill pill-${v.status}`}>{v.status}</span>
-                  </div>
-                  {v.note && <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}>{v.note}</div>}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {queuedAnims.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600 }}>
-                  Animation ({queuedAnims.length})
-                </span>
-                <button
-                  className="ghost"
-                  style={{ fontSize: 11, padding: '2px 6px' }}
-                  onClick={() => {
-                    onJumpToTab('sprites');
-                    onClose();
-                  }}
-                >
-                  Open →
-                </button>
-              </div>
-              {queuedAnims.map(([key, v]) => (
-                <div
-                  key={key}
-                  style={{
-                    padding: '7px 9px',
-                    background: 'var(--bg-elevated)',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                    <span style={{ fontSize: 12 }}>{key}</span>
-                    <span className={`pill pill-${v.status}`}>{v.status}</span>
-                  </div>
-                  {v.note && <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}>{v.note}</div>}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {(openPins.length > 0 || queuedEntities.length > 0) && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600 }}>
-                  World ({openPins.length} pins · {queuedEntities.length} objects)
-                </span>
-                <button
-                  className="ghost"
-                  style={{ fontSize: 11, padding: '2px 6px' }}
-                  onClick={() => {
-                    onJumpToTab('levels');
-                    onClose();
-                  }}
-                >
-                  Open →
-                </button>
-              </div>
-              {openPins.map((p) => (
-                <div
-                  key={p.id}
-                  style={{
-                    padding: '7px 9px',
-                    background: 'var(--bg-elevated)',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <div style={{ fontSize: 12 }}>
-                    Pin in <strong>{p.room_id}</strong> ({p.category})
-                  </div>
-                  {p.note && <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}>{p.note}</div>}
-                </div>
-              ))}
-              {queuedEntities.map(([key, v]) => (
-                <div
-                  key={key}
-                  style={{
-                    padding: '7px 9px',
-                    background: 'var(--bg-elevated)',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                    <span style={{ fontSize: 12 }}>{key}</span>
-                    <span className={`pill pill-${v.status}`}>{v.status}</span>
-                  </div>
-                  {v.note && <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}>{v.note}</div>}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {queuedCombat.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600 }}>
-                  Combat ({queuedCombat.length})
-                </span>
-                <button
-                  className="ghost"
-                  style={{ fontSize: 11, padding: '2px 6px' }}
-                  onClick={() => {
-                    onJumpToTab('combat');
-                    onClose();
-                  }}
-                >
-                  Open →
-                </button>
-              </div>
-              {queuedCombat.map(([key, v]) => (
-                <div
-                  key={key}
-                  style={{
-                    padding: '7px 9px',
-                    background: 'var(--bg-elevated)',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                    <span style={{ fontSize: 12 }}>{key}</span>
-                    <span className={`pill pill-${v.status}`}>{v.status}</span>
-                  </div>
-                  {v.note && <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}>{v.note}</div>}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {queuedCaptures.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600 }}>
-                  Playtest Captures ({queuedCaptures.length})
-                </span>
-                <button
-                  className="ghost"
-                  style={{ fontSize: 11, padding: '2px 6px' }}
-                  onClick={() => {
-                    onJumpToTab('captures');
-                    onClose();
-                  }}
-                >
-                  Open →
-                </button>
-              </div>
-              {queuedCaptures.map(([rel, rev]) => {
-                const openAnns = (rev.annotations || []).filter((a) => a.status === 'open');
-                return (
-                  <div
-                    key={rel}
-                    style={{
-                      padding: '7px 9px',
-                      background: 'var(--bg-elevated)',
-                      borderRadius: 'var(--radius-sm)',
-                      border: '1px solid var(--border-subtle)',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                      <span style={{ fontSize: 12, fontWeight: 500 }}>{rel}</span>
-                      <span className={`pill pill-${rev.status}`}>
-                        {openAnns.length > 0 ? `${openAnns.length} crop${openAnns.length === 1 ? '' : 's'}` : rev.status}
+              ) : (
+                reVerifyGroups.map((group) => (
+                  <div key={`${group.tabId}:${group.label}`} style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: 11, color: 'var(--accent-cyan)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                        {group.label} ({group.items.length})
                       </span>
-                    </div>
-                    {rev.note && (
-                      <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}>
-                        {rev.note}
-                      </div>
-                    )}
-                    {openAnns.map((ann) => (
-                      <div
-                        key={ann.id}
-                        style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}
+                      <button
+                        type="button"
+                        className="ghost"
+                        style={{ fontSize: 11, padding: '2px 6px' }}
+                        onClick={() => {
+                          onJumpToTab(group.tabId);
+                          onClose();
+                        }}
                       >
-                        <strong style={{ color: 'var(--accent)' }}>{ann.label}</strong> [{ann.category}]:{' '}
-                        {ann.note || '(no comment)'}
+                        Open Tab →
+                      </button>
+                    </div>
+                    {group.items.map((item) => {
+                      const busy = busyUid === item.uid;
+                      return (
+                        <div
+                          key={item.uid}
+                          data-testid={`reverify-item-${item.uid}`}
+                          style={{
+                            padding: '10px 11px',
+                            background: 'var(--bg-elevated)',
+                            borderRadius: 'var(--radius-md)',
+                            border: '1px solid rgba(88, 209, 235, 0.35)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 6,
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                            <span className="mono" style={{ fontSize: 11.5, fontWeight: 600, overflowWrap: 'anywhere' }}>
+                              {item.title}
+                            </span>
+                            <span
+                              className="pill"
+                              style={{
+                                background: 'rgba(88, 209, 235, 0.18)',
+                                color: 'var(--accent-cyan)',
+                                fontSize: 10,
+                                flexShrink: 0,
+                              }}
+                            >
+                              re-review
+                            </span>
+                          </div>
+
+                          {item.note && (
+                            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                              <strong>Your note:</strong> {item.note}
+                            </div>
+                          )}
+
+                          {item.agentFix?.summary ? (
+                            <div
+                              style={{
+                                fontSize: 11.5,
+                                color: 'var(--text-primary)',
+                                background: 'rgba(88, 209, 235, 0.08)',
+                                borderLeft: '2px solid var(--accent-cyan)',
+                                padding: '5px 8px',
+                                borderRadius: 4,
+                                lineHeight: 1.45,
+                              }}
+                            >
+                              <strong style={{ color: 'var(--accent-cyan)', fontSize: 10.5 }}>Agent Fix: </strong>
+                              {item.agentFix.summary}
+                            </div>
+                          ) : (
+                            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                              Asset file updated on disk (SHA-256 changed) — verify before approving.
+                            </div>
+                          )}
+
+                          {item.agentFix?.verification_capture && (
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 8,
+                                padding: '4px 6px',
+                                borderRadius: 4,
+                                background: 'var(--bg-panel)',
+                                border: '1px solid var(--border-subtle)',
+                              }}
+                            >
+                              <img
+                                src={`/api/files/capture/${item.agentFix.verification_capture.split('/').map(encodeURIComponent).join('/')}`}
+                                alt={item.agentFix.verification_capture}
+                                style={{
+                                  width: 48,
+                                  height: 30,
+                                  objectFit: 'cover',
+                                  borderRadius: 3,
+                                  background: '#000',
+                                }}
+                              />
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div className="mono" style={{ fontSize: 10.5, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {item.agentFix.verification_capture}
+                                </div>
+                                <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                                  Verification capture attached
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                className="ghost"
+                                style={{ fontSize: 10.5, padding: '2px 7px', color: 'var(--accent-cyan)' }}
+                                onClick={() => {
+                                  onJumpToTab('captures');
+                                  onClose();
+                                }}
+                              >
+                                Compare →
+                              </button>
+                            </div>
+                          )}
+
+                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginTop: 2 }}>
+                            <button
+                              type="button"
+                              className="ghost"
+                              disabled={busy}
+                              onClick={() => {
+                                onJumpToTab(item.tabId);
+                                onClose();
+                              }}
+                              style={{ fontSize: 11, padding: '3px 8px' }}
+                            >
+                              Inspect
+                            </button>
+                            <button
+                              type="button"
+                              className="ghost"
+                              disabled={busy}
+                              onClick={() => void handleReopen(item)}
+                              style={{ fontSize: 11, padding: '3px 8px', color: 'var(--status-edit)' }}
+                            >
+                              Re-open
+                            </button>
+                            <button
+                              type="button"
+                              className="primary"
+                              disabled={busy}
+                              onClick={() => void handleApprove(item)}
+                              style={{
+                                fontSize: 11,
+                                padding: '3px 10px',
+                                background: 'var(--status-approved)',
+                                borderColor: 'var(--status-approved)',
+                                color: '#0b0d10',
+                              }}
+                            >
+                              {busy ? 'Saving…' : 'Approve ✓'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))
+              )}
+            </>
+          )}
+
+          {view === 'agent' && (
+            <>
+              {inbox.forAgent.length === 0 ? (
+                <div
+                  style={{
+                    padding: '18px 14px',
+                    borderRadius: 'var(--radius-md)',
+                    background: 'var(--bg-elevated)',
+                    border: '1px dashed var(--border-strong)',
+                    fontSize: 12,
+                    color: 'var(--text-secondary)',
+                    lineHeight: 1.5,
+                  }}
+                >
+                  <strong>No open items waiting on your coding agent.</strong>
+                  <div style={{ color: 'var(--text-muted)', marginTop: 4 }}>
+                    Crop a playtest issue in <strong>Captures</strong>, mark an asset <em>Edit/Redo</em>, or leave a note
+                    in <strong>Tuning</strong>, <strong>Performance</strong>, or any custom tab to queue work for MCP{' '}
+                    <span className="mono">review_get_queue</span>.
+                  </div>
+                </div>
+              ) : (
+                agentGroups.map((group) => (
+                  <div key={`${group.tabId}:${group.label}`} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600 }}>
+                        {group.label} ({group.items.length})
+                      </span>
+                      <button
+                        type="button"
+                        className="ghost"
+                        style={{ fontSize: 11, padding: '2px 6px' }}
+                        onClick={() => {
+                          onJumpToTab(group.tabId);
+                          onClose();
+                        }}
+                      >
+                        Open →
+                      </button>
+                    </div>
+                    {group.items.map((item) => (
+                      <div
+                        key={item.uid}
+                        style={{
+                          padding: '8px 10px',
+                          background: 'var(--bg-elevated)',
+                          borderRadius: 'var(--radius-sm)',
+                          border: '1px solid var(--border-subtle)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+                          <span className="mono" style={{ fontSize: 11.5, fontWeight: 500, overflowWrap: 'anywhere' }}>
+                            {item.title}
+                          </span>
+                          <span className={`pill pill-${item.status === 'open' ? 'edit' : item.status}`}>
+                            {item.status}
+                          </span>
+                        </div>
+                        {item.note && (
+                          <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}>
+                            {item.note}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
-                );
-              })}
-            </div>
+                ))
+              )}
+            </>
           )}
 
-          {/* Console Tool Feedback */}
-          <label
+          {/* General Notes & Console UI Feedback cleanly tucked below */}
+          <div
             style={{
+              borderTop: '1px solid var(--border-subtle)',
+              paddingTop: 12,
               display: 'flex',
               flexDirection: 'column',
-              gap: 5,
-              borderTop: '1px solid var(--border-subtle)',
-              paddingTop: 14,
+              gap: 10,
             }}
           >
-            <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>
-              Console UI Feedback (optional)
-            </span>
-            <textarea
-              rows={2}
-              value={ledger.tool_feedback || ''}
-              onChange={(e) => void ledgerApi.setToolFeedback(e.target.value)}
-              placeholder="Suggestions to improve the studio interface itself…"
-            />
-          </label>
+            <Disclosure
+              title={`General Game Notes${ledger.general_feedback?.trim() ? ' (active)' : ''}`}
+              defaultOpen={Boolean(ledger.general_feedback?.trim())}
+            >
+              <textarea
+                rows={3}
+                value={ledger.general_feedback || ''}
+                onChange={(e) => void ledgerApi.setGeneralFeedback(e.target.value)}
+                placeholder="High-level playtest thoughts, feel, pacing, or ideas across the whole game…"
+                style={{ width: '100%', marginTop: 6 }}
+              />
+            </Disclosure>
+
+            <Disclosure
+              title={`Console UI Feedback (optional)${ledger.tool_feedback?.trim() ? ' (active)' : ''}`}
+              defaultOpen={false}
+            >
+              <textarea
+                rows={2}
+                value={ledger.tool_feedback || ''}
+                onChange={(e) => void ledgerApi.setToolFeedback(e.target.value)}
+                placeholder="Suggestions to improve the studio interface itself…"
+                style={{ width: '100%', marginTop: 6 }}
+              />
+            </Disclosure>
+          </div>
         </div>
       </div>
     </div>
