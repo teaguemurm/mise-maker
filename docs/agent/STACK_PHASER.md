@@ -128,6 +128,15 @@ export function attachMiseBridge(
 
 > **Tip:** Make sure `preserveDrawingBuffer` isn't needed—`game.renderer.snapshot(...)` captures the WebGL/Canvas frame cleanly inside Phaser's render loop!
 
+### Forwarding Browser Runtime & Asset Errors to Mise Maker
+Web games can also forward `window` `error` / `unhandledrejection` and Phaser `loaderror` events to:
+```
+POST http://127.0.0.1:4174/api/game/logs/ingest
+Content-Type: application/json
+{ "entries": [{ "level": "error", "source": "asset", "message": "Failed to load hero_sheet.png" }] }
+```
+Forwarded errors appear in the Studio Console drawer (`stream: "browser"`), increment `mise_status.gameProcess.errorCount`, and can be queried via MCP `game_control({ action: "logs", stream: "browser", level: "error" })`. See `examples/cinder-hop/src/miseBridge.ts` for a complete working reference (including loop guard and duplicate collapsing).
+
 ---
 
 ## 3. Recommended `package.json` Scripts

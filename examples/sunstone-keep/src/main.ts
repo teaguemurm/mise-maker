@@ -116,7 +116,13 @@ async function loadGlb(assetRel: string): Promise<THREE.Object3D | null> {
           });
           return gltf.scene;
         })
-        .catch(() => null)
+        .catch((err) => {
+          bridge.reportError(
+            `Failed to load GLB "${assetRel}": ${err instanceof Error ? err.message : String(err)}`,
+            'gltf'
+          );
+          return null;
+        })
     );
   }
   const tpl = await glbCache.get(assetRel)!;

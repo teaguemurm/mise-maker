@@ -14,6 +14,7 @@ import type {
   CommandResult,
   CustomTabManifest,
   DesignWorkspacePayload,
+  GameLogLine,
   GameProcessStatus,
   LivePerfBrief,
   LivePerfStatus,
@@ -120,7 +121,8 @@ export interface McpBackend {
   markAddressed(payload: MarkAddressedPayload): Promise<{ updated: Record<string, unknown> }>;
   gameControl(
     action: 'start' | 'stop' | 'restart' | 'status' | 'logs',
-    since?: number
+    since?: number,
+    filters?: { level?: GameLogLine['level']; stream?: GameLogLine['stream'] }
   ): Promise<GameProcessStatus>;
   snapCapture(opts: {
     pause?: boolean;
@@ -405,7 +407,8 @@ export class InProcessSidecarBackend implements McpBackend {
 
   async gameControl(
     action: 'start' | 'stop' | 'restart' | 'status' | 'logs',
-    since = 0
+    since = 0,
+    filters?: { level?: GameLogLine['level']; stream?: GameLogLine['stream'] }
   ): Promise<GameProcessStatus> {
     this.requireCtx();
     const proc = this.h.getGameProc();
@@ -413,7 +416,7 @@ export class InProcessSidecarBackend implements McpBackend {
     if (action === 'start') return proc.startAndWait();
     if (action === 'stop') return proc.stop();
     if (action === 'restart') return proc.restart();
-    return proc.getStatus(since);
+    return proc.getStatus(since, filters);
   }
 
   async snapCapture(opts: {
@@ -856,12 +859,19 @@ export class HttpProxyMcpBackend implements McpBackend {
     return { updated };
   }
 
-  async gameControl(action: 'start' | 'stop' | 'restart' | 'status' | 'logs', since = 0) {
+  async gameControl(
+    action: 'start' | 'stop' | 'restart' | 'status' | 'logs',
+    since = 0,
+    filters?: { level?: GameLogLine['level']; stream?: GameLogLine['stream'] }
+  ) {
     if (!(await this.ensureProjectSynced())) {
       this.requireSidecarOnlineError('game_control');
     }
     if (action === 'status' || action === 'logs') {
-      const res = await this.fetchSidecar<GameProcessStatus>(`/api/game/status?since=${since}`);
+      const qs = new URLSearchParams({ since: String(since) });
+      if (filters?.level) qs.set('level', filters.level);
+      if (filters?.stream) qs.set('stream', filters.stream);
+      const res = await this.fetchSidecar<GameProcessStatus>(`/api/game/status?${qs.toString()}`);
       if (res.online) return res.data;
       this.requireSidecarOnlineError('game_control');
     }

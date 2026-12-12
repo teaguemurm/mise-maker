@@ -347,6 +347,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
           {(() => {
             const mcpHttpUrl = 'http://127.0.0.1:4174/mcp';
             const claudeHttpCmd = `claude mcp add --transport http mise-maker ${mcpHttpUrl}`;
+            const codexTomlConfig = `[mcp_servers.mise-maker]\nurl = "${mcpHttpUrl}"`;
             const httpJsonConfig = JSON.stringify(
               { mcpServers: { 'mise-maker': { url: mcpHttpUrl } } },
               null,
@@ -395,6 +396,14 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
                     onClick={() => void handleCopyMcpSnippet('claude-http', claudeHttpCmd)}
                   >
                     {copiedMcpKey === 'claude-http' ? 'Copied ✓' : 'Copy Claude Code (HTTP)'}
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost"
+                    style={{ fontSize: 11, padding: '4px 10px' }}
+                    onClick={() => void handleCopyMcpSnippet('codex-toml', codexTomlConfig)}
+                  >
+                    {copiedMcpKey === 'codex-toml' ? 'Copied ✓' : 'Copy Codex (TOML)'}
                   </button>
                   <button
                     type="button"

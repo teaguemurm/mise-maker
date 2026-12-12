@@ -129,12 +129,16 @@ class CinderHopScene extends Phaser.Scene {
     r: Phaser.Input.Keyboard.Key;
   };
   public onFrameSample?: (ms: number) => void;
+  public onAssetError?: (msg: string) => void;
 
   constructor() {
     super('CinderHopScene');
   }
 
   preload(): void {
+    this.load.on('loaderror', (file: { key?: string; url?: string }) => {
+      this.onAssetError?.(`Failed to load asset "${file?.key || 'unknown'}" (${file?.url || ''})`);
+    });
     this.load.spritesheet('hero', '/assets/sprites/hero_sheet.png', { frameWidth: 24, frameHeight: 24 });
     this.load.spritesheet('knight', '/assets/sprites/knight_sheet.png', { frameWidth: 24, frameHeight: 24 });
     this.load.image('tile_grass', '/assets/textures/grass_tile.png');
@@ -583,6 +587,7 @@ const bridge = attachMiseBridge({
 });
 
 scene.onFrameSample = (ms) => bridge.recordFrameMs(ms);
+scene.onAssetError = (msg) => bridge.reportError(msg, 'asset');
 
 document.getElementById('btn-reload')?.addEventListener('click', (e) => {
   (e.currentTarget as HTMLButtonElement | null)?.blur();

@@ -38,12 +38,93 @@ export function resolveMiseApiUrl(): string {
 export function attachMiseBridge(opts: MiseBridgeOptions): {
   capture: (paused: boolean) => Promise<void>;
   recordFrameMs: (frameMs: number) => void;
+  reportError: (message: string, source?: string, stack?: string, level?: 'error' | 'warn') => void;
   dispose: () => void;
 } {
   const apiUrl = resolveMiseApiUrl();
   const prefix = opts.namePrefix || 'sunstone_keep';
   let frameWindow: number[] = [];
   let lastPerfPush = performance.now();
+
+  type PendingBrowserLog = {
+    level: 'error' | 'warn';
+    source: string;
+    message: string;
+    stack?: string;
+    url?: string;
+    count: number;
+  };
+  let logQueue: PendingBrowserLog[] = [];
+  let logFlushTimer: number | null = null;
+
+  const flushLogs = () => {
+    logFlushTimer = null;
+    if (logQueue.length === 0) return;
+    const entries = logQueue.splice(0, 50);
+    void fetch(`${apiUrl}/api/game/logs/ingest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ entries }),
+    }).catch(() => {
+      // sidecar offline — ignore
+    });
+  };
+
+  const enqueueLog = (entry: Omit<PendingBrowserLog, 'count'>) => {
+    const msg = entry.message.trim();
+    if (!msg || msg.includes(apiUrl) || entry.url?.includes(apiUrl)) return;
+    const prev = logQueue[logQueue.length - 1];
+    if (prev && prev.level === entry.level && prev.source === entry.source && prev.message === msg) {
+      prev.count += 1;
+    } else if (logQueue.length < 50) {
+      logQueue.push({ ...entry, message: msg, count: 1 });
+    }
+    if (logFlushTimer === null) {
+      logFlushTimer = window.setTimeout(flushLogs, 250);
+    }
+  };
+
+  const onWindowError = (ev: Event) => {
+    if (ev instanceof ErrorEvent) {
+      enqueueLog({
+        level: 'error',
+        source: 'onerror',
+        message: ev.message || 'Uncaught browser error',
+        stack: ev.error instanceof Error ? ev.error.stack : undefined,
+        url: ev.filename ? `${ev.filename}:${ev.lineno}:${ev.colno}` : undefined,
+      });
+      return;
+    }
+    const target = ev.target as (HTMLElement & { src?: string; href?: string }) | null;
+    const assetSrc = target?.src || target?.href;
+    if (assetSrc) {
+      enqueueLog({
+        level: 'error',
+        source: 'resource',
+        message: `Failed to load <${target.tagName.toLowerCase()}> resource`,
+        url: assetSrc,
+      });
+    }
+  };
+
+  const onUnhandledRejection = (ev: PromiseRejectionEvent) => {
+    const reason = ev.reason;
+    const message =
+      reason instanceof Error
+        ? reason.message
+        : typeof reason === 'string'
+          ? reason
+          : 'Unhandled promise rejection';
+    enqueueLog({
+      level: 'error',
+      source: 'unhandledrejection',
+      message,
+      stack: reason instanceof Error ? reason.stack : undefined,
+    });
+  };
+
+  window.addEventListener('error', onWindowError, true);
+  window.addEventListener('unhandledrejection', onUnhandledRejection);
 
   const capture = async (paused: boolean): Promise<void> => {
     try {
@@ -126,8 +207,13 @@ export function attachMiseBridge(opts: MiseBridgeOptions): {
   return {
     capture,
     recordFrameMs,
+    reportError: (message, source = 'game', stack, level = 'error') =>
+      enqueueLog({ level, source, message, stack }),
     dispose: () => {
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('error', onWindowError, true);
+      window.removeEventListener('unhandledrejection', onUnhandledRejection);
+      if (logFlushTimer !== null) window.clearTimeout(logFlushTimer);
       es?.close();
     },
   };

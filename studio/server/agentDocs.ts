@@ -39,8 +39,8 @@ function buildMiseMakerReadme(toolRoot: string): string {
     'Mise Maker watches this folder, compiles each tab on demand with `esbuild`, hot-reloads it live into the studio, and automatically exposes it to connected LLMs via MCP (`mise-maker://custom-tabs/<tab-id>`).',
     '',
     '## Authoring & MCP Discovery Rules',
-    `- Full SDK & template guide: \`${customTabsDoc}\``,
-    `- Bundled MCP server guide: \`${mcpDoc}\``,
+    `- Full SDK & template guide: MCP resource \`mise-maker://sdk/custom-tabs\` (or local \`${customTabsDoc}\`)`,
+    `- Bundled MCP server guide: MCP resource \`mise-maker://docs/MCP.md\` (or local \`${mcpDoc}\`)`,
     '- Export `export const tabMeta = { id, label, description, mcp: { whenToUse, dataFiles, reviewKeys, suggestedActions, llmGuidance } }` and `export default function Tab(ctx)`.',
     '- Always populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `llmGuidance`) whenever creating or updating a tab so the MCP server knows when to offer this tab to future LLM sessions.',
     '- Import React from `\'react\'` and Studio primitives/hooks (`SplitInspector`, `CanvasStage`, `VerdictPanel`, `useGameData`, `useCustomReview`, `assetUrl`) from `\'@mise-maker/sdk\'`.',
@@ -93,7 +93,7 @@ function buildNewProjectAgentsMd(opts: AgentDocsOptions): string {
     '## Using Mise Maker MCP (Preferred When Connected)',
     'Mise Maker launches a local MCP server automatically with the web console (`http://127.0.0.1:4174/mcp`, or via `stdio` with `npm run mcp`). When connected:',
     '- Start sessions with `mise_status` to check the active project, open review counts, live perf/bridge status, and per-game custom tabs.',
-    '- Pull open human feedback via `review_get_queue`, inspect cropped playtest captures + world metadata via `review_inspect_capture`, inspect frame budgets via `performance_inspect`, and validate `data/` edits via `game_data`.',
+    '- Pull open human feedback via `review_get_queue`, inspect cropped playtest captures + world metadata via `review_inspect_capture`, check runtime/browser errors via `game_control({ action: "logs" })`, inspect frame budgets via `performance_inspect`, and validate `data/` edits via `game_data`.',
     '- After verifying fixes (`run_studio_action`, `game_control`, or `capture_snap`), call `review_mark_addressed` with a concise fix summary. **Never attempt to approve human verdicts**—approval stays strictly with the human.',
     '- If MCP is not connected, fall back cleanly to reading `docs/review_ledger.json` and pasted **Copy Review Prompt** instructions.',
     '',
@@ -105,18 +105,19 @@ function buildNewProjectAgentsMd(opts: AgentDocsOptions): string {
     '5. **Inspect captures visually.** When processing `capture_reviews`, visually inspect both `docs/captures/<rel>` and any crop cutouts in `docs/captures/_crops/*.png` (directly via `review_inspect_capture` when MCP is connected), using attached world/camera metadata to pinpoint the issue.',
     '6. **Verify before handoff.** Run the configured `commands.linter` (tests/typecheck) and ensure `commands.play` launches cleanly.',
     '',
-    '## Reference Guides (in Mise Maker)',
-    `- Workflow & Ledger Contract: \`${workflowDoc}\``,
-    `- Local Bundled MCP Server Contract: \`${mcpDoc}\``,
-    `- Bring-Your-Own Asset Pipeline Contract: \`${assetPipelineDoc}\``,
-    `- Custom Tab Authoring Kit (\`@mise-maker/sdk\` & \`tabMeta.mcp\`): \`${customTabsDoc}\``,
-    `- Performance Profiler & Asset Budgets Contract: \`${performanceDoc}\``,
-    `- Optional Design Self-Analysis Contract: \`${designAuditDoc}\``,
-    `- Optional Lab Contracts: \`${simulationsDoc}\`, \`${actionFeelDoc}\`, \`${narrativeDoc}\`, \`${worldGridDoc}\``,
+    '## Reference Guides (Read via MCP Resources or Local Paths)',
+    '*(If your agent workspace is sandboxed to this game repo, read these directly via the `mise-maker://` MCP resources.)*',
+    `- Workflow & Ledger Contract: \`mise-maker://docs/WORKFLOW.md\` (local: \`${workflowDoc}\`)`,
+    `- Local Bundled MCP Server Contract: \`mise-maker://docs/MCP.md\` (local: \`${mcpDoc}\`)`,
+    `- Bring-Your-Own Asset Pipeline Contract: \`mise-maker://docs/ASSET_PIPELINE.md\` (local: \`${assetPipelineDoc}\`)`,
+    `- Custom Tab Authoring Kit (\`@mise-maker/sdk\` & \`tabMeta.mcp\`): \`mise-maker://sdk/custom-tabs\` (local: \`${customTabsDoc}\`)`,
+    `- Performance Profiler & Asset Budgets Contract: \`mise-maker://docs/PERFORMANCE.md\` (local: \`${performanceDoc}\`)`,
+    `- Optional Design Self-Analysis Contract: \`mise-maker://docs/DESIGN_AUDIT.md\` (local: \`${designAuditDoc}\`)`,
+    `- Optional Lab Contracts: \`mise-maker://docs/SIMULATIONS.md\`, \`mise-maker://docs/ACTION_FEEL.md\`, \`mise-maker://docs/NARRATIVE.md\`, \`mise-maker://docs/WORLD_GRID.md\` (local: \`${simulationsDoc}\`, \`${actionFeelDoc}\`, \`${narrativeDoc}\`, \`${worldGridDoc}\`)`,
   );
 
-  if (stackDoc) {
-    lines.push(`- Flagship Stack Blueprint (\`${opts.engine}\`): \`${stackDoc}\``);
+  if (stackDoc && stackFile) {
+    lines.push(`- Flagship Stack Blueprint (\`${opts.engine}\`): \`mise-maker://docs/${stackFile}\` (local: \`${stackDoc}\`)`);
   }
 
   lines.push('');
@@ -166,19 +167,20 @@ function buildAttachGuideMd(opts: AgentDocsOptions): string {
     '- Propose 1–2 high-leverage custom tabs in `.mise-maker/tabs/*.tsx` tailored to this game\'s real data files. Populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `llmGuidance`) and optionally add `_<slug>.mcp.ts` (`summarize(ctx)`) + verify via `custom_tabs_inspect` so MCP automatically offers them to future sessions.',
     '- Treat all notes in `docs/review_ledger.json` as **Feedback for Agent** and visually inspect capture screenshots/crops when resolving `capture_reviews`.',
     '',
-    '## Reference Guides (in Mise Maker)',
-    `- Existing Project Integration Guide: \`${existingDoc}\``,
-    `- Workflow & Ledger Contract: \`${workflowDoc}\``,
-    `- Local Bundled MCP Server Contract: \`${mcpDoc}\``,
-    `- Bring-Your-Own Asset Pipeline Contract: \`${assetPipelineDoc}\``,
-    `- Custom Tab Authoring Kit (\`@mise-maker/sdk\` & \`tabMeta.mcp\`): \`${customTabsDoc}\``,
-    `- Performance Profiler & Asset Budgets Contract: \`${performanceDoc}\``,
-    `- Optional Design Self-Analysis Contract: \`${designAuditDoc}\``,
-    `- Optional Lab Contracts: \`${simulationsDoc}\`, \`${actionFeelDoc}\`, \`${narrativeDoc}\`, \`${worldGridDoc}\``,
+    '## Reference Guides (Read via MCP Resources or Local Paths)',
+    '*(If your agent workspace is sandboxed to this game repo, read these directly via the `mise-maker://` MCP resources.)*',
+    `- Existing Project Integration Guide: \`mise-maker://docs/EXISTING_PROJECT.md\` (local: \`${existingDoc}\`)`,
+    `- Workflow & Ledger Contract: \`mise-maker://docs/WORKFLOW.md\` (local: \`${workflowDoc}\`)`,
+    `- Local Bundled MCP Server Contract: \`mise-maker://docs/MCP.md\` (local: \`${mcpDoc}\`)`,
+    `- Bring-Your-Own Asset Pipeline Contract: \`mise-maker://docs/ASSET_PIPELINE.md\` (local: \`${assetPipelineDoc}\`)`,
+    `- Custom Tab Authoring Kit (\`@mise-maker/sdk\` & \`tabMeta.mcp\`): \`mise-maker://sdk/custom-tabs\` (local: \`${customTabsDoc}\`)`,
+    `- Performance Profiler & Asset Budgets Contract: \`mise-maker://docs/PERFORMANCE.md\` (local: \`${performanceDoc}\`)`,
+    `- Optional Design Self-Analysis Contract: \`mise-maker://docs/DESIGN_AUDIT.md\` (local: \`${designAuditDoc}\`)`,
+    `- Optional Lab Contracts: \`mise-maker://docs/SIMULATIONS.md\`, \`mise-maker://docs/ACTION_FEEL.md\`, \`mise-maker://docs/NARRATIVE.md\`, \`mise-maker://docs/WORLD_GRID.md\` (local: \`${simulationsDoc}\`, \`${actionFeelDoc}\`, \`${narrativeDoc}\`, \`${worldGridDoc}\`)`,
   );
 
-  if (stackDoc) {
-    lines.push(`- Flagship Stack Blueprint (\`${opts.engine}\`): \`${stackDoc}\``);
+  if (stackDoc && stackFile) {
+    lines.push(`- Flagship Stack Blueprint (\`${opts.engine}\`): \`mise-maker://docs/${stackFile}\` (local: \`${stackDoc}\`)`);
   }
 
   lines.push('');

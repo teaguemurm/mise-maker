@@ -923,6 +923,20 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                     }}
                   >
                     <span style={{ color: '#525b6e', marginRight: 8 }}>{line.ts}</span>
+                    {line.stream === 'browser' && (
+                      <span
+                        style={{
+                          color: '#d2a8ff',
+                          background: 'rgba(163, 113, 247, 0.14)',
+                          borderRadius: 3,
+                          padding: '0 4px',
+                          marginRight: 6,
+                          fontSize: 10,
+                        }}
+                      >
+                        browser
+                      </span>
+                    )}
                     {line.text}
                   </div>
                 ))

@@ -380,8 +380,12 @@ test('new and attached project agent docs include MCP workflow and tabMeta.mcp e
     assert.ok(agentsMd.includes('http://127.0.0.1:4174/mcp'));
     assert.ok(agentsMd.includes('tabMeta.mcp'));
     assert.ok(agentsMd.includes('custom_tabs_inspect'));
-    assert.ok(agentsMd.includes('MCP.md'));
-    assert.ok(agentsMd.includes('PERFORMANCE.md'));
+    assert.ok(agentsMd.includes('mise-maker://docs/WORKFLOW.md'));
+    assert.ok(agentsMd.includes('mise-maker://docs/MCP.md'));
+    assert.ok(agentsMd.includes('mise-maker://docs/PERFORMANCE.md'));
+    assert.ok(agentsMd.includes('mise-maker://docs/STACK_PHASER.md'));
+    assert.ok(agentsMd.includes('mise-maker://sdk/custom-tabs'));
+    assert.ok(customReadme.includes('mise-maker://sdk/custom-tabs'));
     assert.ok(customReadme.includes('tabMeta.mcp'));
     assert.ok(customReadme.includes('summarize(ctx)'));
 
@@ -398,7 +402,8 @@ test('new and attached project agent docs include MCP workflow and tabMeta.mcp e
     assert.ok(attachDoc.includes('http://127.0.0.1:4174/mcp'));
     assert.ok(attachDoc.includes('tabMeta.mcp'));
     assert.ok(attachDoc.includes('custom_tabs_inspect'));
-    assert.ok(attachDoc.includes('MCP.md'));
+    assert.ok(attachDoc.includes('mise-maker://docs/MCP.md'));
+    assert.ok(attachDoc.includes('mise-maker://docs/STACK_BEVY.md'));
   } finally {
     fs.rmSync(newDir, { recursive: true, force: true });
     fs.rmSync(attachDir, { recursive: true, force: true });

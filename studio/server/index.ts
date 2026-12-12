@@ -367,11 +367,12 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // Localhost CORS preflight for browser-game capture, perf & live scene sync
+    // Localhost CORS preflight for browser-game capture, perf, logs & live scene sync
     if (
       method === 'OPTIONS' &&
       (pathname === '/api/captures/ingest' ||
         pathname === '/api/perf/ingest' ||
+        pathname === '/api/game/logs/ingest' ||
         pathname === '/api/scene/events' ||
         pathname === '/api/scene/live-transform')
     ) {
@@ -902,7 +903,25 @@ const server = http.createServer(async (req, res) => {
     // Managed Game Process (Play / Stop / Restart / Live Logs) & Change Tracker
     if (method === 'GET' && pathname === '/api/game/status') {
       const since = Number(url.searchParams.get('since') || 0);
-      return sendJson(res, 200, gameProc!.getStatus(since));
+      const rawLevel = url.searchParams.get('level');
+      const rawStream = url.searchParams.get('stream');
+      const level = rawLevel === 'info' || rawLevel === 'warn' || rawLevel === 'error' ? rawLevel : undefined;
+      const stream =
+        rawStream === 'stdout' || rawStream === 'stderr' || rawStream === 'system' || rawStream === 'browser'
+          ? rawStream
+          : undefined;
+      return sendJson(res, 200, gameProc!.getStatus(since, { level, stream }));
+    }
+    if (method === 'POST' && pathname === '/api/game/logs/ingest') {
+      applyLocalhostCors(req, res);
+      const body = await readJsonBody(req);
+      const entries = Array.isArray(body.entries)
+        ? body.entries
+        : typeof body.message === 'string'
+          ? [body]
+          : [];
+      const result = gameProc!.pushBrowserLogs(entries);
+      return sendJson(res, 200, { ok: true, ...result });
     }
     if (method === 'POST' && pathname === '/api/game/start') {
       return sendJson(res, 200, await gameProc!.startAndWait());

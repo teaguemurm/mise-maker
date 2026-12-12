@@ -479,7 +479,7 @@ export interface PlaytestTelemetryData {
 export interface GameLogLine {
   id: number;
   ts: string;
-  stream: 'stdout' | 'stderr' | 'system';
+  stream: 'stdout' | 'stderr' | 'system' | 'browser';
   level: 'info' | 'warn' | 'error';
   text: string;
 }

@@ -200,8 +200,12 @@ export class McpProtocolServer {
             prompts: { listChanged: false },
           },
           serverInfo: this.serverInfo,
-          instructions:
-            'Mise Maker MCP connects you directly to the active game studio sidecar. Call `mise_status` first to discover the active project, enabled modules, open review counts, and per-game custom tabs (`.mise-maker/tabs/*.tsx`). Never approve human verdicts—use `review_mark_addressed` after verifying fixes.',
+          instructions: [
+            'Mise Maker MCP connects you directly to the active local game studio sidecar.',
+            'Standard loop: (1) call `mise_status` first to confirm the active project, open review counts, game process errorCount, and per-game custom tabs (`.mise-maker/tabs/*.tsx`); (2) call `review_get_queue` to read open human feedback; (3) inspect captures via `review_inspect_capture` (inline PNG crops + world metadata), runtime/browser logs via `game_control({ action: "logs" })` (`stream: "browser"` for web-game errors), tuning files via `game_data`, performance via `performance_inspect`, and custom tabs via `custom_tabs_inspect`; (4) verify fixes with `run_studio_action` / `game_control` / `capture_snap`; (5) call `review_mark_addressed` with a concise fix summary.',
+            'Guardrails: Never approve human verdicts (approval stays strictly with the human). Treat review notes as Feedback-for-Agent—never paste negative critique verbatim into generation prompts. Never edit Mise Maker core files for game-specific UI; author per-game tabs in `.mise-maker/tabs/<slug>.tsx` with `tabMeta.mcp` and verify via `custom_tabs_inspect`.',
+            'Full contract guides are readable directly as MCP resources even inside sandboxed workspaces: `mise-maker://docs/WORKFLOW.md`, `mise-maker://docs/MCP.md`, `mise-maker://sdk/custom-tabs`, `mise-maker://docs/ASSET_PIPELINE.md`, `mise-maker://docs/PERFORMANCE.md`, and `mise-maker://docs/STACK_<PHASER|THREE|MONOGAME|BEVY>.md`.',
+          ].join('\n'),
         };
       } else if (method === 'ping') {
         result = {};

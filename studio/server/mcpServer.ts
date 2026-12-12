@@ -342,7 +342,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   server.registerTool({
     name: 'game_control',
     description:
-      'Start, stop, restart, check status, or tail runtime stdout/stderr logs for the active game process managed by Mise Maker (`studio.config.json` -> `commands.play`).',
+      'Start, stop, restart, check status, or tail runtime logs (stdout/stderr + forwarded web-game browser errors on stream="browser") for the active game process managed by Mise Maker (`studio.config.json` -> `commands.play`).',
     inputSchema: {
       type: 'object',
       required: ['action'],
@@ -356,6 +356,16 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
           type: 'number',
           description: 'Maximum number of recent log lines to return (default 80).',
         },
+        level: {
+          type: 'string',
+          enum: ['info', 'warn', 'error'],
+          description: 'Optional log severity filter when action is `logs` or `status`.',
+        },
+        stream: {
+          type: 'string',
+          enum: ['stdout', 'stderr', 'system', 'browser'],
+          description: 'Optional log stream filter (use `browser` for forwarded web-game runtime/asset errors).',
+        },
       },
       additionalProperties: false,
     },
@@ -363,7 +373,13 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
       const action = String(args.action || 'status') as 'start' | 'stop' | 'restart' | 'status' | 'logs';
       const since = typeof args.since === 'number' ? args.since : 0;
       const tail = typeof args.tail === 'number' && args.tail > 0 ? Math.min(500, Math.round(args.tail)) : 80;
-      const status = await backend.gameControl(action, since);
+      const level =
+        args.level === 'info' || args.level === 'warn' || args.level === 'error' ? args.level : undefined;
+      const stream =
+        args.stream === 'stdout' || args.stream === 'stderr' || args.stream === 'system' || args.stream === 'browser'
+          ? args.stream
+          : undefined;
+      const status = await backend.gameControl(action, since, { level, stream });
       return jsonText({
         ...status,
         logs: status.logs.slice(-tail),

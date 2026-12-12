@@ -19,6 +19,11 @@ http://127.0.0.1:4174/mcp
   ```bash
   claude mcp add --transport http mise-maker http://127.0.0.1:4174/mcp
   ```
+- **Codex (`~/.codex/config.toml`):**
+  ```toml
+  [mcp_servers.mise-maker]
+  url = "http://127.0.0.1:4174/mcp"
+  ```
 - **Cursor / Antigravity / generic HTTP MCP config:**
   ```json
   {
@@ -75,7 +80,7 @@ For clients that prefer `stdio` (`command` + `args`), point at `studio/server/mc
 | **Review** | `review_get_queue` | Open items from `docs/review_ledger.json` with Feedback-for-Agent semantics. |
 | **Review** | `review_inspect_capture` | Capture `.meta.json` + inline PNG `image` blocks for crop cutouts and full frames. |
 | **Review** | `review_mark_addressed` | Attach `agent_fix` summary + optional verification capture and move `edit`/`redo` → `re-review` (never `approved`). |
-| **Runtime** | `game_control` | `start \| stop \| restart \| status \| logs` on the managed game process. |
+| **Runtime** | `game_control` | `start \| stop \| restart \| status \| logs` on the managed game process (supports `level` & `stream` filters, including `stream="browser"` for forwarded web-game runtime/asset errors). |
 | **Runtime** | `capture_snap` | Live verification screenshot (optional target `camera` pose) returned inline as PNG. |
 | **Runtime** | `game_live_rpc` | Scoped proxy for `mise/*` and `bevy/query\|get\|list` live runtime RPCs. |
 | **Runtime** | `run_studio_action` | Allowlisted studio actions (`rescan`, `linter`, `simulate`, `benchmark`, `capture-views`, `refinish-preview`, `promote-seed`, `ingest-pack`, `rebuild-credits`). |

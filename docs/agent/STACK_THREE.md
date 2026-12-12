@@ -42,6 +42,7 @@ Because browsers cannot write directly to disk, Mise Maker exposes:
 - `POST http://127.0.0.1:4174/api/captures/ingest` — saves playtest PNG + `.meta.json` straight into `docs/captures/`
 - `GET http://127.0.0.1:4174/api/scene/events` — broadcasts live `transform` drag previews and `data_saved` reload events from the 3D **World & Scene** editor
 - *(Optional)* `POST http://127.0.0.1:4174/api/perf/ingest` — streams live frame-time telemetry into **Performance** (`PERFORMANCE.md`)
+- *(Optional)* `POST http://127.0.0.1:4174/api/game/logs/ingest` — forwards browser `error`, `unhandledrejection`, and `.glb` load failures into the Studio Console drawer and MCP `game_control({ action: "logs", stream: "browser" })`
 
 Drop this helper into your project (dev-only) and wire it on boot:
 
@@ -129,7 +130,7 @@ export function attachMiseBridge(opts: MiseBridgeOptions): () => void {
 }
 ```
 
-See `examples/sunstone-keep/game.js` in the Mise Maker repo for a complete working reference.
+See `examples/sunstone-keep/src/main.ts` and `examples/sunstone-keep/src/miseBridge.ts` in the Mise Maker repo for a complete working reference (including `SkeletonUtils.clone` for rigged `.glb` models, live perf telemetry, and browser error forwarding).
 
 ---
 

@@ -33,6 +33,15 @@ function extractGameUrl(line: string, ignoredPorts: Set<number>): string | null 
   return null;
 }
 
+export interface BrowserLogIngestEntry {
+  level?: 'info' | 'warn' | 'error';
+  source?: string;
+  message?: string;
+  stack?: string;
+  url?: string;
+  count?: number;
+}
+
 export class GameProcessManager {
   private ctx: ResolvedStudioContext;
   private child: ChildProcess | null = null;
@@ -42,6 +51,8 @@ export class GameProcessManager {
   private exitCode: number | null = null;
   private nextLogId = 1;
   private logs: GameLogLine[] = [];
+  private lastBrowserBaseText: string | null = null;
+  private lastBrowserRepeatCount = 1;
   private readyWaiters: Array<() => void> = [];
 
   constructor(ctx: ResolvedStudioContext) {
@@ -65,7 +76,9 @@ export class GameProcessManager {
     const ignoredPorts = new Set<number>([this.ctx.apiPort || 4174, 5173]);
     for (const line of lines) {
       if (!line.trim()) continue;
-      const level = stream === 'system' ? 'info' : classifyLevel(line, stream);
+      const level = stream === 'system' ? 'info' : classifyLevel(line, stream === 'stderr' ? 'stderr' : 'stdout');
+      this.lastBrowserBaseText = null;
+      this.lastBrowserRepeatCount = 1;
       this.logs.push({
         id: this.nextLogId++,
         ts: new Date().toISOString().slice(11, 19),
@@ -96,9 +109,69 @@ export class GameProcessManager {
     }
   }
 
-  public getStatus(sinceId = 0): GameProcessStatus {
+  public pushBrowserLogs(rawEntries: BrowserLogIngestEntry[]): { accepted: number; errorCount: number } {
+    let accepted = 0;
+    for (const raw of rawEntries.slice(0, 50)) {
+      const msg = typeof raw?.message === 'string' ? raw.message.trim().slice(0, 1000) : '';
+      if (!msg) continue;
+      const level: GameLogLine['level'] =
+        raw.level === 'warn' || raw.level === 'info' || raw.level === 'error' ? raw.level : 'error';
+      const source =
+        typeof raw.source === 'string' && raw.source.trim()
+          ? raw.source.trim().replace(/[^a-zA-Z0-9_.:-]/g, '').slice(0, 32)
+          : 'error';
+      const urlSuffix =
+        typeof raw.url === 'string' && raw.url.trim() ? ` (${raw.url.trim().slice(0, 240)})` : '';
+      const stackFirstLines =
+        typeof raw.stack === 'string' && raw.stack.trim()
+          ? '\n' +
+            raw.stack
+              .trim()
+              .split('\n')
+              .slice(0, 5)
+              .map((l) => `  ${l.trim().slice(0, 240)}`)
+              .join('\n')
+          : '';
+      const baseText = `[browser:${source}] ${msg}${urlSuffix}${stackFirstLines}`;
+      const repeatInc = typeof raw.count === 'number' && Number.isFinite(raw.count) && raw.count > 1 ? Math.min(1000, Math.round(raw.count)) : 1;
+
+      const last = this.logs[this.logs.length - 1];
+      if (last && last.stream === 'browser' && last.level === level && this.lastBrowserBaseText === baseText) {
+        this.lastBrowserRepeatCount += repeatInc;
+        last.ts = new Date().toISOString().slice(11, 19);
+        last.text = `${baseText} (×${this.lastBrowserRepeatCount})`;
+      } else {
+        this.lastBrowserBaseText = baseText;
+        this.lastBrowserRepeatCount = repeatInc;
+        this.logs.push({
+          id: this.nextLogId++,
+          ts: new Date().toISOString().slice(11, 19),
+          stream: 'browser',
+          level,
+          text: repeatInc > 1 ? `${baseText} (×${repeatInc})` : baseText,
+        });
+        if (this.logs.length > MAX_LOG_LINES) {
+          this.logs.shift();
+        }
+      }
+      accepted++;
+    }
+    const errorCount = this.logs.filter((l) => l.level === 'error').length;
+    return { accepted, errorCount };
+  }
+
+  public getStatus(
+    sinceId = 0,
+    filters?: { level?: GameLogLine['level']; stream?: GameLogLine['stream'] }
+  ): GameProcessStatus {
     const [cmd, args] = this.getPlayCommand();
-    const filtered = sinceId > 0 ? this.logs.filter((l) => l.id > sinceId) : this.logs;
+    let filtered = sinceId > 0 ? this.logs.filter((l) => l.id > sinceId) : this.logs;
+    if (filters?.level) {
+      filtered = filtered.filter((l) => l.level === filters.level);
+    }
+    if (filters?.stream) {
+      filtered = filtered.filter((l) => l.stream === filters.stream);
+    }
     const errorCount = this.logs.filter((l) => l.level === 'error').length;
     return {
       state: this.state,
@@ -114,6 +187,8 @@ export class GameProcessManager {
 
   public clearLogs(): GameProcessStatus {
     this.logs = [];
+    this.lastBrowserBaseText = null;
+    this.lastBrowserRepeatCount = 1;
     return this.getStatus();
   }
 

@@ -390,6 +390,43 @@ test('Tier 1 E2E: spawned sidecar + SSE + Streamable HTTP /mcp + stdio mcp.ts + 
     const html = await gameHttp.text();
     assert.ok(html.includes('Cinder Hop'), 'expected live Cinder Hop HTML from managed game process');
 
+    // Ingest forwarded browser runtime errors (with duplicate collapsing) and read via stdio MCP game_control
+    const ingestLogs = await fetch(`${baseUrl}/api/game/logs/ingest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        entries: [
+          { level: 'error', source: 'onerror', message: 'Uncaught ReferenceError: hero is not defined' },
+          { level: 'error', source: 'onerror', message: 'Uncaught ReferenceError: hero is not defined' },
+          { level: 'warn', source: 'gltf', message: 'Missing optional texture' },
+        ],
+      }),
+    });
+    assert.equal(ingestLogs.status, 200);
+    const ingestLogsJson = (await ingestLogs.json()) as { ok: boolean; accepted: number; errorCount: number };
+    assert.equal(ingestLogsJson.ok, true);
+    assert.equal(ingestLogsJson.accepted, 3);
+    assert.ok(ingestLogsJson.errorCount >= 1);
+
+    const browserLogsResp = (await rpc({
+      jsonrpc: '2.0',
+      id: 13,
+      method: 'tools/call',
+      params: {
+        name: 'game_control',
+        arguments: { action: 'logs', stream: 'browser', level: 'error' },
+      },
+    })) as { result: { content: Array<{ text: string }> } };
+    const browserLogsJson = JSON.parse(browserLogsResp.result.content[0].text) as {
+      errorCount: number;
+      logs: Array<{ stream: string; level: string; text: string }>;
+    };
+    assert.equal(browserLogsJson.logs.length, 1, 'consecutive identical browser errors should collapse into one line');
+    assert.equal(browserLogsJson.logs[0].stream, 'browser');
+    assert.equal(browserLogsJson.logs[0].level, 'error');
+    assert.ok(browserLogsJson.logs[0].text.includes('hero is not defined'));
+    assert.ok(browserLogsJson.logs[0].text.includes('(×2)'));
+
     const stopped = (await (
       await fetch(`${baseUrl}/api/game/stop`, { method: 'POST' })
     ).json()) as { state: string };
