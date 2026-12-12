@@ -55,7 +55,7 @@ function copyExampleToTemp(slug: string): { dir: string; cleanup: () => void } {
 }
 
 describe('bundled demo & test games (examples/)', () => {
-  it('discovers all 4 bundled examples tagged isExample with distinct asset strategies', () => {
+  it('discovers all 5 bundled examples tagged isExample with distinct asset strategies', () => {
     const tmpReg = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dc-ex-reg-')), 'projects.json');
     try {
       const list = discoverProjects(null, {
@@ -64,8 +64,10 @@ describe('bundled demo & test games (examples/)', () => {
         registryPath: tmpReg,
       });
       const examples = list.projects.filter((p) => p.isExample);
-      assert.equal(examples.length, 4);
+      assert.equal(examples.length, 5);
       const bySlug = Object.fromEntries(examples.map((p) => [p.project, p]));
+      assert.equal(bySlug['ashenvale-chronicles']?.demo?.assetStrategy, 'generated');
+      assert.equal(bySlug['ashenvale-chronicles']?.demo?.stack, 'phaser');
       assert.equal(bySlug['cinder-hop']?.demo?.assetStrategy, 'open-source');
       assert.equal(bySlug['cinder-hop']?.demo?.stack, 'phaser');
       assert.equal(bySlug['hexbound']?.demo?.assetStrategy, 'generated');
@@ -75,6 +77,7 @@ describe('bundled demo & test games (examples/)', () => {
       assert.equal(bySlug['sunstone-keep']?.demo?.assetStrategy, 'open-source');
       assert.equal(bySlug['sunstone-keep']?.demo?.stack, 'three');
 
+      assert.equal(inspectExistingProject(path.join(TOOL_ROOT, 'examples', 'ashenvale-chronicles')).detectedEngine, 'phaser');
       assert.equal(inspectExistingProject(path.join(TOOL_ROOT, 'examples', 'cinder-hop')).detectedEngine, 'phaser');
       assert.equal(inspectExistingProject(path.join(TOOL_ROOT, 'examples', 'sunstone-keep')).detectedEngine, 'three');
       assert.equal(inspectExistingProject(path.join(TOOL_ROOT, 'examples', 'hexbound')).detectedEngine, 'monogame');
@@ -364,8 +367,8 @@ describe('bundled demo & test games (examples/)', () => {
       const courtyardFields = await resolveDataFieldContext(ctx, 'scenes/courtyard.json', items);
       assert.ok((courtyardFields.resolvedOptions['objects[*].loot']?.length ?? 0) >= 4);
 
-      // Verify all 4 bundled examples ship valid .mise-maker/data-fields.json schemas
-      for (const slug of ['cinder-hop', 'hexbound', 'lantern-ward', 'sunstone-keep']) {
+      // Verify all 5 bundled examples ship valid .mise-maker/data-fields.json schemas
+      for (const slug of ['ashenvale-chronicles', 'cinder-hop', 'hexbound', 'lantern-ward', 'sunstone-keep']) {
         const exCtx = loadStudioContextForDir(path.join(TOOL_ROOT, 'examples', slug));
         const exDf = loadDataFieldsConfig(exCtx);
         assert.equal(exDf.hasConfig, true, `${slug} should include .mise-maker/data-fields.json`);
@@ -381,6 +384,52 @@ describe('bundled demo & test games (examples/)', () => {
           await proc.stop();
         }
       }
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('validates Ashenvale Chronicles (2D JRPG Showcase): 3 maps, 25 assets, multi-NPC dialogue, custom tab & parity', async () => {
+    const { dir, cleanup } = copyExampleToTemp('ashenvale-chronicles');
+    try {
+      const ctx = loadStudioContextForDir(dir);
+      const prov = readProvenancePayload(ctx);
+      assert.ok(Object.keys(prov.assets).length >= 24, 'Ashenvale provenance should track >= 24 assets');
+
+      const { ledger, items } = scanAssetsNode(ctx);
+      assert.ok(items.filter((i) => i.modality === 'visual').length >= 18);
+      assert.ok(items.filter((i) => i.modality === 'audio').length >= 6);
+
+      // 3 data-driven 2D maps with authored 2D cameras
+      for (const sceneRel of ['scenes/ashenvale_town.json', 'scenes/sunlit_meadow.json', 'scenes/sunken_crypt.json']) {
+        const doc = await readTuningFile(ctx, sceneRel);
+        const parsed = parseSceneDocument(sceneRel, doc.data);
+        assert.ok(parsed, `${sceneRel} should parse`);
+        assert.equal(parsed.dimension, '2d');
+        assert.ok(parsed.objects.some((o) => o.shape === 'camera'), `${sceneRel} should define a 2D camera`);
+      }
+
+      // Multi-NPC entryNodes on town_square.json produce 0 false-positive orphans & extract requiresFlags/setFlags
+      const townDlg = await readTuningFile(ctx, 'dialogue/town_square.json');
+      const townGraph = extractNarrativeGraph('dialogue/town_square.json', townDlg.data);
+      assert.ok(townGraph);
+      assert.equal(townGraph.issues.filter((i) => i.kind === 'orphan').length, 0, 'Multi-NPC entryNodes should have 0 orphans');
+      assert.ok(townGraph.allFlags.includes('quest_herbs_active'), 'setFlags should be extracted into allFlags');
+      assert.ok(townGraph.allFlags.includes('has_moonleaf'), 'requiresFlags should be extracted into allFlags');
+
+      // Custom tab Quest Ledger compiles cleanly and exposes MCP companion
+      const { tabs: customTabs } = await listCustomTabs(ctx);
+      const questTab = customTabs.find((t) => t.id === 'quest-ledger');
+      assert.ok(questTab, 'quest-ledger custom tab should be discovered');
+      assert.equal(questTab.hasMcpCompanion, true);
+      const bundle = await getCompiledCustomTabBundle(ctx, 'quest-ledger');
+      assert.ok(bundle && bundle.code.length > 100);
+
+      // Session captures & zero parity drift
+      const caps = listRichCaptures(ctx, ledger);
+      assert.ok(caps.length >= 2, 'Ashenvale should ship starter session captures');
+      const parity = auditProjectParity(ctx);
+      assert.equal(parity.ok, true, `Ashenvale parity errors: ${JSON.stringify(parity.errors)}`);
     } finally {
       cleanup();
     }

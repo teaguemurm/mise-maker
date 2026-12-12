@@ -1,0 +1,465 @@
+{
+  "id": "ashenvale_town",
+  "name": "Ashenvale Town Square",
+  "dimension": "2d",
+  "unitSize": 32,
+  "bounds": {
+    "width": 1280,
+    "height": 864
+  },
+  "biome": "town_cobble",
+  "camera": {
+    "position": [
+      640,
+      432
+    ],
+    "width": 960,
+    "height": 540,
+    "zoom": 1
+  },
+  "objects": [
+    {
+      "id": "player_spawn",
+      "label": "Aria (Start)",
+      "kind": "player",
+      "position": [
+        640,
+        520
+      ],
+      "size": [
+        28,
+        28
+      ],
+      "color": "#38bdf8"
+    },
+    {
+      "id": "town_fountain",
+      "label": "Ashenvale Fountain",
+      "kind": "prop",
+      "position": [
+        640,
+        410
+      ],
+      "size": [
+        96,
+        96
+      ],
+      "color": "#0284c7"
+    },
+    {
+      "id": "inn_building",
+      "label": "Hearthstone Inn",
+      "kind": "building",
+      "position": [
+        240,
+        220
+      ],
+      "size": [
+        200,
+        140
+      ],
+      "color": "#92400e"
+    },
+    {
+      "id": "forge_building",
+      "label": "Orin's Forge",
+      "kind": "building",
+      "position": [
+        1040,
+        220
+      ],
+      "size": [
+        190,
+        130
+      ],
+      "color": "#991b1b"
+    },
+    {
+      "id": "apothecary_shop",
+      "label": "Mira's Apothecary",
+      "kind": "building",
+      "position": [
+        240,
+        620
+      ],
+      "size": [
+        180,
+        120
+      ],
+      "color": "#065f46"
+    },
+    {
+      "id": "town_hall",
+      "label": "Elder Hall",
+      "kind": "building",
+      "position": [
+        640,
+        150
+      ],
+      "size": [
+        220,
+        120
+      ],
+      "color": "#5b21b6"
+    },
+    {
+      "id": "quest_board",
+      "label": "Quest Notice Board",
+      "kind": "interactable",
+      "position": [
+        510,
+        340
+      ],
+      "size": [
+        44,
+        34
+      ],
+      "color": "#f59e0b"
+    },
+    {
+      "id": "npc_mayor_rowan",
+      "label": "Mayor Rowan",
+      "kind": "npc",
+      "dialogue": "town_square",
+      "startNode": "rowan_greet",
+      "position": [
+        640,
+        260
+      ],
+      "size": [
+        28,
+        28
+      ],
+      "color": "#fbbf24"
+    },
+    {
+      "id": "npc_herbalist_mira",
+      "label": "Herbalist Mira",
+      "kind": "npc",
+      "dialogue": "town_square",
+      "startNode": "mira_greet",
+      "position": [
+        370,
+        580
+      ],
+      "size": [
+        28,
+        28
+      ],
+      "color": "#34d399"
+    },
+    {
+      "id": "npc_blacksmith_orin",
+      "label": "Blacksmith Orin",
+      "kind": "npc",
+      "dialogue": "town_square",
+      "startNode": "orin_greet",
+      "position": [
+        890,
+        355
+      ],
+      "size": [
+        28,
+        28
+      ],
+      "color": "#f87171"
+    },
+    {
+      "id": "npc_innkeeper_tessa",
+      "label": "Innkeeper Tessa",
+      "kind": "npc",
+      "dialogue": "innkeeper_rumors",
+      "startNode": "tessa_welcome",
+      "position": [
+        370,
+        300
+      ],
+      "size": [
+        28,
+        28
+      ],
+      "color": "#c084fc"
+    },
+    {
+      "id": "npc_scout_wren",
+      "label": "Scout Wren",
+      "kind": "npc",
+      "dialogue": "innkeeper_rumors",
+      "startNode": "wren_meadow_report",
+      "position": [
+        840,
+        520
+      ],
+      "size": [
+        28,
+        28
+      ],
+      "color": "#a3e635"
+    },
+    {
+      "id": "npc_town_guard",
+      "label": "Gate Guard Hal",
+      "kind": "npc",
+      "dialogue": "town_square",
+      "startNode": "guard_crypt_warn",
+      "position": [
+        750,
+        98
+      ],
+      "size": [
+        28,
+        28
+      ],
+      "color": "#94a3b8"
+    },
+    {
+      "id": "portal_east_meadow",
+      "label": "East Gate → Sunlit Meadow",
+      "kind": "portal",
+      "targetScene": "sunlit_meadow",
+      "spawn": [
+        96,
+        380
+      ],
+      "position": [
+        1220,
+        440
+      ],
+      "size": [
+        48,
+        120
+      ],
+      "color": "#22c55e"
+    },
+    {
+      "id": "portal_north_crypt",
+      "label": "North Arch → Sunken Crypt",
+      "kind": "portal",
+      "targetScene": "sunken_crypt",
+      "spawn": [
+        480,
+        740
+      ],
+      "position": [
+        640,
+        36
+      ],
+      "size": [
+        120,
+        44
+      ],
+      "color": "#a855f7"
+    },
+    {
+      "id": "chest_town_supply",
+      "label": "Town Supply Chest",
+      "kind": "chest",
+      "itemId": "healing_potion",
+      "position": [
+        1060,
+        620
+      ],
+      "size": [
+        32,
+        26
+      ],
+      "color": "#eab308"
+    },
+    {
+      "id": "stall_produce",
+      "label": "Fruit Market Stall",
+      "kind": "prop",
+      "position": [
+        470,
+        540
+      ],
+      "size": [
+        72,
+        44
+      ],
+      "color": "#ea580c"
+    },
+    {
+      "id": "stall_cloth",
+      "label": "Weaver Stall",
+      "kind": "prop",
+      "position": [
+        800,
+        580
+      ],
+      "size": [
+        72,
+        44
+      ],
+      "color": "#0ea5e9"
+    },
+    {
+      "id": "well_west",
+      "label": "Old Wishing Well",
+      "kind": "prop",
+      "position": [
+        120,
+        430
+      ],
+      "size": [
+        48,
+        48
+      ],
+      "color": "#64748b"
+    },
+    {
+      "id": "anvil_outdoor",
+      "label": "Forge Anvil",
+      "kind": "prop",
+      "position": [
+        985,
+        315
+      ],
+      "size": [
+        34,
+        24
+      ],
+      "color": "#475569"
+    },
+    {
+      "id": "herb_planter_1",
+      "label": "Herb Planter North",
+      "kind": "prop",
+      "position": [
+        370,
+        640
+      ],
+      "size": [
+        56,
+        28
+      ],
+      "color": "#15803d"
+    },
+    {
+      "id": "herb_planter_2",
+      "label": "Herb Planter South",
+      "kind": "prop",
+      "position": [
+        370,
+        680
+      ],
+      "size": [
+        56,
+        28
+      ],
+      "color": "#15803d"
+    },
+    {
+      "id": "lantern_nw",
+      "label": "Street Lantern NW",
+      "kind": "light",
+      "position": [
+        440,
+        280
+      ],
+      "size": [
+        18,
+        18
+      ],
+      "color": "#fef08a"
+    },
+    {
+      "id": "lantern_ne",
+      "label": "Street Lantern NE",
+      "kind": "light",
+      "position": [
+        840,
+        280
+      ],
+      "size": [
+        18,
+        18
+      ],
+      "color": "#fef08a"
+    },
+    {
+      "id": "lantern_sw",
+      "label": "Street Lantern SW",
+      "kind": "light",
+      "position": [
+        440,
+        490
+      ],
+      "size": [
+        18,
+        18
+      ],
+      "color": "#fef08a"
+    },
+    {
+      "id": "lantern_se",
+      "label": "Street Lantern SE",
+      "kind": "light",
+      "position": [
+        840,
+        490
+      ],
+      "size": [
+        18,
+        18
+      ],
+      "color": "#fef08a"
+    },
+    {
+      "id": "lantern_east_1",
+      "label": "Gate Lantern N",
+      "kind": "light",
+      "position": [
+        1150,
+        370
+      ],
+      "size": [
+        18,
+        18
+      ],
+      "color": "#fef08a"
+    },
+    {
+      "id": "lantern_east_2",
+      "label": "Gate Lantern S",
+      "kind": "light",
+      "position": [
+        1150,
+        510
+      ],
+      "size": [
+        18,
+        18
+      ],
+      "color": "#fef08a"
+    },
+    {
+      "id": "bench_fountain_w",
+      "label": "Plaza Bench West",
+      "kind": "prop",
+      "position": [
+        550,
+        410
+      ],
+      "size": [
+        22,
+        54
+      ],
+      "color": "#78350f"
+    },
+    {
+      "id": "bench_fountain_e",
+      "label": "Plaza Bench East",
+      "kind": "prop",
+      "position": [
+        730,
+        410
+      ],
+      "size": [
+        22,
+        54
+      ],
+      "color": "#78350f"
+    }
+  ]
+}

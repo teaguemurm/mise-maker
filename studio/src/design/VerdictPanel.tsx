@@ -56,13 +56,15 @@ const TAGS_BY_MODALITY: Record<
 export interface VerdictPanelProps {
   title: string;
   subtitle?: string;
-  modality: AssetModality | 'animation' | 'combat' | 'level_entity' | 'tuning' | 'simulation' | 'narrative' | 'performance';
-  status: ReviewStatus;
-  tags: string[];
-  note: string;
+  modality?: AssetModality | 'animation' | 'combat' | 'level_entity' | 'tuning' | 'simulation' | 'narrative' | 'performance';
+  status?: ReviewStatus;
+  tags?: string[];
+  note?: string;
   targetTier?: string;
   tierOptionsOverride?: Array<{ value: string; label: string }>;
   tagsOverride?: string[];
+  /** Alias for tagsOverride (used by custom tabs) */
+  tagSuggestions?: string[];
   showTargetTier?: boolean;
   previousNotes?: PreviousNote[];
   agentFix?: AgentFixMetadata;
@@ -78,23 +80,26 @@ export interface VerdictPanelProps {
 export const VerdictPanel: React.FC<VerdictPanelProps> = ({
   title,
   subtitle,
-  modality,
-  status,
-  tags,
-  note,
+  modality = 'tuning',
+  status = 'unreviewed',
+  tags: rawTags,
+  note = '',
   targetTier = '',
   tierOptionsOverride,
   tagsOverride,
+  tagSuggestions,
   showTargetTier = true,
   previousNotes = [],
   agentFix,
   onChange,
   extra,
 }) => {
+  const tags = Array.isArray(rawTags) ? rawTags : [];
   const tierOptions =
     tierOptionsOverride ||
     (modality === 'audio' ? AUDIO_TIERS : modality === 'model' ? MODEL_TIERS : VISUAL_TIERS);
-  const tagChoices = tagsOverride && tagsOverride.length > 0 ? tagsOverride : (TAGS_BY_MODALITY[modality] || TAGS_BY_MODALITY.visual);
+  const customTags = tagsOverride && tagsOverride.length > 0 ? tagsOverride : tagSuggestions && tagSuggestions.length > 0 ? tagSuggestions : null;
+  const tagChoices = customTags || TAGS_BY_MODALITY[modality] || TAGS_BY_MODALITY.tuning;
 
   const toggleTag = (tag: string) => {
     const next = tags.includes(tag) ? tags.filter((t) => t !== tag) : [...tags, tag];
@@ -104,12 +109,34 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: 14 }}>
       <div>
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
-          <strong style={{ fontSize: 13, overflowWrap: 'anywhere', lineHeight: 1.35 }}>{title}</strong>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <strong
+            title={title}
+            style={{
+              fontSize: 13,
+              lineHeight: 1.35,
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {title}
+          </strong>
           <span className={`pill pill-${status}`} style={{ flexShrink: 0 }}>{status}</span>
         </div>
         {subtitle && (
-          <div style={{ color: 'var(--text-muted)', fontSize: 11, marginTop: 3 }}>
+          <div
+            title={subtitle}
+            style={{
+              color: 'var(--text-muted)',
+              fontSize: 11,
+              marginTop: 3,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
             {subtitle}
           </div>
         )}

@@ -1,0 +1,22 @@
+{
+  "captured_at": "2026-12-12T22:04:12.205Z",
+  "source": "hotkey",
+  "paused_on_capture": false,
+  "level_id": "sunlit_meadow",
+  "scene": "sunlit_meadow",
+  "camera": {
+    "x": 640,
+    "y": 400,
+    "width": 1280,
+    "height": 800,
+    "zoom": 1
+  },
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "player": {
+    "x": 390,
+    "y": 384
+  }
+}

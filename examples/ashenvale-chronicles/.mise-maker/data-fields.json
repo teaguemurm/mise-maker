@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "files": {
+    "quests/quests.json": {
+      "quests[*].reward_item_id": {
+        "widget": "ref",
+        "label": "Reward Item",
+        "source": "items/items.json",
+        "path": "items",
+        "valueKey": "id",
+        "labelKey": "name",
+        "detailKey": "category"
+      },
+      "quests[*].target_enemy_id": {
+        "widget": "ref",
+        "label": "Target Enemy",
+        "source": "combat/enemies.json",
+        "path": "enemies",
+        "valueKey": "id",
+        "labelKey": "name",
+        "detailKey": "tier"
+      },
+      "quests[*].category": {
+        "widget": "enum",
+        "options": [
+          "main",
+          "side",
+          "bounty"
+        ]
+      }
+    },
+    "combat/enemies.json": {
+      "enemies[*].drop_item_id": {
+        "widget": "ref",
+        "label": "Drop Item",
+        "source": "items/items.json",
+        "path": "items",
+        "valueKey": "id",
+        "labelKey": "name",
+        "detailKey": "rarity"
+      },
+      "enemies[*].tier": {
+        "widget": "enum",
+        "options": [
+          "meadow",
+          "road",
+          "crypt",
+          "boss"
+        ]
+      },
+      "enemies[*].element": {
+        "widget": "enum",
+        "options": [
+          "physical",
+          "fire",
+          "ice",
+          "holy",
+          "poison"
+        ]
+      }
+    },
+    "combat/party.json": {
+      "party[*].starting_skill_id": {
+        "widget": "ref",
+        "label": "Primary Skill",
+        "source": "combat/skills.json",
+        "path": "skills",
+        "valueKey": "id",
+        "labelKey": "name",
+        "detailKey": "element"
+      },
+      "party[*].secondary_skill_id": {
+        "widget": "ref",
+        "label": "Secondary Skill",
+        "source": "combat/skills.json",
+        "path": "skills",
+        "valueKey": "id",
+        "labelKey": "name",
+        "detailKey": "element"
+      },
+      "party[*].portrait": {
+        "widget": "asset",
+        "modality": "visual",
+        "prefix": "portraits/"
+      }
+    },
+    "combat/skills.json": {
+      "skills[*].icon": {
+        "widget": "asset",
+        "modality": "visual",
+        "prefix": "icons/"
+      },
+      "skills[*].sfx": {
+        "widget": "asset",
+        "modality": "audio",
+        "prefix": "audio/"
+      },
+      "skills[*].element": {
+        "widget": "enum",
+        "options": [
+          "physical",
+          "fire",
+          "ice",
+          "holy",
+          "poison"
+        ]
+      }
+    },
+    "items/items.json": {
+      "items[*].icon": {
+        "widget": "asset",
+        "modality": "visual",
+        "prefix": "icons/"
+      },
+      "items[*].category": {
+        "widget": "enum",
+        "options": [
+          "consumable",
+          "weapon",
+          "armor",
+          "quest"
+        ]
+      },
+      "items[*].rarity": {
+        "widget": "enum",
+        "options": [
+          "common",
+          "uncommon",
+          "rare",
+          "epic"
+        ]
+      }
+    }
+  }
+}

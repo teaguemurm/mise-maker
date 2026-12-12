@@ -1,0 +1,289 @@
+{
+  "id": "sunken_crypt",
+  "name": "Sunken Crypt of Ashenvale",
+  "dimension": "2d",
+  "unitSize": 32,
+  "bounds": {
+    "width": 960,
+    "height": 832
+  },
+  "biome": "crypt_stone",
+  "camera": {
+    "position": [
+      480,
+      520
+    ],
+    "width": 960,
+    "height": 540,
+    "zoom": 1
+  },
+  "objects": [
+    {
+      "id": "crypt_spawn",
+      "label": "Crypt Entrance",
+      "kind": "player",
+      "position": [
+        480,
+        720
+      ],
+      "size": [
+        28,
+        28
+      ],
+      "color": "#38bdf8"
+    },
+    {
+      "id": "portal_crypt_exit",
+      "label": "South Stairs → Ashenvale Town",
+      "kind": "portal",
+      "targetScene": "ashenvale_town",
+      "spawn": [
+        640,
+        110
+      ],
+      "position": [
+        480,
+        796
+      ],
+      "size": [
+        120,
+        40
+      ],
+      "color": "#38bdf8"
+    },
+    {
+      "id": "iron_gate_crypt",
+      "label": "Sealed Iron Gate",
+      "kind": "prop",
+      "position": [
+        480,
+        460
+      ],
+      "size": [
+        140,
+        28
+      ],
+      "color": "#64748b"
+    },
+    {
+      "id": "enemy_sentry_1",
+      "label": "Bone Sentry West",
+      "kind": "enemy",
+      "enemyId": "bone_sentry",
+      "position": [
+        300,
+        580
+      ],
+      "size": [
+        36,
+        36
+      ],
+      "color": "#e2e8f0"
+    },
+    {
+      "id": "enemy_sentry_2",
+      "label": "Bone Sentry East",
+      "kind": "enemy",
+      "enemyId": "bone_sentry",
+      "position": [
+        660,
+        580
+      ],
+      "size": [
+        36,
+        36
+      ],
+      "color": "#e2e8f0"
+    },
+    {
+      "id": "enemy_wisp_1",
+      "label": "Ember Wisp West",
+      "kind": "enemy",
+      "enemyId": "ember_wisp",
+      "position": [
+        280,
+        340
+      ],
+      "size": [
+        32,
+        32
+      ],
+      "color": "#f97316"
+    },
+    {
+      "id": "enemy_wisp_2",
+      "label": "Ember Wisp East",
+      "kind": "enemy",
+      "enemyId": "ember_wisp",
+      "position": [
+        680,
+        340
+      ],
+      "size": [
+        32,
+        32
+      ],
+      "color": "#f97316"
+    },
+    {
+      "id": "boss_crypt_warden",
+      "label": "Crypt Warden (Boss)",
+      "kind": "boss",
+      "enemyId": "crypt_warden",
+      "dialogue": "crypt_warden",
+      "startNode": "warden_challenge",
+      "position": [
+        480,
+        180
+      ],
+      "size": [
+        54,
+        54
+      ],
+      "color": "#a855f7"
+    },
+    {
+      "id": "brazier_1",
+      "label": "Crypt Brazier SW",
+      "kind": "light",
+      "position": [
+        360,
+        680
+      ],
+      "size": [
+        22,
+        22
+      ],
+      "color": "#fb923c"
+    },
+    {
+      "id": "brazier_2",
+      "label": "Crypt Brazier SE",
+      "kind": "light",
+      "position": [
+        600,
+        680
+      ],
+      "size": [
+        22,
+        22
+      ],
+      "color": "#fb923c"
+    },
+    {
+      "id": "brazier_3",
+      "label": "Crypt Brazier Mid W",
+      "kind": "light",
+      "position": [
+        360,
+        420
+      ],
+      "size": [
+        22,
+        22
+      ],
+      "color": "#fb923c"
+    },
+    {
+      "id": "brazier_4",
+      "label": "Crypt Brazier Mid E",
+      "kind": "light",
+      "position": [
+        600,
+        420
+      ],
+      "size": [
+        22,
+        22
+      ],
+      "color": "#fb923c"
+    },
+    {
+      "id": "brazier_5",
+      "label": "Boss Brazier NW",
+      "kind": "light",
+      "position": [
+        340,
+        180
+      ],
+      "size": [
+        22,
+        22
+      ],
+      "color": "#a855f7"
+    },
+    {
+      "id": "brazier_6",
+      "label": "Boss Brazier NE",
+      "kind": "light",
+      "position": [
+        620,
+        180
+      ],
+      "size": [
+        22,
+        22
+      ],
+      "color": "#a855f7"
+    },
+    {
+      "id": "chest_crypt_1",
+      "label": "Crypt Relic Chest W",
+      "kind": "chest",
+      "itemId": "warden_signet",
+      "position": [
+        140,
+        560
+      ],
+      "size": [
+        32,
+        26
+      ],
+      "color": "#eab308"
+    },
+    {
+      "id": "chest_crypt_2",
+      "label": "Crypt Elixir Chest E",
+      "kind": "chest",
+      "itemId": "phoenix_tonic",
+      "position": [
+        820,
+        560
+      ],
+      "size": [
+        32,
+        26
+      ],
+      "color": "#eab308"
+    },
+    {
+      "id": "chest_crypt_boss",
+      "label": "Vault Chest",
+      "kind": "chest",
+      "itemId": "sunsteel_mail",
+      "position": [
+        480,
+        84
+      ],
+      "size": [
+        38,
+        28
+      ],
+      "color": "#f59e0b"
+    },
+    {
+      "id": "pillar_altar",
+      "label": "Runic Altar",
+      "kind": "prop",
+      "position": [
+        480,
+        260
+      ],
+      "size": [
+        84,
+        36
+      ],
+      "color": "#4c1d95"
+    }
+  ]
+}

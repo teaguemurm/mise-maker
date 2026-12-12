@@ -41,6 +41,7 @@ export interface NarrativeGraph {
   id: string;
   title: string;
   startId: string;
+  entryIds?: string[];
   containerKey: string | null; // null if root array
   nodes: NarrativeNode[];
   issues: NarrativeLintIssue[];
@@ -106,8 +107,9 @@ const SPEAKER_KEYS = ['speaker', 'character', 'actor', 'npc', 'title'] as const;
 const TEXT_KEYS = ['text', 'line', 'body', 'prompt', 'description'] as const;
 const NEXT_KEYS = ['next', 'target', 'goto', 'to'] as const;
 const END_KEYS = ['end', 'terminal', 'is_end'] as const;
-const CONDITION_KEYS = ['condition', 'requires', 'if'] as const;
-const EFFECTS_KEYS = ['effects', 'set', 'flags'] as const;
+const CONDITION_KEYS = ['condition', 'requires', 'requiresFlags', 'requires_flags', 'if'] as const;
+const EFFECTS_KEYS = ['effects', 'set', 'setFlags', 'set_flags', 'sets', 'flags'] as const;
+const ENTRY_NODES_KEYS = ['entryNodes', 'entry_nodes', 'starts'] as const;
 const CHOICES_KEYS = ['choices', 'options', 'branches'] as const;
 const CHOICE_TEXT_KEYS = ['text', 'label', 'prompt', 'option'] as const;
 
@@ -134,6 +136,20 @@ function findExistingKey(
   return fallback;
 }
 
+function readCondition(obj: Record<string, unknown>): string | undefined {
+  for (const k of CONDITION_KEYS) {
+    const v = obj[k];
+    if (typeof v === 'string' && v.trim()) return v.trim();
+    if (Array.isArray(v)) {
+      const parts = v
+        .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+        .map((item) => item.trim());
+      if (parts.length > 0) return parts.join(' && ');
+    }
+  }
+  return undefined;
+}
+
 function readEffects(obj: Record<string, unknown>): Record<string, boolean | number | string> | undefined {
   for (const k of EFFECTS_KEYS) {
     const v = obj[k];
@@ -142,6 +158,14 @@ function readEffects(obj: Record<string, unknown>): Record<string, boolean | num
       for (const [fk, fv] of Object.entries(v)) {
         if (typeof fv === 'boolean' || typeof fv === 'number' || typeof fv === 'string') {
           out[fk] = fv;
+        }
+      }
+      if (Object.keys(out).length > 0) return out;
+    } else if (Array.isArray(v)) {
+      const out: Record<string, boolean | number | string> = {};
+      for (const item of v) {
+        if (typeof item === 'string' && item.trim()) {
+          out[item.trim()] = true;
         }
       }
       if (Object.keys(out).length > 0) return out;
@@ -282,7 +306,7 @@ export function extractNarrativeGraph(fileRel: string, rawData: unknown): Narrat
     const text = readStr(o, TEXT_KEYS);
     const next = readStr(o, NEXT_KEYS) || null;
     const end = Boolean(o.end || o.terminal || o.is_end);
-    const condition = readStr(o, CONDITION_KEYS) || undefined;
+    const condition = readCondition(o);
     const effects = readEffects(o);
 
     const rawChoices = (Array.isArray(o.choices)
@@ -298,7 +322,7 @@ export function extractNarrativeGraph(fileRel: string, rawData: unknown): Narrat
       .map((c) => ({
         text: readStr(c, CHOICE_TEXT_KEYS) || '(continue)',
         next: readStr(c, NEXT_KEYS) || null,
-        condition: readStr(c, CONDITION_KEYS) || undefined,
+        condition: readCondition(c),
         effects: readEffects(c),
       }));
 
@@ -309,10 +333,34 @@ export function extractNarrativeGraph(fileRel: string, rawData: unknown): Narrat
   const explicitStart = rootObj ? readStr(rootObj, START_KEYS) : '';
   const startId = explicitStart && nodeMap.has(explicitStart) ? explicitStart : nodes[0].id;
 
+  // Multi-entry RPG dialogue support: root entryNodes/starts[] + per-node entry: true
+  const entrySet = new Set<string>([startId]);
+  if (rootObj) {
+    for (const key of ENTRY_NODES_KEYS) {
+      const val = rootObj[key];
+      if (Array.isArray(val)) {
+        for (const item of val) {
+          if (typeof item === 'string' && nodeMap.has(item.trim())) {
+            entrySet.add(item.trim());
+          }
+        }
+      }
+    }
+  }
+  rawNodes.forEach((raw, idx) => {
+    const o = raw as Record<string, unknown>;
+    if (o.entry === true || o.is_entry === true) {
+      entrySet.add(nodes[idx].id);
+    }
+  });
+  const entryIds = Array.from(entrySet);
+
   // Reachability + layered BFS layout
   const depth = new Map<string, number>();
-  const queue: string[] = [startId];
-  depth.set(startId, 0);
+  const queue: string[] = [...entryIds];
+  for (const eid of entryIds) {
+    depth.set(eid, 0);
+  }
 
   const outgoing = (n: NarrativeNode): string[] => {
     const targets: string[] = [];
@@ -434,6 +482,7 @@ export function extractNarrativeGraph(fileRel: string, rawData: unknown): Narrat
     id,
     title,
     startId,
+    entryIds,
     containerKey,
     nodes,
     issues,
@@ -494,9 +543,9 @@ function computeLayoutBounds(
     maxX = Math.max(maxX, pos.x + NARRATIVE_NODE_W);
     maxY = Math.max(maxY, pos.y + h);
   }
-  const pad = 80;
-  const bMinX = Math.min(0, Math.floor(minX - pad));
-  const bMinY = Math.min(0, Math.floor(minY - pad));
+  const pad = 110;
+  const bMinX = Math.floor(minX - pad);
+  const bMinY = Math.floor(minY - pad);
   const width = Math.max(640, Math.ceil(maxX + pad - bMinX));
   const height = Math.max(400, Math.ceil(maxY + pad - bMinY));
   return { minX: bMinX, minY: bMinY, width, height };

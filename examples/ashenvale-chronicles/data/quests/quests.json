@@ -1,0 +1,60 @@
+{
+  "quests": [
+    {
+      "id": "q_moonleaf_remedy",
+      "title": "Moonleaf Remedy",
+      "giver": "Herbalist Mira",
+      "category": "side",
+      "dialogue_file": "town_square.json",
+      "required_flag": "quest_herbs_active",
+      "completion_flag": "quest_herbs_done",
+      "target_enemy_id": "meadow_slime",
+      "reward_item_id": "healing_potion",
+      "reward_gold": 60,
+      "reward_xp": 45,
+      "summary": "Gather Moonleaf Herbs in Sunlit Meadow and return to Herbalist Mira."
+    },
+    {
+      "id": "q_iron_tempering",
+      "title": "Orin's Tempered Steel",
+      "giver": "Blacksmith Orin",
+      "category": "side",
+      "dialogue_file": "town_square.json",
+      "required_flag": "quest_forge_active",
+      "completion_flag": "smith_blade_forged",
+      "target_enemy_id": "timber_wolf",
+      "reward_item_id": "forged_iron_blade",
+      "reward_gold": 85,
+      "reward_xp": 70,
+      "summary": "Collect Raw Iron Ore from the southeast ridge of Sunlit Meadow for Blacksmith Orin."
+    },
+    {
+      "id": "q_crypt_warden_bounty",
+      "title": "Silence the Sunken Crypt",
+      "giver": "Mayor Rowan",
+      "category": "main",
+      "dialogue_file": "crypt_warden.json",
+      "required_flag": "crypt_bounty_accepted",
+      "completion_flag": "crypt_warden_defeated",
+      "target_enemy_id": "crypt_warden",
+      "reward_item_id": "sunsteel_mail",
+      "reward_gold": 250,
+      "reward_xp": 300,
+      "summary": "Descend through the North Arch and defeat the corrupted Crypt Warden."
+    },
+    {
+      "id": "q_lost_charter",
+      "title": "The Lost Royal Seal (WIP Ref)",
+      "giver": "Mayor Rowan",
+      "category": "main",
+      "dialogue_file": "town_square.json",
+      "required_flag": "crypt_warden_defeated",
+      "completion_flag": "charter_restored",
+      "target_enemy_id": "gilded_mimic",
+      "reward_item_id": "missing_royal_seal",
+      "reward_gold": 400,
+      "reward_xp": 450,
+      "summary": "Intentional broken reward_item_id (\"missing_royal_seal\") to test Smart Data Fields & custom tab auditing."
+    }
+  ]
+}

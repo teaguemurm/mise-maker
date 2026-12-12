@@ -1474,8 +1474,10 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
                 </button>
               </div>
               {graph.allFlags.length === 0 ? (
-                <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                  No condition or effect flags defined in this graph.
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                  No condition or effect flags defined in this graph. Add{' '}
+                  <code>condition</code> / <code>requiresFlags</code> or{' '}
+                  <code>effects</code> / <code>setFlags</code> on choices or nodes to test flag branching.
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>

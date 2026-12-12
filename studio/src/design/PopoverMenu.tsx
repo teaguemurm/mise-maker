@@ -8,6 +8,7 @@ export interface PopoverMenuProps {
   width?: number;
   disabled?: boolean;
   title?: string;
+  closeOnSelect?: boolean;
   children: React.ReactNode;
 }
 
@@ -19,6 +20,7 @@ export const PopoverMenu: React.FC<PopoverMenuProps> = ({
   width = 240,
   disabled = false,
   title,
+  closeOnSelect = false,
   children,
 }) => {
   const [open, setOpen] = useState(false);
@@ -68,6 +70,11 @@ export const PopoverMenu: React.FC<PopoverMenuProps> = ({
 
       {open && (
         <div
+          onClick={(e) => {
+            if (closeOnSelect && (e.target as HTMLElement).closest('button')) {
+              setOpen(false);
+            }
+          }}
           style={{
             position: 'absolute',
             top: 'calc(100% + 6px)',

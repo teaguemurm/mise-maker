@@ -1,0 +1,102 @@
+{
+  "enemies": [
+    {
+      "id": "meadow_slime",
+      "name": "Meadow Slime",
+      "tier": "meadow",
+      "element": "poison",
+      "hp": 46,
+      "atk": 11,
+      "def": 5,
+      "spd": 9,
+      "xp_reward": 24,
+      "gold_reward": 16,
+      "drop_item_id": "healing_potion",
+      "sprite_frame": 0
+    },
+    {
+      "id": "timber_wolf",
+      "name": "Timber Wolf",
+      "tier": "meadow",
+      "element": "physical",
+      "hp": 68,
+      "atk": 16,
+      "def": 8,
+      "spd": 17,
+      "xp_reward": 38,
+      "gold_reward": 24,
+      "drop_item_id": "moonleaf_herb",
+      "sprite_frame": 1
+    },
+    {
+      "id": "road_bandit",
+      "name": "Road Bandit",
+      "tier": "road",
+      "element": "physical",
+      "hp": 88,
+      "atk": 19,
+      "def": 11,
+      "spd": 15,
+      "xp_reward": 56,
+      "gold_reward": 48,
+      "drop_item_id": "mana_ether",
+      "sprite_frame": 2
+    },
+    {
+      "id": "bone_sentry",
+      "name": "Bone Sentry",
+      "tier": "crypt",
+      "element": "physical",
+      "hp": 112,
+      "atk": 23,
+      "def": 15,
+      "spd": 11,
+      "xp_reward": 74,
+      "gold_reward": 54,
+      "drop_item_id": "raw_iron_ore",
+      "sprite_frame": 2
+    },
+    {
+      "id": "ember_wisp",
+      "name": "Ember Wisp",
+      "tier": "crypt",
+      "element": "fire",
+      "hp": 84,
+      "atk": 26,
+      "def": 9,
+      "spd": 20,
+      "xp_reward": 68,
+      "gold_reward": 58,
+      "drop_item_id": "mana_ether",
+      "sprite_frame": 0
+    },
+    {
+      "id": "gilded_mimic",
+      "name": "Gilded Mimic",
+      "tier": "road",
+      "element": "holy",
+      "hp": 135,
+      "atk": 29,
+      "def": 16,
+      "spd": 13,
+      "xp_reward": 620,
+      "gold_reward": 320,
+      "drop_item_id": "phoenix_tonic",
+      "sprite_frame": 3
+    },
+    {
+      "id": "crypt_warden",
+      "name": "Crypt Warden",
+      "tier": "boss",
+      "element": "fire",
+      "hp": 260,
+      "atk": 32,
+      "def": 18,
+      "spd": 14,
+      "xp_reward": 220,
+      "gold_reward": 190,
+      "drop_item_id": "warden_signet",
+      "sprite_frame": 3
+    }
+  ]
+}

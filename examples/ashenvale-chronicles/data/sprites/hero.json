@@ -1,0 +1,231 @@
+{
+  "id": "hero",
+  "name": "Aria (Vanguard)",
+  "texture": "sprites/hero_sheet.png",
+  "cell_width": 24,
+  "cell_height": 24,
+  "columns": 4,
+  "rows": 1,
+  "foot_anchor": [
+    12,
+    22
+  ],
+  "clips": [
+    {
+      "name": "idle",
+      "fps": 4,
+      "loop_mode": "Loop",
+      "frames": [
+        0,
+        1
+      ],
+      "frame_boxes": [
+        {
+          "frame_index": 0,
+          "hurtbox": {
+            "x": 6,
+            "y": 4,
+            "w": 12,
+            "h": 18
+          },
+          "hitbox": null,
+          "anchor_offset": [
+            0,
+            0
+          ]
+        },
+        {
+          "frame_index": 1,
+          "hurtbox": {
+            "x": 6,
+            "y": 3,
+            "w": 12,
+            "h": 18
+          },
+          "hitbox": null,
+          "anchor_offset": [
+            0,
+            -1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "walk",
+      "fps": 8,
+      "loop_mode": "Loop",
+      "frames": [
+        0,
+        1
+      ],
+      "frame_boxes": [
+        {
+          "frame_index": 0,
+          "hurtbox": {
+            "x": 6,
+            "y": 4,
+            "w": 12,
+            "h": 18
+          },
+          "hitbox": null,
+          "anchor_offset": [
+            0,
+            0
+          ]
+        },
+        {
+          "frame_index": 1,
+          "hurtbox": {
+            "x": 6,
+            "y": 3,
+            "w": 12,
+            "h": 18
+          },
+          "hitbox": null,
+          "anchor_offset": [
+            0,
+            -1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "attack",
+      "fps": 10,
+      "loop_mode": "Once",
+      "frames": [
+        0,
+        2,
+        1
+      ],
+      "frame_boxes": [
+        {
+          "frame_index": 0,
+          "hurtbox": {
+            "x": 6,
+            "y": 4,
+            "w": 12,
+            "h": 18
+          },
+          "hitbox": null,
+          "anchor_offset": [
+            0,
+            0
+          ]
+        },
+        {
+          "frame_index": 2,
+          "hurtbox": {
+            "x": 6,
+            "y": 4,
+            "w": 12,
+            "h": 18
+          },
+          "hitbox": {
+            "x": 16,
+            "y": 5,
+            "w": 7,
+            "h": 10
+          },
+          "anchor_offset": [
+            2,
+            0
+          ]
+        },
+        {
+          "frame_index": 1,
+          "hurtbox": {
+            "x": 6,
+            "y": 4,
+            "w": 12,
+            "h": 18
+          },
+          "hitbox": null,
+          "anchor_offset": [
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cast",
+      "fps": 8,
+      "loop_mode": "Once",
+      "frames": [
+        0,
+        3,
+        3,
+        0
+      ],
+      "frame_boxes": [
+        {
+          "frame_index": 0,
+          "hurtbox": {
+            "x": 6,
+            "y": 4,
+            "w": 12,
+            "h": 18
+          },
+          "hitbox": null,
+          "anchor_offset": [
+            0,
+            0
+          ]
+        },
+        {
+          "frame_index": 3,
+          "hurtbox": {
+            "x": 6,
+            "y": 4,
+            "w": 12,
+            "h": 18
+          },
+          "hitbox": {
+            "x": 15,
+            "y": 6,
+            "w": 8,
+            "h": 8
+          },
+          "anchor_offset": [
+            0,
+            0
+          ]
+        },
+        {
+          "frame_index": 3,
+          "hurtbox": {
+            "x": 6,
+            "y": 4,
+            "w": 12,
+            "h": 18
+          },
+          "hitbox": {
+            "x": 15,
+            "y": 6,
+            "w": 8,
+            "h": 8
+          },
+          "anchor_offset": [
+            0,
+            0
+          ]
+        },
+        {
+          "frame_index": 0,
+          "hurtbox": {
+            "x": 6,
+            "y": 4,
+            "w": 12,
+            "h": 18
+          },
+          "hitbox": null,
+          "anchor_offset": [
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  ]
+}

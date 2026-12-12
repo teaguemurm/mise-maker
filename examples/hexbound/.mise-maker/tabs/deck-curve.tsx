@@ -245,10 +245,11 @@ export default function DeckCurveTab(ctx: StudioTabContext) {
     <VerdictPanel
       title={selected.name}
       subtitle={`${selected.school} · ${selected.rarity}`}
+      modality="combat"
       status={getReview(selected.id).status}
       tags={getReview(selected.id).tags}
       note={getReview(selected.id).note}
-      tagSuggestions={['overpowered', 'undercosted', 'underpowered', 'clunky-range', 'great-curve']}
+      tagsOverride={['overpowered', 'undercosted', 'underpowered', 'clunky-range', 'great-curve']}
       onChange={(patch) => void setVerdict(selected.id, patch)}
     />
   ) : null;

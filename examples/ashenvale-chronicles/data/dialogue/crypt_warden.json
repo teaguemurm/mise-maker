@@ -1,0 +1,98 @@
+{
+  "id": "crypt_warden",
+  "title": "Sunken Crypt — Crypt Warden Confrontation",
+  "start": "warden_challenge",
+  "nodes": [
+    {
+      "id": "warden_challenge",
+      "speaker": "Crypt Warden",
+      "portrait": "portraits/mayor_rowan.png",
+      "text": "WHO DARES STEP ACROSS THE CHARTER SEAL? STEEL OR REASON—CHOOSE HOW YOU FALL!",
+      "choices": [
+        {
+          "text": "Show Mayor Rowan's Crypt Key and appeal to his oath.",
+          "next": "warden_oath",
+          "requiresFlags": [
+            "has_crypt_key"
+          ]
+        },
+        {
+          "text": "Draw steel! We end this curse now.",
+          "next": "warden_battle",
+          "setFlags": [
+            "warden_battle_started"
+          ]
+        },
+        {
+          "text": "Retreat to regroup.",
+          "next": "warden_retreat"
+        }
+      ]
+    },
+    {
+      "id": "warden_oath",
+      "speaker": "Crypt Warden",
+      "portrait": "portraits/mayor_rowan.png",
+      "text": "THE SEAL OF ASHENVALE... MY OATH STIRS, YET THE SHADOW WILL NOT RELEASE ME WITHOUT TRIAL BY COMBAT!",
+      "choices": [
+        {
+          "text": "Then we free you with honor! (Weakened Boss)",
+          "next": "warden_battle_weakened",
+          "setFlags": [
+            "warden_weakened",
+            "warden_battle_started"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "warden_battle",
+      "speaker": "Crypt Warden",
+      "portrait": "portraits/mayor_rowan.png",
+      "text": "RAISE YOUR BLADES, MORTALS!",
+      "end": true
+    },
+    {
+      "id": "warden_battle_weakened",
+      "speaker": "Crypt Warden",
+      "portrait": "portraits/mayor_rowan.png",
+      "text": "STRIKE TRUE, GUARDIANS OF ASHENVALE!",
+      "end": true
+    },
+    {
+      "id": "warden_retreat",
+      "speaker": "Aria",
+      "portrait": "portraits/aria.png",
+      "text": "Let's patch up our party before engaging the Warden.",
+      "end": true
+    },
+    {
+      "id": "warden_victory",
+      "speaker": "Crypt Warden",
+      "portrait": "portraits/mayor_rowan.png",
+      "text": "The shadow lifts... Ashenvale endures in worthy hands. Claim the Vault Chest and tell Rowan the seal holds once more.",
+      "choices": [
+        {
+          "text": "Rest in peace, Warden.",
+          "next": "warden_epilogue",
+          "setFlags": [
+            "crypt_warden_defeated"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "warden_epilogue",
+      "speaker": "Aria",
+      "portrait": "portraits/aria.png",
+      "text": "The Sunken Crypt falls silent. Ashenvale Town is safe!",
+      "end": true
+    },
+    {
+      "id": "warden_taunt_fallback",
+      "speaker": "Crypt Warden",
+      "text": "Turn back while you still breathe.",
+      "end": true
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+# OS & temporary files
+.DS_Store
+*.tmp
+assets/_staging/
+
+# TypeScript + Phaser
+node_modules/
+dist/
+.vite/

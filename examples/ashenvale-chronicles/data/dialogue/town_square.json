@@ -1,0 +1,166 @@
+{
+  "id": "town_square",
+  "title": "Ashenvale Town Square — Main & Side Quests",
+  "start": "rowan_greet",
+  "entryNodes": [
+    "rowan_greet",
+    "mira_greet",
+    "orin_greet",
+    "guard_crypt_warn"
+  ],
+  "nodes": [
+    {
+      "id": "rowan_greet",
+      "speaker": "Mayor Rowan",
+      "portrait": "portraits/mayor_rowan.png",
+      "text": "Aria! Thank the stars your party arrived. The North Crypt seal cracked at dawn, and strange tremors rattle the square.",
+      "choices": [
+        {
+          "text": "We will investigate the Sunken Crypt.",
+          "next": "rowan_accept",
+          "setFlags": [
+            "crypt_bounty_accepted"
+          ]
+        },
+        {
+          "text": "Tell us about the Crypt Warden first.",
+          "next": "rowan_lore"
+        },
+        {
+          "text": "I should speak with the townsfolk first.",
+          "next": "rowan_farewell"
+        }
+      ]
+    },
+    {
+      "id": "rowan_lore",
+      "speaker": "Mayor Rowan",
+      "portrait": "portraits/mayor_rowan.png",
+      "text": "The Crypt Warden once guarded Ashenvale's charter. Now shadow-flame consumes him. Take the Crypt Key when you are ready.",
+      "choices": [
+        {
+          "text": "Give me the Crypt Key. We accept the bounty.",
+          "next": "rowan_accept",
+          "setFlags": [
+            "crypt_bounty_accepted",
+            "has_crypt_key"
+          ]
+        },
+        {
+          "text": "We need supplies before heading north.",
+          "next": "rowan_farewell"
+        }
+      ]
+    },
+    {
+      "id": "rowan_accept",
+      "speaker": "Mayor Rowan",
+      "portrait": "portraits/mayor_rowan.png",
+      "text": "Take this key and my gratitude. Speak to Herbalist Mira for remedies and Orin for forged steel before descending.",
+      "end": true
+    },
+    {
+      "id": "rowan_farewell",
+      "speaker": "Mayor Rowan",
+      "portrait": "portraits/mayor_rowan.png",
+      "text": "Stay safe in Sunlit Meadow, Aria. The slimes and timber wolves have grown bolder.",
+      "end": true
+    },
+    {
+      "id": "mira_greet",
+      "speaker": "Herbalist Mira",
+      "portrait": "portraits/herbalist_mira.png",
+      "text": "Welcome to the Apothecary! My tonic shelves are nearly bare—I desperately need fresh Moonleaf Herbs from Sunlit Meadow.",
+      "choices": [
+        {
+          "text": "I found Moonleaf Herbs for you!",
+          "next": "mira_turnin",
+          "requiresFlags": [
+            "has_moonleaf"
+          ],
+          "setFlags": [
+            "quest_herbs_done"
+          ]
+        },
+        {
+          "text": "I will gather Moonleaf Herbs in the meadow.",
+          "next": "mira_accept",
+          "setFlags": [
+            "quest_herbs_active"
+          ]
+        },
+        {
+          "text": "Just browsing your shelves.",
+          "next": "mira_bye"
+        }
+      ]
+    },
+    {
+      "id": "mira_accept",
+      "speaker": "Herbalist Mira",
+      "portrait": "portraits/herbalist_mira.png",
+      "text": "Look for the glowing emerald leaves east of town. Bring even one bundle back and I'll brew Healing Potions for your party.",
+      "end": true
+    },
+    {
+      "id": "mira_turnin",
+      "speaker": "Herbalist Mira",
+      "portrait": "portraits/herbalist_mira.png",
+      "text": "Splendid quality! Here—take two fresh Healing Potions and 60 gold for your trouble.",
+      "end": true
+    },
+    {
+      "id": "mira_bye",
+      "speaker": "Herbalist Mira",
+      "portrait": "portraits/herbalist_mira.png",
+      "text": "Mind the wolves near the wooden footbridge!",
+      "end": true
+    },
+    {
+      "id": "orin_greet",
+      "speaker": "Blacksmith Orin",
+      "portrait": "portraits/blacksmith_orin.png",
+      "text": "Hmph. That travel blade of yours won't dent a Bone Sentry. Bring me Raw Iron Ore from the southeast meadow cliffs.",
+      "choices": [
+        {
+          "text": "Forge the Iron Blade with this ore!",
+          "next": "orin_forge",
+          "requiresFlags": [
+            "has_iron_ore"
+          ],
+          "setFlags": [
+            "smith_blade_forged"
+          ]
+        },
+        {
+          "text": "I'll hunt for Iron Ore east of town.",
+          "next": "orin_quest",
+          "setFlags": [
+            "quest_forge_active"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "orin_quest",
+      "speaker": "Blacksmith Orin",
+      "portrait": "portraits/blacksmith_orin.png",
+      "text": "Check past the timber wolves along the southern ridge. Bring raw ore back and I'll temper a proper blade.",
+      "end": true
+    },
+    {
+      "id": "orin_forge",
+      "speaker": "Blacksmith Orin",
+      "portrait": "portraits/blacksmith_orin.png",
+      "text": "CLANG! Finer steel never left this anvil. Equip the Forged Iron Blade—Aria's strikes will cleave right through crypt armor.",
+      "end": true
+    },
+    {
+      "id": "guard_crypt_warn",
+      "speaker": "Gate Guard Hal",
+      "portrait": "portraits/aria.png",
+      "text": "Hold! Beyond the North Arch lies the Sunken Crypt. Make sure your party is healed and stocked on Mana Ether.",
+      "end": true
+    }
+  ]
+}

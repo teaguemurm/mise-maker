@@ -1570,6 +1570,25 @@ const server = http.createServer(async (req, res) => {
         liveBridgeState = null;
         return sendJson(res, 200, { ok: true, connected: false });
       }
+      const expectedProject = activeCtx.config.project;
+      const incomingProject = typeof body.project === 'string' && body.project.trim() ? body.project.trim() : null;
+      const incomingSceneRaw =
+        typeof body.level_id === 'string' && body.level_id.trim()
+          ? body.level_id.trim()
+          : typeof body.scene === 'string' && body.scene.trim()
+            ? body.scene.trim()
+            : null;
+      if (expectedProject && incomingProject && incomingProject !== expectedProject) {
+        return sendJson(res, 200, { ok: true, ignored: true, reason: 'project_mismatch' });
+      }
+      if (expectedProject && !incomingProject && incomingSceneRaw) {
+        const KNOWN_DEMO_SCENES = new Set(['sunstone-keep', 'cinder-hop', 'hexbound', 'lantern-ward', 'ashenvale-chronicles']);
+        const normScene = incomingSceneRaw.toLowerCase().replace(/_/g, '-');
+        const normProj = expectedProject.toLowerCase().replace(/_/g, '-');
+        if (KNOWN_DEMO_SCENES.has(normScene) && normScene !== normProj) {
+          return sendJson(res, 200, { ok: true, ignored: true, reason: 'foreign_demo_scene' });
+        }
+      }
       const prev = liveBridgeState;
       const caps = Array.isArray(body.capabilities)
         ? body.capabilities.filter((c): c is string => typeof c === 'string')
@@ -1586,27 +1605,25 @@ const server = http.createServer(async (req, res) => {
         body.camera && typeof body.camera === 'object' ? (body.camera as Record<string, unknown>) : null;
       const playerRaw =
         body.player && typeof body.player === 'object' ? (body.player as Record<string, unknown>) : null;
+      const posArr = Array.isArray(camRaw?.position) ? camRaw.position : null;
+      const pos2dX = posArr && posArr.length === 2 ? Number(posArr[0]) : undefined;
+      const pos2dY = posArr && posArr.length === 2 ? Number(posArr[1]) : undefined;
       liveBridgeState = {
         engine: typeof body.engine === 'string' && body.engine.trim() ? body.engine.trim() : prev?.engine || 'game',
-        level_id:
-          typeof body.level_id === 'string' && body.level_id.trim()
-            ? body.level_id.trim()
-            : typeof body.scene === 'string' && body.scene.trim()
-              ? body.scene.trim()
-              : prev?.level_id || activeCtx.config.defaultLevel || 'default',
+        level_id: incomingSceneRaw || prev?.level_id || activeCtx.config.defaultLevel || 'default',
         paused: typeof body.paused === 'boolean' ? body.paused : prev?.paused ?? false,
         show_gizmos: typeof body.show_gizmos === 'boolean' ? body.show_gizmos : prev?.show_gizmos ?? false,
         god_mode: typeof body.god_mode === 'boolean' ? body.god_mode : prev?.god_mode ?? false,
         capabilities: caps,
         camera: {
-          x: Number(camRaw?.x ?? prev?.camera.x ?? 0) || 0,
-          y: Number(camRaw?.y ?? prev?.camera.y ?? 0) || 0,
+          x: Number(camRaw?.x ?? pos2dX ?? prev?.camera.x ?? 0) || 0,
+          y: Number(camRaw?.y ?? pos2dY ?? prev?.camera.y ?? 0) || 0,
           zoom: Number(camRaw?.zoom ?? prev?.camera.zoom ?? 1) || 1,
           ...(typeof camRaw?.width === 'number' && Number.isFinite(camRaw.width) ? { width: camRaw.width } : prev?.camera.width ? { width: prev.camera.width } : {}),
           ...(typeof camRaw?.height === 'number' && Number.isFinite(camRaw.height) ? { height: camRaw.height } : prev?.camera.height ? { height: prev.camera.height } : {}),
-          ...(Array.isArray(camRaw?.position) && camRaw.position.length >= 3
-            ? { position: [Number(camRaw.position[0]) || 0, Number(camRaw.position[1]) || 0, Number(camRaw.position[2]) || 0] as [number, number, number] }
-            : prev?.camera.position
+          ...(posArr && posArr.length >= 3
+            ? { position: [Number(posArr[0]) || 0, Number(posArr[1]) || 0, Number(posArr[2]) || 0] as [number, number, number] }
+            : prev?.camera.position && !(posArr && posArr.length === 2)
               ? { position: prev.camera.position }
               : {}),
           ...(Array.isArray(camRaw?.target) && camRaw.target.length >= 3

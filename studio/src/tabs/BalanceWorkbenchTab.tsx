@@ -157,6 +157,7 @@ export const BalanceWorkbenchTab: React.FC<StudioTabContext> = ({
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState('');
+  const [labelMode, setLabelMode] = useState<'smart' | 'all' | 'focus'>('smart');
 
   const [xField, setXField] = useState('_index');
   const [yField, setYField] = useState('');
@@ -293,6 +294,11 @@ export const BalanceWorkbenchTab: React.FC<StudioTabContext> = ({
         const div = ratioDivisor ? Number(row.rec[ratioDivisor]) : 1;
         const yVal = ratioDivisor ? (div !== 0 ? rawY / div : NaN) : rawY;
         if (!Number.isFinite(xVal) || !Number.isFinite(yVal)) return null;
+        const yStat = colStats[yField];
+        const xStat = xField !== '_index' ? colStats[xField] : undefined;
+        const isOutlier =
+          (yStat && yStat.sd > 0 && Math.abs(rawY - yStat.mean) >= 1.6 * yStat.sd) ||
+          (xStat && xStat.sd > 0 && Math.abs(xVal - xStat.mean) >= 1.6 * xStat.sd);
         return {
           id: String(row.idx),
           x: xVal,
@@ -300,10 +306,11 @@ export const BalanceWorkbenchTab: React.FC<StudioTabContext> = ({
           label: row.label,
           group: catField && typeof row.rec[catField] === 'string' ? (row.rec[catField] as string) : 'All',
           detail: `${row.id}`,
+          priority: Boolean(isOutlier),
         };
       })
       .filter((p): p is NonNullable<typeof p> => p !== null);
-  }, [indexedRows, xField, yField, ratioDivisor, catField]);
+  }, [indexedRows, xField, yField, ratioDivisor, catField, colStats]);
 
   const selectedRecord = draftRecords[selectedRecIdx] || null;
   const selectedId = selectedRecord ? recordId(selectedRecord, selectedRecIdx) : '';
@@ -547,12 +554,25 @@ export const BalanceWorkbenchTab: React.FC<StudioTabContext> = ({
           borderRadius: 'var(--radius-md)',
         }}
       >
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
+          <button
+            type="button"
+            className="ghost"
+            data-testid="balance-toggle-labels"
+            onClick={() => setLabelMode((m) => (m === 'smart' ? 'all' : m === 'all' ? 'focus' : 'smart'))}
+            style={{ fontSize: 10.5, padding: '2px 7px' }}
+            title="Cycle scatter label density (Smart avoids overlapping dense clusters)"
+          >
+            Labels: {labelMode === 'smart' ? 'Smart' : labelMode === 'all' ? 'All' : 'Outliers & Hover'}
+          </button>
+        </div>
         <ScatterPlot
           points={scatterPoints}
           xLabel={xField === '_index' ? 'Index' : humanize(xField)}
           yLabel={ratioDivisor ? `${humanize(yField)} / ${humanize(ratioDivisor)}` : humanize(yField)}
           connectLine={connectLine}
           selectedId={String(selectedRecIdx)}
+          labelMode={labelMode}
           onSelect={(pt) => {
             setSelectedRecIdx(Number(pt.id));
             setFeedbackScope('record');

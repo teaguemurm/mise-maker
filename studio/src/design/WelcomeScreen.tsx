@@ -394,18 +394,22 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               </strong>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 8 }}>
-              {bundledDemos.map((p) => {
+              {[...bundledDemos]
+                .sort((a, b) => (a.project === 'ashenvale-chronicles' ? 1 : b.project === 'ashenvale-chronicles' ? -1 : 0))
+                .map((p, idx, arr) => {
                 const stackLabel = formatStackBadge(p.demo?.stack);
+                const isShowcaseSpan = arr.length % 2 === 1 && idx === arr.length - 1;
                 return (
                   <div
                     key={p.gameDir}
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
-                      border: '1px solid var(--border-subtle)',
+                      border: `1px solid ${isShowcaseSpan ? 'var(--accent-border)' : 'var(--border-subtle)'}`,
                       borderRadius: 'var(--radius-sm)',
                       background: 'var(--bg-elevated)',
                       overflow: 'hidden',
+                      ...(isShowcaseSpan ? { gridColumn: '1 / -1' } : {}),
                     }}
                   >
                     <button

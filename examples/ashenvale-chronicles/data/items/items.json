@@ -1,0 +1,104 @@
+{
+  "items": [
+    {
+      "id": "healing_potion",
+      "name": "Healing Potion",
+      "category": "consumable",
+      "rarity": "common",
+      "price": 30,
+      "value": 55,
+      "icon": "icons/potion_red.png",
+      "description": "Restores 55 HP to one hero."
+    },
+    {
+      "id": "mana_ether",
+      "name": "Mana Ether",
+      "category": "consumable",
+      "rarity": "common",
+      "price": 45,
+      "value": 30,
+      "icon": "icons/ether_blue.png",
+      "description": "Restores 30 MP to one hero."
+    },
+    {
+      "id": "phoenix_tonic",
+      "name": "Phoenix Tonic",
+      "category": "consumable",
+      "rarity": "rare",
+      "price": 140,
+      "value": 120,
+      "icon": "icons/potion_red.png",
+      "description": "Revives and heals 120 HP."
+    },
+    {
+      "id": "moonleaf_herb",
+      "name": "Moonleaf Herb",
+      "category": "quest",
+      "rarity": "uncommon",
+      "price": 18,
+      "value": 25,
+      "icon": "icons/moonleaf_herb.png",
+      "description": "Fragrant emerald herb sought by Herbalist Mira."
+    },
+    {
+      "id": "raw_iron_ore",
+      "name": "Raw Iron Ore",
+      "category": "quest",
+      "rarity": "uncommon",
+      "price": 25,
+      "value": 10,
+      "icon": "icons/iron_blade.png",
+      "description": "Dense iron chunk for Blacksmith Orin."
+    },
+    {
+      "id": "crypt_key",
+      "name": "Ashenvale Crypt Key",
+      "category": "quest",
+      "rarity": "rare",
+      "price": 0,
+      "value": 1,
+      "icon": "icons/crypt_key.png",
+      "description": "Unlocks the North Arch seal."
+    },
+    {
+      "id": "forged_iron_blade",
+      "name": "Forged Iron Blade",
+      "category": "weapon",
+      "rarity": "uncommon",
+      "price": 120,
+      "value": 12,
+      "icon": "icons/iron_blade.png",
+      "description": "+12 ATK greatsword tempered by Orin."
+    },
+    {
+      "id": "ember_staff",
+      "name": "Ember Staff",
+      "category": "weapon",
+      "rarity": "rare",
+      "price": 180,
+      "value": 16,
+      "icon": "icons/fire_sigil.png",
+      "description": "+16 MAG fire-etched focus."
+    },
+    {
+      "id": "sunsteel_mail",
+      "name": "Sunsteel Mail",
+      "category": "armor",
+      "rarity": "epic",
+      "price": 260,
+      "value": 14,
+      "icon": "icons/crypt_key.png",
+      "description": "+14 DEF ceremonial vanguard plate."
+    },
+    {
+      "id": "warden_signet",
+      "name": "Warden Signet",
+      "category": "armor",
+      "rarity": "rare",
+      "price": 210,
+      "value": 10,
+      "icon": "icons/crypt_key.png",
+      "description": "+10 DEF, +15 Max MP ancient ring."
+    }
+  ]
+}

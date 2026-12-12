@@ -2206,7 +2206,16 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                       render: (it) => (
                         <span
                           className="mono"
-                          style={{ fontSize: 11.5 }}
+                          title={it.rel}
+                          style={{
+                            fontSize: 11,
+                            display: 'inline-block',
+                            maxWidth: 120,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                            verticalAlign: 'bottom',
+                          }}
                           onContextMenu={(e) =>
                             ctxMenu.openMenu(
                               e,
@@ -2244,17 +2253,17 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                         </span>
                       ),
                     },
-                    { key: 'modality', label: 'Type', render: (it) => <span className="mono">{it.modality}</span> },
+                    { key: 'modality', label: 'Type', render: (it) => <span className="mono" style={{ fontSize: 10.5 }}>{it.modality === 'visual' ? 'img' : it.modality === 'audio' ? 'aud' : it.modality}</span> },
                     {
                       key: 'dims',
-                      label: 'Dims / Geometry',
+                      label: 'Dims',
                       sortValue: (it) => (it.width && it.height ? it.width * it.height : it.triangle_count ?? 0),
                       render: (it) => (
-                        <span className="mono" style={{ fontSize: 11 }}>
+                        <span className="mono" style={{ fontSize: 10.5 }}>
                           {it.width && it.height
                             ? `${it.width}×${it.height}${it.is_pot === false && Math.max(it.width, it.height) >= 512 ? ' NPOT' : ''}`
                             : it.triangle_count !== undefined
-                              ? `${it.triangle_count.toLocaleString()} tris (${it.mesh_count ?? 0}m)`
+                              ? `${it.triangle_count.toLocaleString()} tris`
                               : `.${it.ext}`}
                         </span>
                       ),
@@ -2263,14 +2272,14 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                       key: 'disk_bytes',
                       label: 'Disk',
                       align: 'right',
-                      render: (it) => <span className="mono">{fmtBytes(it.disk_bytes)}</span>,
+                      render: (it) => <span className="mono" style={{ fontSize: 10.5 }}>{fmtBytes(it.disk_bytes)}</span>,
                     },
                     {
                       key: 'vram_bytes',
-                      label: 'Est. VRAM',
+                      label: 'VRAM',
                       align: 'right',
                       sortValue: (it) => it.vram_bytes ?? it.disk_bytes,
-                      render: (it) => <span className="mono">{it.vram_bytes ? fmtBytes(it.vram_bytes) : '—'}</span>,
+                      render: (it) => <span className="mono" style={{ fontSize: 10.5 }}>{it.vram_bytes ? fmtBytes(it.vram_bytes) : '—'}</span>,
                     },
                     {
                       key: 'severity',

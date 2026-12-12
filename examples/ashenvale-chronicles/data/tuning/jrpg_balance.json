@@ -1,0 +1,20 @@
+{
+  "movement": {
+    "walk_speed_px": 205,
+    "sprint_multiplier": 1.45,
+    "camera_lerp": 0.14
+  },
+  "combat": {
+    "encounter_step_rate": 0.08,
+    "crit_multiplier": 1.65,
+    "defend_damage_scale": 0.45,
+    "flee_base_chance": 0.72,
+    "xp_curve_exp": 1.35,
+    "battle_turn_delay_ms": 420
+  },
+  "economy": {
+    "starting_gold": 120,
+    "inn_rest_cost": 20,
+    "sell_price_ratio": 0.5
+  }
+}

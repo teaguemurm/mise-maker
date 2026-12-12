@@ -111,30 +111,40 @@ function formatTimeAgo(ms: number): string {
   return new Date(ms).toLocaleDateString();
 }
 
+function is3DCameraMeta(cam: CaptureMeta['camera'] | null | undefined): boolean {
+  return Boolean(cam && Array.isArray(cam.position) && cam.position.length >= 3);
+}
+
+function extract2DCameraMeta(
+  cam: CaptureMeta['camera'] | null | undefined
+): { x: number; y: number; zoom: number } | null {
+  if (!cam || is3DCameraMeta(cam)) return null;
+  const pos = Array.isArray(cam.position) ? (cam.position as unknown as number[]) : null;
+  const x = typeof cam.x === 'number' ? cam.x : pos && pos.length === 2 && typeof pos[0] === 'number' ? pos[0] : null;
+  const y = typeof cam.y === 'number' ? cam.y : pos && pos.length === 2 && typeof pos[1] === 'number' ? pos[1] : null;
+  if (x === null || y === null) return null;
+  const zoom = typeof cam.zoom === 'number' && Number.isFinite(cam.zoom) && cam.zoom > 0 ? cam.zoom : 1;
+  return { x, y, zoom };
+}
+
 function projectCropContext(
   crop: CaptureCropRect,
   meta: CaptureMeta | null,
   naturalSize: { w: number; h: number }
 ): { worldPos: { x: number; y: number } | null; nearbyEntities: string[] } {
-  const cam = meta?.camera;
-  if (
-    !cam ||
-    Array.isArray(cam.position) ||
-    typeof cam.x !== 'number' ||
-    typeof cam.y !== 'number' ||
-    typeof cam.zoom !== 'number'
-  ) {
+  const cam2d = extract2DCameraMeta(meta?.camera);
+  if (!cam2d) {
     return { worldPos: null, nearbyEntities: [] };
   }
-  const vpW = meta.viewport?.width || naturalSize.w || 1120;
-  const vpH = meta.viewport?.height || naturalSize.h || 640;
+  const vpW = meta?.viewport?.width || naturalSize.w || 1120;
+  const vpH = meta?.viewport?.height || naturalSize.h || 640;
   const cx = crop.x + crop.w / 2;
   const cy = crop.y + crop.h / 2;
-  const wx = Math.round((cam.x + (cx - 0.5) * vpW * cam.zoom) * 10) / 10;
-  const wy = Math.round((cam.y - (cy - 0.5) * vpH * cam.zoom) * 10) / 10;
+  const wx = Math.round((cam2d.x + (cx - 0.5) * vpW * cam2d.zoom) * 10) / 10;
+  const wy = Math.round((cam2d.y - (cy - 0.5) * vpH * cam2d.zoom) * 10) / 10;
 
   const nearby: Array<{ label: string; dist: number }> = [];
-  for (const ent of meta.entities || []) {
+  for (const ent of meta?.entities || []) {
     if (typeof ent.x !== 'number' || typeof ent.y !== 'number') continue;
     const dx = ent.x - wx;
     const dy = ent.y - wy;
@@ -487,15 +497,9 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     if (!selected) return;
     setRecapturing(true);
     try {
-      const cam = selected.meta?.camera;
-      if (
-        bevyApi.connected &&
-        cam &&
-        !Array.isArray(cam.position) &&
-        typeof cam.x === 'number' &&
-        typeof cam.y === 'number'
-      ) {
-        await bevyApi.teleportCamera(cam.x, cam.y, cam.zoom);
+      const cam2d = extract2DCameraMeta(selected.meta?.camera);
+      if (bevyApi.connected && cam2d) {
+        await bevyApi.teleportCamera(cam2d.x, cam2d.y, cam2d.zoom);
       }
       const resp = await fetch('/api/captures/snap', {
         method: 'POST',
@@ -1513,16 +1517,13 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
           )}
 
           {bevyApi.connected &&
-            selected?.meta?.camera &&
-            !Array.isArray(selected.meta.camera.position) &&
-            typeof selected.meta.camera.x === 'number' &&
-            typeof selected.meta.camera.y === 'number' && (
+            extract2DCameraMeta(selected?.meta?.camera) && (
               <button
                 className="ghost"
                 onClick={() => {
-                  const cam = selected.meta!.camera!;
-                  void bevyApi.teleportCamera(cam.x!, cam.y!, cam.zoom);
-                  showBanner(`Teleported camera to (${Math.round(cam.x!)}, ${Math.round(cam.y!)})`);
+                  const cam2d = extract2DCameraMeta(selected?.meta?.camera)!;
+                  void bevyApi.teleportCamera(cam2d.x, cam2d.y, cam2d.zoom);
+                  showBanner(`Teleported camera to (${Math.round(cam2d.x)}, ${Math.round(cam2d.y)})`);
                 }}
                 title="Move live camera to where this screenshot was taken"
                 style={{ fontSize: 11, padding: '4px 8px', color: 'var(--accent-cyan)', whiteSpace: 'nowrap' }}
@@ -2127,8 +2128,17 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
       {/* Capture Header & Context Metadata */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontWeight: 600, fontSize: 13, wordBreak: 'break-all' }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div
+              title={selected.name}
+              style={{
+                fontWeight: 600,
+                fontSize: 13,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
               {selected.name}
             </div>
             <div className="mono" style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 2 }}>
@@ -2180,19 +2190,21 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                 {selected.meta.room_id ? ` / ${selected.meta.room_id}` : ''}
               </span>
             )}
-            {selected.meta.camera && Array.isArray(selected.meta.camera.position) ? (
+            {is3DCameraMeta(selected.meta.camera) ? (
               <span className="pill pill-unreviewed mono">
-                Cam3D ({selected.meta.camera.position.map((n) => Number(n).toFixed(1)).join(', ')})
-                {typeof selected.meta.camera.fov === 'number' ? ` · FOV ${Math.round(selected.meta.camera.fov)}°` : ''}
+                Cam3D ({selected.meta.camera!.position!.map((n) => Number(n).toFixed(1)).join(', ')})
+                {typeof selected.meta.camera!.fov === 'number' ? ` · FOV ${Math.round(selected.meta.camera!.fov)}°` : ''}
               </span>
-            ) : selected.meta.camera &&
-              typeof selected.meta.camera.x === 'number' &&
-              typeof selected.meta.camera.y === 'number' ? (
-              <span className="pill pill-unreviewed mono">
-                Cam ({Math.round(selected.meta.camera.x)}, {Math.round(selected.meta.camera.y)})
-                {typeof selected.meta.camera.zoom === 'number' ? ` ×${selected.meta.camera.zoom.toFixed(2)}` : ''}
-              </span>
-            ) : null}
+            ) : (() => {
+              const cam2d = extract2DCameraMeta(selected.meta.camera);
+              if (!cam2d) return null;
+              return (
+                <span className="pill pill-unreviewed mono">
+                  Cam2D ({Math.round(cam2d.x)}, {Math.round(cam2d.y)})
+                  {` ×${cam2d.zoom.toFixed(2)}`}
+                </span>
+              );
+            })()}
             {selected.meta.player &&
               (typeof selected.meta.player.hp === 'number' || Array.isArray(selected.meta.player.world_pos)) && (
                 <span className="pill pill-unreviewed">
@@ -2600,7 +2612,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
 
                 {/* Quick Tag Chips */}
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                  {(selected.meta?.camera?.position || selected.meta?.player?.world_pos ? QUICK_TAGS_3D : QUICK_TAGS).map((tag) => {
+                  {(is3DCameraMeta(selected.meta?.camera) || selected.meta?.player?.world_pos ? QUICK_TAGS_3D : QUICK_TAGS).map((tag) => {
                     const active = ann.tags.includes(tag);
                     return (
                       <button

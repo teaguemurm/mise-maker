@@ -1,0 +1,231 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-12T22:17:09.849Z",
+  "assets": {
+    "audio/battle_pulse_loop.wav": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "audio/fire_bolt.wav": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "audio/heal_chime.wav": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "audio/quest_complete.wav": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "audio/sword_slash.wav": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "audio/town_theme_loop.wav": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "icons/crypt_key.png": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "icons/ether_blue.png": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "icons/fire_sigil.png": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "icons/iron_blade.png": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "icons/moonleaf_herb.png": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "icons/potion_red.png": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "portraits/aria.png": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "portraits/blacksmith_orin.png": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "portraits/herbalist_mira.png": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "portraits/kael.png": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "portraits/mayor_rowan.png": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "portraits/pip.png": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "sprites/enemies_sheet.png": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "sprites/hero_sheet.png": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "textures/ashenvale_relic_icon.png": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "tiles/crypt_stone.png": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "tiles/fountain_water.png": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "tiles/meadow_grass.png": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    },
+    "tiles/town_cobble.png": {
+      "source_type": "generated",
+      "license": "CC0-1.0",
+      "author": "Ashenvale Chronicles Demo",
+      "pack_name": "ashenvale-core",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-12T22:17:09.849Z"
+    }
+  }
+}

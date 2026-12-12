@@ -221,14 +221,16 @@ export const NarrativeGraphCanvas: React.FC<NarrativeGraphCanvasProps> = ({
 
     const contentW = Math.max(260, maxX - minX);
     const contentH = Math.max(180, maxY - minY);
-    const pad = 56;
+    const pad = 48;
     const zoom = Math.max(
-      0.35,
+      0.25,
       Math.min(1.05, Math.min((w - pad * 2) / contentW, (h - pad * 2) / contentH))
     );
     const cleanZoom = Math.round(zoom * 100) / 100;
-    const panX = Math.round((w - contentW * cleanZoom) / 2 - minX * cleanZoom);
-    const panY = Math.round((h - contentH * cleanZoom) / 2 - minY * cleanZoom);
+    const centeredPanX = Math.round((w - contentW * cleanZoom) / 2 - minX * cleanZoom);
+    const centeredPanY = Math.round((h - contentH * cleanZoom) / 2 - minY * cleanZoom);
+    const panX = Math.max(Math.round(24 - minX * cleanZoom), centeredPanX);
+    const panY = Math.max(Math.round(24 - minY * cleanZoom), centeredPanY);
     setViewport({ panX, panY, zoom: cleanZoom });
   }, [graph, positions]);
 

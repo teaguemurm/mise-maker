@@ -1,0 +1,46 @@
+{
+  "party": [
+    {
+      "id": "aria",
+      "name": "Aria",
+      "role": "vanguard",
+      "level": 3,
+      "max_hp": 118,
+      "max_mp": 32,
+      "atk": 24,
+      "def": 16,
+      "spd": 14,
+      "portrait": "portraits/aria.png",
+      "starting_skill_id": "cleave_strike",
+      "secondary_skill_id": "guard_stance"
+    },
+    {
+      "id": "kael",
+      "name": "Kael",
+      "role": "arcanist",
+      "level": 3,
+      "max_hp": 82,
+      "max_mp": 68,
+      "atk": 28,
+      "def": 10,
+      "spd": 16,
+      "portrait": "portraits/kael.png",
+      "starting_skill_id": "fire_bolt",
+      "secondary_skill_id": "frost_lance"
+    },
+    {
+      "id": "pip",
+      "name": "Pip",
+      "role": "alchemist",
+      "level": 3,
+      "max_hp": 94,
+      "max_mp": 56,
+      "atk": 17,
+      "def": 13,
+      "spd": 18,
+      "portrait": "portraits/pip.png",
+      "starting_skill_id": "mend_aura",
+      "secondary_skill_id": "holy_smite"
+    }
+  ]
+}

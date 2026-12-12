@@ -1,0 +1,22 @@
+{
+  "captured_at": "2026-12-12T22:03:09.289Z",
+  "source": "hotkey",
+  "paused_on_capture": false,
+  "level_id": "ashenvale_town",
+  "scene": "ashenvale_town",
+  "camera": {
+    "x": 640,
+    "y": 464,
+    "width": 1280,
+    "height": 800,
+    "zoom": 1
+  },
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "player": {
+    "x": 372,
+    "y": 604
+  }
+}

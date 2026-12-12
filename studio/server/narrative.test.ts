@@ -321,4 +321,38 @@ describe('Narrative Graph parser, linter, mutators, layout reconciliation, and p
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('supports multi-NPC entryNodes (zero false-positive orphans) and requiresFlags/setFlags aliases', () => {
+    const doc = {
+      id: 'town_hub',
+      title: 'Town Hub',
+      start: 'mayor_greet',
+      entryNodes: ['mayor_greet', 'smith_greet'],
+      nodes: [
+        {
+          id: 'mayor_greet',
+          speaker: 'Mayor',
+          text: 'Hello!',
+          choices: [{ text: 'Accept', next: 'mayor_done', setFlags: ['bounty_accepted'] }],
+        },
+        { id: 'mayor_done', speaker: 'Mayor', text: 'Good luck!', end: true },
+        {
+          id: 'smith_greet',
+          speaker: 'Smith',
+          text: 'Need steel?',
+          choices: [{ text: 'Forge', next: 'smith_done', requiresFlags: ['has_ore'], setFlags: ['blade_forged'] }],
+        },
+        { id: 'smith_done', speaker: 'Smith', text: 'Done!', end: true },
+        { id: 'hidden_orphan', speaker: 'Ghost', text: 'Truly unreachable.', end: true },
+      ],
+    };
+
+    const g = extractNarrativeGraph('dialogue/town_hub.json', doc)!;
+    const orphans = g.issues.filter((i) => i.kind === 'orphan').map((i) => i.nodeId);
+    assert.deepEqual(orphans, ['hidden_orphan']);
+    assert.deepEqual(g.allFlags, ['blade_forged', 'bounty_accepted', 'has_ore']);
+    const smithChoice = g.nodes.find((n) => n.id === 'smith_greet')!.choices[0];
+    assert.equal(smithChoice.condition, 'has_ore');
+    assert.deepEqual(smithChoice.effects, { blade_forged: true });
+  });
 });

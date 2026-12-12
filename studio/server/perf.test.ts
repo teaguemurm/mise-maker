@@ -326,5 +326,35 @@ describe('perf server module: snapshots, live buffer, asset budgets & ledger', (
     // Switching projects clears buffer automatically
     live.setActiveProject('narrative-game');
     assert.equal(live.getLiveStatus().frame_count, 0);
+
+    // Reject stray bundled demo tab (cinder_hop) even while another game IS running
+    const strayWhileRunning = live.ingestBatch(
+      { engine: 'phaser', scene: 'cinder_hop', frames: [{ t_ms: 0, frame_ms: 8.3 }] },
+      { expectedProject: 'ashenvale-chronicles', isGameRunning: true }
+    );
+    assert.equal(strayWhileRunning.accepted, 0);
+    assert.equal(strayWhileRunning.ignored, true);
+
+    // Accept camelCase frame fields (frameMs, drawCalls, t) and count dropped malformed frames
+    live.setActiveProject('ashenvale-chronicles');
+    const camel = live.ingestBatch(
+      {
+        project: 'ashenvale-chronicles',
+        engine: 'phaser',
+        scene: 'ashenvale_town',
+        frames: [
+          { t: 100, frameMs: 12.5, drawCalls: 34, triangles: 62, entities: 31 },
+          { bad: true },
+        ],
+      },
+      { expectedProject: 'ashenvale-chronicles', isGameRunning: true }
+    );
+    assert.equal(camel.accepted, 1);
+    assert.equal(camel.dropped, 1);
+    const recent = live.getLiveStatus().recent_frames;
+    assert.equal(recent.length, 1);
+    assert.equal(recent[0].frame_ms, 12.5);
+    assert.equal(recent[0].draw_calls, 34);
+    assert.equal(recent[0].entities, 31);
   });
 });

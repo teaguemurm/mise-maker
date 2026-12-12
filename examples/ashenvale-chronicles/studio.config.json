@@ -1,0 +1,53 @@
+{
+  "project": "ashenvale-chronicles",
+  "title": "Ashenvale Chronicles",
+  "genre": "2d-rpg",
+  "defaultLevel": "ashenvale_town",
+  "assetsDir": "assets",
+  "dataDir": "data",
+  "capturesDir": "docs/captures",
+  "ledgerPath": "docs/review_ledger.json",
+  "stagingDir": "assets/_staging",
+  "tabs": [
+    "assets",
+    "tuning",
+    "balance",
+    "narrative",
+    "sprites",
+    "levels",
+    "captures",
+    "performance",
+    "pipeline"
+  ],
+  "capture": {
+    "silentHotkey": "Backslash",
+    "pauseHotkey": "F10",
+    "autoFocusNew": true
+  },
+  "dataFormat": "json",
+  "commands": {
+    "play": [
+      "npm",
+      "run",
+      "dev",
+      "--",
+      "--port",
+      "5184"
+    ],
+    "linter": [
+      "npm",
+      "run",
+      "typecheck"
+    ],
+    "verify": [
+      "npm",
+      "run",
+      "typecheck"
+    ]
+  },
+  "demo": {
+    "assetStrategy": "generated",
+    "stack": "phaser",
+    "tagline": "Full-Scale 2D JRPG · 3 Maps (68 Objects), Multi-Branch Dialogue, Quests, Turn-Based Combat & Custom Tab"
+  }
+}

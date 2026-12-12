@@ -1,0 +1,124 @@
+{
+  "skills": [
+    {
+      "id": "cleave_strike",
+      "name": "Cleave Strike",
+      "element": "physical",
+      "mp_cost": 6,
+      "power": 34,
+      "accuracy": 95,
+      "cooldown": 0,
+      "target": "enemy",
+      "icon": "icons/iron_blade.png",
+      "sfx": "audio/sword_slash.wav"
+    },
+    {
+      "id": "guard_stance",
+      "name": "Guard Stance",
+      "element": "physical",
+      "mp_cost": 4,
+      "power": 0,
+      "accuracy": 100,
+      "cooldown": 1,
+      "target": "self",
+      "icon": "icons/iron_blade.png",
+      "sfx": "audio/sword_slash.wav"
+    },
+    {
+      "id": "whirlwind",
+      "name": "Whirlwind Arc",
+      "element": "physical",
+      "mp_cost": 12,
+      "power": 48,
+      "accuracy": 88,
+      "cooldown": 2,
+      "target": "enemy",
+      "icon": "icons/iron_blade.png",
+      "sfx": "audio/sword_slash.wav"
+    },
+    {
+      "id": "fire_bolt",
+      "name": "Fire Bolt",
+      "element": "fire",
+      "mp_cost": 8,
+      "power": 42,
+      "accuracy": 96,
+      "cooldown": 0,
+      "target": "enemy",
+      "icon": "icons/fire_sigil.png",
+      "sfx": "audio/fire_bolt.wav"
+    },
+    {
+      "id": "cinder_nova",
+      "name": "Cinder Nova",
+      "element": "fire",
+      "mp_cost": 18,
+      "power": 72,
+      "accuracy": 90,
+      "cooldown": 3,
+      "target": "enemy",
+      "icon": "icons/fire_sigil.png",
+      "sfx": "audio/fire_bolt.wav"
+    },
+    {
+      "id": "frost_lance",
+      "name": "Frost Lance",
+      "element": "ice",
+      "mp_cost": 10,
+      "power": 46,
+      "accuracy": 94,
+      "cooldown": 1,
+      "target": "enemy",
+      "icon": "icons/ether_blue.png",
+      "sfx": "audio/fire_bolt.wav"
+    },
+    {
+      "id": "mend_aura",
+      "name": "Mend Aura",
+      "element": "holy",
+      "mp_cost": 9,
+      "power": 52,
+      "accuracy": 100,
+      "cooldown": 0,
+      "target": "ally",
+      "icon": "icons/potion_red.png",
+      "sfx": "audio/heal_chime.wav"
+    },
+    {
+      "id": "holy_smite",
+      "name": "Holy Smite",
+      "element": "holy",
+      "mp_cost": 11,
+      "power": 50,
+      "accuracy": 96,
+      "cooldown": 1,
+      "target": "enemy",
+      "icon": "icons/crypt_key.png",
+      "sfx": "audio/heal_chime.wav"
+    },
+    {
+      "id": "venom_flask",
+      "name": "Venom Flask",
+      "element": "poison",
+      "mp_cost": 7,
+      "power": 32,
+      "accuracy": 92,
+      "cooldown": 1,
+      "target": "enemy",
+      "icon": "icons/moonleaf_herb.png",
+      "sfx": "audio/fire_bolt.wav"
+    },
+    {
+      "id": "blight_cloud",
+      "name": "Blight Cloud",
+      "element": "poison",
+      "mp_cost": 14,
+      "power": 56,
+      "accuracy": 86,
+      "cooldown": 2,
+      "target": "enemy",
+      "icon": "icons/moonleaf_herb.png",
+      "sfx": "audio/fire_bolt.wav"
+    }
+  ]
+}

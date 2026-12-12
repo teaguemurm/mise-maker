@@ -49,10 +49,10 @@ function resolveSafePerfFile(ctx: ResolvedStudioContext, fileName: string): stri
 function sanitizeFrameSample(raw: unknown, fallbackIndex: number): PerfFrameSample | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
-  const frameMs = Number(obj.frame_ms);
+  const frameMs = Number(obj.frame_ms ?? obj.frameMs);
   if (!Number.isFinite(frameMs) || frameMs < 0 || frameMs > 60000) return null;
 
-  const tMsRaw = Number(obj.t_ms);
+  const tMsRaw = Number(obj.t_ms ?? obj.tMs ?? obj.t);
   const t_ms = Number.isFinite(tMsRaw) && tMsRaw >= 0 ? tMsRaw : fallbackIndex * 16.67;
 
   let phases: Record<string, number> | undefined;
@@ -95,7 +95,7 @@ function sanitizeFrameSample(raw: unknown, fallbackIndex: number): PerfFrameSamp
     frame_ms: Math.round(frameMs * 1000) / 1000,
     ...(phases ? { phases } : {}),
     ...(numOpt(obj.entities) !== undefined ? { entities: numOpt(obj.entities) } : {}),
-    ...(numOpt(obj.draw_calls) !== undefined ? { draw_calls: numOpt(obj.draw_calls) } : {}),
+    ...(numOpt(obj.draw_calls ?? obj.drawCalls) !== undefined ? { draw_calls: numOpt(obj.draw_calls ?? obj.drawCalls) } : {}),
     ...(numOpt(obj.particles) !== undefined ? { particles: numOpt(obj.particles) } : {}),
     ...(numOpt(obj.triangles) !== undefined ? { triangles: numOpt(obj.triangles) } : {}),
     ...(numOpt(obj.mem_mb) !== undefined ? { mem_mb: numOpt(obj.mem_mb) } : {}),
@@ -407,12 +407,13 @@ export class LivePerfBuffer {
   ingestBatch(
     body: Record<string, unknown>,
     opts?: { expectedProject?: string | null; isGameRunning?: boolean }
-  ): { accepted: number; total_buffered: number; ignored?: boolean; reason?: string } {
+  ): { accepted: number; dropped: number; total_buffered: number; ignored?: boolean; reason?: string } {
     const expectedProject = opts?.expectedProject !== undefined ? opts.expectedProject : this.activeProject;
     const incomingProject = typeof body.project === 'string' && body.project.trim() ? body.project.trim() : null;
     if (expectedProject && incomingProject && incomingProject !== expectedProject) {
       return {
         accepted: 0,
+        dropped: 0,
         total_buffered: this.frames.length,
         ignored: true,
         reason: 'project_mismatch',
@@ -423,13 +424,14 @@ export class LivePerfBuffer {
     const incomingScene = typeof body.scene === 'string' && body.scene.trim() ? body.scene.trim().slice(0, 80) : undefined;
 
     // Guard against stray background demo tabs (e.g. sunstone_keep / cinder_hop) posting when another project is active
-    if (expectedProject && !incomingProject && !opts?.isGameRunning && incomingScene) {
+    if (expectedProject && !incomingProject && incomingScene) {
       const normalizedScene = incomingScene.toLowerCase().replace(/_/g, '-');
       const normalizedProj = expectedProject.toLowerCase().replace(/_/g, '-');
-      const KNOWN_DEMO_SCENES = new Set(['sunstone-keep', 'cinder-hop', 'hexbound', 'lantern-ward']);
+      const KNOWN_DEMO_SCENES = new Set(['sunstone-keep', 'cinder-hop', 'hexbound', 'lantern-ward', 'ashenvale-chronicles']);
       if (KNOWN_DEMO_SCENES.has(normalizedScene) && normalizedScene !== normalizedProj) {
         return {
           accepted: 0,
+          dropped: 0,
           total_buffered: this.frames.length,
           ignored: true,
           reason: 'foreign_demo_scene',
@@ -461,15 +463,19 @@ export class LivePerfBuffer {
 
     const rawList = Array.isArray(body.frames)
       ? body.frames
-      : typeof body.frame_ms === 'number'
+      : typeof (body.frame_ms ?? body.frameMs) === 'number'
         ? [body]
         : [];
 
     let accepted = 0;
+    let dropped = 0;
     for (const raw of rawList) {
       if (accepted >= 600) break;
       const sample = sanitizeFrameSample(raw, this.frames.length);
-      if (!sample) continue;
+      if (!sample) {
+        dropped++;
+        continue;
+      }
       if (!sample.scene && this.scene) sample.scene = this.scene;
       this.frames.push(sample);
       accepted++;
@@ -488,7 +494,7 @@ export class LivePerfBuffer {
       }
     }
 
-    return { accepted, total_buffered: this.frames.length };
+    return { accepted, dropped, total_buffered: this.frames.length };
   }
 
   private asSnapshot(label = 'live'): PerfRunSnapshot {

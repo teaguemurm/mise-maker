@@ -1,0 +1,319 @@
+{
+  "id": "sunlit_meadow",
+  "name": "Sunlit Meadow & Old Road",
+  "dimension": "2d",
+  "unitSize": 32,
+  "bounds": {
+    "width": 1280,
+    "height": 768
+  },
+  "biome": "meadow_grass",
+  "camera": {
+    "position": [
+      540,
+      384
+    ],
+    "width": 960,
+    "height": 540,
+    "zoom": 1
+  },
+  "objects": [
+    {
+      "id": "meadow_spawn",
+      "label": "West Road Entry",
+      "kind": "player",
+      "position": [
+        110,
+        384
+      ],
+      "size": [
+        28,
+        28
+      ],
+      "color": "#38bdf8"
+    },
+    {
+      "id": "portal_back_town",
+      "label": "West Gate → Ashenvale Town",
+      "kind": "portal",
+      "targetScene": "ashenvale_town",
+      "spawn": [
+        1140,
+        440
+      ],
+      "position": [
+        32,
+        384
+      ],
+      "size": [
+        44,
+        120
+      ],
+      "color": "#38bdf8"
+    },
+    {
+      "id": "signpost_road",
+      "label": "Crossroads Signpost",
+      "kind": "prop",
+      "position": [
+        220,
+        340
+      ],
+      "size": [
+        24,
+        30
+      ],
+      "color": "#a16207"
+    },
+    {
+      "id": "herb_patch_1",
+      "label": "Moonleaf Herb #1",
+      "kind": "pickup",
+      "itemId": "moonleaf_herb",
+      "position": [
+        340,
+        210
+      ],
+      "size": [
+        26,
+        26
+      ],
+      "color": "#34d399"
+    },
+    {
+      "id": "herb_patch_2",
+      "label": "Moonleaf Herb #2",
+      "kind": "pickup",
+      "itemId": "moonleaf_herb",
+      "position": [
+        620,
+        590
+      ],
+      "size": [
+        26,
+        26
+      ],
+      "color": "#34d399"
+    },
+    {
+      "id": "herb_patch_3",
+      "label": "Moonleaf Herb #3",
+      "kind": "pickup",
+      "itemId": "moonleaf_herb",
+      "position": [
+        940,
+        220
+      ],
+      "size": [
+        26,
+        26
+      ],
+      "color": "#34d399"
+    },
+    {
+      "id": "herb_patch_4",
+      "label": "Moonleaf Herb #4",
+      "kind": "pickup",
+      "itemId": "moonleaf_herb",
+      "position": [
+        1120,
+        540
+      ],
+      "size": [
+        26,
+        26
+      ],
+      "color": "#34d399"
+    },
+    {
+      "id": "enemy_slime_1",
+      "label": "Meadow Slime (East)",
+      "kind": "enemy",
+      "enemyId": "meadow_slime",
+      "position": [
+        440,
+        380
+      ],
+      "size": [
+        34,
+        34
+      ],
+      "color": "#22c55e"
+    },
+    {
+      "id": "enemy_slime_2",
+      "label": "Meadow Slime (North)",
+      "kind": "enemy",
+      "enemyId": "meadow_slime",
+      "position": [
+        560,
+        230
+      ],
+      "size": [
+        34,
+        34
+      ],
+      "color": "#22c55e"
+    },
+    {
+      "id": "enemy_wolf_1",
+      "label": "Timber Wolf",
+      "kind": "enemy",
+      "enemyId": "timber_wolf",
+      "position": [
+        760,
+        360
+      ],
+      "size": [
+        36,
+        36
+      ],
+      "color": "#94a3b8"
+    },
+    {
+      "id": "enemy_wolf_2",
+      "label": "Alpha Timber Wolf",
+      "kind": "enemy",
+      "enemyId": "timber_wolf",
+      "position": [
+        890,
+        480
+      ],
+      "size": [
+        36,
+        36
+      ],
+      "color": "#94a3b8"
+    },
+    {
+      "id": "enemy_bandit_1",
+      "label": "Road Bandit Scout",
+      "kind": "enemy",
+      "enemyId": "road_bandit",
+      "position": [
+        1040,
+        340
+      ],
+      "size": [
+        36,
+        36
+      ],
+      "color": "#ef4444"
+    },
+    {
+      "id": "enemy_mimic_1",
+      "label": "Gilded Mimic (Rare)",
+      "kind": "enemy",
+      "enemyId": "gilded_mimic",
+      "position": [
+        1140,
+        180
+      ],
+      "size": [
+        36,
+        36
+      ],
+      "color": "#f59e0b"
+    },
+    {
+      "id": "campfire_rest",
+      "label": "Traveler Campfire",
+      "kind": "light",
+      "position": [
+        680,
+        440
+      ],
+      "size": [
+        32,
+        32
+      ],
+      "color": "#fb923c"
+    },
+    {
+      "id": "ancient_shrine",
+      "label": "Sunstone Wayshrine",
+      "kind": "prop",
+      "position": [
+        820,
+        170
+      ],
+      "size": [
+        64,
+        64
+      ],
+      "color": "#eab308"
+    },
+    {
+      "id": "ore_vein_1",
+      "label": "Iron Ore Deposit",
+      "kind": "pickup",
+      "itemId": "raw_iron_ore",
+      "position": [
+        1080,
+        640
+      ],
+      "size": [
+        36,
+        30
+      ],
+      "color": "#78716c"
+    },
+    {
+      "id": "tree_grove_nw",
+      "label": "Oak Grove NW",
+      "kind": "prop",
+      "position": [
+        240,
+        120
+      ],
+      "size": [
+        96,
+        80
+      ],
+      "color": "#14532d"
+    },
+    {
+      "id": "tree_grove_sw",
+      "label": "Oak Grove SW",
+      "kind": "prop",
+      "position": [
+        280,
+        620
+      ],
+      "size": [
+        96,
+        80
+      ],
+      "color": "#14532d"
+    },
+    {
+      "id": "bridge_stream",
+      "label": "Wooden Footbridge",
+      "kind": "prop",
+      "position": [
+        640,
+        384
+      ],
+      "size": [
+        90,
+        56
+      ],
+      "color": "#78350f"
+    },
+    {
+      "id": "chest_meadow",
+      "label": "Hidden Supply Chest",
+      "kind": "chest",
+      "itemId": "mana_ether",
+      "position": [
+        1160,
+        410
+      ],
+      "size": [
+        32,
+        26
+      ],
+      "color": "#eab308"
+    }
+  ]
+}

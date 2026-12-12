@@ -1438,7 +1438,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
           </button>
 
           {sceneDoc?.editable && (
-            <PopoverMenu label="+ Add Object" align="left" width={240} title="Add a 3D model, light, or marker to the scene">
+            <PopoverMenu label="+ Add Object" align="left" width={240} closeOnSelect title="Add a 3D model, light, or marker to the scene">
               <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                 Primitives &amp; Helpers
               </div>

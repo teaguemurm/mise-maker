@@ -206,6 +206,7 @@ export interface ScatterPoint {
   color?: string;
   detail?: string;
   radius?: number;
+  priority?: boolean;
 }
 
 export interface ScatterPlotProps {
@@ -220,6 +221,7 @@ export interface ScatterPlotProps {
   selectedId?: string | null;
   onSelect?: (point: ScatterPoint) => void;
   height?: number;
+  labelMode?: 'smart' | 'all' | 'focus';
 }
 
 const GROUP_PALETTE = [
@@ -259,6 +261,7 @@ export const ScatterPlot: React.FC<ScatterPlotProps> = ({
   selectedId,
   onSelect,
   height = 250,
+  labelMode = 'smart',
 }) => {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
@@ -329,6 +332,71 @@ export const ScatterPlot: React.FC<ScatterPlotProps> = ({
     .join(' ');
 
   const hovered = validPoints.find((p) => p.id === hoveredId) || null;
+
+  // Greedy 2D bounding-box label placement to avoid dense cluster overlap & right-edge clipping
+  const labelPlacements = (() => {
+    const map = new Map<string, { x: number; y: number; anchor: 'start' | 'end' }>();
+    if (labelMode === 'focus') {
+      for (const p of validPoints) {
+        if (p.id !== selectedId && p.id !== hoveredId && !p.priority) continue;
+        const cx = sx(p.x);
+        const cy = sy(p.y);
+        const flipLeft = cx > width - padR - 95;
+        map.set(p.id, { x: flipLeft ? cx - 8 : cx + 7, y: cy + 3.5, anchor: flipLeft ? 'end' : 'start' });
+      }
+      return map;
+    }
+
+    const placedBoxes: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+    const ordered = [...validPoints].sort((a, b) => {
+      const rank = (p: ScatterPoint) =>
+        p.id === selectedId ? 0 : p.id === hoveredId ? 1 : p.priority ? 2 : 3;
+      return rank(a) - rank(b);
+    });
+
+    const overlaps = (box: { x1: number; y1: number; x2: number; y2: number }) =>
+      placedBoxes.some((b) => box.x1 < b.x2 && box.x2 > b.x1 && box.y1 < b.y2 && box.y2 > b.y1);
+
+    for (const p of ordered) {
+      const cx = sx(p.x);
+      const cy = sy(p.y);
+      const textW = Math.min(112, Math.max(28, p.label.length * 5.6));
+      const textH = 13;
+      const isForced = p.id === selectedId || p.id === hoveredId || labelMode === 'all';
+      const preferLeft = cx + 7 + textW > width - padR + 4;
+      const candidates: Array<{ x: number; y: number; anchor: 'start' | 'end'; x1: number; y1: number }> = preferLeft
+        ? [
+            { x: cx - 8, y: cy + 3.5, anchor: 'end', x1: cx - 8 - textW, y1: cy - 7 },
+            { x: cx - 8, y: cy - 9, anchor: 'end', x1: cx - 8 - textW, y1: cy - 19 },
+            { x: cx - 8, y: cy + 15, anchor: 'end', x1: cx - 8 - textW, y1: cy + 5 },
+          ]
+        : [
+            { x: cx + 7, y: cy + 3.5, anchor: 'start', x1: cx + 7, y1: cy - 7 },
+            { x: cx - 8, y: cy + 3.5, anchor: 'end', x1: cx - 8 - textW, y1: cy - 7 },
+            { x: cx + 7, y: cy - 9, anchor: 'start', x1: cx + 7, y1: cy - 19 },
+            { x: cx + 7, y: cy + 15, anchor: 'start', x1: cx + 7, y1: cy + 5 },
+          ];
+
+      let chosen: { x: number; y: number; anchor: 'start' | 'end' } | null = null;
+      for (const c of candidates) {
+        const box = { x1: c.x1, y1: c.y1, x2: c.x1 + textW, y2: c.y1 + textH };
+        if (box.x1 < padL - 4 || box.x2 > width - 2 || box.y1 < 2 || box.y2 > height - padB + 4) {
+          if (!isForced) continue;
+        }
+        if (!overlaps(box)) {
+          placedBoxes.push(box);
+          chosen = { x: c.x, y: c.y, anchor: c.anchor };
+          break;
+        }
+      }
+      if (!chosen && isForced) {
+        const fb = candidates[0];
+        chosen = { x: fb.x, y: fb.y, anchor: fb.anchor };
+      }
+      if (chosen) map.set(p.id, chosen);
+    }
+    return map;
+  })();
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -432,18 +500,29 @@ export const ScatterPlot: React.FC<ScatterPlotProps> = ({
                   stroke={isSel ? 'var(--text-primary)' : isHov ? 'var(--text-secondary)' : 'var(--bg-app)'}
                   strokeWidth={isSel ? 2 : 1.2}
                 />
-                {(isSel || isHov || validPoints.length <= 16) && (
-                  <text
-                    x={cx + 7}
-                    y={cy + 3.5}
-                    fill={isSel || isHov ? 'var(--text-primary)' : 'var(--text-secondary)'}
-                    fontSize={isSel || isHov ? 10.5 : 9.5}
-                    fontWeight={isSel ? 600 : 400}
-                    style={{ pointerEvents: 'none' }}
-                  >
-                    {p.label.length > 18 ? `${p.label.slice(0, 17)}…` : p.label}
-                  </text>
-                )}
+                {(() => {
+                  const lp = labelPlacements.get(p.id);
+                  if (!lp) return null;
+                  return (
+                    <text
+                      x={lp.x}
+                      y={lp.y}
+                      textAnchor={lp.anchor}
+                      fill={isSel || isHov ? 'var(--text-primary)' : 'var(--text-secondary)'}
+                      fontSize={isSel || isHov ? 10.5 : 9.5}
+                      fontWeight={isSel ? 600 : 400}
+                      style={{
+                        pointerEvents: 'none',
+                        paintOrder: 'stroke',
+                        stroke: 'var(--bg-input)',
+                        strokeWidth: 3,
+                        strokeLinejoin: 'round',
+                      }}
+                    >
+                      {p.label.length > 18 ? `${p.label.slice(0, 17)}…` : p.label}
+                    </text>
+                  );
+                })()}
               </g>
             );
           })}

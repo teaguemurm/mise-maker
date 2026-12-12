@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "files": {
+    "dialogue/town_square.json": {
+      "nodes": {
+        "rowan_greet": {
+          "x": 40,
+          "y": 40
+        },
+        "rowan_lore": {
+          "x": 350,
+          "y": 40
+        },
+        "rowan_accept": {
+          "x": 350,
+          "y": 200
+        },
+        "rowan_farewell": {
+          "x": 350,
+          "y": 336
+        },
+        "mira_greet": {
+          "x": 660,
+          "y": 40
+        },
+        "mira_accept": {
+          "x": 660,
+          "y": 224
+        },
+        "mira_turnin": {
+          "x": 660,
+          "y": 360
+        },
+        "mira_bye": {
+          "x": 660,
+          "y": 496
+        },
+        "orin_greet": {
+          "x": 660,
+          "y": 632
+        },
+        "orin_quest": {
+          "x": 660,
+          "y": 792
+        },
+        "orin_forge": {
+          "x": 660,
+          "y": 928
+        },
+        "guard_crypt_warn": {
+          "x": 660,
+          "y": 1064
+        }
+      }
+    }
+  }
+}

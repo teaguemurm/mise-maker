@@ -64,6 +64,10 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
   const [pinMode, setPinMode] = useState(false);
   const [snapOn, setSnapOn] = useState(true);
   const [showGameCam, setShowGameCam] = useState(true);
+  const [labelMode, setLabelMode] = useState<'auto' | 'all' | 'selected' | 'off'>('auto');
+  const [hoveredObjId, setHoveredObjId] = useState<string | null>(null);
+  const [groupByKind, setGroupByKind] = useState<boolean>(true);
+  const [collapsedKinds, setCollapsedKinds] = useState<Set<string>>(new Set());
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
   const [backdrop, setBackdrop] = useState<StageBackdrop>('dark');
   const [zoom, setZoom] = useState(1);
@@ -434,74 +438,140 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1, minHeight: 0, borderTop: '1px solid var(--border-subtle)', paddingTop: 10 }}>
-        <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>Objects ({filtered.length})</span>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>Objects ({filtered.length})</span>
+          <button
+            type="button"
+            className={groupByKind ? 'active' : 'ghost'}
+            data-testid="scene2d-toggle-group"
+            onClick={() => setGroupByKind((v) => !v)}
+            title="Group outliner items by object kind"
+            style={{ fontSize: 10, padding: '1px 6px' }}
+          >
+            {groupByKind ? 'Grouped' : 'Flat'}
+          </button>
+        </div>
         <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Filter objects…" />
         <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {filtered.map((obj) => (
-            <button
-              key={obj.id}
-              type="button"
-              data-testid={`scene2d-outliner-${obj.id}`}
-              className={selected?.kind === 'object' && selected.id === obj.id ? 'active' : 'ghost'}
-              onClick={() => setSelected({ kind: 'object', id: obj.id })}
-              style={{ justifyContent: 'space-between', textAlign: 'left', padding: '4px 6px', fontSize: 11.5, gap: 4 }}
-            >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, overflow: 'hidden', flex: 1, minWidth: 0 }}>
-                <span style={{ width: 8, height: 8, borderRadius: '50%', background: obj.color, flexShrink: 0, opacity: hiddenIds.has(obj.id) ? 0.3 : 1 }} />
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: hiddenIds.has(obj.id) ? 0.45 : 1 }}>{obj.label}</span>
-              </span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
-                <span className="mono" style={{ fontSize: 9.5, color: 'var(--text-muted)' }}>
-                  ({Math.round(obj.position[0])},{Math.round(obj.position[1])})
+          {(() => {
+            const renderRow = (obj: SceneObject) => (
+              <button
+                key={obj.id}
+                type="button"
+                data-testid={`scene2d-outliner-${obj.id}`}
+                className={selected?.kind === 'object' && selected.id === obj.id ? 'active' : 'ghost'}
+                onClick={() => setSelected({ kind: 'object', id: obj.id })}
+                onMouseEnter={() => setHoveredObjId(obj.id)}
+                onMouseLeave={() => setHoveredObjId((prev) => (prev === obj.id ? null : prev))}
+                title={`${obj.label} (${obj.kind}) @ (${Math.round(obj.position[0])}, ${Math.round(obj.position[1])})`}
+                style={{ justifyContent: 'space-between', textAlign: 'left', padding: '4px 6px', fontSize: 11.5, gap: 4 }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, overflow: 'hidden', flex: 1, minWidth: 0 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: obj.color, flexShrink: 0, opacity: hiddenIds.has(obj.id) ? 0.3 : 1 }} />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: hiddenIds.has(obj.id) ? 0.45 : 1 }}>{obj.label}</span>
                 </span>
-                <span
-                  role="button"
-                  tabIndex={-1}
-                  title={hiddenIds.has(obj.id) ? 'Show in 2D viewport' : 'Hide in 2D viewport'}
-                  data-testid={`scene2d-vis-${obj.id}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setHiddenIds((prev) => {
-                      const next = new Set(prev);
-                      if (next.has(obj.id)) next.delete(obj.id);
-                      else next.add(obj.id);
-                      return next;
-                    });
-                  }}
-                  style={{
-                    fontSize: 11,
-                    padding: '0 2px',
-                    opacity: hiddenIds.has(obj.id) ? 1 : 0.45,
-                    color: hiddenIds.has(obj.id) ? 'var(--accent-cyan)' : 'var(--text-muted)',
-                    cursor: 'pointer',
-                  }}
-                >
-                  {hiddenIds.has(obj.id) ? '◌' : '◉'}
-                </span>
-                {sceneDoc?.editable && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
+                  <span className="mono" style={{ fontSize: 9.5, color: 'var(--text-muted)' }}>
+                    ({Math.round(obj.position[0])},{Math.round(obj.position[1])})
+                  </span>
                   <span
                     role="button"
                     tabIndex={-1}
-                    title={obj.locked ? 'Unlock transform' : 'Lock transform'}
-                    data-testid={`scene2d-lock-${obj.id}`}
+                    title={hiddenIds.has(obj.id) ? 'Show in 2D viewport' : 'Hide in 2D viewport'}
+                    data-testid={`scene2d-vis-${obj.id}`}
                     onClick={(e) => {
                       e.stopPropagation();
-                      handlePropertyEdit(obj, 'locked', !obj.locked);
+                      setHiddenIds((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(obj.id)) next.delete(obj.id);
+                        else next.add(obj.id);
+                        return next;
+                      });
                     }}
                     style={{
-                      fontSize: 10,
+                      fontSize: 11,
                       padding: '0 2px',
-                      opacity: obj.locked ? 1 : 0.4,
-                      color: obj.locked ? 'var(--status-edit)' : 'var(--text-muted)',
+                      opacity: hiddenIds.has(obj.id) ? 1 : 0.45,
+                      color: hiddenIds.has(obj.id) ? 'var(--accent-cyan)' : 'var(--text-muted)',
                       cursor: 'pointer',
                     }}
                   >
-                    {obj.locked ? '🔒' : '🔓'}
+                    {hiddenIds.has(obj.id) ? '◌' : '◉'}
                   </span>
-                )}
-              </span>
-            </button>
-          ))}
+                  {sceneDoc?.editable && (
+                    <span
+                      role="button"
+                      tabIndex={-1}
+                      title={obj.locked ? 'Unlock transform' : 'Lock transform'}
+                      data-testid={`scene2d-lock-${obj.id}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handlePropertyEdit(obj, 'locked', !obj.locked);
+                      }}
+                      style={{
+                        fontSize: 10,
+                        padding: '0 2px',
+                        opacity: obj.locked ? 1 : 0.4,
+                        color: obj.locked ? 'var(--status-edit)' : 'var(--text-muted)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {obj.locked ? '🔒' : '🔓'}
+                    </span>
+                  )}
+                </span>
+              </button>
+            );
+
+            if (!groupByKind || search.trim() || filtered.length < 8) {
+              return filtered.map(renderRow);
+            }
+            const byKind = new Map<string, SceneObject[]>();
+            for (const obj of filtered) {
+              const k = (obj.kind || 'prop').toLowerCase();
+              const list = byKind.get(k) || [];
+              list.push(obj);
+              byKind.set(k, list);
+            }
+            const order = ['camera', 'player', 'spawn', 'npc', 'boss', 'enemy', 'building', 'portal', 'interactable', 'pickup', 'chest', 'light', 'prop'];
+            const sortedKinds = Array.from(byKind.entries()).sort((a, b) => {
+              const ia = order.indexOf(a[0]);
+              const ib = order.indexOf(b[0]);
+              return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || a[0].localeCompare(b[0]);
+            });
+            return sortedKinds.map(([kind, items]) => {
+              const collapsed = collapsedKinds.has(kind);
+              const label = kind.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+              return (
+                <div key={kind} style={{ display: 'flex', flexDirection: 'column', gap: 1, marginBottom: 4 }}>
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() =>
+                      setCollapsedKinds((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(kind)) next.delete(kind);
+                        else next.add(kind);
+                        return next;
+                      })
+                    }
+                    style={{
+                      justifyContent: 'space-between',
+                      padding: '2px 5px',
+                      fontSize: 10,
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.05em',
+                      color: 'var(--text-muted)',
+                    }}
+                  >
+                    <span>{collapsed ? '▸' : '▾'} {label}</span>
+                    <span className="mono">{items.length}</span>
+                  </button>
+                  {!collapsed && items.map(renderRow)}
+                </div>
+              );
+            });
+          })()}
         </div>
       </div>
     </div>
@@ -540,7 +610,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
             {pinMode ? 'Click to Pin…' : '+ Pin (P)'}
           </button>
           {sceneDoc?.editable && (
-            <PopoverMenu label="+ Add Object" align="left" width={235} title="Add a 2D entity, camera, or sprite to this scene">
+            <PopoverMenu label="+ Add" align="left" width={235} closeOnSelect title="Add a 2D entity, camera, or sprite to this scene">
               <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                 2D Helpers
               </div>
@@ -682,6 +752,18 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
             title="Toggle 2D Game Camera viewport frame"
           >
             Cam
+          </button>
+          <button
+            type="button"
+            data-testid="scene2d-toggle-labels"
+            className={labelMode !== 'off' ? 'active' : 'ghost'}
+            onClick={() =>
+              setLabelMode((m) => (m === 'auto' ? 'all' : m === 'all' ? 'selected' : m === 'selected' ? 'off' : 'auto'))
+            }
+            style={{ fontSize: 11, padding: '3px 7px' }}
+            title="Cycle 2D viewport label density (Auto declutters dense maps >20 objects)"
+          >
+            Labels: {labelMode === 'auto' ? (objects.length > 20 ? 'Focus' : 'Auto') : labelMode === 'all' ? 'All' : labelMode === 'selected' ? 'Selected' : 'Off'}
           </button>
           <span
             style={{
@@ -850,6 +932,8 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                       obj.label
                     );
                   }}
+                  onMouseEnter={() => setHoveredObjId(obj.id)}
+                  onMouseLeave={() => setHoveredObjId((prev) => (prev === obj.id ? null : prev))}
                   style={{ cursor: pinMode ? 'crosshair' : obj.locked ? 'not-allowed' : 'grab' }}
                 >
                   {obj.shape === 'camera' ? (
@@ -896,21 +980,49 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                       <line x1={0} y1={0} x2={14} y2={0} stroke="#ffffff" strokeWidth={1.6} opacity={0.85} />
                     </>
                   )}
-                  <text x={0} y={-18} textAnchor="middle" fill="#eceff4" fontSize={11} fontWeight={600}>
-                    {obj.label}
-                  </text>
+                  {(() => {
+                    const isHov = hoveredObjId === obj.id;
+                    const showLabel =
+                      labelMode === 'all' ||
+                      (labelMode === 'auto' && (objects.length <= 20 || isSel || isHov || obj.shape === 'camera' || obj.kind === 'portal' || obj.kind === 'boss')) ||
+                      (labelMode === 'selected' && (isSel || isHov));
+                    if (!showLabel) return null;
+                    return (
+                      <text
+                        x={0}
+                        y={-18}
+                        textAnchor="middle"
+                        fill={isSel || isHov ? '#ffffff' : '#eceff4'}
+                        fontSize={isSel || isHov ? 11.5 : 10.5}
+                        fontWeight={600}
+                        style={{ paintOrder: 'stroke', stroke: '#0a0c10', strokeWidth: 3, strokeLinejoin: 'round' }}
+                      >
+                        {obj.label}
+                      </text>
+                    );
+                  })()}
                 </g>
               );
             })}
 
-            {/* Live Running Game 2D Camera Overlay */}
-            {showGameCam && bevyApi.connected && bevyApi.snapshot?.camera && !bevyApi.snapshot.camera.position && (() => {
+            {/* Live Running Game 2D Camera Overlay (only when matching active scene) */}
+            {showGameCam && bevyApi.connected && bevyApi.snapshot?.camera && (() => {
               const lc = bevyApi.snapshot.camera;
+              const posArr = Array.isArray(lc.position) ? (lc.position as unknown as number[]) : null;
+              if (posArr && posArr.length >= 3) return null;
+              const liveSceneId = (bevyApi.snapshot.level_id || '').trim().toLowerCase();
+              const activeStem = fileRel.replace(/^.*\//, '').replace(/\.[^.]+$/, '').toLowerCase();
+              const activeId = (sceneDoc?.id || activeStem).trim().toLowerCase();
+              if (liveSceneId && liveSceneId !== 'default' && liveSceneId !== activeId && liveSceneId !== activeStem) {
+                return null;
+              }
+              const camX = typeof lc.x === 'number' ? lc.x : posArr && posArr.length === 2 ? Number(posArr[0]) : 0;
+              const camY = typeof lc.y === 'number' ? lc.y : posArr && posArr.length === 2 ? Number(posArr[1]) : 0;
               const zoomVal = Math.max(0.1, Number(lc.zoom || 1));
               const w = Number(lc.width || 960) / zoomVal;
               const h = Number(lc.height || 540) / zoomVal;
-              const cx = toSvgX(Number(lc.x || 0));
-              const cy = toSvgY(Number(lc.y || 0));
+              const cx = toSvgX(camX);
+              const cy = toSvgY(camY);
               return (
                 <g data-testid="scene2d-live-camera" pointerEvents="none">
                   <rect

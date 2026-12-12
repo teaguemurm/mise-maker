@@ -1,0 +1,102 @@
+{
+  "id": "innkeeper_rumors",
+  "title": "Hearthstone Inn — Rumors & Rest",
+  "start": "tessa_welcome",
+  "nodes": [
+    {
+      "id": "tessa_welcome",
+      "speaker": "Innkeeper Tessa",
+      "portrait": "portraits/pip.png",
+      "text": "Warm hearth, soft beds, and hot stew! Care to rest your party or hear the latest road rumors?",
+      "choices": [
+        {
+          "text": "Rest at the inn (Restore HP & MP).",
+          "next": "tessa_rest",
+          "setFlags": [
+            "party_rested"
+          ]
+        },
+        {
+          "text": "What rumors have travelers brought?",
+          "next": "tessa_rumors"
+        },
+        {
+          "text": "Check the locked cellar rumor (WIP broken link).",
+          "next": "missing_cellar_rumor"
+        }
+      ]
+    },
+    {
+      "id": "tessa_rest",
+      "speaker": "Innkeeper Tessa",
+      "portrait": "portraits/pip.png",
+      "text": "Sleep well, heroes. Come morning, your spirits and mana are completely restored!",
+      "end": true
+    },
+    {
+      "id": "tessa_rumors",
+      "speaker": "Innkeeper Tessa",
+      "portrait": "portraits/pip.png",
+      "text": "Traders spotted a Gilded Mimic hiding in the northeast corner of Sunlit Meadow—huge XP bounty if you survive its bite!",
+      "choices": [
+        {
+          "text": "Thanks Tessa, we'll ask Scout Wren too.",
+          "next": "wren_meadow_report"
+        },
+        {
+          "text": "Good to know.",
+          "next": "tessa_bye"
+        }
+      ]
+    },
+    {
+      "id": "tessa_bye",
+      "speaker": "Innkeeper Tessa",
+      "portrait": "portraits/pip.png",
+      "text": "Doors stay open day and night.",
+      "end": true
+    },
+    {
+      "id": "wren_meadow_report",
+      "speaker": "Scout Wren",
+      "portrait": "portraits/kael.png",
+      "text": "East Gate leads straight to Sunlit Meadow. Slimes are weak to Fire Bolt, while Bone Sentries in the crypt crumble under Holy Smite.",
+      "choices": [
+        {
+          "text": "Any tips for the Crypt Warden?",
+          "next": "wren_boss_tip"
+        },
+        {
+          "text": "Appreciate the scouting report.",
+          "next": "wren_farewell"
+        }
+      ]
+    },
+    {
+      "id": "wren_boss_tip",
+      "speaker": "Scout Wren",
+      "portrait": "portraits/kael.png",
+      "text": "Keep Pip ready with Mend Aura when the Warden charges Dark Cleave, and have Aria use Guard Stance if HP dips below half.",
+      "end": true
+    },
+    {
+      "id": "wren_farewell",
+      "speaker": "Scout Wren",
+      "portrait": "portraits/kael.png",
+      "text": "Good hunting out there!",
+      "end": true
+    },
+    {
+      "id": "secret_draft_ending",
+      "speaker": "Narrator (WIP Orphan)",
+      "text": "Unlinked draft epilogue node intentionally left unreferenced to test Narrative Graph orphan detection.",
+      "end": true
+    },
+    {
+      "id": "tessa_stew_note",
+      "speaker": "Innkeeper Tessa",
+      "text": "Another unlinked note about hearthstone spice.",
+      "end": true
+    }
+  ]
+}
