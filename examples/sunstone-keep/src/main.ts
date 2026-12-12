@@ -140,7 +140,7 @@ const moonRim = new THREE.DirectionalLight('#5fa8ff', 0.45);
 moonRim.position.set(-8, 9, -12);
 scene.add(moonRim);
 
-// Base courtyard plinth & parapet apron (tiled floor.glb slabs sit cleanly on top)
+// @mise-floor Base courtyard plinth & parapet apron (tiled floor slabs sit cleanly on top)
 const plinthMesh = new THREE.Mesh(
   new THREE.BoxGeometry(15.2, 0.7, 15.2),
   new THREE.MeshStandardMaterial({ color: '#262d3d', roughness: 0.9, flatShading: true })
@@ -337,6 +337,7 @@ async function buildStoneFloor(): Promise<void> {
   floorBuilt = true;
   const tileTpl = await loadGlb('models/floor.glb');
   const gridHalf = 7;
+  // @mise-floor Courtyard flagstone paving tiles
   const slabGeom = new THREE.BoxGeometry(0.94, 0.12, 0.94);
   const stoneLight = new THREE.MeshStandardMaterial({ color: '#465268', roughness: 0.86, flatShading: true });
   const stoneDark = new THREE.MeshStandardMaterial({ color: '#394356', roughness: 0.9, flatShading: true });
@@ -377,101 +378,6 @@ async function buildStoneFloor(): Promise<void> {
       }
     }
   }
-
-  // Enclose the courtyard inside a continuous medieval stone Keep!
-  const wallMat = new THREE.MeshStandardMaterial({ color: '#6b778e', roughness: 0.88, flatShading: true });
-  const trimMat = new THREE.MeshStandardMaterial({ color: '#8391ab', roughness: 0.82, flatShading: true });
-  const darkStoneMat = new THREE.MeshStandardMaterial({ color: '#4d586e', roughness: 0.92, flatShading: true });
-  const flameMat = new THREE.MeshBasicMaterial({ color: '#ff9d42' });
-
-  const addStoneBox = (
-    w: number,
-    h: number,
-    d: number,
-    x: number,
-    y: number,
-    z: number,
-    mat: THREE.Material = wallMat
-  ) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    m.position.set(x, y, z);
-    m.castShadow = true;
-    m.receiveShadow = true;
-    floorTilesRoot.add(m);
-    return m;
-  };
-
-  // Continuous North Keep Curtain Wall seamlessly framing the Arch Gate opening (|x| >= 0.85)
-  addStoneBox(5.8, 2.3, 1.15, -3.75, 1.15, -5.15);
-  addStoneBox(5.8, 2.3, 1.15, 3.75, 1.15, -5.15);
-  // Gatehouse stone jambs & heavy arch lintel overhead so the raising door sits INSIDE real stonework!
-  addStoneBox(0.55, 2.55, 1.35, -1.08, 1.275, -5.08, trimMat);
-  addStoneBox(0.55, 2.55, 1.35, 1.08, 1.275, -5.08, trimMat);
-  addStoneBox(2.9, 1.15, 1.4, 0, 2.05, -5.08, trimMat);
-  // Gatehouse battlements
-  for (let bx = -5.8; bx <= 5.8; bx += 1.45) {
-    addStoneBox(0.75, 0.45, 0.55, bx, 2.52, -4.85, trimMat);
-  }
-  for (const bx of [-1.1, 0, 1.1]) {
-    addStoneBox(0.62, 0.48, 0.6, bx, 2.86, -4.85, trimMat);
-  }
-
-  // Vaulted Exit Sanctuary Corridor behind the raised North Arch Gate
-  addStoneBox(0.7, 2.3, 3.6, -1.35, 1.15, -7.1, darkStoneMat);
-  addStoneBox(0.7, 2.3, 3.6, 1.35, 1.15, -7.1, darkStoneMat);
-  addStoneBox(3.4, 0.5, 3.6, 0, 2.45, -7.1, darkStoneMat);
-  const exitBeacon = new THREE.PointLight('#ffd882', 2.4, 9, 1.4);
-  exitBeacon.position.set(0, 1.7, -6.9);
-  floorTilesRoot.add(exitBeacon);
-
-  // Continuous West & East Keep Curtain Walls (z = -5.15 .. +6.4)
-  addStoneBox(1.1, 2.15, 11.8, -6.55, 1.075, 0.65);
-  addStoneBox(1.1, 2.15, 11.8, 6.55, 1.075, 0.65);
-  for (let bz = -3.8; bz <= 5.2; bz += 1.8) {
-    addStoneBox(0.55, 0.42, 0.78, -6.32, 2.36, bz, trimMat);
-    addStoneBox(0.55, 0.42, 0.78, 6.32, 2.36, bz, trimMat);
-  }
-
-  // Low South Battlement Parapet flanking the South Steps (low enough to never block the camera)
-  addStoneBox(4.8, 0.72, 0.9, -4.1, 0.36, 6.55, darkStoneMat);
-  addStoneBox(4.8, 0.72, 0.9, 4.1, 0.36, 6.55, darkStoneMat);
-  for (const bx of [-5.2, -3.6, -2.1, 2.1, 3.6, 5.2]) {
-    addStoneBox(0.7, 0.28, 0.5, bx, 0.86, 6.55, trimMat);
-  }
-
-  // Four Corner Keep Watchtowers
-  const towerPositions: Array<[number, number, number]> = [
-    [-6.65, 3.35, -5.2],
-    [6.65, 3.35, -5.2],
-    [-6.65, 2.1, 6.55],
-    [6.65, 2.1, 6.55],
-  ];
-  for (const [tx, th, tz] of towerPositions) {
-    addStoneBox(1.9, th, 1.9, tx, th * 0.5, tz, darkStoneMat);
-    addStoneBox(2.15, 0.32, 2.15, tx, th + 0.16, tz, trimMat);
-    for (const [cx, cz] of [[-0.82, -0.82], [0.82, -0.82], [-0.82, 0.82], [0.82, 0.82]]) {
-      addStoneBox(0.45, 0.42, 0.45, tx + cx, th + 0.52, tz + cz, trimMat);
-    }
-  }
-
-  // Warm wall torch sconces flanking the North Keep Gate & side walls
-  const torchCoords: Array<[number, number, number]> = [
-    [-1.45, 1.65, -4.45],
-    [1.45, 1.65, -4.45],
-    [-5.9, 1.55, -2.0],
-    [5.9, 1.55, -2.0],
-    [-5.9, 1.55, 2.6],
-    [5.9, 1.55, 2.6],
-  ];
-  for (const [tx, ty, tz] of torchCoords) {
-    addStoneBox(0.16, 0.44, 0.16, tx, ty - 0.22, tz, darkStoneMat);
-    const ember = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), flameMat);
-    ember.position.set(tx, ty + 0.08, tz);
-    floorTilesRoot.add(ember);
-  }
-  const gateTorchLight = new THREE.PointLight('#ff9b42', 2.0, 9, 1.6);
-  gateTorchLight.position.set(1.45, 1.85, -4.1);
-  floorTilesRoot.add(gateTorchLight);
 }
 
 function spawnParticles(
@@ -482,6 +388,7 @@ function spawnParticles(
   size = 0.14,
   gravity = 9.5
 ): void {
+  // @mise-fx Ephemeral combat/barrel particle cubes
   const geom = new THREE.BoxGeometry(size, size, size);
   const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.2 });
   for (let i = 0; i < count; i++) {
@@ -664,32 +571,42 @@ async function rebuildScene(data: CourtyardSceneDoc): Promise<void> {
         grp.add(fallback);
       }
     } else if (obj.shape === 'light' || obj.kind === 'light') {
-      // Sculpted stone brazier bowl + glowing ember core
-      const bowl = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.38, 0.24, 0.52, 8),
-        new THREE.MeshStandardMaterial({ color: '#475166', roughness: 0.85, flatShading: true })
-      );
-      bowl.position.y = -pos[1] + 0.26;
-      bowl.castShadow = true;
-      grp.add(bowl);
+      // Only add ground brazier pedestal for the courtyard brazier; wall/corridor lights use floating sconce flames
+      if (obj.id === 'brazier_light') {
+        const bowl = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.38, 0.24, 0.52, 8),
+          new THREE.MeshStandardMaterial({ color: '#475166', roughness: 0.85, flatShading: true })
+        );
+        bowl.position.y = -pos[1] + 0.26;
+        bowl.castShadow = true;
+        grp.add(bowl);
 
-      const flame = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(0.24, 0),
-        new THREE.MeshBasicMaterial({ color: obj.color || '#ff9438' })
-      );
-      flame.position.y = -pos[1] + 0.68;
-      grp.add(flame);
+        const flame = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.24, 0),
+          new THREE.MeshBasicMaterial({ color: obj.color || '#ff9438' })
+        );
+        flame.position.y = -pos[1] + 0.68;
+        grp.add(flame);
+      } else {
+        const ember = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.16, 0),
+          new THREE.MeshBasicMaterial({ color: obj.color || '#ff9b42' })
+        );
+        grp.add(ember);
+      }
 
-      const pl = new THREE.PointLight(obj.color || '#ff9438', Number(obj.lightIntensity ?? 2.8), 14, 1.5);
+      const pl = new THREE.PointLight(obj.color || '#ff9438', Number(obj.lightIntensity ?? 2.4), 12, 1.5);
       pl.castShadow = false;
       grp.add(pl);
       lightById.set(obj.id, pl);
     } else {
       const box = new THREE.Mesh(
         new THREE.BoxGeometry(1, 1, 1),
-        new THREE.MeshStandardMaterial({ color: obj.color || '#7c8ba1' })
+        new THREE.MeshStandardMaterial({ color: obj.color || '#7c8ba1', roughness: 0.86, flatShading: true })
       );
       box.position.y = 0.5;
+      box.castShadow = true;
+      box.receiveShadow = true;
       grp.add(box);
     }
 
@@ -720,11 +637,11 @@ async function rebuildScene(data: CourtyardSceneDoc): Promise<void> {
     });
   }
 
-  // Register static perimeter keep walls (north curtain flanking arch + east/west keep walls)
-  collisionWorld.bounds.minX = -5.85;
-  collisionWorld.bounds.maxX = 5.85;
-  collisionWorld.bounds.minZ = -4.55;
-  collisionWorld.bounds.maxZ = 5.95;
+  // Register static perimeter keep walls (bounds match curtain walls in courtyard.json)
+  collisionWorld.bounds.minX = -6.0;
+  collisionWorld.bounds.maxX = 6.0;
+  collisionWorld.bounds.minZ = -4.65;
+  collisionWorld.bounds.maxZ = 6.05;
   collisionWorld.bounds.gateOpeningHalfWidth = 0.78;
   collisionWorld.bounds.gateOpenMaxNorthZ = -7.6;
 

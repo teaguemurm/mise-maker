@@ -27,6 +27,7 @@ import { scanAssetsNode } from './nodeAssetScanner.ts';
 import { readPipelinePayload, readProvenancePayload } from './pipeline.ts';
 import { auditAssetBudgets, listPerfRuns, readPerfRun } from './perf.ts';
 import { discoverProjects, inspectExistingProject } from './projects.ts';
+import { auditProjectParity } from './sceneParity.ts';
 import { listSimulationRuns, readSimulationRun } from './simulations.ts';
 
 const SKIP_COPY_DIRS = new Set(['node_modules', 'dist', 'bin', 'obj', 'target', '.vite']);
@@ -147,6 +148,8 @@ describe('bundled demo & test games (examples/)', () => {
       // Playable Phaser + Vite dev server launches cleanly, reports running state & local URL, and stops cleanly
       assert.ok(fs.existsSync(path.join(dir, 'src', 'main.ts')));
       assert.ok(fs.existsSync(path.join(dir, 'src', 'miseBridge.ts')));
+      const parity = auditProjectParity(ctx);
+      assert.equal(parity.ok, true, `Cinder Hop parity errors: ${JSON.stringify(parity.errors)}`);
       if (fs.existsSync(path.join(dir, 'node_modules'))) {
         const proc = new GameProcessManager(ctx);
         try {
@@ -225,6 +228,8 @@ describe('bundled demo & test games (examples/)', () => {
       assert.ok(fs.existsSync(path.join(dir, 'src', 'HexboundGame.cs')));
       assert.ok(fs.existsSync(path.join(dir, 'src', 'MiseBridge.cs')));
       assert.ok(fs.existsSync(path.join(dir, 'tests', 'Hexbound.Tests.csproj')));
+      const parity = auditProjectParity(ctx);
+      assert.equal(parity.ok, true, `Hexbound parity errors: ${JSON.stringify(parity.errors)}`);
       if (process.env.MISE_MAKER_TEST_NATIVE === '1') {
         execFileSync('dotnet', ['test', path.join(dir, 'tests', 'Hexbound.Tests.csproj')], { stdio: 'pipe' });
       }
@@ -312,6 +317,9 @@ describe('bundled demo & test games (examples/)', () => {
       assert.ok(fs.existsSync(path.join(dir, 'src', 'main.rs')));
       assert.ok(fs.existsSync(path.join(dir, 'src', 'level_data.rs')));
       assert.ok(fs.existsSync(path.join(dir, 'src', 'mise_bridge.rs')));
+      assert.equal(level.npcs?.length, 1, 'Lantern Ward sanctuary.json should author Mara in npcs[]');
+      const parity = auditProjectParity(ctx);
+      assert.equal(parity.ok, true, `Lantern Ward parity errors: ${JSON.stringify(parity.errors)}`);
       if (process.env.MISE_MAKER_TEST_NATIVE === '1') {
         execFileSync('cargo', ['test', '--manifest-path', path.join(dir, 'Cargo.toml')], { stdio: 'pipe' });
       }
@@ -331,7 +339,11 @@ describe('bundled demo & test games (examples/)', () => {
 
       const { items } = scanAssetsNode(ctx);
       const glbModels = items.filter((i) => i.modality === 'model');
+      const audioFiles = items.filter((i) => i.modality === 'audio');
       assert.ok(glbModels.length >= 12, 'Sunstone Keep should discover >= 12 Kenney Mini Dungeon .glb models');
+      assert.ok(audioFiles.length >= 4, 'Sunstone Keep should discover >= 4 CC0 audio files under assets/audio/');
+      const parity = auditProjectParity(ctx);
+      assert.equal(parity.ok, true, `Sunstone Keep parity errors: ${JSON.stringify(parity.errors)}`);
 
       const sceneDoc = await readTuningFile(ctx, 'scenes/courtyard.json');
       assert.equal(sceneDoc.mode, 'structured');

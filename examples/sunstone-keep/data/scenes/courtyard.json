@@ -77,50 +77,210 @@
       "label": "Keep Arch Gate",
       "kind": "architecture",
       "asset": "models/gate.glb",
-      "position": [0, 0, -5],
+      "position": [0, 0, -5.05],
       "rotation": [0, 0, 0],
       "scale": [2.0, 1.9, 1.6],
       "color": "#8b98b0"
     },
     {
-      "id": "wall_nw",
-      "label": "North-West Keep Wall",
+      "id": "gate_jamb_west",
+      "label": "Gatehouse West Jamb",
       "kind": "architecture",
-      "asset": "models/wall.glb",
-      "position": [-2.3, 0, -5],
+      "shape": "box",
+      "position": [-1.08, 0, -5.08],
       "rotation": [0, 0, 0],
-      "scale": [2.8, 1.9, 1.4],
-      "color": "#7c8aa3"
+      "scale": [0.58, 2.55, 1.35],
+      "color": "#8391ab"
+    },
+    {
+      "id": "gate_jamb_east",
+      "label": "Gatehouse East Jamb",
+      "kind": "architecture",
+      "shape": "box",
+      "position": [1.08, 0, -5.08],
+      "rotation": [0, 0, 0],
+      "scale": [0.58, 2.55, 1.35],
+      "color": "#8391ab"
+    },
+    {
+      "id": "gate_arch_lintel",
+      "label": "Gatehouse Arch Lintel",
+      "kind": "architecture",
+      "shape": "box",
+      "position": [0, 1.48, -5.08],
+      "rotation": [0, 0, 0],
+      "scale": [2.8, 1.18, 1.4],
+      "color": "#8391ab"
+    },
+    {
+      "id": "wall_nw",
+      "label": "North-West Keep Curtain",
+      "kind": "architecture",
+      "shape": "box",
+      "position": [-3.65, 0, -5.15],
+      "rotation": [0, 0, 0],
+      "scale": [4.9, 2.3, 1.15],
+      "color": "#6b778e"
     },
     {
       "id": "wall_ne",
-      "label": "North-East Keep Wall",
+      "label": "North-East Keep Curtain",
+      "kind": "architecture",
+      "shape": "box",
+      "position": [3.65, 0, -5.15],
+      "rotation": [0, 0, 0],
+      "scale": [4.9, 2.3, 1.15],
+      "color": "#6b778e"
+    },
+    {
+      "id": "wall_nw_facade",
+      "label": "North-West Masonry Buttress",
       "kind": "architecture",
       "asset": "models/wall.glb",
-      "position": [2.3, 0, -5],
+      "position": [-2.55, 0, -4.88],
       "rotation": [0, 0, 0],
-      "scale": [2.8, 1.9, 1.4],
+      "scale": [2.2, 1.85, 1.0],
+      "color": "#7c8aa3"
+    },
+    {
+      "id": "wall_ne_facade",
+      "label": "North-East Masonry Buttress",
+      "kind": "architecture",
+      "asset": "models/wall.glb",
+      "position": [2.55, 0, -4.88],
+      "rotation": [0, 0, 0],
+      "scale": [2.2, 1.85, 1.0],
       "color": "#7c8aa3"
     },
     {
       "id": "wall_west",
-      "label": "West Keep Wall",
+      "label": "West Keep Curtain",
       "kind": "architecture",
-      "asset": "models/wall.glb",
-      "position": [-6.2, 0, 0.2],
-      "rotation": [0, 90, 0],
-      "scale": [3.2, 1.8, 1.3],
-      "color": "#7c8aa3"
+      "shape": "box",
+      "position": [-6.55, 0, 0.65],
+      "rotation": [0, 0, 0],
+      "scale": [1.1, 2.15, 11.4],
+      "color": "#6b778e"
     },
     {
       "id": "wall_east",
-      "label": "East Keep Wall",
+      "label": "East Keep Curtain",
+      "kind": "architecture",
+      "shape": "box",
+      "position": [6.55, 0, 0.65],
+      "rotation": [0, 0, 0],
+      "scale": [1.1, 2.15, 11.4],
+      "color": "#6b778e"
+    },
+    {
+      "id": "wall_west_facade",
+      "label": "West Masonry Buttress",
       "kind": "architecture",
       "asset": "models/wall.glb",
-      "position": [6.2, 0, 0.2],
+      "position": [-6.02, 0, 0.2],
       "rotation": [0, 90, 0],
-      "scale": [3.2, 1.8, 1.3],
+      "scale": [3.0, 1.8, 0.9],
       "color": "#7c8aa3"
+    },
+    {
+      "id": "wall_east_facade",
+      "label": "East Masonry Buttress",
+      "kind": "architecture",
+      "asset": "models/wall.glb",
+      "position": [6.02, 0, 0.2],
+      "rotation": [0, 90, 0],
+      "scale": [3.0, 1.8, 0.9],
+      "color": "#7c8aa3"
+    },
+    {
+      "id": "parapet_sw",
+      "label": "South-West Parapet",
+      "kind": "architecture",
+      "shape": "box",
+      "position": [-4.1, 0, 6.55],
+      "rotation": [0, 0, 0],
+      "scale": [4.8, 0.78, 0.9],
+      "color": "#546078"
+    },
+    {
+      "id": "parapet_se",
+      "label": "South-East Parapet",
+      "kind": "architecture",
+      "shape": "box",
+      "position": [4.1, 0, 6.55],
+      "rotation": [0, 0, 0],
+      "scale": [4.8, 0.78, 0.9],
+      "color": "#546078"
+    },
+    {
+      "id": "tower_nw",
+      "label": "North-West Watchtower",
+      "kind": "architecture",
+      "shape": "box",
+      "position": [-6.65, 0, -5.2],
+      "rotation": [0, 0, 0],
+      "scale": [1.95, 3.4, 1.95],
+      "color": "#4f5b72"
+    },
+    {
+      "id": "tower_ne",
+      "label": "North-East Watchtower",
+      "kind": "architecture",
+      "shape": "box",
+      "position": [6.65, 0, -5.2],
+      "rotation": [0, 0, 0],
+      "scale": [1.95, 3.4, 1.95],
+      "color": "#4f5b72"
+    },
+    {
+      "id": "tower_sw",
+      "label": "South-West Corner Tower",
+      "kind": "architecture",
+      "shape": "box",
+      "position": [-6.65, 0, 6.55],
+      "rotation": [0, 0, 0],
+      "scale": [1.9, 2.05, 1.9],
+      "color": "#4f5b72"
+    },
+    {
+      "id": "tower_se",
+      "label": "South-East Corner Tower",
+      "kind": "architecture",
+      "shape": "box",
+      "position": [6.65, 0, 6.55],
+      "rotation": [0, 0, 0],
+      "scale": [1.9, 2.05, 1.9],
+      "color": "#4f5b72"
+    },
+    {
+      "id": "exit_hall_west",
+      "label": "Exit Corridor West Wall",
+      "kind": "architecture",
+      "shape": "box",
+      "position": [-1.35, 0, -7.1],
+      "rotation": [0, 0, 0],
+      "scale": [0.7, 2.3, 3.4],
+      "color": "#4d586e"
+    },
+    {
+      "id": "exit_hall_east",
+      "label": "Exit Corridor East Wall",
+      "kind": "architecture",
+      "shape": "box",
+      "position": [1.35, 0, -7.1],
+      "rotation": [0, 0, 0],
+      "scale": [0.7, 2.3, 3.4],
+      "color": "#4d586e"
+    },
+    {
+      "id": "exit_hall_roof",
+      "label": "Exit Corridor Vault Roof",
+      "kind": "architecture",
+      "shape": "box",
+      "position": [0, 2.2, -7.1],
+      "rotation": [0, 0, 0],
+      "scale": [3.4, 0.5, 3.4],
+      "color": "#4d586e"
     },
     {
       "id": "pillar_west",
@@ -204,6 +364,28 @@
       "scale": [1, 1, 1],
       "color": "#ff9438",
       "lightIntensity": 2.8
+    },
+    {
+      "id": "gate_torch_east",
+      "label": "Gatehouse East Torch",
+      "kind": "light",
+      "shape": "light",
+      "position": [1.45, 1.85, -4.15],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "color": "#ff9b42",
+      "lightIntensity": 2.2
+    },
+    {
+      "id": "exit_corridor_light",
+      "label": "Exit Sanctuary Glow",
+      "kind": "light",
+      "shape": "light",
+      "position": [0, 1.65, -6.9],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "color": "#ffd882",
+      "lightIntensity": 2.4
     }
   ]
 }

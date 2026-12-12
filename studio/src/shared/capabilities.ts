@@ -51,7 +51,12 @@ export const ALLOWLISTED_STUDIO_ACTIONS: readonly StudioActionMeta[] = [
   {
     id: 'verify',
     label: 'Run Smoke Verification',
-    description: 'Run the project commands.verify smoke check (falling back to commands.linter) and record pass/fail status on the review ledger.',
+    description: 'Run the project commands.verify smoke check (falling back to commands.linter) plus stack-aware World & Asset parity audit, and record pass/fail status on the review ledger.',
+  },
+  {
+    id: 'parity-audit',
+    label: 'Audit World & Asset Parity',
+    description: 'Run stack-aware static & structural checks ensuring World & Scene data files, source code, and assets/ have zero drift or missing files.',
   },
   {
     id: 'linter',

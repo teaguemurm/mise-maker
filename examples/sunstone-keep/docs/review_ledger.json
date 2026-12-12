@@ -1,9 +1,53 @@
 {
   "version": 1,
-  "updated_at": "2026-12-12T09:59:28.328Z",
+  "updated_at": "2026-12-12T12:36:00.906Z",
   "tool_feedback": "",
   "general_feedback": "",
   "assets": {
+    "assets/audio/coin_pickup.ogg": {
+      "sha256": "8a91f969e932df709df80ee124d86a51389eed9b67f22e5e716bc2bbf60d8dab",
+      "modality": "audio",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-12T12:36:00.904Z"
+    },
+    "assets/audio/gate_open.ogg": {
+      "sha256": "4ab93bab96522d8eb109ff96dc57cb6765deb02448fe14c10472084be5bb2a0b",
+      "modality": "audio",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-12T12:36:00.904Z"
+    },
+    "assets/audio/impact_hit.ogg": {
+      "sha256": "f0e982611e97512fee5f777986b67e8b435434b601f94992ec044f7e89fb5acb",
+      "modality": "audio",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-12T12:36:00.904Z"
+    },
+    "assets/audio/sword_slash.ogg": {
+      "sha256": "276403e72c3b71c47bc24db3083970c23f8e5551ffa78f436f83483c56f3f0bb",
+      "modality": "audio",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-12T12:36:00.904Z"
+    },
     "assets/models/Textures/colormap.png": {
       "sha256": "2acae7ff27edbb52417c92beb6a741628b18c2052ca4a77741d70bc84b5bd5e9",
       "modality": "visual",

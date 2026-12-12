@@ -55,3 +55,10 @@ Read `capture.silentHotkey` (default `Backslash`) and `capture.pauseHotkey` (def
 1. Run `cargo test` (data invariants, reachability/overlap checks, asset path validation).
 2. Confirm `cargo run` launches cleanly from Mise Maker's **▶ Play** button.
 3. If `--capture-views` is wired, run it and visually inspect the generated frames in `docs/captures/`.
+
+---
+
+## Data-Driven Parity Enforcement (`verify` / `parity-audit`)
+- **Single Source of Truth for Worlds:** Author static world layout and placed entities in declarative data files (`data/levels/*.json` or `.ron`) rather than hardcoding literal world coordinates (e.g., `to_world(x, y)`) in Rust startup systems—whether your game places terrain, structures, lights, characters, interactables, or triggers—so **World & Scene** matches the live Bevy world 1:1.
+- **Explicit Opt-Outs for Pure Decor / VFX:** Annotate purely cosmetic ambient overlays or transient runtime VFX with `// @mise-decor` or `// @mise-fx`.
+- **Discoverable Assets on Disk:** Ensure every `asset_server.load("...")` path and every asset reference in `data/` resolves to a real file under `assets/`—enforced automatically by Mise Maker's `verify` and `parity-audit` actions.

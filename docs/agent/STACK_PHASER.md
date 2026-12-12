@@ -161,3 +161,10 @@ Forwarded errors appear in the Studio Console drawer (`stream: "browser"`), incr
 1. Run `npm run typecheck` and `npm run build` with zero errors.
 2. Confirm `data/*.json` files parse cleanly and drive real runtime values.
 3. Verify the game launches cleanly from Mise Maker's **▶ Play** button at `http://127.0.0.1:5175` and pressing `\` sends a capture straight into the **Captures** tab.
+
+---
+
+## Data-Driven Parity Enforcement (`verify` / `parity-audit`)
+- **Single Source of Truth for Worlds & Tuning:** Author static stage layout, tile layers, placed entities, sprite sheet definitions, and gameplay parameters in declarative files under `data/` (for example, JSON/Tiled maps, animation manifests, or physics/system configs) rather than hardcoding world placements in Phaser scenes, so **World & Scene** and other Studio tabs stay 1:1 with the running game.
+- **Discoverable Assets on Disk:** Store all playable sprites, textures, and audio as real files under `assets/` (loaded via `this.load.*`) rather than hiding them solely inside inline oscillators or procedural-only code.
+- Mise Maker's `verify` and `parity-audit` actions enforce asset and scene parity automatically.

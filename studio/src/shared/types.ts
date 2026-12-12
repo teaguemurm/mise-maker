@@ -313,6 +313,18 @@ export interface CameraBookmark {
   zoom: number;
 }
 
+export interface LevelNpcDef {
+  id: string;
+  name: string;
+  role?: string;
+  room_id: string;
+  x: number;
+  y: number;
+  elevation: number;
+  sprite_texture?: string;
+  dialogue_id?: string;
+}
+
 export interface LevelDef {
   id: string;
   name: string;
@@ -325,6 +337,7 @@ export interface LevelDef {
   secret_walls: SecretWallDef[];
   torches: TorchLightDef[];
   spawns: EnemySpawnDef[];
+  npcs?: LevelNpcDef[];
   pickups: PickupDef[];
   camera_bookmarks: CameraBookmark[];
 }

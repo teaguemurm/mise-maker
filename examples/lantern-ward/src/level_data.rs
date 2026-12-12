@@ -110,6 +110,24 @@ pub struct SpawnDef {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct NpcDef {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub role: String,
+    #[serde(default)]
+    pub room_id: String,
+    pub x: f32,
+    pub y: f32,
+    #[serde(default)]
+    pub elevation: i32,
+    #[serde(default)]
+    pub sprite_texture: String,
+    #[serde(default)]
+    pub dialogue_id: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PickupDef {
     pub id: String,
     pub kind: String,
@@ -138,6 +156,8 @@ pub struct LevelDef {
     pub torches: Vec<TorchDef>,
     #[serde(default)]
     pub spawns: Vec<SpawnDef>,
+    #[serde(default)]
+    pub npcs: Vec<NpcDef>,
     #[serde(default)]
     pub pickups: Vec<PickupDef>,
 }
@@ -259,6 +279,17 @@ mod tests {
         assert_eq!(level.gates.len(), 1);
         assert_eq!(level.secret_walls.len(), 1);
         assert_eq!(level.torches.len(), 3);
+        assert_eq!(level.npcs.len(), 1);
+        assert_eq!(level.npcs[0].id, "npc_mara");
+        for npc in &level.npcs {
+            if !npc.sprite_texture.is_empty() {
+                assert!(
+                    root.join("assets").join(&npc.sprite_texture).exists(),
+                    "Missing NPC sprite {}",
+                    npc.sprite_texture
+                );
+            }
+        }
 
         for room in &level.rooms {
             if !room.floor_texture.is_empty() {

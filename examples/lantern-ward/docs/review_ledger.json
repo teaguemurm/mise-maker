@@ -1,7 +1,8 @@
 {
   "version": 1,
-  "updated_at": "2026-12-10T14:08:14+00:00",
+  "updated_at": "2026-12-12T12:27:28.963Z",
   "tool_feedback": "",
+  "general_feedback": "",
   "assets": {
     "assets/audio/crypt_ambience.wav": {
       "sha256": "fb46ebcfc03127e8d24710deed4ac7ed84d0fd9dc45b9620895cb91d00d61c90",
@@ -12,14 +13,7 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00",
-      "cached_meta": {
-        "size_bytes": 599754,
-        "duration_sec": 3.4,
-        "sample_rate": 44100,
-        "channels": 2,
-        "peak_db": -13.7
-      }
+      "updated_at": "2026-12-10T13:48:42+00:00"
     },
     "assets/audio/door_unlock.ogg": {
       "sha256": "4ab93bab96522d8eb109ff96dc57cb6765deb02448fe14c10472084be5bb2a0b",
@@ -30,14 +24,7 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00",
-      "cached_meta": {
-        "size_bytes": 22848,
-        "duration_sec": 0.919,
-        "sample_rate": 48000,
-        "channels": 2,
-        "peak_db": null
-      }
+      "updated_at": "2026-12-10T13:48:42+00:00"
     },
     "assets/audio/pickup_signet.ogg": {
       "sha256": "8a91f969e932df709df80ee124d86a51389eed9b67f22e5e716bc2bbf60d8dab",
@@ -48,18 +35,11 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00",
-      "cached_meta": {
-        "size_bytes": 25394,
-        "duration_sec": 0.846,
-        "sample_rate": 48000,
-        "channels": 2,
-        "peak_db": null
-      }
+      "updated_at": "2026-12-10T13:48:42+00:00"
     },
     "assets/models/relic_chest.glb": {
       "sha256": "5f66c05e59c893c9411ad061914f2490fb11e8bcbff8fe63be652166f2c54e07",
-      "modality": "models",
+      "modality": "model",
       "status": "unreviewed",
       "tags": [],
       "note": "",
@@ -69,20 +49,30 @@
       "updated_at": "2026-12-10T13:48:42+00:00"
     },
     "assets/portraits/mara_innkeeper.png": {
-      "sha256": "a2cdc4c0d93cb189f525a00ae3f3fd078eb2dd4f7fac2d0c8bce57dbe43f031b",
+      "sha256": "f80f07cf03742f61f2b8bd548f91ae86a0d8e995da2da0250910e9ce986f6d2a",
       "modality": "visual",
-      "status": "approved",
+      "status": "re-review",
       "tags": [
         "cohesive-palette"
       ],
-      "note": "64x64 pixelize.py finish harmonizes nicely with Kenney Tiny Dungeon stonework.",
+      "note": "",
       "target_tier": "pixelize-cutout",
       "winner_candidate": null,
-      "previous_notes": [],
-      "updated_at": "2026-04-02T11:20:00.000Z"
+      "previous_notes": [
+        {
+          "status": "approved",
+          "tags": [
+            "cohesive-palette"
+          ],
+          "note": "64x64 pixelize.py finish harmonizes nicely with Kenney Tiny Dungeon stonework.",
+          "target_tier": "pixelize-cutout",
+          "updated_at": "2026-04-02T11:20:00.000Z"
+        }
+      ],
+      "updated_at": "2026-12-12T12:27:28.962Z"
     },
     "assets/portraits/relic_lantern.png": {
-      "sha256": "d5f109c40503fc9a0d0dbf1b35b9fb68c38ed49327e23fe484435e3d00343df2",
+      "sha256": "386b46f564241d2956bd6c2db39f2720af36a1aae4e635ced43095f1c6630d0d",
       "modality": "visual",
       "status": "unreviewed",
       "tags": [],
@@ -170,7 +160,6 @@
       "updated_at": "2026-12-10T13:48:43+00:00"
     }
   },
-  "general_feedback": "",
   "animation_reviews": {},
   "level_pins": [
     {
@@ -229,5 +218,6 @@
       "updated_at": "2026-04-02T11:24:00.000Z"
     }
   },
+  "perf_reviews": {},
   "custom_reviews": {}
 }

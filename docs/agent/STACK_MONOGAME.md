@@ -130,3 +130,10 @@ Drain `TryDequeue` inside `Update(GameTime)`:
 1. Run `dotnet test` (or `dotnet build` if no test project exists yet) with zero errors.
 2. Confirm `dotnet run` launches cleanly from Mise Maker's **▶ Play** button.
 3. Verify pressing `\` writes a PNG + `.meta.json` into `docs/captures/` that appears immediately in the **Captures** tab.
+
+---
+
+## Data-Driven Parity Enforcement (`verify` / `parity-audit`)
+- **Single Source of Truth for Worlds & Rules:** Author static level/board layout, placed entities, and gameplay definitions in declarative files under `data/` (for example, JSON/TOML maps, entity rosters, item/card tables, or rule sets) rather than hardcoding entity or tile instances in C# startup code, so **World & Scene** and **Tuning** stay 1:1 with the running game.
+- **Discoverable Assets on Disk:** Keep all playable sprites, textures, icons, and audio files as real files under `assets/` so the **Assets** tab and your `dotnet test` suite can inspect and verify every file on disk.
+- Mise Maker's `verify` and `parity-audit` actions enforce data-to-disk and code-to-disk parity automatically.

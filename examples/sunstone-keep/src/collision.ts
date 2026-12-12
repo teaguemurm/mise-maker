@@ -81,14 +81,15 @@ export class CourtyardCollisionWorld {
     const kind = (opts.kind || '').toLowerCase();
     const asset = (opts.asset || '').toLowerCase();
 
-    // Non-blocking decorative or collectible entities
+    // Non-blocking decorative, collectible, or high overhead architecture (lintels, roofs)
     if (
       kind === 'player' ||
       kind === 'enemy' ||
       kind === 'light' ||
       asset.includes('coin.glb') ||
       asset.includes('banner.glb') ||
-      opts.solid === false
+      opts.solid === false ||
+      group.position.y >= 1.35
     ) {
       return;
     }

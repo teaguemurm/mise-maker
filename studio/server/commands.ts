@@ -6,6 +6,7 @@ import type { ResolvedStudioContext } from './config.ts';
 import { resolveSafeFile } from './files.ts';
 import { type LedgerStateCache, recordLastVerify, rescanAssets } from './ledger.ts';
 import { readPipelinePayload } from './pipeline.ts';
+import { auditProjectParity, formatParityReport } from './sceneParity.ts';
 
 function runSpawn(
   cmd: string,
@@ -77,8 +78,12 @@ export async function runAllowlistedCommand(
         : ctx.config.commands?.linter || ctx.config.commands?.verify;
     const [cmd, ...args] = configured || ['cargo', 'test', '-p', 'game_data'];
     const r = await runSpawn(cmd, args, ctx.gameDir);
-    const ok = r.exitCode === 0;
-    const summaryText = (ok ? r.stdout : r.stderr || r.stdout)
+    const parity = kind === 'verify' ? auditProjectParity(ctx) : null;
+    const parityText = parity ? `\n${formatParityReport(parity)}` : '';
+    const ok = r.exitCode === 0 && (parity ? parity.ok : true);
+    const combinedOut = `${r.stdout}${parity && parity.ok ? parityText : ''}`;
+    const combinedErr = `${r.stderr}${parity && !parity.ok ? parityText : ''}`;
+    const summaryText = (ok ? combinedOut : combinedErr || combinedOut)
       .split(/\r?\n/)
       .filter((l) => l.trim().length > 0)
       .slice(-4)
@@ -87,13 +92,36 @@ export async function runAllowlistedCommand(
     recordLastVerify(ctx, cache, {
       ok,
       command: [cmd, ...args].join(' '),
-      exit_code: r.exitCode,
+      exit_code: ok ? 0 : r.exitCode || 1,
       duration_ms: r.durationMs,
       summary: summaryText || (ok ? 'Smoke verification passed' : `Exited with code ${r.exitCode}`),
       ran_at: new Date().toISOString(),
     });
-    return { action: kind, ok, ...r };
+    return {
+      action: kind,
+      ok,
+      ...r,
+      stdout: combinedOut,
+      stderr: combinedErr,
+      exitCode: ok ? 0 : r.exitCode || 1,
+      ...(parity ? { extra: { parity } } : {}),
+    };
   };
+
+  if (action === 'parity-audit') {
+    const t0 = Date.now();
+    const parity = auditProjectParity(ctx);
+    const formatted = formatParityReport(parity);
+    return {
+      action,
+      ok: parity.ok,
+      exitCode: parity.ok ? 0 : 1,
+      stdout: parity.ok ? formatted : '',
+      stderr: parity.ok ? '' : formatted,
+      durationMs: Date.now() - t0,
+      extra: { parity },
+    };
+  }
 
   if (action === 'verify') {
     return runVerifyLike('verify');

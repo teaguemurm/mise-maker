@@ -475,16 +475,22 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ ledgerApi, pipeline
           placeholder="Search assets or tags… (/)"
         />
         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-          {(['all', 'visual', 'audio', 'model'] as const).map((m) => (
-            <button
-              key={m}
-              className={modalityFilter === m ? 'active' : ''}
-              onClick={() => setModalityFilter(m)}
-              style={{ padding: '3px 7px', fontSize: 11, textTransform: 'capitalize' }}
-            >
-              {m}
-            </button>
-          ))}
+          {(['all', 'visual', 'audio', 'model'] as const).map((m) => {
+            const count =
+              m === 'all'
+                ? ledgerApi.items.length
+                : ledgerApi.items.filter((i) => i.modality === m).length;
+            return (
+              <button
+                key={m}
+                className={modalityFilter === m ? 'active' : ''}
+                onClick={() => setModalityFilter(m)}
+                style={{ padding: '3px 7px', fontSize: 11, textTransform: 'capitalize' }}
+              >
+                {m} ({count})
+              </button>
+            );
+          })}
         </div>
         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
           {(

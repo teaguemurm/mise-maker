@@ -15,3 +15,8 @@ Whenever you add, rename, or remove a capability in Mise Maker:
 
 ## 2. Two-Repo Boundary
 Never commit game-specific assets or game logic into `mise-maker` outside the four small flagship stack demo fixtures under `examples/` (TypeScript + Phaser, TypeScript + Three.js, C# + MonoGame, Rust + Bevy).
+
+## 3. Example Microgame World & Asset Parity (Zero Drift)
+Every flagship demo under `examples/` must pass Mise Maker's stack-aware parity auditor (`studio/server/sceneParity.ts`, enforced in `studio/server/examples.test.ts` and `verify` / `parity-audit`):
+- **Single Source of Truth for Worlds:** Never hardcode static walls, towers, arch lintels, lights, NPCs, or level spawns in runtime source files—author them in `data/scenes/*.json`, `data/levels/*.json`, or `data/boards/*.json` so **World & Scene** matches the live game 1:1. Annotate purely ephemeral VFX or base floor paving helpers with `// @mise-fx`, `// @mise-floor`, or `// @mise-decor`.
+- **Real Playable Assets Under `assets/`:** Every playable visual, audio, and 3D asset must exist as a real file under `assets/` (tracked in `assets/provenance.json` + `assets/CREDITS.md`) rather than inline-only procedural code, so the **Assets** tab exposes every modality for audition and review.

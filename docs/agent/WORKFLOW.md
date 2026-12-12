@@ -36,6 +36,18 @@ Respect `pipeline.config.json` strictly:
 2. **Respect Disabled Channels:** Never use a sourcing channel whose flag is `false` (e.g., do not invoke AI image/audio generation when `allow_ai_generation` is `false`).
 3. **Provenance & Credits:** Keep game assets under `assets/` and track external pack licenses in `assets/provenance.json` / `assets/CREDITS.md`.
 4. **Replace In-Place:** When revising an existing asset from review feedback, overwrite the existing file path in place (never create `_v2` duplicates). SHA-256 hashing automatically moves modified files to `re-review` while preserving `previous_notes`.
+5. **All Playable Assets Live Under `assets/`:** Put playable visual, audio, and 3D assets as real files under `assets/` (never hiding SFX solely inside inline procedural Web Audio oscillators or sprites solely inside hardcoded runtime drawing), so every asset the player sees or hears is inspectable and auditionable in the **Assets** tab.
+
+---
+
+## 3.5. Data-Driven Worlds & Automated Parity Enforcement (Zero Studio Drift)
+
+Mise Maker's **World & Scene** tab and **Assets** tab can only stay accurate when the game runtime treats `data/` and `assets/` as the **single source of truth**:
+
+- **Never hardcode static world geometry or placed entities in code:** Whenever a project uses declarative scene, level, tilemap, or board data (`data/scenes/*`, `data/levels/*`, `data/boards/*`, etc.), author all static world elements in data rather than in runtime source code—for example, environment geometry, props, lights, characters, interactables, or objectives depending on your genre.
+- **Keep live transforms and gameplay systems in sync:** Live SSE transform updates from **World & Scene** should update both rendered transforms and any runtime bounds/colliders derived from them.
+- **Explicit opt-outs for pure VFX / base surfaces:** Ephemeral runtime effects (e.g., particles, trails, transient UI indicators), base ground paving, or purely cosmetic overlays should be annotated with `// @mise-fx`, `// @mise-floor`, or `// @mise-decor`.
+- **Automated Enforcement (`verify` & `parity-audit`):** Running `verify` (or MCP `run_studio_action({ action: "parity-audit" })`) automatically runs Mise Maker's stack-aware parity auditor (`studio/server/sceneParity.ts`), failing verification if data/code reference missing assets, if inline-only audio exists with 0 audio files in `assets/`, or if hardcoded static world elements bypass the declarative data files.
 
 ---
 

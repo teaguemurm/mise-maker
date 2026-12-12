@@ -13,8 +13,12 @@ use mise_bridge::{MiseBridgePlugin, MiseBridgeState, PlayerTag};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-const MARA_LEVEL_X: f32 = 160.0;
-const MARA_LEVEL_Y: f32 = 212.0;
+fn primary_npc_world_pos(level: &LevelDef) -> Option<(String, Vec2)> {
+    level
+        .npcs
+        .first()
+        .map(|npc| (npc.name.clone(), to_world(npc.x, npc.y)))
+}
 
 #[derive(Resource)]
 struct ProceduralTextures {
@@ -434,7 +438,7 @@ fn spawn_level_geometry(
         ));
     }
 
-    // Hearth woven rug & warm brazier vignette in Broken Lantern Hearth
+    // @mise-decor Hearth woven rug vignette in Broken Lantern Hearth
     let rug_pos = to_world(144.0, 226.0);
     commands.spawn((
         WorldEntity,
@@ -464,7 +468,7 @@ fn spawn_level_geometry(
         Transform::from_xyz(rug_pos.x, rug_pos.y, 0.27),
     ));
 
-    // Raised Vault Threshold stone steps & sacred Relic Altar Pedestal
+    // @mise-decor Raised Vault Threshold stone steps & sacred Relic Altar Pedestal
     let step_pos = to_world(526.0, 240.0);
     commands.spawn((
         WorldEntity,
@@ -475,6 +479,7 @@ fn spawn_level_geometry(
         },
         Transform::from_xyz(step_pos.x, step_pos.y, 0.35),
     ));
+    // @mise-decor Relic altar dais under the spirit_lantern_relic pickup
     let altar_pos = to_world(648.0, 240.0);
     commands.spawn((
         WorldEntity,
@@ -764,36 +769,43 @@ fn spawn_level_geometry(
         ));
     }
 
-    // 6. Mara NPC in Hearth Room (with soft contact shadow + warm label)
-    let mara_pos = to_world(MARA_LEVEL_X, MARA_LEVEL_Y);
-    commands.spawn((
-        WorldEntity,
-        Sprite {
-            image: proc_tex.soft_shadow.clone(),
-            custom_size: Some(Vec2::new(28.0, 14.0)),
-            ..default()
-        },
-        Transform::from_xyz(mara_pos.x, mara_pos.y - 12.0, 3.6),
-    ));
-    commands.spawn((
-        WorldEntity,
-        Sprite {
-            image: asset_server.load("textures/mara_sprite.png"),
-            custom_size: Some(Vec2::splat(30.0)),
-            ..default()
-        },
-        Transform::from_xyz(mara_pos.x, mara_pos.y, 4.0),
-    ));
-    commands.spawn((
-        WorldEntity,
-        Text2d::new("Mara"),
-        TextFont {
-            font_size: 10.5,
-            ..default()
-        },
-        TextColor(Color::srgb(0.98, 0.82, 0.44)),
-        Transform::from_xyz(mara_pos.x, mara_pos.y + 22.0, 6.0),
-    ));
+    // 6. Data-driven NPCs from data/levels/sanctuary.json (e.g., Mara in Hearth Room)
+    for npc in &level.npcs {
+        let npc_pos = to_world(npc.x, npc.y);
+        let sprite_path = if npc.sprite_texture.is_empty() {
+            "textures/mara_sprite.png".to_string()
+        } else {
+            npc.sprite_texture.clone()
+        };
+        commands.spawn((
+            WorldEntity,
+            Sprite {
+                image: proc_tex.soft_shadow.clone(),
+                custom_size: Some(Vec2::new(28.0, 14.0)),
+                ..default()
+            },
+            Transform::from_xyz(npc_pos.x, npc_pos.y - 12.0, 3.6),
+        ));
+        commands.spawn((
+            WorldEntity,
+            Sprite {
+                image: asset_server.load(sprite_path),
+                custom_size: Some(Vec2::splat(30.0)),
+                ..default()
+            },
+            Transform::from_xyz(npc_pos.x, npc_pos.y, 4.0),
+        ));
+        commands.spawn((
+            WorldEntity,
+            Text2d::new(npc.name.clone()),
+            TextFont {
+                font_size: 10.5,
+                ..default()
+            },
+            TextColor(Color::srgb(0.98, 0.82, 0.44)),
+            Transform::from_xyz(npc_pos.x, npc_pos.y + 22.0, 6.0),
+        ));
+    }
 
     // 7. Patrol Guards (with translucent vision cone + alert badge)
     for sp in &level.spawns {
@@ -1728,15 +1740,17 @@ fn handle_interact_and_reload(
     };
     let p = ptf.translation.truncate();
 
-    // 1. Talk to Mara in the Hearth
-    if p.distance(to_world(MARA_LEVEL_X, MARA_LEVEL_Y)) < 56.0 {
-        let start = state
-            .dialogue
-            .as_ref()
-            .map(|d| d.start.clone())
-            .unwrap_or_else(|| "greeting".into());
-        enter_dialogue_node(&mut state, Some(start));
-        return;
+    // 1. Talk to NPC (Mara) from data/levels/sanctuary.json
+    if let Some((_, npc_w)) = primary_npc_world_pos(&state.level) {
+        if p.distance(npc_w) < 56.0 {
+            let start = state
+                .dialogue
+                .as_ref()
+                .map(|d| d.start.clone())
+                .unwrap_or_else(|| "greeting".into());
+            enter_dialogue_node(&mut state, Some(start));
+            return;
+        }
     }
 
     // 2. Pickups (Warden's Signet / Spirit Lantern Relic)
@@ -1842,11 +1856,13 @@ fn update_world_prompt_and_hud(
     if state.active_dialogue_node.is_none() && !state.has_relic {
         if let Ok(ptf) = player_q.get_single() {
             let p = ptf.translation.truncate();
-            let mara_w = to_world(MARA_LEVEL_X, MARA_LEVEL_Y);
-            if p.distance(mara_w) < 56.0 {
-                state.prompt_text = "[E] Talk to Mara".into();
-                state.prompt_world_pos = Some(mara_w + Vec2::new(0.0, 32.0));
-            } else {
+            if let Some((npc_name, npc_w)) = primary_npc_world_pos(&state.level) {
+                if p.distance(npc_w) < 56.0 {
+                    state.prompt_text = format!("[E] Talk to {npc_name}");
+                    state.prompt_world_pos = Some(npc_w + Vec2::new(0.0, 32.0));
+                }
+            }
+            if state.prompt_world_pos.is_none() {
                 for (tf, pk) in &pickup_q {
                     let wp = tf.translation.truncate();
                     if p.distance(wp) < 46.0 {

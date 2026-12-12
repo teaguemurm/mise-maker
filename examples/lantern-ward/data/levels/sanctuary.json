@@ -87,6 +87,19 @@
   "spawns": [
     { "id": "guard_nave_patrol", "enemy_id": "sanctuary_guard", "room_id": "outer_nave", "x": 384, "y": 240, "elevation": 0 }
   ],
+  "npcs": [
+    {
+      "id": "npc_mara",
+      "name": "Mara",
+      "role": "innkeeper",
+      "room_id": "hearth_room",
+      "x": 160,
+      "y": 212,
+      "elevation": 0,
+      "sprite_texture": "textures/mara_sprite.png",
+      "dialogue_id": "innkeeper_intro"
+    }
+  ],
   "pickups": [
     {
       "id": "warden_signet",

@@ -156,3 +156,11 @@ See `examples/sunstone-keep/src/main.ts` and `examples/sunstone-keep/src/miseBri
 1. Run `npm run typecheck` and `npm run build` with zero errors.
 2. Confirm `data/scenes/*.json` and any `assets/models/*.glb` load cleanly with no missing-mesh console errors.
 3. Verify the game launches from Mise Maker's **▶ Play** button (`http://127.0.0.1:5175`), pressing `\` sends a capture straight into **Captures**, and dragging an object in **World & Scene** updates the running 3D scene live.
+
+---
+
+## Data-Driven Parity Enforcement (`verify` / `parity-audit`)
+- **Single Source of Truth for Worlds:** Author all static world geometry and placed entities in your declarative scene files (`data/scenes/*.json`, loaded by `rebuildScene` or your equivalent scene builder) rather than hardcoding them in runtime scripts—for example, environment geometry, props, lights, characters, interactables, or objectives—so **World & Scene** and the live 3D game stay 1:1 identical and colliders live-sync on SSE transforms.
+- **Explicit Opt-Outs for Pure VFX / Base Surfaces:** Annotate purely ephemeral runtime VFX meshes (such as particles, trails, or transient indicators) or base procedural ground/backdrop helpers with `// @mise-fx` or `// @mise-floor`.
+- **Discoverable Assets on Disk:** Store playable audio/SFX as real `.ogg`/`.wav` files under `assets/audio/` (logged in `assets/provenance.json`) rather than hiding audio solely inside inline Web Audio oscillators, so the **Assets** tab exposes every visual, 3D, and audio asset for inspection and audition.
+- Mise Maker's `verify` and `parity-audit` actions enforce these rules automatically on every check.

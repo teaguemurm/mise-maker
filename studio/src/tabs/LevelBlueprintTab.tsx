@@ -56,7 +56,7 @@ interface CaptureItem {
   mtimeMs: number;
 }
 
-type EntityKind = 'player_spawn' | 'room' | 'wall' | 'gate' | 'secret' | 'torch' | 'spawn' | 'pickup';
+type EntityKind = 'player_spawn' | 'room' | 'wall' | 'gate' | 'secret' | 'torch' | 'spawn' | 'npc' | 'pickup';
 type LayerKey = Exclude<EntityKind, 'player_spawn'> | 'pin' | 'telemetry';
 
 const LAYER_LABELS: Array<{ key: LayerKey; label: string; color: string }> = [
@@ -66,6 +66,7 @@ const LAYER_LABELS: Array<{ key: LayerKey; label: string; color: string }> = [
   { key: 'secret', label: 'Secrets', color: '#58d1eb' },
   { key: 'torch', label: 'Lights', color: '#ff9438' },
   { key: 'spawn', label: 'Enemies', color: '#f85149' },
+  { key: 'npc', label: 'NPCs', color: '#f2c14e' },
   { key: 'pickup', label: 'Pickups', color: '#a371f7' },
   { key: 'pin', label: 'Pins', color: '#f0883e' },
   { key: 'telemetry', label: 'Playtest Trail', color: '#3fb950' },
@@ -108,6 +109,7 @@ function mutateBlueprintEntity(
   else if (kind === 'secret') next.secret_walls = mapArray(next.secret_walls) as LevelDef['secret_walls'];
   else if (kind === 'torch') next.torches = mapArray(next.torches) as LevelDef['torches'];
   else if (kind === 'spawn') next.spawns = mapArray(next.spawns) as LevelDef['spawns'];
+  else if (kind === 'npc') next.npcs = mapArray(next.npcs || []) as LevelDef['npcs'];
   else if (kind === 'pickup') next.pickups = mapArray(next.pickups) as LevelDef['pickups'];
   return next;
 }
@@ -128,8 +130,10 @@ function duplicateBlueprintEntity(lvl: LevelDef, kind: EntityKind, id: string, o
               ? 'torches'
               : kind === 'spawn'
                 ? 'spawns'
-                : 'pickups';
-  const arr = next[key] as unknown as Array<Record<string, unknown>>;
+                : kind === 'npc'
+                  ? 'npcs'
+                  : 'pickups';
+  const arr = (next[key] || []) as unknown as Array<Record<string, unknown>>;
   const idx = arr.findIndex((item) => item.id === id);
   if (idx < 0) return { next: lvl, newId: id };
 
@@ -161,6 +165,7 @@ function deleteBlueprintEntity(lvl: LevelDef, kind: EntityKind, id: string): Lev
   else if (kind === 'secret') next.secret_walls = next.secret_walls.filter((x) => x.id !== id);
   else if (kind === 'torch') next.torches = next.torches.filter((x) => x.id !== id);
   else if (kind === 'spawn') next.spawns = next.spawns.filter((x) => x.id !== id);
+  else if (kind === 'npc') next.npcs = (next.npcs || []).filter((x) => x.id !== id);
   else if (kind === 'pickup') next.pickups = next.pickups.filter((x) => x.id !== id);
   return next;
 }
@@ -193,6 +198,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
     secret: true,
     torch: true,
     spawn: true,
+    npc: true,
     pickup: true,
     pin: true,
     telemetry: true,
@@ -387,6 +393,17 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
         y: sp.y,
         elevation: sp.elevation,
         data: sp as unknown as Record<string, unknown>,
+      });
+    }
+    for (const npc of level.npcs || []) {
+      list.push({
+        kind: 'npc',
+        id: npc.id,
+        label: `${npc.name} (${npc.room_id.replace(/_/g, ' ')})`,
+        x: npc.x,
+        y: npc.y,
+        elevation: npc.elevation,
+        data: npc as unknown as Record<string, unknown>,
       });
     }
     for (const pk of level.pickups) {
@@ -1599,6 +1616,39 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
                   style={{ cursor: pinMode ? 'crosshair' : 'grab' }}
                   onPointerDown={(e) => startRoomEntityDrag(e, 'pickup', pk.id, pk.x, pk.y)}
                 />
+              );
+            })}
+
+          {/* NPCs */}
+          {visibleLayers.npc &&
+            (level.npcs || []).map((npc) => {
+              const pos = getDragXY('npc', npc.id, npc.x, npc.y);
+              const isSel = selected?.kind === 'entity' && selected.entityKind === 'npc' && selected.id === npc.id;
+              return (
+                <g
+                  key={npc.id}
+                  style={{ cursor: pinMode ? 'crosshair' : 'grab' }}
+                  onPointerDown={(e) => startRoomEntityDrag(e, 'npc', npc.id, npc.x, npc.y)}
+                >
+                  <circle
+                    cx={toSvgX(pos.x)}
+                    cy={toSvgY(pos.y)}
+                    r={11}
+                    fill="#f2c14e"
+                    stroke={isSel ? '#fff' : '#0a0c10'}
+                    strokeWidth={isSel ? 3 : 2}
+                  />
+                  <text
+                    x={toSvgX(pos.x) + 14}
+                    y={toSvgY(pos.y) + 4}
+                    fill="#ffe89e"
+                    fontSize="12"
+                    fontFamily="sans-serif"
+                    pointerEvents="none"
+                  >
+                    {npc.name}
+                  </text>
+                </g>
               );
             })}
 
