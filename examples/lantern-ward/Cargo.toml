@@ -11,6 +11,7 @@ brp = ["bevy/bevy_remote"]
 [dependencies]
 bevy = { version = "0.15", default-features = false, features = [
   "bevy_asset",
+  "bevy_audio",
   "bevy_core_pipeline",
   "bevy_render",
   "bevy_sprite",
@@ -19,6 +20,8 @@ bevy = { version = "0.15", default-features = false, features = [
   "bevy_winit",
   "default_font",
   "png",
+  "vorbis",
+  "wav",
   "x11",
 ] }
 serde = { version = "1", features = ["derive"] }

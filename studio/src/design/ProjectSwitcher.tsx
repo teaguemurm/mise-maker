@@ -28,13 +28,6 @@ function shortenPath(fullPath: string, defaultParentDir: string): string {
   return `…/${parts.slice(-2).join('/')}`;
 }
 
-function formatStrategyShort(strategy?: 'open-source' | 'generated' | 'mixed'): string | null {
-  if (strategy === 'open-source') return 'CC0';
-  if (strategy === 'generated') return 'Generated';
-  if (strategy === 'mixed') return 'Mixed';
-  return null;
-}
-
 function formatStackShort(stack?: NewGameEngine): string | null {
   if (stack === 'phaser') return 'Phaser';
   if (stack === 'three') return 'Three.js';
@@ -158,7 +151,6 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
               const userList = projectsApi.projects.filter((p) => !p.isExample);
               const demoList = projectsApi.projects.filter((p) => p.isExample);
               const renderItem = (p: (typeof projectsApi.projects)[number]) => {
-                const strat = formatStrategyShort(p.demo?.assetStrategy);
                 const stackLabel = formatStackShort(p.demo?.stack);
                 return (
                   <div
@@ -221,22 +213,6 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
                               }}
                             >
                               {stackLabel}
-                            </span>
-                          )}
-                          {strat && (
-                            <span
-                              className="mono"
-                              style={{
-                                fontSize: 9.5,
-                                padding: '0 5px',
-                                borderRadius: 4,
-                                background: 'var(--bg-elevated)',
-                                border: '1px solid var(--border-subtle)',
-                                color: 'var(--text-secondary)',
-                                flexShrink: 0,
-                              }}
-                            >
-                              {strat}
                             </span>
                           )}
                           {p.demoDirty && (

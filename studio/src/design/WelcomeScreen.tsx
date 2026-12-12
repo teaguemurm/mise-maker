@@ -11,13 +11,6 @@ export interface WelcomeScreenProps {
   onRequestResetDemo?: (project: ProjectSummary) => void;
 }
 
-function formatStrategyBadge(strategy?: 'open-source' | 'generated' | 'mixed'): { label: string; className: string } | null {
-  if (strategy === 'open-source') return { label: 'Open-Source CC0', className: 'pill pill-approved' };
-  if (strategy === 'generated') return { label: 'AI-Generated', className: 'pill pill-edit' };
-  if (strategy === 'mixed') return { label: 'Mixed Pipeline', className: 'pill pill-unreviewed' };
-  return null;
-}
-
 function formatStackBadge(stack?: NewGameEngine): string | null {
   if (stack === 'phaser') return 'TS + Phaser';
   if (stack === 'three') return 'TS + Three.js';
@@ -241,7 +234,6 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(215px, 1fr))', gap: 8 }}>
               {bundledDemos.map((p) => {
-                const badge = formatStrategyBadge(p.demo?.assetStrategy);
                 const stackLabel = formatStackBadge(p.demo?.stack);
                 return (
                   <div
@@ -295,13 +287,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                             </span>
                           )}
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
-                          {badge && (
-                            <span className={badge.className} style={{ fontSize: 9.5, padding: '1px 6px', whiteSpace: 'nowrap' }}>
-                              {badge.label}
-                            </span>
-                          )}
-                          {p.demoDirty && (
+                        {p.demoDirty && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
                             <span
                               className="mono"
                               style={{
@@ -314,8 +301,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                             >
                               Modified
                             </span>
-                          )}
-                        </div>
+                          </div>
+                        )}
                         <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
                           {p.demo?.tagline || p.genre}
                         </span>

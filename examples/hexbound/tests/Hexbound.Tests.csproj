@@ -13,5 +13,6 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../src/DataModels.cs" Link="DataModels.cs" />
+    <Compile Include="../src/TacticsEngine.cs" Link="TacticsEngine.cs" />
   </ItemGroup>
 </Project>

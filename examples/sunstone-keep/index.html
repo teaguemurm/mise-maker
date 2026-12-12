@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Sunstone Keep (3D) — TypeScript + Three.js Demo</title>
+    <title>Sunstone Keep (3D) — Action-Adventure Microgame</title>
     <style>
       * { box-sizing: border-box; }
       html, body {
@@ -15,6 +15,7 @@
         background: #0d1117;
         color: #e6edf3;
         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        user-select: none;
       }
       #viewport { width: 100vw; height: 100vh; display: block; }
       #hud {
@@ -24,64 +25,218 @@
         right: 12px;
         display: flex;
         justify-content: space-between;
-        align-items: center;
+        align-items: flex-start;
         pointer-events: none;
         gap: 12px;
+        z-index: 20;
       }
       .hud-card {
         pointer-events: auto;
-        background: rgba(13, 17, 23, 0.84);
+        background: rgba(13, 18, 28, 0.88);
         border: 1px solid rgba(255, 255, 255, 0.14);
-        border-radius: 8px;
-        padding: 7px 12px;
+        backdrop-filter: blur(8px);
+        border-radius: 10px;
+        padding: 9px 14px;
         font-size: 12px;
         display: flex;
         align-items: center;
+        gap: 12px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      }
+      .hud-stack {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 5px;
+        max-width: 520px;
+      }
+      .hud-row {
+        display: flex;
+        align-items: center;
         gap: 10px;
+        flex-wrap: wrap;
+      }
+      .stat-pill {
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 999px;
+        padding: 2px 9px;
+        font-size: 11.5px;
+        font-weight: 600;
+      }
+      .stat-hearts { color: #ff6b6b; letter-spacing: 2px; }
+      .stat-coins { color: #ffd43b; }
+      .stat-relic { color: #58d1eb; }
+      #objective-text {
+        font-size: 12.5px;
+        color: #f6d57a;
+        font-weight: 500;
       }
       button {
         background: #21262d;
         color: #e6edf3;
         border: 1px solid rgba(255, 255, 255, 0.18);
-        border-radius: 5px;
-        padding: 4px 9px;
+        border-radius: 6px;
+        padding: 5px 10px;
         font-size: 11.5px;
         cursor: pointer;
+        font-weight: 500;
       }
       button:hover { background: #30363d; }
-      #toast {
+      button.primary {
+        background: #d97724;
+        border-color: #f6b26b;
+        color: #fff;
+        padding: 8px 18px;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      button.primary:hover { background: #ea8834; }
+      #controls-bar {
         position: fixed;
-        bottom: 16px;
+        bottom: 14px;
         left: 50%;
         transform: translateX(-50%);
-        background: rgba(20, 26, 36, 0.92);
+        background: rgba(13, 18, 28, 0.82);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 999px;
+        padding: 6px 16px;
+        font-size: 11.5px;
+        color: #a9b7c9;
+        pointer-events: none;
+        z-index: 20;
+        white-space: nowrap;
+      }
+      #controls-bar strong { color: #e6edf3; }
+      #toast {
+        position: fixed;
+        top: 84px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(20, 26, 38, 0.94);
         border: 1px solid #f0883e;
         color: #f0f6fc;
-        padding: 6px 14px;
+        padding: 7px 16px;
         border-radius: 999px;
-        font-size: 12px;
+        font-size: 12.5px;
+        font-weight: 500;
         opacity: 0;
         transition: opacity 0.2s;
         pointer-events: none;
+        z-index: 25;
       }
       #toast.show { opacity: 1; }
+      #world-overlay {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        overflow: hidden;
+        z-index: 15;
+      }
+      .world-prompt {
+        position: absolute;
+        transform: translate(-50%, -100%);
+        background: rgba(12, 17, 26, 0.92);
+        border: 1.5px solid #f2c14e;
+        color: #ffe89e;
+        border-radius: 7px;
+        padding: 4px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+      }
+      .enemy-hp {
+        position: absolute;
+        transform: translate(-50%, -100%);
+        width: 58px;
+        height: 8px;
+        background: rgba(10, 12, 18, 0.9);
+        border: 1px solid rgba(255, 110, 100, 0.8);
+        border-radius: 4px;
+        overflow: hidden;
+      }
+      .enemy-hp-fill {
+        height: 100%;
+        background: linear-gradient(90deg, #e04842, #ff7b6b);
+        transition: width 0.12s ease;
+      }
+      .float-popup {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        font-size: 14px;
+        font-weight: 800;
+        text-shadow: 0 2px 5px rgba(0, 0, 0, 0.9);
+        white-space: nowrap;
+      }
+      #modal-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(6, 9, 16, 0.72);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        z-index: 40;
+      }
+      #modal-backdrop.open { display: flex; }
+      .modal-card {
+        background: rgba(16, 22, 35, 0.97);
+        border: 2px solid #f0b429;
+        border-radius: 14px;
+        padding: 24px 32px;
+        max-width: 420px;
+        text-align: center;
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
+      }
+      .modal-card h2 {
+        margin: 0 0 8px 0;
+        font-size: 24px;
+        color: #f6c954;
+      }
+      .modal-card p {
+        margin: 0 0 18px 0;
+        font-size: 13.5px;
+        color: #c8d5e8;
+        line-height: 1.5;
+      }
     </style>
   </head>
   <body>
     <div id="viewport"></div>
-    <div id="hud">
-      <div class="hud-card">
-        <strong>Sunstone Keep (3D)</strong>
-        <span style="color:#8b949e">WASD Move · Mouse Orbit · \ Capture</span>
-        <span id="live-badge" style="color:#3fb950">● Live Sync Ready</span>
-      </div>
-      <div class="hud-card">
-        <button id="btn-reload">Reload Scene</button>
-        <button id="btn-capture">Capture (\)</button>
-        <button id="btn-reset">Reset Hero</button>
+    <div id="world-overlay">
+      <div id="prompt-el" class="world-prompt" style="display:none"></div>
+      <div id="orc-hp-el" class="enemy-hp" style="display:none">
+        <div id="orc-hp-fill" class="enemy-hp-fill" style="width:100%"></div>
       </div>
     </div>
+    <div id="hud">
+      <div class="hud-card hud-stack">
+        <div class="hud-row">
+          <strong style="font-size:13.5px">Sunstone Keep</strong>
+          <span id="hearts-pill" class="stat-pill stat-hearts">♥♥♥</span>
+          <span id="coins-pill" class="stat-pill stat-coins">Coins: 0</span>
+          <span id="relic-pill" class="stat-pill stat-relic">Relic: Sealed</span>
+          <span id="live-badge" style="font-size:11px;color:#3fb950">● Live Sync Ready</span>
+        </div>
+        <div id="objective-text">Explore the courtyard, defeat the Sentry, and claim the Sunstone Chest [E].</div>
+      </div>
+      <div class="hud-card">
+        <button id="btn-cam">Follow Cam</button>
+        <button id="btn-reload">Reload Scene</button>
+        <button id="btn-capture">Capture (\)</button>
+        <button id="btn-reset">Reset</button>
+      </div>
+    </div>
+    <div id="controls-bar">
+      <strong>WASD</strong> Move · <strong>Space / Click</strong> Sword Slash · <strong>Shift</strong> Dash · <strong>E</strong> Open Chest · <strong>Drag</strong> Orbit · <strong>R</strong> Reset
+    </div>
     <div id="toast"></div>
+    <div id="modal-backdrop">
+      <div class="modal-card">
+        <h2 id="modal-title">COURTYARD CLEARED!</h2>
+        <p id="modal-body"></p>
+        <button id="btn-modal-replay" class="primary">Play Again [R]</button>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

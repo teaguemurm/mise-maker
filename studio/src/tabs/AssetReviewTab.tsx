@@ -889,27 +889,15 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ ledgerApi, pipeline
       onChange={(patch) => void ledgerApi.setAssetVerdict({ key: selected.key, ...patch })}
       extra={
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {selectedProv && (
-            <div
-              style={{
-                padding: 8,
-                background: 'var(--bg-input)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: 5,
-                fontSize: 11,
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-                <strong style={{ color: 'var(--accent-cyan)' }}>{selectedProv.pack_name || selectedProv.source_type}</strong>
-                <span className="pill pill-approved" style={{ fontSize: 9 }}>{selectedProv.license}</span>
-              </div>
-              <div style={{ color: 'var(--text-secondary)' }}>Author: {selectedProv.author}</div>
-            </div>
-          )}
           <Disclosure title="Technical Details">
             <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: 4 }}>
               <div>Path: {selected.key}</div>
               <div>Hash: {selected.sha256.slice(0, 12)}</div>
+              {selectedProv && (
+                <div>
+                  Source: {selectedProv.pack_name || selectedProv.source_type} ({selectedProv.license}) · Author: {selectedProv.author}
+                </div>
+              )}
               {selected.modality === 'visual' && (
                 <div>
                   Mode: {String(selected.meta?.mode ?? '—')} · Colors: {String(selected.meta?.colors ?? '—')} · Alpha:{' '}
