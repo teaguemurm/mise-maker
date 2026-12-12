@@ -29,6 +29,8 @@ export interface NewGameModalProps {
   projectsApi: ProjectsApi;
   activeGameDir: string;
   onSwitchProject: (gameDir: string) => Promise<void>;
+  inline?: boolean;
+  backLabel?: string;
 }
 
 const STEP_LABELS = ['1. Basics & Stack', '2. Art & Assets', '3. Milestone, Refs & Pitch'];
@@ -56,6 +58,8 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
   projectsApi,
   activeGameDir,
   onSwitchProject,
+  inline = false,
+  backLabel = '← Back',
 }) => {
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [form, setForm] = useState<CreateProjectRequest>(() =>
@@ -370,7 +374,15 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
   const referenceFiles = form.referenceFiles || [];
 
   return (
-    <ModalShell onClose={onClose} ariaLabel="Create New Game" width={720} maxHeight="88vh" zIndex={110}>
+    <ModalShell
+      onClose={onClose}
+      ariaLabel="Create New Game"
+      width={720}
+      maxHeight={inline ? '92vh' : '88vh'}
+      zIndex={110}
+      inline={inline}
+      dataTestId="new-game-modal"
+    >
         {/* Modal Header */}
         <div
           style={{
@@ -392,8 +404,12 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                 : 'Configure your folder, flagship stack, asset sourcing, and references; get a harness-agnostic kickoff prompt.'}
             </span>
           </div>
-          <button className="ghost" onClick={onClose} style={{ padding: '4px 8px', fontSize: 12 }}>
-            Close <span className="kbd">Esc</span>
+          <button
+            className="ghost"
+            onClick={onClose}
+            style={{ padding: '4px 8px', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
+          >
+            {inline ? backLabel : 'Close'} <span className="kbd">Esc</span>
           </button>
         </div>
 
@@ -404,7 +420,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
               display: 'flex',
               gap: 6,
               padding: '10px 18px',
-              background: '#0e1016',
+              background: 'var(--bg-base)',
               borderBottom: '1px solid var(--border-subtle)',
               flexShrink: 0,
             }}

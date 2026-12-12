@@ -6,12 +6,14 @@ import type { McpStatusApi } from './useMcpStatus.ts';
 import type { OnboardingApi } from './useOnboarding.ts';
 import type { ProjectsApi } from './useProjects.ts';
 import { useTheme } from './useTheme.ts';
-import { MISE_TAGLINE, WelcomeSetupWizard } from './WelcomeSetupWizard.tsx';
+import { MISE_TAGLINE, WelcomeSetupWizard, type WizardStep } from './WelcomeSetupWizard.tsx';
 
 export interface WelcomeScreenProps {
   projectsApi: ProjectsApi;
   onboarding: OnboardingApi;
   mcpStatusApi: McpStatusApi;
+  wizardStep: WizardStep;
+  onWizardStepChange: (step: WizardStep) => void;
   onOpenNewGame: () => void;
   onOpenAttachProject: () => void;
   onSwitchProject: (gameDir: string) => Promise<void>;
@@ -32,6 +34,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   projectsApi,
   onboarding,
   mcpStatusApi,
+  wizardStep,
+  onWizardStepChange,
   onOpenNewGame,
   onOpenAttachProject,
   onSwitchProject,
@@ -50,6 +54,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         mcpStatusApi={mcpStatusApi}
         toolRoot={projectsApi.toolRoot}
         bundledDemos={bundledDemos}
+        step={wizardStep}
+        onStepChange={onWizardStepChange}
         onStartGuidedDemo={onStartGuidedDemo}
         onSwitchProject={onSwitchProject}
         onOpenNewGame={onOpenNewGame}
@@ -120,7 +126,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 type="button"
                 data-testid="welcome-reopen-setup-btn"
                 className="ghost"
-                onClick={onboarding.reopenWelcomeSetup}
+                onClick={() => {
+                  onWizardStepChange(1);
+                  onboarding.reopenWelcomeSetup();
+                }}
                 title="Reopen the 3-step first-launch setup guide"
                 style={{
                   fontSize: 11.5,

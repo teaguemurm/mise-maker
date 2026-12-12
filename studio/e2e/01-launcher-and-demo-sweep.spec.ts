@@ -38,6 +38,14 @@ test.describe('Welcome Launcher & 3-Demo Full Tab Smoke Sweep', () => {
     await expect(page.getByTestId('wizard-step-3')).toBeVisible();
     await expect(page.getByTestId('welcome-start-guided-btn')).toBeVisible();
 
+    // Opening Create New Game from Step 3 swaps cleanly in-place (no card-on-card modal), and Esc returns to Step 3
+    await page.getByTestId('wizard-new-game-btn').click();
+    await expect(page.getByTestId('new-game-modal')).toBeVisible();
+    await expect(page.getByTestId('welcome-setup-wizard')).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('wizard-step-3')).toBeVisible();
+
     // Skip to Dashboard persists across reload, and Setup Guide reopens the wizard
     await page.getByTestId('welcome-skip-to-dashboard-btn').click();
     await expect(page.getByTestId('welcome-dashboard')).toBeVisible();

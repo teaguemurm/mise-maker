@@ -10,18 +10,21 @@ import { useTheme } from './useTheme.ts';
 
 export const MISE_TAGLINE = "Add the director's touch to your agents";
 
+export type WizardStep = 1 | 2 | 3;
+
 export interface WelcomeSetupWizardProps {
   onboarding: OnboardingApi;
   mcpStatusApi: McpStatusApi;
   toolRoot?: string;
   bundledDemos: ProjectSummary[];
+  step: WizardStep;
+  onStepChange: (step: WizardStep) => void;
   onStartGuidedDemo: (project: ProjectSummary) => Promise<void>;
   onSwitchProject: (gameDir: string) => Promise<void>;
   onOpenNewGame: () => void;
   onOpenAttachProject: () => void;
 }
 
-type WizardStep = 1 | 2 | 3;
 type McpTabId = 'claude' | 'http-json' | 'codex' | 'ask-agent' | 'stdio';
 
 const WIZARD_STEPS: Array<{ num: WizardStep; label: string }> = [
@@ -67,12 +70,13 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
   mcpStatusApi,
   toolRoot,
   bundledDemos,
+  step,
+  onStepChange,
   onStartGuidedDemo,
   onSwitchProject,
   onOpenNewGame,
   onOpenAttachProject,
 }) => {
-  const [step, setStep] = useState<WizardStep>(1);
   const [mcpTab, setMcpTab] = useState<McpTabId>('claude');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const { isLight, toggleTheme } = useTheme();
@@ -248,7 +252,7 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
                 type="button"
                 data-testid={`wizard-nav-step-${s.num}`}
                 className="ghost"
-                onClick={() => setStep(s.num)}
+                onClick={() => onStepChange(s.num)}
                 style={{
                   padding: '6px 10px',
                   justifyContent: 'flex-start',
@@ -651,10 +655,7 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
                     type="button"
                     data-testid="wizard-new-game-btn"
                     className="ghost"
-                    onClick={() => {
-                      onboarding.completeWelcomeSetup();
-                      onOpenNewGame();
-                    }}
+                    onClick={onOpenNewGame}
                     style={{ fontSize: 12, padding: '6px 11px', border: '1px solid var(--border-strong)' }}
                   >
                     + Create New Game
@@ -663,10 +664,7 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
                     type="button"
                     data-testid="wizard-attach-btn"
                     className="ghost"
-                    onClick={() => {
-                      onboarding.completeWelcomeSetup();
-                      onOpenAttachProject();
-                    }}
+                    onClick={onOpenAttachProject}
                     style={{ fontSize: 12, padding: '6px 11px', border: '1px solid var(--border-strong)' }}
                   >
                     Attach Existing Repo
@@ -693,7 +691,7 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
                   type="button"
                   data-testid="wizard-back-btn"
                   className="ghost"
-                  onClick={() => setStep((s) => (s > 1 ? ((s - 1) as WizardStep) : s))}
+                  onClick={() => onStepChange(step > 1 ? ((step - 1) as WizardStep) : step)}
                   style={{ fontSize: 12, padding: '6px 11px' }}
                 >
                   ← Back
@@ -711,7 +709,7 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
                   type="button"
                   data-testid="wizard-next-btn"
                   className="primary"
-                  onClick={() => setStep(2)}
+                  onClick={() => onStepChange(2)}
                   style={{ fontSize: 12.5, padding: '7px 15px' }}
                 >
                   Next: Connect Agent →
@@ -724,7 +722,7 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
                       type="button"
                       data-testid="wizard-skip-mcp-btn"
                       className="ghost"
-                      onClick={() => setStep(3)}
+                      onClick={() => onStepChange(3)}
                       style={{ fontSize: 12, padding: '6px 10px', color: 'var(--text-muted)' }}
                     >
                       Skip for now
@@ -734,7 +732,7 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
                     type="button"
                     data-testid="wizard-next-btn"
                     className="primary"
-                    onClick={() => setStep(3)}
+                    onClick={() => onStepChange(3)}
                     style={{ fontSize: 12.5, padding: '7px 15px' }}
                   >
                     {mcpConnected ? 'Continue: Pick a Project →' : 'Next: Pick a Project →'}

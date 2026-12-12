@@ -18,6 +18,8 @@ export interface AttachProjectModalProps {
   projectsApi: ProjectsApi;
   onSwitchProject: (gameDir: string) => Promise<void>;
   onAttached: (config: StudioConfig) => void;
+  inline?: boolean;
+  backLabel?: string;
 }
 
 export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
@@ -26,6 +28,8 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
   projectsApi,
   onSwitchProject,
   onAttached,
+  inline = false,
+  backLabel = '← Back',
 }) => {
   const [pathInput, setPathInput] = useState('');
   const [inspecting, setInspecting] = useState(false);
@@ -211,7 +215,15 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
   };
 
   return (
-    <ModalShell onClose={onClose} ariaLabel="Attach Existing Project" width={640} maxHeight="88vh" zIndex={110}>
+    <ModalShell
+      onClose={onClose}
+      ariaLabel="Attach Existing Project"
+      width={640}
+      maxHeight={inline ? '92vh' : '88vh'}
+      zIndex={110}
+      inline={inline}
+      dataTestId="attach-project-modal"
+    >
         <div
           style={{
             padding: '14px 18px',
@@ -227,8 +239,12 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
               Point Mise Maker at any existing game repository — auto-detects engine, assets, and data without modifying your code.
             </div>
           </div>
-          <button className="ghost" onClick={onClose} style={{ padding: '4px 8px', fontSize: 12 }}>
-            Close <span className="kbd">Esc</span>
+          <button
+            className="ghost"
+            onClick={onClose}
+            style={{ padding: '4px 8px', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
+          >
+            {inline ? backLabel : 'Close'} <span className="kbd">Esc</span>
           </button>
         </div>
 

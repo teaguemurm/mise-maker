@@ -15,6 +15,7 @@ import { usePipelineConfig } from './design/usePipelineConfig.ts';
 import { type ProjectsApi, useProjects } from './design/useProjects.ts';
 import { useReviewLedger } from './design/useReviewLedger.ts';
 import { WelcomeScreen } from './design/WelcomeScreen.tsx';
+import type { WizardStep } from './design/WelcomeSetupWizard.tsx';
 import type {
   CaptureHotkeyConfig,
   CommandResult,
@@ -232,6 +233,7 @@ export const App: React.FC = () => {
   const [removeTarget, setRemoveTarget] = useState<ProjectSummary | null>(null);
   const [resetDemoTarget, setResetDemoTarget] = useState<ProjectSummary | null>(null);
   const [workspaceResetNonce, setWorkspaceResetNonce] = useState(0);
+  const [welcomeWizardStep, setWelcomeWizardStep] = useState<WizardStep>(1);
   const projectsApi = useProjects();
   const mcpStatusApi = useMcpStatus();
   const onboarding = useOnboarding();
@@ -372,7 +374,20 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  const handleOpenNewGame = useCallback(() => {
+    onboarding.closeDrawer();
+    setAttachOpen(false);
+    setNewGameOpen(true);
+  }, [onboarding]);
+
+  const handleOpenAttachProject = useCallback(() => {
+    onboarding.closeDrawer();
+    setNewGameOpen(false);
+    setAttachOpen(true);
+  }, [onboarding]);
+
   const workspaceKey = config ? `${config.gameDir || config.project}::${workspaceResetNonce}` : 'launcher';
+  const welcomeBackLabel = onboarding.state.welcomeSetupCompleted ? '← Dashboard' : '← Back to Setup';
 
   return (
     <>
@@ -399,40 +414,72 @@ export const App: React.FC = () => {
           onboarding={onboarding}
           modalOpen={newGameOpen || attachOpen || Boolean(removeTarget) || Boolean(resetDemoTarget)}
           onSwitchProject={handleSwitchProject}
-          onOpenNewGame={() => setNewGameOpen(true)}
-          onOpenAttachProject={() => setAttachOpen(true)}
-          onRequestRemoveProject={(p) => setRemoveTarget(p)}
-          onRequestResetDemo={(p) => setResetDemoTarget(p)}
+          onOpenNewGame={handleOpenNewGame}
+          onOpenAttachProject={handleOpenAttachProject}
+          onRequestRemoveProject={(p) => {
+            onboarding.closeDrawer();
+            setRemoveTarget(p);
+          }}
+          onRequestResetDemo={(p) => {
+            onboarding.closeDrawer();
+            setResetDemoTarget(p);
+          }}
           updateCaptureConfig={updateCaptureConfig}
           updateTabsConfig={updateTabsConfig}
+        />
+      ) : newGameOpen ? (
+        <NewGameModal
+          open
+          inline
+          backLabel={welcomeBackLabel}
+          onClose={() => setNewGameOpen(false)}
+          projectsApi={projectsApi}
+          activeGameDir={projectsApi.activeGameDir}
+          onSwitchProject={handleSwitchProject}
+        />
+      ) : attachOpen ? (
+        <AttachProjectModal
+          open
+          inline
+          backLabel={welcomeBackLabel}
+          onClose={() => setAttachOpen(false)}
+          projectsApi={projectsApi}
+          onSwitchProject={handleSwitchProject}
+          onAttached={handleAttachedProject}
         />
       ) : (
         <WelcomeScreen
           projectsApi={projectsApi}
           onboarding={onboarding}
           mcpStatusApi={mcpStatusApi}
-          onOpenNewGame={() => setNewGameOpen(true)}
-          onOpenAttachProject={() => setAttachOpen(true)}
+          wizardStep={welcomeWizardStep}
+          onWizardStepChange={setWelcomeWizardStep}
+          onOpenNewGame={handleOpenNewGame}
+          onOpenAttachProject={handleOpenAttachProject}
           onSwitchProject={handleSwitchProject}
           onStartGuidedDemo={handleStartGuidedDemo}
           onRequestRemoveProject={(p) => setRemoveTarget(p)}
           onRequestResetDemo={(p) => setResetDemoTarget(p)}
         />
       )}
-      <NewGameModal
-        open={newGameOpen}
-        onClose={() => setNewGameOpen(false)}
-        projectsApi={projectsApi}
-        activeGameDir={config?.gameDir || projectsApi.activeGameDir}
-        onSwitchProject={handleSwitchProject}
-      />
-      <AttachProjectModal
-        open={attachOpen}
-        onClose={() => setAttachOpen(false)}
-        projectsApi={projectsApi}
-        onSwitchProject={handleSwitchProject}
-        onAttached={handleAttachedProject}
-      />
+      {config && (
+        <>
+          <NewGameModal
+            open={newGameOpen}
+            onClose={() => setNewGameOpen(false)}
+            projectsApi={projectsApi}
+            activeGameDir={config.gameDir || projectsApi.activeGameDir}
+            onSwitchProject={handleSwitchProject}
+          />
+          <AttachProjectModal
+            open={attachOpen}
+            onClose={() => setAttachOpen(false)}
+            projectsApi={projectsApi}
+            onSwitchProject={handleSwitchProject}
+            onAttached={handleAttachedProject}
+          />
+        </>
+      )}
       <RemoveProjectModal
         project={removeTarget}
         onClose={() => setRemoveTarget(null)}
