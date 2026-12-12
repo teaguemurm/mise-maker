@@ -723,28 +723,30 @@ export const NarrativeGraphCanvas: React.FC<NarrativeGraphCanvasProps> = ({
       {/* Slim Contextual Canvas Bar */}
       <div
         style={{
-          height: 38,
+          minHeight: 38,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 8,
-          padding: '0 10px',
+          flexWrap: 'wrap',
+          rowGap: 4,
+          columnGap: 6,
+          padding: '4px 10px',
           borderBottom: '1px solid var(--border-subtle)',
           background: 'var(--bg-panel)',
           flexShrink: 0,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', minWidth: 0 }}>
           {leftToolbar}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0, marginLeft: 'auto', minWidth: 0 }}>
           {rightToolbar}
           <button
             type="button"
             className={snapOn ? 'active' : 'ghost'}
             onClick={() => setSnapOn((s) => !s)}
-            style={{ fontSize: 11, padding: '3px 7px' }}
+            style={{ fontSize: 11, padding: '3px 7px', whiteSpace: 'nowrap' }}
             title="Snap dragged nodes to 16px grid (hold Shift to temporarily invert)"
           >
             Snap
@@ -753,7 +755,7 @@ export const NarrativeGraphCanvas: React.FC<NarrativeGraphCanvasProps> = ({
             type="button"
             className="ghost"
             onClick={fitToView}
-            style={{ fontSize: 11, padding: '3px 7px' }}
+            style={{ fontSize: 11, padding: '3px 7px', whiteSpace: 'nowrap' }}
             title="Fit all nodes into view"
           >
             Fit

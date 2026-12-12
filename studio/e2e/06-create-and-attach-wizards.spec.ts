@@ -47,10 +47,24 @@ test.describe('Create New Game & Attach Existing Project Wizards', () => {
       await expect(page.getByText(/Best for:/).first()).toBeVisible();
       await expect(page.locator('strong', { hasText: 'World & Scene' })).toBeVisible();
 
-      // Verify switching stacks works cleanly before settling on Phaser for the creation flow
-      await page.getByRole('button', { name: /TypeScript \+ Three\.js/i }).click();
+      // Verify switching stacks works cleanly and exposes aria-pressed before settling on Phaser
+      const threeBtn = page.getByRole('button', { name: /TypeScript \+ Three\.js/i });
+      const phaserBtn = page.getByRole('button', { name: /TypeScript \+ Phaser/i });
+      await threeBtn.click();
+      await expect(threeBtn).toHaveAttribute('aria-pressed', 'true');
       await page.getByRole('button', { name: /C# \+ MonoGame/i }).click();
-      await page.getByRole('button', { name: /TypeScript \+ Phaser/i }).click();
+      await phaserBtn.click();
+      await expect(phaserBtn).toHaveAttribute('aria-pressed', 'true');
+      await expect(threeBtn).toHaveAttribute('aria-pressed', 'false');
+
+      // Verify Optional Starter Labs expose aria-pressed cleanly (then toggle back off to keep default Core-only test)
+      await page.getByRole('button', { name: /Optional Starter Labs/i }).click();
+      const narrOptBtn = page.getByTestId('new-game-modal').getByRole('button', { name: /Narrative Graph/i });
+      await expect(narrOptBtn).toHaveAttribute('aria-pressed', 'false');
+      await narrOptBtn.click();
+      await expect(narrOptBtn).toHaveAttribute('aria-pressed', 'true');
+      await narrOptBtn.click();
+      await expect(narrOptBtn).toHaveAttribute('aria-pressed', 'false');
 
       await page
         .getByPlaceholder('e.g. Starlight Syndicate, Moss & Lantern, Orbital Salvage…')

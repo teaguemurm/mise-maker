@@ -618,6 +618,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                       <button
                         key={engId}
                         type="button"
+                        aria-pressed={selected}
                         onClick={() => selectEngine(engId)}
                         style={{
                           flexDirection: 'column',
@@ -669,6 +670,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                   return (
                     <button
                       type="button"
+                      aria-pressed={selected}
                       onClick={() => selectEngine('custom')}
                       style={{
                         flexDirection: 'column',
@@ -730,6 +732,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                         <button
                           key={opt.id}
                           type="button"
+                          aria-pressed={selected}
                           onClick={() => setForm((prev) => ({ ...prev, dataFormat: opt.id }))}
                           style={{
                             flexDirection: 'column',
@@ -787,6 +790,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                           <button
                             key={t.id}
                             type="button"
+                            aria-pressed={checked}
                             title={t.hint}
                             onClick={() => toggleOptionalTab(t.id)}
                             style={{

@@ -1048,33 +1048,64 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
             flexShrink: 0,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-            <strong style={{ fontSize: 13.5 }}>{graph.title}</strong>
-            <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-              {activeFile.rel}
-            </span>
-            {saveMsg && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              minWidth: 0,
+              flex: '1 1 100%',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, overflow: 'hidden' }}>
+              <strong style={{ fontSize: 13.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {graph.title}
+              </strong>
               <span
+                className="mono"
                 style={{
                   fontSize: 11,
-                  color: saveMsg.startsWith('Error') || saveMsg.startsWith('Fix')
-                    ? 'var(--status-redo)'
-                    : 'var(--accent-cyan)',
+                  color: 'var(--text-muted)',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
                 }}
               >
-                {saveMsg}
+                {activeFile.rel}
               </span>
-            )}
+              {saveMsg && (
+                <span
+                  style={{
+                    fontSize: 11,
+                    whiteSpace: 'nowrap',
+                    color: saveMsg.startsWith('Error') || saveMsg.startsWith('Fix')
+                      ? 'var(--status-redo)'
+                      : 'var(--accent-cyan)',
+                  }}
+                >
+                  {saveMsg}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              className="ghost"
+              style={{ fontSize: 11, padding: '3px 8px', whiteSpace: 'nowrap', flexShrink: 0 }}
+              onClick={() => void handleCopySetup()}
+            >
+              {copiedPrompt ? 'Copied!' : 'Setup Prompt'}
+            </button>
           </div>
 
-          <div style={{ display: 'flex', gap: 5, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 5, alignItems: 'center', flexWrap: 'wrap', flex: '1 1 100%' }}>
             {/* Mode Switcher */}
             <button
               type="button"
               data-testid="narr-mode-graph"
               className={viewMode === 'graph' ? 'active' : ''}
               onClick={() => setViewMode('graph')}
-              style={{ fontSize: 11.5 }}
+              style={{ fontSize: 11.5, padding: '4px 9px', whiteSpace: 'nowrap' }}
             >
               Flow Graph
             </button>
@@ -1083,7 +1114,7 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
               data-testid="narr-mode-play"
               className={viewMode === 'play' ? 'active' : ''}
               onClick={() => setViewMode('play')}
-              style={{ fontSize: 11.5 }}
+              style={{ fontSize: 11.5, padding: '4px 9px', whiteSpace: 'nowrap' }}
             >
               Playthrough
             </button>
@@ -1092,7 +1123,7 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
               data-testid="narr-mode-raw"
               className={viewMode === 'raw' ? 'active' : ''}
               onClick={() => setViewMode('raw')}
-              style={{ fontSize: 11.5 }}
+              style={{ fontSize: 11.5, padding: '4px 9px', whiteSpace: 'nowrap' }}
             >
               Raw Data
             </button>
@@ -1113,7 +1144,7 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
               className="ghost"
               disabled={!canUndo}
               onClick={handleUndo}
-              style={{ fontSize: 11.5, padding: '4px 7px' }}
+              style={{ fontSize: 11.5, padding: '4px 7px', whiteSpace: 'nowrap' }}
               title="Undo (Cmd/Ctrl+Z)"
             >
               Undo
@@ -1124,7 +1155,7 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
               className="ghost"
               disabled={!canRedo}
               onClick={handleRedo}
-              style={{ fontSize: 11.5, padding: '4px 7px' }}
+              style={{ fontSize: 11.5, padding: '4px 7px', whiteSpace: 'nowrap' }}
               title="Redo (Cmd/Ctrl+Shift+Z)"
             >
               Redo
@@ -1135,7 +1166,7 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
                 data-testid="narr-btn-discard"
                 className="ghost"
                 onClick={handleDiscard}
-                style={{ fontSize: 11.5, padding: '4px 7px', color: 'var(--text-muted)' }}
+                style={{ fontSize: 11.5, padding: '4px 7px', whiteSpace: 'nowrap', color: 'var(--text-muted)' }}
               >
                 Discard
               </button>
@@ -1146,18 +1177,10 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
               className={isDirty ? 'primary' : ''}
               disabled={!isDirty || saving || (viewMode === 'raw' && Boolean(rawParseError))}
               onClick={() => void handleSave()}
-              style={{ fontSize: 11.5 }}
+              style={{ fontSize: 11.5, padding: '4px 9px', whiteSpace: 'nowrap', marginLeft: 'auto' }}
               title="Save narrative file to disk (Cmd/Ctrl+S)"
             >
               {saving ? 'Saving…' : isDirty ? 'Save *' : 'Saved'}
-            </button>
-            <button
-              type="button"
-              className="ghost"
-              style={{ fontSize: 11.5 }}
-              onClick={() => void handleCopySetup()}
-            >
-              {copiedPrompt ? 'Copied!' : 'Setup Prompt'}
             </button>
           </div>
         </div>
@@ -1184,7 +1207,7 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
                       data-testid="narr-btn-add-node"
                       className="ghost"
                       onClick={handleToolbarAddNode}
-                      style={{ fontSize: 11, padding: '3px 8px' }}
+                      style={{ fontSize: 11, padding: '3px 8px', whiteSpace: 'nowrap' }}
                     >
                       + Node
                     </button>
@@ -1193,7 +1216,7 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
                       data-testid="narr-btn-auto-layout"
                       className="ghost"
                       onClick={handleAutoLayout}
-                      style={{ fontSize: 11, padding: '3px 8px' }}
+                      style={{ fontSize: 11, padding: '3px 8px', whiteSpace: 'nowrap' }}
                       title="Re-arrange all nodes cleanly into layered columns (undoable)"
                     >
                       Auto-Layout
@@ -1229,7 +1252,18 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
                   </>
                 }
                 rightToolbar={
-                  <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                  <span
+                    className="mono"
+                    title={`${graph.nodes.length} nodes · start: ${graph.startId}`}
+                    style={{
+                      fontSize: 10.5,
+                      color: 'var(--text-muted)',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      maxWidth: 160,
+                    }}
+                  >
                     {graph.nodes.length} nodes · start: {graph.startId}
                   </span>
                 }

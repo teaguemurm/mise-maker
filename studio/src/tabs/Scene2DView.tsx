@@ -84,6 +84,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
     }
   };
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const stageWrapRef = useRef<HTMLDivElement | null>(null);
   const ctxMenu = useContextMenu();
 
   useEffect(() => {
@@ -102,11 +103,12 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
 
   const bounds = useMemo(() => {
     if (objects.length === 0) return { minX: -160, minY: -120, maxX: 480, maxY: 360, w: 640, h: 480 };
-    const pad = 96;
-    const minX = Math.min(...objects.map((o) => o.position[0])) - pad;
-    const minY = Math.min(...objects.map((o) => o.position[1])) - pad;
-    const maxX = Math.max(...objects.map((o) => o.position[0])) + pad;
-    const maxY = Math.max(...objects.map((o) => o.position[1])) + pad;
+    const padX = 128;
+    const padY = 96;
+    const minX = Math.min(...objects.map((o) => o.position[0])) - padX;
+    const minY = Math.min(...objects.map((o) => o.position[1])) - padY;
+    const maxX = Math.max(...objects.map((o) => o.position[0])) + padX;
+    const maxY = Math.max(...objects.map((o) => o.position[1])) + padY;
     return {
       minX,
       minY,
@@ -116,6 +118,28 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
       h: Math.max(240, maxY - minY),
     };
   }, [objects]);
+
+  const svgWidth = Math.min(720, bounds.w);
+  const svgHeight = Math.min(500, bounds.h);
+
+  const fitToViewport = useCallback(() => {
+    const el = stageWrapRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const availW = Math.max(200, rect.width - 32);
+    const availH = Math.max(160, rect.height - 72);
+    const fit = Math.min(1, availW / Math.max(1, svgWidth), availH / Math.max(1, svgHeight));
+    setZoom(Math.max(0.35, Number(fit.toFixed(2))));
+  }, [svgWidth, svgHeight]);
+
+  const fitToViewportRef = useRef(fitToViewport);
+  fitToViewportRef.current = fitToViewport;
+
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => fitToViewportRef.current());
+    return () => window.cancelAnimationFrame(raf);
+  }, [fileRel]);
 
   const toSvgX = (x: number) => x - bounds.minX;
   const toSvgY = (y: number) => y - bounds.minY;
@@ -485,12 +509,28 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
         </div>
       </div>
 
-      <div style={{ flex: 1, minHeight: 0 }}>
-        <CanvasStage backdrop={backdrop} onBackdropChange={setBackdrop} zoom={zoom} onZoomChange={setZoom}>
+      <div ref={stageWrapRef} style={{ flex: 1, minHeight: 0 }}>
+        <CanvasStage
+          backdrop={backdrop}
+          onBackdropChange={setBackdrop}
+          zoom={zoom}
+          onZoomChange={setZoom}
+          toolbarExtra={
+            <button
+              type="button"
+              className="ghost"
+              onClick={fitToViewport}
+              style={{ fontSize: 11, padding: '3px 7px', whiteSpace: 'nowrap' }}
+              title="Fit entire 2D scene into viewport"
+            >
+              Fit
+            </button>
+          }
+        >
           <svg
             ref={svgRef}
-            width={Math.min(720, bounds.w)}
-            height={Math.min(500, bounds.h)}
+            width={svgWidth}
+            height={svgHeight}
             viewBox={`0 0 ${bounds.w} ${bounds.h}`}
             onClick={async (e) => {
               if (!pinMode || !sceneDoc) return;
