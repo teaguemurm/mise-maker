@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Disclosure } from './Disclosure.tsx';
+import { ModalShell } from './ModalShell.tsx';
 import {
   AUDIO_DEFAULT_TIERS,
   AUDIO_SCOPE_OPTIONS,
@@ -369,34 +370,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
   const referenceFiles = form.referenceFiles || [];
 
   return (
-    <div
-      onClick={onClose}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 110,
-        background: 'rgba(5, 7, 10, 0.78)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 16,
-      }}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          width: 720,
-          maxWidth: '94vw',
-          maxHeight: '88vh',
-          background: 'var(--bg-panel)',
-          border: '1px solid var(--border-strong)',
-          borderRadius: 'var(--radius-lg)',
-          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.6)',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-        }}
-      >
+    <ModalShell onClose={onClose} ariaLabel="Create New Game" width={720} maxHeight="88vh" zIndex={110}>
         {/* Modal Header */}
         <div
           style={{
@@ -609,7 +583,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                           textAlign: 'left',
                           borderRadius: 'var(--radius-md)',
                           background: selected ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                          borderColor: selected ? 'rgba(240, 136, 62, 0.55)' : 'var(--border-subtle)',
+                          borderColor: selected ? 'var(--accent-border)' : 'var(--border-subtle)',
                         }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 6 }}>
@@ -623,7 +597,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                                 fontWeight: 600,
                                 padding: '1px 6px',
                                 borderRadius: 999,
-                                background: selected ? 'rgba(240, 136, 62, 0.16)' : 'var(--bg-panel)',
+                                background: selected ? 'var(--accent-soft)' : 'var(--bg-panel)',
                                 color: selected ? 'var(--accent)' : 'var(--text-muted)',
                                 border: '1px solid var(--border-subtle)',
                               }}
@@ -660,7 +634,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                         textAlign: 'left',
                         borderRadius: 'var(--radius-md)',
                         background: selected ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                        borderColor: selected ? 'rgba(240, 136, 62, 0.55)' : 'var(--border-subtle)',
+                        borderColor: selected ? 'var(--accent-border)' : 'var(--border-subtle)',
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', width: '100%', gap: 8, flexWrap: 'wrap' }}>
@@ -721,7 +695,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                             textAlign: 'left',
                             borderRadius: 'var(--radius-md)',
                             background: selected ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                            borderColor: selected ? 'rgba(240, 136, 62, 0.55)' : 'var(--border-subtle)',
+                            borderColor: selected ? 'var(--accent-border)' : 'var(--border-subtle)',
                           }}
                         >
                           <strong style={{ fontSize: 12, color: selected ? 'var(--accent)' : 'var(--text-primary)' }}>
@@ -776,7 +750,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                               padding: '4px 9px',
                               borderRadius: 'var(--radius-sm)',
                               background: checked ? 'var(--accent-soft)' : 'var(--bg-panel)',
-                              borderColor: checked ? 'rgba(240, 136, 62, 0.55)' : 'var(--border-subtle)',
+                              borderColor: checked ? 'var(--accent-border)' : 'var(--border-subtle)',
                               color: checked ? 'var(--accent)' : 'var(--text-secondary)',
                               fontWeight: checked ? 600 : 400,
                             }}
@@ -895,7 +869,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                           textAlign: 'left',
                           borderRadius: 'var(--radius-md)',
                           background: enabled ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                          borderColor: enabled ? 'rgba(240, 136, 62, 0.5)' : 'var(--border-subtle)',
+                          borderColor: enabled ? 'var(--accent-border)' : 'var(--border-subtle)',
                         }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
@@ -973,7 +947,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                           textAlign: 'left',
                           borderRadius: 'var(--radius-md)',
                           background: selected ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                          borderColor: selected ? 'rgba(240, 136, 62, 0.55)' : 'var(--border-subtle)',
+                          borderColor: selected ? 'var(--accent-border)' : 'var(--border-subtle)',
                         }}
                       >
                         <strong style={{ fontSize: 12, color: selected ? 'var(--accent)' : 'var(--text-primary)' }}>
@@ -1015,7 +989,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                           textAlign: 'left',
                           borderRadius: 'var(--radius-md)',
                           background: selected ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                          borderColor: selected ? 'rgba(240, 136, 62, 0.55)' : 'var(--border-subtle)',
+                          borderColor: selected ? 'var(--accent-border)' : 'var(--border-subtle)',
                         }}
                       >
                         <strong style={{ fontSize: 11.5, color: selected ? 'var(--accent)' : 'var(--text-primary)' }}>
@@ -1062,7 +1036,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                           textAlign: 'left',
                           borderRadius: 'var(--radius-md)',
                           background: selected ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                          borderColor: selected ? 'rgba(240, 136, 62, 0.55)' : 'var(--border-subtle)',
+                          borderColor: selected ? 'var(--accent-border)' : 'var(--border-subtle)',
                         }}
                       >
                         <strong style={{ fontSize: 11.5, color: selected ? 'var(--accent)' : 'var(--text-primary)' }}>
@@ -1523,7 +1497,6 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
             </>
           )}
         </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 };

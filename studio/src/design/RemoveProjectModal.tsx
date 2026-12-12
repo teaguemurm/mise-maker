@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { ProjectSummary, RemoveProjectResponse } from '../shared/types.ts';
+import { ModalShell } from './ModalShell.tsx';
 import { useHotkeys } from './useHotkeys.ts';
 import type { ProjectsApi } from './useProjects.ts';
 
@@ -49,36 +50,7 @@ export const RemoveProjectModal: React.FC<RemoveProjectModalProps> = ({
   };
 
   return (
-    <div
-      onClick={onClose}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 120,
-        background: 'rgba(5, 7, 10, 0.78)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 16,
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="remove-project-title"
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          width: 480,
-          maxWidth: '94vw',
-          background: 'var(--bg-panel)',
-          border: '1px solid var(--border-strong)',
-          borderRadius: 'var(--radius-lg)',
-          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.6)',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-        }}
-      >
+    <ModalShell onClose={onClose} ariaLabelledBy="remove-project-title" width={480} zIndex={120}>
         <div
           style={{
             padding: '14px 18px',
@@ -125,8 +97,8 @@ export const RemoveProjectModal: React.FC<RemoveProjectModalProps> = ({
               style={{
                 padding: '8px 10px',
                 borderRadius: 'var(--radius-sm)',
-                background: 'rgba(240, 136, 62, 0.1)',
-                border: '1px solid rgba(240, 136, 62, 0.35)',
+                background: 'var(--accent-soft)',
+                border: '1px solid var(--accent-border)',
                 color: 'var(--accent)',
                 fontSize: 11.5,
               }}
@@ -196,7 +168,6 @@ export const RemoveProjectModal: React.FC<RemoveProjectModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 };

@@ -128,7 +128,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
                 <strong style={{ fontSize: 15, color: 'var(--accent-text)' }}>+ Create New Game</strong>
-                <span className="pill pill-approved" style={{ fontSize: 10.5 }}>TS + Phaser / Bevy</span>
+                <span className="pill pill-approved" style={{ fontSize: 10.5 }}>4 Flagship Stacks</span>
               </div>
               <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
                 Scaffold <span className="mono">studio.config.json</span>, <span className="mono">AGENTS.md</span>,{' '}

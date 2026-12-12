@@ -173,7 +173,7 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
                         padding: '7px 9px',
                         borderRadius: 'var(--radius-sm)',
                         textAlign: 'left',
-                        border: p.active ? '1px solid rgba(240, 136, 62, 0.45)' : '1px solid transparent',
+                        border: p.active ? '1px solid var(--accent-border)' : '1px solid transparent',
                       }}
                     >
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
@@ -222,7 +222,7 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
                                 fontSize: 9,
                                 padding: '0 4px',
                                 borderRadius: 4,
-                                background: 'rgba(240, 136, 62, 0.14)',
+                                background: 'var(--accent-soft)',
                                 color: 'var(--accent)',
                                 flexShrink: 0,
                               }}

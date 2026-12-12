@@ -1461,12 +1461,12 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
                     y={toSvgY(pos.y + r.height)}
                     width={r.width}
                     height={r.height}
-                    fill={r.elevation > 0 ? 'rgba(240, 136, 62, 0.18)' : 'rgba(104, 116, 139, 0.18)'}
+                    fill={r.elevation > 0 ? 'rgba(244, 196, 48, 0.18)' : 'rgba(104, 116, 139, 0.18)'}
                     stroke={
                       isSel
-                        ? '#f0883e'
+                        ? '#f4c430'
                         : rev && rev.status !== 'unreviewed'
-                          ? '#58d1eb'
+                          ? '#4ecdc4'
                           : r.elevation > 0
                             ? '#d29922'
                             : '#3e475c'

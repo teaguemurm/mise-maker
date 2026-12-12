@@ -189,8 +189,8 @@ const FieldNode: React.FC<FieldNodeProps> = ({
           gap: 10,
           padding: '5px 8px',
           borderRadius: 'var(--radius-sm)',
-          background: dirty ? 'rgba(240, 136, 62, 0.08)' : 'transparent',
-          border: `1px solid ${dirty ? 'rgba(240, 136, 62, 0.35)' : 'transparent'}`,
+          background: dirty ? 'var(--accent-soft)' : 'transparent',
+          border: `1px solid ${dirty ? 'var(--accent-border)' : 'transparent'}`,
         }}
       >
         <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
@@ -225,8 +225,8 @@ const FieldNode: React.FC<FieldNodeProps> = ({
           gap: 10,
           padding: '6px 8px',
           borderRadius: 'var(--radius-sm)',
-          background: dirty ? 'rgba(240, 136, 62, 0.08)' : 'transparent',
-          border: `1px solid ${dirty ? 'rgba(240, 136, 62, 0.35)' : 'transparent'}`,
+          background: dirty ? 'var(--accent-soft)' : 'transparent',
+          border: `1px solid ${dirty ? 'var(--accent-border)' : 'transparent'}`,
           cursor: 'pointer',
         }}
       >
@@ -263,8 +263,8 @@ const FieldNode: React.FC<FieldNodeProps> = ({
           gap: multiline ? 5 : 10,
           padding: '5px 8px',
           borderRadius: 'var(--radius-sm)',
-          background: dirty ? 'rgba(240, 136, 62, 0.08)' : 'transparent',
-          border: `1px solid ${dirty ? 'rgba(240, 136, 62, 0.35)' : 'transparent'}`,
+          background: dirty ? 'var(--accent-soft)' : 'transparent',
+          border: `1px solid ${dirty ? 'var(--accent-border)' : 'transparent'}`,
         }}
       >
         <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
@@ -327,8 +327,8 @@ const FieldNode: React.FC<FieldNodeProps> = ({
           gap: 10,
           padding: '5px 8px',
           borderRadius: 'var(--radius-sm)',
-          background: dirty ? 'rgba(240, 136, 62, 0.08)' : 'transparent',
-          border: `1px solid ${dirty ? 'rgba(240, 136, 62, 0.35)' : 'transparent'}`,
+          background: dirty ? 'var(--accent-soft)' : 'transparent',
+          border: `1px solid ${dirty ? 'var(--accent-border)' : 'transparent'}`,
         }}
       >
         <div style={{ display: 'flex', flexDirection: 'column' }}>
@@ -439,7 +439,7 @@ const FieldNode: React.FC<FieldNodeProps> = ({
                     justifyContent: 'space-between',
                     padding: '7px 10px',
                     background: 'var(--bg-panel)',
-                    border: `1px solid ${itemDirty ? 'rgba(240, 136, 62, 0.45)' : 'var(--border-subtle)'}`,
+                    border: `1px solid ${itemDirty ? 'var(--accent-border)' : 'var(--border-subtle)'}`,
                     borderRadius: 'var(--radius-sm)',
                     textAlign: 'left',
                   }}

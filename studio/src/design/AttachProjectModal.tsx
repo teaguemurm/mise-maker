@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Disclosure } from './Disclosure.tsx';
+import { ModalShell } from './ModalShell.tsx';
 import { ENGINE_PRESETS, GENRE_PRESETS } from '../shared/projectPresets.ts';
 import type {
   AttachProjectRequest,
@@ -210,34 +211,7 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
   };
 
   return (
-    <div
-      onClick={onClose}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 110,
-        background: 'rgba(5, 7, 10, 0.78)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 16,
-      }}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          width: 640,
-          maxWidth: '94vw',
-          maxHeight: '88vh',
-          background: 'var(--bg-panel)',
-          border: '1px solid var(--border-strong)',
-          borderRadius: 'var(--radius-lg)',
-          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.6)',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-        }}
-      >
+    <ModalShell onClose={onClose} ariaLabel="Attach Existing Project" width={640} maxHeight="88vh" zIndex={110}>
         <div
           style={{
             padding: '14px 18px',
@@ -601,7 +575,7 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
                               fontSize: 11.5,
                               padding: '4px 9px',
                               background: on ? 'var(--accent-soft)' : 'var(--bg-panel)',
-                              borderColor: on ? 'rgba(240, 136, 62, 0.5)' : 'var(--border-subtle)',
+                              borderColor: on ? 'var(--accent-border)' : 'var(--border-subtle)',
                               color: on ? 'var(--accent)' : 'var(--text-secondary)',
                               fontWeight: on ? 600 : 400,
                             }}
@@ -703,7 +677,6 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
             </>
           )}
         </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 };

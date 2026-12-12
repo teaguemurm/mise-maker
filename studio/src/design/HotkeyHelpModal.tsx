@@ -1,4 +1,5 @@
 import React from 'react';
+import { ModalShell } from './ModalShell.tsx';
 import { useHotkeys } from './useHotkeys.ts';
 
 export interface HotkeyHelpModalProps {
@@ -55,44 +56,28 @@ export const HotkeyHelpModal: React.FC<HotkeyHelpModalProps> = ({ open, onClose 
   if (!open) return null;
 
   return (
-    <div
-      onClick={onClose}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 100,
-        background: 'rgba(5, 7, 10, 0.78)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
+    <ModalShell
+      onClose={onClose}
+      ariaLabelledBy="hotkey-help-title"
+      width={540}
+      maxWidth="92vw"
+      zIndex={100}
+      panelStyle={{ padding: 18, display: 'block' }}
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          width: 540,
-          maxWidth: '92vw',
-          background: 'var(--bg-panel)',
-          border: '1px solid var(--border-strong)',
-          borderRadius: 'var(--radius-lg)',
-          padding: 18,
-          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.55)',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <strong style={{ fontSize: 15 }}>Mise Maker Keyboard Shortcuts</strong>
-          <button onClick={onClose}>Close <span className="kbd">Esc</span></button>
-        </div>
-        <div style={{ color: 'var(--text-muted)', fontSize: 12, marginBottom: 14 }}>
-          All shortcuts automatically pause while typing inside text inputs or notes.
-        </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+        <strong id="hotkey-help-title" style={{ fontSize: 15 }}>Mise Maker Keyboard Shortcuts</strong>
+        <button onClick={onClose}>Close <span className="kbd">Esc</span></button>
+      </div>
+      <div style={{ color: 'var(--text-muted)', fontSize: 12, marginBottom: 14 }}>
+        All shortcuts automatically pause while typing inside text inputs or notes.
+      </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {SECTIONS.map((sec) => (
-            <div key={sec.title}>
-              <div style={{ fontSize: 11, textTransform: 'uppercase', color: 'var(--accent)', marginBottom: 6 }}>
-                {sec.title}
-              </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {SECTIONS.map((sec) => (
+          <div key={sec.title}>
+            <div style={{ fontSize: 11, textTransform: 'uppercase', color: 'var(--accent-text)', marginBottom: 6 }}>
+              {sec.title}
+            </div>
               <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr', rowGap: 5, columnGap: 10 }}>
                 {sec.rows.map(([k, desc]) => (
                   <React.Fragment key={k}>
@@ -103,8 +88,7 @@ export const HotkeyHelpModal: React.FC<HotkeyHelpModalProps> = ({ open, onClose 
               </div>
             </div>
           ))}
-        </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

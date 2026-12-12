@@ -15,23 +15,22 @@ export const SplitInspector: React.FC<SplitInspectorProps> = ({
   leftWidth = 300,
   rightWidth = 330,
 }) => {
+  const trackVars = {
+    '--split-left': `${leftWidth}px`,
+    '--split-right': `${rightWidth}px`,
+  } as React.CSSProperties;
+
   return (
     <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: right
-          ? `${leftWidth}px minmax(0, 1fr) ${rightWidth}px`
-          : `${leftWidth}px minmax(0, 1fr)`,
-        height: '100%',
-        minHeight: 0,
-        overflow: 'hidden',
-      }}
+      className={right ? 'split-inspector' : 'split-inspector no-right'}
+      style={trackVars}
     >
       <aside
         style={{
           borderRight: '1px solid var(--border-subtle)',
           background: 'var(--bg-panel)',
           overflowY: 'auto',
+          minWidth: 0,
           minHeight: 0,
           display: 'flex',
           flexDirection: 'column',
@@ -57,6 +56,7 @@ export const SplitInspector: React.FC<SplitInspectorProps> = ({
             borderLeft: '1px solid var(--border-subtle)',
             background: 'var(--bg-panel)',
             overflowY: 'auto',
+            minWidth: 0,
             minHeight: 0,
           }}
         >

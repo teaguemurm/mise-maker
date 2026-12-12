@@ -59,7 +59,7 @@ function assetUrl(relPath: string): string {
 
 function createProxyMesh(obj: SceneObject): THREE.Object3D {
   const grp = new THREE.Group();
-  const color = new THREE.Color(obj.color || '#58d1eb');
+  const color = new THREE.Color(obj.color || '#4ecdc4');
   const mat = new THREE.MeshStandardMaterial({
     color,
     roughness: 0.55,
@@ -767,7 +767,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
     for (const pin of scenePins) {
       const pGrp = new THREE.Group();
       pGrp.userData.pinId = pin.id;
-      const pinColor = pin.status === 'open' ? '#f0883e' : '#3fb950';
+      const pinColor = pin.status === 'open' ? '#f4c430' : '#52c47d';
       const head = new THREE.Mesh(
         new THREE.SphereGeometry(0.24, 12, 10),
         new THREE.MeshStandardMaterial({ color: pinColor, emissive: pinColor, emissiveIntensity: 0.45 })

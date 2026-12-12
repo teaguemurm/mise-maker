@@ -200,7 +200,7 @@ const AudioPlayerStage: React.FC<{
       const amp = Math.max(0.03, Math.min(1, Number(peaks[i]) || 0));
       const bh = amp * (h * 0.84);
       const x = i * barW;
-      ctx.fillStyle = x <= playX ? '#f0883e' : '#58d1eb';
+      ctx.fillStyle = x <= playX ? '#f4c430' : '#4ecdc4';
       ctx.fillRect(x, (h - bh) / 2, Math.max(1.5, barW - 1), bh);
     }
 

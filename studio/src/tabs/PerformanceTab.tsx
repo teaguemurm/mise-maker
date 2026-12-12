@@ -148,7 +148,7 @@ const FrameTimelineChart: React.FC<{
             const y = yOf(v);
             return (
               <g key={i}>
-                <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="rgba(255,255,255,0.06)" />
+                <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="var(--chart-grid)" />
                 <text
                   x={padL - 5}
                   y={y + 3}
@@ -408,8 +408,8 @@ const ProcessSparkline: React.FC<{ samples: ProcessPerfSample[] }> = ({ samples 
 
   return (
     <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height, display: 'block' }}>
-      <line x1={padL} y1={padT} x2={width - padR} y2={padT} stroke="rgba(255,255,255,0.06)" />
-      <line x1={padL} y1={padT + plotH} x2={width - padR} y2={padT + plotH} stroke="rgba(255,255,255,0.08)" />
+      <line x1={padL} y1={padT} x2={width - padR} y2={padT} stroke="var(--chart-grid)" />
+      <line x1={padL} y1={padT + plotH} x2={width - padR} y2={padT + plotH} stroke="var(--chart-grid)" />
       <polyline points={pts} fill="none" stroke="var(--accent-cyan)" strokeWidth={1.8} />
       <text x={padL - 4} y={padT + 8} textAnchor="end" fill="#667085" fontSize={9.5} fontFamily="var(--font-mono)">
         {maxV.toFixed(0)}MB
@@ -899,7 +899,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
           padding: '9px 10px',
           borderRadius: 'var(--radius-sm)',
           background: subView === 'live' ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-          border: `1px solid ${subView === 'live' ? 'rgba(240, 136, 62, 0.5)' : 'var(--border-subtle)'}`,
+          border: `1px solid ${subView === 'live' ? 'var(--accent-border)' : 'var(--border-subtle)'}`,
           cursor: 'pointer',
           display: 'flex',
           flexDirection: 'column',
@@ -941,7 +941,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
           padding: '9px 10px',
           borderRadius: 'var(--radius-sm)',
           background: subView === 'budgets' ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-          border: `1px solid ${subView === 'budgets' ? 'rgba(240, 136, 62, 0.5)' : 'var(--border-subtle)'}`,
+          border: `1px solid ${subView === 'budgets' ? 'var(--accent-border)' : 'var(--border-subtle)'}`,
           cursor: 'pointer',
           display: 'flex',
           flexDirection: 'column',
@@ -1100,7 +1100,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                   background: isActive ? 'var(--accent-soft)' : 'var(--bg-elevated)',
                   border: `1px solid ${
                     isActive
-                      ? 'rgba(240, 136, 62, 0.5)'
+                      ? 'var(--accent-border)'
                       : isBase
                         ? 'rgba(88, 209, 235, 0.45)'
                         : 'var(--border-subtle)'
@@ -1254,7 +1254,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                     padding: '1px 5px',
                     borderRadius: 99,
                     background:
-                      t.badge === 'LIVE' ? 'rgba(63, 185, 80, 0.2)' : 'rgba(240, 136, 62, 0.2)',
+                      t.badge === 'LIVE' ? 'var(--status-approved-soft)' : 'var(--accent-soft)',
                     color: t.badge === 'LIVE' ? 'var(--status-approved)' : 'var(--accent-text)',
                   }}
                 >

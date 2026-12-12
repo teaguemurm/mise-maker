@@ -530,7 +530,7 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
                     ? '#e3b341'
                     : isStart
                     ? '#3fb950'
-                    : 'rgba(255,255,255,0.16)';
+                    : 'var(--border-strong)';
                   return (
                     <g
                       key={n.id}

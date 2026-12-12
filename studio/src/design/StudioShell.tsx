@@ -230,16 +230,29 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   const [toastExpanded, setToastExpanded] = useState(false);
   const [railCollapsed, setRailCollapsed] = useState<boolean>(() => {
     try {
-      return window.localStorage.getItem(RAIL_STORAGE_KEY) === '1';
+      const saved = window.localStorage.getItem(RAIL_STORAGE_KEY);
+      if (saved === '1') return true;
+      if (saved === '0') return false;
     } catch {
-      return false;
+      // ignore storage restrictions
     }
+    return typeof window !== 'undefined' && window.innerWidth <= 1100;
   });
   const logEndRef = useRef<HTMLDivElement | null>(null);
   const prevErrCountRef = useRef(0);
   const pendingPopupRef = useRef<Window | null>(null);
   const ctxMenu = useContextMenu();
   const { isLight, toggleTheme } = useTheme();
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 1100px)');
+    const onChange = (e: MediaQueryListEvent) => {
+      if (e.matches) setRailCollapsed(true);
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   const toggleRail = () => {
     setRailCollapsed((prev) => {
@@ -272,6 +285,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   }, [gState]);
 
   const handlePlay = async () => {
+    setBottomPanel('logs');
     let popup: Window | null = null;
     if (isLikelyWebPlayCmd(config.commands?.play)) {
       popup = window.open('', '_blank');
@@ -551,47 +565,6 @@ export const StudioShell: React.FC<StudioShellProps> = ({
             borderTop: '1px solid var(--border-subtle)',
           }}
         >
-          {/* Persistent Human <-> Agent Handoff Badge in Sidebar */}
-          {!railCollapsed && (agentQueueCount > 0 || reVerifyCount > 0) && (
-            <button
-              type="button"
-              data-testid="sidebar-review-handoff"
-              onClick={() => setInboxOpen(true)}
-              title="Open Human <-> Agent Review Queue"
-              style={{
-                width: '100%',
-                padding: '7px 9px',
-                borderRadius: 8,
-                background: reVerifyCount > 0 ? 'var(--accent-cyan-soft)' : 'var(--bg-elevated)',
-                border: `1px solid ${reVerifyCount > 0 ? 'var(--accent-cyan-border)' : 'var(--border-subtle)'}`,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'flex-start',
-                gap: 4,
-                marginBottom: 4,
-                textAlign: 'left',
-              }}
-            >
-              <span style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: reVerifyCount > 0 ? 'var(--accent-cyan)' : 'var(--text-muted)' }}>
-                Review Handoff
-              </span>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, fontSize: 11 }}>
-                {reVerifyCount > 0 && (
-                  <span style={{ color: 'var(--accent-cyan)', fontWeight: 600 }}>
-                    {reVerifyCount} to re-verify
-                  </span>
-                )}
-                {reVerifyCount > 0 && agentQueueCount > 0 && (
-                  <span style={{ color: 'var(--text-muted)' }}>·</span>
-                )}
-                {agentQueueCount > 0 && (
-                  <span style={{ color: 'var(--status-edit)', fontWeight: 600 }}>
-                    {agentQueueCount} for agent
-                  </span>
-                )}
-              </div>
-            </button>
-          )}
           {settingsTab && (
             <button
               data-testid={`rail-tab-${settingsTab.id}`}
@@ -727,19 +700,32 @@ export const StudioShell: React.FC<StudioShellProps> = ({
               onRequestRemoveProject={onRequestRemoveProject}
               onRequestResetDemo={onRequestResetDemo}
             />
-            <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>/</span>
-            <span style={{ color: 'var(--text-secondary)', fontSize: 13, fontWeight: 500 }}>
+            <span style={{ color: 'var(--text-muted)', fontSize: 12, flexShrink: 0 }}>/</span>
+            <span
+              style={{
+                color: 'var(--text-secondary)',
+                fontSize: 13,
+                fontWeight: 500,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
               {activeTab?.label || 'Studio'}
             </span>
-            <span style={{ color: 'var(--text-muted)', fontSize: 11, marginLeft: 4 }}>
+            <span
+              className="hide-narrow"
+              style={{ color: 'var(--text-muted)', fontSize: 11, marginLeft: 4, whiteSpace: 'nowrap', flexShrink: 0 }}
+            >
               {formatGenreLabel(config.genre)}
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
             {/* Primary Play / Stop Control */}
             {!isRunning ? (
               <button
+                data-testid="topbar-play-btn"
                 className="primary"
                 disabled={gameProcApi.busy}
                 onClick={() => void handlePlay()}
@@ -760,32 +746,28 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                   padding: '2px 4px',
                 }}
               >
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    fontSize: 11,
-                    padding: '0 6px',
-                    color:
-                      bevyApi.connected || gState === 'running'
-                        ? 'var(--status-approved)'
-                        : 'var(--status-edit)',
-                  }}
-                >
+                {gState === 'starting' && (
                   <span
                     style={{
-                      width: 6,
-                      height: 6,
-                      borderRadius: '50%',
-                      background:
-                        bevyApi.connected || gState === 'running'
-                          ? 'var(--status-approved)'
-                          : 'var(--status-edit)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      fontSize: 11,
+                      padding: '0 6px',
+                      color: 'var(--status-edit)',
                     }}
-                  />
-                  {bevyApi.connected ? 'Live' : gState === 'running' ? 'Running' : 'Starting…'}
-                </span>
+                  >
+                    <span
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: '50%',
+                        background: 'var(--status-edit)',
+                      }}
+                    />
+                    Starting…
+                  </span>
+                )}
                 {gameUrl && (
                   <a
                     href={gameUrl}

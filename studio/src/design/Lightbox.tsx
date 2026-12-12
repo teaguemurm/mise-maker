@@ -42,6 +42,9 @@ export const Lightbox: React.FC<LightboxProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
       style={{
         position: 'fixed',
         inset: 0,

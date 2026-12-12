@@ -493,7 +493,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                   cx={toSvgX(pin.x)}
                   cy={toSvgY(pin.y)}
                   r={10}
-                  fill={pin.status === 'open' ? '#f0883e' : '#3fb950'}
+                  fill={pin.status === 'open' ? 'var(--accent)' : 'var(--status-approved)'}
                   stroke="#fff"
                   strokeWidth={2}
                 />

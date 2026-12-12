@@ -696,7 +696,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
                         padding: '10px 12px',
                         borderRadius: 'var(--radius-md)',
                         background: enabled ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                        border: `1px solid ${enabled ? 'rgba(240, 136, 62, 0.45)' : 'var(--border-subtle)'}`,
+                        border: `1px solid ${enabled ? 'var(--accent-border)' : 'var(--border-subtle)'}`,
                         display: 'flex',
                         justifyContent: 'space-between',
                         alignItems: 'center',
@@ -940,7 +940,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
                       textAlign: 'left',
                       borderRadius: 'var(--radius-sm)',
                       background: selected ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                      borderColor: selected ? 'rgba(240, 136, 62, 0.5)' : 'var(--border-subtle)',
+                      borderColor: selected ? 'var(--accent-border)' : 'var(--border-subtle)',
                     }}
                   >
                     <strong style={{ fontSize: 12, color: selected ? 'var(--accent)' : 'var(--text-primary)' }}>

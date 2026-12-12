@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { ProjectSummary, ResetDemoResponse } from '../shared/types.ts';
+import { ModalShell } from './ModalShell.tsx';
 import { useHotkeys } from './useHotkeys.ts';
 import type { ProjectsApi } from './useProjects.ts';
 
@@ -44,36 +45,7 @@ export const ResetDemoModal: React.FC<ResetDemoModalProps> = ({
   };
 
   return (
-    <div
-      onClick={onClose}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 120,
-        background: 'rgba(5, 7, 10, 0.78)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 16,
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="reset-demo-title"
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          width: 480,
-          maxWidth: '94vw',
-          background: 'var(--bg-panel)',
-          border: '1px solid var(--border-strong)',
-          borderRadius: 'var(--radius-lg)',
-          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.6)',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-        }}
-      >
+    <ModalShell onClose={onClose} ariaLabelledBy="reset-demo-title" width={480} zIndex={120}>
         <div
           style={{
             padding: '14px 18px',
@@ -163,7 +135,6 @@ export const ResetDemoModal: React.FC<ResetDemoModalProps> = ({
             {resetting ? 'Resetting…' : '↺ Reset Demo to Default'}
           </button>
         </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 };

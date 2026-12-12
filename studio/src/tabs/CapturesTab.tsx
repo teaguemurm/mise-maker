@@ -1622,7 +1622,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
               transform: `translate(${pan.x}px, ${pan.y}px)`,
               width: naturalSize.w ? Math.round(naturalSize.w * effectiveScale) : 'auto',
               height: naturalSize.h ? Math.round(naturalSize.h * effectiveScale) : 'auto',
-              boxShadow: '0 16px 48px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255,255,255,0.1)',
+              boxShadow: 'var(--shadow-popover)',
               flexShrink: 0,
             }}
           >
@@ -1685,10 +1685,10 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                       height: `${crop.h * 100}%`,
                       border: `2px solid ${borderCol}`,
                       background: isSel
-                        ? 'rgba(240, 136, 62, 0.14)'
+                        ? 'rgba(244, 196, 48, 0.16)'
                         : isHov
-                        ? 'rgba(240, 136, 62, 0.1)'
-                        : 'rgba(240, 136, 62, 0.05)',
+                        ? 'rgba(244, 196, 48, 0.11)'
+                        : 'rgba(244, 196, 48, 0.05)',
                       boxShadow: isSel
                         ? '0 0 0 1px rgba(0,0,0,0.7), inset 0 0 0 1px rgba(0,0,0,0.35)'
                         : '0 0 0 1px rgba(0,0,0,0.6)',
@@ -2314,7 +2314,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                           fontSize: 10,
                           padding: '2px 6px',
                           border: active
-                            ? '1px solid rgba(240, 136, 62, 0.55)'
+                            ? '1px solid var(--accent-border)'
                             : '1px solid var(--border-subtle)',
                         }}
                       >

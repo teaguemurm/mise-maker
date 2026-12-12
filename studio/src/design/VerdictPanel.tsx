@@ -128,7 +128,7 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
         {(
           [
             ['approved', 'Approve', 'A', 'var(--status-approved)'],
-            ['edit', 'Tweak', 'E', 'var(--status-edit)'],
+            ['edit', 'Edit', 'E', 'var(--status-edit)'],
             ['redo', 'Replace', 'R', 'var(--status-redo)'],
             ['deferred', 'Later', 'D', 'var(--status-deferred)'],
           ] as const
@@ -186,7 +186,7 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
                 style={{
                   padding: '2px 8px',
                   fontSize: 11,
-                  border: active ? '1px solid rgba(240,136,62,0.5)' : '1px solid var(--border-subtle)',
+                  border: active ? '1px solid var(--accent-border)' : '1px solid var(--border-subtle)',
                 }}
               >
                 {tag}

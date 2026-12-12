@@ -177,7 +177,7 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi
       const prevIdx = clip.frames[(frameCursor - 1 + len) % len];
       const nextIdx = clip.frames[(frameCursor + 1) % len];
       drawAtlasCell(prevIdx, 0.28, 'rgba(88, 209, 235, 0.5)');
-      drawAtlasCell(nextIdx, 0.22, 'rgba(240, 136, 62, 0.5)');
+      drawAtlasCell(nextIdx, 0.22, 'rgba(244, 196, 48, 0.55)');
     }
 
     drawAtlasCell(activeAtlasIdx, 1.0);
@@ -433,7 +433,7 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi
             style={{
               width: sheet.cell_width,
               height: sheet.cell_height,
-              border: '1px dashed rgba(255,255,255,0.22)',
+              border: '1px dashed var(--border-strong)',
             }}
           />
         </CanvasStage>

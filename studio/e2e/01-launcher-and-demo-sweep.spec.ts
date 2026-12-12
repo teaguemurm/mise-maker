@@ -73,10 +73,12 @@ test.describe('Welcome Launcher & 3-Demo Full Tab Smoke Sweep', () => {
       }
     }
 
-    // Verify global keyboard shortcuts: '?' opens HotkeyHelpModal, Escape closes it, ',' opens Settings
+    // Verify global keyboard shortcuts: '?' opens HotkeyHelpModal (with dialog semantics), Escape closes it, ',' opens Settings
     await page.keyboard.press('Shift+?');
+    await expect(page.getByRole('dialog')).toBeVisible();
     await expect(page.getByText(/Keyboard Shortcuts/i).first()).toBeVisible();
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.keyboard.press(',');
     await expect(page.getByText('Connect Your Agent (Local Bundled MCP)')).toBeVisible();
     await expect(page.getByTestId('settings-theme-card')).toBeVisible();

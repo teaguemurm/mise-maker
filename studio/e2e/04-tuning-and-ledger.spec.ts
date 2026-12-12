@@ -49,7 +49,7 @@ test.describe('Tuning Data Editor & Review Ledger Persistence', () => {
         'Describe what to change or how it should feel. Auto-saved to your Review Queue.'
       );
       await expect(feedbackBox).toBeVisible();
-      await page.getByRole('button', { name: /^Tweak/i }).first().click();
+      await page.getByRole('button', { name: /^Edit/i }).first().click();
       await feedbackBox.fill('Make air acceleration snappier during wall jumps.');
       await feedbackBox.blur();
 

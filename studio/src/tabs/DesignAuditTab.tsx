@@ -74,7 +74,7 @@ function renderInlineMarkdown(line: string): React.ReactNode {
           key={idx}
           className="mono"
           style={{
-            background: 'rgba(255, 255, 255, 0.06)',
+            background: 'var(--surface-tint)',
             padding: '1px 5px',
             borderRadius: 4,
             fontSize: '0.92em',
@@ -144,7 +144,7 @@ const SimpleMarkdownPreview: React.FC<{ content: string }> = ({ content }) => {
                 margin: '4px 0',
                 padding: '7px 11px',
                 borderLeft: '3px solid var(--accent)',
-                background: 'rgba(240, 136, 62, 0.07)',
+                background: 'var(--accent-soft)',
                 borderRadius: '0 var(--radius-sm) var(--radius-sm) 0',
                 color: 'var(--text-secondary)',
                 fontSize: 12.5,
@@ -576,8 +576,8 @@ export const DesignAuditTab: React.FC<StudioTabContext> = ({
       role="note"
       style={{
         padding: '9px 14px',
-        borderBottom: '1px solid rgba(240, 136, 62, 0.25)',
-        background: 'rgba(240, 136, 62, 0.06)',
+        borderBottom: '1px solid var(--accent-border)',
+        background: 'var(--accent-soft)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -935,7 +935,7 @@ export const DesignAuditTab: React.FC<StudioTabContext> = ({
                     padding: '7px 8px',
                     borderRadius: 'var(--radius-sm)',
                     background: selected ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                    border: `1px solid ${selected ? 'rgba(240, 136, 62, 0.5)' : 'var(--border-subtle)'}`,
+                    border: `1px solid ${selected ? 'var(--accent-border)' : 'var(--border-subtle)'}`,
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
@@ -1222,7 +1222,7 @@ export const DesignAuditTab: React.FC<StudioTabContext> = ({
                       padding: '11px 13px',
                       borderRadius: 'var(--radius-md)',
                       background: selected ? 'var(--accent-soft)' : 'var(--bg-panel)',
-                      border: `1px solid ${selected ? 'rgba(240, 136, 62, 0.55)' : 'var(--border-subtle)'}`,
+                      border: `1px solid ${selected ? 'var(--accent-border)' : 'var(--border-subtle)'}`,
                       cursor: 'pointer',
                       display: 'flex',
                       flexDirection: 'column',

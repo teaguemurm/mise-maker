@@ -573,7 +573,7 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
                     height: 12,
                     borderRadius: 3,
                     background: item.color,
-                    border: '1px solid rgba(255,255,255,0.18)',
+                    border: '1px solid var(--border-strong)',
                     flexShrink: 0,
                   }}
                 />
@@ -829,7 +829,7 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
                         points={hexPoints(cx, cy, hexR - 1)}
                         fill={cell ? cell.color : '#161b26'}
                         fillOpacity={cell ? 0.85 : 0.65}
-                        stroke={isDropTarget ? '#58d1eb' : isSel ? '#f0883e' : 'rgba(255,255,255,0.12)'}
+                        stroke={isDropTarget ? 'var(--accent-cyan)' : isSel ? 'var(--accent)' : 'var(--border-subtle)'}
                         strokeWidth={isDropTarget || isSel ? 2.4 : 1}
                       />
                       <text
@@ -860,8 +860,8 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
                       y={y}
                       width={cellPx}
                       height={cellPx}
-                      fill={cell ? cell.color : 'rgba(255,255,255,0.025)'}
-                      stroke={isDropTarget ? '#58d1eb' : isSel ? '#f0883e' : 'rgba(255,255,255,0.08)'}
+                      fill={cell ? cell.color : 'var(--surface-tint)'}
+                      stroke={isDropTarget ? 'var(--accent-cyan)' : isSel ? 'var(--accent)' : 'var(--border-subtle)'}
                       strokeWidth={isDropTarget || isSel ? 2.2 : 0.8}
                     />
                     {map.mode === 'tactical-square' && cellPx >= 28 && (
@@ -948,7 +948,7 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
                     cx={pos.cx}
                     cy={pos.cy}
                     r={isSel ? 9 : 7}
-                    fill={pin.status === 'open' ? '#f0883e' : '#3fb950'}
+                    fill={pin.status === 'open' ? 'var(--accent)' : 'var(--status-approved)'}
                     stroke="#ffffff"
                     strokeWidth={1.8}
                   />

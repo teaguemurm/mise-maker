@@ -1,0 +1,19 @@
+{
+  "captured_at": "2026-12-12T16:45:48.177Z",
+  "source": "hotkey",
+  "paused_on_capture": false,
+  "level_id": "courtyard",
+  "camera": {
+    "x": -4.39,
+    "y": 8.21,
+    "zoom": 1
+  },
+  "viewport": {
+    "width": 1728,
+    "height": 996
+  },
+  "player": {
+    "x": -4.5,
+    "y": 0.8
+  }
+}
