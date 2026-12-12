@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-10T14:11:37.799Z",
+  "updated_at": "2026-12-12T12:15:58.309Z",
   "tool_feedback": "",
   "general_feedback": "",
   "assets": {
@@ -13,14 +13,7 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00",
-      "cached_meta": {
-        "size_bytes": 49470,
-        "duration_sec": 0.28,
-        "sample_rate": 44100,
-        "channels": 2,
-        "peak_db": -4.2
-      }
+      "updated_at": "2026-12-10T13:48:42+00:00"
     },
     "assets/audio/card_play.wav": {
       "sha256": "9a7d20b4598a382cadb1c1481c5650223d0924ec7ba952d6645df0f20ee3b865",
@@ -33,14 +26,7 @@
       "target_tier": "tier1-dsp",
       "winner_candidate": "card_play_seed1.wav",
       "previous_notes": [],
-      "updated_at": "2026-04-02T10:12:00.000Z",
-      "cached_meta": {
-        "size_bytes": 35338,
-        "duration_sec": 0.2,
-        "sample_rate": 44100,
-        "channels": 2,
-        "peak_db": -4.1
-      }
+      "updated_at": "2026-04-02T10:12:00.000Z"
     },
     "assets/audio/hex_move.wav": {
       "sha256": "0ec449c12f958c823bdba2d29ed61be1012011cc03ae8ca7752b49c2dd10cb13",
@@ -51,17 +37,10 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00",
-      "cached_meta": {
-        "size_bytes": 38870,
-        "duration_sec": 0.22,
-        "sample_rate": 44100,
-        "channels": 2,
-        "peak_db": -4
-      }
+      "updated_at": "2026-12-10T13:48:42+00:00"
     },
     "assets/cards/ember_lance.png": {
-      "sha256": "40b3ba41fa400b06f7ab546cca61a563a65b5cf62a61f4aaa1bf47db3e20fbdb",
+      "sha256": "3fa66a05f6e1bfad0d75324504a755f85a378704769918d04134fd24db8f8634",
       "modality": "visual",
       "status": "unreviewed",
       "tags": [],
@@ -72,7 +51,7 @@
       "updated_at": "2026-12-10T13:48:42+00:00"
     },
     "assets/cards/gale_step.png": {
-      "sha256": "4f6754958a0e0072e5734d8d149640db724855fce9c3f3293efc4ec6fe53309e",
+      "sha256": "c5647a75930c23ea6f8db84a4c5c4130084a56feb227d589c0ad1b0f677898e8",
       "modality": "visual",
       "status": "unreviewed",
       "tags": [],
@@ -83,7 +62,7 @@
       "updated_at": "2026-12-10T13:48:42+00:00"
     },
     "assets/cards/iron_aegis.png": {
-      "sha256": "c4d722210f62c1c8ab622b9d884234094ef2292bd45de9fb565f3196d2940e55",
+      "sha256": "238de456cfa4ff3e87d95d34ee12969adcff55ee399049c552cb6d6eb468c169",
       "modality": "visual",
       "status": "unreviewed",
       "tags": [],
@@ -94,7 +73,7 @@
       "updated_at": "2026-12-10T13:48:42+00:00"
     },
     "assets/textures/hex_stone.png": {
-      "sha256": "e9477acdf9f3be33f5b49ec8c75958b3a8f77d7baae680f16bd97305b716d992",
+      "sha256": "d1cf298a3a18d432a70aa626d95af64ba7e14f81b95decfada6454c45f5b9ca7",
       "modality": "visual",
       "status": "unreviewed",
       "tags": [],
@@ -105,7 +84,7 @@
       "updated_at": "2026-12-10T13:48:42+00:00"
     },
     "assets/units/arcanist.png": {
-      "sha256": "9b56cf5a83514e30243c6029a99e0aec53a05f4ad9bb21142d6b14bfcf052b30",
+      "sha256": "9474fb4ee404709a55038b9f5d1537158dc34c5d65695382843ca18bbc80971a",
       "modality": "visual",
       "status": "unreviewed",
       "tags": [],
@@ -116,7 +95,7 @@
       "updated_at": "2026-12-10T13:48:42+00:00"
     },
     "assets/units/skirmisher.png": {
-      "sha256": "ae17e1db8f2381353da1dea2135c483876a8092f874c9a8e1144507e705064cb",
+      "sha256": "44f7b746a88ba7ad4bd93b91965b35b65552484fda698e4a5579c00d07fb85ff",
       "modality": "visual",
       "status": "unreviewed",
       "tags": [],
@@ -127,7 +106,7 @@
       "updated_at": "2026-12-10T13:48:42+00:00"
     },
     "assets/units/vanguard.png": {
-      "sha256": "cd4d4a63041ad75ab3cc15beca34886ed8904ed4a05de4a7abff9756c8ec86f8",
+      "sha256": "249ddc79d91f4c967a796128b44847449d006344a08fe3f03537aeb9ee6f6d0a",
       "modality": "visual",
       "status": "unreviewed",
       "tags": [],
@@ -201,6 +180,7 @@
     }
   },
   "narrative_reviews": {},
+  "perf_reviews": {},
   "custom_reviews": {
     "deck-curve": {
       "ember_lance": {

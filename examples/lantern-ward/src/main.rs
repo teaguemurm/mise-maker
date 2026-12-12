@@ -506,20 +506,18 @@ fn spawn_level_geometry(
     ));
 
     // 2. Walls — tiled 2.5D brick masonry with top bevel & ground drop shadow
+    // Skip wall sub-tiles overlapping a secret_wall so breaking the secret wall reveals an actual passage.
     for wall in &level.walls {
-        let center = to_world(wall.x + wall.width * 0.5, wall.y + wall.height * 0.5);
-        // Drop shadow south of wall
-        commands.spawn((
-            WorldEntity,
-            Sprite {
-                color: Color::srgba(0.02, 0.03, 0.06, 0.55),
-                custom_size: Some(Vec2::new(wall.width + 4.0, wall.height + 6.0)),
-                ..default()
-            },
-            Transform::from_xyz(center.x + 1.0, center.y - 4.0, 1.4),
-        ));
+        let overlaps_secret = |rx: f32, ry: f32, rw: f32, rh: f32| -> bool {
+            level.secret_walls.iter().any(|sw| {
+                rx < sw.x + sw.width - 0.5
+                    && rx + rw > sw.x + 0.5
+                    && ry < sw.y + sw.height - 0.5
+                    && ry + rh > sw.y + 0.5
+            })
+        };
 
-        // Tile 16x16 brick texture across wall
+        // Tile 16x16 brick texture across wall (carving out secret wall alcoves cleanly)
         let tile = 16.0;
         let cols = (wall.width / tile).ceil() as i32;
         let rows = (wall.height / tile).ceil() as i32;
@@ -529,10 +527,20 @@ fn spawn_level_geometry(
                 let ty = wall.y + row as f32 * tile;
                 let tw = (wall.x + wall.width - tx).min(tile);
                 let th = (wall.y + wall.height - ty).min(tile);
-                if tw <= 0.5 || th <= 0.5 {
+                if tw <= 0.5 || th <= 0.5 || overlaps_secret(tx, ty, tw, th) {
                     continue;
                 }
                 let p = to_world(tx + tw * 0.5, ty + th * 0.5);
+                // Drop shadow south of tile
+                commands.spawn((
+                    WorldEntity,
+                    Sprite {
+                        color: Color::srgba(0.02, 0.03, 0.06, 0.52),
+                        custom_size: Some(Vec2::new(tw + 2.0, th + 5.0)),
+                        ..default()
+                    },
+                    Transform::from_xyz(p.x + 1.0, p.y - 3.5, 1.4),
+                ));
                 commands.spawn((
                     WorldEntity,
                     Sprite {
@@ -543,23 +551,47 @@ fn spawn_level_geometry(
                     },
                     Transform::from_xyz(p.x, p.y, 2.0),
                 ));
+                // Subtle top bevel on horizontal walls
+                if wall.width > wall.height {
+                    commands.spawn((
+                        WorldEntity,
+                        Sprite {
+                            color: Color::srgba(0.86, 0.92, 1.0, 0.22),
+                            custom_size: Some(Vec2::new(tw, 3.0)),
+                            ..default()
+                        },
+                        Transform::from_xyz(p.x, p.y + th * 0.5 - 1.5, 2.15),
+                    ));
+                }
             }
         }
-        // Subtle lighter top highlight lip
+    }
+
+    // 3. Iron Vault Gate (doorway jambs + retracting iron portcullis) & Mechanical Lever
+    for gate in &level.gates {
+        let center = to_world(gate.x + gate.width * 0.5, gate.y + gate.height * 0.5);
+        // Stone archway floor threshold & jamb posts (stay visible when gate opens)
         commands.spawn((
             WorldEntity,
             Sprite {
-                color: Color::srgba(0.86, 0.92, 1.0, 0.22),
-                custom_size: Some(Vec2::new(wall.width, 3.0)),
+                color: Color::srgba(0.28, 0.34, 0.44, 0.85),
+                custom_size: Some(Vec2::new(gate.width + 6.0, gate.height)),
                 ..default()
             },
-            Transform::from_xyz(center.x, center.y + wall.height * 0.5 - 1.5, 2.15),
+            Transform::from_xyz(center.x, center.y, 0.4),
         ));
-    }
+        for jamb_y in [gate.height * 0.5 + 2.0, -(gate.height * 0.5 + 2.0)] {
+            commands.spawn((
+                WorldEntity,
+                Sprite {
+                    color: Color::srgb(0.56, 0.62, 0.72),
+                    custom_size: Some(Vec2::new(gate.width + 6.0, 6.0)),
+                    ..default()
+                },
+                Transform::from_xyz(center.x, center.y + jamb_y, 3.2),
+            ));
+        }
 
-    // 3. Iron Vault Gate (portcullis bars) & Mechanical Lever
-    for gate in &level.gates {
-        let center = to_world(gate.x + gate.width * 0.5, gate.y + gate.height * 0.5);
         commands
             .spawn((
                 WorldEntity,
@@ -629,9 +661,19 @@ fn spawn_level_geometry(
         ));
     }
 
-    // 4. Secret Cracked Wall (with subtle seam + glint activated by knows_secret_wall)
+    // 4. Secret Cracked Wall (with open alcove floor beneath + golden glint when known)
     for sw in &level.secret_walls {
         let center = to_world(sw.x + sw.width * 0.5, sw.y + sw.height * 0.5);
+        // Dark stone passage floor visible once the cracked wall crumbles away
+        commands.spawn((
+            WorldEntity,
+            Sprite {
+                color: Color::srgba(0.18, 0.22, 0.30, 0.92),
+                custom_size: Some(Vec2::new(sw.width + 4.0, sw.height)),
+                ..default()
+            },
+            Transform::from_xyz(center.x, center.y, 0.4),
+        ));
         commands
             .spawn((
                 WorldEntity,
@@ -1281,15 +1323,19 @@ fn handle_dialogue_input(
         return;
     }
 
+    // Total selectable options = visible dialogue choices + explicit "End conversation" exit option
+    let total_options = choices.len() + 1;
+    let end_idx = choices.len();
+
     if keys.just_pressed(KeyCode::ArrowUp) || keys.just_pressed(KeyCode::KeyW) {
         state.selected_choice = if state.selected_choice == 0 {
-            choices.len() - 1
+            total_options - 1
         } else {
             state.selected_choice - 1
         };
     }
     if keys.just_pressed(KeyCode::ArrowDown) || keys.just_pressed(KeyCode::KeyS) {
-        state.selected_choice = (state.selected_choice + 1) % choices.len();
+        state.selected_choice = (state.selected_choice + 1) % total_options;
     }
 
     let mut picked: Option<usize> = None;
@@ -1298,9 +1344,10 @@ fn handle_dialogue_input(
         KeyCode::Digit2,
         KeyCode::Digit3,
         KeyCode::Digit4,
+        KeyCode::Digit5,
     ];
     for (idx, kc) in num_keys.iter().enumerate() {
-        if idx < choices.len() && keys.just_pressed(*kc) {
+        if idx < total_options && keys.just_pressed(*kc) {
             picked = Some(idx);
         }
     }
@@ -1308,10 +1355,15 @@ fn handle_dialogue_input(
         || keys.just_pressed(KeyCode::KeyE)
         || keys.just_pressed(KeyCode::Space)
     {
-        picked = Some(state.selected_choice.min(choices.len() - 1));
+        picked = Some(state.selected_choice.min(total_options - 1));
     }
 
     if let Some(idx) = picked {
+        if idx == end_idx {
+            state.active_dialogue_node = None;
+            state.selected_choice = 0;
+            return;
+        }
         let choice = &choices[idx];
         for (k, v) in &choice.effects {
             state.set_flag(k, *v);
@@ -1550,10 +1602,10 @@ fn update_world_anim(
     state: Res<SanctuaryState>,
     mut torch_q: Query<(&mut Sprite, &TorchGlow)>,
     mut pickup_q: Query<(&mut Transform, &PickupEntity)>,
-    mut gate_q: Query<(&mut Transform, &GateEntity), Without<PickupEntity>>,
+    mut gate_q: Query<(&mut Transform, &mut Visibility, &GateEntity), (Without<PickupEntity>, Without<SecretWallVisual>)>,
     mut lever_q: Query<(&mut Transform, &mut Sprite), (With<LeverHandle>, Without<TorchGlow>, Without<PickupEntity>, Without<GateEntity>)>,
     mut glint_q: Query<&mut Sprite, (With<SecretWallGlint>, Without<TorchGlow>, Without<LeverHandle>)>,
-    mut secret_vis_q: Query<&mut Visibility, With<SecretWallVisual>>,
+    mut secret_vis_q: Query<&mut Visibility, (With<SecretWallVisual>, Without<GateEntity>)>,
     mut mote_q: Query<(&mut Transform, &DustMote), (Without<PickupEntity>, Without<GateEntity>, Without<LeverHandle>)>,
 ) {
     if bridge.paused {
@@ -1575,14 +1627,17 @@ fn update_world_anim(
         tf.translation.y = pk.base_y + (t * 2.8).sin() * 3.5;
     }
 
-    // Smooth portcullis slide animation when iron gate opens
-    for (mut gtf, gate) in &mut gate_q {
-        let target_y = if state.gate_open {
-            gate.closed_y + 56.0
+    // Smooth portcullis retract animation cleanly inside the doorway (never overlapping upper wall!)
+    for (mut gtf, mut gvis, gate) in &mut gate_q {
+        let target_scale_y = if state.gate_open { 0.02 } else { 1.0 };
+        gtf.scale.y += (target_scale_y - gtf.scale.y) * (dt * 9.0).min(1.0);
+        // Anchor retraction cleanly toward the top stone jamb of the doorway
+        gtf.translation.y = gate.closed_y + (1.0 - gtf.scale.y) * 30.0;
+        *gvis = if state.gate_open && gtf.scale.y < 0.08 {
+            Visibility::Hidden
         } else {
-            gate.closed_y
+            Visibility::Visible
         };
-        gtf.translation.y += (target_y - gtf.translation.y) * (dt * 6.5).min(1.0);
     }
 
     // Lever handle pivot + emerald active glow
@@ -1709,13 +1764,16 @@ fn handle_interact_and_reload(
         }
     }
 
-    // 3. Sanctuary Lever (opens Iron Vault Gate if player earned Mara's Cellar Key)
+    // 3. Sanctuary Lever OR Iron Vault Gate itself (opens Iron Vault Gate with Mara's Cellar Key)
     let near_lever = state
         .level
         .gates
         .iter()
         .any(|g| p.distance(to_world(g.lever_x, g.lever_y)) < 48.0);
-    if near_lever {
+    let near_gate = state.level.gates.iter().any(|g| {
+        p.distance(to_world(g.x + g.width * 0.5, g.y + g.height * 0.5)) < 48.0
+    });
+    if near_lever || near_gate {
         if state.flag("has_cellar_key") || state.gate_open {
             state.gate_open = !state.gate_open;
             commands.spawn((
@@ -1723,14 +1781,17 @@ fn handle_interact_and_reload(
                 PlaybackSettings::DESPAWN.with_volume(Volume::new(0.75)),
             ));
             state.banner_message = if state.gate_open {
-                "The Iron Vault Gate groans open! Claim the Spirit Lantern inside.".into()
+                "The Iron Vault Gate retracts open! Claim the Spirit Lantern inside.".into()
             } else {
                 "Iron Vault Gate sealed.".into()
             };
             state.banner_timer = 3.2;
         } else {
-            state.banner_message =
-                "Lever locked! Bring the Warden's Signet to Mara for the Cellar Key.".into();
+            state.banner_message = if near_gate {
+                "Iron Vault Gate is sealed! Bring the Warden's Signet to Mara for the Cellar Key.".into()
+            } else {
+                "Lever locked! Bring the Warden's Signet to Mara for the Cellar Key.".into()
+            };
             state.banner_timer = 3.4;
         }
         return;
@@ -1802,6 +1863,7 @@ fn update_world_prompt_and_hud(
             if state.prompt_world_pos.is_none() {
                 for g in &state.level.gates {
                     let lw = to_world(g.lever_x, g.lever_y);
+                    let gw = to_world(g.x + g.width * 0.5, g.y + g.height * 0.5);
                     if p.distance(lw) < 48.0 {
                         state.prompt_text = if state.gate_open {
                             "[E] Close Iron Gate".into()
@@ -1811,6 +1873,14 @@ fn update_world_prompt_and_hud(
                             "[E] Locked Lever (Needs Mara's Key)".into()
                         };
                         state.prompt_world_pos = Some(lw + Vec2::new(0.0, 24.0));
+                        break;
+                    } else if p.distance(gw) < 48.0 && !state.gate_open {
+                        state.prompt_text = if state.flag("has_cellar_key") {
+                            "[E] Unlock Iron Vault Gate".into()
+                        } else {
+                            "[E] Sealed Gate (Needs Mara's Key)".into()
+                        };
+                        state.prompt_world_pos = Some(gw + Vec2::new(0.0, 36.0));
                         break;
                     }
                 }
@@ -1920,9 +1990,9 @@ fn update_dialogue_and_victory_ui(
                 if let Ok(mut ch_txt) = dlg_ch_q.get_single_mut() {
                     let choices = state.visible_choices();
                     if choices.is_empty() {
-                        ch_txt.0 = "[E / Space] Continue".into();
+                        ch_txt.0 = "[E / Space / Esc] End conversation".into();
                     } else {
-                        let lines: Vec<String> = choices
+                        let mut lines: Vec<String> = choices
                             .iter()
                             .enumerate()
                             .map(|(i, c)| {
@@ -1935,10 +2005,13 @@ fn update_dialogue_and_victory_ui(
                                 format!("{marker} [{}] {}{badge}", i + 1, c.text)
                             })
                             .collect();
+                        let end_idx = choices.len();
+                        let end_marker = if state.selected_choice == end_idx { ">" } else { " " };
+                        lines.push(format!("{end_marker} [{}] End conversation (Esc)", end_idx + 1));
                         ch_txt.0 = format!(
                             "{}\n(Keys 1-{} or Up/Down + Enter)",
                             lines.join("\n"),
-                            choices.len()
+                            end_idx + 1
                         );
                     }
                 }
