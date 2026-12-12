@@ -10,6 +10,7 @@ export interface McpSnippetsBundle {
   codexTomlConfig: string;
   httpJsonConfig: string;
   stdioJsonConfig: string;
+  askAgentPrompt: string;
   smokeTestPrompt: string;
 }
 
@@ -36,6 +37,7 @@ export function buildMcpSnippets(opts: McpSnippetOptions = {}): McpSnippetsBundl
     null,
     2
   );
+  const askAgentPrompt = `Connect to the local Mise Maker MCP server at ${endpoint}, then call mise_status to verify the connection.`;
   const smokeTestPrompt =
     'Call `mise_status` and `review_get_queue` on the Mise Maker MCP server, then summarize the active project and any open review items.';
 
@@ -45,6 +47,7 @@ export function buildMcpSnippets(opts: McpSnippetOptions = {}): McpSnippetsBundl
     codexTomlConfig,
     httpJsonConfig,
     stdioJsonConfig,
+    askAgentPrompt,
     smokeTestPrompt,
   };
 }

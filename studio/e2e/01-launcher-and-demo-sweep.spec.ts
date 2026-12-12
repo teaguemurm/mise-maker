@@ -11,21 +11,15 @@ test.describe('Welcome Launcher & 3-Demo Full Tab Smoke Sweep', () => {
   }) => {
     const watcher = attachErrorWatchers(page);
 
-    // 1. Fresh sidecar boots in launcher mode -> Welcome Screen
+    // 1. Fresh sidecar boots in launcher mode -> calm 3-step Welcome Setup Wizard
     await page.goto('/');
     await expect(page.getByTestId('welcome-screen')).toBeVisible();
-    // Verify Welcome Architecture Brief + live MCP panel + hide/reopen persistence
-    await expect(page.getByTestId('welcome-onboarding-brief')).toBeVisible();
-    await expect(page.getByTestId('welcome-mcp-panel')).toBeVisible();
-    await expect(page.getByTestId('welcome-start-guided-btn')).toBeVisible();
-    await page.getByTestId('welcome-brief-hide-btn').click();
-    await expect(page.getByTestId('welcome-onboarding-brief')).toHaveCount(0);
-    await expect(page.getByTestId('welcome-brief-show-btn')).toBeVisible();
-    await page.reload();
-    await expect(page.getByTestId('welcome-onboarding-brief')).toHaveCount(0);
-    await page.getByTestId('welcome-brief-show-btn').click();
-    await expect(page.getByTestId('welcome-onboarding-brief')).toBeVisible();
-    // Verify Poster Light / Matte Slate toggle persists across reload
+    await expect(page.getByTestId('welcome-setup-wizard')).toBeVisible();
+    await expect(page.getByTestId('wizard-step-1')).toBeVisible();
+    await expect(page.getByTestId('welcome-dashboard')).toHaveCount(0);
+    await expect(page.getByText("Add the director's touch to your agents").first()).toBeVisible();
+
+    // Verify Poster Light / Matte Slate toggle persists across reload on wizard
     await expect(page.getByTestId('welcome-theme-toggle')).toBeVisible();
     await page.getByTestId('welcome-theme-toggle').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
@@ -33,6 +27,27 @@ test.describe('Welcome Launcher & 3-Demo Full Tab Smoke Sweep', () => {
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await page.getByTestId('welcome-theme-toggle').click();
     await expect(page.locator('html')).not.toHaveAttribute('data-theme', 'light');
+
+    // Walk through Step 1 -> Step 2 (tabbed MCP snippets including Ask Agent) -> Step 3 (Pick a Project)
+    await page.getByTestId('wizard-next-btn').click();
+    await expect(page.getByTestId('wizard-step-2')).toBeVisible();
+    await expect(page.getByTestId('wizard-mcp-code')).toContainText('claude mcp add');
+    await page.getByTestId('wizard-mcp-tab-ask-agent').click();
+    await expect(page.getByTestId('wizard-mcp-code')).toContainText('Connect to the local Mise Maker MCP server');
+    await page.getByTestId('wizard-next-btn').click();
+    await expect(page.getByTestId('wizard-step-3')).toBeVisible();
+    await expect(page.getByTestId('welcome-start-guided-btn')).toBeVisible();
+
+    // Skip to Dashboard persists across reload, and Setup Guide reopens the wizard
+    await page.getByTestId('welcome-skip-to-dashboard-btn').click();
+    await expect(page.getByTestId('welcome-dashboard')).toBeVisible();
+    await expect(page.getByTestId('welcome-setup-wizard')).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByTestId('welcome-dashboard')).toBeVisible();
+    await page.getByTestId('welcome-reopen-setup-btn').click();
+    await expect(page.getByTestId('welcome-setup-wizard')).toBeVisible();
+    await page.getByTestId('welcome-skip-to-dashboard-btn').click();
+    await expect(page.getByTestId('welcome-dashboard')).toBeVisible();
     await expect(page.getByTestId('welcome-demo-cinder-hop')).toBeVisible();
     await expect(page.getByTestId('welcome-demo-stack-cinder-hop')).toHaveText('TS + Phaser');
     await expect(page.getByTestId('cinder-hop-quick-tour')).toBeVisible();

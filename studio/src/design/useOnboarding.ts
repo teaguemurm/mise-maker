@@ -22,8 +22,8 @@ export interface OnboardingApi {
   openDrawer: () => void;
   closeDrawer: () => void;
   toggleDrawer: () => void;
-  dismissWelcomeBrief: () => void;
-  showWelcomeBrief: () => void;
+  completeWelcomeSetup: () => void;
+  reopenWelcomeSetup: () => void;
   dismissWorkspacePrompt: () => void;
   markAutoSteps: (detected: Partial<Record<OnboardingStepId, boolean>>) => void;
   toggleStep: (id: OnboardingStepId) => void;
@@ -62,12 +62,16 @@ export function useOnboarding(): OnboardingApi {
     setState((prev) => ({ ...prev, drawerOpen: !prev.drawerOpen }));
   }, []);
 
-  const dismissWelcomeBrief = useCallback(() => {
-    setState((prev) => (prev.welcomeBriefDismissed ? prev : { ...prev, welcomeBriefDismissed: true }));
+  const completeWelcomeSetup = useCallback(() => {
+    setState((prev) =>
+      prev.welcomeSetupCompleted ? prev : { ...prev, welcomeSetupCompleted: true }
+    );
   }, []);
 
-  const showWelcomeBrief = useCallback(() => {
-    setState((prev) => (!prev.welcomeBriefDismissed ? prev : { ...prev, welcomeBriefDismissed: false }));
+  const reopenWelcomeSetup = useCallback(() => {
+    setState((prev) =>
+      !prev.welcomeSetupCompleted ? prev : { ...prev, welcomeSetupCompleted: false }
+    );
   }, []);
 
   const dismissWorkspacePrompt = useCallback(() => {
@@ -103,8 +107,8 @@ export function useOnboarding(): OnboardingApi {
     openDrawer,
     closeDrawer,
     toggleDrawer,
-    dismissWelcomeBrief,
-    showWelcomeBrief,
+    completeWelcomeSetup,
+    reopenWelcomeSetup,
     dismissWorkspacePrompt,
     markAutoSteps,
     toggleStep,

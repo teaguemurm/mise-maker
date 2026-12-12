@@ -15,13 +15,13 @@ import {
 
 test('onboarding state defaults, sanitization, and sticky auto-detection', () => {
   const initial = defaultOnboardingState();
-  assert.equal(initial.welcomeBriefDismissed, false);
+  assert.equal(initial.welcomeSetupCompleted, false);
   assert.equal(initial.workspacePromptDismissed, false);
   assert.equal(initial.drawerOpen, false);
   assert.equal(getOnboardingProgress(initial).completed, 0);
   assert.equal(getOnboardingProgress(initial).total, ONBOARDING_STEPS.length);
 
-  // Corrupted or partial JSON falls back cleanly and drops invalid step keys
+  // Corrupted or partial JSON falls back cleanly, migrates legacy welcomeBriefDismissed, and drops invalid step keys
   assert.deepEqual(parseOnboardingState('not-json'), initial);
   const parsed = parseOnboardingState(
     JSON.stringify({
@@ -30,7 +30,7 @@ test('onboarding state defaults, sanitization, and sticky auto-detection', () =>
       manualOverrides: { 'play-game': true },
     })
   );
-  assert.equal(parsed.welcomeBriefDismissed, true);
+  assert.equal(parsed.welcomeSetupCompleted, true);
   assert.equal(isStepCompleted(parsed, 'open-project'), true);
   assert.equal(isStepAutoDetected(parsed, 'open-project'), true);
   assert.equal(isStepCompleted(parsed, 'play-game'), true);
@@ -52,7 +52,7 @@ test('onboarding state defaults, sanitization, and sticky auto-detection', () =>
 
   // Reset clears both auto and manual completion while preserving dismissal flags
   const reset = resetOnboardingChecklist(unchecked);
-  assert.equal(reset.welcomeBriefDismissed, true);
+  assert.equal(reset.welcomeSetupCompleted, true);
   assert.equal(getOnboardingProgress(reset).completed, 0);
 });
 
@@ -62,6 +62,7 @@ test('buildMcpSnippets generates dynamic endpoint snippets and stdio args', () =
   assert.ok(defaults.claudeHttpCmd.includes(DEFAULT_MCP_HTTP_ENDPOINT));
   assert.ok(defaults.codexTomlConfig.includes(DEFAULT_MCP_HTTP_ENDPOINT));
   assert.ok(defaults.httpJsonConfig.includes(DEFAULT_MCP_HTTP_ENDPOINT));
+  assert.ok(defaults.askAgentPrompt.includes(DEFAULT_MCP_HTTP_ENDPOINT));
   assert.ok(defaults.smokeTestPrompt.includes('mise_status'));
 
   const custom = buildMcpSnippets({

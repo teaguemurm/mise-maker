@@ -6,7 +6,7 @@ import type { McpStatusApi } from './useMcpStatus.ts';
 import type { OnboardingApi } from './useOnboarding.ts';
 import type { ProjectsApi } from './useProjects.ts';
 import { useTheme } from './useTheme.ts';
-import { WelcomeBriefCard } from './WelcomeBriefCard.tsx';
+import { MISE_TAGLINE, WelcomeSetupWizard } from './WelcomeSetupWizard.tsx';
 
 export interface WelcomeScreenProps {
   projectsApi: ProjectsApi;
@@ -41,8 +41,22 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 }) => {
   const userProjects = projectsApi.projects.filter((p) => !p.isExample);
   const bundledDemos = projectsApi.projects.filter((p) => p.isExample);
-  const cinderHopDemo = bundledDemos.find((p) => p.project === 'cinder-hop');
   const { isLight, toggleTheme } = useTheme();
+
+  if (!onboarding.state.welcomeSetupCompleted) {
+    return (
+      <WelcomeSetupWizard
+        onboarding={onboarding}
+        mcpStatusApi={mcpStatusApi}
+        toolRoot={projectsApi.toolRoot}
+        bundledDemos={bundledDemos}
+        onStartGuidedDemo={onStartGuidedDemo}
+        onSwitchProject={onSwitchProject}
+        onOpenNewGame={onOpenNewGame}
+        onOpenAttachProject={onOpenAttachProject}
+      />
+    );
+  }
 
   return (
     <div
@@ -81,9 +95,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         >
           <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 14, flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 16, minWidth: 0 }}>
-              <MiseMascot mood="default" size={68} title="Mise — Mise Maker Director Mouse" />
+              <MiseMascot mood="default" size={56} title="Mise — Mise Maker Director Mouse" />
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
-                <MiseWordmark variant="hero" subtitle="Agent-Native Game Studio" />
+                <MiseWordmark variant="hero" subtitle={MISE_TAGLINE} />
                 <h1
                   style={{
                     position: 'absolute',
@@ -97,28 +111,26 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                     border: 0,
                   }}
                 >
-                  Mise Maker — Agent-Native Game Studio
+                  Mise Maker — {MISE_TAGLINE}
                 </h1>
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-              {onboarding.state.welcomeBriefDismissed && (
-                <button
-                  type="button"
-                  data-testid="welcome-brief-show-btn"
-                  className="ghost"
-                  onClick={onboarding.showWelcomeBrief}
-                  title="Show Developer Quickstart Brief"
-                  style={{
-                    fontSize: 11.5,
-                    padding: '5px 9px',
-                    border: '1px solid var(--accent-cyan-border)',
-                    color: 'var(--accent-cyan)',
-                  }}
-                >
-                  Quickstart Brief
-                </button>
-              )}
+              <button
+                type="button"
+                data-testid="welcome-reopen-setup-btn"
+                className="ghost"
+                onClick={onboarding.reopenWelcomeSetup}
+                title="Reopen the 3-step first-launch setup guide"
+                style={{
+                  fontSize: 11.5,
+                  padding: '5px 9px',
+                  border: '1px solid var(--accent-cyan-border)',
+                  color: 'var(--accent-cyan)',
+                }}
+              >
+                Setup Guide
+              </button>
               <button
                 type="button"
                 data-testid="welcome-theme-toggle"
@@ -132,24 +144,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             </div>
           </div>
 
-          <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55, maxWidth: 680 }}>
-            Works with any coding agent — <strong>Claude Code</strong>, <strong>Cursor</strong>,{' '}
-            <strong>Codex</strong>, or <strong>Antigravity</strong>. Create a new project or attach an existing repo
-            to scaffold baseline <span className="mono">AGENTS.md</span> / <span className="mono">CLAUDE.md</span>{' '}
-            files, review assets &amp; playtest captures, and evolve custom studio tabs per game.
-          </p>
-
-          {!onboarding.state.welcomeBriefDismissed && (
-            <WelcomeBriefCard
-              onboarding={onboarding}
-              mcpStatusApi={mcpStatusApi}
-              toolRoot={projectsApi.toolRoot}
-              cinderHopDemo={cinderHopDemo}
-              onStartGuidedDemo={onStartGuidedDemo}
-            />
-          )}
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
+          <div
+            data-testid="welcome-dashboard"
+            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}
+          >
             <button
               type="button"
               onClick={onOpenNewGame}
@@ -475,37 +473,6 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             </div>
           </div>
         )}
-
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-            gap: 10,
-            paddingTop: 4,
-          }}
-        >
-          {[
-            ['1. Scaffold', 'Create or attach a folder to write studio.config.json & AGENTS.md / CLAUDE.md.'],
-            ['2. Paste Prompt', 'Copy the tailored kickoff or integration prompt into your coding harness.'],
-            ['3. Mutate Tabs', 'Ask your agent to build per-game tabs in .mise-maker/tabs/*.tsx — live hot-reloaded.'],
-          ].map(([title, desc]) => (
-            <div
-              key={title}
-              style={{
-                padding: '10px 12px',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--bg-elevated)',
-                border: '1px solid var(--border-subtle)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 4,
-              }}
-            >
-              <strong style={{ fontSize: 12 }}>{title}</strong>
-              <span style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.4 }}>{desc}</span>
-            </div>
-          ))}
-        </div>
         </div>
       </div>
     </div>

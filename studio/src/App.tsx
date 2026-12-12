@@ -69,7 +69,8 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   // Auto-detect onboarding progress from live studio state
   useEffect(() => {
     onboarding.markAutoSteps({ 'open-project': true });
-  }, [onboarding.markAutoSteps]);
+    onboarding.completeWelcomeSetup();
+  }, [onboarding.markAutoSteps, onboarding.completeWelcomeSetup]);
 
   useEffect(() => {
     if (
@@ -345,6 +346,7 @@ export const App: React.FC = () => {
 
   const handleStartGuidedDemo = useCallback(
     async (project: ProjectSummary) => {
+      onboarding.completeWelcomeSetup();
       onboarding.openDrawer();
       await handleSwitchProject(project.gameDir);
     },

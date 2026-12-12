@@ -58,7 +58,7 @@ const VALID_STEP_IDS = new Set<OnboardingStepId>(ONBOARDING_STEPS.map((s) => s.i
 
 export interface PersistedOnboardingState {
   version: 1;
-  welcomeBriefDismissed: boolean;
+  welcomeSetupCompleted: boolean;
   workspacePromptDismissed: boolean;
   drawerOpen: boolean;
   autoCompleted: Partial<Record<OnboardingStepId, boolean>>;
@@ -68,7 +68,7 @@ export interface PersistedOnboardingState {
 export function defaultOnboardingState(): PersistedOnboardingState {
   return {
     version: 1,
-    welcomeBriefDismissed: false,
+    welcomeSetupCompleted: false,
     workspacePromptDismissed: false,
     drawerOpen: false,
     autoCompleted: {},
@@ -91,11 +91,13 @@ export function parseOnboardingState(raw: string | null | undefined): PersistedO
   const base = defaultOnboardingState();
   if (!raw) return base;
   try {
-    const parsed = JSON.parse(raw) as Partial<PersistedOnboardingState>;
+    const parsed = JSON.parse(raw) as Partial<PersistedOnboardingState> & {
+      welcomeBriefDismissed?: unknown;
+    };
     if (!parsed || typeof parsed !== 'object') return base;
     return {
       version: 1,
-      welcomeBriefDismissed: Boolean(parsed.welcomeBriefDismissed),
+      welcomeSetupCompleted: Boolean(parsed.welcomeSetupCompleted ?? parsed.welcomeBriefDismissed),
       workspacePromptDismissed: Boolean(parsed.workspacePromptDismissed),
       drawerOpen: Boolean(parsed.drawerOpen),
       autoCompleted: sanitizeStepRecord(parsed.autoCompleted),
