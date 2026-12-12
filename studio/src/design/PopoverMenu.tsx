@@ -70,6 +70,8 @@ export const PopoverMenu: React.FC<PopoverMenuProps> = ({
 
       {open && (
         <div
+          className="popover-surface"
+          data-align={align}
           onClick={(e) => {
             if (closeOnSelect && (e.target as HTMLElement).closest('button')) {
               setOpen(false);
@@ -81,10 +83,7 @@ export const PopoverMenu: React.FC<PopoverMenuProps> = ({
             [align]: 0,
             width,
             zIndex: 60,
-            background: 'var(--bg-panel)',
-            borderRadius: 'var(--radius-md)',
-            boxShadow: 'var(--shadow-popover)',
-            padding: 10,
+            padding: 12,
             display: 'flex',
             flexDirection: 'column',
             gap: 8,

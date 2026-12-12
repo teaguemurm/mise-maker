@@ -34,6 +34,9 @@ export interface SceneObject {
   kind: string;
   color: string;
   assetRel?: string;
+  spriteFrame?: number;
+  frameSize?: [number, number];
+  tiledTexture?: boolean;
   shape: SceneProxyShape;
   size?: [number, number, number];
   locked?: boolean;
@@ -52,6 +55,9 @@ export interface SceneDocument {
   dimension: SceneDimension;
   unitSize: number;
   rotationUnit: 'deg' | 'rad';
+  bounds?: { width: number; height: number };
+  backgroundTexture?: string;
+  tileSize?: number;
   objects: SceneObject[];
   editable: boolean;
   readOnlyReason?: string;
@@ -310,12 +316,36 @@ function parseSingleObject(
     size = [raw.width, raw.height, typeof raw.depth === 'number' ? raw.depth : 1];
   }
 
+  const spriteFrame =
+    typeof raw.spriteFrame === 'number' && Number.isFinite(raw.spriteFrame)
+      ? Math.max(0, Math.floor(raw.spriteFrame))
+      : typeof raw.sprite_frame === 'number' && Number.isFinite(raw.sprite_frame)
+        ? Math.max(0, Math.floor(raw.sprite_frame))
+        : typeof raw.frame === 'number' && Number.isFinite(raw.frame)
+          ? Math.max(0, Math.floor(raw.frame))
+          : undefined;
+  let frameSize: [number, number] | undefined;
+  if (isNumArray(raw.frameSize, 2) && raw.frameSize[0] > 0 && raw.frameSize[1] > 0) {
+    frameSize = [raw.frameSize[0], raw.frameSize[1]];
+  } else if (
+    typeof raw.frameWidth === 'number' &&
+    typeof raw.frameHeight === 'number' &&
+    raw.frameWidth > 0 &&
+    raw.frameHeight > 0
+  ) {
+    frameSize = [raw.frameWidth, raw.frameHeight];
+  }
+  const tiledTexture = raw.tiled === true || raw.textureMode === 'tile';
+
   return {
     id,
     label,
     kind,
     color,
     assetRel,
+    ...(spriteFrame !== undefined ? { spriteFrame } : {}),
+    ...(frameSize ? { frameSize } : {}),
+    ...(tiledTexture ? { tiledTexture: true } : {}),
     shape,
     size,
     locked: raw.locked === true,
@@ -415,6 +445,27 @@ export function parseSceneDocument(fileRel: string, rawData: unknown): SceneDocu
     (typeof rawData.title === 'string' && rawData.title.trim()) ||
     fileRel;
 
+  const rawBounds = isPlainObj(rawData.bounds) ? rawData.bounds : null;
+  const bounds =
+    rawBounds &&
+    typeof rawBounds.width === 'number' &&
+    typeof rawBounds.height === 'number' &&
+    rawBounds.width > 0 &&
+    rawBounds.height > 0
+      ? { width: rawBounds.width, height: rawBounds.height }
+      : undefined;
+
+  let backgroundTexture: string | undefined;
+  for (const key of ['backgroundTexture', 'floorTexture', 'defaultTexture', 'tileTexture', 'biome']) {
+    const v = rawData[key];
+    if (typeof v === 'string' && v.trim()) {
+      backgroundTexture = v.trim();
+      break;
+    }
+  }
+  const tileSizeRaw = Number(rawData.tileSize ?? rawData.tile_size);
+  const tileSize = Number.isFinite(tileSizeRaw) && tileSizeRaw >= 8 ? Math.round(tileSizeRaw) : undefined;
+
   return {
     fileRel,
     id: baseId,
@@ -422,6 +473,9 @@ export function parseSceneDocument(fileRel: string, rawData: unknown): SceneDocu
     dimension,
     unitSize,
     rotationUnit,
+    ...(bounds ? { bounds } : {}),
+    ...(backgroundTexture ? { backgroundTexture } : {}),
+    ...(tileSize ? { tileSize } : {}),
     objects,
     editable: true,
   };

@@ -241,7 +241,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
                 }}
               >
                 {item.checked !== undefined ? (
-                  <span style={{ width: 12, fontSize: 11, color: 'var(--accent)', flexShrink: 0 }}>
+                  <span style={{ width: 12, fontSize: 11, color: 'var(--accent-text)', flexShrink: 0 }}>
                     {item.checked ? '✓' : ''}
                   </span>
                 ) : item.icon ? (

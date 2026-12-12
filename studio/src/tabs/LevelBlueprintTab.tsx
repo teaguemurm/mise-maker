@@ -1297,10 +1297,9 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
             >
               <span
                 style={{
-                  fontSize: 10,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.05em',
-                  color: 'var(--text-muted)',
+                  fontSize: 11,
+                  fontWeight: 500,
+                  color: 'var(--text-tertiary)',
                   whiteSpace: 'nowrap',
                 }}
               >
@@ -1345,8 +1344,8 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
               active={hiddenLayerCount > 0 || elevationFilter !== 'all'}
               width={220}
             >
-              <div style={{ fontSize: 10, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-                Floor Level
+              <div className="section-heading">
+                Floor level
               </div>
               <div style={{ display: 'flex', gap: 4 }}>
                 {(
@@ -1367,15 +1366,13 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
                 ))}
               </div>
               <div
+                className="section-heading"
                 style={{
-                  fontSize: 10,
-                  textTransform: 'uppercase',
-                  color: 'var(--text-muted)',
                   borderTop: '1px solid var(--border-subtle)',
                   paddingTop: 8,
                 }}
               >
-                Visible Layers
+                Visible layers
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                 {LAYER_LABELS.map(({ key, label, color }) => (
@@ -1455,8 +1452,8 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
             </button>
             {level.camera_bookmarks.length > 0 && (
               <PopoverMenu label="Cameras" align="right" width={190}>
-                <div style={{ fontSize: 10, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-                  Focus Camera On
+                <div className="section-heading">
+                  Focus camera on
                 </div>
                 {level.camera_bookmarks.map((bm) => (
                   <button

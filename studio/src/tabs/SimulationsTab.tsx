@@ -469,7 +469,7 @@ export const SimulationsTab: React.FC<StudioTabContext> = ({
               </button>
             </div>
             {simMsg && (
-              <div style={{ fontSize: 11, color: simMsg.startsWith('Failed') ? 'var(--status-redo)' : 'var(--accent-cyan)' }}>
+              <div style={{ fontSize: 11, color: simMsg.startsWith('Failed') ? 'var(--status-redo)' : 'var(--status-approved)' }}>
                 {simMsg}
               </div>
             )}
@@ -567,7 +567,7 @@ export const SimulationsTab: React.FC<StudioTabContext> = ({
                       borderRadius: 'var(--radius-md)',
                     }}
                   >
-                    <div style={{ fontSize: 10.5, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)', fontWeight: 500 }}>
                       {kpi.label}
                     </div>
                     <div className="mono" style={{ fontSize: 18, fontWeight: 700, marginTop: 4 }}>

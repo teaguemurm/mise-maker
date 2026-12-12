@@ -65,45 +65,31 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
     );
   }
 
+  const orderedDemos = [...bundledDemos].sort((a, b) =>
+    a.project === 'ashenvale-chronicles' ? 1 : b.project === 'ashenvale-chronicles' ? -1 : 0
+  );
+
   return (
-    <div
-      data-testid="welcome-screen"
-      style={{
-        height: '100%',
-        overflowY: 'auto',
-        background: 'var(--bg-base)',
-        color: 'var(--text-primary)',
-        display: 'flex',
-        alignItems: 'flex-start',
-        justifyContent: 'center',
-        padding: 24,
-      }}
-    >
-      <div
-        style={{
-          width: 780,
-          maxWidth: '100%',
-          margin: 'auto 0',
-          background: 'var(--bg-panel)',
-          border: '1px solid var(--border-strong)',
-          borderRadius: 'var(--radius-lg)',
-          overflow: 'hidden',
-          boxShadow: 'var(--shadow-modal)',
-        }}
-      >
-        <div className="clapper-whisper" />
-        <div
-          style={{
-            padding: '24px 26px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 20,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 14, flexWrap: 'wrap' }}>
+    <div data-testid="welcome-screen" className="launcher-desk">
+      <div className="clapper-whisper" />
+
+      <div className="launcher-scroll">
+        <div className="launcher-inner">
+          {/* Quiet Desk Header */}
+          <header
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 16,
+              flexWrap: 'wrap',
+              paddingBottom: 24,
+              borderBottom: '1px solid var(--border-subtle)',
+            }}
+          >
             <div style={{ display: 'flex', alignItems: 'center', gap: 16, minWidth: 0 }}>
-              <MiseMascot mood="default" size={56} title="Mise — Mise Maker Director Mouse" />
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+              <MiseMascot mood="default" size={52} title="Mise — Mise Maker Director Mouse" />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
                 <MiseWordmark variant="hero" subtitle={MISE_TAGLINE} />
                 <h1
                   style={{
@@ -122,7 +108,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 </h1>
               </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
               <button
                 type="button"
                 data-testid="welcome-reopen-setup-btn"
@@ -133,10 +120,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 }}
                 title="Reopen the 3-step first-launch setup guide"
                 style={{
-                  fontSize: 11.5,
-                  padding: '5px 9px',
-                  border: '1px solid var(--accent-cyan-border)',
-                  color: 'var(--accent-cyan)',
+                  fontSize: 12,
+                  padding: '6px 12px',
+                  border: '1px solid var(--border-subtle)',
                 }}
               >
                 Setup Guide
@@ -147,367 +133,311 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 className="ghost"
                 onClick={toggleTheme}
                 title={isLight ? 'Switch to Matte Slate (Dark)' : 'Switch to Poster Light (Light)'}
-                style={{ fontSize: 11.5, padding: '5px 9px', border: '1px solid var(--border-subtle)', flexShrink: 0 }}
+                style={{
+                  fontSize: 12,
+                  padding: '6px 12px',
+                  border: '1px solid var(--border-subtle)',
+                  flexShrink: 0,
+                }}
               >
                 {isLight ? '☾ Matte Slate' : '☀ Poster Light'}
               </button>
             </div>
-          </div>
+          </header>
 
-          <div
-            data-testid="welcome-dashboard"
-            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}
-          >
-            <button
-              type="button"
-              onClick={onOpenNewGame}
-              style={{
-                flexDirection: 'column',
-                alignItems: 'flex-start',
-                gap: 8,
-                padding: 18,
-                textAlign: 'left',
-                background: 'var(--bg-elevated)',
-                border: '1px solid var(--accent-border)',
-                borderRadius: 'var(--radius-lg)',
-                cursor: 'pointer',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-                <strong style={{ fontSize: 15, color: 'var(--accent-text)' }}>+ Create New Game</strong>
-              </div>
-              <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                Scaffold <span className="mono">studio.config.json</span>, <span className="mono">AGENTS.md</span>,{' '}
-                <span className="mono">CLAUDE.md</span>, optional local asset library inventory, and copy a kickoff prompt
-                into your coding agent.
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onOpenAttachProject()}
-              style={{
-                flexDirection: 'column',
-                alignItems: 'flex-start',
-                gap: 8,
-                padding: 18,
-                textAlign: 'left',
-                background: 'var(--bg-elevated)',
-                border: '1px solid var(--border-strong)',
-                borderRadius: 'var(--radius-lg)',
-                cursor: 'pointer',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-                <strong style={{ fontSize: 15, color: 'var(--text-primary)' }}>Attach Existing Project</strong>
-                <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>Non-destructive</span>
-              </div>
-              <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                Point at an existing game folder to auto-detect engine, assets, and data, add non-destructive docs, and
-                get a tailored integration prompt.
-              </span>
-            </button>
-          </div>
-
-          {projectsApi.unattachedSiblings.length > 0 && (
+          {/* Asymmetrical 2-Column Studio Desk */}
+          <div className="launcher-grid">
+            {/* Left Column: Primary Actions, Nearby Detection, Recent Projects */}
             <div
-              data-testid="welcome-detected-nearby"
-              style={{
-                padding: '10px 14px',
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--bg-elevated)',
-                border: '1px solid var(--border-subtle)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 7,
-              }}
+              data-testid="welcome-dashboard"
+              style={{ display: 'flex', flexDirection: 'column', gap: 24, minWidth: 0 }}
             >
-              <strong style={{ fontSize: 11, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                Detected Nearby — Click to Attach
-              </strong>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {projectsApi.unattachedSiblings.map((sib) => (
-                  <button
-                    key={sib.gameDir}
-                    type="button"
-                    className="ghost mono"
-                    onClick={() => onOpenAttachProject(sib.gameDir)}
-                    title={`Attach ${sib.gameDir}`}
-                    style={{
-                      fontSize: 11,
-                      padding: '4px 9px',
-                      borderRadius: 'var(--radius-sm)',
-                      background: 'var(--bg-panel)',
-                      border: '1px solid var(--border-subtle)',
-                      color: 'var(--text-secondary)',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 5,
-                    }}
-                  >
-                    <span style={{ color: 'var(--text-primary)' }}>{sib.name}</span>
-                    <span style={{ color: 'var(--text-muted)' }}>({sib.detectedEngine})</span>
-                    <span style={{ color: 'var(--accent-cyan)' }}>→</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div className="section-heading">Start a workspace</div>
 
-        {userProjects.length > 0 && (
-          <div
-            style={{
-              padding: 14,
-              borderRadius: 'var(--radius-md)',
-              background: 'var(--bg-panel)',
-              border: '1px solid var(--border-subtle)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
-            }}
-          >
-            <strong style={{ fontSize: 12, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Recent Projects
-            </strong>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {userProjects.map((p) => (
-                <div
-                  key={p.gameDir}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'stretch',
-                    gap: 6,
-                  }}
+                <button
+                  type="button"
+                  className="launcher-action-card"
+                  data-primary="true"
+                  onClick={onOpenNewGame}
                 >
-                  <button
-                    type="button"
-                    className="ghost"
-                    onClick={() => void onSwitchProject(p.gameDir)}
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      justifyContent: 'space-between',
-                      padding: '8px 10px',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: 'var(--radius-sm)',
-                      textAlign: 'left',
-                    }}
-                  >
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-                      <strong style={{ fontSize: 13 }}>{p.title}</strong>
-                      <span
-                        className="mono"
-                        style={{
-                          fontSize: 11,
-                          color: 'var(--text-muted)',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {p.gameDir}
-                      </span>
-                    </div>
-                    <span className="mono" style={{ fontSize: 11, color: 'var(--accent-cyan)', flexShrink: 0 }}>
-                      Open →
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="ghost"
-                    aria-label={`Remove ${p.title}`}
-                    title={`Remove ${p.title} from Console…`}
-                    onClick={() => onRequestRemoveProject(p)}
-                    style={{
-                      padding: '0 10px',
-                      fontSize: 11.5,
-                      color: 'var(--text-muted)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: 'var(--radius-sm)',
-                      flexShrink: 0,
-                    }}
-                  >
-                    Remove
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {tourDemo && (
-          <div
-            data-testid="cinder-hop-quick-tour"
-            style={{
-              padding: '12px 16px',
-              borderRadius: 'var(--radius-md)',
-              background: 'var(--accent-cyan-soft)',
-              border: '1px solid var(--accent-cyan-border)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-              flexWrap: 'wrap',
-            }}
-          >
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-              <strong style={{ fontSize: 13, color: 'var(--accent-cyan)' }}>
-                60-Second Tour
-              </strong>
-              <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                Launch a quick interactive walkthrough in {tourDemo.title}.
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => void onStartGuidedDemo(tourDemo)}
-              style={{
-                fontSize: 12,
-                padding: '6px 12px',
-                borderColor: 'var(--accent-cyan-border)',
-                color: 'var(--accent-cyan)',
-                background: 'var(--bg-panel)',
-                whiteSpace: 'nowrap',
-                flexShrink: 0,
-              }}
-            >
-              Start Tour →
-            </button>
-          </div>
-        )}
-
-        {bundledDemos.length > 0 && (
-          <div
-            style={{
-              padding: 14,
-              borderRadius: 'var(--radius-md)',
-              background: 'var(--bg-panel)',
-              border: '1px solid var(--border-subtle)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <strong style={{ fontSize: 12, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                Bundled Demos
-              </strong>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 8 }}>
-              {[...bundledDemos]
-                .sort((a, b) => (a.project === 'ashenvale-chronicles' ? 1 : b.project === 'ashenvale-chronicles' ? -1 : 0))
-                .map((p, idx, arr) => {
-                const stackLabel = formatStackBadge(p.demo?.stack);
-                const isShowcaseSpan = arr.length % 2 === 1 && idx === arr.length - 1;
-                return (
                   <div
-                    key={p.gameDir}
                     style={{
                       display: 'flex',
-                      flexDirection: 'column',
-                      border: `1px solid ${isShowcaseSpan ? 'var(--accent-border)' : 'var(--border-subtle)'}`,
-                      borderRadius: 'var(--radius-sm)',
-                      background: 'var(--bg-elevated)',
-                      overflow: 'hidden',
-                      ...(isShowcaseSpan ? { gridColumn: '1 / -1' } : {}),
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      width: '100%',
                     }}
                   >
-                    <button
-                      type="button"
-                      data-testid={`welcome-demo-${p.project}`}
-                      className="ghost"
-                      onClick={() => void onSwitchProject(p.gameDir)}
-                      style={{
-                        flex: 1,
-                        flexDirection: 'column',
-                        alignItems: 'flex-start',
-                        justifyContent: 'space-between',
-                        gap: 8,
-                        padding: '11px 12px',
-                        border: 'none',
-                        borderRadius: 0,
-                        background: 'transparent',
-                        textAlign: 'left',
-                      }}
-                    >
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 5, width: '100%' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, width: '100%' }}>
-                          <strong style={{ fontSize: 13.5, color: 'var(--text-primary)' }}>{p.title}</strong>
-                          {stackLabel && (
-                            <span
-                              data-testid={`welcome-demo-stack-${p.project}`}
-                              className="mono"
-                              style={{
-                                fontSize: 9.5,
-                                fontWeight: 600,
-                                padding: '1px 6px',
-                                borderRadius: 999,
-                                background: 'var(--accent-cyan-soft)',
-                                border: '1px solid var(--accent-cyan-border)',
-                                color: 'var(--accent-cyan)',
-                                whiteSpace: 'nowrap',
-                              }}
-                            >
-                              {stackLabel}
-                            </span>
-                          )}
-                        </div>
-                        {p.demoDirty && (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
-                            <span
-                              className="mono"
-                              style={{
-                                fontSize: 10.5,
-                                padding: '1px 6px',
-                                borderRadius: 999,
-                                background: 'var(--accent-soft)',
-                                color: 'var(--accent-text)',
-                              }}
-                            >
-                              Modified
-                            </span>
-                          </div>
-                        )}
-                        <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                          {p.demo?.tagline || p.genre}
-                        </span>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-                        <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                          {p.tabs.length} tabs
-                        </span>
-                        <span className="mono" style={{ fontSize: 11, color: 'var(--accent-cyan)' }}>
-                          Open Demo →
-                        </span>
-                      </div>
-                    </button>
-                    {p.demoDirty && onRequestResetDemo && (
-                      <div
+                    <strong style={{ fontSize: 15, letterSpacing: '-0.01em', color: 'var(--accent-text)' }}>
+                      + Create New Game
+                    </strong>
+                    <span className="pill pill-edit">Start fresh</span>
+                  </div>
+                  <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                    Create a game folder with agent instructions, asset tracking, and a kickoff prompt ready to paste.
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className="launcher-action-card"
+                  onClick={() => onOpenAttachProject()}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      width: '100%',
+                    }}
+                  >
+                    <strong style={{ fontSize: 15, letterSpacing: '-0.01em', color: 'var(--text-primary)' }}>
+                      Attach Existing Project
+                    </strong>
+                    <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>Non-destructive</span>
+                  </div>
+                  <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                    Point at an existing game folder to detect its engine, assets, and data without modifying game code.
+                  </span>
+                </button>
+              </div>
+
+              {projectsApi.unattachedSiblings.length > 0 && (
+                <div
+                  data-testid="welcome-detected-nearby"
+                  style={{
+                    paddingTop: 20,
+                    borderTop: '1px solid var(--border-subtle)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 12,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+                    <span className="section-heading">Detected nearby</span>
+                    <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>Click to attach</span>
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {projectsApi.unattachedSiblings.map((sib) => (
+                      <button
+                        key={sib.gameDir}
+                        type="button"
+                        onClick={() => onOpenAttachProject(sib.gameDir)}
+                        title={`Attach ${sib.gameDir}`}
                         style={{
-                          padding: '5px 10px',
-                          borderTop: '1px solid var(--border-subtle)',
-                          background: 'var(--accent-soft)',
+                          fontSize: 12,
+                          padding: '6px 10px',
+                          gap: 6,
+                        }}
+                      >
+                        <span style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{sib.name}</span>
+                        <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>{sib.detectedEngine}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {userProjects.length > 0 && (
+                <div
+                  style={{
+                    paddingTop: 20,
+                    borderTop: '1px solid var(--border-subtle)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <span className="section-heading">Recent projects</span>
+                  <div style={{ display: 'flex', flexDirection: 'column' }}>
+                    {userProjects.map((p, idx) => (
+                      <div
+                        key={p.gameDir}
+                        style={{
                           display: 'flex',
-                          justifyContent: 'flex-end',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '8px 0',
+                          borderBottom: idx < userProjects.length - 1 ? '1px solid var(--border-subtle)' : 'none',
                         }}
                       >
                         <button
                           type="button"
                           className="ghost"
-                          aria-label={`Reset ${p.title}`}
-                          onClick={() => onRequestResetDemo(p)}
-                          style={{ padding: '2px 7px', fontSize: 10.5, color: 'var(--accent-text)' }}
+                          onClick={() => void onSwitchProject(p.gameDir)}
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            justifyContent: 'space-between',
+                            padding: '6px 8px',
+                            textAlign: 'left',
+                          }}
                         >
-                          ↺ Reset Demo
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                            <strong style={{ fontSize: 13, color: 'var(--text-primary)' }}>{p.title}</strong>
+                            <span
+                              className="mono"
+                              style={{
+                                fontSize: 11,
+                                color: 'var(--text-tertiary)',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {p.gameDir}
+                            </span>
+                          </div>
+                          <span style={{ fontSize: 12, color: 'var(--text-secondary)', flexShrink: 0 }}>Open</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="ghost"
+                          aria-label={`Remove ${p.title}`}
+                          title={`Remove ${p.title} from Studio…`}
+                          onClick={() => onRequestRemoveProject(p)}
+                          style={{
+                            padding: '6px 10px',
+                            fontSize: 12,
+                            color: 'var(--text-tertiary)',
+                            flexShrink: 0,
+                          }}
+                        >
+                          Remove
                         </button>
                       </div>
-                    )}
+                    ))}
                   </div>
-                );
-              })}
+                </div>
+              )}
+            </div>
+
+            {/* Right Column: Tour Spotlight + Hairline-Separated Bundled Demos Shelf */}
+            <div className="launcher-shelf">
+              {tourDemo && (
+                <div
+                  data-testid="cinder-hop-quick-tour"
+                  style={{
+                    padding: 16,
+                    borderRadius: 'var(--radius-md)',
+                    background: 'var(--accent-soft)',
+                    border: '1px solid var(--accent-border)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 16,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: 1 }}>
+                    <strong style={{ fontSize: 13.5, color: 'var(--accent-text)' }}>
+                      60-second guided tour
+                    </strong>
+                    <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                      Walk through Play, live capture cropping, and the Review Queue in {tourDemo.title}.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() => void onStartGuidedDemo(tourDemo)}
+                    style={{
+                      fontSize: 12,
+                      padding: '6px 12px',
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0,
+                    }}
+                  >
+                    Start Tour
+                  </button>
+                </div>
+              )}
+
+              {orderedDemos.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'baseline',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      padding: '0 4px',
+                    }}
+                  >
+                    <span className="section-heading">Bundled demos</span>
+                    <span className="num" style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>
+                      {orderedDemos.length} resettable projects
+                    </span>
+                  </div>
+
+                  <div style={{ borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column' }}>
+                    {orderedDemos.map((p) => {
+                      const stackLabel = formatStackBadge(p.demo?.stack);
+                      const isShowcase = p.project === 'ashenvale-chronicles';
+                      return (
+                        <div key={p.gameDir} className="demo-row-wrap">
+                          <button
+                            type="button"
+                            data-testid={`welcome-demo-${p.project}`}
+                            className="demo-row"
+                            onClick={() => void onSwitchProject(p.gameDir)}
+                          >
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: 1 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                <strong style={{ fontSize: 13.5, color: 'var(--text-primary)' }}>{p.title}</strong>
+                                {stackLabel && (
+                                  <span
+                                    data-testid={`welcome-demo-stack-${p.project}`}
+                                    className="badge-neutral"
+                                  >
+                                    {stackLabel}
+                                  </span>
+                                )}
+                                {isShowcase && <span className="pill pill-edit">Full showcase</span>}
+                                {p.demoDirty && <span className="pill pill-edit">Modified</span>}
+                              </div>
+                              <span style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                                {p.demo?.tagline || p.genre}
+                              </span>
+                            </div>
+                            <span
+                              className="num"
+                              style={{ fontSize: 11.5, color: 'var(--text-tertiary)', flexShrink: 0 }}
+                            >
+                              {p.tabs.length} tabs
+                            </span>
+                          </button>
+
+                          {p.demoDirty && onRequestResetDemo && (
+                            <div
+                              style={{
+                                padding: '0 12px 10px',
+                                display: 'flex',
+                                justifyContent: 'flex-end',
+                              }}
+                            >
+                              <button
+                                type="button"
+                                className="ghost"
+                                aria-label={`Reset ${p.title}`}
+                                onClick={() => onRequestResetDemo(p)}
+                                style={{ padding: '4px 8px', fontSize: 11.5, color: 'var(--accent-text)' }}
+                              >
+                                ↺ Reset Demo
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
-        )}
         </div>
       </div>
     </div>

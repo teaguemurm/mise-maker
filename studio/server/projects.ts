@@ -1385,8 +1385,10 @@ attachMiseBridge({
   engine: 'three',
   capturePng: () => { renderer.render(scene, camera); return renderer.domElement.toDataURL('image/png'); },
   getMeta: () => ({ level_id: 'starter', camera: { position: camera.position.toArray(), fov: camera.fov }, viewport: { width: window.innerWidth, height: window.innerHeight } }),
-  getLiveState: () => ({ level_id: 'starter', paused: false, show_gizmos: false, god_mode: false, capabilities: ['pause', 'reload_data'] }),
-  onSceneEvent: (ev) => { if (ev.type === 'data_saved') void loadScene(); },
+  getLiveState: () => ({ level_id: 'starter', paused: false, show_gizmos: false, god_mode: false, capabilities: ['reload_data'] }),
+  onSceneEvent: (ev) => {
+    if (ev.type === 'data_saved' || (ev.type === 'live_command' && ev.method === 'mise/reload_data')) void loadScene();
+  },
 });
 
 void loadScene();
@@ -1458,7 +1460,7 @@ attachMiseBridge({
   engine: 'phaser',
   capturePng: () => game.canvas.toDataURL('image/png'),
   getMeta: () => ({ level_id: 'starter', camera: { x: 480, y: 270, zoom: 1 }, viewport: { width: 960, height: 540 } }),
-  getLiveState: () => ({ level_id: 'starter', paused: false, show_gizmos: false, god_mode: false, capabilities: ['pause', 'reload_data'] }),
+  getLiveState: () => ({ level_id: 'starter', paused: false, show_gizmos: false, god_mode: false, capabilities: [] }),
 });
 `
     );

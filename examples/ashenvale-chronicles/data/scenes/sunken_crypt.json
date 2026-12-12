@@ -27,10 +27,16 @@
         720
       ],
       "size": [
-        28,
-        28
+        48,
+        48
       ],
-      "color": "#38bdf8"
+      "color": "#38bdf8",
+      "asset": "sprites/hero_sheet.png",
+      "spriteFrame": 0,
+      "frameSize": [
+        24,
+        24
+      ]
     },
     {
       "id": "portal_crypt_exit",
@@ -75,10 +81,16 @@
         580
       ],
       "size": [
-        36,
-        36
+        44,
+        44
       ],
-      "color": "#e2e8f0"
+      "color": "#e2e8f0",
+      "asset": "sprites/enemies_sheet.png",
+      "spriteFrame": 2,
+      "frameSize": [
+        24,
+        24
+      ]
     },
     {
       "id": "enemy_sentry_2",
@@ -90,10 +102,16 @@
         580
       ],
       "size": [
-        36,
-        36
+        44,
+        44
       ],
-      "color": "#e2e8f0"
+      "color": "#e2e8f0",
+      "asset": "sprites/enemies_sheet.png",
+      "spriteFrame": 2,
+      "frameSize": [
+        24,
+        24
+      ]
     },
     {
       "id": "enemy_wisp_1",
@@ -105,10 +123,16 @@
         340
       ],
       "size": [
-        32,
-        32
+        44,
+        44
       ],
-      "color": "#f97316"
+      "color": "#f97316",
+      "asset": "sprites/enemies_sheet.png",
+      "spriteFrame": 0,
+      "frameSize": [
+        24,
+        24
+      ]
     },
     {
       "id": "enemy_wisp_2",
@@ -120,10 +144,16 @@
         340
       ],
       "size": [
-        32,
-        32
+        44,
+        44
       ],
-      "color": "#f97316"
+      "color": "#f97316",
+      "asset": "sprites/enemies_sheet.png",
+      "spriteFrame": 0,
+      "frameSize": [
+        24,
+        24
+      ]
     },
     {
       "id": "boss_crypt_warden",
@@ -137,10 +167,16 @@
         180
       ],
       "size": [
-        54,
-        54
+        62,
+        62
       ],
-      "color": "#a855f7"
+      "color": "#a855f7",
+      "asset": "sprites/enemies_sheet.png",
+      "spriteFrame": 3,
+      "frameSize": [
+        24,
+        24
+      ]
     },
     {
       "id": "brazier_1",
@@ -285,5 +321,6 @@
       ],
       "color": "#4c1d95"
     }
-  ]
+  ],
+  "tileSize": 64
 }

@@ -1274,11 +1274,9 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                             fontSize: 9,
                             fontWeight: 600,
                             padding: '1px 5px',
-                            borderRadius: 3,
-                            background: 'rgba(11, 13, 16, 0.82)',
-                            color: 'var(--text-secondary)',
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.04em',
+                            borderRadius: 4,
+                            background: 'rgba(20, 19, 18, 0.84)',
+                            color: '#f4efe6',
                           }}
                         >
                           {sourceLabel}

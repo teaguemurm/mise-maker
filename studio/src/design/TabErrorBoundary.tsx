@@ -54,9 +54,9 @@ export class TabErrorBoundary extends React.Component<TabErrorBoundaryProps, Tab
             maxWidth: 560,
             width: '100%',
             background: 'var(--bg-panel)',
-            border: '1px solid rgba(248, 81, 73, 0.45)',
+            border: '1px solid var(--status-redo-border)',
             borderRadius: 'var(--radius-lg)',
-            padding: '20px 22px',
+            padding: '20px 24px',
             display: 'flex',
             flexDirection: 'column',
             gap: 12,
@@ -80,9 +80,9 @@ export class TabErrorBoundary extends React.Component<TabErrorBoundaryProps, Tab
               margin: 0,
               padding: 10,
               borderRadius: 'var(--radius-sm)',
-              background: '#0d0f14',
+              background: 'var(--bg-terminal)',
               border: '1px solid var(--border-subtle)',
-              color: '#fca5a5',
+              color: 'var(--log-error)',
               fontSize: 11,
               maxHeight: 160,
               overflow: 'auto',
@@ -108,7 +108,7 @@ export class TabErrorBoundary extends React.Component<TabErrorBoundaryProps, Tab
                 window.setTimeout(() => this.setState({ copied: false }), 1800);
               }}
             >
-              {copied ? 'Copied Error!' : 'Copy Error'}
+              {copied ? 'Error copied' : 'Copy Error'}
             </button>
             {this.props.onFallback && (
               <button type="button" className="ghost" onClick={this.props.onFallback}>

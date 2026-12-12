@@ -27,10 +27,16 @@
         520
       ],
       "size": [
-        28,
-        28
+        48,
+        48
       ],
-      "color": "#38bdf8"
+      "color": "#38bdf8",
+      "asset": "sprites/hero_sheet.png",
+      "spriteFrame": 0,
+      "frameSize": [
+        24,
+        24
+      ]
     },
     {
       "id": "town_fountain",
@@ -44,7 +50,9 @@
         96,
         96
       ],
-      "color": "#0284c7"
+      "color": "#0284c7",
+      "asset": "tiles/fountain_water.png",
+      "tiled": true
     },
     {
       "id": "inn_building",
@@ -461,5 +469,6 @@
       ],
       "color": "#78350f"
     }
-  ]
+  ],
+  "tileSize": 64
 }

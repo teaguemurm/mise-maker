@@ -32,7 +32,7 @@ export const LabEmptyState: React.FC<LabEmptyStateProps> = ({
   const actions: SetupPromptAction[] =
     promptActions && promptActions.length > 0
       ? promptActions
-      : [{ id: 'default', label: 'Copy Agent Prompt to Wire Lab', prompt: wiringPrompt, primary: true }];
+      : [{ id: 'default', label: 'Copy setup prompt', prompt: wiringPrompt, primary: true }];
 
   const handleCopyPrompt = async (id: string, text: string) => {
     await copyPromptText(text);
@@ -58,10 +58,11 @@ export const LabEmptyState: React.FC<LabEmptyStateProps> = ({
           background: 'var(--bg-panel)',
           border: '1px solid var(--border-subtle)',
           borderRadius: 'var(--radius-lg)',
-          padding: '22px 24px',
+          padding: '20px 24px',
           display: 'flex',
           flexDirection: 'column',
           gap: 12,
+          boxShadow: 'var(--shadow-card)',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
@@ -113,7 +114,7 @@ export const LabEmptyState: React.FC<LabEmptyStateProps> = ({
               className={act.primary || idx === 0 ? 'primary' : ''}
               onClick={() => void handleCopyPrompt(act.id, act.prompt)}
             >
-              {copiedId === act.id ? 'Copied Prompt!' : act.label}
+              {copiedId === act.id ? 'Prompt copied' : act.label}
             </button>
           ))}
           <button type="button" onClick={onOpenTuning}>

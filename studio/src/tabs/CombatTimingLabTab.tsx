@@ -782,12 +782,12 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
                   return (
                     <>
                       <line x1={apexX} y1={apexY} x2={apexX} y2={146} stroke="rgba(227,179,65,0.45)" strokeDasharray="3 3" />
-                      <path d={pts} fill="none" stroke="#58d1eb" strokeWidth={2.5} />
-                      <circle cx={apexX} cy={apexY} r={4.5} fill="#e3b341" />
-                      <text x={apexX + 6} y={apexY + 3} fill="#e3b341" fontSize={10} fontFamily="var(--font-mono)">
+                      <path d={pts} fill="none" stroke="var(--accent-cyan)" strokeWidth={2.5} />
+                      <circle cx={apexX} cy={apexY} r={4.5} fill="var(--accent)" />
+                      <text x={apexX + 6} y={apexY + 3} fill="var(--accent-text)" fontSize={10} fontFamily="var(--font-mono)">
                         {feelKinematics.peakH.toFixed(0)}px
                       </text>
-                      <text x={332} y={160} textAnchor="end" fill="#98a2b3" fontSize={10} fontFamily="var(--font-mono)">
+                      <text x={332} y={160} textAnchor="end" fill="var(--text-tertiary)" fontSize={10} fontFamily="var(--font-mono)">
                         {feelKinematics.horizDist.toFixed(0)}px span
                       </text>
                     </>
@@ -824,8 +824,8 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
                   const p4 = `${sx(totalT).toFixed(1)},90`;
                   return (
                     <>
-                      <polyline points={`${p1} ${p2} ${p3} ${p4}`} fill="none" stroke="#3fb950" strokeWidth={2.5} />
-                      <text x={30} y={18} fill="#98a2b3" fontSize={10} fontFamily="var(--font-mono)">
+                      <polyline points={`${p1} ${p2} ${p3} ${p4}`} fill="none" stroke="var(--status-approved)" strokeWidth={2.5} />
+                      <text x={30} y={18} fill="var(--text-tertiary)" fontSize={10} fontFamily="var(--font-mono)">
                         top {feelKinematics.moveSpeed.toFixed(0)}px/s
                       </text>
                     </>
@@ -938,7 +938,7 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
               const isWindup = idx < activeTimeline.windup;
               const isActive = idx >= activeTimeline.windup && idx < activeTimeline.windup + activeTimeline.active;
               const inParry = overlayParry && idx >= parryStartFrame && idx < parryEndFrame;
-              const bg = isActive ? '#f85149' : isWindup ? '#e3b341' : '#4a5568';
+              const bg = isActive ? 'var(--status-redo)' : isWindup ? 'var(--accent)' : 'var(--status-deferred)';
               return (
                 <div
                   key={idx}
@@ -954,7 +954,7 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
                     background: bg,
                     opacity: idx === frame ? 1 : 0.5,
                     border: idx === frame ? '2px solid #ffffff' : '1px solid #0d0f13',
-                    boxShadow: inParry ? 'inset 0 4px 0 #58d1eb' : undefined,
+                    boxShadow: inParry ? 'inset 0 4px 0 var(--accent-cyan)' : undefined,
                     borderRadius: 3,
                     cursor: 'pointer',
                     display: 'flex',
@@ -1054,7 +1054,7 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
               const isWindup = idx < attack.windup_frames;
               const isActive = idx >= attack.windup_frames && idx < attack.windup_frames + attack.active_frames;
               const isCancel = idx >= attack.cancel_from_frame;
-              const bg = isActive ? '#f85149' : isWindup ? '#e3b341' : isCancel ? '#3fb950' : '#4a5568';
+              const bg = isActive ? 'var(--status-redo)' : isWindup ? 'var(--accent)' : isCancel ? 'var(--status-approved)' : 'var(--status-deferred)';
               return (
                 <div
                   key={idx}
@@ -1100,7 +1100,7 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
                       flex: 1,
                       height: 12,
                       borderRadius: 2,
-                      background: i < weapon.parry_window_frames ? '#58d1eb' : '#303849',
+                      background: i < weapon.parry_window_frames ? 'var(--accent-cyan)' : 'var(--bg-hover)',
                     }}
                   />
                 )
@@ -1165,7 +1165,7 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
                   >
                     <span style={{ fontSize: 11.5, fontWeight: isCur ? 600 : 400 }}>{a.name}</span>
                     <div style={{ display: 'flex', height: 12, background: '#0b0d12', borderRadius: 3, overflow: 'hidden' }}>
-                      <div style={{ width: `${(a.windup_frames / maxF) * 100}%`, background: '#e3b341' }} />
+                      <div style={{ width: `${(a.windup_frames / maxF) * 100}%`, background: 'var(--accent)' }} />
                       <div style={{ width: `${(a.active_frames / maxF) * 100}%`, background: '#f85149' }} />
                       <div style={{ width: `${(a.recovery_frames / maxF) * 100}%`, background: '#4a5568' }} />
                     </div>
@@ -1229,7 +1229,7 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
                               cx={ox + (ray.x2 - ox) * prog}
                               cy={oy + (ray.y2 - oy) * prog}
                               r={4}
-                              fill={phaseLabel === 'ACTIVE HITBOX' ? '#f85149' : '#58d1eb'}
+                              fill={phaseLabel === 'ACTIVE HITBOX' ? 'var(--status-redo)' : 'var(--accent-cyan)'}
                             />
                           </g>
                         ))}
@@ -1243,7 +1243,7 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
                             strokeDasharray="4 3"
                           />
                         )}
-                        <circle cx={ox} cy={oy} r={10} fill="#3fb950" stroke="#fff" strokeWidth={2} />
+                        <circle cx={ox} cy={oy} r={10} fill="var(--status-approved)" stroke="#fff" strokeWidth={2} />
                       </>
                     );
                   })()}
@@ -1259,11 +1259,11 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
                   <path
                     d={arcPath}
                     fill={phaseLabel === 'ACTIVE HITBOX' ? 'rgba(248, 81, 73, 0.42)' : 'rgba(88, 209, 235, 0.14)'}
-                    stroke={phaseLabel === 'ACTIVE HITBOX' ? '#f85149' : '#58d1eb'}
+                    stroke={phaseLabel === 'ACTIVE HITBOX' ? 'var(--status-redo)' : 'var(--accent-cyan)'}
                     strokeWidth={2}
                   />
-                  <circle cx={130} cy={110} r={12} fill="#3fb950" stroke="#fff" strokeWidth={2} />
-                  <circle cx={130 + Math.min(100, attack.reach_px * 1.1)} cy={110} r={10} fill="#e3b341" opacity={0.85} />
+                  <circle cx={130} cy={110} r={12} fill="var(--status-approved)" stroke="#fff" strokeWidth={2} />
+                  <circle cx={130 + Math.min(100, attack.reach_px * 1.1)} cy={110} r={10} fill="var(--accent)" opacity={0.85} />
                 </svg>
               </>
             )}

@@ -201,6 +201,19 @@ function isLikelyWebPlayCmd(cmd?: string[]): boolean {
   );
 }
 
+const ACTION_LABELS: Record<string, { ok: string; fail: string }> = {
+  linter: { ok: 'Checks passed', fail: 'Checks failed' },
+  verify: { ok: 'Smoke check passed', fail: 'Smoke check failed' },
+  'capture-views': { ok: 'Screenshots captured', fail: 'Screenshot capture failed' },
+  rescan: { ok: 'Files refreshed', fail: 'File refresh failed' },
+};
+
+function formatToastActionLabel(action: string, ok: boolean): string {
+  const entry = ACTION_LABELS[action];
+  if (entry) return ok ? entry.ok : entry.fail;
+  return action;
+}
+
 const RAIL_STORAGE_KEY = 'mise-maker:rail-collapsed';
 
 function formatGenreLabel(raw: string): string {
@@ -304,7 +317,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
         try {
           popup.document.title = `Launching ${config.title}…`;
           popup.document.body.style.cssText =
-            'margin:0;height:100vh;background:#0d0f14;color:#cbd5e1;display:flex;align-items:center;justify-content:center;font-family:ui-sans-serif,system-ui,sans-serif;font-size:14px;';
+            'margin:0;height:100vh;background:#141312;color:#f4efe6;display:flex;align-items:center;justify-content:center;font-family:"IBM Plex Sans",-apple-system,system-ui,sans-serif;font-size:14px;';
           popup.document.body.textContent = `Launching ${config.title}…`;
         } catch {
           // ignore cross-origin or restricted doc
@@ -358,19 +371,18 @@ export const StudioShell: React.FC<StudioShellProps> = ({
 
   return (
     <div style={{ display: 'flex', height: '100%', width: '100%', overflow: 'hidden' }}>
-      {/* Collapsible Left Navigation Sidebar (196px expanded by default, 54px icon rail collapsed) */}
+      {/* Collapsible Left Navigation Sidebar (208px expanded, 56px icon rail collapsed — unified with stage canvas) */}
       <aside
         style={{
-          width: railCollapsed ? 54 : 204,
+          width: railCollapsed ? 56 : 208,
           background: 'var(--bg-rail)',
           borderRight: '1px solid var(--border-subtle)',
           display: 'flex',
           flexDirection: 'column',
           alignItems: railCollapsed ? 'center' : 'stretch',
           justifyContent: 'space-between',
-          padding: railCollapsed ? '10px 0' : '10px 8px',
+          padding: railCollapsed ? '12px 0' : '12px 8px',
           flexShrink: 0,
-          transition: 'width 140ms ease',
           overflow: 'hidden',
         }}
       >
@@ -421,11 +433,11 @@ export const StudioShell: React.FC<StudioShellProps> = ({
             </button>
             {!railCollapsed && (
               <button
-                className="ghost"
+                className="ghost icon-btn"
                 onClick={toggleRail}
                 title="Collapse sidebar to icons"
                 aria-label="Collapse sidebar to icons"
-                style={{ width: 24, height: 24, padding: 0, justifyContent: 'center', fontSize: 12, color: 'var(--text-muted)', flexShrink: 0 }}
+                style={{ fontSize: 12, flexShrink: 0 }}
               >
                 «
               </button>
@@ -484,28 +496,17 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                   )
                 }
                 title={tab.shortcut ? `${tab.label} (${tab.shortcut})` : tab.label}
-                className="ghost"
-                style={{
-                  position: 'relative',
-                  width: railCollapsed ? 38 : '100%',
-                  height: railCollapsed ? 38 : 34,
-                  padding: railCollapsed ? 0 : '0 9px',
-                  justifyContent: railCollapsed ? 'center' : 'space-between',
-                  gap: 9,
-                  borderRadius: 8,
-                  background: active ? 'var(--bg-elevated)' : 'transparent',
-                  color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
-                  borderColor: active ? 'var(--border-strong)' : 'transparent',
-                  boxShadow: active && !railCollapsed ? 'inset 2.5px 0 0 var(--accent)' : undefined,
-                }}
+                className="rail-tab"
+                data-active={active ? 'true' : 'false'}
+                data-collapsed={railCollapsed ? 'true' : 'false'}
               >
                 <span
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
-                    gap: 9,
+                    gap: 8,
                     minWidth: 0,
-                    color: active ? 'var(--text-primary)' : 'var(--text-muted)',
+                    color: active ? 'var(--text-primary)' : 'var(--text-tertiary)',
                   }}
                 >
                   <span style={{ display: 'inline-flex', flexShrink: 0 }}>
@@ -514,7 +515,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                   {!railCollapsed && (
                     <span
                       style={{
-                        fontSize: 12.5,
+                        fontSize: 13,
                         fontWeight: active ? 600 : 500,
                         color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
                         whiteSpace: 'nowrap',
@@ -530,6 +531,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                 {railCollapsed ? (
                   tab.badgeCount > 0 && (
                     <span
+                      className="num"
                       style={{
                         position: 'absolute',
                         top: 4,
@@ -552,6 +554,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                   )
                 ) : tab.badgeCount > 0 ? (
                   <span
+                    className="num"
                     style={{
                       minWidth: 18,
                       height: 16,
@@ -570,7 +573,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                     {tab.badgeCount}
                   </span>
                 ) : tab.shortcut ? (
-                  <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)', opacity: 0.65, flexShrink: 0 }}>
+                  <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)', flexShrink: 0 }}>
                     {tab.shortcut}
                   </span>
                 ) : null}
@@ -594,28 +597,20 @@ export const StudioShell: React.FC<StudioShellProps> = ({
               data-testid={`rail-tab-${settingsTab.id}`}
               onClick={() => onSelectTab(settingsTab.id)}
               title={`Settings (${settingsTab.shortcut})`}
-              className="ghost"
-              style={{
-                width: railCollapsed ? 38 : '100%',
-                height: railCollapsed ? 38 : 34,
-                padding: railCollapsed ? 0 : '0 9px',
-                justifyContent: railCollapsed ? 'center' : 'space-between',
-                borderRadius: 8,
-                background: activeTabId === settingsTab.id ? 'var(--bg-elevated)' : 'transparent',
-                color: activeTabId === settingsTab.id ? 'var(--text-primary)' : 'var(--text-muted)',
-                borderColor: activeTabId === settingsTab.id ? 'var(--border-strong)' : 'transparent',
-              }}
+              className="rail-tab"
+              data-active={activeTabId === settingsTab.id ? 'true' : 'false'}
+              data-collapsed={railCollapsed ? 'true' : 'false'}
             >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                 <RailIcon id="pipeline" />
                 {!railCollapsed && (
-                  <span style={{ fontSize: 12.5, color: activeTabId === settingsTab.id ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
+                  <span style={{ fontSize: 13, color: activeTabId === settingsTab.id ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
                     Settings
                   </span>
                 )}
               </span>
               {!railCollapsed && (
-                <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)', opacity: 0.65 }}>
+                <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
                   {settingsTab.shortcut}
                 </span>
               )}
@@ -675,9 +670,9 @@ export const StudioShell: React.FC<StudioShellProps> = ({
               borderRadius: 8,
               fontSize: 12,
               fontWeight: 500,
-              background: onboarding.state.drawerOpen ? 'var(--bg-elevated)' : 'transparent',
-              borderColor: onboarding.state.drawerOpen ? 'var(--accent-cyan-border)' : 'transparent',
-              color: onboarding.state.drawerOpen ? 'var(--accent-cyan)' : 'var(--text-muted)',
+              background: onboarding.state.drawerOpen ? 'var(--accent-soft)' : 'transparent',
+              borderColor: onboarding.state.drawerOpen ? 'var(--accent-border)' : 'transparent',
+              color: onboarding.state.drawerOpen ? 'var(--accent-text)' : 'var(--text-muted)',
             }}
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
@@ -701,7 +696,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                   style={{
                     fontSize: 12.5,
                     fontWeight: 500,
-                    color: onboarding.state.drawerOpen ? 'var(--accent-cyan)' : 'var(--text-secondary)',
+                    color: onboarding.state.drawerOpen ? 'var(--accent-text)' : 'var(--text-secondary)',
                   }}
                 >
                   Quickstart
@@ -713,7 +708,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                 className="mono"
                 style={{
                   fontSize: 10,
-                  color: onboarding.progress.allDone ? 'var(--status-approved)' : 'var(--accent-cyan)',
+                  color: onboarding.progress.allDone ? 'var(--status-approved)' : 'var(--text-muted)',
                   opacity: 0.9,
                 }}
               >
@@ -818,9 +813,10 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                 disabled={gameProcApi.busy}
                 onClick={() => void handlePlay()}
                 title="Launch playable game"
-                style={{ padding: '5px 12px', fontSize: 12 }}
+                style={{ padding: '4px 12px', fontSize: 12.5, height: 28 }}
               >
-                ▶ Play
+                <span style={{ display: 'inline-block', transform: 'translateX(1px)', fontSize: 10 }}>▶</span>
+                <span>Play</span>
               </button>
             ) : (
               <div
@@ -869,11 +865,11 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                       padding: '3px 7px',
                       fontSize: 11,
                       fontWeight: 600,
-                      color: 'var(--accent-cyan)',
+                      color: 'var(--text-primary)',
                       textDecoration: 'none',
                       borderRadius: 4,
-                      background: 'var(--accent-cyan-soft)',
-                      border: '1px solid var(--accent-cyan-border)',
+                      background: 'var(--surface-tint)',
+                      border: '1px solid var(--border-subtle)',
                     }}
                   >
                     Open ↗
@@ -1026,11 +1022,11 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                     style={{
                       color:
                         line.level === 'error'
-                          ? '#ff7b72'
+                          ? 'var(--log-error)'
                           : line.level === 'warn'
-                          ? '#e3b341'
+                          ? 'var(--log-warn)'
                           : line.stream === 'system'
-                          ? '#4ecdc4'
+                          ? 'var(--log-system)'
                           : 'var(--text-terminal)',
                       whiteSpace: 'pre-wrap',
                       wordBreak: 'break-word',
@@ -1040,9 +1036,9 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                     {line.stream === 'browser' && (
                       <span
                         style={{
-                          color: '#d2a8ff',
-                          background: 'rgba(163, 113, 247, 0.14)',
-                          borderRadius: 3,
+                          color: 'var(--log-browser)',
+                          background: 'var(--log-browser-soft)',
+                          borderRadius: 4,
                           padding: '0 4px',
                           marginRight: 6,
                           fontSize: 10,
@@ -1085,8 +1081,8 @@ export const StudioShell: React.FC<StudioShellProps> = ({
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <strong>Project Changes {gameProcApi.changes?.branch ? `(${gameProcApi.changes.branch})` : ''}</strong>
                 {gameProcApi.changes && (
-                  <span style={{ color: 'var(--text-muted)' }}>
-                    {gameProcApi.changes.ledgerCounts.reReview} ready for re-review ·{' '}
+                  <span className="num" style={{ color: 'var(--text-tertiary)' }}>
+                    {gameProcApi.changes.ledgerCounts.reReview} ready to verify,{' '}
                     {gameProcApi.changes.files.length} modified files
                   </span>
                 )}
@@ -1152,7 +1148,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                   width: 6,
                   height: 6,
                   borderRadius: '50%',
-                  background: bevyApi.connected ? 'var(--status-approved)' : '#4c5568',
+                  background: bevyApi.connected ? 'var(--status-approved)' : 'var(--status-idle-dot)',
                 }}
               />
               {bevyApi.connected ? 'Live' : 'Idle'}
@@ -1185,15 +1181,15 @@ export const StudioShell: React.FC<StudioShellProps> = ({
 
             {lastToast && (
               <button
-                className="ghost"
+                className="ghost num"
                 onClick={() => setToastExpanded((v) => !v)}
                 style={{
-                  padding: '2px 7px',
+                  padding: '2px 8px',
                   fontSize: 11,
                   color: lastToast.ok ? 'var(--status-approved)' : 'var(--status-redo)',
                 }}
               >
-                {lastToast.ok ? '✓' : '✕'} {lastToast.action} ({lastToast.durationMs}ms)
+                {lastToast.ok ? '✓' : '✕'} {formatToastActionLabel(lastToast.action, lastToast.ok)} ({lastToast.durationMs}ms)
               </button>
             )}
           </div>
@@ -1232,23 +1228,23 @@ export const StudioShell: React.FC<StudioShellProps> = ({
         <div
           style={{
             position: 'fixed',
-            left: railCollapsed ? 66 : 208,
+            left: railCollapsed ? 68 : 216,
             bottom: 36,
             zIndex: 80,
             width: 460,
             maxWidth: '90vw',
-            background: 'var(--bg-panel)',
-            border: `1px solid ${lastToast.ok ? 'var(--border-strong)' : 'var(--status-redo)'}`,
+            background: 'var(--bg-elevated)',
+            border: `1px solid ${lastToast.ok ? 'var(--border-strong)' : 'var(--status-redo-border)'}`,
             borderRadius: 'var(--radius-md)',
             padding: 12,
             boxShadow: 'var(--shadow-popover)',
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
               <MiseMascot mood={lastToast.ok ? 'approve' : 'alarm'} size={26} />
-              <strong style={{ fontSize: 12, color: lastToast.ok ? 'var(--status-approved)' : 'var(--status-redo)' }}>
-                {lastToast.ok ? '✓' : '✕'} {lastToast.action} ({lastToast.durationMs}ms)
+              <strong className="num" style={{ fontSize: 12, color: lastToast.ok ? 'var(--status-approved)' : 'var(--status-redo)' }}>
+                {lastToast.ok ? '✓' : '✕'} {formatToastActionLabel(lastToast.action, lastToast.ok)} ({lastToast.durationMs}ms)
               </strong>
             </div>
             <div style={{ display: 'flex', gap: 4 }}>

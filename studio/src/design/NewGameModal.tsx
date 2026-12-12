@@ -500,8 +500,8 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
               style={{
                 padding: '8px 10px',
                 borderRadius: 'var(--radius-sm)',
-                background: 'rgba(248, 81, 73, 0.12)',
-                border: '1px solid rgba(248, 81, 73, 0.35)',
+                background: 'var(--status-redo-soft)',
+                border: '1px solid var(--status-redo-border)',
                 color: 'var(--status-redo)',
                 fontSize: 12,
               }}
@@ -632,7 +632,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                         }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 6 }}>
-                          <strong style={{ fontSize: 12.5, color: selected ? 'var(--accent)' : 'var(--text-primary)' }}>
+                          <strong style={{ fontSize: 12.5, color: selected ? 'var(--accent-text)' : 'var(--text-primary)' }}>
                             {eng.label}
                           </strong>
                           {categoryLabel && (
@@ -643,7 +643,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                                 padding: '1px 6px',
                                 borderRadius: 999,
                                 background: selected ? 'var(--accent-soft)' : 'var(--bg-panel)',
-                                color: selected ? 'var(--accent)' : 'var(--text-muted)',
+                                color: selected ? 'var(--accent-text)' : 'var(--text-tertiary)',
                                 border: '1px solid var(--border-subtle)',
                               }}
                             >
@@ -684,7 +684,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', width: '100%', gap: 8, flexWrap: 'wrap' }}>
-                        <strong style={{ fontSize: 12, color: selected ? 'var(--accent)' : 'var(--text-primary)' }}>
+                        <strong style={{ fontSize: 12, color: selected ? 'var(--accent-text)' : 'var(--text-primary)' }}>
                           {customEng.label}
                         </strong>
                         <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
@@ -745,7 +745,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                             borderColor: selected ? 'var(--accent-border)' : 'var(--border-subtle)',
                           }}
                         >
-                          <strong style={{ fontSize: 12, color: selected ? 'var(--accent)' : 'var(--text-primary)' }}>
+                          <strong style={{ fontSize: 12, color: selected ? 'var(--accent-text)' : 'var(--text-primary)' }}>
                             {opt.label}
                           </strong>
                           <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{opt.hint}</span>
@@ -799,7 +799,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                               borderRadius: 'var(--radius-sm)',
                               background: checked ? 'var(--accent-soft)' : 'var(--bg-panel)',
                               borderColor: checked ? 'var(--accent-border)' : 'var(--border-subtle)',
-                              color: checked ? 'var(--accent)' : 'var(--text-secondary)',
+                              color: checked ? 'var(--accent-text)' : 'var(--text-secondary)',
                               fontWeight: checked ? 600 : 400,
                             }}
                           >
@@ -921,7 +921,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                         }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-                          <strong style={{ fontSize: 12, color: enabled ? 'var(--accent)' : 'var(--text-primary)' }}>
+                          <strong style={{ fontSize: 12, color: enabled ? 'var(--accent-text)' : 'var(--text-primary)' }}>
                             {src.title}
                           </strong>
                           <span className={enabled ? 'pill pill-approved' : 'pill pill-unreviewed'}>
@@ -1014,7 +1014,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                           borderColor: selected ? 'var(--accent-border)' : 'var(--border-subtle)',
                         }}
                       >
-                        <strong style={{ fontSize: 12, color: selected ? 'var(--accent)' : 'var(--text-primary)' }}>
+                        <strong style={{ fontSize: 12, color: selected ? 'var(--accent-text)' : 'var(--text-primary)' }}>
                           {v.label}
                         </strong>
                         <span style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.3 }}>
@@ -1056,7 +1056,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                           borderColor: selected ? 'var(--accent-border)' : 'var(--border-subtle)',
                         }}
                       >
-                        <strong style={{ fontSize: 11.5, color: selected ? 'var(--accent)' : 'var(--text-primary)' }}>
+                        <strong style={{ fontSize: 11.5, color: selected ? 'var(--accent-text)' : 'var(--text-primary)' }}>
                           {opt.label}
                         </strong>
                         <span style={{ fontSize: 10.5, color: 'var(--text-secondary)', lineHeight: 1.3 }}>
@@ -1103,7 +1103,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                           borderColor: selected ? 'var(--accent-border)' : 'var(--border-subtle)',
                         }}
                       >
-                        <strong style={{ fontSize: 11.5, color: selected ? 'var(--accent)' : 'var(--text-primary)' }}>
+                        <strong style={{ fontSize: 11.5, color: selected ? 'var(--accent-text)' : 'var(--text-primary)' }}>
                           {opt.label}
                         </strong>
                         <span style={{ fontSize: 10.5, color: 'var(--text-secondary)', lineHeight: 1.3 }}>
@@ -1125,7 +1125,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <label style={{ fontSize: 12, fontWeight: 600 }}>Console Integrations & Repo Setup</label>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>Studio Integrations &amp; Repo Setup</label>
                 <div
                   style={{
                     display: 'grid',
@@ -1309,7 +1309,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                         }}
                       >
                         <div style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          <span style={{ color: 'var(--accent-cyan)' }}>{ref.urlOrTitle}</span>
+                          <span style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{ref.urlOrTitle}</span>
                           {ref.note && <span style={{ color: 'var(--text-secondary)' }}> — {ref.note}</span>}
                         </div>
                         <button
@@ -1538,7 +1538,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                       setStep((s) => ((s + 1) as 2 | 3));
                     }}
                   >
-                    Next →
+                    Next
                   </button>
                 ) : (
                   <button
@@ -1561,10 +1561,10 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                 className={isAlreadyActive ? 'active' : undefined}
               >
                 {isAlreadyActive
-                  ? 'Active in Console ✓'
+                  ? 'Active in Studio ✓'
                   : switchingToNew
-                    ? 'Switching Console…'
-                    : `Switch Console to ${created?.project.title || 'New Game'}`}
+                    ? 'Switching Studio…'
+                    : `Switch Studio to ${created?.project.title || 'New Game'}`}
               </button>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

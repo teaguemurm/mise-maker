@@ -75,8 +75,8 @@ test.describe('Create New Game & Attach Existing Project Wizards', () => {
       await page.getByLabel('Parent Directory').fill(newParentDir);
 
       // Step 1 -> Step 2 -> Step 3 -> Create
-      await page.getByRole('button', { name: 'Next →' }).click();
-      await page.getByRole('button', { name: 'Next →' }).click();
+      await page.getByRole('button', { name: 'Next', exact: true }).click();
+      await page.getByRole('button', { name: 'Next', exact: true }).click();
       await page.getByRole('button', { name: 'Create Project & Generate Prompt' }).click();
 
       await expect(page.getByText('Created: Nebula Drift')).toBeVisible({ timeout: 10_000 });
@@ -89,8 +89,8 @@ test.describe('Create New Game & Attach Existing Project Wizards', () => {
       expect(agentsMd).toContain('http://127.0.0.1:4174/mcp');
       expect(agentsMd).toContain('tabMeta.mcp');
 
-      // Project creation auto-switches Console & MCP to the new game
-      await expect(page.getByRole('button', { name: /Active in Console/i })).toBeVisible({ timeout: 10_000 });
+      // Project creation auto-switches Studio & MCP to the new game
+      await expect(page.getByRole('button', { name: /Active in Studio/i })).toBeVisible({ timeout: 10_000 });
       await page.getByRole('button', { name: /Open Nebula Drift|Done/i }).click();
       await expect(page.getByTestId('rail-tab-assets')).toBeVisible();
       // Verify Tuning tab renders empty state cleanly with zero React hooks crash
@@ -135,7 +135,7 @@ test.describe('Create New Game & Attach Existing Project Wizards', () => {
       expect(miseDoc).toContain('http://127.0.0.1:4174/mcp');
       expect(miseDoc).toContain('tabMeta.mcp');
 
-      await page.getByRole('button', { name: /Open Project in Console/i }).click();
+      await page.getByRole('button', { name: /Open Project in Studio/i }).click();
 
       // 3. Remove active attached project via Project Switcher (keep files on disk) -> returns to Welcome Launcher
       await page.getByRole('button', { name: /Legacy Game/i }).first().click();

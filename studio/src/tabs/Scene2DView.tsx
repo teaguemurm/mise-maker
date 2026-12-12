@@ -133,7 +133,61 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
   const objects = sceneDoc?.objects ?? [];
   const snapStep = Math.max(1, Math.round((sceneDoc?.unitSize ?? 32) / 2));
 
+  const assetUrl = useCallback(
+    (rel: string) =>
+      `/api/files/asset/${rel
+        .replace(/^\/+/, '')
+        .replace(/^assets\//, '')
+        .split('/')
+        .map((seg) => encodeURIComponent(seg))
+        .join('/')}`,
+    []
+  );
+
+  const floorAssetRel = useMemo(() => {
+    const rawTex = sceneDoc?.backgroundTexture;
+    if (!rawTex) return null;
+    if (/\.(png|jpg|jpeg|webp|gif|svg)$/i.test(rawTex)) return rawTex;
+    const stem = rawTex.toLowerCase();
+    const visuals = (ledgerApi.items || []).filter(
+      (it) => it.modality === 'visual' && /\.(png|jpg|jpeg|webp|gif|svg)$/i.test(it.rel)
+    );
+    const tileMatch = visuals.find((it) => {
+      const norm = it.rel.replace(/\\/g, '/').toLowerCase();
+      return norm.includes('tiles/') && norm.replace(/^.*\//, '').replace(/\.[^.]+$/, '') === stem;
+    });
+    if (tileMatch) return tileMatch.rel;
+    const exactStem = visuals.find(
+      (it) => it.rel.replace(/\\/g, '/').replace(/^.*\//, '').replace(/\.[^.]+$/, '').toLowerCase() === stem
+    );
+    return exactStem ? exactStem.rel : null;
+  }, [sceneDoc?.backgroundTexture, ledgerApi.items]);
+
+  const sceneRect = useMemo(() => {
+    if (sceneDoc?.bounds) {
+      return { x: 0, y: 0, w: sceneDoc.bounds.width, h: sceneDoc.bounds.height };
+    }
+    return null;
+  }, [sceneDoc?.bounds]);
+
   const bounds = useMemo(() => {
+    if (sceneRect) {
+      const pad = 32;
+      let minX = sceneRect.x - pad;
+      let minY = sceneRect.y - pad;
+      let maxX = sceneRect.x + sceneRect.w + pad;
+      let maxY = sceneRect.y + sceneRect.h + pad;
+      for (const o of objects) {
+        if (o.shape === 'camera') continue;
+        const hw = (o.size?.[0] ?? 32) / 2;
+        const hh = (o.size?.[1] ?? 32) / 2;
+        minX = Math.min(minX, o.position[0] - hw - pad);
+        minY = Math.min(minY, o.position[1] - hh - pad);
+        maxX = Math.max(maxX, o.position[0] + hw + pad);
+        maxY = Math.max(maxY, o.position[1] + hh + pad);
+      }
+      return { minX, minY, maxX, maxY, w: Math.max(320, maxX - minX), h: Math.max(240, maxY - minY) };
+    }
     if (objects.length === 0) return { minX: -160, minY: -120, maxX: 480, maxY: 360, w: 640, h: 480 };
     const padX = 128;
     const padY = 96;
@@ -149,10 +203,27 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
       w: Math.max(320, maxX - minX),
       h: Math.max(240, maxY - minY),
     };
-  }, [objects]);
+  }, [objects, sceneRect]);
 
-  const svgWidth = Math.min(720, bounds.w);
-  const svgHeight = Math.min(500, bounds.h);
+  const svgScale = Math.min(1, 860 / Math.max(1, bounds.w), 600 / Math.max(1, bounds.h));
+  const svgWidth = Math.round(bounds.w * svgScale);
+  const svgHeight = Math.round(bounds.h * svgScale);
+
+  const renderOrderedObjects = useMemo(() => {
+    const zRank = (o: SceneObject) => {
+      if (o.shape === 'camera') return 50;
+      const k = o.kind.toLowerCase();
+      if (k === 'floor' || k === 'terrain' || k === 'zone') return 1;
+      if (k === 'building' || k === 'wall' || k === 'structure') return 10;
+      if (k === 'portal' || k === 'trigger') return 15;
+      if (k === 'prop' || k === 'interactable' || k === 'chest' || k === 'pickup') return 20;
+      if (k === 'light') return 25;
+      if (k === 'npc' || k === 'enemy' || k === 'boss' || k === 'actor') return 30;
+      if (k === 'player' || k === 'spawn') return 40;
+      return 22;
+    };
+    return [...objects].sort((a, b) => zRank(a) - zRank(b));
+  }, [objects]);
 
   const fitToViewport = useCallback(() => {
     const el = stageWrapRef.current;
@@ -492,7 +563,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                       fontSize: 11,
                       padding: '0 2px',
                       opacity: hiddenIds.has(obj.id) ? 1 : 0.45,
-                      color: hiddenIds.has(obj.id) ? 'var(--accent-cyan)' : 'var(--text-muted)',
+                      color: hiddenIds.has(obj.id) ? 'var(--accent-text)' : 'var(--text-muted)',
                       cursor: 'pointer',
                     }}
                   >
@@ -557,11 +628,10 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                     }
                     style={{
                       justifyContent: 'space-between',
-                      padding: '2px 5px',
-                      fontSize: 10,
-                      textTransform: 'uppercase',
-                      letterSpacing: '0.05em',
-                      color: 'var(--text-muted)',
+                      padding: '4px 6px',
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                      color: 'var(--text-tertiary)',
                     }}
                   >
                     <span>{collapsed ? '▸' : '▾'} {label}</span>
@@ -611,7 +681,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
           </button>
           {sceneDoc?.editable && (
             <PopoverMenu label="+ Add" align="left" width={235} closeOnSelect title="Add a 2D entity, camera, or sprite to this scene">
-              <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+              <div className="section-heading">
                 2D Helpers
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
@@ -626,7 +696,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                       label: 'Game Camera',
                       kind: 'camera',
                       shape: 'camera',
-                      color: '#58d1eb',
+                      color: 'var(--accent-cyan)',
                       extra: { width: 960, height: 540, zoom: 1 },
                     })
                   }
@@ -644,7 +714,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                       label: 'Spawn Point',
                       kind: 'spawn',
                       shape: 'spawn',
-                      color: '#3fb950',
+                      color: 'var(--status-approved)',
                     })
                   }
                 >
@@ -678,7 +748,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                       label: 'Prop',
                       kind: 'prop',
                       shape: 'box',
-                      color: '#58d1eb',
+                      color: 'var(--accent-cyan)',
                     })
                   }
                 >
@@ -693,11 +763,8 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                 return (
                   <>
                     <div
+                      className="section-heading"
                       style={{
-                        fontSize: 10.5,
-                        fontWeight: 600,
-                        color: 'var(--text-muted)',
-                        textTransform: 'uppercase',
                         borderTop: '1px solid var(--border-subtle)',
                         paddingTop: 6,
                         marginTop: 2,
@@ -778,10 +845,9 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
           >
             <span
               style={{
-                fontSize: 10,
-                textTransform: 'uppercase',
-                letterSpacing: '0.05em',
-                color: 'var(--text-muted)',
+                fontSize: 11,
+                fontWeight: 500,
+                color: 'var(--text-tertiary)',
                 whiteSpace: 'nowrap',
               }}
             >
@@ -898,7 +964,108 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
               overflow: 'visible',
             }}
           >
-            {objects.map((obj) => {
+            <defs data-testid={viewMode === 'textured' ? 'scene2d-wysiwyg-defs' : 'scene2d-blueprint-defs'}>
+              {viewMode === 'textured' && floorAssetRel && (
+                <pattern
+                  id="scene2d-floor-pat"
+                  patternUnits="userSpaceOnUse"
+                  x={sceneRect ? toSvgX(sceneRect.x) : 0}
+                  y={sceneRect ? toSvgY(sceneRect.y) : 0}
+                  width={sceneDoc?.tileSize ?? 64}
+                  height={sceneDoc?.tileSize ?? 64}
+                >
+                  <image
+                    href={assetUrl(floorAssetRel)}
+                    width={sceneDoc?.tileSize ?? 64}
+                    height={sceneDoc?.tileSize ?? 64}
+                    preserveAspectRatio="none"
+                    style={{ imageRendering: 'pixelated' }}
+                  />
+                </pattern>
+              )}
+              {viewMode === 'textured' &&
+                objects
+                  .filter((o) => o.tiledTexture && o.assetRel && /\.(png|jpg|jpeg|webp|gif|svg)$/i.test(o.assetRel))
+                  .map((o) => {
+                    const patTile = Math.min(64, Math.max(16, sceneDoc?.tileSize ?? 64));
+                    return (
+                      <pattern
+                        key={`tex-${o.id}`}
+                        id={`scene2d-obj-tex-${o.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`}
+                        patternUnits="userSpaceOnUse"
+                        width={patTile}
+                        height={patTile}
+                      >
+                        <image
+                          href={assetUrl(o.assetRel!)}
+                          width={patTile}
+                          height={patTile}
+                          preserveAspectRatio="none"
+                          style={{ imageRendering: 'pixelated' }}
+                        />
+                      </pattern>
+                    );
+                  })}
+              {viewMode === 'blueprint' && (
+                <pattern
+                  id="scene2d-blueprint-grid"
+                  patternUnits="userSpaceOnUse"
+                  x={sceneRect ? toSvgX(sceneRect.x) : 0}
+                  y={sceneRect ? toSvgY(sceneRect.y) : 0}
+                  width={Math.max(16, sceneDoc?.unitSize ?? 32)}
+                  height={Math.max(16, sceneDoc?.unitSize ?? 32)}
+                >
+                  <path
+                    d={`M ${Math.max(16, sceneDoc?.unitSize ?? 32)} 0 L 0 0 0 ${Math.max(16, sceneDoc?.unitSize ?? 32)}`}
+                    fill="none"
+                    stroke="rgba(244, 239, 230, 0.06)"
+                    strokeWidth={1}
+                  />
+                </pattern>
+              )}
+            </defs>
+
+            {/* Scene Floor / Bounds Backdrop */}
+            {sceneRect ? (
+              <g pointerEvents="none" data-testid="scene2d-floor-bounds">
+                <rect
+                  x={toSvgX(sceneRect.x)}
+                  y={toSvgY(sceneRect.y)}
+                  width={sceneRect.w}
+                  height={sceneRect.h}
+                  fill={
+                    viewMode === 'textured' && floorAssetRel
+                      ? 'url(#scene2d-floor-pat)'
+                      : viewMode === 'blueprint'
+                        ? 'url(#scene2d-blueprint-grid)'
+                        : '#121620'
+                  }
+                  stroke={viewMode === 'textured' ? '#0f172a' : 'rgba(244, 239, 230, 0.22)'}
+                  strokeWidth={viewMode === 'textured' ? 6 : 1.5}
+                  strokeDasharray={viewMode === 'blueprint' ? '6 4' : undefined}
+                />
+              </g>
+            ) : viewMode === 'textured' && floorAssetRel ? (
+              <rect
+                x={0}
+                y={0}
+                width={bounds.w}
+                height={bounds.h}
+                fill="url(#scene2d-floor-pat)"
+                pointerEvents="none"
+              />
+            ) : viewMode === 'blueprint' ? (
+              <rect
+                x={0}
+                y={0}
+                width={bounds.w}
+                height={bounds.h}
+                fill="url(#scene2d-blueprint-grid)"
+                pointerEvents="none"
+              />
+            ) : null}
+
+            {renderOrderedObjects.map((obj) => {
               if (hiddenIds.has(obj.id)) return null;
               if (obj.shape === 'camera' && !showGameCam) return null;
               const isSel = selected?.kind === 'object' && selected.id === obj.id;
@@ -906,6 +1073,10 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
               const py = dragPreview?.id === obj.id ? dragPreview.y : obj.position[1];
               const sx = toSvgX(px);
               const sy = toSvgY(py);
+              const kindLower = obj.kind.toLowerCase();
+              const sw = (obj.size?.[0] ?? 32) * (obj.scale[0] || 1);
+              const sh = (obj.size?.[1] ?? 32) * (obj.scale[1] || 1);
+              const hasExplicitSize = Boolean(obj.size && (obj.size[0] > 0 || obj.size[1] > 0));
               const camW =
                 obj.shape === 'camera'
                   ? Math.max(80, Number(obj.rawObject.width ?? 960) / Math.max(0.1, Number(obj.rawObject.zoom ?? 1)))
@@ -914,6 +1085,12 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                 obj.shape === 'camera'
                   ? Math.max(60, Number(obj.rawObject.height ?? 540) / Math.max(0.1, Number(obj.rawObject.zoom ?? 1)))
                   : 0;
+              const labelY =
+                obj.shape === 'camera'
+                  ? -camH / 2 - 8
+                  : kindLower === 'building'
+                    ? 4
+                    : -Math.max(18, sh / 2 + 10);
               return (
                 <g
                   key={obj.id}
@@ -944,35 +1121,219 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                         width={camW}
                         height={camH}
                         fill="rgba(88, 209, 235, 0.06)"
-                        stroke={isSel ? '#ffffff' : '#58d1eb'}
+                        stroke={isSel ? '#ffffff' : 'var(--accent-cyan)'}
                         strokeWidth={isSel ? 2.2 : 1.6}
                         strokeDasharray="8 5"
                         rx={4}
                       />
-                      <line x1={-10} y1={0} x2={10} y2={0} stroke="#58d1eb" strokeWidth={1.5} />
-                      <line x1={0} y1={-10} x2={0} y2={10} stroke="#58d1eb" strokeWidth={1.5} />
-                      <circle r={5} fill="#58d1eb" stroke="#0a0c10" strokeWidth={1.5} />
+                      <line x1={-10} y1={0} x2={10} y2={0} stroke="var(--accent-cyan)" strokeWidth={1.5} />
+                      <line x1={0} y1={-10} x2={0} y2={10} stroke="var(--accent-cyan)" strokeWidth={1.5} />
+                      <circle r={5} fill="var(--accent-cyan)" stroke="#0a0c10" strokeWidth={1.5} />
                     </>
-                  ) : viewMode === 'textured' &&
-                  obj.assetRel &&
-                  /\.(png|jpg|jpeg|webp|gif|svg)$/i.test(obj.assetRel) ? (
+                  ) : viewMode === 'textured' ? (
+                    (() => {
+                      const hasImg = Boolean(obj.assetRel && /\.(png|jpg|jpeg|webp|gif|svg)$/i.test(obj.assetRel));
+                      if (hasImg && obj.tiledTexture) {
+                        const patId = `scene2d-obj-tex-${obj.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+                        return (
+                          <>
+                            <rect
+                              x={-sw / 2}
+                              y={-sh / 2}
+                              width={sw}
+                              height={sh}
+                              fill="#64748b"
+                              stroke={isSel ? '#ffffff' : '#cbd5e1'}
+                              strokeWidth={isSel ? 3 : 2.5}
+                              rx={4}
+                            />
+                            <rect
+                              x={-sw / 2 + 6}
+                              y={-sh / 2 + 6}
+                              width={Math.max(8, sw - 12)}
+                              height={Math.max(8, sh - 12)}
+                              fill={`url(#${patId})`}
+                              rx={2}
+                            />
+                          </>
+                        );
+                      }
+                      if (hasImg && obj.spriteFrame !== undefined && obj.frameSize) {
+                        const [fw, fh] = obj.frameSize;
+                        const drawW = Math.max(24, sw);
+                        const drawH = Math.max(24, sh);
+                        return (
+                          <>
+                            <svg
+                              x={-drawW / 2}
+                              y={-drawH / 2}
+                              width={drawW}
+                              height={drawH}
+                              viewBox={`${obj.spriteFrame * fw} 0 ${fw} ${fh}`}
+                              overflow="hidden"
+                            >
+                              <image
+                                href={assetUrl(obj.assetRel!)}
+                                x={0}
+                                y={0}
+                                style={{ imageRendering: 'pixelated' }}
+                              />
+                            </svg>
+                            {isSel && (
+                              <rect
+                                x={-drawW / 2 - 3}
+                                y={-drawH / 2 - 3}
+                                width={drawW + 6}
+                                height={drawH + 6}
+                                fill="none"
+                                stroke="#ffffff"
+                                strokeWidth={2}
+                                rx={4}
+                              />
+                            )}
+                          </>
+                        );
+                      }
+                      if (hasImg) {
+                        return (
+                          <>
+                            <image
+                              href={assetUrl(obj.assetRel!)}
+                              x={-sw / 2}
+                              y={-sh / 2}
+                              width={sw}
+                              height={sh}
+                              style={{ imageRendering: 'pixelated' }}
+                            />
+                            {isSel && (
+                              <rect
+                                x={-sw / 2 - 3}
+                                y={-sh / 2 - 3}
+                                width={sw + 6}
+                                height={sh + 6}
+                                fill="none"
+                                stroke="#ffffff"
+                                strokeWidth={2}
+                                rx={4}
+                              />
+                            )}
+                          </>
+                        );
+                      }
+                      if (kindLower === 'building' || kindLower === 'wall' || kindLower === 'structure') {
+                        return (
+                          <>
+                            <rect
+                              x={-sw / 2}
+                              y={-sh / 2}
+                              width={sw}
+                              height={sh}
+                              fill={obj.color}
+                              fillOpacity={0.92}
+                              stroke={isSel ? '#ffffff' : '#0f172a'}
+                              strokeWidth={isSel ? 3 : 2}
+                              rx={3}
+                            />
+                            {kindLower === 'building' && (
+                              <rect
+                                x={-sw / 2 - 4}
+                                y={-sh / 2}
+                                width={sw + 8}
+                                height={Math.max(14, sh * 0.34)}
+                                fill="#1e293b"
+                                fillOpacity={0.85}
+                                rx={2}
+                              />
+                            )}
+                          </>
+                        );
+                      }
+                      if (kindLower === 'portal' || kindLower === 'trigger' || kindLower === 'zone') {
+                        return (
+                          <rect
+                            x={-sw / 2}
+                            y={-sh / 2}
+                            width={sw}
+                            height={sh}
+                            fill={obj.color}
+                            fillOpacity={0.28}
+                            stroke={isSel ? '#ffffff' : obj.color}
+                            strokeWidth={isSel ? 2.5 : 2}
+                            rx={3}
+                          />
+                        );
+                      }
+                      if (kindLower === 'light') {
+                        const glowR = Math.max(26, Math.max(sw, sh));
+                        return (
+                          <>
+                            <circle r={glowR} fill={obj.color} fillOpacity={0.22} />
+                            <circle
+                              r={7}
+                              fill={obj.color}
+                              stroke={isSel ? '#ffffff' : '#0a0c10'}
+                              strokeWidth={isSel ? 2 : 1.4}
+                            />
+                          </>
+                        );
+                      }
+                      if (kindLower === 'npc' || kindLower === 'player' || kindLower === 'enemy' || kindLower === 'boss') {
+                        const r = Math.max(12, Math.min(22, Math.min(sw, sh) / 2));
+                        return (
+                          <>
+                            <circle cx={0} cy={8} r={r + 2} fill={obj.color} fillOpacity={0.32} />
+                            <circle
+                              r={r}
+                              fill={obj.color}
+                              stroke={isSel ? '#ffffff' : '#f8fafc'}
+                              strokeWidth={isSel ? 3 : 2}
+                            />
+                          </>
+                        );
+                      }
+                      if (hasExplicitSize) {
+                        return (
+                          <rect
+                            x={-sw / 2}
+                            y={-sh / 2}
+                            width={sw}
+                            height={sh}
+                            fill={obj.color}
+                            fillOpacity={0.88}
+                            stroke={isSel ? '#ffffff' : '#0f172a'}
+                            strokeWidth={isSel ? 2.5 : 1.8}
+                            rx={3}
+                          />
+                        );
+                      }
+                      return (
+                        <>
+                          <circle r={isSel ? 13 : 10} fill={obj.color} stroke={isSel ? '#ffffff' : '#0a0c10'} strokeWidth={isSel ? 2.5 : 1.8} />
+                          <line x1={0} y1={0} x2={14} y2={0} stroke="#ffffff" strokeWidth={1.6} opacity={0.85} />
+                        </>
+                      );
+                    })()
+                  ) : hasExplicitSize &&
+                    (kindLower === 'building' ||
+                      kindLower === 'wall' ||
+                      kindLower === 'structure' ||
+                      kindLower === 'portal' ||
+                      kindLower === 'prop' ||
+                      kindLower === 'interactable') ? (
                     <>
-                      <image
-                        href={`/api/files/asset/${obj.assetRel
-                          .replace(/^\/+/, '')
-                          .replace(/^assets\//, '')
-                          .split('/')
-                          .map((seg) => encodeURIComponent(seg))
-                          .join('/')}`}
-                        x={-16 * (obj.scale[0] || 1)}
-                        y={-16 * (obj.scale[1] || 1)}
-                        width={32 * (obj.scale[0] || 1)}
-                        height={32 * (obj.scale[1] || 1)}
-                        style={{ imageRendering: 'pixelated' }}
+                      <rect
+                        x={-sw / 2}
+                        y={-sh / 2}
+                        width={sw}
+                        height={sh}
+                        fill={obj.color}
+                        fillOpacity={0.14}
+                        stroke={isSel ? '#ffffff' : obj.color}
+                        strokeWidth={isSel ? 2.2 : 1.5}
+                        strokeDasharray={kindLower === 'portal' ? '5 3' : undefined}
+                        rx={3}
                       />
-                      {isSel && (
-                        <circle r={18} fill="none" stroke="#ffffff" strokeWidth={2} />
-                      )}
+                      <circle r={3} fill={obj.color} />
                     </>
                   ) : (
                     <>
@@ -984,18 +1345,26 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                     const isHov = hoveredObjId === obj.id;
                     const showLabel =
                       labelMode === 'all' ||
-                      (labelMode === 'auto' && (objects.length <= 20 || isSel || isHov || obj.shape === 'camera' || obj.kind === 'portal' || obj.kind === 'boss')) ||
+                      (labelMode === 'auto' &&
+                        (objects.length <= 20 ||
+                          isSel ||
+                          isHov ||
+                          obj.shape === 'camera' ||
+                          kindLower === 'building' ||
+                          kindLower === 'portal' ||
+                          kindLower === 'boss')) ||
                       (labelMode === 'selected' && (isSel || isHov));
                     if (!showLabel) return null;
                     return (
                       <text
                         x={0}
-                        y={-18}
+                        y={labelY}
                         textAnchor="middle"
-                        fill={isSel || isHov ? '#ffffff' : '#eceff4'}
+                        dominantBaseline={kindLower === 'building' ? 'middle' : 'auto'}
+                        fill={isSel || isHov ? '#ffffff' : kindLower === 'building' ? '#fef3c7' : '#eceff4'}
                         fontSize={isSel || isHov ? 11.5 : 10.5}
                         fontWeight={600}
-                        style={{ paintOrder: 'stroke', stroke: '#0a0c10', strokeWidth: 3, strokeLinejoin: 'round' }}
+                        style={{ paintOrder: 'stroke', stroke: '#0a0c10', strokeWidth: 3.2, strokeLinejoin: 'round' }}
                       >
                         {obj.label}
                       </text>
@@ -1031,12 +1400,12 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                     width={w}
                     height={h}
                     fill="rgba(63, 185, 80, 0.05)"
-                    stroke="#3fb950"
+                    stroke="var(--status-approved)"
                     strokeWidth={1.6}
                     strokeDasharray="6 4"
                     rx={4}
                   />
-                  <text x={cx - w / 2 + 8} y={cy - h / 2 + 14} fill="#3fb950" fontSize={10} fontWeight={600}>
+                  <text x={cx - w / 2 + 8} y={cy - h / 2 + 14} fill="var(--status-approved)" fontSize={10} fontWeight={600}>
                     LIVE CAM · {Math.round(w)}×{Math.round(h)} · {zoomVal.toFixed(1)}×
                   </text>
                 </g>

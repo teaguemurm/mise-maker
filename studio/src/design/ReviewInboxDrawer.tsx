@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { formatReviewStatus } from '../shared/reviewLabels.ts';
 import type { InboxItem } from '../shared/reviewQueue.ts';
 import type { CommandResult } from '../shared/types.ts';
 import { Disclosure } from './Disclosure.tsx';
@@ -105,22 +106,20 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label="Human to Agent Review Queue"
+        className="drawer-surface"
         onClick={(e) => e.stopPropagation()}
         style={{
-          width: 460,
+          width: 464,
           maxWidth: '94vw',
           height: '100%',
-          background: 'var(--bg-panel)',
-          borderLeft: '1px solid var(--border-strong)',
           display: 'flex',
           flexDirection: 'column',
-          boxShadow: 'var(--shadow-modal)',
         }}
       >
         {/* Header */}
         <div
           style={{
-            padding: '14px 16px',
+            padding: '16px 16px',
             borderBottom: '1px solid var(--border-subtle)',
             display: 'flex',
             alignItems: 'center',
@@ -128,22 +127,22 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
             gap: 8,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
             <MiseMascot mood={inbox.counts.total === 0 ? 'wrap' : 'inspect'} size={32} />
             <div style={{ minWidth: 0 }}>
-              <strong style={{ fontSize: 14 }}>Human ↔ Agent Review Queue</strong>
-              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+              <strong style={{ fontSize: 14 }}>Review Queue</strong>
+              <div className="num" style={{ fontSize: 11.5, color: 'var(--text-tertiary)', marginTop: 2 }}>
                 {inbox.counts.total === 0
-                  ? 'All caught up — no open items or pending re-verifications'
-                  : `${inbox.counts.reVerify} ready for your re-verify · ${inbox.counts.forAgent} open for agent`}
+                  ? 'All caught up — no open items or fixes waiting'
+                  : `${inbox.counts.reVerify} ready to verify, ${inbox.counts.forAgent} open for agent`}
               </div>
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+          <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
             <button className="primary" onClick={() => void handleCopy()}>
-              {copied ? 'Copied!' : 'Copy for Agent'}
+              {copied ? 'Copied' : 'Copy for Agent'}
             </button>
-            <button className="ghost" onClick={onClose} title="Close (Esc)" aria-label="Close Review Queue">
+            <button className="ghost icon-btn" onClick={onClose} title="Close (Esc)" aria-label="Close Review Queue">
               ✕
             </button>
           </div>
@@ -173,7 +172,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                   {lastVerify.ok ? 'Passed' : `Failed (exit ${lastVerify.exit_code})`}
                 </span>
               ) : (
-                <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>
                   Not run yet
                 </span>
               )}
@@ -262,44 +261,66 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
               {inbox.reVerify.length === 0 ? (
                 <div
                   style={{
-                    padding: '22px 16px',
+                    padding: '20px 16px',
                     borderRadius: 'var(--radius-md)',
-                    background: 'var(--bg-elevated)',
+                    background: 'var(--bg-app)',
                     border: '1px dashed var(--border-strong)',
                     fontSize: 12,
                     color: 'var(--text-secondary)',
                     lineHeight: 1.5,
                     display: 'flex',
-                    alignItems: 'center',
-                    gap: 14,
+                    alignItems: 'flex-start',
+                    gap: 16,
                   }}
                 >
-                  <MiseMascot mood="wrap" size={64} title="Mise enjoying an espresso break" />
-                  <div>
-                    <strong style={{ color: 'var(--text-primary)' }}>No fixes waiting for your sign-off.</strong>
-                    <div style={{ color: 'var(--text-muted)', marginTop: 4 }}>
-                      When your coding agent fixes an item and calls MCP <span className="mono">review_mark_addressed</span>{' '}
-                      (or modifies an approved asset on disk), it lands here for your final approval. Agents can never self-approve.
+                  <MiseMascot mood="wrap" size={56} title="Mise enjoying an espresso break" />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <strong style={{ color: 'var(--text-primary)', fontSize: 13 }}>No fixes waiting for sign-off</strong>
+                    <div style={{ color: 'var(--text-secondary)' }}>
+                      When your coding agent marks an item fixed or updates an approved file on disk, it lands here for your final approval.
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onJumpToTab('captures');
+                          onClose();
+                        }}
+                        style={{ fontSize: 12, padding: '5px 10px' }}
+                      >
+                        Open Captures
+                      </button>
+                      <button
+                        type="button"
+                        className="ghost"
+                        onClick={() => {
+                          onJumpToTab('assets');
+                          onClose();
+                        }}
+                        style={{ fontSize: 12, padding: '5px 10px' }}
+                      >
+                        Browse Assets
+                      </button>
                     </div>
                   </div>
                 </div>
               ) : (
                 reVerifyGroups.map((group) => (
-                  <div key={`${group.tabId}:${group.label}`} style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                  <div key={`${group.tabId}:${group.label}`} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: 11, color: 'var(--accent-cyan)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      <span className="section-heading num" style={{ color: 'var(--accent-cyan)' }}>
                         {group.label} ({group.items.length})
                       </span>
                       <button
                         type="button"
                         className="ghost"
-                        style={{ fontSize: 11, padding: '2px 6px' }}
+                        style={{ fontSize: 11.5, padding: '4px 8px' }}
                         onClick={() => {
                           onJumpToTab(group.tabId);
                           onClose();
                         }}
                       >
-                        Open Tab →
+                        Open Tab
                       </button>
                     </div>
                     {group.items.map((item) => {
@@ -309,34 +330,26 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                           key={item.uid}
                           data-testid={`reverify-item-${item.uid}`}
                           style={{
-                            padding: '10px 11px',
+                            padding: 12,
                             background: 'var(--bg-elevated)',
                             borderRadius: 'var(--radius-md)',
-                            border: '1px solid rgba(88, 209, 235, 0.35)',
+                            border: '1px solid var(--accent-cyan-border)',
                             display: 'flex',
                             flexDirection: 'column',
-                            gap: 6,
+                            gap: 8,
                           }}
                         >
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                            <span className="mono" style={{ fontSize: 11.5, fontWeight: 600, overflowWrap: 'anywhere' }}>
+                            <span className="mono" style={{ fontSize: 12, fontWeight: 600, overflowWrap: 'anywhere' }}>
                               {item.title}
                             </span>
-                            <span
-                              className="pill"
-                              style={{
-                                background: 'rgba(88, 209, 235, 0.18)',
-                                color: 'var(--accent-cyan)',
-                                fontSize: 10,
-                                flexShrink: 0,
-                              }}
-                            >
-                              re-review
+                            <span className="pill pill-re-review">
+                              Ready to verify
                             </span>
                           </div>
 
                           {item.note && (
-                            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>
                               <strong>Your note:</strong> {item.note}
                             </div>
                           )}
@@ -344,21 +357,21 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                           {item.agentFix?.summary ? (
                             <div
                               style={{
-                                fontSize: 11.5,
+                                fontSize: 12,
                                 color: 'var(--text-primary)',
-                                background: 'rgba(88, 209, 235, 0.08)',
+                                background: 'var(--accent-cyan-soft)',
                                 borderLeft: '2px solid var(--accent-cyan)',
-                                padding: '5px 8px',
-                                borderRadius: 4,
+                                padding: '6px 8px',
+                                borderRadius: 'var(--radius-xs)',
                                 lineHeight: 1.45,
                               }}
                             >
-                              <strong style={{ color: 'var(--accent-cyan)', fontSize: 10.5 }}>Agent Fix: </strong>
+                              <strong style={{ color: 'var(--accent-cyan)', fontSize: 11 }}>Agent fix: </strong>
                               {item.agentFix.summary}
                             </div>
                           ) : (
-                            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                              Asset file updated on disk (SHA-256 changed) — verify before approving.
+                            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                              Asset file updated on disk — check the changes before approving.
                             </div>
                           )}
 
@@ -368,41 +381,43 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                                 display: 'flex',
                                 alignItems: 'center',
                                 gap: 8,
-                                padding: '4px 6px',
-                                borderRadius: 4,
+                                padding: '6px 8px',
+                                borderRadius: 'var(--radius-sm)',
                                 background: 'var(--bg-panel)',
                                 border: '1px solid var(--border-subtle)',
                               }}
                             >
-                              <img
-                                src={`/api/files/capture/${item.agentFix.verification_capture.split('/').map(encodeURIComponent).join('/')}`}
-                                alt={item.agentFix.verification_capture}
-                                style={{
-                                  width: 48,
-                                  height: 30,
-                                  objectFit: 'cover',
-                                  borderRadius: 3,
-                                  background: '#000',
-                                }}
-                              />
+                              <div className="img-frame" style={{ width: 48, height: 30, flexShrink: 0 }}>
+                                <img
+                                  src={`/api/files/capture/${item.agentFix.verification_capture.split('/').map(encodeURIComponent).join('/')}`}
+                                  alt={item.agentFix.verification_capture}
+                                  style={{
+                                    width: '100%',
+                                    height: '100%',
+                                    objectFit: 'cover',
+                                    display: 'block',
+                                    background: '#000',
+                                  }}
+                                />
+                              </div>
                               <div style={{ flex: 1, minWidth: 0 }}>
                                 <div className="mono" style={{ fontSize: 10.5, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                   {item.agentFix.verification_capture}
                                 </div>
-                                <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                                <div style={{ fontSize: 10.5, color: 'var(--text-tertiary)' }}>
                                   Verification capture attached
                                 </div>
                               </div>
                               <button
                                 type="button"
                                 className="ghost"
-                                style={{ fontSize: 10.5, padding: '2px 7px', color: 'var(--accent-cyan)' }}
+                                style={{ fontSize: 11, padding: '4px 8px', color: 'var(--accent-cyan)' }}
                                 onClick={() => {
                                   onJumpToTab('captures');
                                   onClose();
                                 }}
                               >
-                                Compare →
+                                Compare
                               </button>
                             </div>
                           )}
@@ -416,7 +431,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                                 onJumpToTab(item.tabId);
                                 onClose();
                               }}
-                              style={{ fontSize: 11, padding: '3px 8px' }}
+                              style={{ fontSize: 11.5, padding: '4px 8px' }}
                             >
                               Inspect
                             </button>
@@ -425,22 +440,16 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                               className="ghost"
                               disabled={busy}
                               onClick={() => void handleReopen(item)}
-                              style={{ fontSize: 11, padding: '3px 8px', color: 'var(--status-edit)' }}
+                              style={{ fontSize: 11.5, padding: '4px 8px', color: 'var(--accent-text)' }}
                             >
                               Re-open
                             </button>
                             <button
                               type="button"
-                              className="primary"
+                              className="btn-approve"
                               disabled={busy}
                               onClick={() => void handleApprove(item)}
-                              style={{
-                                fontSize: 11,
-                                padding: '3px 10px',
-                                background: 'var(--status-approved)',
-                                borderColor: 'var(--status-approved)',
-                                color: 'var(--status-approved-ink)',
-                              }}
+                              style={{ fontSize: 11.5, padding: '4px 10px' }}
                             >
                               {busy ? 'Saving…' : 'Approve ✓'}
                             </button>
@@ -459,67 +468,89 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
               {inbox.forAgent.length === 0 ? (
                 <div
                   style={{
-                    padding: '22px 16px',
+                    padding: '20px 16px',
                     borderRadius: 'var(--radius-md)',
-                    background: 'var(--bg-elevated)',
+                    background: 'var(--bg-app)',
                     border: '1px dashed var(--border-strong)',
                     fontSize: 12,
                     color: 'var(--text-secondary)',
                     lineHeight: 1.5,
                     display: 'flex',
-                    alignItems: 'center',
-                    gap: 14,
+                    alignItems: 'flex-start',
+                    gap: 16,
                   }}
                 >
-                  <MiseMascot mood="wrap" size={64} title="Mise enjoying an espresso break" />
-                  <div>
-                    <strong style={{ color: 'var(--text-primary)' }}>No open items waiting on your coding agent.</strong>
-                    <div style={{ color: 'var(--text-muted)', marginTop: 4 }}>
-                      Crop a playtest issue in <strong>Captures</strong>, mark an asset <em>Edit/Redo</em>, or leave a note
-                      in <strong>Tuning</strong>, <strong>Performance</strong>, or any custom tab to queue work for MCP{' '}
-                      <span className="mono">review_get_queue</span>.
+                  <MiseMascot mood="wrap" size={56} title="Mise enjoying an espresso break" />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <strong style={{ color: 'var(--text-primary)', fontSize: 13 }}>No open items for your agent</strong>
+                    <div style={{ color: 'var(--text-secondary)' }}>
+                      Crop a playtest issue in <strong>Captures</strong>, flag an asset to edit or replace, or leave a note
+                      in <strong>Tuning</strong> or <strong>Performance</strong> to add work to this queue.
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onJumpToTab('captures');
+                          onClose();
+                        }}
+                        style={{ fontSize: 12, padding: '5px 10px' }}
+                      >
+                        Open Captures
+                      </button>
+                      <button
+                        type="button"
+                        className="ghost"
+                        onClick={() => {
+                          onJumpToTab('assets');
+                          onClose();
+                        }}
+                        style={{ fontSize: 12, padding: '5px 10px' }}
+                      >
+                        Browse Assets
+                      </button>
                     </div>
                   </div>
                 </div>
               ) : (
                 agentGroups.map((group) => (
-                  <div key={`${group.tabId}:${group.label}`} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div key={`${group.tabId}:${group.label}`} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600 }}>
+                      <span className="section-heading num">
                         {group.label} ({group.items.length})
                       </span>
                       <button
                         type="button"
                         className="ghost"
-                        style={{ fontSize: 11, padding: '2px 6px' }}
+                        style={{ fontSize: 11.5, padding: '4px 8px' }}
                         onClick={() => {
                           onJumpToTab(group.tabId);
                           onClose();
                         }}
                       >
-                        Open →
+                        Open Tab
                       </button>
                     </div>
                     {group.items.map((item) => (
                       <div
                         key={item.uid}
                         style={{
-                          padding: '8px 10px',
+                          padding: '8px 12px',
                           background: 'var(--bg-elevated)',
                           borderRadius: 'var(--radius-sm)',
                           border: '1px solid var(--border-subtle)',
                         }}
                       >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                          <span className="mono" style={{ fontSize: 11.5, fontWeight: 500, overflowWrap: 'anywhere' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                          <span className="mono" style={{ fontSize: 12, fontWeight: 500, overflowWrap: 'anywhere' }}>
                             {item.title}
                           </span>
                           <span className={`pill pill-${item.status === 'open' ? 'edit' : item.status}`}>
-                            {item.status}
+                            {formatReviewStatus(item.status)}
                           </span>
                         </div>
                         {item.note && (
-                          <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}>
+                          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 4 }}>
                             {item.note}
                           </div>
                         )}
@@ -531,7 +562,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
             </>
           )}
 
-          {/* General Notes & Console UI Feedback cleanly tucked below */}
+          {/* General Notes & Studio UI Feedback cleanly tucked below */}
           <div
             style={{
               borderTop: '1px solid var(--border-subtle)',
@@ -555,7 +586,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
             </Disclosure>
 
             <Disclosure
-              title={`Console UI Feedback (optional)${ledger.tool_feedback?.trim() ? ' (active)' : ''}`}
+              title={`Studio UI Feedback (optional)${ledger.tool_feedback?.trim() ? ' (active)' : ''}`}
               defaultOpen={false}
             >
               <textarea

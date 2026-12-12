@@ -98,10 +98,27 @@ test.describe('Direct 2D & 3D World & Scene Editing (Zero-LLM Tweaks)', () => {
       const stageAfter = await page.getByTestId('canvas-stage-viewport').evaluate((el) => el.style.transform);
       expect(stageAfter).toBe(stageBefore);
 
-      // Top-bar Live Controls works across tabs when a game registers via POST /api/game/live-state
+      // Top-bar Live Controls stays hidden when disconnected or when a game binds zero capabilities
       const liveBtn = page.getByTestId('topbar-live-controls-btn');
-      await expect(liveBtn).toBeVisible();
+      await expect(liveBtn).toHaveCount(0);
       const apiBase = `http://127.0.0.1:${process.env.E2E_API_PORT || 4274}`;
+      const unboundResp = await fetch(`${apiBase}/api/game/live-state`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          engine: 'bevy',
+          level_id: 'sanctuary',
+          paused: false,
+          show_gizmos: false,
+          god_mode: false,
+          capabilities: [],
+        }),
+      });
+      expect(unboundResp.ok).toBe(true);
+      await page.getByTestId('rail-tab-tuning').click();
+      await expect(liveBtn).toHaveCount(0);
+
+      // Once a game explicitly advertises bound capabilities, only those controls appear
       const hbResp = await fetch(`${apiBase}/api/game/live-state`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -111,14 +128,18 @@ test.describe('Direct 2D & 3D World & Scene Editing (Zero-LLM Tweaks)', () => {
           paused: false,
           show_gizmos: false,
           god_mode: false,
+          capabilities: ['pause', 'reload_data'],
         }),
       });
       expect(hbResp.ok).toBe(true);
 
-      await page.getByTestId('rail-tab-tuning').click();
+      await expect(liveBtn).toBeVisible({ timeout: 5_000 });
       await liveBtn.click();
       await expect(page.getByTestId('live-controls-popover')).toBeVisible();
       await expect(page.getByTestId('live-ctrl-pause')).toBeEnabled({ timeout: 5_000 });
+      await expect(page.getByTestId('live-ctrl-reload')).toBeVisible();
+      await expect(page.getByTestId('live-ctrl-god')).toHaveCount(0);
+      await expect(page.getByTestId('live-ctrl-respawn')).toHaveCount(0);
       await page.getByTestId('live-ctrl-pause').click();
       await expect(liveBtn).toContainText('Paused');
       await page.keyboard.press('Escape');
@@ -127,6 +148,7 @@ test.describe('Direct 2D & 3D World & Scene Editing (Zero-LLM Tweaks)', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ disconnected: true }),
       });
+      await expect(liveBtn).toHaveCount(0, { timeout: 5_000 });
 
       await page.getByTestId('rail-tab-levels').click();
       await page.getByTestId('scene-outliner-torch_hearth').click();

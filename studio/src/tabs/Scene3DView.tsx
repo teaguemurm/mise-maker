@@ -1318,7 +1318,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
                       fontSize: 11,
                       padding: '0 3px',
                       opacity: hiddenIds.has(obj.id) ? 1 : 0.45,
-                      color: hiddenIds.has(obj.id) ? 'var(--accent-cyan)' : 'var(--text-muted)',
+                      color: hiddenIds.has(obj.id) ? 'var(--accent-text)' : 'var(--text-muted)',
                       cursor: 'pointer',
                     }}
                   >
@@ -1439,7 +1439,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
 
           {sceneDoc?.editable && (
             <PopoverMenu label="+ Add Object" align="left" width={240} closeOnSelect title="Add a 3D model, light, or marker to the scene">
-              <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+              <div className="section-heading">
                 Primitives &amp; Helpers
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
@@ -1537,11 +1537,8 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
                 return (
                   <>
                     <div
+                      className="section-heading"
                       style={{
-                        fontSize: 10.5,
-                        fontWeight: 600,
-                        color: 'var(--text-muted)',
-                        textTransform: 'uppercase',
                         borderTop: '1px solid var(--border-subtle)',
                         paddingTop: 6,
                       }}

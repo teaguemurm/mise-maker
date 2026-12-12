@@ -461,7 +461,7 @@ export const BalanceWorkbenchTab: React.FC<StudioTabContext> = ({
         </div>
       </div>
 
-      {saveMsg && <div style={{ fontSize: 12, color: 'var(--accent-cyan)' }}>{saveMsg}</div>}
+      {saveMsg && <div style={{ fontSize: 12, color: 'var(--status-approved)' }}>{saveMsg}</div>}
 
       {/* Filter & Axis Controls */}
       <div

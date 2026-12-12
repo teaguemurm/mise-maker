@@ -99,9 +99,9 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
         title="Switch game project or start a new game"
         style={{
           padding: '4px 8px',
-          fontSize: 14,
+          fontSize: 13.5,
           fontWeight: 600,
-          color: open ? 'var(--accent)' : 'var(--text-primary)',
+          color: open ? 'var(--accent-text)' : 'var(--text-primary)',
           gap: 6,
         }}
       >
@@ -111,31 +111,30 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
 
       {open && (
         <div
+          className="popover-surface"
+          data-align="left"
           style={{
             position: 'absolute',
             top: 'calc(100% + 6px)',
             left: 0,
-            width: 310,
+            width: 312,
             zIndex: 80,
-            background: 'var(--bg-panel)',
-            borderRadius: 'var(--radius-md)',
-            boxShadow: 'var(--shadow-popover)',
-            padding: 10,
+            padding: 8,
             display: 'flex',
             flexDirection: 'column',
             gap: 8,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 2px' }}>
-            <span style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)', fontWeight: 600 }}>
-              Game Projects ({projectsApi.projects.length})
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 4px 0' }}>
+            <span className="section-heading num">
+              Game projects ({projectsApi.projects.length})
             </span>
             <button
-              className="ghost"
+              className="ghost icon-btn"
               onClick={() => void projectsApi.refresh()}
               disabled={projectsApi.loading}
               title="Rescan sibling folders"
-              style={{ padding: '2px 6px', fontSize: 11 }}
+              style={{ fontSize: 12 }}
             >
               ↻
             </button>
@@ -204,15 +203,10 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
                           </span>
                           {stackLabel && (
                             <span
-                              className="mono"
+                              className="badge-neutral"
                               style={{
-                                fontSize: 9.5,
-                                padding: '0 5px',
-                                borderRadius: 4,
-                                background: 'rgba(88, 209, 235, 0.1)',
-                                border: '1px solid rgba(88, 209, 235, 0.28)',
-                                color: 'var(--accent-cyan)',
-                                flexShrink: 0,
+                                fontSize: 10,
+                                padding: '0 6px',
                               }}
                             >
                               {stackLabel}
@@ -220,14 +214,10 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
                           )}
                           {p.demoDirty && (
                             <span
-                              className="mono"
+                              className="pill pill-edit"
                               style={{
-                                fontSize: 9,
-                                padding: '0 4px',
-                                borderRadius: 4,
-                                background: 'var(--accent-soft)',
-                                color: 'var(--accent)',
-                                flexShrink: 0,
+                                fontSize: 10,
+                                padding: '0 6px',
                               }}
                             >
                               Edited
@@ -238,21 +228,20 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
                           style={{
                             display: 'flex',
                             alignItems: 'center',
-                            gap: 6,
+                            gap: 8,
                             paddingLeft: 12,
-                            fontSize: 10.5,
-                            color: 'var(--text-muted)',
+                            fontSize: 11,
+                            color: 'var(--text-tertiary)',
                           }}
                         >
-                          <span>{formatGenreShort(p.genre)}</span>
-                          <span>·</span>
+                          <span style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>{formatGenreShort(p.genre)}</span>
                           <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {p.isExample ? `examples/${p.project}` : shortenPath(p.gameDir, projectsApi.defaultParentDir)}
                           </span>
                         </div>
                       </div>
                       {p.active && (
-                        <span style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 700, flexShrink: 0 }}>
+                        <span style={{ fontSize: 11, color: 'var(--accent-text)', fontWeight: 700, flexShrink: 0 }}>
                           ✓
                         </span>
                       )}
@@ -269,10 +258,10 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
                           onRequestResetDemo(p);
                         }}
                         style={{
-                          padding: '5px 7px',
+                          padding: '4px 6px',
                           fontSize: 12,
                           lineHeight: 1,
-                          color: p.demoDirty ? 'var(--accent)' : 'var(--text-muted)',
+                          color: p.demoDirty ? 'var(--accent-text)' : 'var(--text-tertiary)',
                           flexShrink: 0,
                           borderRadius: 'var(--radius-sm)',
                         }}
@@ -286,7 +275,7 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
                         className="ghost"
                         disabled={projectsApi.switching}
                         aria-label={`Remove ${p.title}`}
-                        title={`Remove ${p.title} from Console…`}
+                        title={`Remove ${p.title} from Studio…`}
                         onClick={() => {
                           setOpen(false);
                           onRequestRemoveProject(p);
@@ -313,18 +302,14 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
                   {demoList.length > 0 && (
                     <>
                       <div
+                        className="section-heading num"
                         style={{
-                          fontSize: 10,
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.05em',
-                          color: 'var(--text-muted)',
-                          fontWeight: 600,
-                          padding: userList.length > 0 ? '8px 4px 2px' : '2px 4px',
+                          padding: userList.length > 0 ? '8px 4px 2px' : '4px 4px 2px',
                           borderTop: userList.length > 0 ? '1px solid var(--border-subtle)' : 'none',
                           marginTop: userList.length > 0 ? 4 : 0,
                         }}
                       >
-                        Bundled Demos ({demoList.length})
+                        Bundled demos ({demoList.length})
                       </div>
                       {demoList.map(renderItem)}
                     </>
@@ -345,8 +330,8 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
               style={{
                 fontSize: 11,
                 color: 'var(--status-redo)',
-                background: 'rgba(248, 81, 73, 0.1)',
-                border: '1px solid rgba(248, 81, 73, 0.3)',
+                background: 'var(--status-redo-soft)',
+                border: '1px solid var(--status-redo-border)',
                 borderRadius: 'var(--radius-sm)',
                 padding: '6px 8px',
               }}

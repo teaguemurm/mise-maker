@@ -793,10 +793,9 @@ export const TuningTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyA
           <div
             className="mono"
             style={{
-              fontSize: 10.5,
-              textTransform: 'uppercase',
-              letterSpacing: '0.04em',
-              color: 'var(--text-muted)',
+              fontSize: 11,
+              fontWeight: 500,
+              color: 'var(--text-tertiary)',
               padding: '0 2px',
             }}
           >

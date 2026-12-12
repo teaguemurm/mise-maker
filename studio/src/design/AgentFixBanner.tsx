@@ -48,20 +48,11 @@ export const AgentFixBanner: React.FC<AgentFixBannerProps> = ({
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
           {!compact && <MiseMascot mood="inspect" size={24} />}
-          <span
-            className="pill"
-            style={{
-              background: 'var(--accent-cyan-soft)',
-              color: 'var(--accent-cyan)',
-              borderColor: 'var(--accent-cyan-border)',
-              fontWeight: 700,
-              fontSize: 10.5,
-            }}
-          >
-            READY FOR RE-VERIFY
+          <span className="pill pill-re-review">
+            Ready to verify
           </span>
           {addressedLabel && (
-            <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+            <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-tertiary)' }}>
               addressed {addressedLabel}
             </span>
           )}
@@ -73,8 +64,8 @@ export const AgentFixBanner: React.FC<AgentFixBannerProps> = ({
               className="ghost"
               onClick={() => onCompareCapture(agentFix.verification_capture!)}
               style={{
-                fontSize: 11,
-                padding: '3px 8px',
+                fontSize: 11.5,
+                padding: '4px 8px',
                 color: 'var(--accent-cyan)',
                 borderColor: 'var(--accent-cyan-border)',
               }}
@@ -86,21 +77,15 @@ export const AgentFixBanner: React.FC<AgentFixBannerProps> = ({
             type="button"
             className="ghost"
             onClick={onReopen}
-            style={{ fontSize: 11, padding: '3px 8px', color: 'var(--status-edit)' }}
+            style={{ fontSize: 11.5, padding: '4px 8px', color: 'var(--accent-text)' }}
           >
             Re-open
           </button>
           <button
             type="button"
-            className="primary"
+            className="btn-approve"
             onClick={onApprove}
-            style={{
-              fontSize: 11,
-              padding: '3px 9px',
-              background: 'var(--status-approved)',
-              borderColor: 'var(--status-approved)',
-              color: 'var(--status-approved-ink)',
-            }}
+            style={{ fontSize: 11.5, padding: '4px 10px' }}
           >
             {approveLabel}
           </button>
@@ -109,12 +94,12 @@ export const AgentFixBanner: React.FC<AgentFixBannerProps> = ({
 
       {agentFix?.summary ? (
         <div style={{ fontSize: 12, color: 'var(--text-primary)', lineHeight: 1.45 }}>
-          <strong style={{ color: 'var(--accent-cyan)', fontSize: 11 }}>Agent Fix: </strong>
+          <strong style={{ color: 'var(--accent-cyan)', fontSize: 11.5 }}>Agent fix: </strong>
           {agentFix.summary}
         </div>
       ) : (
-        <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-          File changed on disk (SHA-256 mismatch) — verify the updated asset before approving.
+        <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+          File updated on disk — check the updated asset before approving.
         </div>
       )}
 

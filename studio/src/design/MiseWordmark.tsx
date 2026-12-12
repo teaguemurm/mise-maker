@@ -73,13 +73,11 @@ export const MiseWordmark: React.FC<MiseWordmarkProps> = ({
         {subtitle && (
           <div
             style={{
-              borderTop: '1px solid var(--border-subtle)',
-              paddingTop: 5,
-              fontFamily: 'var(--font-mono)',
-              fontSize: 10.5,
-              letterSpacing: '0.16em',
-              textTransform: 'uppercase',
-              color: subtitleColor || 'var(--text-muted)',
+              fontFamily: 'var(--font-sans)',
+              fontSize: 13,
+              fontWeight: 400,
+              lineHeight: 1.4,
+              color: subtitleColor || 'var(--text-secondary)',
             }}
           >
             {subtitle}

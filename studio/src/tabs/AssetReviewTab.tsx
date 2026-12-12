@@ -7,6 +7,7 @@ import { PopoverMenu } from '../design/PopoverMenu.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { useHotkeys } from '../design/useHotkeys.ts';
 import { VerdictPanel } from '../design/VerdictPanel.tsx';
+import { formatReviewStatus } from '../shared/reviewLabels.ts';
 import type { AssetItem, CommandResult, ReviewStatus } from '../shared/types.ts';
 import type { StudioTabContext } from './registry.ts';
 
@@ -282,8 +283,8 @@ const AudioPlayerStage: React.FC<{
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 11, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
-              Multi-Seed Candidates:
+            <span className="section-heading">
+              Multi-seed candidates
             </span>
             {candidates.map((c, idx) => (
               <button
@@ -409,8 +410,7 @@ const AudioPlayerStage: React.FC<{
         <a
           href={fileUrl}
           download={item.key.split('/').pop()}
-          className="mono"
-          style={{ fontSize: 11, color: 'var(--accent-cyan)', textDecoration: 'none', whiteSpace: 'nowrap' }}
+          style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--text-secondary)', textDecoration: 'none', whiteSpace: 'nowrap' }}
         >
           Download
         </a>
@@ -678,16 +678,7 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ config, ledgerApi, 
           <div style={{ fontSize: 11, color: 'var(--accent-cyan)' }}>{importMsg}</div>
         )}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span
-            className="mono"
-            style={{
-              fontSize: 10,
-              fontWeight: 600,
-              textTransform: 'uppercase',
-              letterSpacing: '0.06em',
-              color: 'var(--text-muted)',
-            }}
-          >
+          <span className="section-heading">
             Type
           </span>
           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }} role="group" aria-label="Filter by asset type">
@@ -710,16 +701,7 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ config, ledgerApi, 
           </div>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span
-            className="mono"
-            style={{
-              fontSize: 10,
-              fontWeight: 600,
-              textTransform: 'uppercase',
-              letterSpacing: '0.06em',
-              color: 'var(--text-muted)',
-            }}
-          >
+          <span className="section-heading">
             Status
           </span>
           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }} role="group" aria-label="Filter by review status">
@@ -859,8 +841,8 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ config, ledgerApi, 
                   {it.key}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
-                  <span className={`pill pill-${it.status}`} style={{ fontSize: 9, padding: '1px 5px' }}>
-                    {it.status}
+                  <span className={`pill pill-${it.status}`} style={{ fontSize: 10, padding: '1px 6px' }}>
+                    {formatReviewStatus(it.status)}
                   </span>
                   {it.ref_count > 0 && (
                     <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
@@ -1127,8 +1109,8 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ config, ledgerApi, 
                 )}
               </div>
               <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 8 }}>
-                <div style={{ fontSize: 10, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 6 }}>
-                  UI Slot Preview
+                <div className="section-heading" style={{ marginBottom: 6 }}>
+                  UI slot preview
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>
                   {['#12151c', '#26201c', '#3c2b20'].map((bg) => (

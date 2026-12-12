@@ -33,7 +33,7 @@ export const DeltaBadge: React.FC<DeltaBadgeProps> = ({
         padding: '1px 5px',
         borderRadius: 4,
         color: good ? 'var(--status-approved)' : 'var(--status-redo)',
-        background: good ? 'rgba(63, 185, 80, 0.12)' : 'rgba(248, 81, 73, 0.12)',
+        background: good ? 'var(--status-approved-soft)' : 'var(--status-redo-soft)',
       }}
     >
       {sign}
@@ -528,14 +528,14 @@ export const ScatterPlot: React.FC<ScatterPlotProps> = ({
           })}
 
           {/* Axis labels */}
-          <text x={padL + plotW / 2} y={height - 6} textAnchor="middle" fill="#98a2b3" fontSize={10.5}>
+          <text x={padL + plotW / 2} y={height - 6} textAnchor="middle" fill="var(--text-tertiary)" fontSize={10.5}>
             {xLabel}
           </text>
           <text
             x={13}
             y={padT + plotH / 2}
             textAnchor="middle"
-            fill="#98a2b3"
+            fill="var(--text-tertiary)"
             fontSize={10.5}
             transform={`rotate(-90 13 ${padT + plotH / 2})`}
           >
@@ -832,14 +832,14 @@ export const HistogramChart: React.FC<HistogramChartProps> = ({
               </g>
             );
           })}
-          <text x={8} y={height - 5} fill="#667085" fontSize={10} fontFamily="var(--font-mono)">
+          <text x={8} y={height - 5} fill="var(--text-tertiary)" fontSize={10} fontFamily="var(--font-mono)">
             {stats.min.toFixed(1)}{unit}
           </text>
           <text
             x={width / 2}
             y={height - 5}
             textAnchor="middle"
-            fill="#667085"
+            fill="var(--text-tertiary)"
             fontSize={10}
             fontFamily="var(--font-mono)"
           >
@@ -849,7 +849,7 @@ export const HistogramChart: React.FC<HistogramChartProps> = ({
             x={width - 8}
             y={height - 5}
             textAnchor="end"
-            fill="#667085"
+            fill="var(--text-tertiary)"
             fontSize={10}
             fontFamily="var(--font-mono)"
           >

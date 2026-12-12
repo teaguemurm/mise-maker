@@ -142,3 +142,11 @@ npm run test:all
 - **[PIPELINE.md](PIPELINE.md):** Universal visual/audio finishing, pack ingest, and `CREDITS.md` tools (`uv` / Python).
 - **[ROADMAP.md](ROADMAP.md):** Planned future capabilities and stabilization discipline.
 - **Optional Antigravity Plugin:** `./scripts/install_plugin.sh` installs the optional Antigravity skill pack into `~/.gemini/config/plugins/indie-game-studio`.
+
+---
+
+## License
+Mise Maker is licensed under the **[Apache License, Version 2.0](LICENSE)** (see also **[NOTICE](NOTICE)**).
+
+- **Your games stay yours:** Games built with Mise Maker — including scaffolded configs, agent docs, and per-game custom tabs under `.mise-maker/tabs/` — are not restricted by Mise Maker's license.
+- **Bundled demo assets:** Visual, 3D, and audio assets under `examples/*/assets/` are `CC0-1.0` (Kenney packs and synthesized starter assets); see each example's `assets/CREDITS.md` and `assets/provenance.json` for exact provenance.

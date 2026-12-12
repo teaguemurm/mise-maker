@@ -55,20 +55,20 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
           zIndex: 60,
           display: 'inline-flex',
           alignItems: 'center',
-          gap: 6,
+          gap: 8,
           padding: '4px 8px',
           borderRadius: 999,
-          background: 'var(--bg-panel)',
-          border: '1px solid var(--accent-cyan-border)',
+          background: 'var(--bg-elevated)',
+          border: '1px solid var(--border-strong)',
           boxShadow: 'var(--shadow-popover)',
           maxWidth: 'calc(100vw - 24px)',
         }}
       >
         <MiseMascot mood="inspect" size={20} />
-        <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
+        <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
           Quickstart
         </span>
-        <span className="mono" style={{ fontSize: 10.5, color: 'var(--accent-cyan)', whiteSpace: 'nowrap' }}>
+        <span className="num" style={{ fontSize: 11, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
           {progress.completed}/{progress.total}
         </span>
         <span
@@ -132,7 +132,7 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
               onClick={() => onSelectTab('pipeline')}
               style={{ fontSize: 11, padding: '3px 8px', color: 'var(--text-muted)' }}
             >
-              Settings (,) →
+              Settings (,)
             </button>
           </div>
           {mcpExpanded && (
@@ -161,7 +161,7 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
             onClick={() => void onPlayGame()}
             style={{ fontSize: 11, padding: '3px 9px' }}
           >
-            {isGameRunning ? '● Game Running' : '▶ Launch Play'}
+            {isGameRunning ? '● Game Running' : '▶ Play'}
           </button>
         </div>
       );
@@ -177,7 +177,7 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
             onClick={() => onSelectTab('captures')}
             style={{ fontSize: 11, padding: '3px 8px' }}
           >
-            Open Captures →
+            Open Captures
           </button>
           <button
             type="button"
@@ -185,7 +185,7 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
             onClick={() => onSelectTab('assets')}
             style={{ fontSize: 11, padding: '3px 8px', color: 'var(--text-muted)' }}
           >
-            Open Assets →
+            Open Assets
           </button>
         </div>
       );
@@ -206,7 +206,7 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
               color: 'var(--accent-cyan)',
             }}
           >
-            Open Review Queue →
+            Open Review Queue
           </button>
         </div>
       );
@@ -245,17 +245,15 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
       data-testid="onboarding-drawer"
       role="complementary"
       aria-label="Mise Maker Quickstart Guide"
+      className="drawer-surface"
       style={{
         position: 'fixed',
         top: 44,
         bottom: 28,
         right: 0,
-        width: 392,
+        width: 400,
         maxWidth: '94vw',
         zIndex: 65,
-        background: 'var(--bg-panel)',
-        borderLeft: '1px solid var(--border-strong)',
-        boxShadow: 'var(--shadow-popover)',
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
@@ -264,7 +262,7 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
       {/* Header */}
       <div
         style={{
-          padding: '12px 14px',
+          padding: '12px 16px',
           borderBottom: '1px solid var(--border-subtle)',
           display: 'flex',
           alignItems: 'center',
@@ -273,40 +271,40 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
           flexShrink: 0,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
           <MiseMascot mood={progress.allDone ? 'approve' : 'inspect'} size={30} />
           <div style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <strong style={{ fontSize: 13.5 }}>Tester Quickstart</strong>
+              <strong style={{ fontSize: 13.5 }}>Quickstart</strong>
               <span
                 data-testid="onboarding-progress-badge"
-                className={`pill ${progress.allDone ? 'pill-approved' : ''}`}
+                className={`pill ${progress.allDone ? 'pill-approved' : 'pill-unreviewed'}`}
                 style={{ fontSize: 10.5, padding: '1px 6px' }}
               >
                 {progress.completed}/{progress.total}
               </span>
             </div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 1 }}>
+            <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)', marginTop: 2 }}>
               {progress.allDone
-                ? 'Core loop verified — ready to build!'
-                : 'Non-blocking guide · interact with the studio live'}
+                ? 'Core loop verified — ready to build.'
+                : 'Stay here while you interact with the studio.'}
             </div>
           </div>
         </div>
         <button
           type="button"
           data-testid="onboarding-drawer-close-btn"
-          className="ghost"
+          className="ghost icon-btn"
           onClick={onboarding.closeDrawer}
           title="Close Quickstart Guide"
           aria-label="Close Quickstart Guide"
-          style={{ padding: '4px 7px', fontSize: 12 }}
+          style={{ fontSize: 12 }}
         >
           ✕
         </button>
       </div>
 
-      {/* Progress Bar */}
+      {/* Progress Bar (Canary -> Emerald; never cyan) */}
       <div
         style={{
           height: 3,
@@ -318,8 +316,8 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
           style={{
             height: '100%',
             width: `${progress.percent}%`,
-            background: progress.allDone ? 'var(--status-approved)' : 'var(--accent-cyan)',
-            transition: 'width 180ms ease',
+            background: progress.allDone ? 'var(--status-approved)' : 'var(--accent)',
+            transition: 'width 180ms var(--ease-out)',
           }}
         />
       </div>

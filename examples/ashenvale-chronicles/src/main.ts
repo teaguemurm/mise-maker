@@ -1064,6 +1064,7 @@ async function boot() {
       return {
         level_id: state.currentSceneId,
         scene: state.currentSceneId,
+        capabilities: [],
         player: sc ? { x: Math.round(sc.playerPos.x), y: Math.round(sc.playerPos.y) } : undefined,
         camera: {
           x: cx,

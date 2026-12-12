@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Disclosure } from '../design/Disclosure.tsx';
 import { McpConnectPanel } from '../design/McpConnectPanel.tsx';
-import { MiseMascot } from '../design/MiseMascot.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { pickDirectoryOnDisk } from '../design/useProjects.ts';
 import { useTheme } from '../design/useTheme.ts';
@@ -19,10 +18,10 @@ import { CORE_TABS, OPTIONAL_LAB_TABS, type StudioTabContext } from './registry.
 type PipelineSection = 'workspace' | 'sourcing' | 'finishing';
 type FinishingSubTab = 'visual' | 'audio' | 'ingest';
 
-const SECTIONS: Array<{ id: PipelineSection; label: string; desc: string; optionalBadge?: string }> = [
-  { id: 'workspace', label: 'Agent, MCP & Workspaces', desc: 'Connect agent via MCP, custom tabs & core workspaces' },
-  { id: 'sourcing', label: 'Assets & Sourcing', desc: 'Local library, sourcing policy & target tiers' },
-  { id: 'finishing', label: 'Python Finishing Add-On', desc: 'Optional uv visual/audio DSP & pack ingest', optionalBadge: 'Optional' },
+const SECTIONS: Array<{ id: PipelineSection; label: string; optionalBadge?: string }> = [
+  { id: 'workspace', label: 'Studio & Agent' },
+  { id: 'sourcing', label: 'Assets & Sourcing' },
+  { id: 'finishing', label: 'Python Add-On', optionalBadge: 'Optional' },
 ];
 
 export const PipelineTab: React.FC<StudioTabContext> = ({
@@ -281,102 +280,175 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
     }
   };
 
-  const leftPane = (
-    <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>
-        Studio &amp; Asset Settings
-      </div>
-      {SECTIONS.map((sec) => (
-        <button
-          key={sec.id}
-          className={section === sec.id ? 'active' : ''}
-          onClick={() => setSection(sec.id)}
-          style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 2, padding: '8px 10px', textAlign: 'left' }}
+  const isPipelineSection = section === 'sourcing' || section === 'finishing';
+  const enabledLabsCount = OPTIONAL_LAB_TABS.filter((l) => (config.tabs || []).includes(l.id)).length;
+
+  const pipelineSaveBar = (
+    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+      {saveMsg && (
+        <span
+          style={{
+            fontSize: 11.5,
+            color: saveMsg.startsWith('Failed') || saveMsg.startsWith('Ingest failed') ? 'var(--status-redo)' : 'var(--status-approved)',
+          }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 6 }}>
-            <strong style={{ fontSize: 12 }}>{sec.label}</strong>
+          {saveMsg}
+        </span>
+      )}
+      <button type="button" className="ghost" onClick={() => void pipelineApi.refresh()} style={{ fontSize: 11.5, padding: '4px 9px' }}>
+        Reload
+      </button>
+      <button
+        type="button"
+        className={pipelineApi.dirty ? 'primary' : ''}
+        disabled={pipelineApi.saving || !cfg || (!pipelineApi.dirty && pipelineApi.existsOnDisk)}
+        onClick={() => void handleSave()}
+        style={{ fontSize: 11.5, padding: '4px 12px' }}
+      >
+        {pipelineApi.saving ? 'Saving…' : pipelineApi.dirty ? 'Save Changes' : 'Saved'}
+      </button>
+    </div>
+  );
+
+  const leftPane = (
+    <div style={{ padding: '14px 10px', display: 'flex', flexDirection: 'column', gap: 4, height: '100%' }}>
+      <div
+        className="section-heading"
+        style={{
+          padding: '0 8px 6px',
+        }}
+      >
+        Settings
+      </div>
+      {SECTIONS.map((sec) => {
+        const active = section === sec.id;
+        return (
+          <button
+            key={sec.id}
+            type="button"
+            className="ghost"
+            onClick={() => setSection(sec.id)}
+            style={{
+              width: '100%',
+              justifyContent: 'space-between',
+              padding: '7px 10px',
+              borderRadius: 'var(--radius-sm)',
+              background: active ? 'var(--surface-tint-hover)' : 'transparent',
+              color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+              fontWeight: active ? 600 : 500,
+              fontSize: 12.5,
+              borderLeft: active ? '2px solid var(--accent)' : '2px solid transparent',
+            }}
+          >
+            <span>{sec.label}</span>
             {sec.optionalBadge && (
-              <span className="mono" style={{ fontSize: 9.5, color: 'var(--text-muted)', opacity: 0.85 }}>
+              <span className="mono" style={{ fontSize: 9.5, color: 'var(--text-muted)', fontWeight: 400 }}>
                 {capabilities && !capabilities.hasUv ? 'no uv' : sec.optionalBadge}
               </span>
             )}
-          </div>
-          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{sec.desc}</span>
-        </button>
-      ))}
+          </button>
+        );
+      })}
 
-      <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-          Config: {pipelineApi.existsOnDisk ? 'pipeline.config.json' : 'Studio Defaults (unsaved)'}
-        </div>
-        <button
-          className="primary"
-          disabled={pipelineApi.saving || !cfg}
-          onClick={() => void handleSave()}
+      {pipelineApi.dirty && !isPipelineSection && (
+        <div
+          style={{
+            marginTop: 'auto',
+            paddingTop: 10,
+            borderTop: '1px solid var(--border-subtle)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+          }}
         >
-          {pipelineApi.saving ? 'Saving…' : pipelineApi.dirty ? 'Save Settings *' : 'Save Settings'}
-        </button>
-        <button className="ghost" onClick={() => void pipelineApi.refresh()}>Reload</button>
-        {saveMsg && <div style={{ fontSize: 11, color: 'var(--accent-cyan)' }}>{saveMsg}</div>}
-      </div>
+          <span style={{ fontSize: 11, color: 'var(--accent-text)', padding: '0 4px' }}>
+            Unsaved pipeline.config.json edits
+          </span>
+          <button type="button" className="primary" disabled={pipelineApi.saving || !cfg} onClick={() => void handleSave()}>
+            {pipelineApi.saving ? 'Saving…' : 'Save Settings *'}
+          </button>
+        </div>
+      )}
     </div>
   );
 
   const centerPane = !cfg ? (
-    <div style={{ padding: 24, color: 'var(--text-muted)' }}>Loading pipeline configuration…</div>
+    <div style={{ padding: 28, color: 'var(--text-muted)' }}>Loading settings…</div>
   ) : (
-    <div style={{ padding: 18, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* SECTION 0: AGENT, MCP & WORKSPACES */}
+    <div style={{ overflowY: 'auto', height: '100%' }}>
+      <div
+        style={{
+          maxWidth: 840,
+          padding: '24px 30px 44px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 24,
+        }}
+      >
+      {/* SECTION 0: STUDIO & AGENT */}
       {section === 'workspace' && (
         <>
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 16,
+              flexWrap: 'wrap',
+              paddingBottom: 14,
+              borderBottom: '1px solid var(--border-subtle)',
+            }}
+          >
             <div>
-              <strong style={{ fontSize: 15 }}>Agent, MCP &amp; Workspaces for {config.title}</strong>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-                Connect your coding agent over local MCP, author bespoke per-game tabs in{' '}
-                <span className="mono">.mise-maker/tabs/*.tsx</span>, or toggle optional starter labs below.
+              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600, letterSpacing: '-0.01em' }}>
+                Studio &amp; Agent
+              </h2>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>
+                {config.title} · Agent MCP, theme, custom tabs, and optional labs
               </div>
             </div>
             <div
               data-testid="settings-theme-card"
+              role="group"
+              aria-label="Studio Theme"
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: 10,
-                padding: '6px 10px',
-                borderRadius: 'var(--radius-md)',
+                gap: 2,
+                padding: 3,
+                borderRadius: 'var(--radius-sm)',
                 background: 'var(--bg-elevated)',
                 border: '1px solid var(--border-subtle)',
               }}
             >
-              <MiseMascot mood="default" size={28} />
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  Studio Theme
-                </span>
-                <div style={{ display: 'inline-flex', gap: 4 }}>
-                  <button
-                    type="button"
-                    className={theme === 'dark' ? 'active' : 'ghost'}
-                    onClick={() => setTheme('dark')}
-                    style={{ padding: '2px 8px', fontSize: 11 }}
-                  >
-                    Matte Slate
-                  </button>
-                  <button
-                    type="button"
-                    className={theme === 'light' ? 'active' : 'ghost'}
-                    onClick={() => setTheme('light')}
-                    style={{ padding: '2px 8px', fontSize: 11 }}
-                  >
-                    Poster Light
-                  </button>
-                </div>
-              </div>
+              <button
+                type="button"
+                className={theme === 'dark' ? 'active' : 'ghost'}
+                onClick={() => setTheme('dark')}
+                style={{
+                  padding: '3px 10px',
+                  fontSize: 11.5,
+                  border: theme === 'dark' ? '1px solid var(--accent-border)' : '1px solid transparent',
+                }}
+              >
+                Matte Slate
+              </button>
+              <button
+                type="button"
+                className={theme === 'light' ? 'active' : 'ghost'}
+                onClick={() => setTheme('light')}
+                style={{
+                  padding: '3px 10px',
+                  fontSize: 11.5,
+                  border: theme === 'light' ? '1px solid var(--accent-border)' : '1px solid transparent',
+                }}
+              >
+                Poster Light
+              </button>
             </div>
           </div>
 
-          {/* Connect Your Agent (Local Bundled MCP Server) */}
+          {/* Agent Connection (Local Bundled MCP Server) */}
           <McpConnectPanel
             status={mcpStatusApi?.status ?? null}
             toolRoot={toolRoot}
@@ -387,17 +459,20 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
           />
 
           {/* Per-Game Custom Tabs (.mise-maker/tabs/*.tsx) */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', fontWeight: 600 }}>
-                Custom Project Tabs (<span className="mono">.mise-maker/tabs/</span>)
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                <strong style={{ fontSize: 13 }}>Custom Tabs</strong>
+                <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  .mise-maker/tabs/
+                </span>
               </div>
               {customTabsApi && (
                 <button
                   type="button"
                   className="ghost"
                   onClick={() => void customTabsApi.refresh()}
-                  style={{ fontSize: 11, padding: '2px 8px' }}
+                  style={{ fontSize: 11, padding: '2px 8px', color: 'var(--text-muted)' }}
                 >
                   Refresh
                 </button>
@@ -410,17 +485,17 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
                   <div
                     key={m.id}
                     style={{
-                      padding: '10px 12px',
+                      padding: '10px 14px',
                       borderRadius: 'var(--radius-md)',
-                      background: m.compileError ? 'rgba(248, 81, 73, 0.08)' : 'var(--bg-elevated)',
-                      border: `1px solid ${m.compileError ? 'rgba(248, 81, 73, 0.4)' : 'var(--border-subtle)'}`,
+                      background: m.compileError ? 'var(--status-redo-soft)' : 'var(--bg-panel)',
+                      border: `1px solid ${m.compileError ? 'var(--status-redo-border)' : 'var(--border-subtle)'}`,
                       display: 'flex',
                       justifyContent: 'space-between',
                       alignItems: 'center',
-                      gap: 10,
+                      gap: 12,
                     }}
                   >
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                         <strong style={{ fontSize: 12.5 }}>{m.label}</strong>
                         <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
@@ -453,14 +528,11 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
                           </span>
                         )}
                       </div>
-                      <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>{m.description}</span>
-                      {m.mcp?.whenToUse && (
-                        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                          <strong>MCP:</strong> {m.mcp.whenToUse}
-                        </span>
+                      {m.description && (
+                        <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>{m.description}</span>
                       )}
                       {m.mcpReadiness && !m.mcpReadiness.ready && m.mcpReadiness.suggestions.length > 0 && (
-                        <span style={{ fontSize: 10.5, color: 'var(--status-edit)' }}>
+                        <span style={{ fontSize: 11, color: 'var(--accent-text)' }}>
                           Tip: {m.mcpReadiness.suggestions[0]}
                         </span>
                       )}
@@ -469,9 +541,9 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
                       type="button"
                       className="ghost"
                       onClick={() => onSelectTab(m.id)}
-                      style={{ fontSize: 11, padding: '4px 8px', flexShrink: 0 }}
+                      style={{ fontSize: 11.5, padding: '4px 9px', flexShrink: 0 }}
                     >
-                      Open →
+                      Open
                     </button>
                   </div>
                 ))}
@@ -479,227 +551,236 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
             ) : (
               <div
                 style={{
-                  padding: '10px 12px',
+                  padding: '10px 14px',
                   borderRadius: 'var(--radius-md)',
                   background: 'var(--bg-panel)',
-                  border: '1px dashed var(--border-strong)',
+                  border: '1px dashed var(--border-subtle)',
                   fontSize: 12,
-                  color: 'var(--text-secondary)',
+                  color: 'var(--text-muted)',
                 }}
               >
-                No per-game custom tabs yet. Use the prompt builder below to have your coding agent scaffold a tailored tab in{' '}
-                <span className="mono">.mise-maker/tabs/</span> (hot-reloads automatically).
+                No custom tabs yet. Expand the prompt builder below to have your agent scaffold one in{' '}
+                <span className="mono">.mise-maker/tabs/</span>.
               </div>
             )}
 
             <div
               style={{
-                padding: 12,
+                padding: '8px 14px',
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--bg-panel)',
+                border: '1px solid var(--border-subtle)',
+              }}
+            >
+              <Disclosure title="+ Build a Custom Tab with Your Agent" defaultOpen={false}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 10 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                    <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Pattern:</span>
+                    {(
+                      [
+                        ['ledger-list', 'Ledger Triage List'],
+                        ['canvas-inspector', 'Canvas / Grid Inspector'],
+                        ['diff-table', 'Metrics & Diff Table'],
+                      ] as const
+                    ).map(([id, lbl]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={customTabRecipe === id ? 'active' : 'ghost'}
+                        onClick={() => setCustomTabRecipe(id)}
+                        style={{ fontSize: 11.5, padding: '3px 9px' }}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 8 }}>
+                    <input
+                      type="text"
+                      placeholder="Tab name (e.g. Deck Balancer)"
+                      value={customTabName}
+                      onChange={(e) => setCustomTabName(e.target.value)}
+                      style={{ fontSize: 12, padding: '6px 9px' }}
+                    />
+                    <input
+                      type="text"
+                      placeholder="What should it inspect/edit? (e.g. data/cards.json curves & synergies)"
+                      value={customTabPurpose}
+                      onChange={(e) => setCustomTabPurpose(e.target.value)}
+                      style={{ fontSize: 12, padding: '6px 9px' }}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      Includes <span className="mono">CUSTOM_TABS.md</span>, <span className="mono">@mise-maker/sdk</span>, and{' '}
+                      <span className="mono">tabMeta.mcp</span>.
+                    </span>
+                    <button type="button" className="primary" onClick={() => void handleCopyCustomTabPrompt()}>
+                      {copiedCustomPrompt ? 'Copied Prompt ✓' : 'Copy Custom Tab Prompt'}
+                    </button>
+                  </div>
+                </div>
+              </Disclosure>
+            </div>
+          </section>
+
+          {/* Workspaces & Optional Starter Labs */}
+          <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+              <strong style={{ fontSize: 13 }}>Workspaces</strong>
+              {saveMsg && section === 'workspace' && (
+                <span
+                  style={{
+                    fontSize: 11,
+                    color: saveMsg.startsWith('Failed') ? 'var(--status-redo)' : 'var(--status-approved)',
+                  }}
+                >
+                  {saveMsg}
+                </span>
+              )}
+            </div>
+
+            <div
+              style={{
+                padding: '10px 14px',
                 borderRadius: 'var(--radius-md)',
                 background: 'var(--bg-panel)',
                 border: '1px solid var(--border-subtle)',
                 display: 'flex',
-                flexDirection: 'column',
-                gap: 8,
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
               }}
             >
-              <strong style={{ fontSize: 12 }}>+ Build Custom Tab Prompt</strong>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Starter pattern:</span>
-                {(
-                  [
-                    ['ledger-list', 'Ledger Triage List'],
-                    ['canvas-inspector', 'Canvas / Grid Inspector'],
-                    ['diff-table', 'Metrics & Diff Table'],
-                  ] as const
-                ).map(([id, lbl]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={customTabRecipe === id ? 'active' : 'ghost'}
-                    onClick={() => setCustomTabRecipe(id)}
-                    style={{ fontSize: 11, padding: '3px 8px' }}
-                  >
-                    {lbl}
-                  </button>
-                ))}
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 8 }}>
-                <input
-                  type="text"
-                  placeholder="Tab name (e.g. Deck Balancer)"
-                  value={customTabName}
-                  onChange={(e) => setCustomTabName(e.target.value)}
-                  style={{ fontSize: 12, padding: '6px 9px' }}
-                />
-                <input
-                  type="text"
-                  placeholder="What should it inspect/edit? (e.g. data/cards.json curves & synergies)"
-                  value={customTabPurpose}
-                  onChange={(e) => setCustomTabPurpose(e.target.value)}
-                  style={{ fontSize: 12, padding: '6px 9px' }}
-                />
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  Copies a ready-to-paste prompt referencing <span className="mono">docs/agent/CUSTOM_TABS.md</span>,{' '}
-                  <span className="mono">@mise-maker/sdk</span>, and <span className="mono">tabMeta.mcp</span>.
-                </span>
-                <button type="button" className="primary" onClick={() => void handleCopyCustomTabPrompt()}>
-                  {copiedCustomPrompt ? 'Copied Prompt ✓' : 'Copy Custom Tab Prompt'}
-                </button>
-              </div>
+              <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                <strong style={{ color: 'var(--text-primary)', fontWeight: 600 }}>Core (Always On):</strong>{' '}
+                {CORE_TABS.map((t) => t.label).join(' · ')}
+              </span>
             </div>
-          </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', fontWeight: 600 }}>
-              Core Workspaces (Always On)
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
-              {CORE_TABS.map((tab) => (
-                <div
-                  key={tab.id}
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: 'var(--radius-md)',
-                    background: 'var(--bg-elevated)',
-                    border: '1px solid var(--border-subtle)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 4,
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                    <strong style={{ fontSize: 12.5 }}>{tab.label}</strong>
-                    <span className="pill pill-approved">Core</span>
-                  </div>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                    {tab.description}
-                  </div>
-                  {tab.schemaHint && (
-                    <div className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                      {tab.schemaHint}
-                    </div>
-                  )}
+            <div
+              style={{
+                padding: '8px 14px',
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--bg-panel)',
+                border: '1px solid var(--border-subtle)',
+              }}
+            >
+              <Disclosure
+                title={`Optional Starter Labs (${enabledLabsCount} of ${OPTIONAL_LAB_TABS.length} enabled)`}
+                defaultOpen={false}
+              >
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 10 }}>
+                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 2 }}>
+                    Toggleable reference workbenches (auto-saved to <span className="mono">studio.config.json</span>). Prefer bespoke{' '}
+                    <span className="mono">.mise-maker/tabs/*.tsx</span> tabs whenever a game outgrows a generic schema.
+                  </span>
+                  {OPTIONAL_LAB_TABS.map((lab) => {
+                    const enabled = (config.tabs || []).includes(lab.id);
+                    return (
+                      <div
+                        key={lab.id}
+                        style={{
+                          padding: '9px 12px',
+                          borderRadius: 'var(--radius-sm)',
+                          background: enabled ? 'var(--surface-tint)' : 'var(--bg-elevated)',
+                          border: `1px solid ${enabled ? 'var(--accent-border)' : 'var(--border-subtle)'}`,
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 12,
+                        }}
+                      >
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <strong style={{ fontSize: 12.5, color: enabled ? 'var(--accent-text)' : 'var(--text-primary)' }}>
+                              {lab.label}
+                            </strong>
+                            <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                              {lab.schemaHint}
+                            </span>
+                          </div>
+                          <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>{lab.description}</span>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            className="ghost"
+                            onClick={() => void handleCopyLabSetupPrompt(lab.id)}
+                            style={{ fontSize: 11, padding: '3px 7px', color: 'var(--text-muted)' }}
+                            title="Copy a tailored agent prompt to wire this lab for this game"
+                          >
+                            {copiedLabPromptId === lab.id ? 'Copied ✓' : 'Prompt'}
+                          </button>
+                          {enabled && (
+                            <button
+                              type="button"
+                              className="ghost"
+                              onClick={() => onSelectTab(lab.id)}
+                              style={{ fontSize: 11, padding: '3px 7px' }}
+                            >
+                              Open →
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={tabsBusy}
+                            className={enabled ? 'active' : ''}
+                            onClick={() => void handleToggleLab(lab.id)}
+                            style={{ fontSize: 11, padding: '4px 10px', minWidth: 62, justifyContent: 'center' }}
+                          >
+                            {enabled ? 'On' : 'Off'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              ))}
+              </Disclosure>
             </div>
-          </div>
+          </section>
 
-          {/* Optional Starter Genre Labs — Second-Class Examples tucked in Disclosure */}
+          {/* Project Paths & Environment */}
           <div
             style={{
-              padding: '10px 12px',
+              padding: '8px 14px',
               borderRadius: 'var(--radius-md)',
               background: 'var(--bg-panel)',
               border: '1px solid var(--border-subtle)',
             }}
           >
-            <Disclosure
-              title={`Optional Starter Labs (Examples · ${OPTIONAL_LAB_TABS.filter((l) => (config.tabs || []).includes(l.id)).length} enabled)`}
-              defaultOpen={false}
-            >
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 6 }}>
-                <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                  Toggleable reference workbenches — off by default for new projects. Prefer bespoke{' '}
-                  <span className="mono">.mise-maker/tabs/*.tsx</span> tabs whenever your game outgrows a generic schema.
-                </span>
-                {OPTIONAL_LAB_TABS.map((lab) => {
-                  const enabled = (config.tabs || []).includes(lab.id);
-                  return (
-                    <div
-                      key={lab.id}
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: 'var(--radius-md)',
-                        background: enabled ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                        border: `1px solid ${enabled ? 'var(--accent-border)' : 'var(--border-subtle)'}`,
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        gap: 12,
-                      }}
-                    >
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <strong style={{ fontSize: 12.5, color: enabled ? 'var(--accent)' : 'var(--text-primary)' }}>
-                            {lab.label}
-                          </strong>
-                          <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                            {lab.schemaHint}
-                          </span>
-                        </div>
-                        <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                          {lab.description}
-                        </span>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                        <button
-                          type="button"
-                          className="ghost"
-                          onClick={() => void handleCopyLabSetupPrompt(lab.id)}
-                          style={{ fontSize: 11, padding: '4px 8px' }}
-                          title="Copy a tailored agent prompt to wire this lab for this game"
-                        >
-                          {copiedLabPromptId === lab.id ? 'Copied Prompt!' : 'Copy Setup Prompt'}
-                        </button>
-                        {enabled && (
-                          <button
-                            type="button"
-                            className="ghost"
-                            onClick={() => onSelectTab(lab.id)}
-                            style={{ fontSize: 11, padding: '4px 8px' }}
-                          >
-                            Open →
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          disabled={tabsBusy}
-                          className={enabled ? 'primary' : ''}
-                          onClick={() => void handleToggleLab(lab.id)}
-                          style={{ fontSize: 11.5, padding: '5px 12px', minWidth: 74, justifyContent: 'center' }}
-                        >
-                          {enabled ? 'Enabled' : 'Enable'}
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
+            <Disclosure title="Project Paths & Environment" defaultOpen={false}>
+              <div
+                style={{
+                  paddingTop: 8,
+                  fontSize: 11.5,
+                  color: 'var(--text-secondary)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 5,
+                }}
+              >
+                <div>
+                  <strong style={{ color: 'var(--text-primary)' }}>Directory:</strong>{' '}
+                  <span className="mono">{config.gameDir || config.project}</span>
+                </div>
+                <div style={{ color: 'var(--text-muted)' }}>
+                  Assets: <span className="mono">{config.assetsDir}</span> · Data: <span className="mono">{config.dataDir}</span> (
+                  {config.dataFormat.toUpperCase()}) · Captures: <span className="mono">{config.capturesDir}</span>
+                </div>
+                {capabilities && (
+                  <div style={{ color: 'var(--text-muted)' }}>
+                    Node <span className="mono">{capabilities.nodeVersion}</span> · Scanner:{' '}
+                    <span className="mono">{capabilities.scannerMode}</span> ·{' '}
+                    <span className="mono">
+                      git:{capabilities.hasGit ? 'ok' : 'no'} · uv:{capabilities.hasUv ? 'ok' : 'no'} · ffmpeg:
+                      {capabilities.hasFfmpeg ? 'ok' : 'no'}
+                    </span>
+                  </div>
+                )}
               </div>
             </Disclosure>
-          </div>
-
-          <div
-            style={{
-              padding: '10px 12px',
-              borderRadius: 'var(--radius-sm)',
-              background: 'var(--bg-panel)',
-              border: '1px solid var(--border-subtle)',
-              fontSize: 11.5,
-              color: 'var(--text-secondary)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 4,
-            }}
-          >
-            <div>
-              <strong>Project Paths:</strong>{' '}
-              <span className="mono" style={{ color: 'var(--text-primary)' }}>{config.gameDir || config.project}</span>
-            </div>
-            <div style={{ color: 'var(--text-muted)' }}>
-              Assets: <span className="mono">{config.assetsDir}</span> · Data: <span className="mono">{config.dataDir}</span> ({config.dataFormat.toUpperCase()}) · Captures: <span className="mono">{config.capturesDir}</span>
-            </div>
-            {capabilities && (
-              <div style={{ color: 'var(--text-muted)', marginTop: 2 }}>
-                <strong>Environment:</strong> Node <span className="mono">{capabilities.nodeVersion}</span> · Scanner:{' '}
-                <span className="mono">{capabilities.scannerMode}</span> · Optional add-on tools:{' '}
-                <span className="mono">
-                  git:{capabilities.hasGit ? 'ok' : 'no'} · uv:{capabilities.hasUv ? 'ok' : 'not installed'} · ffmpeg:{capabilities.hasFfmpeg ? 'ok' : 'not installed'}
-                </span>
-              </div>
-            )}
           </div>
         </>
       )}
@@ -707,27 +788,42 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
       {/* SECTION 1: SOURCING & TARGET TIERS */}
       {section === 'sourcing' && (
         <>
-          <div>
-            <strong style={{ fontSize: 15 }}>Sourcing Policies &amp; Enabled Asset Channels</strong>
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-              Mix your Local Asset Library, open-source/CC0 packs, purchased packs, and optional bring-your-own AI generation freely. Disabling a channel automatically filters its options out of the Asset Review Gate dropdown.
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 16,
+              flexWrap: 'wrap',
+              paddingBottom: 14,
+              borderBottom: '1px solid var(--border-subtle)',
+            }}
+          >
+            <div>
+              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600, letterSpacing: '-0.01em' }}>
+                Assets &amp; Sourcing
+              </h2>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>
+                Local asset library, allowed sourcing channels, and Asset Review target tiers (<span className="mono">pipeline.config.json</span>)
+              </div>
             </div>
+            {pipelineSaveBar}
           </div>
 
           {/* Local Asset Library Folder */}
           <div
             style={{
-              padding: 12,
+              padding: 14,
               background: 'var(--bg-panel)',
               border: '1px solid var(--border-subtle)',
               borderRadius: 'var(--radius-md)',
               display: 'flex',
               flexDirection: 'column',
-              gap: 8,
+              gap: 10,
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 600, fontSize: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 600, fontSize: 12.5 }}>
                 <input
                   type="checkbox"
                   checked={Boolean(cfg.sourcing.allow_local_library)}
@@ -747,7 +843,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
                 onClick={() => void handleScanLocalLibrary()}
                 style={{ fontSize: 11.5, padding: '4px 10px' }}
               >
-                {scanningLocalLib ? 'Scanning…' : 'Scan → docs/local_asset_inventory.json'}
+                {scanningLocalLib ? 'Scanning…' : 'Scan Inventory'}
               </button>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
@@ -783,15 +879,24 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
                 {pickingLocalLib ? 'Choosing…' : 'Browse…'}
               </button>
             </div>
-            {localLibMsg && <div style={{ fontSize: 11.5, color: 'var(--accent-cyan)' }}>{localLibMsg}</div>}
+            {localLibMsg && (
+              <div
+                style={{
+                  fontSize: 11.5,
+                  color: localLibMsg.startsWith('Scan failed') ? 'var(--status-redo)' : 'var(--status-approved)',
+                }}
+              >
+                {localLibMsg}
+              </div>
+            )}
           </div>
 
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-              gap: 8,
-              padding: 12,
+              gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+              gap: 10,
+              padding: 14,
               background: 'var(--bg-panel)',
               border: '1px solid var(--border-subtle)',
               borderRadius: 'var(--radius-md)',
@@ -805,7 +910,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
                 ['auto_generate_credits', 'Auto-Generate assets/CREDITS.md'],
               ] as const
             ).map(([field, label]) => (
-              <label key={field} style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+              <label key={field} style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 12.5 }}>
                 <input
                   type="checkbox"
                   checked={cfg.sourcing[field]}
@@ -824,177 +929,177 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
           {/* Bring-Your-Own Asset Pipeline Setup Kit */}
           <div
             style={{
-              padding: 13,
+              padding: '10px 14px',
               background: 'var(--bg-panel)',
               border: '1px solid var(--border-subtle)',
               borderRadius: 'var(--radius-md)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-              <strong style={{ fontSize: 13 }}>Asset Pipeline Setup Kit (For Your Coding Agent)</strong>
-              <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                docs/agent/ASSET_PIPELINE.md
-              </span>
-            </div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-              Mise Maker stays provider-agnostic: pick how you want to generate or source assets, copy the tailored setup prompt below, and paste it into your coding agent to wire your own scripts in <span className="mono">scripts/</span> and register your providers in <span className="mono">pipeline.config.json</span>.
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 8 }}>
-              {ASSET_PIPELINE_RECIPES.map((rec) => {
-                const selected = pipelineRecipe === rec.id;
-                return (
-                  <button
-                    key={rec.id}
-                    type="button"
-                    onClick={() => setPipelineRecipe(rec.id)}
-                    style={{
-                      flexDirection: 'column',
-                      alignItems: 'flex-start',
-                      gap: 3,
-                      padding: '9px 11px',
-                      textAlign: 'left',
-                      borderRadius: 'var(--radius-sm)',
-                      background: selected ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                      borderColor: selected ? 'var(--accent-border)' : 'var(--border-subtle)',
-                    }}
-                  >
-                    <strong style={{ fontSize: 12, color: selected ? 'var(--accent)' : 'var(--text-primary)' }}>
-                      {rec.label}
-                    </strong>
-                    <span style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.35 }}>
-                      {rec.summary}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <input
-                type="text"
-                value={pipelineToolsHint}
-                onChange={(e) => setPipelineToolsHint(e.target.value)}
-                placeholder={
-                  ASSET_PIPELINE_RECIPES.find((r) => r.id === pipelineRecipe)?.placeholder ||
-                  'Optional: list your preferred tools / APIs'
-                }
-                style={{ flex: 1, minWidth: 240, fontSize: 11.5, padding: '6px 9px' }}
-              />
-              <button
-                type="button"
-                className="primary"
-                onClick={() => void handleCopyPipelineSetupPrompt()}
-                style={{ fontSize: 11.5, padding: '6px 12px', whiteSpace: 'nowrap' }}
-              >
-                {copiedPipelinePrompt ? '✓ Copied Setup Prompt' : 'Copy Pipeline Setup Prompt'}
-              </button>
-            </div>
-          </div>
-
-          {/* Target Tier Customization per Modality */}
-          {(['visual', 'audio', 'model'] as const).map((mod) => (
-            <div
-              key={mod}
-              style={{
-                padding: 12,
-                background: 'var(--bg-panel)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: 'var(--radius-md)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8,
-              }}
-            >
-              <strong style={{ fontSize: 12, textTransform: 'uppercase', color: 'var(--accent)' }}>
-                {mod} VerdictPanel Target Tiers
-              </strong>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                {(cfg.target_tiers[mod] || []).map((tier: TierOptionConfig, idx: number) => (
-                  <div
-                    key={tier.value}
-                    style={{ display: 'grid', gridTemplateColumns: '24px 150px 1fr 100px 30px', gap: 8, alignItems: 'center' }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={tier.enabled}
-                      onChange={(e) =>
-                        pipelineApi.setConfig((d) => {
-                          d.target_tiers[mod][idx].enabled = e.target.checked;
-                          return d;
-                        })
-                      }
-                    />
-                    <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      {tier.value}
-                    </span>
-                    <input
-                      type="text"
-                      value={tier.label}
-                      onChange={(e) =>
-                        pipelineApi.setConfig((d) => {
-                          d.target_tiers[mod][idx].label = e.target.value;
-                          return d;
-                        })
-                      }
-                    />
-                    <span className="pill pill-unreviewed" style={{ justifyContent: 'center', fontSize: 9 }}>
-                      {tier.kind}
-                    </span>
-                    <button
-                      type="button"
-                      title="Remove tier"
-                      onClick={() =>
-                        pipelineApi.setConfig((d) => {
-                          d.target_tiers[mod].splice(idx, 1);
-                          return d;
-                        })
-                      }
-                      style={{ padding: '3px 6px', fontSize: 11 }}
-                    >
-                      ✕
-                    </button>
-                  </div>
-                ))}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 140px auto', gap: 6, marginTop: 4 }}>
+            <Disclosure title="Asset Pipeline Setup Kit (Prompt for Your Agent)" defaultOpen={false}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 10 }}>
+                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                  Pick how you want to source or generate assets, then copy a tailored prompt referencing{' '}
+                  <span className="mono">docs/agent/ASSET_PIPELINE.md</span>.
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 8 }}>
+                  {ASSET_PIPELINE_RECIPES.map((rec) => {
+                    const selected = pipelineRecipe === rec.id;
+                    return (
+                      <button
+                        key={rec.id}
+                        type="button"
+                        onClick={() => setPipelineRecipe(rec.id)}
+                        style={{
+                          flexDirection: 'column',
+                          alignItems: 'flex-start',
+                          gap: 3,
+                          padding: '9px 11px',
+                          textAlign: 'left',
+                          borderRadius: 'var(--radius-sm)',
+                          background: selected ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                          borderColor: selected ? 'var(--accent-border)' : 'var(--border-subtle)',
+                        }}
+                      >
+                        <strong style={{ fontSize: 12, color: selected ? 'var(--accent-text)' : 'var(--text-primary)' }}>
+                          {rec.label}
+                        </strong>
+                        <span style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.35 }}>
+                          {rec.summary}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                   <input
                     type="text"
-                    value={newTierDrafts[mod].label}
-                    onChange={(e) =>
-                      setNewTierDrafts((prev) => ({
-                        ...prev,
-                        [mod]: { ...prev[mod], label: e.target.value },
-                      }))
+                    value={pipelineToolsHint}
+                    onChange={(e) => setPipelineToolsHint(e.target.value)}
+                    placeholder={
+                      ASSET_PIPELINE_RECIPES.find((r) => r.id === pipelineRecipe)?.placeholder ||
+                      'Optional: list your preferred tools / APIs'
                     }
-                    placeholder={`Add custom ${mod} tier (e.g. ComfyUI Flux, ElevenLabs SFX)`}
-                    style={{ fontSize: 11.5 }}
+                    style={{ flex: 1, minWidth: 240, fontSize: 11.5, padding: '6px 9px' }}
                   />
-                  <select
-                    value={newTierDrafts[mod].kind}
-                    onChange={(e) =>
-                      setNewTierDrafts((prev) => ({
-                        ...prev,
-                        [mod]: { ...prev[mod], kind: e.target.value as TierOptionConfig['kind'] },
-                      }))
-                    }
-                    style={{ fontSize: 11 }}
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() => void handleCopyPipelineSetupPrompt()}
+                    style={{ fontSize: 11.5, padding: '6px 12px', whiteSpace: 'nowrap' }}
                   >
-                    <option value="ai_gen">ai_gen</option>
-                    <option value="procedural">procedural</option>
-                    <option value="finish">finish</option>
-                    <option value="manual">manual</option>
-                    <option value="source_open">source_open</option>
-                    <option value="source_paid">source_paid</option>
-                    <option value="source_local">source_local</option>
-                  </select>
-                  <button type="button" onClick={() => handleAddCustomTier(mod)} style={{ fontSize: 11.5 }}>
-                    + Add Tier
+                    {copiedPipelinePrompt ? '✓ Copied Setup Prompt' : 'Copy Pipeline Setup Prompt'}
                   </button>
                 </div>
               </div>
-            </div>
-          ))}
+            </Disclosure>
+          </div>
+
+          {/* Target Tier Customization per Modality */}
+          <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <strong style={{ fontSize: 13 }}>Verdict Target Tiers</strong>
+            {(['visual', 'audio', 'model'] as const).map((mod) => {
+              const list = cfg.target_tiers[mod] || [];
+              const enabledCount = list.filter((t) => t.enabled).length;
+              const modLabel = mod === 'model' ? '3D Model' : mod.charAt(0).toUpperCase() + mod.slice(1);
+              return (
+                <div
+                  key={mod}
+                  style={{
+                    padding: '8px 14px',
+                    background: 'var(--bg-panel)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 'var(--radius-md)',
+                  }}
+                >
+                  <Disclosure title={`${modLabel} Target Tiers (${enabledCount} enabled)`} defaultOpen={false}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 10 }}>
+                      {list.map((tier: TierOptionConfig, idx: number) => (
+                        <div
+                          key={tier.value}
+                          style={{ display: 'grid', gridTemplateColumns: '24px 150px 1fr 100px 30px', gap: 8, alignItems: 'center' }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={tier.enabled}
+                            onChange={(e) =>
+                              pipelineApi.setConfig((d) => {
+                                d.target_tiers[mod][idx].enabled = e.target.checked;
+                                return d;
+                              })
+                            }
+                          />
+                          <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            {tier.value}
+                          </span>
+                          <input
+                            type="text"
+                            value={tier.label}
+                            onChange={(e) =>
+                              pipelineApi.setConfig((d) => {
+                                d.target_tiers[mod][idx].label = e.target.value;
+                                return d;
+                              })
+                            }
+                          />
+                          <span className="pill pill-unreviewed" style={{ justifyContent: 'center', fontSize: 9 }}>
+                            {tier.kind}
+                          </span>
+                          <button
+                            type="button"
+                            title="Remove tier"
+                            onClick={() =>
+                              pipelineApi.setConfig((d) => {
+                                d.target_tiers[mod].splice(idx, 1);
+                                return d;
+                              })
+                            }
+                            style={{ padding: '3px 6px', fontSize: 11 }}
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 140px auto', gap: 6, marginTop: 4 }}>
+                        <input
+                          type="text"
+                          value={newTierDrafts[mod].label}
+                          onChange={(e) =>
+                            setNewTierDrafts((prev) => ({
+                              ...prev,
+                              [mod]: { ...prev[mod], label: e.target.value },
+                            }))
+                          }
+                          placeholder={`Add custom ${mod} tier (e.g. ComfyUI Flux, ElevenLabs SFX)`}
+                          style={{ fontSize: 11.5 }}
+                        />
+                        <select
+                          value={newTierDrafts[mod].kind}
+                          onChange={(e) =>
+                            setNewTierDrafts((prev) => ({
+                              ...prev,
+                              [mod]: { ...prev[mod], kind: e.target.value as TierOptionConfig['kind'] },
+                            }))
+                          }
+                          style={{ fontSize: 11 }}
+                        >
+                          <option value="ai_gen">ai_gen</option>
+                          <option value="procedural">procedural</option>
+                          <option value="finish">finish</option>
+                          <option value="manual">manual</option>
+                          <option value="source_open">source_open</option>
+                          <option value="source_paid">source_paid</option>
+                          <option value="source_local">source_local</option>
+                        </select>
+                        <button type="button" onClick={() => handleAddCustomTier(mod)} style={{ fontSize: 11.5 }}>
+                          + Add Tier
+                        </button>
+                      </div>
+                    </div>
+                  </Disclosure>
+                </div>
+              );
+            })}
+          </section>
         </>
       )}
 
@@ -1002,34 +1107,33 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
       {section === 'finishing' && (
         <div
           style={{
-            padding: '10px 12px',
-            borderRadius: 'var(--radius-md)',
-            background: capabilities && !capabilities.hasUv ? 'rgba(210, 153, 34, 0.08)' : 'var(--bg-panel)',
-            border: `1px solid ${capabilities && !capabilities.hasUv ? 'rgba(210, 153, 34, 0.4)' : 'var(--border-subtle)'}`,
             display: 'flex',
             flexDirection: 'column',
-            gap: 6,
+            gap: 12,
+            paddingBottom: 14,
+            borderBottom: '1px solid var(--border-subtle)',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <strong style={{ fontSize: 14 }}>Optional Python Finishing Add-On</strong>
-              <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                addons/python-finishing/
-              </span>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600, letterSpacing: '-0.01em' }}>
+                  Python Finishing Add-On
+                </h2>
+                {capabilities && (
+                  <span className={`pill ${capabilities.hasUv ? 'pill-approved' : 'pill-edit'}`}>
+                    {capabilities.hasUv ? 'uv detected' : 'uv not installed'}
+                  </span>
+                )}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>
+                Optional local <span className="mono">uv</span> / <span className="mono">ffmpeg</span> tools in{' '}
+                <span className="mono">addons/python-finishing/</span> — not required to run Mise Maker.
+              </div>
             </div>
-            {capabilities && (
-              <span className={`pill ${capabilities.hasUv ? 'pill-approved' : 'pill-edit'}`}>
-                {capabilities.hasUv ? 'uv detected' : 'uv not installed (optional)'}
-              </span>
-            )}
+            {pipelineSaveBar}
           </div>
-          <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-            Mise Maker runs 100% on Node.js with zero Python required. Install{' '}
-            <span className="mono">uv</span> (and optionally <span className="mono">ffmpeg</span>) only if you want
-            local pixelization previews, sprite packing, audio DSP mastering, or automated pack ingest.
-          </span>
-          <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
+          <div style={{ display: 'flex', gap: 6 }}>
             {(
               [
                 { id: 'visual', label: 'Visual Style & Packing' },
@@ -1823,8 +1927,9 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
           </div>
         </>
       )}
+      </div>
     </div>
   );
 
-  return <SplitInspector left={leftPane} center={centerPane} leftWidth={270} />;
+  return <SplitInspector left={leftPane} center={centerPane} leftWidth={210} />;
 };

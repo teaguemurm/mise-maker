@@ -1,149 +1,222 @@
 :root {
-  /* Matte Slate (Default Dark Theme — Warm Charcoal Cinema Studio) */
-  --bg-app: #141416;
-  --bg-base: var(--bg-app);
-  --bg-rail: #111114;
-  --bg-panel: #19191d;
-  --bg-elevated: #222228;
-  --bg-hover: #2a2a32;
-  --bg-input: #111115;
-  --bg-terminal: #0f0f13;
-  --text-terminal: #d2cedb;
-  --text-terminal-ts: #6c6978;
+  /* =========================================================================
+   * Matte Slate (Default Dark Theme — Warm Charcoal Screening Room)
+   * Single warm-neutral hue across surfaces; lightness-only elevation steps.
+   * ========================================================================= */
+  --booth-canvas: #141312;
+  --booth-panel: #1a1918;
+  --booth-elevated: #232120;
+  --booth-hover: #2c2a28;
+  --booth-inset: #0f0e0d;
+  --booth-terminal: #0e0d0c;
 
-  --border-subtle: rgba(244, 239, 230, 0.09);
-  --border-strong: rgba(244, 239, 230, 0.19);
-  --surface-tint: rgba(244, 239, 230, 0.055);
-  --surface-tint-hover: rgba(244, 239, 230, 0.1);
-  --chart-grid: rgba(244, 239, 230, 0.075);
-  --chart-hover: rgba(244, 239, 230, 0.42);
-  --scrollbar-thumb: rgba(244, 239, 230, 0.15);
-  --scrollbar-thumb-hover: rgba(244, 239, 230, 0.28);
+  --bg-app: var(--booth-canvas);
+  --bg-base: var(--booth-canvas);
+  --bg-rail: var(--booth-canvas); /* Unified with stage canvas — whisper hairline divides */
+  --bg-panel: var(--booth-panel);
+  --bg-elevated: var(--booth-elevated);
+  --bg-hover: var(--booth-hover);
+  --bg-input: var(--booth-inset); /* Inset darker than surrounding surface */
+  --bg-terminal: var(--booth-terminal);
+  --text-terminal: #d9d3c8;
+  --text-terminal-ts: #756f66;
 
+  /* Whisper Hairlines — dark mode stays around 0.07–0.14 */
+  --border-subtle: rgba(244, 239, 230, 0.075);
+  --border-strong: rgba(244, 239, 230, 0.145);
+  --surface-tint: rgba(244, 239, 230, 0.045);
+  --surface-tint-hover: rgba(244, 239, 230, 0.085);
+  --chart-grid: rgba(244, 239, 230, 0.07);
+  --chart-hover: rgba(244, 239, 230, 0.4);
+  --scrollbar-thumb: rgba(244, 239, 230, 0.14);
+  --scrollbar-thumb-hover: rgba(244, 239, 230, 0.26);
+
+  /* 4-Level Warm Ink Hierarchy */
   --text-primary: #f4efe6;
-  --text-secondary: #b9b5c2;
-  --text-muted: #868292;
+  --text-secondary: #c4beb4;
+  --text-tertiary: #948e84;
+  --text-muted: #706b63;
 
-  /* Clapperboard Inks — Canary fill + accessible text split */
+  /* Clapperboard Canary — primary CTAs, active toggles, Needs Edit */
   --accent: #f4c430;
   --accent-hover: #f7cf54;
-  --accent-ink: #141416;
+  --accent-ink: #141312;
   --accent-text: #f4c430;
-  --accent-soft: rgba(244, 196, 48, 0.14);
-  --accent-border: rgba(244, 196, 48, 0.48);
+  --accent-soft: rgba(244, 196, 48, 0.12);
+  --accent-border: rgba(244, 196, 48, 0.42);
 
-  /* Blueprint Teal — Re-verify, live links, MCP */
+  /* Blueprint Teal — STRICTLY for Agent/MCP handoff (Re-verify, MCP Connected, External Agent Edit, 3D Z-axis) */
   --accent-cyan: #4ecdc4;
-  --accent-cyan-soft: rgba(78, 205, 196, 0.13);
-  --accent-cyan-border: rgba(78, 205, 196, 0.38);
+  --accent-cyan-soft: rgba(78, 205, 196, 0.12);
+  --accent-cyan-border: rgba(78, 205, 196, 0.36);
 
   /* Separated Semantic Status Tokens */
   --status-approved: #52c47d;
-  --status-approved-soft: rgba(82, 196, 125, 0.14);
+  --status-approved-soft: rgba(82, 196, 125, 0.13);
   --status-approved-border: rgba(82, 196, 125, 0.34);
   --status-approved-ink: #0f1b13;
 
   --status-edit: #f4c430;
-  --status-edit-soft: rgba(244, 196, 48, 0.14);
+  --status-edit-soft: rgba(244, 196, 48, 0.12);
   --status-edit-border: rgba(244, 196, 48, 0.36);
 
   --status-redo: #e63946;
-  --status-redo-soft: rgba(230, 57, 70, 0.15);
+  --status-redo-soft: rgba(230, 57, 70, 0.14);
   --status-redo-border: rgba(230, 57, 70, 0.38);
   --status-redo-ink: #faf6ee;
 
   --status-rereview: #4ecdc4;
-  --status-rereview-soft: rgba(78, 205, 196, 0.14);
-  --status-rereview-border: rgba(78, 205, 196, 0.38);
+  --status-rereview-soft: rgba(78, 205, 196, 0.12);
+  --status-rereview-border: rgba(78, 205, 196, 0.36);
 
-  --status-deferred: #8c8999;
-  --status-deferred-soft: rgba(140, 137, 153, 0.13);
-  --status-deferred-border: rgba(140, 137, 153, 0.28);
+  --status-deferred: #948e84;
+  --status-deferred-soft: rgba(148, 142, 132, 0.13);
+  --status-deferred-border: rgba(148, 142, 132, 0.28);
 
-  --status-unreviewed: #868292;
+  --status-unreviewed: #948e84;
+  --status-idle-dot: #6e6961;
 
-  --font-sans: -apple-system, BlinkMacSystemFont, 'Inter', 'Avenir Next', 'Segoe UI', Roboto, sans-serif;
-  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace;
+  /* Terminal / Log Stream Semantic Tokens */
+  --log-error: #ff8078;
+  --log-warn: #f4c430;
+  --log-system: #4ecdc4;
+  --log-browser: #d2b2ff;
+  --log-browser-soft: rgba(178, 134, 247, 0.15);
 
-  --radius-sm: 5px;
-  --radius-md: 8px;
-  --radius-lg: 11px;
-  --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(244, 239, 230, 0.1);
-  --shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.58);
-  --backdrop-scrim: rgba(8, 8, 12, 0.58);
+  /* Typography — Self-hosted IBM Plex Sans & Mono */
+  --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
 
-  --clapper-a: rgba(244, 239, 230, 0.72);
-  --clapper-b: #18181c;
+  /* Type Scale (~1.2 minor-third workbench ratio from 13px body) */
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 13px;
+  --text-md: 16px;
+  --text-lg: 20px;
+  --text-xl: 24px;
+
+  /* 4px Base Spacing Scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Concentric Border Radius Scale (outer = inner + padding) */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  /* Motion Timing */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+
+  /* Committed Dark Depth — crisp 1px rings & subtle elevation */
+  --shadow-card: 0 0 0 1px rgba(244, 239, 230, 0.08);
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(244, 239, 230, 0.11);
+  --shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(244, 239, 230, 0.11);
+  --shadow-drawer: -12px 0 36px rgba(0, 0, 0, 0.54);
+  --img-outline: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  --backdrop-scrim: rgba(10, 9, 8, 0.56);
+
+  --clapper-a: rgba(244, 239, 230, 0.68);
+  --clapper-b: #1a1918;
 }
 
-/* Poster Light Theme — Warm Archival Print Stock with WCAG-Safe Ink Tokens */
+/* =========================================================================
+ * Poster Light Theme — Warm Archival Print Stock with WCAG-Safe Ink Tokens
+ * ========================================================================= */
 :root[data-theme='light'] {
-  --bg-app: #f4efe6;
-  --bg-base: var(--bg-app);
-  --bg-rail: #eae2d4;
-  --bg-panel: #ece5d8;
-  --bg-elevated: #faf6ee;
-  --bg-hover: #e3dac9;
-  --bg-input: #ffffff;
-  --bg-terminal: #1d1d22;
+  --booth-canvas: #f4efe6;
+  --booth-panel: #ede6da;
+  --booth-elevated: #faf6ee;
+  --booth-hover: #e5dccb;
+  --booth-inset: #e8e0d1;
+  --booth-terminal: #1a1918;
+
+  --bg-app: var(--booth-canvas);
+  --bg-base: var(--booth-canvas);
+  --bg-rail: var(--booth-canvas); /* Unified with stage canvas */
+  --bg-panel: var(--booth-panel);
+  --bg-elevated: var(--booth-elevated);
+  --bg-hover: var(--booth-hover);
+  --bg-input: var(--booth-inset); /* Inset darker than cards; lifts on focus */
+  --bg-terminal: var(--booth-terminal);
   --text-terminal: #ece7de;
-  --text-terminal-ts: #8d8898;
+  --text-terminal-ts: #948e84;
 
-  --border-subtle: rgba(22, 22, 26, 0.12);
-  --border-strong: rgba(22, 22, 26, 0.25);
-  --surface-tint: rgba(22, 22, 26, 0.055);
-  --surface-tint-hover: rgba(22, 22, 26, 0.1);
-  --chart-grid: rgba(22, 22, 26, 0.09);
-  --chart-hover: rgba(22, 22, 26, 0.5);
-  --scrollbar-thumb: rgba(22, 22, 26, 0.18);
-  --scrollbar-thumb-hover: rgba(22, 22, 26, 0.34);
+  --border-subtle: rgba(23, 22, 20, 0.09);
+  --border-strong: rgba(23, 22, 20, 0.17);
+  --surface-tint: rgba(23, 22, 20, 0.045);
+  --surface-tint-hover: rgba(23, 22, 20, 0.085);
+  --chart-grid: rgba(23, 22, 20, 0.085);
+  --chart-hover: rgba(23, 22, 20, 0.48);
+  --scrollbar-thumb: rgba(23, 22, 20, 0.16);
+  --scrollbar-thumb-hover: rgba(23, 22, 20, 0.3);
 
-  --text-primary: #16161a;
-  --text-secondary: #47433e;
-  --text-muted: #6d6860;
+  /* 4-Level Warm Ink Hierarchy */
+  --text-primary: #171614;
+  --text-secondary: #4a4640;
+  --text-tertiary: #6e685f;
+  --text-muted: #8a8378;
 
   /* Split Canary Fill vs Accessible Ochre Text (>= 5.5:1 on #faf6ee) */
   --accent: #e6ac14;
   --accent-hover: #d49b08;
-  --accent-ink: #141416;
+  --accent-ink: #171614;
   --accent-text: #8a5d00;
-  --accent-soft: rgba(217, 158, 13, 0.16);
-  --accent-border: rgba(168, 114, 0, 0.45);
+  --accent-soft: rgba(217, 158, 13, 0.15);
+  --accent-border: rgba(168, 114, 0, 0.42);
 
-  /* Blueprint Teal — darkened for crisp paper contrast */
+  /* Blueprint Teal — darkened for crisp archival paper contrast */
   --accent-cyan: #137c75;
-  --accent-cyan-soft: rgba(19, 124, 117, 0.12);
-  --accent-cyan-border: rgba(19, 124, 117, 0.36);
+  --accent-cyan-soft: rgba(19, 124, 117, 0.11);
+  --accent-cyan-border: rgba(19, 124, 117, 0.34);
 
   --status-approved: #1c7c48;
-  --status-approved-soft: rgba(28, 124, 72, 0.12);
-  --status-approved-border: rgba(28, 124, 72, 0.34);
+  --status-approved-soft: rgba(28, 124, 72, 0.11);
+  --status-approved-border: rgba(28, 124, 72, 0.32);
   --status-approved-ink: #faf6ee;
 
   --status-edit: #8a5d00;
-  --status-edit-soft: rgba(217, 158, 13, 0.18);
+  --status-edit-soft: rgba(217, 158, 13, 0.16);
   --status-edit-border: rgba(168, 114, 0, 0.38);
 
   --status-redo: #c42736;
-  --status-redo-soft: rgba(196, 39, 54, 0.11);
-  --status-redo-border: rgba(196, 39, 54, 0.34);
+  --status-redo-soft: rgba(196, 39, 54, 0.1);
+  --status-redo-border: rgba(196, 39, 54, 0.32);
   --status-redo-ink: #faf6ee;
 
   --status-rereview: #137c75;
-  --status-rereview-soft: rgba(19, 124, 117, 0.12);
-  --status-rereview-border: rgba(19, 124, 117, 0.36);
+  --status-rereview-soft: rgba(19, 124, 117, 0.11);
+  --status-rereview-border: rgba(19, 124, 117, 0.34);
 
-  --status-deferred: #65605a;
-  --status-deferred-soft: rgba(101, 96, 90, 0.11);
-  --status-deferred-border: rgba(101, 96, 90, 0.28);
+  --status-deferred: #6e685f;
+  --status-deferred-soft: rgba(110, 104, 95, 0.1);
+  --status-deferred-border: rgba(110, 104, 95, 0.25);
 
-  --status-unreviewed: #6d6860;
+  --status-unreviewed: #6e685f;
+  --status-idle-dot: #8a8378;
 
-  --shadow-popover: 0 12px 32px rgba(22, 22, 26, 0.16), 0 0 0 1px rgba(22, 22, 26, 0.12);
-  --shadow-modal: 0 20px 54px rgba(22, 22, 26, 0.22);
-  --backdrop-scrim: rgba(22, 22, 26, 0.42);
+  /* Terminal stays dark in light mode so log ink remains bright on --bg-terminal */
+  --log-error: #ff8078;
+  --log-warn: #f4c430;
+  --log-system: #4ecdc4;
+  --log-browser: #d2b2ff;
+  --log-browser-soft: rgba(178, 134, 247, 0.16);
 
-  --clapper-a: #1d1d22;
+  /* Committed Light Depth — 3-layer transparent elevation shadows */
+  --shadow-card: 0 0 0 1px rgba(23, 22, 20, 0.06), 0 1px 2px -1px rgba(23, 22, 20, 0.06), 0 2px 4px rgba(23, 22, 20, 0.04);
+  --shadow-popover: 0 0 0 1px rgba(23, 22, 20, 0.08), 0 8px 24px -4px rgba(23, 22, 20, 0.15), 0 2px 6px rgba(23, 22, 20, 0.06);
+  --shadow-modal: 0 0 0 1px rgba(23, 22, 20, 0.1), 0 20px 54px rgba(23, 22, 20, 0.2);
+  --shadow-drawer: -10px 0 32px rgba(23, 22, 20, 0.14);
+  --img-outline: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+  --backdrop-scrim: rgba(23, 22, 20, 0.36);
+
+  --clapper-a: #1d1c1a;
   --clapper-b: #e4dccb;
 }
 
@@ -162,8 +235,20 @@ body,
   background: var(--bg-app);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: var(--text-base);
+  line-height: 1.45;
   -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
 }
 
 button,
@@ -180,16 +265,24 @@ button {
   border: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
   border-radius: var(--radius-sm);
-  padding: 5px 10px;
+  padding: 6px 12px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  transition:
+    background 120ms var(--ease-out),
+    border-color 120ms var(--ease-out),
+    color 120ms var(--ease-out),
+    transform 110ms var(--ease-out);
 }
 
 button:hover:not(:disabled) {
   background: var(--bg-hover);
   border-color: var(--border-strong);
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 button:disabled {
@@ -234,6 +327,12 @@ button.active:hover:not(:disabled) {
   color: var(--accent-text);
 }
 
+input[type='range'],
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--accent);
+}
+
 input[type='text'],
 input[type='number'],
 input[type='search'],
@@ -244,7 +343,9 @@ textarea {
   border-radius: var(--radius-sm);
   padding: 6px 8px;
   outline: none;
-  transition: border-color 0.12s ease;
+  transition:
+    border-color 120ms var(--ease-out),
+    background 120ms var(--ease-out);
 }
 
 input:focus:not(:focus-visible),
@@ -252,6 +353,13 @@ select:focus:not(:focus-visible),
 textarea:focus:not(:focus-visible) {
   outline: none;
   border-color: var(--accent-border);
+}
+
+:root[data-theme='light'] input[type='text']:focus,
+:root[data-theme='light'] input[type='number']:focus,
+:root[data-theme='light'] input[type='search']:focus,
+:root[data-theme='light'] textarea:focus {
+  background: var(--bg-elevated);
 }
 
 :is(button, a, input, select, textarea, [tabindex]):focus-visible {
@@ -276,6 +384,13 @@ textarea:focus:not(:focus-visible) {
     minmax(240px, 1fr);
 }
 
+@media (max-width: 960px) {
+  .split-inspector {
+    grid-template-columns: minmax(180px, 220px) minmax(240px, 1fr) minmax(220px, 260px);
+    overflow-x: auto;
+  }
+}
+
 @media (max-width: 1100px) {
   .hide-narrow {
     display: none !important;
@@ -284,6 +399,10 @@ textarea:focus:not(:focus-visible) {
 
 .mono {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.num {
   font-variant-numeric: tabular-nums;
 }
 
@@ -316,10 +435,11 @@ textarea:focus:not(:focus-visible) {
   background: radial-gradient(circle at 50% 45%, #271e18 0%, #141216 65%, #0b0a0e 100%);
 }
 
-/* Whisper-thin clapperboard accent reserved strictly for Welcome Launcher card top */
+/* Whisper-thin clapperboard accent reserved strictly for Welcome Launcher / Setup header trim */
 .clapper-whisper {
   height: 4px;
   width: 100%;
+  flex-shrink: 0;
   background: repeating-linear-gradient(
     -55deg,
     var(--clapper-a) 0px,
@@ -330,21 +450,22 @@ textarea:focus:not(:focus-visible) {
   opacity: 0.78;
 }
 
+/* Sentence-case Semantic Status Pills (no forced ALL-CAPS tracking) */
 .pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
   border: 1px solid transparent;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   line-height: 1.25;
   white-space: nowrap;
   flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .pill-approved {
@@ -354,7 +475,7 @@ textarea:focus:not(:focus-visible) {
 }
 
 .pill-edit {
-  color: var(--status-edit);
+  color: var(--accent-text);
   background: var(--status-edit-soft);
   border-color: var(--status-edit-border);
 }
@@ -387,15 +508,15 @@ textarea:focus:not(:focus-visible) {
   font-family: var(--font-mono);
   font-size: 10.5px;
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--surface-tint);
   border: 1px solid var(--border-subtle);
-  color: var(--text-secondary);
+  color: var(--text-tertiary);
 }
 
 button.primary .kbd {
-  background: rgba(20, 20, 22, 0.14);
-  border-color: rgba(20, 20, 22, 0.26);
+  background: rgba(20, 19, 18, 0.14);
+  border-color: rgba(20, 19, 18, 0.24);
   color: var(--accent-ink);
 }
 
@@ -411,6 +532,15 @@ button.primary .kbd {
 
 .mise-on-air-dot {
   animation: miseOnAirPulse 1.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mise-on-air-dot {
+    animation: none;
+  }
+  button:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 ::-webkit-scrollbar {

@@ -153,7 +153,7 @@ const FrameTimelineChart: React.FC<{
                   x={padL - 5}
                   y={y + 3}
                   textAnchor="end"
-                  fill="#667085"
+                  fill="var(--text-tertiary)"
                   fontSize={9.5}
                   fontFamily="var(--font-mono)"
                 >
@@ -184,7 +184,7 @@ const FrameTimelineChart: React.FC<{
                     y={yTop}
                     width={barW}
                     height={Math.max(0.8, yBot - yTop)}
-                    fill={phaseColors.get(pName) || '#58d1eb'}
+                    fill={phaseColors.get(pName) || 'var(--accent-cyan)'}
                     fillOpacity={isSel || isHov ? 1 : 0.82}
                   />
                 );
@@ -411,10 +411,10 @@ const ProcessSparkline: React.FC<{ samples: ProcessPerfSample[] }> = ({ samples 
       <line x1={padL} y1={padT} x2={width - padR} y2={padT} stroke="var(--chart-grid)" />
       <line x1={padL} y1={padT + plotH} x2={width - padR} y2={padT + plotH} stroke="var(--chart-grid)" />
       <polyline points={pts} fill="none" stroke="var(--accent-cyan)" strokeWidth={1.8} />
-      <text x={padL - 4} y={padT + 8} textAnchor="end" fill="#667085" fontSize={9.5} fontFamily="var(--font-mono)">
+      <text x={padL - 4} y={padT + 8} textAnchor="end" fill="var(--text-tertiary)" fontSize={9.5} fontFamily="var(--font-mono)">
         {maxV.toFixed(0)}MB
       </text>
-      <text x={padL - 4} y={padT + plotH} textAnchor="end" fill="#667085" fontSize={9.5} fontFamily="var(--font-mono)">
+      <text x={padL - 4} y={padT + plotH} textAnchor="end" fill="var(--text-tertiary)" fontSize={9.5} fontFamily="var(--font-mono)">
         {minV.toFixed(0)}MB
       </text>
     </svg>
@@ -1025,7 +1025,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
       {/* Recorded Snapshots List */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+          <span className="section-heading">
             Snapshots ({runs.length})
           </span>
           {runs.length > 0 && (
@@ -1408,7 +1408,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                         border: '1px solid var(--border-subtle)',
                       }}
                     >
-                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      <div style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-tertiary)' }}>
                         {k.label}
                       </div>
                       <div style={{ display: 'flex', alignItems: 'baseline', marginTop: 3 }}>
@@ -1439,7 +1439,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                         size={30}
                         title="Mise reviewing detected performance bottlenecks"
                       />
-                      <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      <div className="section-heading">
                         Detected Bottlenecks &amp; Alerts ({activeAlerts.length})
                       </div>
                     </div>
@@ -1504,7 +1504,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                 {/* Interactive Frame-Time Timeline */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                    <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    <span className="section-heading">
                       Frame-Time Timeline
                     </span>
                     {timelineMode === 'phases' && activePhases.length > 0 && (
@@ -1533,7 +1533,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                 {/* Phase Breakdown Table */}
                 {activePhases.length > 0 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    <span className="section-heading">
                       System / Phase Attribution (Where Time Goes)
                     </span>
                     <SortableTable<PerfPhaseSummary>
@@ -1584,7 +1584,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                               }
                               style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}
                             >
-                              <span style={{ width: 8, height: 8, borderRadius: 2, background: phaseColorMap.get(r.name) || '#58d1eb' }} />
+                              <span style={{ width: 8, height: 8, borderRadius: 2, background: phaseColorMap.get(r.name) || 'var(--accent-cyan)' }} />
                               {r.name}
                             </span>
                           ),
@@ -1614,7 +1614,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                 {/* Worst Hitches Queue */}
                 {activeHitches.length > 0 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    <span className="section-heading">
                       Worst Hitch Frames (Top {activeHitches.length})
                     </span>
                     <SortableTable<PerfHitchSample>
@@ -1723,7 +1723,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
               <>
                 {/* Zones / Rooms Breakdown */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  <span className="section-heading">
                     Performance by Zone / Scene ({activeZones.length})
                   </span>
                   {activeZones.length === 0 ? (
@@ -1798,7 +1798,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
 
                 {/* Counter Correlations + Scatter */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  <span className="section-heading">
                     Counter Scaling &amp; Correlations
                   </span>
                   {activeCorrelations.length === 0 ? (
@@ -1853,7 +1853,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                 {/* Frame-Time Distribution */}
                 {(activeRun.frames?.length || 0) > 0 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    <span className="section-heading">
                       Frame-Time Distribution
                     </span>
                     <HistogramChart
@@ -2136,7 +2136,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                         border: '1px solid var(--border-subtle)',
                       }}
                     >
-                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      <div style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-tertiary)' }}>
                         {c.label}
                       </div>
                       <div className="mono" style={{ fontSize: 16, fontWeight: 700, marginTop: 3, color: c.color || 'var(--text-primary)' }}>
@@ -2380,7 +2380,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                         border: '1px solid var(--border-subtle)',
                       }}
                     >
-                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{item.label}</div>
+                      <div style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-tertiary)' }}>{item.label}</div>
                       <div style={{ display: 'flex', alignItems: 'baseline', marginTop: 3 }}>
                         <span className="mono" style={{ fontSize: 15, fontWeight: 700 }}>{item.cur}</span>
                         <DeltaBadge delta={item.delta} higherIsBetter={item.higherIsBetter} format={item.fmt} />
@@ -2395,7 +2395,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                 {/* Phase Deltas */}
                 {perfDiff.phaseDeltas.length > 0 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    <span className="section-heading">
                       Phase Regressions &amp; Wins
                     </span>
                     <SortableTable
@@ -2426,7 +2426,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                 {/* Zone Deltas */}
                 {perfDiff.zoneDeltas.length > 0 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    <span className="section-heading">
                       Zone / Scene Deltas
                     </span>
                     <SortableTable
@@ -2504,7 +2504,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
 
             {selectedTarget.phases && Object.keys(selectedTarget.phases).length > 0 && (
               <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 6, marginTop: 2, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <div style={{ fontSize: 10.5, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                <div style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-tertiary)' }}>
                   Frame Phase Breakdown
                 </div>
                 {Object.entries(selectedTarget.phases)
@@ -2512,7 +2512,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                   .map(([pName, ms]) => (
                     <div key={pName} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                        <span style={{ width: 7, height: 7, borderRadius: 2, background: phaseColorMap.get(pName) || '#58d1eb' }} />
+                        <span style={{ width: 7, height: 7, borderRadius: 2, background: phaseColorMap.get(pName) || 'var(--accent-cyan)' }} />
                         {pName}
                       </span>
                       <span className="mono">{ms.toFixed(2)} ms</span>

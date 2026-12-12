@@ -768,7 +768,7 @@ export const NarrativeGraphCanvas: React.FC<NarrativeGraphCanvasProps> = ({
             width={215}
             title="Zoom & Canvas Backdrop"
           >
-            <div style={{ fontSize: 10, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
+            <div className="section-heading">
               Zoom
             </div>
             <div style={{ display: 'flex', gap: 4 }}>
@@ -793,10 +793,8 @@ export const NarrativeGraphCanvas: React.FC<NarrativeGraphCanvasProps> = ({
             </button>
 
             <div
+              className="section-heading"
               style={{
-                fontSize: 10,
-                textTransform: 'uppercase',
-                color: 'var(--text-muted)',
                 borderTop: '1px solid var(--border-subtle)',
                 paddingTop: 8,
               }}

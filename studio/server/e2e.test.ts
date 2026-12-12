@@ -449,6 +449,27 @@ test('Tier 1 E2E: spawned sidecar + SSE + Streamable HTTP /mcp + stdio mcp.ts + 
     assert.ok(browserLogsJson.logs[0].text.includes('hero is not defined'));
     assert.ok(browserLogsJson.logs[0].text.includes('(×2)'));
 
+    // Live-state heartbeat without capabilities defaults to [] and rejects unbound RPC commands
+    const unboundState = (await (
+      await fetch(`${baseUrl}/api/game/live-state`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ engine: 'phaser', level_id: 'starter' }),
+      })
+    ).json()) as { ok: boolean; snapshot: { capabilities: string[] } };
+    assert.equal(unboundState.ok, true);
+    assert.deepEqual(unboundState.snapshot.capabilities, []);
+
+    const rejectedRpc = (await (
+      await fetch(`${baseUrl}/api/bevy/rpc`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ method: 'mise/set_debug', params: { paused: true } }),
+      })
+    ).json()) as { connected: boolean; error?: string };
+    assert.equal(rejectedRpc.connected, true);
+    assert.match(rejectedRpc.error || '', /missing capability 'pause'/);
+
     const stopped = (await (
       await fetch(`${baseUrl}/api/game/stop`, { method: 'POST' })
     ).json()) as { state: string };

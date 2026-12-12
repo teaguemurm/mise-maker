@@ -62,7 +62,7 @@ export const RemoveProjectModal: React.FC<RemoveProjectModalProps> = ({
           }}
         >
           <strong id="remove-project-title" style={{ fontSize: 15 }}>
-            Remove Project from Console
+            Remove Project from Studio
           </strong>
           <button className="ghost" onClick={onClose} disabled={removing} style={{ padding: '4px 8px', fontSize: 12 }}>
             Close <span className="kbd">Esc</span>
@@ -99,8 +99,8 @@ export const RemoveProjectModal: React.FC<RemoveProjectModalProps> = ({
                 borderRadius: 'var(--radius-sm)',
                 background: 'var(--accent-soft)',
                 border: '1px solid var(--accent-border)',
-                color: 'var(--accent)',
-                fontSize: 11.5,
+                color: 'var(--accent-text)',
+                fontSize: 12,
               }}
             >
               This project is currently active. Removing it will stop any running play session and return to the
@@ -129,7 +129,7 @@ export const RemoveProjectModal: React.FC<RemoveProjectModalProps> = ({
               style={{ marginTop: 2 }}
             />
             <span>
-              Also delete <span className="mono">studio.config.json</span> from disk (detaches Console config; keeps
+              Also delete <span className="mono">studio.config.json</span> from disk (detaches Studio config; keeps
               all game files, assets, and docs intact)
             </span>
           </label>
@@ -139,8 +139,8 @@ export const RemoveProjectModal: React.FC<RemoveProjectModalProps> = ({
               style={{
                 padding: '8px 10px',
                 borderRadius: 'var(--radius-sm)',
-                background: 'rgba(248, 81, 73, 0.12)',
-                border: '1px solid rgba(248, 81, 73, 0.35)',
+                background: 'var(--status-redo-soft)',
+                border: '1px solid var(--status-redo-border)',
                 color: 'var(--status-redo)',
                 fontSize: 12,
               }}
@@ -155,14 +155,9 @@ export const RemoveProjectModal: React.FC<RemoveProjectModalProps> = ({
             </button>
             <button
               type="button"
+              className="btn-danger"
               disabled={removing}
               onClick={() => void handleConfirm()}
-              style={{
-                background: 'rgba(248, 81, 73, 0.18)',
-                border: '1px solid rgba(248, 81, 73, 0.55)',
-                color: 'var(--status-redo)',
-                fontWeight: 600,
-              }}
             >
               {removing ? 'Removing…' : deleteStudioConfig ? 'Remove & Delete Config' : 'Remove Project'}
             </button>

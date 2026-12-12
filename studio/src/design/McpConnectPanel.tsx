@@ -13,6 +13,15 @@ export interface McpConnectPanelProps {
   dataTestId?: string;
 }
 
+type ClientPreset = 'claude-http' | 'http-json' | 'codex-toml' | 'stdio-json';
+
+const CLIENT_OPTIONS: Array<{ id: ClientPreset; label: string; shortLabel: string }> = [
+  { id: 'claude-http', label: 'Claude Code', shortLabel: 'Claude' },
+  { id: 'http-json', label: 'Cursor / Antigravity', shortLabel: 'Cursor / AGY' },
+  { id: 'codex-toml', label: 'Codex', shortLabel: 'Codex' },
+  { id: 'stdio-json', label: 'Stdio (Offline)', shortLabel: 'Stdio' },
+];
+
 export const McpConnectPanel: React.FC<McpConnectPanelProps> = ({
   status,
   toolRoot,
@@ -22,8 +31,9 @@ export const McpConnectPanel: React.FC<McpConnectPanelProps> = ({
   onRefreshStatus,
   dataTestId,
 }) => {
+  const [client, setClient] = useState<ClientPreset>('claude-http');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [showStdio, setShowStdio] = useState(false);
+  const [showSetupWhenConnected, setShowSetupWhenConnected] = useState(false);
 
   const snippets = useMemo(
     () =>
@@ -34,6 +44,13 @@ export const McpConnectPanel: React.FC<McpConnectPanelProps> = ({
       }),
     [status?.endpoint, toolRoot, gameDir]
   );
+
+  const activeSnippet = useMemo(() => {
+    if (client === 'claude-http') return snippets.claudeHttpCmd;
+    if (client === 'codex-toml') return snippets.codexTomlConfig;
+    if (client === 'stdio-json') return snippets.stdioJsonConfig;
+    return snippets.httpJsonConfig;
+  }, [client, snippets]);
 
   const handleCopy = async (key: string, text: string) => {
     await copyPromptText(text);
@@ -46,31 +63,33 @@ export const McpConnectPanel: React.FC<McpConnectPanelProps> = ({
     ? `${status.lastClient.name}${status.lastClient.version ? ` v${status.lastClient.version}` : ''}`
     : null;
   const isCompact = variant === 'compact';
+  const showControls = !isConnected || showSetupWhenConnected || isCompact;
 
   return (
     <div
       data-testid={dataTestId || 'mcp-connect-panel'}
       style={{
-        padding: isCompact ? '10px 12px' : 12,
+        padding: isCompact ? '10px 12px' : '14px 16px',
         borderRadius: 'var(--radius-md)',
         background: isCompact ? 'var(--bg-elevated)' : 'var(--bg-panel)',
         border: `1px solid ${isConnected ? 'var(--status-approved-border)' : 'var(--border-subtle)'}`,
         display: 'flex',
         flexDirection: 'column',
-        gap: isCompact ? 7 : 8,
+        gap: isCompact ? 8 : 10,
       }}
     >
+      {/* Header Row */}
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 8,
+          gap: 10,
           flexWrap: 'wrap',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', minWidth: 0 }}>
-          <strong style={{ fontSize: isCompact ? 12 : 12.5 }}>{title}</strong>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
+          <strong style={{ fontSize: isCompact ? 12 : 13, fontWeight: 600 }}>{title}</strong>
           {isConnected ? (
             <span
               data-testid="mcp-live-status-pill"
@@ -91,142 +110,121 @@ export const McpConnectPanel: React.FC<McpConnectPanelProps> = ({
                 borderColor: 'var(--accent-cyan-border)',
               }}
             >
-              Live on /mcp · Waiting for agent
+              Waiting for agent
             </span>
           )}
         </div>
+
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-          <span className="mono" style={{ fontSize: 10.5, color: 'var(--accent-cyan)' }}>
+          <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
             {snippets.endpoint}
           </span>
           {onRefreshStatus && (
             <button
               type="button"
-              className="ghost"
+              className="ghost icon-btn"
               onClick={() => void onRefreshStatus()}
               title="Refresh live MCP connection status"
-              style={{ padding: '1px 5px', fontSize: 11 }}
+              style={{ fontSize: 12 }}
             >
               ↻
+            </button>
+          )}
+          {!isCompact && isConnected && (
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => setShowSetupWhenConnected((v) => !v)}
+              style={{ fontSize: 11, padding: '2px 7px', color: 'var(--text-secondary)' }}
+            >
+              {showSetupWhenConnected ? 'Hide setup' : 'Config ▾'}
             </button>
           )}
         </div>
       </div>
 
-      {!isCompact && (
-        <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-          Zero-dependency local MCP server launched automatically with the studio. Agents can inspect captures,
-          tune data, run smoke checks, and mark fixes ready for <span className="mono">re-review</span> — while never
-          self-approving human verdicts.
-        </span>
-      )}
-
-      {isConnected && status?.lastToolCall && (
-        <div
-          className="mono"
-          style={{
-            fontSize: 10.5,
-            color: 'var(--status-approved)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6,
-            flexWrap: 'wrap',
-          }}
-        >
-          <span>Last tool call: {status.lastToolCall.name}</span>
-          <span>·</span>
+      {/* Quiet status line when connected, or short intro when waiting */}
+      {isConnected && status?.lastToolCall ? (
+        <div className="mono" style={{ fontSize: 11, color: 'var(--text-tertiary)', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+          <span>Last call: {status.lastToolCall.name}</span>
           <span>
-            {status.totalRequests} req{status.totalRequests === 1 ? '' : 's'}
+            {status.totalRequests} request{status.totalRequests === 1 ? '' : 's'}
           </span>
         </div>
-      )}
+      ) : !isCompact && !isConnected ? (
+        <span style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+          Local MCP server runs automatically with the studio so your agent can inspect captures, tune data, and mark fixes ready for re-verify.
+        </span>
+      ) : null}
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-        <button
-          type="button"
-          className="primary"
-          style={{ fontSize: 11, padding: '4px 9px' }}
-          onClick={() => void handleCopy('claude-http', snippets.claudeHttpCmd)}
-        >
-          {copiedKey === 'claude-http' ? 'Copied ✓' : 'Copy Claude Code (HTTP)'}
-        </button>
-        <button
-          type="button"
-          className="ghost"
-          style={{ fontSize: 11, padding: '4px 9px' }}
-          onClick={() => void handleCopy('codex-toml', snippets.codexTomlConfig)}
-        >
-          {copiedKey === 'codex-toml' ? 'Copied ✓' : 'Copy Codex (TOML)'}
-        </button>
-        <button
-          type="button"
-          className="ghost"
-          style={{ fontSize: 11, padding: '4px 9px' }}
-          onClick={() => void handleCopy('http-json', snippets.httpJsonConfig)}
-        >
-          {copiedKey === 'http-json'
-            ? 'Copied ✓'
-            : isCompact
-              ? 'Copy Cursor / Antigravity'
-              : 'Copy HTTP MCP JSON (Cursor / Antigravity)'}
-        </button>
-        {!isCompact ? (
-          <button
-            type="button"
-            className="ghost"
-            style={{ fontSize: 11, padding: '4px 9px' }}
-            onClick={() => void handleCopy('stdio-json', snippets.stdioJsonConfig)}
-          >
-            {copiedKey === 'stdio-json' ? 'Copied ✓' : 'Copy Stdio MCP JSON (Offline Fallback)'}
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="ghost"
-            style={{ fontSize: 11, padding: '4px 8px', color: 'var(--text-muted)' }}
-            onClick={() => setShowStdio((v) => !v)}
-          >
-            {showStdio ? 'Hide Stdio' : 'Stdio…'}
-          </button>
-        )}
-        <button
-          type="button"
-          className="ghost"
-          style={{
-            fontSize: 11,
-            padding: '4px 9px',
-            borderColor: 'var(--accent-cyan-border)',
-            color: 'var(--accent-cyan)',
-          }}
-          title="Copy a quick prompt to verify your agent can call mise_status and review_get_queue"
-          onClick={() => void handleCopy('smoke-prompt', snippets.smokeTestPrompt)}
-        >
-          {copiedKey === 'smoke-prompt' ? 'Prompt Copied ✓' : 'Copy Test Prompt'}
-        </button>
-      </div>
-
-      {isCompact && showStdio && (
+      {/* Unified Client Selector + Single Copy Action */}
+      {showControls && (
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 8,
-            paddingTop: 4,
-            borderTop: '1px solid var(--border-subtle)',
+            flexWrap: 'wrap',
+            paddingTop: isConnected && !isCompact ? 6 : 0,
+            borderTop: isConnected && !isCompact ? '1px solid var(--border-subtle)' : undefined,
           }}
         >
-          <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-            Need offline fallback when sidecar is stopped? Use <span className="mono">stdio</span> JSON:
-          </span>
-          <button
-            type="button"
-            className="ghost"
-            style={{ fontSize: 10.5, padding: '3px 8px', flexShrink: 0 }}
-            onClick={() => void handleCopy('stdio-json', snippets.stdioJsonConfig)}
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 2,
+              padding: 2,
+              borderRadius: 'var(--radius-sm)',
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--border-subtle)',
+              flexWrap: 'wrap',
+            }}
+            role="tablist"
+            aria-label="MCP client format"
           >
-            {copiedKey === 'stdio-json' ? 'Copied ✓' : 'Copy Stdio JSON'}
-          </button>
+            {CLIENT_OPTIONS.map((opt) => {
+              const active = client === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={active ? 'active' : 'ghost'}
+                  onClick={() => setClient(opt.id)}
+                  style={{
+                    fontSize: 11,
+                    padding: isCompact ? '3px 7px' : '3px 9px',
+                    border: active ? '1px solid var(--accent-border)' : '1px solid transparent',
+                  }}
+                >
+                  {isCompact ? opt.shortLabel : opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            <button
+              type="button"
+              className={!isConnected ? 'primary' : ''}
+              style={{ fontSize: 11.5, padding: '4px 11px' }}
+              onClick={() => void handleCopy(client, activeSnippet)}
+            >
+              {copiedKey === client ? 'Copied ✓' : 'Copy Config'}
+            </button>
+            <button
+              type="button"
+              className="ghost"
+              style={{ fontSize: 11.5, padding: '4px 9px' }}
+              title="Copy a quick prompt to verify your agent can call mise_status and review_get_queue"
+              onClick={() => void handleCopy('smoke-prompt', snippets.smokeTestPrompt)}
+            >
+              {copiedKey === 'smoke-prompt' ? 'Copied ✓' : 'Test Prompt'}
+            </button>
+          </div>
         </div>
       )}
     </div>

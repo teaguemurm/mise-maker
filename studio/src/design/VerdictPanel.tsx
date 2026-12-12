@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatReviewStatus } from '../shared/reviewLabels.ts';
 import type { AgentFixMetadata, AssetModality, PreviousNote, ReviewStatus } from '../shared/types.ts';
 import { AgentFixBanner } from './AgentFixBanner.tsx';
 import { Disclosure } from './Disclosure.tsx';
@@ -107,13 +108,13 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: 14 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, padding: 16 }}>
       <div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <strong
             title={title}
             style={{
-              fontSize: 13,
+              fontSize: 13.5,
               lineHeight: 1.35,
               minWidth: 0,
               overflow: 'hidden',
@@ -123,15 +124,17 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
           >
             {title}
           </strong>
-          <span className={`pill pill-${status}`} style={{ flexShrink: 0 }}>{status}</span>
+          <span className={`pill pill-${status}`} style={{ flexShrink: 0 }}>
+            {formatReviewStatus(status)}
+          </span>
         </div>
         {subtitle && (
           <div
             title={subtitle}
             style={{
-              color: 'var(--text-muted)',
-              fontSize: 11,
-              marginTop: 3,
+              color: 'var(--text-tertiary)',
+              fontSize: 11.5,
+              marginTop: 4,
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
@@ -151,26 +154,21 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
       />
 
       {/* Verdict Buttons */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
         {(
           [
-            ['approved', 'Approve', 'A', 'var(--status-approved)'],
-            ['edit', 'Edit', 'E', 'var(--status-edit)'],
-            ['redo', 'Replace', 'R', 'var(--status-redo)'],
-            ['deferred', 'Later', 'D', 'var(--status-deferred)'],
+            ['approved', 'Approve', 'A'],
+            ['edit', 'Edit', 'E'],
+            ['redo', 'Replace', 'R'],
+            ['deferred', 'Later', 'D'],
           ] as const
-        ).map(([val, label, key, color]) => (
+        ).map(([val, label, key]) => (
           <button
             key={val}
+            className="verdict-btn"
+            data-verdict={val}
+            data-selected={status === val ? 'true' : 'false'}
             onClick={() => onChange({ status: val })}
-            style={{
-              justifyContent: 'space-between',
-              borderColor: status === val ? color : 'var(--border-subtle)',
-              background: status === val ? 'var(--bg-hover)' : 'var(--bg-elevated)',
-              color: status === val ? color : 'var(--text-primary)',
-              fontWeight: status === val ? 600 : 500,
-              padding: '6px 9px',
-            }}
           >
             <span>{label}</span>
             <span className="kbd">{key}</span>
@@ -253,9 +251,9 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
                   fontSize: 11,
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-                  <span className={`pill pill-${pn.status}`}>{pn.status}</span>
-                  <span className="mono" style={{ color: 'var(--text-muted)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                  <span className={`pill pill-${pn.status}`}>{formatReviewStatus(pn.status)}</span>
+                  <span className="mono" style={{ color: 'var(--text-tertiary)' }}>
                     {pn.updated_at?.slice(0, 16)}
                   </span>
                 </div>

@@ -345,6 +345,36 @@ async function dispatchLiveRpcUnified(
         result: { breadcrumbs: [], events: [], room_dwell_secs: {} },
       };
     }
+    const requiredCaps: string[] = [];
+    if (rpcMethod === 'mise/set_debug' && params && typeof params === 'object') {
+      const patch = params as Record<string, unknown>;
+      if (typeof patch.paused === 'boolean') requiredCaps.push('pause');
+      if (typeof patch.show_gizmos === 'boolean') requiredCaps.push('debug_overlays');
+      if (typeof patch.god_mode === 'boolean') requiredCaps.push('god_mode');
+    } else if (rpcMethod === 'mise/step_frame') {
+      requiredCaps.push('step_frame');
+    } else if (rpcMethod === 'mise/refill_vitals') {
+      requiredCaps.push('refill_vitals');
+    } else if (rpcMethod === 'mise/respawn_enemies') {
+      requiredCaps.push('respawn_enemies');
+    } else if (rpcMethod === 'mise/reload_data') {
+      requiredCaps.push('reload_data');
+    } else if (
+      rpcMethod === 'mise/teleport_camera' &&
+      params &&
+      typeof params === 'object' &&
+      (params as Record<string, unknown>).follow_player === true
+    ) {
+      requiredCaps.push('follow_player');
+    }
+    const missingCap = requiredCaps.find((c) => !liveBridgeState!.capabilities.includes(c));
+    if (missingCap) {
+      return {
+        connected: true,
+        url: `sse://127.0.0.1:${apiPort}/api/scene/events`,
+        error: `Live control '${rpcMethod}' is not bound by the running game (missing capability '${missingCap}').`,
+      };
+    }
     if (rpcMethod === 'mise/set_debug' && params && typeof params === 'object') {
       const patch = params as Record<string, unknown>;
       if (typeof patch.paused === 'boolean') liveBridgeState.paused = patch.paused;
@@ -1592,15 +1622,7 @@ const server = http.createServer(async (req, res) => {
       const prev = liveBridgeState;
       const caps = Array.isArray(body.capabilities)
         ? body.capabilities.filter((c): c is string => typeof c === 'string')
-        : prev?.capabilities || [
-            'pause',
-            'step_frame',
-            'debug_overlays',
-            'god_mode',
-            'refill_vitals',
-            'respawn_enemies',
-            'reload_data',
-          ];
+        : prev?.capabilities ?? [];
       const camRaw =
         body.camera && typeof body.camera === 'object' ? (body.camera as Record<string, unknown>) : null;
       const playerRaw =

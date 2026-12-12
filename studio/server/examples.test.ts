@@ -400,13 +400,20 @@ describe('bundled demo & test games (examples/)', () => {
       assert.ok(items.filter((i) => i.modality === 'visual').length >= 18);
       assert.ok(items.filter((i) => i.modality === 'audio').length >= 6);
 
-      // 3 data-driven 2D maps with authored 2D cameras
+      // 3 data-driven 2D maps with authored 2D cameras & WYSIWYG floor/sprite metadata
       for (const sceneRel of ['scenes/ashenvale_town.json', 'scenes/sunlit_meadow.json', 'scenes/sunken_crypt.json']) {
         const doc = await readTuningFile(ctx, sceneRel);
         const parsed = parseSceneDocument(sceneRel, doc.data);
         assert.ok(parsed, `${sceneRel} should parse`);
         assert.equal(parsed.dimension, '2d');
+        assert.ok(parsed.bounds && parsed.bounds.width > 0 && parsed.bounds.height > 0, `${sceneRel} should expose bounds`);
+        assert.ok(parsed.backgroundTexture, `${sceneRel} should expose biome/backgroundTexture for WYSIWYG`);
+        assert.equal(parsed.tileSize, 64, `${sceneRel} should expose 64px tileSize`);
         assert.ok(parsed.objects.some((o) => o.shape === 'camera'), `${sceneRel} should define a 2D camera`);
+        assert.ok(
+          parsed.objects.some((o) => o.kind === 'player' && o.assetRel === 'sprites/hero_sheet.png' && o.spriteFrame === 0 && o.frameSize?.[0] === 24),
+          `${sceneRel} player spawn should expose spritesheet frame metadata`
+        );
       }
 
       // Multi-NPC entryNodes on town_square.json produce 0 false-positive orphans & extract requiresFlags/setFlags

@@ -27,10 +27,16 @@
         384
       ],
       "size": [
-        28,
-        28
+        48,
+        48
       ],
-      "color": "#38bdf8"
+      "color": "#38bdf8",
+      "asset": "sprites/hero_sheet.png",
+      "spriteFrame": 0,
+      "frameSize": [
+        24,
+        24
+      ]
     },
     {
       "id": "portal_back_town",
@@ -75,10 +81,11 @@
         210
       ],
       "size": [
-        26,
-        26
+        32,
+        32
       ],
-      "color": "#34d399"
+      "color": "#34d399",
+      "asset": "icons/moonleaf_herb.png"
     },
     {
       "id": "herb_patch_2",
@@ -90,10 +97,11 @@
         590
       ],
       "size": [
-        26,
-        26
+        32,
+        32
       ],
-      "color": "#34d399"
+      "color": "#34d399",
+      "asset": "icons/moonleaf_herb.png"
     },
     {
       "id": "herb_patch_3",
@@ -105,10 +113,11 @@
         220
       ],
       "size": [
-        26,
-        26
+        32,
+        32
       ],
-      "color": "#34d399"
+      "color": "#34d399",
+      "asset": "icons/moonleaf_herb.png"
     },
     {
       "id": "herb_patch_4",
@@ -120,10 +129,11 @@
         540
       ],
       "size": [
-        26,
-        26
+        32,
+        32
       ],
-      "color": "#34d399"
+      "color": "#34d399",
+      "asset": "icons/moonleaf_herb.png"
     },
     {
       "id": "enemy_slime_1",
@@ -135,10 +145,16 @@
         380
       ],
       "size": [
-        34,
-        34
+        44,
+        44
       ],
-      "color": "#22c55e"
+      "color": "#22c55e",
+      "asset": "sprites/enemies_sheet.png",
+      "spriteFrame": 0,
+      "frameSize": [
+        24,
+        24
+      ]
     },
     {
       "id": "enemy_slime_2",
@@ -150,10 +166,16 @@
         230
       ],
       "size": [
-        34,
-        34
+        44,
+        44
       ],
-      "color": "#22c55e"
+      "color": "#22c55e",
+      "asset": "sprites/enemies_sheet.png",
+      "spriteFrame": 0,
+      "frameSize": [
+        24,
+        24
+      ]
     },
     {
       "id": "enemy_wolf_1",
@@ -165,10 +187,16 @@
         360
       ],
       "size": [
-        36,
-        36
+        44,
+        44
       ],
-      "color": "#94a3b8"
+      "color": "#94a3b8",
+      "asset": "sprites/enemies_sheet.png",
+      "spriteFrame": 1,
+      "frameSize": [
+        24,
+        24
+      ]
     },
     {
       "id": "enemy_wolf_2",
@@ -180,10 +208,16 @@
         480
       ],
       "size": [
-        36,
-        36
+        44,
+        44
       ],
-      "color": "#94a3b8"
+      "color": "#94a3b8",
+      "asset": "sprites/enemies_sheet.png",
+      "spriteFrame": 1,
+      "frameSize": [
+        24,
+        24
+      ]
     },
     {
       "id": "enemy_bandit_1",
@@ -195,10 +229,16 @@
         340
       ],
       "size": [
-        36,
-        36
+        44,
+        44
       ],
-      "color": "#ef4444"
+      "color": "#ef4444",
+      "asset": "sprites/enemies_sheet.png",
+      "spriteFrame": 2,
+      "frameSize": [
+        24,
+        24
+      ]
     },
     {
       "id": "enemy_mimic_1",
@@ -210,10 +250,16 @@
         180
       ],
       "size": [
-        36,
-        36
+        44,
+        44
       ],
-      "color": "#f59e0b"
+      "color": "#f59e0b",
+      "asset": "sprites/enemies_sheet.png",
+      "spriteFrame": 3,
+      "frameSize": [
+        24,
+        24
+      ]
     },
     {
       "id": "campfire_rest",
@@ -315,5 +361,6 @@
       ],
       "color": "#eab308"
     }
-  ]
+  ],
+  "tileSize": 64
 }

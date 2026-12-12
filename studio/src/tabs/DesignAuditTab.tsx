@@ -717,7 +717,7 @@ export const DesignAuditTab: React.FC<StudioTabContext> = ({
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minHeight: 0, overflowY: 'auto' }}>
-            <div style={{ fontSize: 10.5, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)', fontWeight: 600, padding: '2px 4px' }}>
+            <div className="section-heading" style={{ padding: '2px 4px' }}>
               Categories
             </div>
             <button
@@ -849,7 +849,7 @@ export const DesignAuditTab: React.FC<StudioTabContext> = ({
 
           {gdd && gdd.headings.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <div style={{ fontSize: 10.5, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)', fontWeight: 600 }}>
+              <div className="section-heading">
                 Document Outline
               </div>
               {gdd.headings.map((h, i) => (
@@ -912,7 +912,7 @@ export const DesignAuditTab: React.FC<StudioTabContext> = ({
       {subView === 'rubric' && activeRubric && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: 1, minHeight: 0 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 10.5, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)', fontWeight: 600 }}>
+            <span className="section-heading">
               Audit Categories ({activeRubric.categories.filter((c) => c.enabled).length}/{activeRubric.categories.length})
             </span>
             <button
@@ -1117,7 +1117,7 @@ export const DesignAuditTab: React.FC<StudioTabContext> = ({
                 )}
                 {cat.strengths.length > 0 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                    <span style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--status-approved)', textTransform: 'uppercase' }}>
+                    <span className="section-heading" style={{ color: 'var(--status-approved)' }}>
                       Working Well
                     </span>
                     {cat.strengths.map((s, i) => (
@@ -1129,7 +1129,7 @@ export const DesignAuditTab: React.FC<StudioTabContext> = ({
                 )}
                 {cat.observations.length > 0 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                    <span style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                    <span className="section-heading" style={{ color: 'var(--text-tertiary)' }}>
                       Observations
                     </span>
                     {cat.observations.map((o, i) => (
@@ -1484,7 +1484,7 @@ export const DesignAuditTab: React.FC<StudioTabContext> = ({
                   border: '1px solid var(--border-subtle)',
                 }}
               >
-                <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--accent-cyan)', textTransform: 'uppercase' }}>
+                <div className="section-heading" style={{ color: 'var(--accent-text)' }}>
                   Target Feeling
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--text-primary)', marginTop: 2, lineHeight: 1.4 }}>
@@ -1495,7 +1495,7 @@ export const DesignAuditTab: React.FC<StudioTabContext> = ({
 
             {selectedSuggestion.root_problem && (
               <div>
-                <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                <div className="section-heading" style={{ color: 'var(--text-tertiary)' }}>
                   Root Problem
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3, lineHeight: 1.45 }}>
@@ -1506,7 +1506,7 @@ export const DesignAuditTab: React.FC<StudioTabContext> = ({
 
             {selectedSuggestion.affected_files.length > 0 && (
               <div>
-                <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 4 }}>
+                <div className="section-heading" style={{ color: 'var(--text-tertiary)', marginBottom: 4 }}>
                   Affected Files
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
@@ -1532,7 +1532,7 @@ export const DesignAuditTab: React.FC<StudioTabContext> = ({
 
             {selectedSuggestion.gdd_update && (
               <div>
-                <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                <div className="section-heading" style={{ color: 'var(--text-tertiary)' }}>
                   Suggested GDD Update
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3, lineHeight: 1.45 }}>

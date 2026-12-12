@@ -766,10 +766,9 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
           >
             <span
               style={{
-                fontSize: 10,
-                textTransform: 'uppercase',
-                letterSpacing: '0.05em',
-                color: 'var(--text-muted)',
+                fontSize: 11,
+                fontWeight: 500,
+                color: 'var(--text-tertiary)',
                 whiteSpace: 'nowrap',
               }}
             >
@@ -1100,8 +1099,8 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
             {/* Jump Ruler Arc */}
             {jumpArcPath && jumpOrigin && (
               <g style={{ pointerEvents: 'none' }}>
-                <path d={jumpArcPath} fill="none" stroke="#58d1eb" strokeWidth={2.5} strokeDasharray="5 3" />
-                <circle cx={jumpOrigin.x} cy={jumpOrigin.y} r={5} fill="#58d1eb" />
+                <path d={jumpArcPath} fill="none" stroke="var(--accent-cyan)" strokeWidth={2.5} strokeDasharray="5 3" />
+                <circle cx={jumpOrigin.x} cy={jumpOrigin.y} r={5} fill="var(--accent-cyan)" />
               </g>
             )}
 

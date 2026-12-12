@@ -308,7 +308,7 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
                   {copiedPrompt ? 'Copied Prompt ✓' : 'Copy Integration Prompt'}
                 </button>
                 <button type="button" className="ghost" onClick={onClose}>
-                  Open Project in Console →
+                  Open Project in Studio
                 </button>
               </div>
             </div>
@@ -454,7 +454,7 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
                 <span className="pill pill-approved">Already Configured</span>
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                Found an existing <span className="mono">studio.config.json</span> ({inspected.counts.assetFiles} assets · {inspected.counts.dataFiles} data files).
+                Found an existing <span className="mono">studio.config.json</span> ({inspected.counts.assetFiles} assets, {inspected.counts.dataFiles} data files).
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
                 <button
@@ -463,7 +463,7 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
                   disabled={attaching}
                   onClick={() => void handleOpenExisting()}
                 >
-                  {attaching ? 'Opening…' : 'Open Project →'}
+                  {attaching ? 'Opening…' : 'Open Project'}
                 </button>
               </div>
             </div>
@@ -483,8 +483,8 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                 <strong style={{ fontSize: 13 }}>Detected Project Setup</strong>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  Found {inspected.counts.assetFiles} asset{inspected.counts.assetFiles === 1 ? '' : 's'} · {inspected.counts.dataFiles} data file{inspected.counts.dataFiles === 1 ? '' : 's'}
+                <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>
+                  Found {inspected.counts.assetFiles} asset{inspected.counts.assetFiles === 1 ? '' : 's'}, {inspected.counts.dataFiles} data file{inspected.counts.dataFiles === 1 ? '' : 's'}
                 </span>
               </div>
 
@@ -579,10 +579,10 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  Core workspaces always on: <strong>Assets</strong> · <strong>Tuning</strong> · <strong>Captures</strong> · <strong>Performance</strong> · <strong>Settings</strong>
+                  Core workspaces always on: <strong>Assets</strong>, <strong>Tuning</strong>, <strong>Captures</strong>, <strong>Performance</strong>, and <strong>Settings</strong>
                 </span>
                 <Disclosure
-                  title={`Optional Starter Labs (Examples${selectedLabs.length > 0 ? ` · ${selectedLabs.length} selected` : ''})`}
+                  title={`Optional Starter Labs${selectedLabs.length > 0 ? ` (${selectedLabs.length} selected)` : ''}`}
                   defaultOpen={false}
                 >
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4 }}>
@@ -603,7 +603,7 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
                               padding: '4px 9px',
                               background: on ? 'var(--accent-soft)' : 'var(--bg-panel)',
                               borderColor: on ? 'var(--accent-border)' : 'var(--border-subtle)',
-                              color: on ? 'var(--accent)' : 'var(--text-secondary)',
+                              color: on ? 'var(--accent-text)' : 'var(--text-secondary)',
                               fontWeight: on ? 600 : 400,
                             }}
                           >

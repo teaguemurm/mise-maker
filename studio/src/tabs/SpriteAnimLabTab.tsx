@@ -596,10 +596,10 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi
             gap: 6,
           }}
         >
-          <strong style={{ color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
-            Active Frame Box Overlay (Cell #{activeAtlasIdx})
+          <strong className="section-heading">
+            Active frame box overlay (Cell #{activeAtlasIdx})
           </strong>
-          <div className="mono" style={{ color: '#3fb950' }}>
+          <div className="mono" style={{ color: 'var(--status-approved)' }}>
             Hurtbox:{' '}
             {activeBox?.hurtbox
               ? `x=${activeBox.hurtbox.x}, y=${activeBox.hurtbox.y}, ${activeBox.hurtbox.w}×${activeBox.hurtbox.h}`
