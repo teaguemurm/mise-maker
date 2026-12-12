@@ -24,7 +24,7 @@ If the current repository provides a project wrapper (e.g., `tools/asset_review.
 ## Mandatory 4-Step Studio Gate
 
 ### Step 1: Respect Project Sourcing & Pipeline Config (`pipeline.config.json`)
-Check `<game-dir>/pipeline.config.json` (editable in **Settings** of Director's Console) to see which asset channels are enabled for the project:
+Check `<game-dir>/pipeline.config.json` (editable in **Settings** of Mise Maker) to see which asset channels are enabled for the project:
 - **Local Asset Library Reuse:** Check `docs/local_asset_inventory.json` (when `local_library_path` is configured) first.
 - **Open-Source, CC0, or Purchased Packs:** When allowed by `pipeline.config.json`, scouting open-source/CC0 assets (Kenney, OpenGameArt, Freesound CC0, Google Fonts) or shortlisting paid packs is a first-class option alongside AI generation. Use `tools/ingest_pack.py` to normalize/finish imported packs, log provenance in `assets/provenance.json`, and update `assets/CREDITS.md`.
 - **Optional Bring-Your-Own AI Generation:** When `allow_ai_generation` is enabled, use the project's configured local or API generator (see `docs/agent/ASSET_PIPELINE.md`), inheriting style presets, palettes, and DSP presets from `pipeline.config.json`.

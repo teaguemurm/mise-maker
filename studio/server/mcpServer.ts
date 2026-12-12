@@ -1,8 +1,8 @@
 import {
   ALLOWLISTED_ACTION_IDS,
   ALLOWLISTED_STUDIO_ACTIONS,
-  DIRECTOR_CONSOLE_VERSION,
-  DIRECTOR_SDK_EXPORTS,
+  MISE_MAKER_VERSION,
+  MISE_MAKER_SDK_EXPORTS,
   LEDGER_ALL_SECTIONS,
 } from '../src/shared/capabilities.ts';
 import {
@@ -78,11 +78,11 @@ function diffSimulationRuns(current: SimRunSnapshot, baseline: SimRunSnapshot) {
   };
 }
 
-const ALLOWED_LIVE_RPC_PREFIXES = ['director/', 'bevy/query', 'bevy/get', 'bevy/list'];
+const ALLOWED_LIVE_RPC_PREFIXES = ['mise/', 'bevy/query', 'bevy/get', 'bevy/list'];
 
 export const MCP_TOOL_NAMES = [
-  'director_status',
-  'director_switch_project',
+  'mise_status',
+  'mise_switch_project',
   'review_get_queue',
   'review_inspect_capture',
   'review_mark_addressed',
@@ -97,26 +97,26 @@ export const MCP_TOOL_NAMES = [
   'pipeline_get_rules',
 ] as const;
 
-export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer {
+export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   const server = new McpProtocolServer({
-    name: 'director-console-mcp',
-    version: DIRECTOR_CONSOLE_VERSION,
+    name: 'mise-maker-mcp',
+    version: MISE_MAKER_VERSION,
   });
 
-  // 1. director_status
+  // 1. mise_status
   server.registerTool({
-    name: 'director_status',
+    name: 'mise_status',
     description:
-      'Get the active Director\'s Console project, enabled tabs, open review badge counts, git changes, managed game process state, live engine bridge availability, live perf brief, and all discovered per-game custom tabs (.director/tabs/*.tsx) with their whenToUse hints and MCP readiness.',
+      'Get the active Mise Maker project, enabled tabs, open review badge counts, git changes, managed game process state, live engine bridge availability, live perf brief, and all discovered per-game custom tabs (.mise-maker/tabs/*.tsx) with their whenToUse hints and MCP readiness.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     handler: async () => jsonText(await backend.getStatus()),
   });
 
-  // 2. director_switch_project
+  // 2. mise_switch_project
   server.registerTool({
-    name: 'director_switch_project',
+    name: 'mise_switch_project',
     description:
-      'List discovered game projects or switch Director\'s Console to a specific game repository path (`gameDir`). Call with no `gameDir` to list known projects.',
+      'List discovered game projects or switch Mise Maker to a specific game repository path (`gameDir`). Call with no `gameDir` to list known projects.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -276,7 +276,7 @@ export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer 
   server.registerTool({
     name: 'review_mark_addressed',
     description:
-      'Record your fix summary (and optional verification capture ref) on an open review ledger item and transition edit/redo items to `re-review`. Agents can NEVER approve human verdicts—approval stays strictly with the human in Director\'s Console.',
+      'Record your fix summary (and optional verification capture ref) on an open review ledger item and transition edit/redo items to `re-review`. Agents can NEVER approve human verdicts—approval stays strictly with the human in Mise Maker.',
     inputSchema: {
       type: 'object',
       required: ['section', 'key', 'summary'],
@@ -342,7 +342,7 @@ export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer 
   server.registerTool({
     name: 'game_control',
     description:
-      'Start, stop, restart, check status, or tail runtime stdout/stderr logs for the active game process managed by Director\'s Console (`studio.config.json` -> `commands.play`).',
+      'Start, stop, restart, check status, or tail runtime stdout/stderr logs for the active game process managed by Mise Maker (`studio.config.json` -> `commands.play`).',
     inputSchema: {
       type: 'object',
       required: ['action'],
@@ -428,12 +428,12 @@ export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer 
   server.registerTool({
     name: 'game_live_rpc',
     description:
-      'Call a safe live runtime RPC method on the running game bridge (e.g. `director/get_snapshot`, `director/teleport_camera`, `director/teleport_player`, `director/set_debug`, `director/step_frame`, `director/get_telemetry`, `director/reload_data`, `bevy/query`).',
+      'Call a safe live runtime RPC method on the running game bridge (e.g. `mise/get_snapshot`, `mise/teleport_camera`, `mise/teleport_player`, `mise/set_debug`, `mise/step_frame`, `mise/get_telemetry`, `mise/reload_data`, `bevy/query`).',
     inputSchema: {
       type: 'object',
       required: ['method'],
       properties: {
-        method: { type: 'string', description: 'RPC method name (must start with director/ or bevy/query|get|list).' },
+        method: { type: 'string', description: 'RPC method name (must start with mise/ or bevy/query|get|list).' },
         params: { description: 'Optional JSON params payload for the RPC method.' },
       },
       additionalProperties: false,
@@ -458,7 +458,7 @@ export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer 
   // 9. run_studio_action
   server.registerTool({
     name: 'run_studio_action',
-    description: `Run one of Director's Console's allowlisted local actions: ${ALLOWLISTED_STUDIO_ACTIONS.map((a) => `${a.id} (${a.label})`).join(', ')}. Never executes arbitrary shell commands.`,
+    description: `Run one of Mise Maker's allowlisted local actions: ${ALLOWLISTED_STUDIO_ACTIONS.map((a) => `${a.id} (${a.label})`).join(', ')}. Never executes arbitrary shell commands.`,
     inputSchema: {
       type: 'object',
       required: ['action'],
@@ -639,7 +639,7 @@ export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer 
   server.registerTool({
     name: 'custom_tabs_inspect',
     description:
-      'Inspect and evaluate per-game custom tabs (.director/tabs/*.tsx). Returns tabMeta (including mcp.whenToUse, dataFiles, llmGuidance), esbuild compile errors, browser CustomTabBoundary runtime errors, live custom_reviews[tabId] feedback, an automated mcpReadiness evaluation checklist, and optional computed metrics from _<tab-id>.mcp.ts companions.',
+      'Inspect and evaluate per-game custom tabs (.mise-maker/tabs/*.tsx). Returns tabMeta (including mcp.whenToUse, dataFiles, llmGuidance), esbuild compile errors, browser CustomTabBoundary runtime errors, live custom_reviews[tabId] feedback, an automated mcpReadiness evaluation checklist, and optional computed metrics from _<tab-id>.mcp.ts companions.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -712,7 +712,7 @@ export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer 
       return jsonText({
         tabsDir,
         count: detailed.length,
-        sdkExports: DIRECTOR_SDK_EXPORTS,
+        sdkExports: MISE_MAKER_SDK_EXPORTS,
         tabs: detailed,
       });
     },
@@ -731,13 +731,13 @@ export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer 
   server.setResourceHandlers({
     templates: [
       {
-        uriTemplate: 'director://docs/{filename}',
-        name: 'Director Console Agent Contract Doc',
-        description: 'Read any contract guide in director-console/docs/agent/*.md.',
+        uriTemplate: 'mise-maker://docs/{filename}',
+        name: 'Mise Maker Agent Contract Doc',
+        description: 'Read any contract guide in mise-maker/docs/agent/*.md.',
         mimeType: 'text/markdown',
       },
       {
-        uriTemplate: 'director://custom-tabs/{tabId}',
+        uriTemplate: 'mise-maker://custom-tabs/{tabId}',
         name: 'Per-Game Custom Tab Context',
         description: 'Manifest, tabMeta.mcp guidance, mcpReadiness, open reviews, and optional _<tabId>.mcp.ts computed summary for a custom tab.',
         mimeType: 'application/json',
@@ -746,33 +746,33 @@ export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer 
     list: async (): Promise<McpResourceDefinition[]> => {
       const resources: McpResourceDefinition[] = [
         {
-          uri: 'director://capabilities',
-          name: 'Director Console Capabilities',
-          description: 'Live single-source capability manifest (tabs, actions, ledger sections, @director/sdk exports, custom tabs).',
+          uri: 'mise-maker://capabilities',
+          name: 'Mise Maker Capabilities',
+          description: 'Live single-source capability manifest (tabs, actions, ledger sections, @mise-maker/sdk exports, custom tabs).',
           mimeType: 'application/json',
         },
         {
-          uri: 'director://project/config',
+          uri: 'mise-maker://project/config',
           name: 'Active Project Config & Pipeline',
           description: 'Active studio.config.json and pipeline.config.json for the current game.',
           mimeType: 'application/json',
         },
         {
-          uri: 'director://project/gdd',
+          uri: 'mise-maker://project/gdd',
           name: 'Game Design Document (GAME_DESIGN.md)',
           description: 'Living docs/GAME_DESIGN.md anchor for the active game.',
           mimeType: 'text/markdown',
         },
         {
-          uri: 'director://review/open',
+          uri: 'mise-maker://review/open',
           name: 'Open Review Queue',
           description: 'All open review items across docs/review_ledger.json.',
           mimeType: 'application/json',
         },
         {
-          uri: 'director://sdk/custom-tabs',
-          name: 'Custom Tabs Authoring Kit & Live @director/sdk Exports',
-          description: 'docs/agent/CUSTOM_TABS.md paired with the exact live @director/sdk export list.',
+          uri: 'mise-maker://sdk/custom-tabs',
+          name: 'Custom Tabs Authoring Kit & Live @mise-maker/sdk Exports',
+          description: 'docs/agent/CUSTOM_TABS.md paired with the exact live @mise-maker/sdk export list.',
           mimeType: 'text/markdown',
         },
       ];
@@ -780,19 +780,19 @@ export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer 
       // Auto-register every docs/agent/*.md file so new docs are always discoverable
       for (const docFile of backend.listAgentDocs()) {
         resources.push({
-          uri: `director://docs/${docFile}`,
+          uri: `mise-maker://docs/${docFile}`,
           name: `Agent Doc: ${docFile}`,
-          description: `Director's Console contract guide (${docFile}).`,
+          description: `Mise Maker contract guide (${docFile}).`,
           mimeType: 'text/markdown',
         });
       }
 
-      // Dynamically register every active project's .director/tabs/*.tsx custom tab
+      // Dynamically register every active project's .mise-maker/tabs/*.tsx custom tab
       try {
         const { tabs } = await backend.listCustomTabs();
         for (const tab of tabs) {
           resources.push({
-            uri: `director://custom-tabs/${tab.id}`,
+            uri: `mise-maker://custom-tabs/${tab.id}`,
             name: `Custom Tab: ${tab.label}`,
             description: tab.mcp?.whenToUse
               ? `${tab.description} When to use: ${tab.mcp.whenToUse}`
@@ -807,14 +807,14 @@ export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer 
       return resources;
     },
     read: async (uri: string): Promise<McpResourceContent> => {
-      if (uri === 'director://capabilities') {
+      if (uri === 'mise-maker://capabilities') {
         return {
           uri,
           mimeType: 'application/json',
           text: JSON.stringify(await backend.getCapabilities(), null, 2),
         };
       }
-      if (uri === 'director://project/config') {
+      if (uri === 'mise-maker://project/config') {
         const [status, rules] = await Promise.all([backend.getStatus(), backend.getPipelineRules()]);
         return {
           uri,
@@ -826,7 +826,7 @@ export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer 
           ),
         };
       }
-      if (uri === 'director://project/gdd') {
+      if (uri === 'mise-maker://project/gdd') {
         const design = await backend.getDesignWorkspace();
         return {
           uri,
@@ -834,28 +834,28 @@ export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer 
           text: design.gdd.exists ? design.gdd.content : '# docs/GAME_DESIGN.md not created yet.\n',
         };
       }
-      if (uri === 'director://review/open') {
+      if (uri === 'mise-maker://review/open') {
         return {
           uri,
           mimeType: 'application/json',
           text: JSON.stringify(await backend.getOpenReviewQueue('all'), null, 2),
         };
       }
-      if (uri === 'director://sdk/custom-tabs') {
+      if (uri === 'mise-maker://sdk/custom-tabs') {
         const doc = backend.readAgentDoc('CUSTOM_TABS.md');
-        const header = `<!-- Live @director/sdk exports: ${DIRECTOR_SDK_EXPORTS.join(', ')} -->\n\n`;
+        const header = `<!-- Live @mise-maker/sdk exports: ${MISE_MAKER_SDK_EXPORTS.join(', ')} -->\n\n`;
         return { uri, mimeType: 'text/markdown', text: header + doc };
       }
-      if (uri.startsWith('director://docs/')) {
-        const filename = decodeURIComponent(uri.slice('director://docs/'.length));
+      if (uri.startsWith('mise-maker://docs/')) {
+        const filename = decodeURIComponent(uri.slice('mise-maker://docs/'.length));
         return {
           uri,
           mimeType: 'text/markdown',
           text: backend.readAgentDoc(filename),
         };
       }
-      if (uri.startsWith('director://custom-tabs/')) {
-        const tabId = decodeURIComponent(uri.slice('director://custom-tabs/'.length));
+      if (uri.startsWith('mise-maker://custom-tabs/')) {
+        const tabId = decodeURIComponent(uri.slice('mise-maker://custom-tabs/'.length));
         const { tabs, ledger } = await backend.listCustomTabs();
         const tab = tabs.find((t) => t.id === tabId);
         if (!tab) {
@@ -881,7 +881,7 @@ export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer 
           ),
         };
       }
-      throw Object.assign(new Error(`Unknown Director's Console MCP resource: ${uri}`), { code: -32002 });
+      throw Object.assign(new Error(`Unknown Mise Maker MCP resource: ${uri}`), { code: -32002 });
     },
   });
 
@@ -889,7 +889,7 @@ export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer 
   server.registerPrompt({
     name: 'process_review_queue',
     description:
-      'Process all open human review items across Director\'s Console (assets, captures, tuning, performance, simulations, design, and custom tabs) via MCP.',
+      'Process all open human review items across Mise Maker (assets, captures, tuning, performance, simulations, design, and custom tabs) via MCP.',
     arguments: [
       {
         name: 'section',
@@ -900,16 +900,16 @@ export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer 
     handler: async (args) => {
       const section = args.section?.trim() || 'all';
       return {
-        description: `Process open Director's Console review queue (${section})`,
+        description: `Process open Mise Maker review queue (${section})`,
         messages: [
           {
             role: 'user',
             content: {
               type: 'text',
               text: [
-                `Process the open Director's Console review queue (section: \`${section}\`) using the bundled MCP tools:`,
+                `Process the open Mise Maker review queue (section: \`${section}\`) using the bundled MCP tools:`,
                 '',
-                '1. Call `director_status` to confirm the active project and discover any per-game custom tabs.',
+                '1. Call `mise_status` to confirm the active project and discover any per-game custom tabs.',
                 `2. Call \`review_get_queue({ section: "${section}" })\` and read every open item carefully. Remember Feedback-for-Agent semantics: translate critiques into concrete code, data, or positive asset specifications.`,
                 '3. For any open `capture_reviews`, call `review_inspect_capture` so you visually inspect the cropped PNGs and world/camera/entity metadata.',
                 '4. For any `custom_reviews`, call `custom_tabs_inspect` on that tab to read its `tabMeta.mcp.llmGuidance`, linked `dataFiles`, and any `_<tabId>.mcp.ts` computed summary.',
@@ -928,7 +928,7 @@ export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer 
   server.registerPrompt({
     name: 'author_custom_tab',
     description:
-      'Create or upgrade a per-game custom tab in .director/tabs/<slug>.tsx with full MCP discoverability (tabMeta.mcp + optional _<slug>.mcp.ts summary hook) and self-healing verification.',
+      'Create or upgrade a per-game custom tab in .mise-maker/tabs/<slug>.tsx with full MCP discoverability (tabMeta.mcp + optional _<slug>.mcp.ts summary hook) and self-healing verification.',
     arguments: [
       { name: 'label', description: 'Human tab label (e.g. "Deck Curve").', required: true },
       { name: 'purpose', description: 'What the tab should visualize, edit, and review.', required: true },
@@ -937,20 +937,20 @@ export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer 
       const label = args.label?.trim() || 'Custom Lab';
       const purpose = args.purpose?.trim() || 'Inspect and tune core game data with live review ledger feedback.';
       return {
-        description: `Author custom Director's Console tab: ${label}`,
+        description: `Author custom Mise Maker tab: ${label}`,
         messages: [
           {
             role: 'user',
             content: {
               type: 'text',
               text: [
-                `Create a per-game custom Director's Console tab named **${label}**.`,
+                `Create a per-game custom Mise Maker tab named **${label}**.`,
                 '',
                 `**Purpose:** ${purpose}`,
                 '',
                 '## Workflow',
-                '1. Read `director://sdk/custom-tabs` and call `game_data({ operation: "list" })` to see the exact `@director/sdk` exports and game data files.',
-                '2. Write `.director/tabs/<slug>.tsx` importing ONLY from `react` and `@director/sdk`.',
+                '1. Read `mise-maker://sdk/custom-tabs` and call `game_data({ operation: "list" })` to see the exact `@mise-maker/sdk` exports and game data files.',
+                '2. Write `.mise-maker/tabs/<slug>.tsx` importing ONLY from `react` and `@mise-maker/sdk`.',
                 '3. Populate `export const tabMeta` with rich MCP metadata so future LLM sessions automatically discover when to use this tab:',
                 '   ```ts',
                 '   export const tabMeta = {',
@@ -967,7 +967,7 @@ export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer 
                 '   };',
                 '   ```',
                 '4. Wire `useCustomReview(tabMeta.id, ctx.ledgerApi)` so human feedback persists into `docs/review_ledger.json`.',
-                '5. If the tab computes domain outliers, curves, or health metrics that would help an LLM, also create a lightweight pure-TS companion `.director/tabs/_<slug>.mcp.ts` exporting `export async function summarize(ctx) { ... }`.',
+                '5. If the tab computes domain outliers, curves, or health metrics that would help an LLM, also create a lightweight pure-TS companion `.mise-maker/tabs/_<slug>.mcp.ts` exporting `export async function summarize(ctx) { ... }`.',
                 '6. Call `custom_tabs_inspect({ tabId: "<slug>", includeSummary: true })` to verify zero compile/runtime errors, `mcpReadiness.ready === true`, and clean companion summary output. Fix any reported errors before finishing.',
               ].join('\n'),
             },
@@ -982,7 +982,7 @@ export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer 
     description:
       'Sync docs/GAME_DESIGN.md and produce quest-log-sized, evidence-backed design audit suggestions in docs/design_audit.json.',
     handler: async () => ({
-      description: 'Run structured Director\'s Console Design Audit',
+      description: 'Run structured Mise Maker Design Audit',
       messages: [
         {
           role: 'user',
@@ -990,7 +990,7 @@ export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer 
             type: 'text',
             text: [
               'Run a structured Design Audit for the active project:',
-              '1. Read `director://docs/DESIGN_AUDIT.md`, `director://project/gdd`, and call `director_status` + `game_data({ operation: "list" })`.',
+              '1. Read `mise-maker://docs/DESIGN_AUDIT.md`, `mise-maker://project/gdd`, and call `mise_status` + `game_data({ operation: "list" })`.',
               '2. Inspect the current codebase, `data/`, `assets/`, and recent captures via `review_inspect_capture`.',
               '3. Respect any previously dismissed suggestions in `docs/design_audit.json`—do not re-suggest intentional design choices.',
               '4. Update `docs/design_audit.json` with concrete, quest-log-sized (~1–4 hour) suggestions tied to real files.',
@@ -1004,7 +1004,7 @@ export function createDirectorMcpServer(backend: McpBackend): McpProtocolServer 
   server.registerPrompt({
     name: 'triage_performance',
     description:
-      'Profile and optimize frame times, hitch spikes, and asset/VRAM budgets using Director\'s Console Performance tab and MCP.',
+      'Profile and optimize frame times, hitch spikes, and asset/VRAM budgets using Mise Maker Performance tab and MCP.',
     handler: async () => ({
       description: 'Triage game performance and asset budgets',
       messages: [

@@ -9,7 +9,7 @@ Supports a `.zip` archive, a local directory, or a single file, applies optional
 finishing using `<game-dir>/pipeline.config.json` (`none`, `pixelize`, `pack-spritesheet`,
 or `audio-dsp`), records provenance in `<game-dir>/assets/provenance.json`, regenerates
 `<game-dir>/assets/CREDITS.md`, and runs `asset_review.py scan` so imported assets appear
-immediately in the Director's Console Asset Review Gate.
+immediately in the Mise Maker Asset Review Gate.
 """
 
 from __future__ import annotations
@@ -136,7 +136,7 @@ def ingest_files(
     ingested: list[str] = []
     now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
-    with tempfile.TemporaryDirectory(prefix="director_ingest_") as td:
+    with tempfile.TemporaryDirectory(prefix="mise_ingest_") as td:
         files = collect_source_files(source, glob_pattern, Path(td))
         if not files:
             raise ValueError(f"No matching media files found in {source} (glob='{glob_pattern}').")

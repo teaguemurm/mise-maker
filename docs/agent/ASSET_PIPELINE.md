@@ -1,6 +1,6 @@
-# Director's Console — Bring-Your-Own Asset Pipeline Contract
+# Mise Maker — Bring-Your-Own Asset Pipeline Contract
 
-Director's Console ships **universal finishing, pack-ingest, and review tools** (`pixelize.py`, `pack_spritesheet.py`, `gen_audio.py`, `ingest_pack.py`) and leaves **asset generation providers** completely up to each game repo.
+Mise Maker ships **universal finishing, pack-ingest, and review tools** (`pixelize.py`, `pack_spritesheet.py`, `gen_audio.py`, `ingest_pack.py`) and leaves **asset generation providers** completely up to each game repo.
 
 Any coding agent can use this contract to scaffold a custom, project-local asset pipeline inside `<game-dir>/scripts/` wired cleanly to `<game-dir>/pipeline.config.json` and the **Asset Review Gate**.
 
@@ -9,7 +9,7 @@ Any coding agent can use this contract to scaffold a custom, project-local asset
 ## 1. Where Custom Pipeline Code Lives
 
 - **Game Repo (`<game-dir>/scripts/`):** Put provider-specific generators here (e.g., `scripts/gen_image.mjs`, `scripts/gen_sfx.py`, `scripts/asset_pipeline.py`) plus `.env.example` documenting required API keys or local endpoints. **Never commit secrets** (ensure `.env` is gitignored).
-- **Director's Console (`director-console/addons/python-finishing/`):** Optional `uv`/Python post-processing scripts you can invoke from your own generators so every asset—whether hand-drawn, CC0, purchased, or AI-generated—shares the same palette, sprite grid, loudness, and provenance format.
+- **Mise Maker (`mise-maker/addons/python-finishing/`):** Optional `uv`/Python post-processing scripts you can invoke from your own generators so every asset—whether hand-drawn, CC0, purchased, or AI-generated—shares the same palette, sprite grid, loudness, and provenance format.
 
 ---
 
@@ -62,13 +62,13 @@ When you set up a generator for a project, update `pipeline.config.json` → `ta
 
 ---
 
-## 3. Optional Finishing Layer (`director-console/addons/python-finishing/`)
+## 3. Optional Finishing Layer (`mise-maker/addons/python-finishing/`)
 
 Pipe raw outputs from **any** upstream source through these optional `uv`/Python tools (or call equivalents in your project's own runtime):
 
 ### Pixelization, Palette Lock & Matte Cutout (`pixelize.py`)
 ```bash
-uv run <director-console>/addons/python-finishing/pixelize.py \
+uv run <mise-maker>/addons/python-finishing/pixelize.py \
   --input /tmp/raw_hero.png \
   --output assets/textures/hero.png \
   --size 64 --colors 16 --dither none \
@@ -78,7 +78,7 @@ uv run <director-console>/addons/python-finishing/pixelize.py \
 
 ### Foot-Anchored Sprite Sheet Packing (`pack_spritesheet.py`)
 ```bash
-uv run <director-console>/addons/python-finishing/pack_spritesheet.py \
+uv run <mise-maker>/addons/python-finishing/pack_spritesheet.py \
   --input /tmp/raw_walk_frames.png \
   --output assets/sprites/hero_walk.png \
   --cell-w 48 --cell-h 48 --cols 4 --foot-margin 2 --target-height 36 \
@@ -89,20 +89,20 @@ uv run <director-console>/addons/python-finishing/pack_spritesheet.py \
 Requires `ffmpeg` on `PATH` and `uv`:
 ```bash
 # Finish a one-shot SFX or seamless music loop using presets from pipeline.config.json
-STUDIO_GAME_DIR=. uv run <director-console>/addons/python-finishing/gen_audio.py finish \
+STUDIO_GAME_DIR=. uv run <mise-maker>/addons/python-finishing/gen_audio.py finish \
   --input /tmp/raw_slash.wav \
   --output assets/audio/sword_slash.ogg \
   --preset whoosh_light
 
 # Promote a winning multi-seed candidate from assets/_staging/ into assets/audio/
-STUDIO_GAME_DIR=. uv run <director-console>/addons/python-finishing/gen_audio.py promote \
+STUDIO_GAME_DIR=. uv run <mise-maker>/addons/python-finishing/gen_audio.py promote \
   --candidate assets/_staging/sword_slash_c2.ogg \
   --output assets/audio/sword_slash.ogg
 ```
 
 ### Pack Ingest, Provenance & Auto-`CREDITS.md` (`ingest_pack.py`)
 ```bash
-uv run <director-console>/addons/python-finishing/ingest_pack.py \
+uv run <mise-maker>/addons/python-finishing/ingest_pack.py \
   --game-dir . \
   --source ~/Downloads/kenney_pack.zip \
   --target-subdir textures \
@@ -115,12 +115,12 @@ Also runnable directly from **Settings → Python Finishing Add-On → Import Pa
 
 ## 4. Review Gate, Staging & Revision Contract
 
-1. **In-Place Replacement:** Always overwrite the canonical path under `assets/` when revising an asset (never append `_v2` / `_final`). Director's Console hashes every file with SHA-256 and automatically transitions modified `redo` / `edit` items to **`re-review`** while preserving `previous_notes`.
+1. **In-Place Replacement:** Always overwrite the canonical path under `assets/` when revising an asset (never append `_v2` / `_final`). Mise Maker hashes every file with SHA-256 and automatically transitions modified `redo` / `edit` items to **`re-review`** while preserving `previous_notes`.
 2. **Multi-Candidate Staging (`assets/_staging/`):** When generating multiple audio or image takes for A/B auditioning, save candidates as:
    - `assets/_staging/<canonical_stem>_c1.<ext>`
    - `assets/_staging/<canonical_stem>_c2.<ext>`
-   Director's Console groups `_c1`/`_c2` side-by-side inside the **Asset Review Gate** so the user can pick a winner and promote it with one click.
-3. **Preserve Raw Originals (Recommended):** Keep high-res un-pixelized PNGs or un-mastered WAVs in a gitignored cache (e.g. `~/.cache/director-assets/raw/<project>/` or `<game-dir>/.cache/raw/`) so **Re-Finish / Cutout** and audio re-EQ never suffer generational loss.
+   Mise Maker groups `_c1`/`_c2` side-by-side inside the **Asset Review Gate** so the user can pick a winner and promote it with one click.
+3. **Preserve Raw Originals (Recommended):** Keep high-res un-pixelized PNGs or un-mastered WAVs in a gitignored cache (e.g. `~/.cache/mise-maker-assets/raw/<project>/` or `<game-dir>/.cache/raw/`) so **Re-Finish / Cutout** and audio re-EQ never suffer generational loss.
 4. **Feedback-for-Agent Semantics:** Never paste raw user review notes (e.g. *"too noisy, remove the glow"*) verbatim into generative prompts—translate critiques into positive physical descriptions, style references, or finishing parameter adjustments.
 
 ---

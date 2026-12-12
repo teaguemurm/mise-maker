@@ -5,7 +5,7 @@
     "units/vanguard.png": {
       "source_type": "generated",
       "license": "Generated-In-House",
-      "author": "Director's Console Generator Pipeline",
+      "author": "Mise Maker Generator Pipeline",
       "pack_name": "Hexbound Procedural Emblem Generator",
       "source_url": "",
       "attribution_required": false,
@@ -15,7 +15,7 @@
     "units/arcanist.png": {
       "source_type": "generated",
       "license": "Generated-In-House",
-      "author": "Director's Console Generator Pipeline",
+      "author": "Mise Maker Generator Pipeline",
       "pack_name": "Hexbound Procedural Emblem Generator",
       "source_url": "",
       "attribution_required": false,
@@ -25,7 +25,7 @@
     "units/skirmisher.png": {
       "source_type": "generated",
       "license": "Generated-In-House",
-      "author": "Director's Console Generator Pipeline",
+      "author": "Mise Maker Generator Pipeline",
       "pack_name": "Hexbound Procedural Emblem Generator",
       "source_url": "",
       "attribution_required": false,
@@ -35,7 +35,7 @@
     "cards/ember_lance.png": {
       "source_type": "generated",
       "license": "Generated-In-House",
-      "author": "Director's Console Generator Pipeline",
+      "author": "Mise Maker Generator Pipeline",
       "pack_name": "Hexbound Procedural Card Art Generator",
       "source_url": "",
       "attribution_required": false,
@@ -45,7 +45,7 @@
     "cards/iron_aegis.png": {
       "source_type": "generated",
       "license": "Generated-In-House",
-      "author": "Director's Console Generator Pipeline",
+      "author": "Mise Maker Generator Pipeline",
       "pack_name": "Hexbound Procedural Card Art Generator",
       "source_url": "",
       "attribution_required": false,
@@ -55,7 +55,7 @@
     "cards/gale_step.png": {
       "source_type": "generated",
       "license": "Generated-In-House",
-      "author": "Director's Console Generator Pipeline",
+      "author": "Mise Maker Generator Pipeline",
       "pack_name": "Hexbound Procedural Card Art Generator",
       "source_url": "",
       "attribution_required": false,
@@ -65,7 +65,7 @@
     "textures/hex_stone.png": {
       "source_type": "generated",
       "license": "Generated-In-House",
-      "author": "Director's Console Generator Pipeline",
+      "author": "Mise Maker Generator Pipeline",
       "pack_name": "Hexbound Procedural Tile Generator",
       "source_url": "",
       "attribution_required": false,
@@ -75,7 +75,7 @@
     "audio/card_play.wav": {
       "source_type": "procedural-dsp",
       "license": "Generated-In-House",
-      "author": "Director's Console Generator Pipeline",
+      "author": "Mise Maker Generator Pipeline",
       "pack_name": "FFmpeg DSP + gen_audio.py finish (ui)",
       "source_url": "",
       "attribution_required": false,
@@ -85,7 +85,7 @@
     "audio/hex_move.wav": {
       "source_type": "procedural-dsp",
       "license": "Generated-In-House",
-      "author": "Director's Console Generator Pipeline",
+      "author": "Mise Maker Generator Pipeline",
       "pack_name": "FFmpeg DSP + gen_audio.py finish (ui)",
       "source_url": "",
       "attribution_required": false,
@@ -95,7 +95,7 @@
     "audio/attack_hit.wav": {
       "source_type": "procedural-dsp",
       "license": "Generated-In-House",
-      "author": "Director's Console Generator Pipeline",
+      "author": "Mise Maker Generator Pipeline",
       "pack_name": "FFmpeg DSP + gen_audio.py finish (impact_dry)",
       "source_url": "",
       "attribution_required": false,

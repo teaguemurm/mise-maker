@@ -80,7 +80,7 @@ export const HotkeyHelpModal: React.FC<HotkeyHelpModalProps> = ({ open, onClose 
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <strong style={{ fontSize: 15 }}>Director&apos;s Console Keyboard Shortcuts</strong>
+          <strong style={{ fontSize: 15 }}>Mise Maker Keyboard Shortcuts</strong>
           <button onClick={onClose}>Close <span className="kbd">Esc</span></button>
         </div>
         <div style={{ color: 'var(--text-muted)', fontSize: 12, marginBottom: 14 }}>

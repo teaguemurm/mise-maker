@@ -247,7 +247,7 @@ export function useCustomReview(tabId: string, ledgerApi: ReviewLedgerApi): UseC
   return { reviews, getReview, setVerdict };
 }
 
-export interface DirectorSdkRuntime {
+export interface MiseMakerSdkRuntime {
   React: typeof React;
   jsxRuntime: typeof jsxRuntime;
   SplitInspector: typeof SplitInspector;
@@ -270,13 +270,13 @@ export interface DirectorSdkRuntime {
 
 declare global {
   interface Window {
-    __DIRECTOR_SDK__?: DirectorSdkRuntime;
+    __MISE_MAKER_SDK__?: MiseMakerSdkRuntime;
   }
 }
 
-export function registerDirectorSdkGlobal(): void {
+export function registerMiseMakerSdkGlobal(): void {
   if (typeof window === 'undefined') return;
-  window.__DIRECTOR_SDK__ = {
+  window.__MISE_MAKER_SDK__ = {
     React,
     jsxRuntime,
     SplitInspector,

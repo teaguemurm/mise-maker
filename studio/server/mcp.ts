@@ -2,7 +2,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { HttpProxyMcpBackend } from './mcpBackend.ts';
-import { createDirectorMcpServer } from './mcpServer.ts';
+import { createMiseMcpServer } from './mcpServer.ts';
 
 function parseArg(argv: string[], flag: string): string | undefined {
   for (let i = 0; i < argv.length; i++) {
@@ -15,7 +15,7 @@ function parseArg(argv: string[], flag: string): string | undefined {
 const argv = process.argv.slice(2);
 const apiUrl = (
   parseArg(argv, '--api-url') ||
-  process.env.DIRECTOR_API_URL ||
+  process.env.MISE_API_URL ||
   'http://127.0.0.1:4174'
 ).replace(/\/+$/, '');
 const explicitGameDirRaw = parseArg(argv, '--game-dir') || process.env.STUDIO_GAME_DIR;
@@ -24,10 +24,10 @@ const gameDir = explicitGameDirRaw
   : null;
 
 const backend = new HttpProxyMcpBackend({ apiUrl, gameDir });
-const mcpServer = createDirectorMcpServer(backend);
+const mcpServer = createMiseMcpServer(backend);
 
 // Subscribe to sidecar custom-tabs SSE so connected MCP clients receive
-// notifications/resources/list_changed whenever .director/tabs/*.tsx changes.
+// notifications/resources/list_changed whenever .mise-maker/tabs/*.tsx changes.
 let sseReq: http.ClientRequest | null = null;
 let reconnectTimer: NodeJS.Timeout | null = null;
 let closed = false;

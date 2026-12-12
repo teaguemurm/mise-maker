@@ -1,8 +1,8 @@
-# Director's Console — Optional Design Self-Analysis Contract
+# Mise Maker — Optional Design Self-Analysis Contract
 
 > **Advisory Posture:** Automated design evaluations are no replacement for good taste, critical thinking, and playtesting (both yourself and with others). This optional module is simply an assistant to help developers articulate, pressure-test, and realize their own vision.
 
-When a project opts into the **Design Audit** module (`"design"` in `studio.config.json` → `tabs`), Director's Console and any coding agent share three files inside `<game-dir>/docs/`:
+When a project opts into the **Design Audit** module (`"design"` in `studio.config.json` → `tabs`), Mise Maker and any coding agent share three files inside `<game-dir>/docs/`:
 
 ---
 
@@ -32,7 +32,7 @@ Optional per-game JSON file overriding the built-in universal defaults. Each cat
   ]
 }
 ```
-Developers can edit, disable, or add game-specific categories directly in Director's Console.
+Developers can edit, disable, or add game-specific categories directly in Mise Maker.
 
 *Attribution:* Universal default heuristics are inspired by Wyatt Cheng (`@candlesan`) via `gamedev-wisdom` (distilled by Melodyver / TinySpaceGames).
 
@@ -40,7 +40,7 @@ Developers can edit, disable, or add game-specific categories directly in Direct
 
 ## 3. Structured Audit Output (`docs/design_audit.json`)
 
-When the user pastes an **Audit Prompt** from Director's Console:
+When the user pastes an **Audit Prompt** from Mise Maker:
 1. Read `docs/GAME_DESIGN.md` (if present), core gameplay code, declarative `data/`, `assets/`, and recent `docs/captures/`.
 2. Respect any **previously dismissed suggestions** listed in the prompt — treat them as intentional design decisions and do not re-suggest them.
 3. Write concrete, **quest-log-sized suggestions** (~1–4 hour implementable tasks — never vague advice like *"improve feel"* or *"fix balance"*) into `docs/design_audit.json`:
@@ -78,4 +78,4 @@ When the user pastes an **Audit Prompt** from Director's Console:
 }
 ```
 
-Director's Console watches `docs/design_audit.json` live via SSE. When the developer **Accepts** (and optionally edits) a suggestion, it syncs into `docs/review_ledger.json` (`design_reviews`) and appears in **Copy Review Prompt**.
+Mise Maker watches `docs/design_audit.json` live via SSE. When the developer **Accepts** (and optionally edits) a suggestion, it syncs into `docs/review_ledger.json` (`design_reviews`) and appears in **Copy Review Prompt**.

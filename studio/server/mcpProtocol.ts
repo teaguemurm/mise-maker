@@ -201,7 +201,7 @@ export class McpProtocolServer {
           },
           serverInfo: this.serverInfo,
           instructions:
-            'Director\'s Console MCP connects you directly to the active game studio sidecar. Call `director_status` first to discover the active project, enabled modules, open review counts, and per-game custom tabs (`.director/tabs/*.tsx`). Never approve human verdicts—use `review_mark_addressed` after verifying fixes.',
+            'Mise Maker MCP connects you directly to the active game studio sidecar. Call `mise_status` first to discover the active project, enabled modules, open review counts, and per-game custom tabs (`.mise-maker/tabs/*.tsx`). Never approve human verdicts—use `review_mark_addressed` after verifying fixes.',
         };
       } else if (method === 'ping') {
         result = {};
@@ -325,7 +325,7 @@ export class McpProtocolServer {
         'Cache-Control': 'no-cache, no-transform',
         Connection: 'keep-alive',
       });
-      res.write(': director-console-mcp stream ready\n\n');
+      res.write(': mise-maker-mcp stream ready\n\n');
       this.sseClients.add(res);
       req.on('close', () => {
         this.sseClients.delete(res);

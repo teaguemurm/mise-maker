@@ -158,7 +158,7 @@ export function buildDraftGddPrompt(opts: {
     '  4. **Systems & Readability**',
     '  5. **Current Milestone & Focus** (including explicit "Not Yet" non-goals)',
     '  6. **Parking Lot (Shelved Ideas)**',
-    '- Mark any inferred intentions clearly so I can edit them directly in Director’s Console.',
+    '- Mark any inferred intentions clearly so I can edit them directly in Mise Maker.',
   ].join('\n');
 }
 
@@ -204,7 +204,7 @@ export function buildDesignAuditPrompt(opts: BuildDesignAuditPromptOptions): str
   const parked = (opts.previousAudit?.suggestions || []).filter((s) => s.decision === 'parked');
   const designAuditDoc = opts.toolRoot
     ? `${opts.toolRoot}/docs/agent/DESIGN_AUDIT.md`
-    : 'director-console/docs/agent/DESIGN_AUDIT.md';
+    : 'mise-maker/docs/agent/DESIGN_AUDIT.md';
 
   const lines: string[] = [
     `# Game Design Self-Analysis Audit: ${opts.title}`,
@@ -259,7 +259,7 @@ export function buildDesignAuditPrompt(opts: BuildDesignAuditPromptOptions): str
 
   lines.push(
     '## Required Output: Write `docs/design_audit.json`',
-    'Write your structured evaluation directly to `docs/design_audit.json` (Director’s Console watches this file and will hot-reload it live).',
+    'Write your structured evaluation directly to `docs/design_audit.json` (Mise Maker watches this file and will hot-reload it live).',
     '',
     '### Suggestion Quality Rules ("Quest-Log Grain")',
     '- **No vague advice:** Never write *"improve game feel"* or *"rebalance enemies"*. Every suggestion must be a concrete, implementable ~1–4 hour task (e.g., *"Snap attack start pose on frame 1 of click and shift anticipation into follow-through"* or *"Replace raw 20% crit roll in `combat.ts` with a 5-slot shuffle bag"*).',
@@ -301,7 +301,7 @@ export function buildDesignAuditPrompt(opts: BuildDesignAuditPromptOptions): str
     '}',
     '```',
     '',
-    'After writing `docs/design_audit.json`, reply with a brief 3–5 bullet summary and invite me to review, tailor, accept, park, or dismiss the suggestions in Director’s Console.'
+    'After writing `docs/design_audit.json`, reply with a brief 3–5 bullet summary and invite me to review, tailor, accept, park, or dismiss the suggestions in Mise Maker.'
   );
 
   return lines.join('\n').trim() + '\n';

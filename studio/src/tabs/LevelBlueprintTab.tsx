@@ -1329,7 +1329,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
               <div style={{ display: 'flex', gap: 5, borderTop: '1px solid var(--border-subtle)', paddingTop: 8 }}>
                 <button
                   disabled={!bevyApi.connected}
-                  onClick={() => void bevyApi.callRpc('director/teleport_camera', { follow_player: true })}
+                  onClick={() => void bevyApi.callRpc('mise/teleport_camera', { follow_player: true })}
                   style={{ flex: 1, justifyContent: 'center', fontSize: 11 }}
                 >
                   Follow Player

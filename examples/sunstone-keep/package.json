@@ -1,0 +1,20 @@
+{
+  "name": "sunstone-keep",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Sunstone Keep (3D) — TypeScript + Three.js flagship demo microgame for Mise Maker",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5184",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0"
+  }
+}

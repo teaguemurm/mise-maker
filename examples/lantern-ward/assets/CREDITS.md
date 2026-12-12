@@ -3,7 +3,7 @@
 Generated automatically from `assets/provenance.json`.
 
 ## Lantern Ward Hero Art (Pixelized)
-- **Author:** Director's Console Generator + pixelize.py
+- **Author:** Mise Maker Generator + pixelize.py
 - **License:** `Generated-In-House`
 - **Assets (2):** `portraits/mara_innkeeper.png`, `portraits/relic_lantern.png`
 

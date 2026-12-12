@@ -24,17 +24,27 @@
   "dataFormat": "json",
   "commands": {
     "play": [
-      "node",
-      "play.mjs"
+      "npm",
+      "run",
+      "dev",
+      "--",
+      "--port",
+      "5184"
+    ],
+    "linter": [
+      "npm",
+      "run",
+      "typecheck"
     ],
     "verify": [
-      "node",
-      "-e",
-      "const fs=require('fs'); for (const f of ['data/scenes/courtyard.json','data/tuning.json']) JSON.parse(fs.readFileSync(f,'utf8')); console.log('Sunstone Keep 3D JSON smoke check OK');"
+      "npm",
+      "run",
+      "typecheck"
     ]
   },
   "demo": {
     "assetStrategy": "open-source",
-    "tagline": "3D CC0 low-poly diorama (Kenney Mini Dungeon) · 3D Scene Gizmos, Live Sync & .glb Asset Preview"
+    "stack": "three",
+    "tagline": "TypeScript + Three.js · 3D Scene Gizmos, Live SSE Sync, .glb Asset Preview & Captures"
   }
 }

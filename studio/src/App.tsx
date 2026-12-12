@@ -3,6 +3,7 @@ import { AttachProjectModal } from './design/AttachProjectModal.tsx';
 import { HotkeyHelpModal } from './design/HotkeyHelpModal.tsx';
 import { NewGameModal } from './design/NewGameModal.tsx';
 import { RemoveProjectModal } from './design/RemoveProjectModal.tsx';
+import { ResetDemoModal } from './design/ResetDemoModal.tsx';
 import { StudioShell } from './design/StudioShell.tsx';
 import { useBevyRemote } from './design/useBevyRemote.ts';
 import { useCustomTabs } from './design/useCustomTabs.ts';
@@ -17,6 +18,7 @@ import type {
   CommandResult,
   ProjectSummary,
   RemoveProjectResponse,
+  ResetDemoResponse,
   StudioConfig,
 } from './shared/types.ts';
 import { resolveActiveTabs } from './tabs/registry.ts';
@@ -29,6 +31,7 @@ interface StudioWorkspaceProps {
   onOpenNewGame: () => void;
   onOpenAttachProject: () => void;
   onRequestRemoveProject: (project: ProjectSummary) => void;
+  onRequestResetDemo: (project: ProjectSummary) => void;
   updateCaptureConfig: (patch: Partial<CaptureHotkeyConfig>) => Promise<void>;
   updateTabsConfig: (tabs: string[]) => Promise<void>;
 }
@@ -41,6 +44,7 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   onOpenNewGame,
   onOpenAttachProject,
   onRequestRemoveProject,
+  onRequestResetDemo,
   updateCaptureConfig,
   updateTabsConfig,
 }) => {
@@ -140,6 +144,7 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         onOpenNewGame={onOpenNewGame}
         onOpenAttachProject={onOpenAttachProject}
         onRequestRemoveProject={onRequestRemoveProject}
+        onRequestResetDemo={onRequestResetDemo}
         onOpenHotkeys={() => setHotkeysOpen(true)}
         onRunAction={runAction}
         runningAction={runningAction}
@@ -187,6 +192,8 @@ export const App: React.FC = () => {
   const [newGameOpen, setNewGameOpen] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<ProjectSummary | null>(null);
+  const [resetDemoTarget, setResetDemoTarget] = useState<ProjectSummary | null>(null);
+  const [workspaceResetNonce, setWorkspaceResetNonce] = useState(0);
   const projectsApi = useProjects();
 
   useEffect(() => {
@@ -195,13 +202,13 @@ export const App: React.FC = () => {
       .then((payload: StudioConfig | { active?: boolean; config?: StudioConfig | null } | null) => {
         if (payload && 'active' in payload && payload.active === false) {
           setConfig(null);
-          document.title = "Director's Console";
+          document.title = "Mise Maker";
         } else if (payload && 'project' in payload) {
           setConfig(payload);
-          document.title = `${payload.title} — Director's Console`;
+          document.title = `${payload.title} — Mise Maker`;
         } else {
           setConfig(null);
-          document.title = "Director's Console";
+          document.title = "Mise Maker";
         }
       })
       .catch(() => {
@@ -279,7 +286,7 @@ export const App: React.FC = () => {
       const nextCfg = await projectsApi.switchProject(gameDir);
       if (nextCfg) {
         setConfig(nextCfg);
-        document.title = `${nextCfg.title} — Director's Console`;
+        document.title = `${nextCfg.title} — Mise Maker`;
       }
     },
     [projectsApi]
@@ -287,17 +294,24 @@ export const App: React.FC = () => {
 
   const handleAttachedProject = useCallback((nextCfg: StudioConfig) => {
     setConfig(nextCfg);
-    document.title = `${nextCfg.title} — Director's Console`;
+    document.title = `${nextCfg.title} — Mise Maker`;
   }, []);
 
   const handleRemovedProject = useCallback((res: RemoveProjectResponse) => {
     if (res.wasActive) {
       setConfig(res.config);
-      document.title = res.config ? `${res.config.title} — Director's Console` : "Director's Console";
+      document.title = res.config ? `${res.config.title} — Mise Maker` : "Mise Maker";
     }
   }, []);
 
-  const workspaceKey = config ? config.gameDir || config.project : 'launcher';
+  const handleResetDemo = useCallback((res: ResetDemoResponse) => {
+    if (res.wasActive && res.config) {
+      setConfig(res.config);
+      setWorkspaceResetNonce((n) => n + 1);
+    }
+  }, []);
+
+  const workspaceKey = config ? `${config.gameDir || config.project}::${workspaceResetNonce}` : 'launcher';
 
   return (
     <>
@@ -313,18 +327,19 @@ export const App: React.FC = () => {
             fontSize: 13,
           }}
         >
-          Loading Director&apos;s Console…
+          Loading Mise Maker…
         </div>
       ) : config ? (
         <StudioWorkspace
           key={workspaceKey}
           config={config}
           projectsApi={projectsApi}
-          modalOpen={newGameOpen || attachOpen || Boolean(removeTarget)}
+          modalOpen={newGameOpen || attachOpen || Boolean(removeTarget) || Boolean(resetDemoTarget)}
           onSwitchProject={handleSwitchProject}
           onOpenNewGame={() => setNewGameOpen(true)}
           onOpenAttachProject={() => setAttachOpen(true)}
           onRequestRemoveProject={(p) => setRemoveTarget(p)}
+          onRequestResetDemo={(p) => setResetDemoTarget(p)}
           updateCaptureConfig={updateCaptureConfig}
           updateTabsConfig={updateTabsConfig}
         />
@@ -335,6 +350,7 @@ export const App: React.FC = () => {
           onOpenAttachProject={() => setAttachOpen(true)}
           onSwitchProject={handleSwitchProject}
           onRequestRemoveProject={(p) => setRemoveTarget(p)}
+          onRequestResetDemo={(p) => setResetDemoTarget(p)}
         />
       )}
       <NewGameModal
@@ -356,6 +372,12 @@ export const App: React.FC = () => {
         onClose={() => setRemoveTarget(null)}
         projectsApi={projectsApi}
         onRemoved={handleRemovedProject}
+      />
+      <ResetDemoModal
+        project={resetDemoTarget}
+        onClose={() => setResetDemoTarget(null)}
+        projectsApi={projectsApi}
+        onReset={handleResetDemo}
       />
     </>
   );

@@ -1,18 +1,18 @@
-# Director's Console — Custom Tab Authoring Kit
+# Mise Maker — Custom Tab Authoring Kit
 
-Director's Console is designed to **mutate to fit each game**. Instead of editing `director-console` core code, create game-specific React + TypeScript tabs right inside the game repo:
+Mise Maker is designed to **mutate to fit each game**. Instead of editing `mise-maker` core code, create game-specific React + TypeScript tabs right inside the game repo:
 
 ```
-<game-dir>/.director/tabs/<tab-id>.tsx
+<game-dir>/.mise-maker/tabs/<tab-id>.tsx
 ```
 
-The sidecar watches `<game-dir>/.director/tabs/`, compiles each `.tsx` file on demand with `esbuild`, and **hot-reloads the tab live** into the running studio UI. Any compile or runtime error is caught inside an error boundary with a one-click **Copy Error for Agent** button.
+The sidecar watches `<game-dir>/.mise-maker/tabs/`, compiles each `.tsx` file on demand with `esbuild`, and **hot-reloads the tab live** into the running studio UI. Any compile or runtime error is caught inside an error boundary with a one-click **Copy Error for Agent** button.
 
 ---
 
 ## 1. File Conventions
 
-- **Location:** `<game-dir>/.director/tabs/<slug>.tsx` (lowercase letters, digits, `-`, `_`, e.g. `deck-balancer.tsx`).
+- **Location:** `<game-dir>/.mise-maker/tabs/<slug>.tsx` (lowercase letters, digits, `-`, `_`, e.g. `deck-balancer.tsx`).
 - **Helpers:** Files prefixed with `_` (e.g. `_formulas.ts`) or ending in `.test.ts` are ignored as tabs, and can be imported relatively (`import { calcDps } from './_formulas'`).
 - **Required exports:**
   1. `export const tabMeta = { id, label, description }`
@@ -20,9 +20,9 @@ The sidecar watches `<game-dir>/.director/tabs/`, compiles each `.tsx` file on d
 
 ---
 
-## 2. `@director/sdk` API
+## 2. `@mise-maker/sdk` API
 
-Import React hooks from `'react'` and Studio primitives/hooks from `'@director/sdk'`:
+Import React hooks from `'react'` and Studio primitives/hooks from `'@mise-maker/sdk'`:
 
 ```ts
 import React, { useMemo, useState } from 'react';
@@ -35,7 +35,7 @@ import {
   useGameData,     // Read/save any JSON/RON/TOML/YAML file under data/
   useCustomReview, // Read/write persistent feedback in docs/review_ledger.json -> custom_reviews[tabId]
   assetUrl,        // Build safe image/audio URL: assetUrl('textures/card.png')
-} from '@director/sdk';
+} from '@mise-maker/sdk';
 ```
 
 ### `useGameData<T>(initialPath?)`
@@ -74,8 +74,8 @@ Best for cards, items, enemies, abilities, quests, or loot tables:
 
 ```tsx
 import React, { useMemo, useState } from 'react';
-import { SplitInspector, VerdictPanel, useCustomReview, useGameData } from '@director/sdk';
-import type { StudioTabContext } from '@director/sdk';
+import { SplitInspector, VerdictPanel, useCustomReview, useGameData } from '@mise-maker/sdk';
+import type { StudioTabContext } from '@mise-maker/sdk';
 
 export const tabMeta = {
   id: 'item-triage',
@@ -161,8 +161,8 @@ Best for bespoke boards, room layouts, shader/sprite previews, or spatial hitbox
 
 ```tsx
 import React, { useState } from 'react';
-import { CanvasStage, SplitInspector, VerdictPanel, assetUrl, useCustomReview, useGameData } from '@director/sdk';
-import type { StudioTabContext } from '@director/sdk';
+import { CanvasStage, SplitInspector, VerdictPanel, assetUrl, useCustomReview, useGameData } from '@mise-maker/sdk';
+import type { StudioTabContext } from '@mise-maker/sdk';
 
 export const tabMeta = {
   id: 'board-inspector',
@@ -224,8 +224,8 @@ Best for card/unit efficiency curves, DPS-vs-cost outliers, or economy progressi
 
 ```tsx
 import React, { useMemo, useState } from 'react';
-import { DeltaBadge, ScatterPlot, SortableTable, SplitInspector, VerdictPanel, useCustomReview, useGameData } from '@director/sdk';
-import type { StudioTabContext } from '@director/sdk';
+import { DeltaBadge, ScatterPlot, SortableTable, SplitInspector, VerdictPanel, useCustomReview, useGameData } from '@mise-maker/sdk';
+import type { StudioTabContext } from '@mise-maker/sdk';
 
 export const tabMeta = {
   id: 'curve-audit',
@@ -307,7 +307,7 @@ export default function CurveAuditTab(ctx: StudioTabContext) {
 
 ## 4. MCP Discoverability & Evaluation (`tabMeta.mcp` + `_<id>.mcp.ts`)
 
-Director's Console automatically exposes every custom tab to connected LLMs via its bundled MCP server (`director://custom-tabs/<id>`, `director_status`, and `custom_tabs_inspect`). Whenever you create or update a custom tab, make it **MCP-ready**:
+Mise Maker automatically exposes every custom tab to connected LLMs via its bundled MCP server (`mise-maker://custom-tabs/<id>`, `mise_status`, and `custom_tabs_inspect`). Whenever you create or update a custom tab, make it **MCP-ready**:
 
 ### 1. Populate `tabMeta.mcp`
 ```ts
@@ -324,12 +324,12 @@ export const tabMeta = {
   },
 };
 ```
-Even if `dataFiles` is omitted, Director's Console statically infers files passed to `useGameData('...')` and tracks whether `useCustomReview(...)` is wired.
+Even if `dataFiles` is omitted, Mise Maker statically infers files passed to `useGameData('...')` and tracks whether `useCustomReview(...)` is wired.
 
-### 2. Optional Computed Summary Companion (`.director/tabs/_<id>.mcp.ts`)
+### 2. Optional Computed Summary Companion (`.mise-maker/tabs/_<id>.mcp.ts`)
 If your tab computes domain metrics (outliers, economy ratios, curves, lint counts) that an LLM should query without parsing React JSX, add a sibling pure-TypeScript file prefixed with `_`:
 ```ts
-// .director/tabs/_deck-curve.mcp.ts
+// .mise-maker/tabs/_deck-curve.mcp.ts
 export async function summarize(ctx: {
   gameDir: string;
   dataDir: string;
@@ -343,7 +343,7 @@ export async function summarize(ctx: {
   return { cardCount: cardsDoc?.cards?.length ?? 0 };
 }
 ```
-Because the file begins with `_`, it is ignored as a standalone UI tab and automatically discovered and executed on demand by `custom_tabs_inspect` and `director://custom-tabs/<id>`.
+Because the file begins with `_`, it is ignored as a standalone UI tab and automatically discovered and executed on demand by `custom_tabs_inspect` and `mise-maker://custom-tabs/<id>`.
 
 ### 3. Evaluate & Self-Heal Before Finishing
 Call `custom_tabs_inspect({ tabId: "<slug>", includeSummary: true })` (or `GET http://127.0.0.1:4174/api/custom-tabs`) and confirm:

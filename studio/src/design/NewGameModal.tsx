@@ -760,7 +760,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                 >
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4 }}>
                     <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      Leave unchecked to start clean — you can toggle these anytime in Settings or let your agent author tailored tabs in <span className="mono">.director/tabs/*.tsx</span>.
+                      Leave unchecked to start clean — you can toggle these anytime in Settings or let your agent author tailored tabs in <span className="mono">.mise-maker/tabs/*.tsx</span>.
                     </span>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, alignItems: 'center' }}>
                       {OPTIONAL_TABS.map((t) => {

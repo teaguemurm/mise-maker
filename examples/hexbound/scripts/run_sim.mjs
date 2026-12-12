@@ -6,10 +6,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const unitsData = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'units.json'), 'utf-8'));
 const cardsData = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'cards.json'), 'utf-8'));
 
-const label = process.env.DIRECTOR_SIM_LABEL || 'live_run';
-const seedCount = Math.max(5, Math.min(200, Number(process.env.DIRECTOR_SIM_SEEDS || 25)));
+const label = process.env.MISE_MAKER_SIM_LABEL || 'live_run';
+const seedCount = Math.max(5, Math.min(200, Number(process.env.MISE_MAKER_SIM_SEEDS || 25)));
 const outPath =
-  process.env.DIRECTOR_SIM_OUT ||
+  process.env.MISE_MAKER_SIM_OUT ||
   path.join(ROOT, 'docs', 'simulations', `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}_${label.replace(/[^a-zA-Z0-9_-]/g, '_')}.json`);
 
 function mulberry32(seed) {

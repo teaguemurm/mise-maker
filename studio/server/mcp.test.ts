@@ -15,7 +15,7 @@ import {
   writeLedgerAtomic,
 } from './ledger.ts';
 import { HttpProxyMcpBackend, InProcessSidecarBackend } from './mcpBackend.ts';
-import { createDirectorMcpServer, MCP_TOOL_NAMES } from './mcpServer.ts';
+import { createMiseMcpServer, MCP_TOOL_NAMES } from './mcpServer.ts';
 import { LivePerfBuffer } from './perf.ts';
 import { discoverProjects } from './projects.ts';
 
@@ -43,7 +43,7 @@ function makeInProcessMcp(gameDir: string) {
     broadcastCaptureUpdate: () => {},
     apiPort: 4174,
   });
-  return { server: createDirectorMcpServer(backend), backend, getCtx: () => ctx, cache };
+  return { server: createMiseMcpServer(backend), backend, getCtx: () => ctx, cache };
 }
 
 test('MCP Streamable HTTP handles initialize, tools/list, resources/list, and Hexbound custom tab summary', async () => {
@@ -74,7 +74,7 @@ test('MCP Streamable HTTP handles initialize, tools/list, resources/list, and He
     const sessionId = initResp.headers.get('mcp-session-id');
     assert.ok(sessionId, 'expected Mcp-Session-Id header');
     const initJson = (await initResp.json()) as { result: { serverInfo: { name: string } } };
-    assert.equal(initJson.result.serverInfo.name, 'director-console-mcp');
+    assert.equal(initJson.result.serverInfo.name, 'mise-maker-mcp');
 
     // tools/list
     const toolsResp = await fetch(url, {
@@ -88,7 +88,7 @@ test('MCP Streamable HTTP handles initialize, tools/list, resources/list, and He
       assert.ok(names.includes(expected), `missing tool ${expected}`);
     }
 
-    // director_status surfaces deck-curve custom tab + MCP readiness
+    // mise_status surfaces deck-curve custom tab + MCP readiness
     const statusResp = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Mcp-Session-Id': sessionId },
@@ -96,7 +96,7 @@ test('MCP Streamable HTTP handles initialize, tools/list, resources/list, and He
         jsonrpc: '2.0',
         id: 3,
         method: 'tools/call',
-        params: { name: 'director_status', arguments: {} },
+        params: { name: 'mise_status', arguments: {} },
       }),
     });
     const statusJson = (await statusResp.json()) as {
@@ -105,7 +105,7 @@ test('MCP Streamable HTTP handles initialize, tools/list, resources/list, and He
     const status = JSON.parse(statusJson.result.content[0].text);
     assert.equal(status.config.project, 'hexbound');
     const deckTab = status.customTabs.find((t: { id: string }) => t.id === 'deck-curve');
-    assert.ok(deckTab, 'expected deck-curve custom tab in director_status');
+    assert.ok(deckTab, 'expected deck-curve custom tab in mise_status');
     assert.equal(deckTab.mcpReady, true);
     assert.equal(deckTab.hasMcpCompanion, true);
     assert.ok(deckTab.whenToUse.includes('card'));
@@ -141,11 +141,11 @@ test('MCP Streamable HTTP handles initialize, tools/list, resources/list, and He
       result: { resources: Array<{ uri: string }> };
     };
     const uris = resListJson.result.resources.map((r) => r.uri);
-    assert.ok(uris.includes('director://capabilities'));
-    assert.ok(uris.includes('director://sdk/custom-tabs'));
-    assert.ok(uris.includes('director://docs/MCP.md'));
-    assert.ok(uris.includes('director://docs/PERFORMANCE.md'));
-    assert.ok(uris.includes('director://custom-tabs/deck-curve'));
+    assert.ok(uris.includes('mise-maker://capabilities'));
+    assert.ok(uris.includes('mise-maker://sdk/custom-tabs'));
+    assert.ok(uris.includes('mise-maker://docs/MCP.md'));
+    assert.ok(uris.includes('mise-maker://docs/PERFORMANCE.md'));
+    assert.ok(uris.includes('mise-maker://custom-tabs/deck-curve'));
 
     const resReadResp = await fetch(url, {
       method: 'POST',
@@ -154,7 +154,7 @@ test('MCP Streamable HTTP handles initialize, tools/list, resources/list, and He
         jsonrpc: '2.0',
         id: 6,
         method: 'resources/read',
-        params: { uri: 'director://custom-tabs/deck-curve' },
+        params: { uri: 'mise-maker://custom-tabs/deck-curve' },
       }),
     });
     const resReadJson = (await resReadResp.json()) as {
@@ -225,12 +225,12 @@ test('MCP stdio loop, inline capture crop images, performance_inspect, runtime e
     writeLedgerAtomic(ledgerPath, ledger);
 
     // Seed a custom tab missing mcp.whenToUse and report a runtime error
-    const customDir = path.join(tmpDir, '.director', 'tabs');
+    const customDir = path.join(tmpDir, '.mise-maker', 'tabs');
     fs.mkdirSync(customDir, { recursive: true });
     fs.writeFileSync(
       path.join(customDir, 'quick-view.tsx'),
       `import React from 'react';
-import { useGameData } from '@director/sdk';
+import { useGameData } from '@mise-maker/sdk';
 export const tabMeta = { id: 'quick-view', label: 'Quick View', description: 'Inspect movement' };
 export default function QuickView() { useGameData('movement.json'); return <div>hi</div>; }`
     );
@@ -376,7 +376,7 @@ test('new and attached project agent docs include MCP workflow and tabMeta.mcp e
       toolRoot: TOOL_ROOT,
     });
     const agentsMd = fs.readFileSync(path.join(newDir, 'AGENTS.md'), 'utf-8');
-    const customReadme = fs.readFileSync(path.join(newDir, '.director', 'README.md'), 'utf-8');
+    const customReadme = fs.readFileSync(path.join(newDir, '.mise-maker', 'README.md'), 'utf-8');
     assert.ok(agentsMd.includes('http://127.0.0.1:4174/mcp'));
     assert.ok(agentsMd.includes('tabMeta.mcp'));
     assert.ok(agentsMd.includes('custom_tabs_inspect'));
@@ -394,7 +394,7 @@ test('new and attached project agent docs include MCP workflow and tabMeta.mcp e
       dataDir: 'data',
       toolRoot: TOOL_ROOT,
     });
-    const attachDoc = fs.readFileSync(path.join(attachDir, 'docs', 'DIRECTOR_CONSOLE.md'), 'utf-8');
+    const attachDoc = fs.readFileSync(path.join(attachDir, 'docs', 'MISE_MAKER.md'), 'utf-8');
     assert.ok(attachDoc.includes('http://127.0.0.1:4174/mcp'));
     assert.ok(attachDoc.includes('tabMeta.mcp'));
     assert.ok(attachDoc.includes('custom_tabs_inspect'));

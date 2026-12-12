@@ -3,8 +3,8 @@ import path from 'node:path';
 import {
   ALLOWLISTED_STUDIO_ACTIONS,
   BUILTIN_TABS_META,
-  DIRECTOR_CONSOLE_VERSION,
-  DIRECTOR_SDK_EXPORTS,
+  MISE_MAKER_VERSION,
+  MISE_MAKER_SDK_EXPORTS,
   LEDGER_ALL_SECTIONS,
 } from '../src/shared/capabilities.ts';
 import type {
@@ -79,12 +79,12 @@ export interface CapabilitiesPayload {
   builtinTabs: typeof BUILTIN_TABS_META;
   allowlistedActions: typeof ALLOWLISTED_STUDIO_ACTIONS;
   ledgerSections: typeof LEDGER_ALL_SECTIONS;
-  sdkExports: typeof DIRECTOR_SDK_EXPORTS;
+  sdkExports: typeof MISE_MAKER_SDK_EXPORTS;
   agentDocs: string[];
   customTabs: CustomTabManifest[];
 }
 
-export interface DirectorStatusPayload {
+export interface MiseStatusPayload {
   mode: 'in-process' | 'sidecar-proxy' | 'offline-disk';
   sidecarUrl?: string;
   active: boolean;
@@ -110,7 +110,7 @@ export interface DirectorStatusPayload {
 
 export interface McpBackend {
   getToolRoot(): string;
-  getStatus(): Promise<DirectorStatusPayload>;
+  getStatus(): Promise<MiseStatusPayload>;
   getCapabilities(): Promise<CapabilitiesPayload>;
   listProjects(): Promise<ProjectsListPayload>;
   switchProject(gameDir: string): Promise<{ config: StudioConfig; projects: ProjectsListPayload }>;
@@ -211,7 +211,7 @@ function readLocalInventorySummary(gameDir: string) {
 function summarizeCustomTabsForStatus(
   tabs: CustomTabManifest[],
   ledger: ReviewLedger
-): DirectorStatusPayload['customTabs'] {
+): MiseStatusPayload['customTabs'] {
   return tabs.map((t) => {
     const reviews = ledger.custom_reviews?.[t.id] || {};
     let openReviewCount = 0;
@@ -269,7 +269,7 @@ export class InProcessSidecarBackend implements McpBackend {
     const ctx = this.h.getCtx();
     if (!ctx) {
       throw new Error(
-        'No active game project selected in Director\'s Console. Call `director_switch_project` with a gameDir or select a project in the Studio UI.'
+        'No active game project selected in Mise Maker. Call `mise_switch_project` with a gameDir or select a project in the Studio UI.'
       );
     }
     return ctx;
@@ -279,7 +279,7 @@ export class InProcessSidecarBackend implements McpBackend {
     const ctx = this.h.getCtx();
     const customTabs = ctx ? (await listCustomTabs(ctx)).tabs : [];
     return {
-      version: DIRECTOR_CONSOLE_VERSION,
+      version: MISE_MAKER_VERSION,
       toolRoot: this.getToolRoot(),
       active: Boolean(ctx),
       project: ctx
@@ -295,13 +295,13 @@ export class InProcessSidecarBackend implements McpBackend {
       builtinTabs: BUILTIN_TABS_META,
       allowlistedActions: ALLOWLISTED_STUDIO_ACTIONS,
       ledgerSections: LEDGER_ALL_SECTIONS,
-      sdkExports: DIRECTOR_SDK_EXPORTS,
+      sdkExports: MISE_MAKER_SDK_EXPORTS,
       agentDocs: listAgentDocsOnDisk(this.getToolRoot()),
       customTabs,
     };
   }
 
-  async getStatus(): Promise<DirectorStatusPayload> {
+  async getStatus(): Promise<MiseStatusPayload> {
     const ctx = this.h.getCtx();
     if (!ctx) {
       return {
@@ -314,7 +314,7 @@ export class InProcessSidecarBackend implements McpBackend {
         bevyOnline: false,
         livePerf: null,
         customTabs: [],
-        hint: 'Director\'s Console is in launcher mode. Call `director_switch_project` to activate a project.',
+        hint: 'Mise Maker is in launcher mode. Call `mise_switch_project` to activate a project.',
       };
     }
 
@@ -323,7 +323,7 @@ export class InProcessSidecarBackend implements McpBackend {
     const [changes, customRes, bevyResp] = await Promise.all([
       getChangesSummary(ctx, cache),
       listCustomTabs(ctx),
-      callBevyRemote(ctx, 'director/get_snapshot').catch(
+      callBevyRemote(ctx, 'mise/get_snapshot').catch(
         (): BrpProxyResponse => ({ connected: false, url: ctx.config.bevyRemoteUrl })
       ),
     ]);
@@ -423,7 +423,7 @@ export class InProcessSidecarBackend implements McpBackend {
   }) {
     const ctx = this.requireCtx();
     if (opts.camera) {
-      const tele = await callBevyRemote(ctx, 'director/teleport_camera', {
+      const tele = await callBevyRemote(ctx, 'mise/teleport_camera', {
         x: opts.camera.x,
         y: opts.camera.y,
         ...(opts.camera.zoom !== undefined ? { zoom: opts.camera.zoom } : {}),
@@ -570,7 +570,7 @@ export class HttpProxyMcpBackend implements McpBackend {
   private syncedGameDir = false;
 
   constructor(opts: { apiUrl?: string; gameDir?: string | null } = {}) {
-    this.apiUrl = (opts.apiUrl || process.env.DIRECTOR_API_URL || 'http://127.0.0.1:4174').replace(/\/+$/, '');
+    this.apiUrl = (opts.apiUrl || process.env.MISE_API_URL || 'http://127.0.0.1:4174').replace(/\/+$/, '');
     this.preferredGameDir = opts.gameDir ? path.resolve(opts.gameDir) : null;
   }
 
@@ -642,7 +642,7 @@ export class HttpProxyMcpBackend implements McpBackend {
   private getOfflineCtx(): ResolvedStudioContext {
     if (!this.preferredGameDir) {
       throw new Error(
-        `Director's Console sidecar is offline (${this.apiUrl}) and no --game-dir / STUDIO_GAME_DIR was provided. Start Director's Console with \`npm start\` or pass --game-dir <path> for read-only disk fallback.`
+        `Mise Maker sidecar is offline (${this.apiUrl}) and no --game-dir / STUDIO_GAME_DIR was provided. Start Mise Maker with \`npm start\` or pass --game-dir <path> for read-only disk fallback.`
       );
     }
     return loadStudioContextForDir(this.preferredGameDir);
@@ -650,7 +650,7 @@ export class HttpProxyMcpBackend implements McpBackend {
 
   private requireSidecarOnlineError(feature: string): never {
     throw new Error(
-      `Director's Console sidecar is offline (${this.apiUrl}). \`${feature}\` requires the live sidecar—start Director's Console with \`npm start\` first.`
+      `Mise Maker sidecar is offline (${this.apiUrl}). \`${feature}\` requires the live sidecar—start Mise Maker with \`npm start\` first.`
     );
   }
 
@@ -667,7 +667,7 @@ export class HttpProxyMcpBackend implements McpBackend {
     }
     const customTabs = ctx ? (await listCustomTabs(ctx)).tabs : [];
     return {
-      version: DIRECTOR_CONSOLE_VERSION,
+      version: MISE_MAKER_VERSION,
       toolRoot: TOOL_ROOT,
       active: Boolean(ctx),
       project: ctx
@@ -683,13 +683,13 @@ export class HttpProxyMcpBackend implements McpBackend {
       builtinTabs: BUILTIN_TABS_META,
       allowlistedActions: ALLOWLISTED_STUDIO_ACTIONS,
       ledgerSections: LEDGER_ALL_SECTIONS,
-      sdkExports: DIRECTOR_SDK_EXPORTS,
+      sdkExports: MISE_MAKER_SDK_EXPORTS,
       agentDocs: listAgentDocsOnDisk(TOOL_ROOT),
       customTabs,
     };
   }
 
-  async getStatus(): Promise<DirectorStatusPayload> {
+  async getStatus(): Promise<MiseStatusPayload> {
     if (await this.ensureProjectSynced()) {
       const cfgRes = await this.fetchSidecar<StudioConfig | { active: false; config: null }>('/api/config');
       if (cfgRes.online) {
@@ -704,7 +704,7 @@ export class HttpProxyMcpBackend implements McpBackend {
             bevyOnline: false,
             livePerf: null,
             customTabs: [],
-            hint: 'Director\'s Console is running in launcher mode. Call `director_switch_project` to activate a project.',
+            hint: 'Mise Maker is running in launcher mode. Call `mise_switch_project` to activate a project.',
           };
         }
         const config = cfgRes.data as StudioConfig;
@@ -759,7 +759,7 @@ export class HttpProxyMcpBackend implements McpBackend {
       bevyOnline: false,
       livePerf: null,
       customTabs: summarizeCustomTabsForStatus(customRes.tabs, ledger),
-      hint: `Sidecar (${this.apiUrl}) is offline; running in read-only disk fallback mode. Start Director's Console with \`npm start\` for live captures, game process control, and SSE UI sync.`,
+      hint: `Sidecar (${this.apiUrl}) is offline; running in read-only disk fallback mode. Start Mise Maker with \`npm start\` for live captures, game process control, and SSE UI sync.`,
     };
   }
 
@@ -879,7 +879,7 @@ export class HttpProxyMcpBackend implements McpBackend {
       this.requireSidecarOnlineError('capture_snap');
     }
     if (opts.camera) {
-      const tele = await this.liveRpc('director/teleport_camera', {
+      const tele = await this.liveRpc('mise/teleport_camera', {
         x: opts.camera.x,
         y: opts.camera.y,
         ...(opts.camera.zoom !== undefined ? { zoom: opts.camera.zoom } : {}),

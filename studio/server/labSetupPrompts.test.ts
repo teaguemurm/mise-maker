@@ -27,22 +27,22 @@ const MOCK_CONFIG: StudioConfig = {
 describe('centralized labSetupPrompts & genre kickoff contracts', () => {
   it('generates project-aware setup prompts and multi-mode actions for every optional lab', () => {
     for (const id of ['simulations', 'balance', 'combat', 'narrative', 'levels', 'sprites', 'design', 'performance']) {
-      const bundle = buildLabSetupBundle(id, MOCK_CONFIG, '/tmp/director-console');
+      const bundle = buildLabSetupBundle(id, MOCK_CONFIG, '/tmp/mise-maker');
       assert.equal(bundle.labId, id);
       assert.ok(bundle.primaryPrompt.includes('Starlight Tactics'));
       assert.ok(bundle.actions.length >= 1);
       if (bundle.contractDocRel) {
-        assert.ok(bundle.primaryPrompt.includes(`/tmp/director-console/${bundle.contractDocRel}`));
+        assert.ok(bundle.primaryPrompt.includes(`/tmp/mise-maker/${bundle.contractDocRel}`));
       }
     }
 
-    const combatBundle = buildLabSetupBundle('combat', MOCK_CONFIG, '/tmp/director-console');
+    const combatBundle = buildLabSetupBundle('combat', MOCK_CONFIG, '/tmp/mise-maker');
     assert.equal(combatBundle.actions.length, 2);
 
-    const levelsBundle = buildLabSetupBundle('levels', MOCK_CONFIG, '/tmp/director-console');
+    const levelsBundle = buildLabSetupBundle('levels', MOCK_CONFIG, '/tmp/mise-maker');
     assert.equal(levelsBundle.actions.length, 4);
 
-    const perfBundle = buildLabSetupBundle('performance', MOCK_CONFIG, '/tmp/director-console');
+    const perfBundle = buildLabSetupBundle('performance', MOCK_CONFIG, '/tmp/mise-maker');
     assert.equal(perfBundle.actions.length, 3);
     assert.equal(perfBundle.contractDocRel, 'docs/agent/PERFORMANCE.md');
   });
@@ -54,7 +54,7 @@ describe('centralized labSetupPrompts & genre kickoff contracts', () => {
     req.tabs = ['assets', 'balance', 'simulations', 'levels'];
     const prompt = buildKickoffPrompt(req, {
       gameDir: '/tmp/games/starlight',
-      toolRoot: '/tmp/director-console',
+      toolRoot: '/tmp/mise-maker',
     });
     assert.match(prompt, /SIMULATIONS\.md/);
     assert.match(prompt, /WORLD_GRID\.md/);
@@ -64,7 +64,7 @@ describe('centralized labSetupPrompts & genre kickoff contracts', () => {
     req.sourcing.allow_ai_generation = true;
     const aiPrompt = buildKickoffPrompt(req, {
       gameDir: '/tmp/games/starlight',
-      toolRoot: '/tmp/director-console',
+      toolRoot: '/tmp/mise-maker',
     });
     assert.match(aiPrompt, /ASSET_PIPELINE\.md/);
   });
@@ -76,10 +76,10 @@ describe('centralized labSetupPrompts & genre kickoff contracts', () => {
         recipeId: recipe.id,
         config: MOCK_CONFIG,
         customTools: 'Gemini API + ElevenLabs',
-        toolRoot: '/tmp/director-console',
+        toolRoot: '/tmp/mise-maker',
       });
       assert.ok(prompt.includes('Starlight Tactics'));
-      assert.ok(prompt.includes('/tmp/director-console/docs/agent/ASSET_PIPELINE.md'));
+      assert.ok(prompt.includes('/tmp/mise-maker/docs/agent/ASSET_PIPELINE.md'));
       assert.ok(prompt.includes('Gemini API + ElevenLabs'));
       assert.ok(prompt.includes(recipe.label));
     }

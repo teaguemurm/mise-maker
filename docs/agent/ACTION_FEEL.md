@@ -1,4 +1,4 @@
-# Director's Console — Action & Feel Lab Contract
+# Mise Maker — Action & Feel Lab Contract
 
 When `"combat"` (**Action & Feel Lab**) is enabled in `studio.config.json` → `tabs`, it supports two complementary modes — use either or both depending on your game:
 

@@ -1011,7 +1011,7 @@ export const DesignAuditTab: React.FC<StudioTabContext> = ({
           <div>
             <strong style={{ fontSize: 16 }}>Design Self-Analysis for {config.title}</strong>
             <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 4, lineHeight: 1.5 }}>
-              Run structured, vision-aligned design evaluations using your own coding agent. No API key is needed inside Director’s Console.
+              Run structured, vision-aligned design evaluations using your own coding agent. No API key is needed inside Mise Maker.
             </div>
           </div>
 
@@ -1266,7 +1266,7 @@ export const DesignAuditTab: React.FC<StudioTabContext> = ({
             <div>
               <strong style={{ fontSize: 14.5 }}>Living Game Design Document</strong>
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                Shared anchor for both Director’s Console and your coding agent (<span className="mono">docs/GAME_DESIGN.md</span>).
+                Shared anchor for both Mise Maker and your coding agent (<span className="mono">docs/GAME_DESIGN.md</span>).
               </div>
             </div>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>

@@ -321,10 +321,10 @@ export async function runAllowlistedCommand(
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+$/, '').replace('T', '_');
     const suggestedOut = path.join(simDir, `${stamp}_${rawLabel}.json`);
     const r = await runSpawn(cmd, args, ctx.gameDir, {
-      DIRECTOR_SIM_LABEL: rawLabel,
-      DIRECTOR_SIM_SEEDS: String(seeds),
-      DIRECTOR_SIM_SUITE: suite,
-      DIRECTOR_SIM_OUT: suggestedOut,
+      MISE_MAKER_SIM_LABEL: rawLabel,
+      MISE_MAKER_SIM_SEEDS: String(seeds),
+      MISE_MAKER_SIM_SUITE: suite,
+      MISE_MAKER_SIM_OUT: suggestedOut,
       STUDIO_GAME_DIR: ctx.gameDir,
     });
     return { action, ok: r.exitCode === 0, ...r, extra: { suggestedOut } };
@@ -350,9 +350,9 @@ export async function runAllowlistedCommand(
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+$/, '').replace('T', '_');
     const suggestedOut = path.join(perfDir, `${stamp}_${rawLabel}.json`);
     const r = await runSpawn(cmd, args, ctx.gameDir, {
-      DIRECTOR_PERF_LABEL: rawLabel,
-      DIRECTOR_PERF_DURATION_S: String(durationS),
-      DIRECTOR_PERF_OUT: suggestedOut,
+      MISE_MAKER_PERF_LABEL: rawLabel,
+      MISE_MAKER_PERF_DURATION_S: String(durationS),
+      MISE_MAKER_PERF_OUT: suggestedOut,
       STUDIO_GAME_DIR: ctx.gameDir,
     });
     return { action, ok: r.exitCode === 0, ...r, extra: { suggestedOut } };

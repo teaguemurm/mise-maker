@@ -1,8 +1,8 @@
-# Director's Console — World & Scene Editor Contract (2D & 3D)
+# Mise Maker — World & Scene Editor Contract (2D & 3D)
 
-**World & Scene** (`levels`) is an always-on **Core Workspace** in Director's Console. It lets humans directly move, rotate, scale, duplicate, delete, and edit basic scalar/enum/asset properties of placed objects in **both 2D and 3D games** without round-tripping through an LLM — while keeping **Spatial Review Pins** (`level_pins`) and **Entity Feedback** (`level_entity_reviews`) right alongside for structural changes that belong to the coding agent.
+**World & Scene** (`levels`) is an always-on **Core Workspace** in Mise Maker. It lets humans directly move, rotate, scale, duplicate, delete, and edit basic scalar/enum/asset properties of placed objects in **both 2D and 3D games** without round-tripping through an LLM — while keeping **Spatial Review Pins** (`level_pins`) and **Entity Feedback** (`level_entity_reviews`) right alongside for structural changes that belong to the coding agent.
 
-Director's Console auto-detects four declarative spatial schemas under `data/{scenes,levels,maps,boards,stages}/*.{json,ron,tmj,ldtk}`:
+Mise Maker auto-detects four declarative spatial schemas under `data/{scenes,levels,maps,boards,stages}/*.{json,ron,tmj,ldtk}`:
 
 ---
 
@@ -116,4 +116,4 @@ When dragging objects or editing properties in **World & Scene**, the sidecar br
     if (msg.type === 'data_saved') reloadSceneFromDisk();
   };
   ```
-- **Rust + Bevy (`bevy_remote`):** Optionally handle `director/set_transform` for live drag preview and `director/reload_data` on Save.
+- **Rust + Bevy (`bevy_remote`):** Optionally handle `mise/set_transform` for live drag preview and `mise/reload_data` on Save.

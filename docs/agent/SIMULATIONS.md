@@ -1,6 +1,6 @@
-# Director's Console — Monte Carlo & Simulation Lab Contract
+# Mise Maker — Monte Carlo & Simulation Lab Contract
 
-When a project enables `"simulations"` in `studio.config.json` → `tabs`, Director's Console watches `<game-dir>/docs/simulations/*.json` live over SSE and provides:
+When a project enables `"simulations"` in `studio.config.json` → `tabs`, Mise Maker watches `<game-dir>/docs/simulations/*.json` live over SSE and provides:
 - **Overview & Automated Outlier Alerts**
 - **Entities Scatter Plot & Pairwise Matchup Heatmaps**
 - **Scenarios, Strategy Pairs, Distributions & Driver Breakdowns**
@@ -21,11 +21,11 @@ When a project enables `"simulations"` in `studio.config.json` → `tabs`, Direc
   }
 }
 ```
-When clicked from the **▶ Run Sim** button in Director's Console, the sidecar executes `commands.simulate` with safe environment variables:
-- `DIRECTOR_SIM_LABEL` — human-readable run label (e.g. `baseline`, `nerf_archer`)
-- `DIRECTOR_SIM_SEEDS` — requested seed count (e.g. `25`)
-- `DIRECTOR_SIM_SUITE` — optional suite filter (e.g. `all` or `duels,campaign`)
-- `DIRECTOR_SIM_OUT` — suggested output path inside `docs/simulations/`
+When clicked from the **▶ Run Sim** button in Mise Maker, the sidecar executes `commands.simulate` with safe environment variables:
+- `MISE_MAKER_SIM_LABEL` — human-readable run label (e.g. `baseline`, `nerf_archer`)
+- `MISE_MAKER_SIM_SEEDS` — requested seed count (e.g. `25`)
+- `MISE_MAKER_SIM_SUITE` — optional suite filter (e.g. `all` or `duels,campaign`)
+- `MISE_MAKER_SIM_OUT` — suggested output path inside `docs/simulations/`
 
 ---
 

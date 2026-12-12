@@ -1,6 +1,6 @@
 # Flagship Stack Blueprint — Rust + Bevy
 
-**Rust + Bevy** is Director's Console's native flagship stack: high-performance 2D/3D rendering, native filesystem captures, hot-reloadable declarative data, optional zero-Bevy schema validation, and optional live `bevy_remote` RPC inspection.
+**Rust + Bevy** is Mise Maker's native flagship stack: high-performance 2D/3D rendering, native filesystem captures, hot-reloadable declarative data, optional zero-Bevy schema validation, and optional live `bevy_remote` RPC inspection.
 
 ---
 
@@ -20,8 +20,8 @@ Start lean with JSON data files (zero codec boilerplate) and graduate to a multi
 │   ├── GAME_DESIGN.md
 │   ├── captures/           # Native PNG + .meta.json playtest screenshots
 │   └── review_ledger.json
-├── .director/
-│   └── tabs/               # Game-specific custom Director's Console tabs (*.tsx)
+├── .mise-maker/
+│   └── tabs/               # Game-specific custom Mise Maker tabs (*.tsx)
 └── src/                    # (or crates/game_data + crates/game_app)
 ```
 
@@ -32,7 +32,7 @@ Start lean with JSON data files (zero codec boilerplate) and graduate to a multi
 Read `capture.silentHotkey` (default `Backslash`) and `capture.pauseHotkey` (default `F10`) from `studio.config.json` (or default to `KeyCode::Backslash` / `KeyCode::F10`):
 - Trigger Bevy's built-in `Screenshot::primary_window()` saved to `docs/captures/playtest_<timestamp>.png`.
 - Write a companion `docs/captures/playtest_<timestamp>.meta.json` containing `{ captured_at, source: "hotkey", paused_on_capture, level_id, room_id, camera: { x, y, zoom }, viewport: { width, height }, player, entities }`.
-- Director's Console watches `docs/captures/` via `fs.watch` and pops new frames into the **Captures** tab automatically with screen-to-world coordinate projection.
+- Mise Maker watches `docs/captures/` via `fs.watch` and pops new frames into the **Captures** tab automatically with screen-to-world coordinate projection.
 
 ---
 
@@ -45,7 +45,7 @@ Read `capture.silentHotkey` (default `Backslash`) and `capture.pauseHotkey` (def
    - Keep schemas in a zero-Bevy `crates/game_data` crate so `cargo test -p game_data` finishes in < 1s.
    - Expose a tiny `data_codec` binary implementing `ron2json <kind> <path>` and `json2ron <kind> <path>` configured under `studio.config.json` → `codec`.
 3. **Live Bevy Remote Protocol (`bevy_remote`, `http://127.0.0.1:15702`):**
-   - Enable `RemotePlugin` + `RemoteHttpPlugin` and expose `director/get_snapshot`, `director/teleport_camera`, `director/teleport_player`, `director/set_debug`, `director/step_frame`, `director/capture_view`, `director/reload_data`, and optional `director/set_transform` (for real-time WYSIWYG drag preview from Director's Console's 2D/3D **World & Scene** editor).
+   - Enable `RemotePlugin` + `RemoteHttpPlugin` and expose `mise/get_snapshot`, `mise/teleport_camera`, `mise/teleport_player`, `mise/set_debug`, `mise/step_frame`, `mise/capture_view`, `mise/reload_data`, and optional `mise/set_transform` (for real-time WYSIWYG drag preview from Mise Maker's 2D/3D **World & Scene** editor).
    - Keep this opt-in—don't add BRP plumbing until the core prototype is fun.
 
 ---
@@ -53,5 +53,5 @@ Read `capture.silentHotkey` (default `Backslash`) and `capture.pauseHotkey` (def
 ## 4. Verification Checklist Before Human Playtest
 
 1. Run `cargo test` (data invariants, reachability/overlap checks, asset path validation).
-2. Confirm `cargo run` launches cleanly from Director's Console's **▶ Play** button.
+2. Confirm `cargo run` launches cleanly from Mise Maker's **▶ Play** button.
 3. If `--capture-views` is wired, run it and visually inspect the generated frames in `docs/captures/`.

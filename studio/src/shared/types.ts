@@ -217,6 +217,7 @@ export interface StudioConfig {
   };
   demo?: {
     assetStrategy?: 'open-source' | 'generated' | 'mixed';
+    stack?: NewGameEngine;
     tagline?: string;
   };
   gameDir?: string;
@@ -424,7 +425,7 @@ export interface EnemiesFile {
   enemies: EnemyDef[];
 }
 
-export interface DirectorDebugState {
+export interface MiseDebugState {
   god_mode: boolean;
   show_gizmos: boolean;
   paused: boolean;
@@ -433,7 +434,7 @@ export interface DirectorDebugState {
 export interface BevySnapshot {
   level_id: string;
   camera: { x: number; y: number; zoom: number };
-  debug?: DirectorDebugState;
+  debug?: MiseDebugState;
   player?: {
     x: number;
     y: number;
@@ -642,6 +643,7 @@ export interface ProjectSummary {
   active: boolean;
   lastOpenedAt?: string;
   isExample?: boolean;
+  demoDirty?: boolean;
   demo?: StudioConfig['demo'];
 }
 
@@ -709,6 +711,19 @@ export interface RemoveProjectResponse {
   removedGameDir: string;
   wasActive: boolean;
   deletedFiles: string[];
+  config: StudioConfig | null;
+  projects: ProjectsListPayload;
+}
+
+export interface ResetDemoRequest {
+  gameDir: string;
+}
+
+export interface ResetDemoResponse {
+  ok: true;
+  gameDir: string;
+  slug: string;
+  wasActive: boolean;
   config: StudioConfig | null;
   projects: ProjectsListPayload;
 }

@@ -16,7 +16,7 @@ export interface LabSetupBundle {
 }
 
 function docPath(toolRoot: string | undefined, rel: string): string {
-  return toolRoot ? `${toolRoot.replace(/\/+$/, '')}/${rel}` : `director-console/${rel}`;
+  return toolRoot ? `${toolRoot.replace(/\/+$/, '')}/${rel}` : `mise-maker/${rel}`;
 }
 
 function projectHeader(config: StudioConfig): string {
@@ -36,17 +36,17 @@ export function buildLabSetupBundle(
   if (labId === 'simulations') {
     const doc = docPath(toolRoot, 'docs/agent/SIMULATIONS.md');
     const prompt = [
-      `# Wire Director's Console: Monte Carlo & Simulation Lab`,
+      `# Wire Mise Maker: Monte Carlo & Simulation Lab`,
       '',
       `Project: ${hdr}`,
       '',
-      `Please set up a lightweight headless Monte Carlo simulation harness for this game so we can inspect balance, matchup matrices, pacing variance, and before/after tuning diffs in Director's Console.`,
+      `Please set up a lightweight headless Monte Carlo simulation harness for this game so we can inspect balance, matchup matrices, pacing variance, and before/after tuning diffs in Mise Maker.`,
       '',
       `## Steps`,
       `1. Read the canonical snapshot schema in \`${doc}\`.`,
       `2. Build a fast, deterministic headless simulation script appropriate for this project's stack (reading live \`${dataDir}/\` data without duplicating game rules where possible) that runs N seeds across key matchups/scenarios.`,
       `3. Write timestamped JSON snapshots into \`docs/simulations/<timestamp>_<label>.json\` matching \`SimRunSnapshot\` (\`version: 1\`, \`meta\`, \`tuning_snapshot\`, \`kpis\`, \`alerts\`, \`entities\`, \`matrices\`, \`scenarios\`, \`distributions\`, \`drivers\`, \`smells\`).`,
-      `4. Wire \`studio.config.json\` → \`commands.simulate\` so clicking **▶ Run Sim** in Director's Console runs the harness cleanly (respecting optional \`DIRECTOR_SIM_LABEL\`, \`DIRECTOR_SIM_SEEDS\`, \`DIRECTOR_SIM_SUITE\`, and \`DIRECTOR_SIM_OUT\` env vars).`,
+      `4. Wire \`studio.config.json\` → \`commands.simulate\` so clicking **▶ Run Sim** in Mise Maker runs the harness cleanly (respecting optional \`MISE_MAKER_SIM_LABEL\`, \`MISE_MAKER_SIM_SEEDS\`, \`MISE_MAKER_SIM_SUITE\`, and \`MISE_MAKER_SIM_OUT\` env vars).`,
       `5. Run an initial \`baseline\` simulation (e.g. 10–25 seeds) and confirm it appears in \`GET http://127.0.0.1:4174/api/simulations\`.`,
     ].join('\n');
     return {
@@ -60,7 +60,7 @@ export function buildLabSetupBundle(
 
   if (labId === 'balance') {
     const prompt = [
-      `# Wire Director's Console: Balance & Curves Workbench`,
+      `# Wire Mise Maker: Balance & Curves Workbench`,
       '',
       `Project: ${hdr}`,
       '',
@@ -69,8 +69,8 @@ export function buildLabSetupBundle(
       `## Steps`,
       `1. Inspect our core game entities (cards, items, units, weapons, enemies, towers, upgrades, or economy tables).`,
       `2. Move hardcoded balance tables into clean declarative \`${dataDir}/*.${ext}\` files where each entry has a stable \`id\`, human \`name\`, optional category field (\`faction\`, \`rarity\`, \`tier\`, or \`type\`), and numeric tuning fields (e.g. \`cost\`, \`damage\`, \`hp\`, \`cooldown\`).`,
-      `3. Keep the game reading those \`${dataDir}/\` files directly at runtime so designer nudges in Director's Console immediately take effect.`,
-      `4. Verify the files load cleanly in Director's Console **Balance & Curves** and **Tuning** tabs.`,
+      `3. Keep the game reading those \`${dataDir}/\` files directly at runtime so designer nudges in Mise Maker immediately take effect.`,
+      `4. Verify the files load cleanly in Mise Maker **Balance & Curves** and **Tuning** tabs.`,
     ].join('\n');
     return {
       labId,
@@ -84,7 +84,7 @@ export function buildLabSetupBundle(
   if (labId === 'combat') {
     const doc = docPath(toolRoot, 'docs/agent/ACTION_FEEL.md');
     const combatPrompt = [
-      `# Wire Director's Console: Action & Feel Lab (Combat Timing)`,
+      `# Wire Mise Maker: Action & Feel Lab (Combat Timing)`,
       '',
       `Project: ${hdr}`,
       '',
@@ -93,20 +93,20 @@ export function buildLabSetupBundle(
       `## Steps`,
       `1. Read \`${doc}\` for the supported melee, ranged/projectile, ability, and enemy attack fields.`,
       `2. Create or adapt \`${dataDir}/combat/weapons.${ext}\` (and optionally \`${dataDir}/combat/enemies.${ext}\`) so runtime combat reads from those declarative files.${ext === 'ron' ? ' Expose `"weapons"` and `"enemies"` in `data_codec`.' : ''}`,
-      `3. Verify both weapons and enemies appear cleanly in Director's Console **Action & Feel Lab** and run the project linter/tests.`,
+      `3. Verify both weapons and enemies appear cleanly in Mise Maker **Action & Feel Lab** and run the project linter/tests.`,
     ].join('\n');
 
     const feelPrompt = [
-      `# Wire Director's Console: Action & Feel Lab (Movement & Jump/Dash Feel)`,
+      `# Wire Mise Maker: Action & Feel Lab (Movement & Jump/Dash Feel)`,
       '',
       `Project: ${hdr}`,
       '',
-      `Please expose our character movement / platforming / dash feel parameters in \`${dataDir}/movement.${ext}\` so we can inspect jump arcs, coyote time, jump buffer, acceleration curves, and dash windows in Director's Console.`,
+      `Please expose our character movement / platforming / dash feel parameters in \`${dataDir}/movement.${ext}\` so we can inspect jump arcs, coyote time, jump buffer, acceleration curves, and dash windows in Mise Maker.`,
       '',
       `## Steps`,
       `1. Read the Movement & Feel schema section of \`${doc}\`.`,
       `2. Move movement feel constants (e.g. \`move_speed\`, \`accel\`, \`decel\`, \`jump_velocity\` or \`jump_height\`, \`gravity\`, \`fall_gravity_multiplier\`, \`coyote_ms\`, \`jump_buffer_ms\`, \`dash_speed\`, \`dash_duration_ms\`, \`dash_cooldown_ms\`) into \`${dataDir}/movement.${ext}\` and load it at runtime.`,
-      `3. Verify the jump-arc and velocity curve render in Director's Console **Action & Feel Lab → Movement & Feel**.`,
+      `3. Verify the jump-arc and velocity curve render in Mise Maker **Action & Feel Lab → Movement & Feel**.`,
     ].join('\n');
 
     return {
@@ -124,16 +124,16 @@ export function buildLabSetupBundle(
   if (labId === 'narrative') {
     const doc = docPath(toolRoot, 'docs/agent/NARRATIVE.md');
     const prompt = [
-      `# Wire Director's Console: Narrative, Dialogue & Quest Graph`,
+      `# Wire Mise Maker: Narrative, Dialogue & Quest Graph`,
       '',
       `Project: ${hdr}`,
       '',
-      `Please store our branching dialogue, story events, or quest progressions as declarative node graphs so we can inspect flow topology, run flag-driven playthrough checks, catch dead ends, and leave per-node LLM feedback in Director's Console.`,
+      `Please store our branching dialogue, story events, or quest progressions as declarative node graphs so we can inspect flow topology, run flag-driven playthrough checks, catch dead ends, and leave per-node LLM feedback in Mise Maker.`,
       '',
       `## Steps`,
       `1. Read \`${doc}\` for the lightweight narrative graph schema (\`nodes[]\` with \`id\`, \`speaker\`, \`text\`, \`choices[]\` with \`text\`, \`next\`, \`condition?\`, \`effects?\`).`,
       `2. Author or export our initial dialogue/event/quest files under \`${dataDir}/dialogue/*.${ext}\` (or \`${dataDir}/narrative/*.${ext}\` / \`${dataDir}/quests/*.${ext}\`) and read them at runtime.`,
-      `3. Verify the graph renders cleanly with zero broken links in Director's Console **Narrative Graph**.`,
+      `3. Verify the graph renders cleanly with zero broken links in Mise Maker **Narrative Graph**.`,
     ].join('\n');
     return {
       labId,
@@ -147,47 +147,47 @@ export function buildLabSetupBundle(
   if (labId === 'levels') {
     const doc = docPath(toolRoot, 'docs/agent/WORLD_GRID.md');
     const scene3dPrompt = [
-      `# Wire Director's Console: World & Scene (3D Scene Editor)`,
+      `# Wire Mise Maker: World & Scene (3D Scene Editor)`,
       '',
       `Project: ${hdr}`,
       '',
-      `Please store our 3D scene object placements in \`${dataDir}/scenes/*.${ext}\` so we can move, rotate, scale, and tweak basic object properties directly in Director's Console **World & Scene** (with optional live game sync).`,
+      `Please store our 3D scene object placements in \`${dataDir}/scenes/*.${ext}\` so we can move, rotate, scale, and tweak basic object properties directly in Mise Maker **World & Scene** (with optional live game sync).`,
       '',
       `## Steps`,
       `1. Read the 3D Scene section of \`${doc}\` (\`dimension: "3d"\`, \`objects[]\` with \`id\`, \`label\`, \`kind\`, \`position: [x, y, z]\`, \`rotation: [rx, ry, rz]\`, \`scale: [sx, sy, sz]\`, optional \`asset\` \`.glb\` path, and basic scalar properties).`,
-      `2. Load the scene JSON at runtime and optionally subscribe to \`GET http://127.0.0.1:4174/api/scene/events\` (or \`director/set_transform\` in Bevy) for live real-time preview while dragging gizmos.`,
-      `3. Verify the 3D scene opens and saves cleanly in Director's Console **World & Scene**.`,
+      `2. Load the scene JSON at runtime and optionally subscribe to \`GET http://127.0.0.1:4174/api/scene/events\` (or \`mise/set_transform\` in Bevy) for live real-time preview while dragging gizmos.`,
+      `3. Verify the 3D scene opens and saves cleanly in Mise Maker **World & Scene**.`,
     ].join('\n');
 
     const tilemapPrompt = [
-      `# Wire Director's Console: World & Scene (2D Tilemap / Side-Scroller)`,
+      `# Wire Mise Maker: World & Scene (2D Tilemap / Side-Scroller)`,
       '',
       `Project: ${hdr}`,
       '',
-      `Please wire our 2D levels into \`${dataDir}/levels/\` (or \`${dataDir}/maps/\`) so we can inspect tilemaps, move placed entities directly, test jump-arc clearance, and drop spatial review pins in Director's Console.`,
+      `Please wire our 2D levels into \`${dataDir}/levels/\` (or \`${dataDir}/maps/\`) so we can inspect tilemaps, move placed entities directly, test jump-arc clearance, and drop spatial review pins in Mise Maker.`,
       '',
       `## Steps`,
       `1. Read the Tilemap / Side-Scroller section of \`${doc}\`.`,
       `2. Save levels as Tiled JSON (\`.tmj\` / \`.json\`), LDtk (\`.ldtk\`), or the simple \`{ id, name, tileSize, width, height, layers, entities }\` JSON format under \`${dataDir}/levels/\`.`,
       `3. Optionally include \`${dataDir}/movement.${ext}\` so the jump-arc ruler matches our real jump physics.`,
-      `4. Verify the map renders cleanly in Director's Console **World & Scene**.`,
+      `4. Verify the map renders cleanly in Mise Maker **World & Scene**.`,
     ].join('\n');
 
     const gridPrompt = [
-      `# Wire Director's Console: World & Scene (Tactical / Puzzle Grid)`,
+      `# Wire Mise Maker: World & Scene (Tactical / Puzzle Grid)`,
       '',
       `Project: ${hdr}`,
       '',
-      `Please expose our board / puzzle / tactics maps under \`${dataDir}/levels/*.json\` so we can inspect square or hex layouts, move units/objectives directly, and leave exact \`(col, row)\` spatial feedback pins in Director's Console.`,
+      `Please expose our board / puzzle / tactics maps under \`${dataDir}/levels/*.json\` so we can inspect square or hex layouts, move units/objectives directly, and leave exact \`(col, row)\` spatial feedback pins in Mise Maker.`,
       '',
       `## Steps`,
       `1. Read the Tactical / Puzzle Grid section of \`${doc}\` (\`gridType: "square" | "hex"\`, \`cols\`, \`rows\`, \`tiles\`, \`entities\`, \`objectives\`).`,
       `2. Store our boards under \`${dataDir}/levels/\` (or \`${dataDir}/boards/\`) and load them at runtime.`,
-      `3. Verify coordinates, terrain legend, direct entity moves, and pins work in Director's Console **World & Scene**.`,
+      `3. Verify coordinates, terrain legend, direct entity moves, and pins work in Mise Maker **World & Scene**.`,
     ].join('\n');
 
     const roomPrompt = [
-      `# Wire Director's Console: World & Scene (2D Room Blueprint)`,
+      `# Wire Mise Maker: World & Scene (2D Room Blueprint)`,
       '',
       `Project: ${hdr}`,
       '',
@@ -210,11 +210,11 @@ export function buildLabSetupBundle(
 
   if (labId === 'sprites') {
     const prompt = [
-      `# Wire Director's Console: 2D Sprite Lab`,
+      `# Wire Mise Maker: 2D Sprite Lab`,
       '',
       `Project: ${hdr}`,
       '',
-      `Please create \`${dataDir}/sprites/*.${ext}\` descriptors matching \`SpriteSheetDef\` (\`id\`, \`name\`, \`texture\`, \`cell_width\`, \`cell_height\`, \`columns\`, \`rows\`, \`foot_anchor\`, \`clips[]\` with \`name\`, \`fps\`, \`loop_mode\`, \`frames\`, \`frame_boxes\`) so we can scrub animations, check foot anchors, and inspect hitboxes/hurtboxes in Director's Console.${ext === 'ron' ? ' Expose `"sprite"` in `data_codec`.' : ''}`,
+      `Please create \`${dataDir}/sprites/*.${ext}\` descriptors matching \`SpriteSheetDef\` (\`id\`, \`name\`, \`texture\`, \`cell_width\`, \`cell_height\`, \`columns\`, \`rows\`, \`foot_anchor\`, \`clips[]\` with \`name\`, \`fps\`, \`loop_mode\`, \`frames\`, \`frame_boxes\`) so we can scrub animations, check foot anchors, and inspect hitboxes/hurtboxes in Mise Maker.${ext === 'ron' ? ' Expose `"sprite"` in `data_codec`.' : ''}`,
     ].join('\n');
     return {
       labId,
@@ -228,7 +228,7 @@ export function buildLabSetupBundle(
   if (labId === 'design') {
     const doc = docPath(toolRoot, 'docs/agent/DESIGN_AUDIT.md');
     const prompt = [
-      `# Wire Director's Console: Design Audit`,
+      `# Wire Mise Maker: Design Audit`,
       '',
       `Project: ${hdr}`,
       '',
@@ -246,30 +246,30 @@ export function buildLabSetupBundle(
   if (labId === 'performance') {
     const doc = docPath(toolRoot, 'docs/agent/PERFORMANCE.md');
     const probePrompt = [
-      `# Wire Director's Console: Live Performance Telemetry Probe`,
+      `# Wire Mise Maker: Live Performance Telemetry Probe`,
       '',
       `Project: ${hdr}`,
       '',
-      `Please add a lightweight dev-only performance probe to our game loop so Director's Console's **Performance** tab can monitor real-time frame times, hitch spikes, phase breakdowns, and room/scene hotspots.`,
+      `Please add a lightweight dev-only performance probe to our game loop so Mise Maker's **Performance** tab can monitor real-time frame times, hitch spikes, phase breakdowns, and room/scene hotspots.`,
       '',
       `## Steps`,
       `1. Read the contract and drop-in helper examples in \`${doc}\`.`,
       `2. Measure wall-clock \`frame_ms\` and key named \`phases\` (e.g. \`physics\`, \`ai\`, \`particles\`, \`render\`) plus relevant counters (\`entities\`, \`draw_calls\`, \`particles\`, \`mem_mb\`) and the current \`scene\` / \`room_id\`.`,
       `3. Batch samples (~400ms flush interval) and POST to \`http://127.0.0.1:4174/api/perf/ingest\` (failing silently if the sidecar is offline, gated to dev builds only).`,
-      `4. Verify live frames stream into Director's Console **Performance → Live Monitor** and can be saved into \`docs/perf/\`.`,
+      `4. Verify live frames stream into Mise Maker **Performance → Live Monitor** and can be saved into \`docs/perf/\`.`,
     ].join('\n');
 
     const benchPrompt = [
-      `# Wire Director's Console: Repeatable Performance Benchmark Harness`,
+      `# Wire Mise Maker: Repeatable Performance Benchmark Harness`,
       '',
       `Project: ${hdr}`,
       '',
-      `Please add a deterministic stress benchmark script so we can compare before/after optimization snapshots in Director's Console **Performance → Compare**.`,
+      `Please add a deterministic stress benchmark script so we can compare before/after optimization snapshots in Mise Maker **Performance → Compare**.`,
       '',
       `## Steps`,
-      `1. Read \`${doc}\` for the \`PerfRunSnapshot\` (\`version: 1\`) schema and \`DIRECTOR_PERF_*\` env vars.`,
-      `2. Create a repeatable stress benchmark scenario exercising our heaviest gameplay loop (many entities, particles, AI, or rendering load) and write a \`PerfRunSnapshot\` JSON to \`DIRECTOR_PERF_OUT\` (or \`docs/perf/<timestamp>_<label>.json\`).`,
-      `3. Wire \`studio.config.json\` → \`commands.benchmark\` so clicking **▶ Run Benchmark** in Director's Console runs the harness cleanly.`,
+      `1. Read \`${doc}\` for the \`PerfRunSnapshot\` (\`version: 1\`) schema and \`MISE_MAKER_PERF_*\` env vars.`,
+      `2. Create a repeatable stress benchmark scenario exercising our heaviest gameplay loop (many entities, particles, AI, or rendering load) and write a \`PerfRunSnapshot\` JSON to \`MISE_MAKER_PERF_OUT\` (or \`docs/perf/<timestamp>_<label>.json\`).`,
+      `3. Wire \`studio.config.json\` → \`commands.benchmark\` so clicking **▶ Run Benchmark** in Mise Maker runs the harness cleanly.`,
       `4. Run an initial \`baseline\` snapshot and verify it loads in \`GET http://127.0.0.1:4174/api/perf\`.`,
     ].join('\n');
 
@@ -365,7 +365,7 @@ export function buildAssetPipelineSetupPrompt(opts: BuildAssetPipelinePromptOpti
     'cloud-api': [
       '- Follow **Blueprint A (Cloud API Generators)** in the contract doc.',
       '- Scaffold a lightweight project-local generator script under `scripts/` (matching this repo\'s language/runtime) plus `.env.example` for API keys (never commit `.env`).',
-      '- Pipe raw generated images/audio through Director\'s Console finishing tools (`pixelize.py`, `pack_spritesheet.py`, `gen_audio.py finish`) when enabled so style, palette, and LUFS loudness stay cohesive.',
+      '- Pipe raw generated images/audio through Mise Maker finishing tools (`pixelize.py`, `pack_spritesheet.py`, `gen_audio.py finish`) when enabled so style, palette, and LUFS loudness stay cohesive.',
     ],
     'local-gpu': [
       '- Follow **Blueprint B (Local GPU / Apple Silicon)** in the contract doc.',
@@ -390,13 +390,13 @@ export function buildAssetPipelineSetupPrompt(opts: BuildAssetPipelinePromptOpti
     `Assets Directory: \`${assetsDir}/\``,
     `Preferred Tools / Providers: ${toolsNote}`,
     '',
-    `Please set up a clean, reusable asset pipeline inside this game repo (without modifying \`director-console\` core files) wired to \`pipeline.config.json\` and the **Asset Review Gate**.`,
+    `Please set up a clean, reusable asset pipeline inside this game repo (without modifying \`mise-maker\` core files) wired to \`pipeline.config.json\` and the **Asset Review Gate**.`,
     '',
     '## Steps',
     `1. Read the Bring-Your-Own Asset Pipeline contract at \`${doc}\`.`,
     ...recipeGuidance[recipeId],
     `2. Update \`pipeline.config.json\` → \`target_tiers\` (\`visual\`, \`audio\`, \`model\`) so the **Asset Review Gate** dropdown lists our actual configured workflows and providers cleanly.`,
-    `3. Run a quick smoke test producing one sample asset into \`${assetsDir}/\` (or \`${assetsDir}/_staging/\`) and verify it appears cleanly in Director's Console **Asset Review Gate**.`,
+    `3. Run a quick smoke test producing one sample asset into \`${assetsDir}/\` (or \`${assetsDir}/_staging/\`) and verify it appears cleanly in Mise Maker **Asset Review Gate**.`,
     '4. Document the exact one-line commands in our repo\'s `README.md` or `AGENTS.md` so we can re-run or revise assets in place on demand.',
   ].join('\n');
 }

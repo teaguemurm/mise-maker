@@ -250,7 +250,7 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
           <div>
             <strong style={{ fontSize: 15 }}>Attach Existing Game Folder</strong>
             <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
-              Point Director&apos;s Console at any existing game repository — auto-detects engine, assets, and data without modifying your code.
+              Point Mise Maker at any existing game repository — auto-detects engine, assets, and data without modifying your code.
             </div>
           </div>
           <button className="ghost" onClick={onClose} style={{ padding: '4px 8px', fontSize: 12 }}>
@@ -365,7 +365,7 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
           {projectsApi.unattachedSiblings.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>
-                Detected folders next to Director&apos;s Console:
+                Detected folders next to Mise Maker:
               </span>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {projectsApi.unattachedSiblings.map((sib) => (
@@ -432,7 +432,7 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
                 fontSize: 12,
               }}
             >
-              That path points to the <span className="mono">director-console</span> tool repository itself. Choose a game project folder instead.
+              That path points to the <span className="mono">mise-maker</span> tool repository itself. Choose a game project folder instead.
             </div>
           )}
 
@@ -586,7 +586,7 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
                 >
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4 }}>
                     <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      Optional examples — leave unchecked to start clean and add custom tabs in <span className="mono">.director/tabs/*.tsx</span> as needed.
+                      Optional examples — leave unchecked to start clean and add custom tabs in <span className="mono">.mise-maker/tabs/*.tsx</span> as needed.
                     </span>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
                       {OPTIONAL_LAB_TABS.map((lab) => {
@@ -665,8 +665,8 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
                   onChange={(e) => setWriteAgentDocs(e.target.checked)}
                 />
                 <span>
-                  Write harness-agnostic agent docs (<span className="mono">docs/DIRECTOR_CONSOLE.md</span>,{' '}
-                  <span className="mono">.director/README.md</span>, and non-destructive{' '}
+                  Write harness-agnostic agent docs (<span className="mono">docs/MISE_MAKER.md</span>,{' '}
+                  <span className="mono">.mise-maker/README.md</span>, and non-destructive{' '}
                   <span className="mono">AGENTS.md</span>/<span className="mono">CLAUDE.md</span> pointer)
                 </span>
               </label>

@@ -93,7 +93,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
       setSaveMsg('Saved workspace modules to studio.config.json');
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
-      setSaveMsg(`Failed to save workspace modules (${detail}). Try restarting Director's Console.`);
+      setSaveMsg(`Failed to save workspace modules (${detail}). Try restarting Mise Maker.`);
     } finally {
       setTabsBusy(false);
     }
@@ -147,10 +147,10 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
       `Inspect, visualize, and edit key ${config.dataDir}/*.${config.dataFormat} files with live ledger feedback.`;
     const customTabsDoc = toolRoot
       ? `${toolRoot}/docs/agent/CUSTOM_TABS.md`
-      : 'director-console/docs/agent/CUSTOM_TABS.md';
+      : 'mise-maker/docs/agent/CUSTOM_TABS.md';
     const mcpDoc = toolRoot
       ? `${toolRoot}/docs/agent/MCP.md`
-      : 'director-console/docs/agent/MCP.md';
+      : 'mise-maker/docs/agent/MCP.md';
     const recipeMeta: Record<typeof customTabRecipe, { label: string; guidance: string }> = {
       'ledger-list': {
         label: 'Recipe A: Ledger Triage List',
@@ -167,13 +167,13 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
     };
     const chosenRecipe = recipeMeta[customTabRecipe];
     const prompt = [
-      `Please build a custom Director's Console tab for **${config.title}** at \`.director/tabs/${slug}.tsx\`.`,
+      `Please build a custom Mise Maker tab for **${config.title}** at \`.mise-maker/tabs/${slug}.tsx\`.`,
       '',
       `- **Tab Label:** ${label} (\`id: "${slug}"\`)`,
       `- **Starter Pattern:** ${chosenRecipe.label} — ${chosenRecipe.guidance}`,
       `- **Purpose & Data:** ${purpose}`,
-      `- **Authoring Guide:** Read \`${customTabsDoc}\` (and \`${mcpDoc}\`) first and import only from \`react\` and \`@director/sdk\`.`,
-      '- **MCP Discoverability (`tabMeta.mcp`):** Populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `reviewKeys`, `suggestedActions`, `llmGuidance`) so Director\'s Console MCP automatically knows when to surface this tab to future LLM sessions. If the tab computes domain outliers/curves/metrics useful to an LLM, also add a lightweight `.director/tabs/_' + slug + '.mcp.ts` exporting `export async function summarize(ctx)`.',
+      `- **Authoring Guide:** Read \`${customTabsDoc}\` (and \`${mcpDoc}\`) first and import only from \`react\` and \`@mise-maker/sdk\`.`,
+      '- **MCP Discoverability (`tabMeta.mcp`):** Populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `reviewKeys`, `suggestedActions`, `llmGuidance`) so Mise Maker MCP automatically knows when to surface this tab to future LLM sessions. If the tab computes domain outliers/curves/metrics useful to an LLM, also add a lightweight `.mise-maker/tabs/_' + slug + '.mcp.ts` exporting `export async function summarize(ctx)`.',
       `- **Verification:** Confirm zero compile/runtime errors and \`mcpReadiness.ready === true\` via the MCP tool \`custom_tabs_inspect({ tabId: "${slug}", includeSummary: true })\` (or \`GET http://127.0.0.1:4174/api/custom-tabs\`) so it hot-reloads directly into the console.`,
     ].join('\n');
     try {
@@ -339,26 +339,26 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
             <strong style={{ fontSize: 15 }}>Agent, MCP &amp; Workspaces for {config.title}</strong>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
               Connect your coding agent over local MCP, author bespoke per-game tabs in{' '}
-              <span className="mono">.director/tabs/*.tsx</span>, or toggle optional starter labs below.
+              <span className="mono">.mise-maker/tabs/*.tsx</span>, or toggle optional starter labs below.
             </div>
           </div>
 
           {/* Connect Your Agent (Local Bundled MCP Server) */}
           {(() => {
             const mcpHttpUrl = 'http://127.0.0.1:4174/mcp';
-            const claudeHttpCmd = `claude mcp add --transport http director-console ${mcpHttpUrl}`;
+            const claudeHttpCmd = `claude mcp add --transport http mise-maker ${mcpHttpUrl}`;
             const httpJsonConfig = JSON.stringify(
-              { mcpServers: { 'director-console': { url: mcpHttpUrl } } },
+              { mcpServers: { 'mise-maker': { url: mcpHttpUrl } } },
               null,
               2
             );
             const mcpEntryPath = toolRoot
               ? `${toolRoot.replace(/\/+$/, '')}/studio/server/mcp.ts`
-              : 'director-console/studio/server/mcp.ts';
+              : 'mise-maker/studio/server/mcp.ts';
             const stdioArgs = ['--experimental-strip-types', mcpEntryPath];
             if (config.gameDir) stdioArgs.push('--game-dir', config.gameDir);
             const stdioJsonConfig = JSON.stringify(
-              { mcpServers: { 'director-console': { command: 'node', args: stdioArgs } } },
+              { mcpServers: { 'mise-maker': { command: 'node', args: stdioArgs } } },
               null,
               2
             );
@@ -417,11 +417,11 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
             );
           })()}
 
-          {/* Per-Game Custom Tabs (.director/tabs/*.tsx) */}
+          {/* Per-Game Custom Tabs (.mise-maker/tabs/*.tsx) */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
               <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', fontWeight: 600 }}>
-                Custom Project Tabs (<span className="mono">.director/tabs/</span>)
+                Custom Project Tabs (<span className="mono">.mise-maker/tabs/</span>)
               </div>
               {customTabsApi && (
                 <button
@@ -519,7 +519,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
                 }}
               >
                 No per-game custom tabs yet. Use the prompt builder below to have your coding agent scaffold a tailored tab in{' '}
-                <span className="mono">.director/tabs/</span> (hot-reloads automatically).
+                <span className="mono">.mise-maker/tabs/</span> (hot-reloads automatically).
               </div>
             )}
 
@@ -574,7 +574,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                 <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                   Copies a ready-to-paste prompt referencing <span className="mono">docs/agent/CUSTOM_TABS.md</span>,{' '}
-                  <span className="mono">@director/sdk</span>, and <span className="mono">tabMeta.mcp</span>.
+                  <span className="mono">@mise-maker/sdk</span>, and <span className="mono">tabMeta.mcp</span>.
                 </span>
                 <button type="button" className="primary" onClick={() => void handleCopyCustomTabPrompt()}>
                   {copiedCustomPrompt ? 'Copied Prompt ✓' : 'Copy Custom Tab Prompt'}
@@ -634,7 +634,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 6 }}>
                 <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                   Toggleable reference workbenches — off by default for new projects. Prefer bespoke{' '}
-                  <span className="mono">.director/tabs/*.tsx</span> tabs whenever your game outgrows a generic schema.
+                  <span className="mono">.mise-maker/tabs/*.tsx</span> tabs whenever your game outgrows a generic schema.
                 </span>
                 {OPTIONAL_LAB_TABS.map((lab) => {
                   const enabled = (config.tabs || []).includes(lab.id);
@@ -871,7 +871,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
               </span>
             </div>
             <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-              Director&apos;s Console stays provider-agnostic: pick how you want to generate or source assets, copy the tailored setup prompt below, and paste it into your coding agent to wire your own scripts in <span className="mono">scripts/</span> and register your providers in <span className="mono">pipeline.config.json</span>.
+              Mise Maker stays provider-agnostic: pick how you want to generate or source assets, copy the tailored setup prompt below, and paste it into your coding agent to wire your own scripts in <span className="mono">scripts/</span> and register your providers in <span className="mono">pipeline.config.json</span>.
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 8 }}>
               {ASSET_PIPELINE_RECIPES.map((rec) => {
@@ -1054,7 +1054,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
             )}
           </div>
           <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-            Director&apos;s Console runs 100% on Node.js with zero Python required. Install{' '}
+            Mise Maker runs 100% on Node.js with zero Python required. Install{' '}
             <span className="mono">uv</span> (and optionally <span className="mono">ffmpeg</span>) only if you want
             local pixelization previews, sprite packing, audio DSP mastering, or automated pack ingest.
           </span>

@@ -116,7 +116,7 @@ export const RemoveProjectModal: React.FC<RemoveProjectModalProps> = ({
           </div>
 
           <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-            Removes this project from Director&apos;s Console&apos;s project switcher and recent list. None of your
+            Removes this project from Mise Maker&apos;s project switcher and recent list. None of your
             game code, assets, data, or docs are deleted—you can re-attach the folder anytime.
           </p>
 

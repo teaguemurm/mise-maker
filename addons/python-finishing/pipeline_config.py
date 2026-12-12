@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 DRIVE_ASSETS_ROOT_ID: str = (
-    os.environ.get("DIRECTOR_DRIVE_ASSETS_ID")
+    os.environ.get("MISE_MAKER_DRIVE_ASSETS_ID")
     or os.environ.get("DUNGEON_DRIVE_ASSETS_ID")
     or ""
 )
@@ -50,7 +50,7 @@ _STUDIO_CFG: dict[str, Any] = _load_game_studio_config(REPO_ROOT)
 
 DEFAULT_PROJECT: str = os.environ.get(
     "STUDIO_PROJECT",
-    str(_STUDIO_CFG.get("project") or REPO_ROOT.name or "director-console"),
+    str(_STUDIO_CFG.get("project") or REPO_ROOT.name or "mise-maker"),
 )
 DEFAULT_LEVEL: str = os.environ.get(
     "STUDIO_LEVEL",
@@ -61,10 +61,10 @@ DEFAULT_MODEL_FAMILY: str = "default"
 
 def get_local_cache_dir() -> Path:
     """Return the local cache directory for raw asset renders, palettes, and optional LoRAs."""
-    override = os.environ.get("DIRECTOR_ASSET_CACHE") or os.environ.get("DUNGEON_ASSET_CACHE")
+    override = os.environ.get("MISE_MAKER_ASSET_CACHE") or os.environ.get("DUNGEON_ASSET_CACHE")
     if override:
         return Path(override).expanduser()
-    preferred = Path.home() / ".cache" / "director-assets"
+    preferred = Path.home() / ".cache" / "mise-maker-assets"
     legacy = Path.home() / ".cache" / "dungeon-assets"
     if not preferred.exists() and legacy.exists():
         return legacy
@@ -209,7 +209,7 @@ def normalize_setting_name(name: str) -> str:
 
 
 def load_setting_preset(name: str) -> SettingPreset:
-    """Resolve a user-defined setting preset from ~/.cache/director-assets/presets.json."""
+    """Resolve a user-defined setting preset from ~/.cache/mise-maker-assets/presets.json."""
     key = normalize_setting_name(name)
     presets_file = get_local_cache_dir() / "presets.json"
     if presets_file.is_file():

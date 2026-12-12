@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -325,7 +325,7 @@ export function removeProjectFromConsole(
   const toolRoot = canonicalDir(opts.toolRoot || TOOL_ROOT);
   const target = canonicalDir(resolveUserPath(rawDir));
   if (target === toolRoot) {
-    throw Object.assign(new Error('Cannot remove the director-console repository.'), { statusCode: 400 });
+    throw Object.assign(new Error('Cannot remove the mise-maker repository.'), { statusCode: 400 });
   }
   const examplesDir = path.join(toolRoot, 'examples');
   const examplesRoot = fs.existsSync(examplesDir) ? canonicalDir(examplesDir) : undefined;
@@ -383,11 +383,86 @@ export function rememberDefaultLocalLibraryPath(
   writeRegistryAtomic(registryPath, next);
 }
 
+function getDirtyExampleSlugs(toolRoot: string): Set<string> {
+  const dirty = new Set<string>();
+  if (!fs.existsSync(path.join(toolRoot, '.git'))) return dirty;
+  try {
+    const out = execFileSync('git', ['-C', toolRoot, 'status', '--porcelain', '--', 'examples'], {
+      encoding: 'utf-8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    for (const rawLine of out.split('\n')) {
+      if (!rawLine.trim()) continue;
+      // Porcelain v1: XY <path> (or XY <orig> -> <new>)
+      const pathPart = rawLine.slice(3).trim().replace(/^"|"$/g, '');
+      const targets = pathPart.includes(' -> ') ? pathPart.split(' -> ') : [pathPart];
+      for (const rel of targets) {
+        const clean = rel.replace(/^"|"$/g, '');
+        const match = clean.match(/^examples\/([^/]+)(?:\/|$)/);
+        if (match?.[1]) dirty.add(match[1]);
+      }
+    }
+  } catch {
+    // non-fatal if git unavailable or repo not initialized
+  }
+  return dirty;
+}
+
+export function resetBundledDemo(
+  gameDirRaw: string,
+  opts: ProjectServiceOptions = {}
+): { ok: true; gameDir: string; slug: string } {
+  const toolRoot = canonicalDir(opts.toolRoot || TOOL_ROOT);
+  const resolved = resolveUserPath(gameDirRaw || '');
+  if (!resolved) {
+    throw Object.assign(new Error('gameDir is required.'), { statusCode: 400 });
+  }
+  const canon = canonicalDir(resolved);
+  const examplesDir = path.join(toolRoot, 'examples');
+  const examplesRoot = fs.existsSync(examplesDir) ? canonicalDir(examplesDir) : null;
+  if (!examplesRoot || !canon.startsWith(examplesRoot + path.sep)) {
+    throw Object.assign(
+      new Error('Only bundled demo microgames under examples/ can be reset. User game repositories are never modified.'),
+      { statusCode: 400 }
+    );
+  }
+  const relFromExamples = path.relative(examplesRoot, canon);
+  if (!relFromExamples || relFromExamples.includes(path.sep) || relFromExamples.startsWith('.')) {
+    throw Object.assign(new Error('Target must be a bundled demo directory directly under examples/.'), {
+      statusCode: 400,
+    });
+  }
+  if (!fs.existsSync(path.join(toolRoot, '.git'))) {
+    throw Object.assign(
+      new Error('Reset Demo requires a git checkout of mise-maker (.git directory not found).'),
+      { statusCode: 501 }
+    );
+  }
+  const relTarget = path.posix.join('examples', relFromExamples);
+  try {
+    // Restore tracked files and remove untracked non-ignored files (preserves gitignored node_modules/bin/obj/target caches)
+    execFileSync('git', ['-C', toolRoot, 'checkout', 'HEAD', '--', relTarget], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    execFileSync('git', ['-C', toolRoot, 'clean', '-fd', '--', relTarget], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch (err) {
+    const e = err as { stderr?: Buffer | string; message?: string };
+    const detail = e.stderr ? String(e.stderr).trim() : e.message || String(err);
+    throw Object.assign(new Error(`Failed to reset bundled demo '${relFromExamples}': ${detail}`), {
+      statusCode: 500,
+    });
+  }
+  return { ok: true, gameDir: canon, slug: relFromExamples };
+}
+
 function readProjectSummary(
   gameDir: string,
   activeCanonical: string,
   lastOpenedMap: Map<string, string>,
-  examplesRoot?: string
+  examplesRoot?: string,
+  dirtyExampleSlugs?: Set<string>
 ): ProjectSummary | null {
   const cfgPath = path.join(gameDir, 'studio.config.json');
   if (!fs.existsSync(cfgPath)) return null;
@@ -398,6 +473,7 @@ function readProjectSummary(
     const isExample = Boolean(
       examplesRoot && (canon === examplesRoot || canon.startsWith(examplesRoot + path.sep))
     );
+    const demoDirty = Boolean(isExample && dirtyExampleSlugs?.has(path.basename(canon)));
     return {
       project,
       title: parsed.title || project,
@@ -408,6 +484,7 @@ function readProjectSummary(
       active: canon === activeCanonical,
       lastOpenedAt: lastOpenedMap.get(canon),
       ...(isExample ? { isExample: true } : {}),
+      ...(demoDirty ? { demoDirty: true } : {}),
       ...(parsed.demo ? { demo: parsed.demo } : {}),
     };
   } catch {
@@ -619,9 +696,10 @@ export function discoverProjects(
     }
   }
 
+  const dirtyExampleSlugs = examplesRoot ? getDirtyExampleSlugs(toolRoot) : undefined;
   const projects: ProjectSummary[] = [];
   for (const dir of candidates) {
-    const summary = readProjectSummary(dir, activeCanonical, lastOpenedMap, examplesRoot);
+    const summary = readProjectSummary(dir, activeCanonical, lastOpenedMap, examplesRoot, dirtyExampleSlugs);
     if (summary) projects.push(summary);
   }
 
@@ -814,7 +892,7 @@ export function attachExistingProject(
   }
   const gameDir = canonicalDir(resolved);
   if (gameDir === toolRoot) {
-    throw Object.assign(new Error('Cannot attach the director-console tool repository itself.'), {
+    throw Object.assign(new Error('Cannot attach the mise-maker tool repository itself.'), {
       statusCode: 400,
     });
   }
@@ -1062,7 +1140,7 @@ export async function createNewProject(
   const targetDir = path.join(parentDir, slug);
 
   if (canonicalDir(targetDir) === canonicalDir(toolRoot)) {
-    throw Object.assign(new Error('Cannot create a game directly inside the director-console repo.'), {
+    throw Object.assign(new Error('Cannot create a game directly inside the mise-maker repo.'), {
       statusCode: 400,
     });
   }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,6 +18,7 @@ import {
   pickDirectory,
   recordProjectOpened,
   removeProjectFromConsole,
+  resetBundledDemo,
 } from './projects.ts';
 
 function makeTempDir(prefix: string): string {
@@ -44,7 +46,7 @@ describe('projectPresets', () => {
 
     const prompt = buildKickoffPrompt(req, {
       gameDir: '/tmp/games/orbital-deck',
-      toolRoot: '/tmp/director-console',
+      toolRoot: '/tmp/mise-maker',
     });
 
     assert.match(prompt, /\[DESCRIBE YOUR GAME HERE/);
@@ -65,7 +67,7 @@ describe('projectPresets', () => {
 
     const prompt = buildKickoffPrompt(req, {
       gameDir: '/tmp/games/tidebreaker',
-      toolRoot: '/tmp/director-console',
+      toolRoot: '/tmp/mise-maker',
     });
 
     assert.ok(prompt.includes('A cozy lighthouse deckbuilder about guiding ships through fog.'));
@@ -93,7 +95,7 @@ describe('projects server module', () => {
       req.initGit = false;
 
       const res = await createNewProject(req, {
-        toolRoot: path.join(root, 'director-console'),
+        toolRoot: path.join(root, 'mise-maker'),
         registryPath: regPath,
       });
 
@@ -123,7 +125,7 @@ describe('projects server module', () => {
       await assert.rejects(
         () =>
           createNewProject(req, {
-            toolRoot: path.join(root, 'director-console'),
+            toolRoot: path.join(root, 'mise-maker'),
             registryPath: regPath,
           }),
         (err: unknown) => {
@@ -138,7 +140,7 @@ describe('projects server module', () => {
   it('scaffolds a Bevy RON project with codec config and discovers sibling projects cleanly', async () => {
     const root = makeTempDir('dc-discover-test-');
     const regPath = path.join(root, 'projects.json');
-    const fakeToolRoot = path.join(root, 'director-console');
+    const fakeToolRoot = path.join(root, 'mise-maker');
     fs.mkdirSync(fakeToolRoot, { recursive: true });
 
     try {
@@ -228,7 +230,7 @@ describe('projects server module', () => {
       ];
 
       const res = await createNewProject(req, {
-        toolRoot: path.join(root, 'director-console'),
+        toolRoot: path.join(root, 'mise-maker'),
         registryPath: regPath,
       });
 
@@ -266,7 +268,7 @@ describe('projects server module', () => {
   it('inspects and non-destructively attaches an existing game folder and discovers unattached siblings', () => {
     const root = makeTempDir('dc-attach-test-');
     const regPath = path.join(root, 'projects.json');
-    const fakeToolRoot = path.join(root, 'director-console');
+    const fakeToolRoot = path.join(root, 'mise-maker');
     fs.mkdirSync(fakeToolRoot, { recursive: true });
 
     const existingGame = path.join(root, 'my-web-shooter');
@@ -372,13 +374,13 @@ describe('projects server module', () => {
       req.initGit = false;
 
       const res = await createNewProject(req, {
-        toolRoot: path.join(root, 'director-console'),
+        toolRoot: path.join(root, 'mise-maker'),
         registryPath: regPath,
       });
 
       assert.ok(res.createdFiles.includes('AGENTS.md'));
       assert.ok(res.createdFiles.includes('CLAUDE.md'));
-      assert.ok(res.createdFiles.includes('.director/README.md'));
+      assert.ok(res.createdFiles.includes('.mise-maker/README.md'));
       assert.ok(res.createdFiles.includes('docs/local_asset_inventory.json'));
 
       const claudeMd = fs.readFileSync(path.join(res.project.gameDir, 'CLAUDE.md'), 'utf-8');
@@ -396,7 +398,7 @@ describe('projects server module', () => {
 
       // Registry should remember defaultLocalLibraryPath and support zero-active-project discovery
       const discovered = discoverProjects(null, {
-        toolRoot: path.join(root, 'director-console'),
+        toolRoot: path.join(root, 'mise-maker'),
         scanParentDir: root,
         registryPath: regPath,
       });
@@ -411,7 +413,7 @@ describe('projects server module', () => {
   it('auto-detects Phaser projects, preserves existing CLAUDE.md, and returns an integration prompt', () => {
     const root = makeTempDir('dc-attach-phaser-');
     const regPath = path.join(root, 'projects.json');
-    const fakeToolRoot = path.join(root, 'director-console');
+    const fakeToolRoot = path.join(root, 'mise-maker');
     const existingPhaser = path.join(root, 'star-drifter');
     fs.mkdirSync(fakeToolRoot, { recursive: true });
     fs.mkdirSync(path.join(existingPhaser, 'assets'), { recursive: true });
@@ -444,16 +446,16 @@ describe('projects server module', () => {
         { toolRoot: fakeToolRoot, registryPath: regPath }
       );
 
-      assert.ok(attached.createdFiles.includes('docs/DIRECTOR_CONSOLE.md'));
-      assert.ok(attached.createdFiles.includes('.director/README.md'));
+      assert.ok(attached.createdFiles.includes('docs/MISE_MAKER.md'));
+      assert.ok(attached.createdFiles.includes('.mise-maker/README.md'));
       assert.ok(attached.createdFiles.includes('CLAUDE.md (updated)'));
       assert.match(attached.integrationPrompt, /STACK_PHASER\.md/);
       assert.match(attached.integrationPrompt, /\/api\/captures\/ingest/);
-      assert.match(attached.integrationPrompt, /\.director\/tabs\/\*\.tsx/);
+      assert.match(attached.integrationPrompt, /\.mise-maker\/tabs\/\*\.tsx/);
 
       const claudeContent = fs.readFileSync(path.join(existingPhaser, 'CLAUDE.md'), 'utf-8');
       assert.match(claudeContent, /Keep my rules intact\./);
-      assert.match(claudeContent, /<!-- director-console:start -->/);
+      assert.match(claudeContent, /<!-- mise-maker:start -->/);
 
       // Re-attaching must remain idempotent (pointer not duplicated)
       attachExistingProject(
@@ -470,7 +472,7 @@ describe('projects server module', () => {
         { toolRoot: fakeToolRoot, registryPath: regPath }
       );
       const claudeAgain = fs.readFileSync(path.join(existingPhaser, 'CLAUDE.md'), 'utf-8');
-      assert.equal(claudeAgain.split('<!-- director-console:start -->').length - 1, 1);
+      assert.equal(claudeAgain.split('<!-- mise-maker:start -->').length - 1, 1);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -478,7 +480,7 @@ describe('projects server module', () => {
 
   it('auto-detects Vite/Phaser public assets and src/game/config data dirs and strips pasted path quotes', () => {
     const root = makeTempDir('dc-vite-layout-');
-    const fakeToolRoot = path.join(root, 'director-console');
+    const fakeToolRoot = path.join(root, 'mise-maker');
     const game = path.join(root, 'drone-demo');
     fs.mkdirSync(fakeToolRoot, { recursive: true });
     fs.mkdirSync(path.join(game, 'public', 'audio', 'music'), { recursive: true });
@@ -583,7 +585,7 @@ describe('projects server module', () => {
   it('removes projects from console list (hiding siblings without deleting files), supports optional config delete, and un-hides on reopen', () => {
     const root = makeTempDir('dc-remove-test-');
     const regPath = path.join(root, 'projects.json');
-    const fakeToolRoot = path.join(root, 'director-console');
+    const fakeToolRoot = path.join(root, 'mise-maker');
     const demoDir = path.join(fakeToolRoot, 'examples', 'demo-game');
     const siblingA = path.join(root, 'alpha-game');
     const siblingB = path.join(root, 'beta-game');
@@ -641,7 +643,7 @@ describe('projects server module', () => {
   it('scaffolds TypeScript + Three.js and C# + MonoGame flagship projects with accurate stack guides and core tabs', async () => {
     const root = makeTempDir('dc-three-mg-create-');
     const regPath = path.join(root, 'projects.json');
-    const fakeToolRoot = path.join(root, 'director-console');
+    const fakeToolRoot = path.join(root, 'mise-maker');
     fs.mkdirSync(fakeToolRoot, { recursive: true });
 
     try {
@@ -691,7 +693,7 @@ describe('projects server module', () => {
   it('auto-detects existing Three.js and MonoGame repos and links their stack guides on attach', () => {
     const root = makeTempDir('dc-three-mg-detect-');
     const regPath = path.join(root, 'projects.json');
-    const fakeToolRoot = path.join(root, 'director-console');
+    const fakeToolRoot = path.join(root, 'mise-maker');
     const threeDir = path.join(root, 'orbit-walker');
     const mgDir = path.join(root, 'bastion-blade');
     fs.mkdirSync(fakeToolRoot, { recursive: true });
@@ -768,6 +770,73 @@ describe('projects server module', () => {
       );
       assert.match(attachedMg.integrationPrompt, /STACK_MONOGAME\.md/);
       assert.match(attachedMg.integrationPrompt, /docs\/captures\//);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('tracks demoDirty and safely resets bundled examples while preserving gitignored caches and rejecting user repos', () => {
+    const root = makeTempDir('dc-reset-demo-');
+    const regPath = path.join(root, 'projects.json');
+    const fakeToolRoot = path.join(root, 'mise-maker');
+    const demoDir = path.join(fakeToolRoot, 'examples', 'mini-demo');
+    const userGameDir = path.join(root, 'real-user-game');
+    fs.mkdirSync(path.join(demoDir, 'data'), { recursive: true });
+    fs.mkdirSync(path.join(demoDir, 'docs', 'captures'), { recursive: true });
+    fs.mkdirSync(userGameDir, { recursive: true });
+
+    fs.writeFileSync(path.join(fakeToolRoot, '.gitignore'), 'examples/*/node_modules/\n', 'utf-8');
+    fs.writeFileSync(
+      path.join(demoDir, 'studio.config.json'),
+      JSON.stringify({ project: 'mini-demo', title: 'Mini Demo', genre: 'custom', tabs: ['assets'] }, null, 2),
+      'utf-8'
+    );
+    fs.writeFileSync(path.join(demoDir, 'data', 'tuning.json'), '{"speed":10}\n', 'utf-8');
+    fs.writeFileSync(
+      path.join(userGameDir, 'studio.config.json'),
+      JSON.stringify({ project: 'real-user-game', title: 'Real User Game' }),
+      'utf-8'
+    );
+
+    execFileSync('git', ['-C', fakeToolRoot, 'init', '-q']);
+    execFileSync('git', ['-C', fakeToolRoot, 'config', 'user.email', 'test@example.com']);
+    execFileSync('git', ['-C', fakeToolRoot, 'config', 'user.name', 'Test']);
+    execFileSync('git', ['-C', fakeToolRoot, 'add', '.']);
+    execFileSync('git', ['-C', fakeToolRoot, 'commit', '-q', '-m', 'init']);
+
+    try {
+      // Pristine state: demoDirty not set
+      const cleanList = discoverProjects(null, { toolRoot: fakeToolRoot, scanParentDir: root, registryPath: regPath });
+      const cleanDemo = cleanList.projects.find((p) => p.project === 'mini-demo');
+      assert.equal(cleanDemo?.isExample, true);
+      assert.equal(cleanDemo?.demoDirty, undefined);
+
+      // Mutate tracked tuning file, add untracked capture, add gitignored node_modules cache
+      fs.writeFileSync(path.join(demoDir, 'data', 'tuning.json'), '{"speed":999}\n', 'utf-8');
+      fs.writeFileSync(path.join(demoDir, 'docs', 'captures', 'playtest_temp.png'), Buffer.from([1, 2, 3]));
+      fs.mkdirSync(path.join(demoDir, 'node_modules'), { recursive: true });
+      fs.writeFileSync(path.join(demoDir, 'node_modules', 'keep.txt'), 'cache-preserved\n', 'utf-8');
+
+      const dirtyList = discoverProjects(null, { toolRoot: fakeToolRoot, scanParentDir: root, registryPath: regPath });
+      const dirtyDemo = dirtyList.projects.find((p) => p.project === 'mini-demo');
+      assert.equal(dirtyDemo?.demoDirty, true);
+
+      // Reset bundled demo
+      const resetRes = resetBundledDemo(demoDir, { toolRoot: fakeToolRoot });
+      assert.equal(resetRes.ok, true);
+      assert.equal(resetRes.slug, 'mini-demo');
+      assert.equal(fs.readFileSync(path.join(demoDir, 'data', 'tuning.json'), 'utf-8'), '{"speed":10}\n');
+      assert.equal(fs.existsSync(path.join(demoDir, 'docs', 'captures', 'playtest_temp.png')), false);
+      assert.equal(fs.readFileSync(path.join(demoDir, 'node_modules', 'keep.txt'), 'utf-8'), 'cache-preserved\n');
+
+      const afterReset = discoverProjects(null, { toolRoot: fakeToolRoot, scanParentDir: root, registryPath: regPath });
+      assert.equal(afterReset.projects.find((p) => p.project === 'mini-demo')?.demoDirty, undefined);
+
+      // Strictly reject resetting non-example user repos
+      assert.throws(
+        () => resetBundledDemo(userGameDir, { toolRoot: fakeToolRoot }),
+        /Only bundled demo microgames/
+      );
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

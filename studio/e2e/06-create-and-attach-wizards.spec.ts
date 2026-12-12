@@ -108,13 +108,13 @@ test.describe('Create New Game & Attach Existing Project Wizards', () => {
         timeout: 10_000,
       });
 
-      // Verify non-destructive CLAUDE.md preservation + docs/DIRECTOR_CONSOLE.md MCP guidance
+      // Verify non-destructive CLAUDE.md preservation + docs/MISE_MAKER.md MCP guidance
       const claudeAfter = fs.readFileSync(path.join(existingDir, 'CLAUDE.md'), 'utf-8');
       expect(claudeAfter).toContain('# Existing Custom Rules');
-      expect(claudeAfter).toContain('docs/DIRECTOR_CONSOLE.md');
-      const directorDoc = fs.readFileSync(path.join(existingDir, 'docs', 'DIRECTOR_CONSOLE.md'), 'utf-8');
-      expect(directorDoc).toContain('http://127.0.0.1:4174/mcp');
-      expect(directorDoc).toContain('tabMeta.mcp');
+      expect(claudeAfter).toContain('docs/MISE_MAKER.md');
+      const miseDoc = fs.readFileSync(path.join(existingDir, 'docs', 'MISE_MAKER.md'), 'utf-8');
+      expect(miseDoc).toContain('http://127.0.0.1:4174/mcp');
+      expect(miseDoc).toContain('tabMeta.mcp');
 
       await page.getByRole('button', { name: /Open Project in Console/i }).click();
 

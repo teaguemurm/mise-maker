@@ -35,7 +35,7 @@
     "portraits/mara_innkeeper.png": {
       "source_type": "generated",
       "license": "Generated-In-House",
-      "author": "Director's Console Generator + pixelize.py",
+      "author": "Mise Maker Generator + pixelize.py",
       "pack_name": "Lantern Ward Hero Art (Pixelized)",
       "source_url": "",
       "attribution_required": false,
@@ -45,7 +45,7 @@
     "portraits/relic_lantern.png": {
       "source_type": "generated",
       "license": "Generated-In-House",
-      "author": "Director's Console Generator + pixelize.py",
+      "author": "Mise Maker Generator + pixelize.py",
       "pack_name": "Lantern Ward Hero Art (Pixelized)",
       "source_url": "",
       "attribution_required": false,

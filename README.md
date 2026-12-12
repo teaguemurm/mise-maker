@@ -1,4 +1,4 @@
-# Director's Console
+# Mise Maker
 
 A harness-agnostic, AI-extensible **local game studio companion** for agent-native game development. Works seamlessly with **Claude Code**, **Cursor**, **Codex**, **Antigravity**, or any coding agent — with **zero mandatory plugins or Python dependencies** and a **local bundled MCP server** that launches automatically with the web console.
 
@@ -16,8 +16,8 @@ Four flagship stacks are supported out of the box with full playtest capture, li
 
 ### 1. Clone, install, and launch
 ```bash
-git clone <repo-url> director-console
-cd director-console
+git clone <repo-url> mise-maker
+cd mise-maker
 npm run setup
 npm start
 ```
@@ -25,24 +25,24 @@ npm start
 - **Local Sidecar API:** `http://127.0.0.1:4174`
 - **Bundled MCP Server (Streamable HTTP — auto-launched with `npm start`):** `http://127.0.0.1:4174/mcp` *(also available over `stdio` via `npm run mcp` with read-only offline fallback)*
 
-On a fresh checkout with no projects yet, Director's Console boots cleanly into the **Welcome Launcher**, where you can create/attach a game or immediately explore the **4 Bundled Demo Games** (`examples/`):
-- **Cinder Hop** (`examples/cinder-hop`, *100% Open-Source CC0*) — 2D action-platformer showcasing 2D Sprite Lab, Action & Feel Lab (melee + ranged + movement), direct 2D Tilemap entity editing + Jump Ruler + live game sync, Performance snapshots & live probe (`docs/perf/`), staging seeds, and live `\` captures.
-- **Hexbound** (`examples/hexbound`, *100% Generated*) — Turn-based hex tactics & cards showcasing direct Hex & Square unit placement + live sync, Balance & Curves outliers, Before/After Simulation diffing + live `▶ Run Sim`, TOML tuning, and an MCP-ready custom tab (`.director/tabs/deck-curve.tsx` + `_deck-curve.mcp.ts` computed summary companion).
-- **Lantern Ward** (`examples/lantern-ward`, *Mixed CC0 + Generated + 3D*) — Top-down sanctuary mystery showcasing Narrative Graph (clean dialogue + WIP linter warnings), directly editable Room Blueprint `LevelDef` + live sync, 3D `.glb` turntable preview + seamless loop audio, custom Design Audit rubric, and mixed provenance/`CREDITS.md`.
-- **Sunstone Keep (3D)** (`examples/sunstone-keep`, *100% Open-Source CC0 — Kenney Mini Dungeon*) — Playable 3D low-poly courtyard diorama showcasing the 3D **World & Scene** editor (`W`/`E`/`R` transform gizmos, basic properties, live real-time sync into the running 3D game window), interactive `.glb` asset inspection, and `\` captures.
+On a fresh checkout with no projects yet, Mise Maker boots cleanly into the **Welcome Launcher**, where you can create/attach a game or immediately explore the **4 Bundled Flagship Stack Demos** (`examples/` — with one-click **↺ Reset Demo** whenever you want to restore defaults):
+- **Cinder Hop** (`examples/cinder-hop`, *TypeScript + Phaser 3 · 100% Open-Source CC0*) — 2D action-platformer showcasing 2D Sprite Lab, Action & Feel Lab (melee + ranged + movement), direct 2D Tilemap entity editing + Jump Ruler + live SSE sync, Performance snapshots & live probe (`docs/perf/`), staging seeds, and live `\` captures.
+- **Sunstone Keep (3D)** (`examples/sunstone-keep`, *TypeScript + Three.js · 100% Open-Source CC0*) — Playable 3D low-poly courtyard diorama (Kenney Mini Dungeon) showcasing the 3D **World & Scene** editor (`W`/`E`/`R` transform gizmos, basic properties, live real-time SSE sync into the running 3D game window), interactive `.glb` asset inspection, and `\` captures.
+- **Hexbound** (`examples/hexbound`, *C# + MonoGame · 100% Generated*) — Turn-based hex tactics & cards showcasing raw `assets/`/`data/` MonoGame loading (no MGCB lock-in), live SSE unit sync, native `docs/captures/`, `dotnet test`, Balance & Curves outliers, Before/After Simulation diffing + live `▶ Run Sim`, TOML tuning, and an MCP-ready custom tab (`.mise-maker/tabs/deck-curve.tsx` + `_deck-curve.mcp.ts`).
+- **Lantern Ward** (`examples/lantern-ward`, *Rust + Bevy · Mixed CC0 + Generated + 3D*) — Top-down sanctuary mystery showcasing Narrative Graph (clean dialogue + WIP linter warnings), directly editable Room Blueprint `LevelDef`, native Bevy `\` captures + `--capture-views` + optional `--features brp`, 3D `.glb` turntable preview + seamless loop audio, custom Design Audit rubric, and mixed provenance/`CREDITS.md`.
 
 ### 2. Connect Your Coding Agent (MCP or Clipboard Prompts)
 - **Bundled Local MCP (Recommended):** Already live at `http://127.0.0.1:4174/mcp` whenever `npm start` is running. Copy one-click configs for **Claude Code**, **Cursor**, **Codex**, or **Antigravity** right from **Settings (`,`) → Connect Your Agent (MCP)**, or run:
   ```bash
-  claude mcp add --transport http director-console http://127.0.0.1:4174/mcp
+  claude mcp add --transport http mise-maker http://127.0.0.1:4174/mcp
   ```
-  Your agent gets 14 focused tools (`director_status`, `review_get_queue`, `review_inspect_capture` with inline PNG crops + world coordinates, `review_mark_addressed`, `performance_inspect`, `simulations_inspect`, `custom_tabs_inspect`, `game_data`, `game_control`, `capture_snap`, `run_studio_action`, `pipeline_get_rules`, etc.) — while **never being allowed to self-approve human verdicts**.
+  Your agent gets 14 focused tools (`mise_status`, `review_get_queue`, `review_inspect_capture` with inline PNG crops + world coordinates, `review_mark_addressed`, `performance_inspect`, `simulations_inspect`, `custom_tabs_inspect`, `game_data`, `game_control`, `capture_snap`, `run_studio_action`, `pipeline_get_rules`, etc.) — while **never being allowed to self-approve human verdicts**.
 - **Zero-Setup Fallback:** Prefer not to wire MCP yet? Every tab still compiles into a single one-click **Copy Review Prompt** backed by `docs/review_ledger.json`.
 
 ### 3. Create or Attach a Game & Mutate the Studio Per Game
-- **Create New Game:** Pick a stack (**TypeScript + Phaser**, **TypeScript + Three.js**, **C# + MonoGame**, **Rust + Bevy**, or **Custom**), optionally point at a **Local Asset Library folder** (pre-indexed into `docs/local_asset_inventory.json`), and scaffold `studio.config.json`, `pipeline.config.json`, `AGENTS.md`, `CLAUDE.md`, `.director/README.md`, and a tailored **Kickoff Prompt**.
-- **Attach Existing Project:** Point at any existing game folder. Director's Console auto-detects engine, assets, and data folders non-destructively (never overwriting existing `CLAUDE.md` / `AGENTS.md`), writes `docs/DIRECTOR_CONSOLE.md`, and generates a tiered **Integration Prompt**.
-- **Self-Mutating Custom Tabs (`.director/tabs/*.tsx`):** Ask your agent (or use **Settings → + Build Custom Tab Prompt** / MCP prompt `author_custom_tab`) to build bespoke React + TypeScript tabs using `@director/sdk`. They compile on demand with `esbuild`, hot-reload live into the studio, report compile/runtime errors back to MCP for 1-turn self-healing, and declare `tabMeta.mcp` (+ optional `_<id>.mcp.ts` `summarize(ctx)` companions) so future LLM sessions automatically discover and use them.
+- **Create New Game:** Pick a stack (**TypeScript + Phaser**, **TypeScript + Three.js**, **C# + MonoGame**, **Rust + Bevy**, or **Custom**), optionally point at a **Local Asset Library folder** (pre-indexed into `docs/local_asset_inventory.json`), and scaffold `studio.config.json`, `pipeline.config.json`, `AGENTS.md`, `CLAUDE.md`, `.mise-maker/README.md`, and a tailored **Kickoff Prompt**.
+- **Attach Existing Project:** Point at any existing game folder. Mise Maker auto-detects engine, assets, and data folders non-destructively (never overwriting existing `CLAUDE.md` / `AGENTS.md`), writes `docs/MISE_MAKER.md`, and generates a tiered **Integration Prompt**.
+- **Self-Mutating Custom Tabs (`.mise-maker/tabs/*.tsx`):** Ask your agent (or use **Settings → + Build Custom Tab Prompt** / MCP prompt `author_custom_tab`) to build bespoke React + TypeScript tabs using `@mise-maker/sdk`. They compile on demand with `esbuild`, hot-reload live into the studio, report compile/runtime errors back to MCP for 1-turn self-healing, and declare `tabMeta.mcp` (+ optional `_<id>.mcp.ts` `summarize(ctx)` companions) so future LLM sessions automatically discover and use them.
 
 ---
 
@@ -54,18 +54,18 @@ On a fresh checkout with no projects yet, Director's Console boots cleanly into 
   - **World & Scene:** Direct 2D & 3D scene editor for moving, rotating, scaling, duplicating, deleting, and tweaking basic properties of placed objects (with Undo/Redo, non-destructive JSON/RON save, optional live preview sync to the running game window, and spatial review pins).
   - **Captures:** Live playtest screenshot inbox (`\` silent snap, `F10` pause+snap), drag-to-crop issue annotations, screen-to-world coordinate projection + optional **Repro State** snapshots, and **Before / After Swipe & Side-by-Side Comparison** for verification.
   - **Performance:** Frame-time timeline, hitch & phase attribution, live telemetry monitor (`/api/perf/ingest`), static asset/VRAM budgets, process RSS/CPU, and before/after benchmark diffs.
-  - **Settings (`,`):** **Agent, MCP & Workspaces** (one-click MCP configs, custom tab prompt builder with 3 `@director/sdk` recipes), **Assets & Sourcing** (Local Asset Library + compliance policies), and the clearly optional **Python Finishing Add-On** (`uv`).
+  - **Settings (`,`):** **Agent, MCP & Workspaces** (one-click MCP configs, custom tab prompt builder with 3 `@mise-maker/sdk` recipes), **Assets & Sourcing** (Local Asset Library + compliance policies), and the clearly optional **Python Finishing Add-On** (`uv`).
 - **Human ↔ Agent Review Queue (Always Visible):**
   - Persistent two-bucket handoff badge (**Open for Agent** vs. **Ready for Your Re-Verify**) backed by `docs/review_ledger.json`, live SSE updates, `agent_fix` + `verification_capture` previews, project smoke-check status (`commands.verify`), and one-click **Approve / Re-open** — agents can never self-approve.
-- **Unlimited Per-Game Custom Tabs (`.director/tabs/*.tsx`):** Game-specific tools built by your agent using 3 starter `@director/sdk` recipes and automatically exposed via MCP (`director://custom-tabs/<id>`).
+- **Unlimited Per-Game Custom Tabs (`.mise-maker/tabs/*.tsx`):** Game-specific tools built by your agent using 3 starter `@mise-maker/sdk` recipes and automatically exposed via MCP (`mise-maker://custom-tabs/<id>`).
 - **Optional Starter Labs (Lazy-Loaded Examples, Off by Default):**
   - Toggleable reference examples (**Design Audit**, **Balance & Curves**, **Simulations**, **Narrative Graph**, **2D Sprite Lab**, **Action & Feel Lab**) tucked inside Settings for inspiration or quick prototyping.
 
 ---
 
 ## Repository Boundary
-- **`director-console` (this repo):** 100% Node.js web studio UI (`studio/`), local API sidecar + bundled MCP server (`studio/server/`), single-source capability registry (`studio/src/shared/capabilities.ts`), harness-agnostic agent guides (`docs/agent/`), strictly optional Python finishing add-on (`addons/python-finishing/`), and three tiny zero-dependency demo/test micro-games (`examples/`).
-- **Any Game Repo (`<game-dir>/`):** Pure game code, declarative `data/`, `assets/`, `studio.config.json`, `pipeline.config.json`, `AGENTS.md` / `CLAUDE.md`, `docs/GAME_DESIGN.md`, `docs/review_ledger.json`, `docs/captures/`, `docs/perf/`, `docs/simulations/`, and per-game custom tabs in `.director/tabs/*.tsx`.
+- **`mise-maker` (this repo):** 100% Node.js web studio UI (`studio/`), local API sidecar + bundled MCP server (`studio/server/`), single-source capability registry (`studio/src/shared/capabilities.ts`), harness-agnostic agent guides (`docs/agent/`), strictly optional Python finishing add-on (`addons/python-finishing/`), and three tiny zero-dependency demo/test micro-games (`examples/`).
+- **Any Game Repo (`<game-dir>/`):** Pure game code, declarative `data/`, `assets/`, `studio.config.json`, `pipeline.config.json`, `AGENTS.md` / `CLAUDE.md`, `docs/GAME_DESIGN.md`, `docs/review_ledger.json`, `docs/captures/`, `docs/perf/`, `docs/simulations/`, and per-game custom tabs in `.mise-maker/tabs/*.tsx`.
 
 ---
 
@@ -107,7 +107,7 @@ npm run test:all
 ## Docs & Optional Integrations
 - **[docs/agent/MCP.md](docs/agent/MCP.md):** Local bundled MCP server setup (Streamable HTTP + `stdio`), 14 tools, resources, prompts, and `tabMeta.mcp` / `_<id>.mcp.ts` custom tab discovery contract.
 - **[docs/agent/WORKFLOW.md](docs/agent/WORKFLOW.md):** Harness-agnostic workflow, MCP-first loop, and ledger contract.
-- **[docs/agent/CUSTOM_TABS.md](docs/agent/CUSTOM_TABS.md):** Per-game `.director/tabs/*.tsx`, `@director/sdk`, `tabMeta.mcp`, and computed summary companions.
+- **[docs/agent/CUSTOM_TABS.md](docs/agent/CUSTOM_TABS.md):** Per-game `.mise-maker/tabs/*.tsx`, `@mise-maker/sdk`, `tabMeta.mcp`, and computed summary companions.
 - **[docs/agent/PERFORMANCE.md](docs/agent/PERFORMANCE.md):** Live performance telemetry probe (`/api/perf/ingest`), repeatable benchmark snapshots, and static asset/VRAM budgets.
 - **[docs/agent/ASSET_PIPELINE.md](docs/agent/ASSET_PIPELINE.md):** Bring-Your-Own asset generation pipeline contract & blueprints.
 - **[docs/agent/DESIGN_AUDIT.md](docs/agent/DESIGN_AUDIT.md)**, **[SIMULATIONS.md](docs/agent/SIMULATIONS.md)**, **[ACTION_FEEL.md](docs/agent/ACTION_FEEL.md)**, **[NARRATIVE.md](docs/agent/NARRATIVE.md)**, **[WORLD_GRID.md](docs/agent/WORLD_GRID.md):** Optional lab data contracts.

@@ -5,7 +5,7 @@ import test from 'node:test';
 import {
   ALLOWLISTED_ACTION_IDS,
   BUILTIN_TABS_META,
-  DIRECTOR_SDK_EXPORTS,
+  MISE_MAKER_SDK_EXPORTS,
   LEDGER_ALL_SECTIONS,
 } from '../src/shared/capabilities.ts';
 import { TOOL_ROOT } from './config.ts';
@@ -16,8 +16,8 @@ import { listAgentDocsOnDisk } from './mcpBackend.ts';
  * Anti-Drift Verification Suite
  *
  * Ensures the bundled MCP server stays permanently synchronized whenever
- * Director's Console adds new ledger sections, allowlisted actions,
- * @director/sdk exports, built-in tabs, or docs/agent/*.md guides.
+ * Mise Maker adds new ledger sections, allowlisted actions,
+ * @mise-maker/sdk exports, built-in tabs, or docs/agent/*.md guides.
  */
 
 test('anti-drift: every ReviewLedger review key is registered in LEDGER_ALL_SECTIONS', () => {
@@ -59,10 +59,10 @@ test('anti-drift: every allowlisted action in commands.ts is registered in ALLOW
   }
 });
 
-test('anti-drift: every @director/sdk runtime export matches DIRECTOR_SDK_EXPORTS', () => {
+test('anti-drift: every @mise-maker/sdk runtime export matches MISE_MAKER_SDK_EXPORTS', () => {
   const src = fs.readFileSync(path.join(TOOL_ROOT, 'studio', 'src', 'sdk', 'index.ts'), 'utf-8');
-  const match = src.match(/window\.__DIRECTOR_SDK__\s*=\s*\{([\s\S]*?)\};/);
-  assert.ok(match, 'Could not locate window.__DIRECTOR_SDK__ registration in sdk/index.ts');
+  const match = src.match(/window\.__MISE_MAKER_SDK__\s*=\s*\{([\s\S]*?)\};/);
+  assert.ok(match, 'Could not locate window.__MISE_MAKER_SDK__ registration in sdk/index.ts');
   const keys = match[1]
     .split(',')
     .map((s) => s.trim())
@@ -70,17 +70,17 @@ test('anti-drift: every @director/sdk runtime export matches DIRECTOR_SDK_EXPORT
     .map((s) => s.split(':')[0].trim())
     .filter((k) => k !== 'React' && k !== 'jsxRuntime');
 
-  const registered = new Set<string>(DIRECTOR_SDK_EXPORTS);
+  const registered = new Set<string>(MISE_MAKER_SDK_EXPORTS);
   for (const k of keys) {
     assert.ok(
       registered.has(k),
-      `@director/sdk export '${k}' is missing from DIRECTOR_SDK_EXPORTS in capabilities.ts`
+      `@mise-maker/sdk export '${k}' is missing from MISE_MAKER_SDK_EXPORTS in capabilities.ts`
     );
   }
-  for (const k of DIRECTOR_SDK_EXPORTS) {
+  for (const k of MISE_MAKER_SDK_EXPORTS) {
     assert.ok(
       keys.includes(k),
-      `DIRECTOR_SDK_EXPORTS contains '${k}' which is not registered in studio/src/sdk/index.ts`
+      `MISE_MAKER_SDK_EXPORTS contains '${k}' which is not registered in studio/src/sdk/index.ts`
     );
   }
 });

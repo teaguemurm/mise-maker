@@ -12,7 +12,7 @@ function makeTempGame(): string {
   fs.mkdirSync(path.join(dir, 'assets'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'docs', 'captures'), { recursive: true });
-  fs.mkdirSync(path.join(dir, '.director', 'tabs'), { recursive: true });
+  fs.mkdirSync(path.join(dir, '.mise-maker', 'tabs'), { recursive: true });
   fs.writeFileSync(
     path.join(dir, 'studio.config.json'),
     JSON.stringify(
@@ -36,19 +36,19 @@ function makeTempGame(): string {
 }
 
 describe('per-game custom tabs compiler & custom review ledger', () => {
-  it('compiles .director/tabs/*.tsx with @director/sdk shim and bundles _helper.ts cleanly', async () => {
+  it('compiles .mise-maker/tabs/*.tsx with @mise-maker/sdk shim and bundles _helper.ts cleanly', async () => {
     const dir = makeTempGame();
     try {
       fs.writeFileSync(
-        path.join(dir, '.director', 'tabs', '_math.ts'),
+        path.join(dir, '.mise-maker', 'tabs', '_math.ts'),
         'export function powerRatio(power: number, cost: number) { return cost > 0 ? power / cost : power; }\n',
         'utf-8'
       );
       fs.writeFileSync(
-        path.join(dir, '.director', 'tabs', 'deck-balancer.tsx'),
+        path.join(dir, '.mise-maker', 'tabs', 'deck-balancer.tsx'),
         [
           "import React, { useState } from 'react';",
-          "import { SplitInspector, VerdictPanel, useCustomReview, useGameData } from '@director/sdk';",
+          "import { SplitInspector, VerdictPanel, useCustomReview, useGameData } from '@mise-maker/sdk';",
           "import { powerRatio } from './_math';",
           '',
           'export const tabMeta = {',
@@ -85,7 +85,7 @@ describe('per-game custom tabs compiler & custom review ledger', () => {
 
       const bundle = await getCompiledCustomTabBundle(ctx, 'deck-balancer.js');
       assert.ok(bundle);
-      assert.match(bundle.code, /window\.__DIRECTOR_SDK__/);
+      assert.match(bundle.code, /window\.__MISE_MAKER_SDK__/);
       assert.match(bundle.code, /powerRatio/);
       assert.match(bundle.code, /Deck Balancer/);
     } finally {
@@ -97,7 +97,7 @@ describe('per-game custom tabs compiler & custom review ledger', () => {
     const dir = makeTempGame();
     try {
       fs.writeFileSync(
-        path.join(dir, '.director', 'tabs', 'good-tab.tsx'),
+        path.join(dir, '.mise-maker', 'tabs', 'good-tab.tsx'),
         [
           "import React from 'react';",
           "export const tabMeta = { id: 'good-tab', label: 'Good Tab', description: 'Works' };",
@@ -106,7 +106,7 @@ describe('per-game custom tabs compiler & custom review ledger', () => {
         'utf-8'
       );
       fs.writeFileSync(
-        path.join(dir, '.director', 'tabs', 'broken-tab.tsx'),
+        path.join(dir, '.mise-maker', 'tabs', 'broken-tab.tsx'),
         'export const tabMeta = { id: "broken-tab", label: "Broken Tab" };\nexport default function Broken( { return <div>; }\n',
         'utf-8'
       );

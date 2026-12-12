@@ -27,8 +27,20 @@
   "dataFormat": "json",
   "commands": {
     "play": [
-      "node",
-      "play.mjs"
+      "dotnet",
+      "run",
+      "--project",
+      "Hexbound.csproj"
+    ],
+    "linter": [
+      "dotnet",
+      "test",
+      "tests/Hexbound.Tests.csproj"
+    ],
+    "verify": [
+      "dotnet",
+      "test",
+      "tests/Hexbound.Tests.csproj"
     ],
     "simulate": [
       "node",
@@ -37,6 +49,7 @@
   },
   "demo": {
     "assetStrategy": "generated",
-    "tagline": "100% Generated hex tactics · Balance outliers, Live Monte Carlo Sims, Custom Tab, TOML"
+    "stack": "monogame",
+    "tagline": "C# + MonoGame · Hex/Square Grids, Live SSE Sync, Balance & Monte Carlo Sims, Custom Tab, TOML"
   }
 }

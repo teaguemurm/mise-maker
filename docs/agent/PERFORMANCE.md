@@ -1,6 +1,6 @@
-# Director's Console — Performance Lab Contract
+# Mise Maker — Performance Lab Contract
 
-Director's Console includes a **Performance** core workspace for every game project, combining:
+Mise Maker includes a **Performance** core workspace for every game project, combining:
 1. **Zero-setup Asset & Build Budgets:** Scans `assets/` for estimated decoded RGBA+mipmap VRAM, oversized or NPOT textures, heavy uncompressed WAV/FLAC files, GLB/glTF mesh & triangle counts, and `dist/` or `target/release` build outputs.
 2. **Live Telemetry & Process Monitor:** Receives rolling batched frames at `POST http://127.0.0.1:4174/api/perf/ingest` (localhost CORS enabled) and monitors managed process RSS/CPU, with one-click **Save Snapshot**.
 3. **Snapshot Timeline, Attribution & Baseline Diffing:** Watches `<game-dir>/docs/perf/*.json` live over SSE, attributes frame time & hitch spikes across phases and zones, correlates frame time against runtime counters (`entities`, `draw_calls`, `particles`, `triangles`, `mem_mb`), and diffs any two runs.
@@ -20,9 +20,9 @@ Director's Console includes a **Performance** core workspace for every game proj
 }
 ```
 When clicked from **▶ Run Benchmark**, the sidecar executes `commands.benchmark` with:
-- `DIRECTOR_PERF_LABEL` — human-readable run label (e.g. `baseline`, `batched_particles`)
-- `DIRECTOR_PERF_DURATION_S` — requested capture duration in seconds (default `10`)
-- `DIRECTOR_PERF_OUT` — suggested output path inside `docs/perf/`
+- `MISE_MAKER_PERF_LABEL` — human-readable run label (e.g. `baseline`, `batched_particles`)
+- `MISE_MAKER_PERF_DURATION_S` — requested capture duration in seconds (default `10`)
+- `MISE_MAKER_PERF_OUT` — suggested output path inside `docs/perf/`
 - `STUDIO_GAME_DIR` — absolute path to the game repository
 
 ---
@@ -67,7 +67,7 @@ Only `version`, `label`, and `created_at` are required. Populate `frames` (recom
 }
 ```
 
-Director's Console automatically computes P50/P95/P99, 1% low FPS, hitch counts, per-phase `spike_avg_ms` (which phase balloons on hitch frames), zone summaries, counter Pearson correlations (`r`), memory leak slope (`MB/min`), automated bottleneck alerts, and before/after diffs.
+Mise Maker automatically computes P50/P95/P99, 1% low FPS, hitch counts, per-phase `spike_avg_ms` (which phase balloons on hitch frames), zone summaries, counter Pearson correlations (`r`), memory leak slope (`MB/min`), automated bottleneck alerts, and before/after diffs.
 
 ---
 
@@ -94,7 +94,7 @@ Content-Type: application/json
 ```ts
 const PERF_INGEST_URL = 'http://127.0.0.1:4174/api/perf/ingest';
 
-export function createDirectorPerfProbe(engine = 'phaser', targetFps = 60) {
+export function createMisePerfProbe(engine = 'phaser', targetFps = 60) {
   const start = performance.now();
   let batch: Array<Record<string, unknown>> = [];
   let lastFlush = start;

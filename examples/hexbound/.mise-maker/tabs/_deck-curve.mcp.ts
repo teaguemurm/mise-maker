@@ -1,6 +1,6 @@
 /**
- * Optional MCP computed summary companion for `.director/tabs/deck-curve.tsx`.
- * Executed server-side by Director's Console MCP (`custom_tabs_inspect` / `director://custom-tabs/deck-curve`)
+ * Optional MCP computed summary companion for `.mise-maker/tabs/deck-curve.tsx`.
+ * Executed server-side by Mise Maker MCP (`custom_tabs_inspect` / `mise-maker://custom-tabs/deck-curve`)
  * so LLMs receive live computed deck balance metrics without parsing React JSX.
  */
 

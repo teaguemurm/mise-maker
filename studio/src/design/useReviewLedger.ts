@@ -515,7 +515,7 @@ export function useReviewLedger(): ReviewLedgerApi {
 
   const buildReviewPromptMarkdown = useCallback(() => {
     const lines: string[] = [
-      'Please process the following Director\'s Console review queue (treat all notes as Feedback for Agent — never paste negative critique verbatim into generation prompts):',
+      'Please process the following Mise Maker review queue (treat all notes as Feedback for Agent — never paste negative critique verbatim into generation prompts):',
       '',
     ];
 

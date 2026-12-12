@@ -31,13 +31,13 @@ function parseArgValue(argv: string[], flag: string): string | undefined {
 }
 
 export function getAssetCacheRoot(): string {
-  if (process.env.DIRECTOR_CONSOLE_CACHE) {
-    return path.resolve(process.env.DIRECTOR_CONSOLE_CACHE.replace(/^~(?=\/|$)/, os.homedir()));
+  if (process.env.MISE_MAKER_CACHE) {
+    return path.resolve(process.env.MISE_MAKER_CACHE.replace(/^~(?=\/|$)/, os.homedir()));
   }
   if (process.env.DUNGEON_ASSET_CACHE) {
     return path.resolve(process.env.DUNGEON_ASSET_CACHE.replace(/^~(?=\/|$)/, os.homedir()));
   }
-  const modern = path.join(os.homedir(), '.cache', 'director-console');
+  const modern = path.join(os.homedir(), '.cache', 'mise-maker');
   const legacy = path.join(os.homedir(), '.cache', 'dungeon-assets');
   if (!fs.existsSync(path.join(modern, 'projects.json')) && fs.existsSync(path.join(legacy, 'projects.json'))) {
     return legacy;
@@ -116,7 +116,7 @@ function findFirstSiblingGameDir(): string | null {
 }
 
 export function tryResolveGameDir(argv: string[] = process.argv.slice(2)): string | null {
-  if (process.env.DIRECTOR_LAUNCHER_MODE === '1' || argv.includes('--launcher')) {
+  if (process.env.MISE_MAKER_LAUNCHER_MODE === '1' || argv.includes('--launcher')) {
     return null;
   }
   const fromArg = parseArgValue(argv, '--game-dir');
@@ -160,7 +160,7 @@ export function normalizeTabsList(rawTabs?: unknown): string[] {
   for (const lab of OPTIONAL_LAB_TAB_IDS) {
     if (requestedSet.has(lab)) ordered.push(lab);
   }
-  // Preserve valid custom tab slugs (e.g. from <game-dir>/.director/tabs/*.tsx)
+  // Preserve valid custom tab slugs (e.g. from <game-dir>/.mise-maker/tabs/*.tsx)
   const seenCustom = new Set<string>();
   for (const id of requestedList) {
     if (CORE_TAB_SET.has(id) || OPTIONAL_LAB_SET.has(id)) continue;
@@ -274,7 +274,7 @@ export function loadStudioContextForDir(gameDirInput: string, apiPort = 4174): R
   const rawCandidate = path.join(cacheRoot, 'raw', config.project, config.defaultLevel);
   const rawDir = fs.existsSync(rawCandidate) ? rawCandidate : null;
 
-  const previewDir = path.join(os.tmpdir(), `director-console-previews-${config.project}`);
+  const previewDir = path.join(os.tmpdir(), `mise-maker-previews-${config.project}`);
   fs.mkdirSync(previewDir, { recursive: true });
   fs.mkdirSync(capturesDir, { recursive: true });
 

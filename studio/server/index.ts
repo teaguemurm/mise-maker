@@ -29,7 +29,7 @@ import {
   runCustomTabMcpSummary,
 } from './customTabs.ts';
 import { InProcessSidecarBackend } from './mcpBackend.ts';
-import { createDirectorMcpServer } from './mcpServer.ts';
+import { createMiseMcpServer } from './mcpServer.ts';
 import {
   DesignDocsWatcher,
   readDesignWorkspacePayload,
@@ -79,6 +79,7 @@ import {
   recordProjectOpened,
   rememberDefaultLocalLibraryPath,
   removeProjectFromConsole,
+  resetBundledDemo,
 } from './projects.ts';
 import type {
   AttachProjectRequest,
@@ -87,6 +88,8 @@ import type {
   ProjectsListPayload,
   RemoveProjectRequest,
   RemoveProjectResponse,
+  ResetDemoRequest,
+  ResetDemoResponse,
   StudioConfig,
 } from '../src/shared/types.ts';
 import {
@@ -162,7 +165,7 @@ const mcpBackend = new InProcessSidecarBackend({
   broadcastLedgerUpdate: () => broadcastLedgerUpdate('agent_addressed'),
   apiPort,
 });
-const mcpServer = createDirectorMcpServer(mcpBackend);
+const mcpServer = createMiseMcpServer(mcpBackend);
 
 if (ctx) {
   try {
@@ -223,7 +226,7 @@ async function switchActiveProject(
       );
     }
     console.log(
-      `[director-console sidecar] switched gameDir = ${nextCtx.gameDir} (${nextCtx.config.title} / ${nextCtx.config.genre})`
+      `[mise-maker sidecar] switched gameDir = ${nextCtx.gameDir} (${nextCtx.config.title} / ${nextCtx.config.genre})`
     );
     result = {
       config: nextCtx.config,
@@ -260,15 +263,65 @@ async function removeProjectSerialized(
       cache.ledger = readLedgerSync('');
       cache.items = [];
       cache.waveformCache.clear();
-      console.log(`[director-console sidecar] removed active project = ${removed.gameDir} (returned to launcher mode)`);
+      console.log(`[mise-maker sidecar] removed active project = ${removed.gameDir} (returned to launcher mode)`);
     } else {
-      console.log(`[director-console sidecar] removed project = ${removed.gameDir}`);
+      console.log(`[mise-maker sidecar] removed project = ${removed.gameDir}`);
     }
     result = {
       ok: true,
       removedGameDir: removed.gameDir,
       wasActive,
       deletedFiles: removed.deletedFiles,
+      config: ctx?.config ?? null,
+      projects: discoverProjects(ctx?.gameDir ?? null),
+    };
+  };
+  const nextOp = switchLock.then(run, run);
+  switchLock = nextOp.then(
+    () => undefined,
+    () => undefined
+  );
+  await nextOp;
+  return result;
+}
+
+async function resetDemoSerialized(reqBody: ResetDemoRequest): Promise<ResetDemoResponse> {
+  let result!: ResetDemoResponse;
+  const run = async () => {
+    const targetDir = (reqBody.gameDir || ctx?.gameDir || '').trim();
+    if (!targetDir) {
+      throw Object.assign(new Error('Missing gameDir for Reset Demo.'), { statusCode: 400 });
+    }
+    const wasActive = Boolean(ctx && path.resolve(ctx.gameDir) === path.resolve(targetDir));
+    if (wasActive && gameProc) {
+      await gameProc.stop();
+    }
+    const reset = resetBundledDemo(targetDir);
+    if (wasActive) {
+      const nextCtx = loadStudioContextForDir(reset.gameDir);
+      ctx = nextCtx;
+      gameProc = new GameProcessManager(nextCtx);
+      captureWatcher.rebind(nextCtx);
+      customTabsWatcher.rebind(nextCtx);
+      designDocsWatcher.rebind(nextCtx);
+      simulationsWatcher.rebind(nextCtx);
+      livePerfBuffer.clear();
+      perfWatcher.rebind(nextCtx);
+      cache.ledger = readLedgerSync(nextCtx.ledgerPath);
+      cache.items = [];
+      cache.waveformCache.clear();
+      await rescanAssets(nextCtx, cache);
+      broadcastLedgerUpdate('demo_reset');
+      broadcastSceneEvent({ type: 'data_saved', file: '*', ts: Date.now() });
+      console.log(`[mise-maker sidecar] reset active demo = ${reset.gameDir}`);
+    } else {
+      console.log(`[mise-maker sidecar] reset demo = ${reset.gameDir}`);
+    }
+    result = {
+      ok: true,
+      gameDir: reset.gameDir,
+      slug: reset.slug,
+      wasActive,
       config: ctx?.config ?? null,
       projects: discoverProjects(ctx?.gameDir ?? null),
     };
@@ -308,7 +361,7 @@ const server = http.createServer(async (req, res) => {
   const method = (req.method || 'GET').toUpperCase();
 
   try {
-    // Bundled MCP Streamable HTTP endpoint (launches automatically with Director's Console)
+    // Bundled MCP Streamable HTTP endpoint (launches automatically with Mise Maker)
     if (pathname === '/mcp') {
       await mcpServer.handleHttpRequest(req, res);
       return;
@@ -395,6 +448,11 @@ const server = http.createServer(async (req, res) => {
       const removed = await removeProjectSerialized(body);
       return sendJson(res, 200, removed);
     }
+    if (method === 'POST' && pathname === '/api/projects/reset-demo') {
+      const body = (await readJsonBody(req)) as unknown as ResetDemoRequest;
+      const reset = await resetDemoSerialized(body);
+      return sendJson(res, 200, reset);
+    }
 
     // All routes below require an active project context
     const activeCtx = requireActiveCtx();
@@ -416,7 +474,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { tabs, config: activeCtx.config });
     }
 
-    // Per-Game Custom Tabs (.director/tabs/*.tsx)
+    // Per-Game Custom Tabs (.mise-maker/tabs/*.tsx)
     if (method === 'GET' && pathname === '/api/custom-tabs') {
       const payload = await listCustomTabs(activeCtx);
       return sendJson(res, 200, payload);
@@ -966,7 +1024,7 @@ const server = http.createServer(async (req, res) => {
       };
       broadcastSceneEvent(event);
       if (body.forwardToBevy && ctx) {
-        void callBevyRemote(ctx, 'director/set_transform', event, 1200).catch(() => {});
+        void callBevyRemote(ctx, 'mise/set_transform', event, 1200).catch(() => {});
       }
       return sendJson(res, 200, { ok: true, clients: sceneSseClients.size });
     }
@@ -1055,7 +1113,7 @@ const server = http.createServer(async (req, res) => {
 
     // Live Bevy Remote Protocol (BRP) Proxy
     if (method === 'GET' && pathname === '/api/bevy/status') {
-      const resp = await callBevyRemote(activeCtx, 'director/get_snapshot');
+      const resp = await callBevyRemote(activeCtx, 'mise/get_snapshot');
       return sendJson(res, 200, resp);
     }
     if (method === 'POST' && pathname === '/api/bevy/rpc') {
@@ -1098,12 +1156,12 @@ if (ctx) {
 }
 
 server.listen(apiPort, '127.0.0.1', () => {
-  console.log(`[director-console sidecar] listening on http://127.0.0.1:${apiPort}`);
-  console.log(`[director-console sidecar] MCP Streamable HTTP ready at http://127.0.0.1:${apiPort}/mcp`);
+  console.log(`[mise-maker sidecar] listening on http://127.0.0.1:${apiPort}`);
+  console.log(`[mise-maker sidecar] MCP Streamable HTTP ready at http://127.0.0.1:${apiPort}/mcp`);
   if (ctx) {
-    console.log(`[director-console sidecar] gameDir = ${ctx.gameDir} (${ctx.config.title} / ${ctx.config.genre})`);
+    console.log(`[mise-maker sidecar] gameDir = ${ctx.gameDir} (${ctx.config.title} / ${ctx.config.genre})`);
   } else {
-    console.log('[director-console sidecar] running in zero-project launcher mode');
+    console.log('[mise-maker sidecar] running in zero-project launcher mode');
   }
 });
 

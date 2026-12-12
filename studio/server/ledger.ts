@@ -846,7 +846,7 @@ export function markLedgerItemAddressed(
 ): { ledger: ReviewLedger; updated: Record<string, unknown> } {
   if (payload.status && String(payload.status).toLowerCase() === 'approved') {
     throw Object.assign(
-      new Error('Agents cannot approve review items. Human approval is required in Director\'s Console.'),
+      new Error('Agents cannot approve review items. Human approval is required in Mise Maker.'),
       { statusCode: 403 }
     );
   }

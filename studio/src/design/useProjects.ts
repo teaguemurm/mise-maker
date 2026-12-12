@@ -8,6 +8,7 @@ import type {
   ProjectSummary,
   RemoveProjectRequest,
   RemoveProjectResponse,
+  ResetDemoResponse,
   StudioConfig,
   UnattachedSiblingFolder,
 } from '../shared/types.ts';
@@ -30,6 +31,7 @@ export interface ProjectsApi {
     req: AttachProjectRequest
   ) => Promise<{ config: StudioConfig; createdFiles: string[]; integrationPrompt: string }>;
   removeProject: (req: RemoveProjectRequest) => Promise<RemoveProjectResponse>;
+  resetDemo: (gameDir: string) => Promise<ResetDemoResponse>;
   pickDirectory: (opts?: { prompt?: string; defaultPath?: string }) => Promise<string | null>;
 }
 
@@ -44,7 +46,7 @@ async function fetchProjectJson<T>(
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     throw new Error(
-      `Could not reach the Director's Console server (${detail}). Make sure Director's Console is running (\`npm start\`) and reload this page.`
+      `Could not reach the Mise Maker server (${detail}). Make sure Mise Maker is running (\`npm start\`) and reload this page.`
     );
   }
 
@@ -52,7 +54,7 @@ async function fetchProjectJson<T>(
   if (!text.trim()) {
     if (!resp.ok) {
       throw new Error(
-        `Director's Console sidecar API is unreachable (HTTP ${resp.status}). Make sure the console is running (\`npm start\`) and try again.`
+        `Mise Maker sidecar API is unreachable (HTTP ${resp.status}). Make sure the console is running (\`npm start\`) and try again.`
       );
     }
     throw new Error(`${fallbackError} (empty server response)`);
@@ -64,7 +66,7 @@ async function fetchProjectJson<T>(
   } catch {
     if (!resp.ok) {
       throw new Error(
-        `Director's Console sidecar API returned HTTP ${resp.status}. Make sure the console is running (\`npm start\`) and try again.`
+        `Mise Maker sidecar API returned HTTP ${resp.status}. Make sure the console is running (\`npm start\`) and try again.`
       );
     }
     throw new Error(`${fallbackError} (invalid JSON response)`);
@@ -304,6 +306,40 @@ export function useProjects(): ProjectsApi {
     [applyList, refresh]
   );
 
+  const resetDemo = useCallback(
+    async (gameDir: string): Promise<ResetDemoResponse> => {
+      setSwitching(true);
+      setError(null);
+      try {
+        const { resp, data } = await fetchProjectJson<ResetDemoResponse & { error?: string }>(
+          '/api/projects/reset-demo',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ gameDir }),
+          },
+          'Failed to reset demo'
+        );
+        if (!resp.ok || !data.ok) {
+          throw new Error(data.error || `Failed to reset demo (${resp.status})`);
+        }
+        if (data.projects) {
+          applyList(data.projects);
+        } else {
+          await refresh();
+        }
+        return data;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setError(msg);
+        throw new Error(msg);
+      } finally {
+        setSwitching(false);
+      }
+    },
+    [applyList, refresh]
+  );
+
   const pickDirectory = useCallback(
     (opts?: { prompt?: string; defaultPath?: string }) => pickDirectoryOnDisk(opts),
     []
@@ -325,6 +361,7 @@ export function useProjects(): ProjectsApi {
     inspectProject,
     attachProject,
     removeProject,
+    resetDemo,
     pickDirectory,
   };
 }

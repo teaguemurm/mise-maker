@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Installs or symlinks director-console/plugin into ~/.gemini/config/plugins/indie-game-studio
+# Installs or symlinks mise-maker/plugin into ~/.gemini/config/plugins/indie-game-studio
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC_PLUGIN="${REPO_ROOT}/plugin"
 TARGET_DIR="${HOME}/.gemini/config/plugins/indie-game-studio"

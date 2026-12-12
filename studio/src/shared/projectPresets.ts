@@ -162,7 +162,7 @@ export const ENGINE_PRESETS: Record<NewGameEngine, EnginePreset> = {
   godot: {
     id: 'godot',
     label: 'Godot 4',
-    subtitle: 'GDScript / C# project paired with Director Console asset & review tools.',
+    subtitle: 'GDScript / C# project paired with Mise Maker asset & review tools.',
     bestFor: 'Existing Godot 4 projects or full-editor 2D/3D workflows',
     category: 'native',
     defaultVisualStyle: 'stylized-2d',
@@ -449,9 +449,9 @@ export function buildKickoffPrompt(
   }
 
   lines.push(
-    '## Workspace & Director\'s Console Setup (Already Scaffolded)',
+    '## Workspace & Mise Maker Setup (Already Scaffolded)',
     `- **Game Directory:** \`${paths.gameDir}\``,
-    `- **Scaffolded Baseline Files:** \`studio.config.json\`, \`pipeline.config.json\`, \`AGENTS.md\`, \`CLAUDE.md\`, and \`.director/README.md\` are already initialized.`,
+    `- **Scaffolded Baseline Files:** \`studio.config.json\`, \`pipeline.config.json\`, \`AGENTS.md\`, \`CLAUDE.md\`, and \`.mise-maker/README.md\` are already initialized.`,
     `- **Read First:** Read \`AGENTS.md\`${stackDocPath ? ` and \`${stackDocPath}\`` : ''} plus \`${paths.toolRoot}/docs/agent/CUSTOM_TABS.md\` before planning.`,
     ...(hasExplicitGenre ? [`- **Genre:** ${genreDisplay}`] : []),
     `- **Engine / Stack:** ${engineDisplay}`,
@@ -511,7 +511,7 @@ export function buildKickoffPrompt(
     '## First Milestone & Onboarding Plan',
     `- **Goal:** ${milestoneDisplay}`,
     '- **Step 1 (Design Doc & Plan):** Create a concise living `docs/GAME_DESIGN.md` covering the core loop, player controls, camera/readability rules, and immediate Milestone 1 scope.',
-    `- **Step 2 (Playable Build):** Wire the project so the configured play command (${engine.playCmd ? `\`${engine.playCmd.join(' ')}\`` : 'in `studio.config.json`'}) launches cleanly from the Director's Console **▶ Play** button.`
+    `- **Step 2 (Playable Build):** Wire the project so the configured play command (${engine.playCmd ? `\`${engine.playCmd.join(' ')}\`` : 'in `studio.config.json`'}) launches cleanly from the Mise Maker **▶ Play** button.`
   );
 
   if (req.enableCaptureHotkey) {
@@ -544,7 +544,7 @@ export function buildKickoffPrompt(
   }
   if (req.enableBevyRemote && req.engine === 'bevy') {
     lines.push(
-      '- **Live Bevy Bridge:** Enable `bevy_remote` (`127.0.0.1:15702`) with `director/get_snapshot` and debug hooks so the console can inspect live state.'
+      '- **Live Bevy Bridge:** Enable `bevy_remote` (`127.0.0.1:15702`) with `mise/get_snapshot` and debug hooks so the console can inspect live state.'
     );
   } else if (req.engine === 'bevy') {
     lines.push(
@@ -553,7 +553,7 @@ export function buildKickoffPrompt(
   }
 
   lines.push(
-    '- **Step 4 (Tailored Studio Custom Tabs & MCP Discoverability):** As part of your initial plan, propose **1–2 game-specific custom Director\'s Console tabs** (to live in `.director/tabs/*.tsx` using `@director/sdk`, see `CUSTOM_TABS.md` and `MCP.md`) that will give us the highest leverage for balancing or authoring this game (e.g. Deck/Item Balancer, Wave Designer, Dialogue Inspector, Physics/Feel Tuner). When creating them, always populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `llmGuidance`)—and optionally `_<slug>.mcp.ts` (`summarize(ctx)`)—then verify via `custom_tabs_inspect` so Director\'s Console MCP offers them cleanly to future sessions.',
+    '- **Step 4 (Tailored Studio Custom Tabs & MCP Discoverability):** As part of your initial plan, propose **1–2 game-specific custom Mise Maker tabs** (to live in `.mise-maker/tabs/*.tsx` using `@mise-maker/sdk`, see `CUSTOM_TABS.md` and `MCP.md`) that will give us the highest leverage for balancing or authoring this game (e.g. Deck/Item Balancer, Wave Designer, Dialogue Inspector, Physics/Feel Tuner). When creating them, always populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `llmGuidance`)—and optionally `_<slug>.mcp.ts` (`summarize(ctx)`)—then verify via `custom_tabs_inspect` so Mise Maker MCP offers them cleanly to future sessions.',
     '- **Verification:** Run tests/typecheck and verify the game starts cleanly before inviting me to playtest.'
   );
 
@@ -582,9 +582,9 @@ export function buildAttachIntegrationPrompt(
         : '(configure in studio.config.json)';
 
   const lines: string[] = [
-    `# Director's Console Integration: ${req.title || inspected.detectedTitle}`,
+    `# Mise Maker Integration: ${req.title || inspected.detectedTitle}`,
     '',
-    'I just attached **Director\'s Console** to this existing game repository. Please inspect the codebase first and propose a lightweight, non-invasive integration plan before modifying core gameplay architecture.',
+    'I just attached **Mise Maker** to this existing game repository. Please inspect the codebase first and propose a lightweight, non-invasive integration plan before modifying core gameplay architecture.',
     '',
     '## Current Repo Snapshot',
     `- **Game Directory:** \`${paths.gameDir}\``,
@@ -595,7 +595,7 @@ export function buildAttachIntegrationPrompt(
     `- **Files Added/Updated:** ${paths.createdFiles.length ? paths.createdFiles.map((f) => `\`${f}\``).join(', ') : 'none (existing config kept)'}`,
     '',
     '## Read First',
-    '- Read `docs/DIRECTOR_CONSOLE.md` and `studio.config.json` in this repo.',
+    '- Read `docs/MISE_MAKER.md` and `studio.config.json` in this repo.',
     `- Read \`${paths.toolRoot}/docs/agent/EXISTING_PROJECT.md\` and \`${paths.toolRoot}/docs/agent/CUSTOM_TABS.md\`.`,
   ];
 
@@ -628,7 +628,7 @@ export function buildAttachIntegrationPrompt(
               ? ' write `docs/captures/playtest_<timestamp>.png` and optional companion `.meta.json` directly on disk (see `STACK_MONOGAME.md`).'
               : ' write `docs/captures/playtest_<timestamp>.png` and optional companion `.meta.json` directly on disk.'
     }`,
-    '3. **Tier 2 Studio Mutation (Custom Tabs & MCP Discoverability):** After inspecting the game\'s mechanics and data files, propose **1–2 bespoke custom tabs** (`.director/tabs/*.tsx` using `@director/sdk`) that would make iterating on this specific game dramatically faster (e.g., level/wave/card/economy/physics inspector). Whenever authoring a custom tab, populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `llmGuidance`) and optionally `_<slug>.mcp.ts` (`summarize(ctx)`), and verify via MCP `custom_tabs_inspect` so future sessions automatically discover it.',
+    '3. **Tier 2 Studio Mutation (Custom Tabs & MCP Discoverability):** After inspecting the game\'s mechanics and data files, propose **1–2 bespoke custom tabs** (`.mise-maker/tabs/*.tsx` using `@mise-maker/sdk`) that would make iterating on this specific game dramatically faster (e.g., level/wave/card/economy/physics inspector). Whenever authoring a custom tab, populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `llmGuidance`) and optionally `_<slug>.mcp.ts` (`summarize(ctx)`), and verify via MCP `custom_tabs_inspect` so future sessions automatically discover it.',
     '',
     'Start by inspecting the repo and replying with your concise integration plan (Tiers 0–2) and which custom tabs you recommend.'
   );

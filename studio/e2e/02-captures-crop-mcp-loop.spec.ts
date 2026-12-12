@@ -22,38 +22,38 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
       await switchSidecarProject(temp.gameDir);
       const watcher = attachErrorWatchers(page);
 
-      // Open Director's Console on Captures tab BEFORE triggering capture
+      // Open Mise Maker on Captures tab BEFORE triggering capture
       await page.goto('/');
       await page.getByTestId('rail-tab-captures').click();
       await expect(page.getByPlaceholder('Filter captures or notes… (/)')).toBeVisible();
 
-      // Launch the real Cinder Hop demo game on a free ephemeral port
-      gameProc = spawn(process.execPath, ['play.mjs'], {
+      // Launch the real TypeScript + Phaser 3 Cinder Hop dev server on a free ephemeral port
+      gameProc = spawn('npm', ['run', 'dev', '--', '--port', String(gamePort)], {
         cwd: temp.gameDir,
-        env: { ...process.env, PORT: String(gamePort) },
+        env: { ...process.env },
         stdio: ['ignore', 'pipe', 'pipe'],
       });
-      const gameUrl = `http://127.0.0.1:${gamePort}/?directorApi=${encodeURIComponent(E2E_API_URL)}`;
-      for (let i = 0; i < 40; i++) {
+      const gameUrl = `http://127.0.0.1:${gamePort}/?miseApi=${encodeURIComponent(E2E_API_URL)}`;
+      for (let i = 0; i < 60; i++) {
         try {
           const r = await fetch(`http://127.0.0.1:${gamePort}/`);
           if (r.ok) break;
         } catch {
-          // wait for server
+          // wait for Vite server
         }
-        await new Promise((r) => setTimeout(r, 100));
+        await new Promise((r) => setTimeout(r, 150));
       }
 
       // Open live playable Cinder Hop in a second tab and press '\' to snap a capture
       const gamePage = await context.newPage();
       await gamePage.goto(gameUrl);
-      await expect(gamePage.locator('#game')).toBeVisible();
-      await gamePage.waitForTimeout(350); // let initial frames render
+      await expect(gamePage.locator('#game canvas')).toBeVisible({ timeout: 10_000 });
+      await gamePage.waitForTimeout(500); // let Phaser render initial frames
       await gamePage.keyboard.press('Backslash');
-      await gamePage.waitForTimeout(350);
+      await gamePage.waitForTimeout(450);
       await gamePage.close();
 
-      // Director's Console Captures tab should receive the new playtest capture live via SSE (with Repro State!)
+      // Mise Maker Captures tab should receive the new playtest capture live via SSE (with Repro State!)
       await expect(page.getByText(/cinder_hop_20\d+/i).first()).toBeVisible({ timeout: 8000 });
       await page.getByText(/cinder_hop_20\d+/i).first().click();
       await expect(page.getByTestId('capture-repro-pill')).toBeVisible();

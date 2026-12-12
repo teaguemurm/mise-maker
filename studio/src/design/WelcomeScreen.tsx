@@ -1,5 +1,5 @@
 import React from 'react';
-import type { ProjectSummary } from '../shared/types.ts';
+import type { NewGameEngine, ProjectSummary } from '../shared/types.ts';
 import type { ProjectsApi } from './useProjects.ts';
 
 export interface WelcomeScreenProps {
@@ -8,6 +8,7 @@ export interface WelcomeScreenProps {
   onOpenAttachProject: () => void;
   onSwitchProject: (gameDir: string) => Promise<void>;
   onRequestRemoveProject: (project: ProjectSummary) => void;
+  onRequestResetDemo?: (project: ProjectSummary) => void;
 }
 
 function formatStrategyBadge(strategy?: 'open-source' | 'generated' | 'mixed'): { label: string; className: string } | null {
@@ -17,12 +18,21 @@ function formatStrategyBadge(strategy?: 'open-source' | 'generated' | 'mixed'): 
   return null;
 }
 
+function formatStackBadge(stack?: NewGameEngine): string | null {
+  if (stack === 'phaser') return 'TS + Phaser';
+  if (stack === 'three') return 'TS + Three.js';
+  if (stack === 'monogame') return 'C# + MonoGame';
+  if (stack === 'bevy') return 'Rust + Bevy';
+  return null;
+}
+
 export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   projectsApi,
   onOpenNewGame,
   onOpenAttachProject,
   onSwitchProject,
   onRequestRemoveProject,
+  onRequestResetDemo,
 }) => {
   const userProjects = projectsApi.projects.filter((p) => !p.isExample);
   const bundledDemos = projectsApi.projects.filter((p) => p.isExample);
@@ -61,7 +71,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               }}
             />
             <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-              Director&apos;s Console
+              Mise Maker
             </span>
           </div>
           <h1 style={{ margin: 0, fontSize: 26, fontWeight: 700, letterSpacing: '-0.02em' }}>
@@ -223,81 +233,149 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
               <strong style={{ fontSize: 12, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                Bundled Demo Games
+                Bundled Flagship Stack Demos
               </strong>
               <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                Playable examples · Open-Source, Generated &amp; Mixed assets
+                Phaser · Three.js · C# + MonoGame · Rust + Bevy
               </span>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(215px, 1fr))', gap: 8 }}>
               {bundledDemos.map((p) => {
                 const badge = formatStrategyBadge(p.demo?.assetStrategy);
+                const stackLabel = formatStackBadge(p.demo?.stack);
                 return (
-                  <button
+                  <div
                     key={p.gameDir}
-                    type="button"
-                    data-testid={`welcome-demo-${p.project}`}
-                    className="ghost"
-                    onClick={() => void onSwitchProject(p.gameDir)}
                     style={{
+                      display: 'flex',
                       flexDirection: 'column',
-                      alignItems: 'flex-start',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                      padding: '11px 12px',
                       border: '1px solid var(--border-subtle)',
                       borderRadius: 'var(--radius-sm)',
                       background: 'var(--bg-elevated)',
-                      textAlign: 'left',
+                      overflow: 'hidden',
                     }}
                   >
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 5, width: '100%' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, width: '100%' }}>
-                        <strong style={{ fontSize: 13.5, color: 'var(--text-primary)' }}>{p.title}</strong>
-                        {badge && (
-                          <span className={badge.className} style={{ fontSize: 9.5, padding: '1px 6px', whiteSpace: 'nowrap' }}>
-                            {badge.label}
-                          </span>
+                    <button
+                      type="button"
+                      data-testid={`welcome-demo-${p.project}`}
+                      className="ghost"
+                      onClick={() => void onSwitchProject(p.gameDir)}
+                      style={{
+                        flex: 1,
+                        flexDirection: 'column',
+                        alignItems: 'flex-start',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        padding: '11px 12px',
+                        border: 'none',
+                        borderRadius: 0,
+                        background: 'transparent',
+                        textAlign: 'left',
+                      }}
+                    >
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 5, width: '100%' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, width: '100%' }}>
+                          <strong style={{ fontSize: 13.5, color: 'var(--text-primary)' }}>{p.title}</strong>
+                          {stackLabel && (
+                            <span
+                              data-testid={`welcome-demo-stack-${p.project}`}
+                              className="mono"
+                              style={{
+                                fontSize: 9.5,
+                                fontWeight: 600,
+                                padding: '1px 6px',
+                                borderRadius: 999,
+                                background: 'rgba(88, 209, 235, 0.12)',
+                                border: '1px solid rgba(88, 209, 235, 0.3)',
+                                color: 'var(--accent-cyan)',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {stackLabel}
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                          {badge && (
+                            <span className={badge.className} style={{ fontSize: 9.5, padding: '1px 6px', whiteSpace: 'nowrap' }}>
+                              {badge.label}
+                            </span>
+                          )}
+                          {p.demoDirty && (
+                            <span
+                              className="mono"
+                              style={{
+                                fontSize: 9.5,
+                                padding: '1px 6px',
+                                borderRadius: 999,
+                                background: 'rgba(240, 136, 62, 0.14)',
+                                color: 'var(--accent)',
+                              }}
+                            >
+                              Modified
+                            </span>
+                          )}
+                        </div>
+                        <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                          {p.demo?.tagline || p.genre}
+                        </span>
+                        {p.project === 'cinder-hop' && (
+                          <div
+                            data-testid="cinder-hop-quick-tour"
+                            style={{
+                              marginTop: 4,
+                              padding: '6px 8px',
+                              borderRadius: 5,
+                              background: 'rgba(88, 209, 235, 0.08)',
+                              border: '1px solid rgba(88, 209, 235, 0.25)',
+                              fontSize: 10.5,
+                              color: 'var(--text-secondary)',
+                              lineHeight: 1.45,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 2,
+                            }}
+                          >
+                            <strong style={{ fontSize: 10, color: 'var(--accent-cyan)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                              60-Second Tour
+                            </strong>
+                            <span>1. Hit <strong>▶ Play</strong> in the top bar</span>
+                            <span>2. Press <span className="kbd">\</span> in-game to snap a capture</span>
+                            <span>3. Open <strong>Captures</strong> &amp; drag-crop an issue</span>
+                          </div>
                         )}
                       </div>
-                      <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                        {p.demo?.tagline || p.genre}
-                      </span>
-                      {p.project === 'cinder-hop' && (
-                        <div
-                          data-testid="cinder-hop-quick-tour"
-                          style={{
-                            marginTop: 4,
-                            padding: '6px 8px',
-                            borderRadius: 5,
-                            background: 'rgba(88, 209, 235, 0.08)',
-                            border: '1px solid rgba(88, 209, 235, 0.25)',
-                            fontSize: 10.5,
-                            color: 'var(--text-secondary)',
-                            lineHeight: 1.45,
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 2,
-                          }}
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                        <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                          {p.tabs.length} tabs
+                        </span>
+                        <span className="mono" style={{ fontSize: 11, color: 'var(--accent-cyan)' }}>
+                          Open Demo →
+                        </span>
+                      </div>
+                    </button>
+                    {p.demoDirty && onRequestResetDemo && (
+                      <div
+                        style={{
+                          padding: '5px 10px',
+                          borderTop: '1px solid var(--border-subtle)',
+                          background: 'rgba(240, 136, 62, 0.06)',
+                          display: 'flex',
+                          justifyContent: 'flex-end',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="ghost"
+                          aria-label={`Reset ${p.title}`}
+                          onClick={() => onRequestResetDemo(p)}
+                          style={{ padding: '2px 7px', fontSize: 10.5, color: 'var(--accent)' }}
                         >
-                          <strong style={{ fontSize: 10, color: 'var(--accent-cyan)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                            60-Second Tour
-                          </strong>
-                          <span>1. Hit <strong>▶ Play</strong> in the top bar</span>
-                          <span>2. Press <span className="kbd">\</span> in-game to snap a capture</span>
-                          <span>3. Open <strong>Captures</strong> &amp; drag-crop an issue</span>
-                        </div>
-                      )}
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-                      <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-                        {p.tabs.length} tabs
-                      </span>
-                      <span className="mono" style={{ fontSize: 11, color: 'var(--accent-cyan)' }}>
-                        Open Demo →
-                      </span>
-                    </div>
-                  </button>
+                          ↺ Reset Demo
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -351,7 +429,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           {[
             ['1. Scaffold', 'Create or attach a folder to write studio.config.json & AGENTS.md / CLAUDE.md.'],
             ['2. Paste Prompt', 'Copy the tailored kickoff or integration prompt into your coding harness.'],
-            ['3. Mutate Tabs', 'Ask your agent to build per-game tabs in .director/tabs/*.tsx — live hot-reloaded.'],
+            ['3. Mutate Tabs', 'Ask your agent to build per-game tabs in .mise-maker/tabs/*.tsx — live hot-reloaded.'],
           ].map(([title, desc]) => (
             <div
               key={title}

@@ -27,12 +27,27 @@
   "dataFormat": "json",
   "commands": {
     "play": [
-      "node",
-      "play.mjs"
+      "cargo",
+      "run"
+    ],
+    "linter": [
+      "cargo",
+      "test"
+    ],
+    "verify": [
+      "cargo",
+      "test"
+    ],
+    "captureViews": [
+      "cargo",
+      "run",
+      "--",
+      "--capture-views"
     ]
   },
   "demo": {
     "assetStrategy": "mixed",
-    "tagline": "Mixed CC0 + Generated + 3D RPG · Narrative Graph & Linter, Room Blueprint, Custom Rubric"
+    "stack": "bevy",
+    "tagline": "Rust + Bevy · Narrative Graph & Linter, Room Blueprint, Native Captures & Custom Rubric"
   }
 }

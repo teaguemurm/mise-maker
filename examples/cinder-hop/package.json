@@ -1,0 +1,19 @@
+{
+  "name": "cinder-hop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Cinder Hop — TypeScript + Phaser 3 flagship demo microgame for Mise Maker",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5181",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "phaser": "^3.88.2"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0"
+  }
+}

@@ -236,17 +236,17 @@ export async function snapLiveCapture(
   ctx: ResolvedStudioContext,
   opts: { pause?: boolean; namePrefix?: string } = {}
 ): Promise<{ ok: boolean; rel?: string; meta?: CaptureMeta; error?: string }> {
-  const snapResp = await callBevyRemote(ctx, 'director/get_snapshot');
+  const snapResp = await callBevyRemote(ctx, 'mise/get_snapshot');
   if (!snapResp.connected) {
     return { ok: false, error: snapResp.error || 'Bevy game is not connected' };
   }
 
   if (opts.pause) {
-    await callBevyRemote(ctx, 'director/set_debug', { paused: true });
+    await callBevyRemote(ctx, 'mise/set_debug', { paused: true });
   }
 
   const baseName = formatTimestampName(opts.namePrefix || 'playtest');
-  const capResp = await callBevyRemote(ctx, 'director/capture_view', { name: baseName });
+  const capResp = await callBevyRemote(ctx, 'mise/capture_view', { name: baseName });
   if (!capResp.connected || capResp.error) {
     return { ok: false, error: capResp.error || 'Failed to request Bevy screenshot' };
   }

@@ -1,6 +1,6 @@
 # Flagship Stack Blueprint — TypeScript + Three.js (Vite)
 
-**TypeScript + Three.js (Vite)** is Director's Console's 3D web flagship stack: instant browser hot-reload, right-handed Y-up `.glb` / JSON scene parity with the 3D **World & Scene** editor, live SSE transform sync, and 1:1 playtest capture ingestion via the local sidecar.
+**TypeScript + Three.js (Vite)** is Mise Maker's 3D web flagship stack: instant browser hot-reload, right-handed Y-up `.glb` / JSON scene parity with the 3D **World & Scene** editor, live SSE transform sync, and 1:1 playtest capture ingestion via the local sidecar.
 
 *(Vanilla Three.js or React Three Fiber both work with these same sidecar endpoints—organize internal game code however fits the project best.)*
 
@@ -20,25 +20,25 @@
 ├── data/                   # Declarative JSON tuning & scenes (data/scenes/*.json)
 ├── docs/
 │   ├── GAME_DESIGN.md
-│   ├── captures/           # Receives live PNG + .meta.json from directorBridge.ts
+│   ├── captures/           # Receives live PNG + .meta.json from miseBridge.ts
 │   └── review_ledger.json
-├── .director/
-│   └── tabs/               # Game-specific custom Director's Console tabs (*.tsx)
+├── .mise-maker/
+│   └── tabs/               # Game-specific custom Mise Maker tabs (*.tsx)
 └── src/
     ├── main.ts
-    └── directorBridge.ts   # Capture hotkey + live World & Scene SSE sync
+    └── miseBridge.ts   # Capture hotkey + live World & Scene SSE sync
 ```
 
 ### Sharing `assets/` and `data/` Cleanly with Vite
-- Pin `server.port = 5175` (never `5173`, which Director's Console uses).
-- Serve `/assets/*` and `/data/*` directly from `<game-dir>/assets/` and `<game-dir>/data/` (e.g. via a tiny Vite `configureServer` middleware) so live edits in Director's Console's **Assets**, **Tuning**, and **World & Scene** tabs take effect immediately without copying files into `public/`.
+- Pin `server.port = 5175` (never `5173`, which Mise Maker uses).
+- Serve `/assets/*` and `/data/*` directly from `<game-dir>/assets/` and `<game-dir>/data/` (e.g. via a tiny Vite `configureServer` middleware) so live edits in Mise Maker's **Assets**, **Tuning**, and **World & Scene** tabs take effect immediately without copying files into `public/`.
 - Match **World & Scene**'s right-handed **Y-up** coordinates and Euler **degrees** (or set `"rotationUnit": "rad"` in `data/scenes/*.json`; see `WORLD_GRID.md`).
 
 ---
 
-## 2. Drop-In Capture & Live Scene Bridge (`src/directorBridge.ts`)
+## 2. Drop-In Capture & Live Scene Bridge (`src/miseBridge.ts`)
 
-Because browsers cannot write directly to disk, Director's Console exposes:
+Because browsers cannot write directly to disk, Mise Maker exposes:
 - `POST http://127.0.0.1:4174/api/captures/ingest` — saves playtest PNG + `.meta.json` straight into `docs/captures/`
 - `GET http://127.0.0.1:4174/api/scene/events` — broadcasts live `transform` drag previews and `data_saved` reload events from the 3D **World & Scene** editor
 - *(Optional)* `POST http://127.0.0.1:4174/api/perf/ingest` — streams live frame-time telemetry into **Performance** (`PERFORMANCE.md`)
@@ -48,7 +48,7 @@ Drop this helper into your project (dev-only) and wire it on boot:
 ```ts
 import type * as THREE from 'three';
 
-export interface DirectorSceneEvent {
+export interface MiseSceneEvent {
   type: 'transform' | 'data_saved';
   file?: string;
   entityId?: string;
@@ -59,19 +59,19 @@ export interface DirectorSceneEvent {
   props?: Record<string, unknown>;
 }
 
-export interface DirectorBridgeOptions {
+export interface MiseBridgeOptions {
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
   camera: THREE.Camera;
   getMeta: () => Record<string, unknown>;
   onPauseToggle?: (paused: boolean) => void;
-  onLiveTransform?: (ev: DirectorSceneEvent) => void;
-  onDataSaved?: (ev: DirectorSceneEvent) => void;
+  onLiveTransform?: (ev: MiseSceneEvent) => void;
+  onDataSaved?: (ev: MiseSceneEvent) => void;
 }
 
-const DIRECTOR_API = 'http://127.0.0.1:4174';
+const MISE_API = 'http://127.0.0.1:4174';
 
-export function attachDirectorBridge(opts: DirectorBridgeOptions): () => void {
+export function attachMiseBridge(opts: MiseBridgeOptions): () => void {
   const sendCapture = async (paused: boolean) => {
     if (paused) opts.onPauseToggle?.(true);
     // Render immediately before reading canvas so preserveDrawingBuffer is not required
@@ -87,7 +87,7 @@ export function attachDirectorBridge(opts: DirectorBridgeOptions): () => void {
       },
       ...opts.getMeta(),
     };
-    await fetch(`${DIRECTOR_API}/api/captures/ingest`, {
+    await fetch(`${MISE_API}/api/captures/ingest`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pngBase64, namePrefix: 'playtest', meta }),
@@ -110,10 +110,10 @@ export function attachDirectorBridge(opts: DirectorBridgeOptions): () => void {
 
   let es: EventSource | null = null;
   if (typeof EventSource !== 'undefined' && (opts.onLiveTransform || opts.onDataSaved)) {
-    es = new EventSource(`${DIRECTOR_API}/api/scene/events`);
+    es = new EventSource(`${MISE_API}/api/scene/events`);
     es.onmessage = (raw) => {
       try {
-        const msg = JSON.parse(raw.data) as DirectorSceneEvent;
+        const msg = JSON.parse(raw.data) as MiseSceneEvent;
         if (msg.type === 'transform') opts.onLiveTransform?.(msg);
         if (msg.type === 'data_saved') opts.onDataSaved?.(msg);
       } catch {
@@ -129,7 +129,7 @@ export function attachDirectorBridge(opts: DirectorBridgeOptions): () => void {
 }
 ```
 
-See `examples/sunstone-keep/game.js` in the Director's Console repo for a complete working reference.
+See `examples/sunstone-keep/game.js` in the Mise Maker repo for a complete working reference.
 
 ---
 
@@ -154,4 +154,4 @@ See `examples/sunstone-keep/game.js` in the Director's Console repo for a comple
 
 1. Run `npm run typecheck` and `npm run build` with zero errors.
 2. Confirm `data/scenes/*.json` and any `assets/models/*.glb` load cleanly with no missing-mesh console errors.
-3. Verify the game launches from Director's Console's **▶ Play** button (`http://127.0.0.1:5175`), pressing `\` sends a capture straight into **Captures**, and dragging an object in **World & Scene** updates the running 3D scene live.
+3. Verify the game launches from Mise Maker's **▶ Play** button (`http://127.0.0.1:5175`), pressing `\` sends a capture straight into **Captures**, and dragging an object in **World & Scene** updates the running 3D scene live.

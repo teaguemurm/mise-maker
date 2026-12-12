@@ -13,7 +13,7 @@ test.describe('Custom Tabs: Live ESM Hot-Reload & MCP Self-Healing Loop', () => 
     page,
   }) => {
     const temp = cloneExampleToTemp('hexbound');
-    const deckPath = path.join(temp.gameDir, '.director', 'tabs', 'deck-curve.tsx');
+    const deckPath = path.join(temp.gameDir, '.mise-maker', 'tabs', 'deck-curve.tsx');
     const originalSource = fs.readFileSync(deckPath, 'utf-8');
 
     try {

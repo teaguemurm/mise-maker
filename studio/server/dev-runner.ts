@@ -15,10 +15,10 @@ const sidecarArgs = [
 if (gameDir) {
   env.STUDIO_GAME_DIR = gameDir;
   sidecarArgs.push('--game-dir', gameDir);
-  console.log(`[director-console] Launching Studio for game: ${gameDir}`);
+  console.log(`[mise-maker] Launching Studio for game: ${gameDir}`);
 } else {
   delete env.STUDIO_GAME_DIR;
-  console.log('[director-console] Starting in launcher mode (no active project yet) -> http://127.0.0.1:5173');
+  console.log('[mise-maker] Starting in launcher mode (no active project yet) -> http://127.0.0.1:5173');
 }
 
 const sidecar = spawn(

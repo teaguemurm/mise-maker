@@ -1,6 +1,6 @@
 # Optional Python Finishing Add-On (`addons/python-finishing/`)
 
-Director's Console runs **100% on Node.js** with zero Python dependencies required for asset scanning, SHA-256 `re-review`, audio waveforms, tuning, playtest captures, performance budgets, custom tabs, or MCP.
+Mise Maker runs **100% on Node.js** with zero Python dependencies required for asset scanning, SHA-256 `re-review`, audio waveforms, tuning, playtest captures, performance budgets, custom tabs, or MCP.
 
 The scripts in this directory are **strictly optional** finishing utilities powered by [`uv`](https://docs.astral.sh/uv/) (and `ffmpeg` for audio DSP):
 

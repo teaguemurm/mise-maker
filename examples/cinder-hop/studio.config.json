@@ -28,17 +28,27 @@
   "dataFormat": "json",
   "commands": {
     "play": [
-      "node",
-      "play.mjs"
+      "npm",
+      "run",
+      "dev",
+      "--",
+      "--port",
+      "5181"
+    ],
+    "linter": [
+      "npm",
+      "run",
+      "typecheck"
     ],
     "verify": [
-      "node",
-      "-e",
-      "const fs=require('fs'); for (const f of ['data/movement.json','data/combat/weapons.json','data/combat/enemies.json','data/levels/stage_01.json']) JSON.parse(fs.readFileSync(f,'utf8')); console.log('Cinder Hop JSON data smoke check OK');"
+      "npm",
+      "run",
+      "typecheck"
     ]
   },
   "demo": {
     "assetStrategy": "open-source",
-    "tagline": "100% Open-Source CC0 platformer · Sprites, Action & Feel, Tilemap + Jump Ruler, Captures"
+    "stack": "phaser",
+    "tagline": "TypeScript + Phaser 3 · Sprites, Action & Feel, Tilemap + Jump Ruler, Live Sync & Captures"
   }
 }

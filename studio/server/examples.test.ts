@@ -26,13 +26,26 @@ import { rescanAssets, updateSectionVerdict } from './ledger.ts';
 import { scanAssetsNode } from './nodeAssetScanner.ts';
 import { readPipelinePayload, readProvenancePayload } from './pipeline.ts';
 import { auditAssetBudgets, listPerfRuns, readPerfRun } from './perf.ts';
-import { discoverProjects } from './projects.ts';
+import { discoverProjects, inspectExistingProject } from './projects.ts';
 import { listSimulationRuns, readSimulationRun } from './simulations.ts';
+
+const SKIP_COPY_DIRS = new Set(['node_modules', 'dist', 'bin', 'obj', 'target', '.vite']);
 
 function copyExampleToTemp(slug: string): { dir: string; cleanup: () => void } {
   const src = path.join(TOOL_ROOT, 'examples', slug);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), `dc-ex-${slug}-`));
-  fs.cpSync(src, tmp, { recursive: true });
+  fs.cpSync(src, tmp, {
+    recursive: true,
+    filter: (sourcePath) => {
+      const rel = path.relative(src, sourcePath);
+      if (!rel) return true;
+      return !rel.split(path.sep).some((seg) => SKIP_COPY_DIRS.has(seg));
+    },
+  });
+  const srcNodeModules = path.join(src, 'node_modules');
+  if (fs.existsSync(srcNodeModules)) {
+    fs.symlinkSync(srcNodeModules, path.join(tmp, 'node_modules'), 'dir');
+  }
   return {
     dir: tmp,
     cleanup: () => fs.rmSync(tmp, { recursive: true, force: true }),
@@ -52,9 +65,18 @@ describe('bundled demo & test games (examples/)', () => {
       assert.equal(examples.length, 4);
       const bySlug = Object.fromEntries(examples.map((p) => [p.project, p]));
       assert.equal(bySlug['cinder-hop']?.demo?.assetStrategy, 'open-source');
+      assert.equal(bySlug['cinder-hop']?.demo?.stack, 'phaser');
       assert.equal(bySlug['hexbound']?.demo?.assetStrategy, 'generated');
+      assert.equal(bySlug['hexbound']?.demo?.stack, 'monogame');
       assert.equal(bySlug['lantern-ward']?.demo?.assetStrategy, 'mixed');
+      assert.equal(bySlug['lantern-ward']?.demo?.stack, 'bevy');
       assert.equal(bySlug['sunstone-keep']?.demo?.assetStrategy, 'open-source');
+      assert.equal(bySlug['sunstone-keep']?.demo?.stack, 'three');
+
+      assert.equal(inspectExistingProject(path.join(TOOL_ROOT, 'examples', 'cinder-hop')).detectedEngine, 'phaser');
+      assert.equal(inspectExistingProject(path.join(TOOL_ROOT, 'examples', 'sunstone-keep')).detectedEngine, 'three');
+      assert.equal(inspectExistingProject(path.join(TOOL_ROOT, 'examples', 'hexbound')).detectedEngine, 'monogame');
+      assert.equal(inspectExistingProject(path.join(TOOL_ROOT, 'examples', 'lantern-ward')).detectedEngine, 'bevy');
     } finally {
       fs.rmSync(path.dirname(tmpReg), { recursive: true, force: true });
     }
@@ -122,14 +144,18 @@ describe('bundled demo & test games (examples/)', () => {
       assert.ok(perfDiff.deltas.p95_ms < 0, 'batched_particles should improve P95 over baseline');
       assert.ok(perfDiff.deltas.hitch_count < 0, 'batched_particles should reduce hitches');
 
-      // Playable web server launches cleanly, reports running state & local URL, and stops cleanly
-      const proc = new GameProcessManager(ctx);
-      try {
-        const started = await proc.startAndWait(2500);
-        assert.equal(started.state, 'running');
-        assert.match(started.url || '', /^http:\/\/127\.0\.0\.1:\d+/);
-      } finally {
-        await proc.stop();
+      // Playable Phaser + Vite dev server launches cleanly, reports running state & local URL, and stops cleanly
+      assert.ok(fs.existsSync(path.join(dir, 'src', 'main.ts')));
+      assert.ok(fs.existsSync(path.join(dir, 'src', 'miseBridge.ts')));
+      if (fs.existsSync(path.join(dir, 'node_modules'))) {
+        const proc = new GameProcessManager(ctx);
+        try {
+          const started = await proc.startAndWait(6000);
+          assert.equal(started.state, 'running');
+          assert.match(started.url || '', /^http:\/\/127\.0\.0\.1:\d+/);
+        } finally {
+          await proc.stop();
+        }
       }
     } finally {
       cleanup();
@@ -177,14 +203,14 @@ describe('bundled demo & test games (examples/)', () => {
       // Execute live Monte Carlo runner into temp output
       const liveOut = path.join(dir, 'docs', 'simulations', '2026-04-03_test_live.json');
       execFileSync('node', [path.join(dir, 'scripts', 'run_sim.mjs')], {
-        env: { ...process.env, DIRECTOR_SIM_LABEL: 'test_live', DIRECTOR_SIM_SEEDS: '10', DIRECTOR_SIM_OUT: liveOut },
+        env: { ...process.env, MISE_MAKER_SIM_LABEL: 'test_live', MISE_MAKER_SIM_SEEDS: '10', MISE_MAKER_SIM_OUT: liveOut },
       });
       const liveSnap = JSON.parse(fs.readFileSync(liveOut, 'utf-8')) as SimRunSnapshot;
       assert.equal(liveSnap.version, 1);
       assert.equal(liveSnap.label, 'test_live');
       assert.ok((liveSnap.entities?.length || 0) >= 8);
 
-      // Custom .director/tabs/deck-curve.tsx compiles cleanly via esbuild
+      // Custom .mise-maker/tabs/deck-curve.tsx compiles cleanly via esbuild
       const { tabs } = await listCustomTabs(ctx);
       assert.equal(tabs.length, 1);
       assert.equal(tabs[0].id, 'deck-curve');
@@ -192,6 +218,16 @@ describe('bundled demo & test games (examples/)', () => {
       const compiled = await getCompiledCustomTabBundle(ctx, 'deck-curve');
       assert.ok(compiled?.code);
       assert.match(compiled.code, /DeckCurveTab|deck-curve/);
+
+      // C# + MonoGame flagship project files
+      assert.ok(fs.existsSync(path.join(dir, 'Hexbound.csproj')));
+      assert.ok(fs.existsSync(path.join(dir, 'Program.cs')));
+      assert.ok(fs.existsSync(path.join(dir, 'src', 'HexboundGame.cs')));
+      assert.ok(fs.existsSync(path.join(dir, 'src', 'MiseBridge.cs')));
+      assert.ok(fs.existsSync(path.join(dir, 'tests', 'Hexbound.Tests.csproj')));
+      if (process.env.MISE_MAKER_TEST_NATIVE === '1') {
+        execFileSync('dotnet', ['test', path.join(dir, 'tests', 'Hexbound.Tests.csproj')], { stdio: 'pipe' });
+      }
     } finally {
       cleanup();
     }
@@ -270,6 +306,15 @@ describe('bundled demo & test games (examples/)', () => {
       assert.equal(design.rubricExistsOnDisk, true);
       assert.ok(design.rubric.categories.some((c) => c.id === 'mystery-clues-pacing'));
       assert.equal(design.audit?.suggestions.length, 3);
+
+      // Rust + Bevy flagship project files
+      assert.ok(fs.existsSync(path.join(dir, 'Cargo.toml')));
+      assert.ok(fs.existsSync(path.join(dir, 'src', 'main.rs')));
+      assert.ok(fs.existsSync(path.join(dir, 'src', 'level_data.rs')));
+      assert.ok(fs.existsSync(path.join(dir, 'src', 'mise_bridge.rs')));
+      if (process.env.MISE_MAKER_TEST_NATIVE === '1') {
+        execFileSync('cargo', ['test', '--manifest-path', path.join(dir, 'Cargo.toml')], { stdio: 'pipe' });
+      }
     } finally {
       cleanup();
     }
@@ -296,13 +341,17 @@ describe('bundled demo & test games (examples/)', () => {
       assert.ok(parsed3d.objects.length >= 10);
       assert.ok(parsed3d.objects.some((o) => o.id === 'relic_chest' && o.assetRel === 'models/chest.glb'));
 
-      const proc = new GameProcessManager(ctx);
-      try {
-        const started = await proc.startAndWait(2500);
-        assert.equal(started.state, 'running');
-        assert.match(started.url || '', /^http:\/\/127\.0\.0\.1:\d+/);
-      } finally {
-        await proc.stop();
+      assert.ok(fs.existsSync(path.join(dir, 'src', 'main.ts')));
+      assert.ok(fs.existsSync(path.join(dir, 'src', 'miseBridge.ts')));
+      if (fs.existsSync(path.join(dir, 'node_modules'))) {
+        const proc = new GameProcessManager(ctx);
+        try {
+          const started = await proc.startAndWait(6000);
+          assert.equal(started.state, 'running');
+          assert.match(started.url || '', /^http:\/\/127\.0\.0\.1:\d+/);
+        } finally {
+          await proc.stop();
+        }
       }
     } finally {
       cleanup();

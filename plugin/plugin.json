@@ -1,10 +1,10 @@
 {
   "name": "indie-game-studio",
   "displayName": "Indie Game Studio",
-  "description": "Cross-project indie game development workflow: unified visual & audio asset QA review board (asset-review-gate), handcrafted game design discipline (game-design-craft), and Rust/Bevy + Web Director's Console workflow (director-console).",
+  "description": "Cross-project indie game development workflow: unified visual & audio asset QA review board (asset-review-gate), handcrafted game design discipline (game-design-craft), and Rust/Bevy + Web Mise Maker workflow (mise-maker).",
   "version": "0.2.0",
   "suggestedPrompts": [
-    "Launch the Director's Console against my game directory",
+    "Launch the Mise Maker against my game directory",
     "Process my redo, edit, and spatial pin queue from docs/review_ledger.json",
     "Design a handcrafted level, biome, or sidegrade loot system using game-design-craft"
   ]

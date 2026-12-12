@@ -31,6 +31,7 @@ export interface StudioShellProps {
   onOpenNewGame: () => void;
   onOpenAttachProject: () => void;
   onRequestRemoveProject: (project: ProjectSummary) => void;
+  onRequestResetDemo?: (project: ProjectSummary) => void;
   onOpenHotkeys: () => void;
   onRunAction: (action: string, params?: Record<string, unknown>) => Promise<CommandResult>;
   runningAction: string | null;
@@ -190,7 +191,7 @@ function isLikelyWebPlayCmd(cmd?: string[]): boolean {
   );
 }
 
-const RAIL_STORAGE_KEY = 'director-console:rail-collapsed';
+const RAIL_STORAGE_KEY = 'mise-maker:rail-collapsed';
 
 function formatGenreLabel(raw: string): string {
   return raw
@@ -213,6 +214,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   onOpenNewGame,
   onOpenAttachProject,
   onRequestRemoveProject,
+  onRequestResetDemo,
   onOpenHotkeys,
   onRunAction,
   runningAction,
@@ -702,6 +704,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
               onOpenNewGame={onOpenNewGame}
               onOpenAttachProject={onOpenAttachProject}
               onRequestRemoveProject={onRequestRemoveProject}
+              onRequestResetDemo={onRequestResetDemo}
             />
             <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>/</span>
             <span style={{ color: 'var(--text-secondary)', fontSize: 13, fontWeight: 500 }}>

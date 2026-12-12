@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Sunstone Keep (3D) — Director's Console Demo</title>
+    <title>Sunstone Keep (3D) — TypeScript + Three.js Demo</title>
     <style>
       * { box-sizing: border-box; }
       html, body {
@@ -66,14 +66,6 @@
       }
       #toast.show { opacity: 1; }
     </style>
-    <script type="importmap">
-      {
-        "imports": {
-          "three": "/vendor/three/build/three.module.js",
-          "three/addons/": "/vendor/three/examples/jsm/"
-        }
-      }
-    </script>
   </head>
   <body>
     <div id="viewport"></div>
@@ -90,6 +82,6 @@
       </div>
     </div>
     <div id="toast"></div>
-    <script type="module" src="/game.js"></script>
+    <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

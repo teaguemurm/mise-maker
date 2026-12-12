@@ -15,10 +15,14 @@ test.describe('Welcome Launcher & 3-Demo Full Tab Smoke Sweep', () => {
     await page.goto('/');
     await expect(page.getByTestId('welcome-screen')).toBeVisible();
     await expect(page.getByTestId('welcome-demo-cinder-hop')).toBeVisible();
+    await expect(page.getByTestId('welcome-demo-stack-cinder-hop')).toHaveText('TS + Phaser');
     await expect(page.getByTestId('cinder-hop-quick-tour')).toBeVisible();
     await expect(page.getByTestId('welcome-demo-hexbound')).toBeVisible();
+    await expect(page.getByTestId('welcome-demo-stack-hexbound')).toHaveText('C# + MonoGame');
     await expect(page.getByTestId('welcome-demo-lantern-ward')).toBeVisible();
+    await expect(page.getByTestId('welcome-demo-stack-lantern-ward')).toHaveText('Rust + Bevy');
     await expect(page.getByTestId('welcome-demo-sunstone-keep')).toBeVisible();
+    await expect(page.getByTestId('welcome-demo-stack-sunstone-keep')).toHaveText('TS + Three.js');
 
     const demos: Array<{
       slug: 'cinder-hop' | 'hexbound' | 'lantern-ward' | 'sunstone-keep';

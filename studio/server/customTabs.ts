@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
 import * as esbuild from 'esbuild';
-import { DIRECTOR_SDK_EXPORTS } from '../src/shared/capabilities.ts';
+import { MISE_MAKER_SDK_EXPORTS } from '../src/shared/capabilities.ts';
 import type {
   CustomTabManifest,
   CustomTabMcpMeta,
@@ -199,7 +199,7 @@ function findMcpCompanionFile(tabsDir: string, tabId: string): string | null {
   for (const ext of ['.ts', '.js', '.mjs']) {
     const candidate = `_${tabId}.mcp${ext}`;
     if (fs.existsSync(path.join(tabsDir, candidate))) {
-      return `.director/tabs/${candidate}`;
+      return `.mise-maker/tabs/${candidate}`;
     }
   }
   return null;
@@ -263,19 +263,19 @@ export function evaluateCustomTabMcpReadiness(manifest: CustomTabManifest): Cust
   };
 }
 
-const directorSdkPlugin: esbuild.Plugin = {
-  name: 'director-sdk-shim',
+const miseMakerSdkPlugin: esbuild.Plugin = {
+  name: 'mise-maker-sdk-shim',
   setup(build) {
-    build.onResolve({ filter: /^(react|react\/jsx-runtime|react\/jsx-dev-runtime|@director\/sdk)$/ }, (args) => ({
+    build.onResolve({ filter: /^(react|react\/jsx-runtime|react\/jsx-dev-runtime|@mise-maker\/sdk)$/ }, (args) => ({
       path: args.path,
-      namespace: 'director-sdk-shim',
+      namespace: 'mise-maker-sdk-shim',
     }));
 
-    build.onLoad({ filter: /.*/, namespace: 'director-sdk-shim' }, (args) => {
+    build.onLoad({ filter: /.*/, namespace: 'mise-maker-sdk-shim' }, (args) => {
       if (args.path === 'react') {
         return {
           contents: [
-            'const React = window.__DIRECTOR_SDK__.React;',
+            'const React = window.__MISE_MAKER_SDK__.React;',
             'export default React;',
             'export const {',
             '  useState, useEffect, useMemo, useCallback, useRef, useReducer,',
@@ -290,19 +290,19 @@ const directorSdkPlugin: esbuild.Plugin = {
       if (args.path === 'react/jsx-runtime' || args.path === 'react/jsx-dev-runtime') {
         return {
           contents: [
-            'const rt = window.__DIRECTOR_SDK__.jsxRuntime;',
+            'const rt = window.__MISE_MAKER_SDK__.jsxRuntime;',
             'export const { jsx, jsxs, Fragment } = rt;',
             'export const jsxDEV = rt.jsx;',
           ].join('\n'),
           loader: 'js',
         };
       }
-      if (args.path === '@director/sdk') {
+      if (args.path === '@mise-maker/sdk') {
         return {
           contents: [
-            'const sdk = window.__DIRECTOR_SDK__;',
+            'const sdk = window.__MISE_MAKER_SDK__;',
             'export default sdk;',
-            `export const { ${DIRECTOR_SDK_EXPORTS.join(', ')} } = sdk;`,
+            `export const { ${MISE_MAKER_SDK_EXPORTS.join(', ')} } = sdk;`,
           ].join('\n'),
           loader: 'js',
         };
@@ -313,7 +313,7 @@ const directorSdkPlugin: esbuild.Plugin = {
 };
 
 export function getCustomTabsDir(ctx: ResolvedStudioContext): string {
-  return path.join(ctx.gameDir, '.director', 'tabs');
+  return path.join(ctx.gameDir, '.mise-maker', 'tabs');
 }
 
 async function compileCustomTabFile(
@@ -365,7 +365,7 @@ async function compileCustomTabFile(
       target: 'es2022',
       write: false,
       sourcemap: 'inline',
-      plugins: [directorSdkPlugin],
+      plugins: [miseMakerSdkPlugin],
     });
     const code = result.outputFiles?.[0]?.text || '';
     const entry: CompiledTabEntry = {
@@ -489,14 +489,14 @@ export async function listCustomTabs(
 ): Promise<{ tabsDir: string; tabs: CustomTabManifest[] }> {
   const tabsDir = getCustomTabsDir(ctx);
   if (!fs.existsSync(tabsDir) || !fs.statSync(tabsDir).isDirectory()) {
-    return { tabsDir: '.director/tabs', tabs: [] };
+    return { tabsDir: '.mise-maker/tabs', tabs: [] };
   }
 
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(tabsDir, { withFileTypes: true });
   } catch {
-    return { tabsDir: '.director/tabs', tabs: [] };
+    return { tabsDir: '.mise-maker/tabs', tabs: [] };
   }
 
   const candidateFiles = entries
@@ -510,14 +510,14 @@ export async function listCustomTabs(
     const slug = slugFromFilename(fileName);
     if (!slug || !VALID_TAB_ID_RE.test(slug)) continue;
     const fullPath = path.join(tabsDir, fileName);
-    const relFile = `.director/tabs/${fileName}`;
+    const relFile = `.mise-maker/tabs/${fileName}`;
     const compiled = await compileCustomTabFile(ctx.gameDir, tabsDir, fullPath, relFile);
     if (seenIds.has(compiled.manifest.id)) continue;
     seenIds.add(compiled.manifest.id);
     tabs.push(compiled.manifest);
   }
 
-  return { tabsDir: '.director/tabs', tabs };
+  return { tabsDir: '.mise-maker/tabs', tabs };
 }
 
 export async function getCompiledCustomTabBundle(
@@ -534,7 +534,7 @@ export async function getCompiledCustomTabBundle(
   for (const ent of entries) {
     if (!ent.isFile() || !TAB_EXT_RE.test(ent.name) || IGNORE_FILE_RE.test(ent.name)) continue;
     const fullPath = path.join(tabsDir, ent.name);
-    const relFile = `.director/tabs/${ent.name}`;
+    const relFile = `.mise-maker/tabs/${ent.name}`;
     const compiled = await compileCustomTabFile(ctx.gameDir, tabsDir, fullPath, relFile);
     if (compiled.manifest.id === cleanId) {
       return { code: compiled.code, manifest: compiled.manifest };
@@ -600,7 +600,7 @@ export class CustomTabsWatcher {
   private startWatching(): void {
     if (!this.ctx) return;
     const tabsDir = getCustomTabsDir(this.ctx);
-    const directorDir = path.join(this.ctx.gameDir, '.director');
+    const miseDir = path.join(this.ctx.gameDir, '.mise-maker');
 
     const attachTabsWatcher = () => {
       if (this.watcher || !fs.existsSync(tabsDir)) return;
@@ -615,9 +615,9 @@ export class CustomTabsWatcher {
 
     if (fs.existsSync(tabsDir)) {
       attachTabsWatcher();
-    } else if (fs.existsSync(directorDir)) {
+    } else if (fs.existsSync(miseDir)) {
       try {
-        this.parentWatcher = fs.watch(directorDir, () => {
+        this.parentWatcher = fs.watch(miseDir, () => {
           if (fs.existsSync(tabsDir)) {
             attachTabsWatcher();
             this.scheduleBroadcast();

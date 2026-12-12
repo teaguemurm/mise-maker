@@ -1,8 +1,8 @@
-# Director's Console — Architecture
+# Mise Maker — Architecture
 
-## 1. Two-Repo Boundary (`director-console` vs. Game Repo)
+## 1. Two-Repo Boundary (`mise-maker` vs. Game Repo)
 
-`director-console` is strictly game-agnostic (with three small zero-dependency demo/fixture micro-games bundled under `examples/` for demos and automated tab testing, surfaced in the Welcome Launcher and Project Switcher). Every game connects to it via a single declarative `<game-dir>/studio.config.json` file:
+`mise-maker` is strictly game-agnostic (with three small zero-dependency demo/fixture micro-games bundled under `examples/` for demos and automated tab testing, surfaced in the Welcome Launcher and Project Switcher). Every game connects to it via a single declarative `<game-dir>/studio.config.json` file:
 
 ```json
 {
@@ -46,11 +46,11 @@ Rather than maintaining fragile regex/hand-written RON parsers in TypeScript, th
 A lightweight Node (≥ 22.6) TypeScript HTTP server (`127.0.0.1:4174`, proxied through Vite at `/api/*`) supporting **zero-project launcher boot** (boots cleanly with `ctx = null` when no game exists yet, activating on first Create/Attach/Switch):
 - **Allowlisted File Streaming (`files.ts`):** Serves files strictly inside allowlisted root slots (`asset`, `raw`, `staging`, `capture`, `preview`) with path-traversal protection and full HTTP `206 Partial Content` `Range` support for instant audio scrubbing.
 - **Unified Ledger Persistence & Pure-Node Asset Scanner (`ledger.ts`, `nodeAssetScanner.ts`):** Atomic temp-file-rename read/write for `<game-dir>/docs/review_ledger.json` (including `custom_reviews[tabId]` for per-game custom tabs). Uses `uv run tools/asset_review.py` when `uv` is available and transparently falls back to a zero-dependency Node SHA-256 + image-dimension scanner when `uv` is absent. Also indexes optional user-configured local asset libraries (`POST /api/pipeline/scan-local-library`) into `docs/local_asset_inventory.json`.
-- **Per-Game Custom Tabs Compiler & MCP Discovery (`customTabs.ts`):** Discovers `<game-dir>/.director/tabs/*.{tsx,ts,jsx,js}`, compiles each tab on demand with `esbuild` (externalizing `react`, `react/jsx-runtime`, and `@director/sdk` dynamically from `studio/src/shared/capabilities.ts`), parses optional `tabMeta.mcp` metadata, statically infers `useGameData` paths and `useCustomReview` usage, tracks browser runtime errors (`POST /api/custom-tabs/runtime-error`), evaluates `mcpReadiness`, executes optional `_<id>.mcp.ts` `summarize(ctx)` companions (`/api/custom-tabs/:id/mcp-summary`), caches by `mtimeMs`, serves ESM bundles at `/api/custom-tabs/:id.js`, and hot-reloads via SSE (`/api/custom-tabs/events`) while emitting MCP `notifications/resources/list_changed`.
+- **Per-Game Custom Tabs Compiler & MCP Discovery (`customTabs.ts`):** Discovers `<game-dir>/.mise-maker/tabs/*.{tsx,ts,jsx,js}`, compiles each tab on demand with `esbuild` (externalizing `react`, `react/jsx-runtime`, and `@mise-maker/sdk` dynamically from `studio/src/shared/capabilities.ts`), parses optional `tabMeta.mcp` metadata, statically infers `useGameData` paths and `useCustomReview` usage, tracks browser runtime errors (`POST /api/custom-tabs/runtime-error`), evaluates `mcpReadiness`, executes optional `_<id>.mcp.ts` `summarize(ctx)` companions (`/api/custom-tabs/:id/mcp-summary`), caches by `mtimeMs`, serves ESM bundles at `/api/custom-tabs/:id.js`, and hot-reloads via SSE (`/api/custom-tabs/events`) while emitting MCP `notifications/resources/list_changed`.
 - **Performance Profiler & Static Asset Budgets (`perf.ts`):** Watches `<game-dir>/docs/perf/*.json` via SSE (`/api/perf/events`), ingests live dev-probe frame batches over localhost CORS (`POST /api/perf/ingest`), freezes live buffers to snapshots (`POST /api/perf/live/save`), audits static disk/VRAM/mesh asset budgets (`/api/perf/budgets`), and samples live game process RSS/CPU (`/api/perf/process`).
-- **Local Bundled MCP Server (`mcpProtocol.ts`, `mcpBackend.ts`, `mcpServer.ts`, `mcp.ts`):** Zero-dependency MCP JSON-RPC 2.0 server mounted automatically at **`http://127.0.0.1:4174/mcp`** (Streamable HTTP, also proxied at `5173/mcp`) whenever the web console runs, and additionally runnable over `stdio` via `npm run mcp` (proxying to the live sidecar when online, with read-only disk fallback when `--game-dir` is provided offline). Exposes 14 curated tools, multimodal inline PNG capture crops, dynamic `director://custom-tabs/<id>` and `director://docs/<file>` resources, 4 workflow prompts, and hard human-approval guardrails (`POST /api/ledger/agent-addressed`).
-- **Single-Source Capabilities & Anti-Drift Sync (`studio/src/shared/capabilities.ts`, `GET /api/capabilities`, `mcpSync.test.ts`):** Canonical registries for `LEDGER_ALL_SECTIONS`, `ALLOWLISTED_STUDIO_ACTIONS`, `DIRECTOR_SDK_EXPORTS`, and `BUILTIN_TABS_META`. Automated drift-guard tests in `mcpSync.test.ts` fail `npm test` whenever a new ledger section, allowlisted action, `@director/sdk` export, built-in tab, or `docs/agent/*.md` doc is added without staying synced with the MCP server.
-- **Harness-Agnostic Agent Doc Scaffolder (`agentDocs.ts`):** Scaffolds `AGENTS.md`, `CLAUDE.md`, and `.director/README.md` for new projects, and non-destructively writes `docs/DIRECTOR_CONSOLE.md` + guarded `<!-- director-console:start/end -->` pointers when attaching existing repos.
+- **Local Bundled MCP Server (`mcpProtocol.ts`, `mcpBackend.ts`, `mcpServer.ts`, `mcp.ts`):** Zero-dependency MCP JSON-RPC 2.0 server mounted automatically at **`http://127.0.0.1:4174/mcp`** (Streamable HTTP, also proxied at `5173/mcp`) whenever the web console runs, and additionally runnable over `stdio` via `npm run mcp` (proxying to the live sidecar when online, with read-only disk fallback when `--game-dir` is provided offline). Exposes 14 curated tools, multimodal inline PNG capture crops, dynamic `mise-maker://custom-tabs/<id>` and `mise-maker://docs/<file>` resources, 4 workflow prompts, and hard human-approval guardrails (`POST /api/ledger/agent-addressed`).
+- **Single-Source Capabilities & Anti-Drift Sync (`studio/src/shared/capabilities.ts`, `GET /api/capabilities`, `mcpSync.test.ts`):** Canonical registries for `LEDGER_ALL_SECTIONS`, `ALLOWLISTED_STUDIO_ACTIONS`, `MISE_MAKER_SDK_EXPORTS`, and `BUILTIN_TABS_META`. Automated drift-guard tests in `mcpSync.test.ts` fail `npm test` whenever a new ledger section, allowlisted action, `@mise-maker/sdk` export, built-in tab, or `docs/agent/*.md` doc is added without staying synced with the MCP server.
+- **Harness-Agnostic Agent Doc Scaffolder (`agentDocs.ts`):** Scaffolds `AGENTS.md`, `CLAUDE.md`, and `.mise-maker/README.md` for new projects, and non-destructively writes `docs/MISE_MAKER.md` + guarded `<!-- mise-maker:start/end -->` pointers when attaching existing repos.
 - **Game Schema Bridge (`gameData.ts`):** Lists, reads, and writes JSON/TOML/YAML/RON files under `data/` (delegating RON conversion to `data_codec` when configured).
 - **Bevy Remote Proxy (`bevyProxy.ts`):** Forwards JSON-RPC calls to `bevy_remote` (`127.0.0.1:15702`) with fast offline detection so the browser stays single-origin with zero CORS pain.
 - **Allowlisted Local Action Runner (`commands.ts`):** Executes only hardcoded action IDs (`rescan`, `linter`, `capture-views`, `refinish-preview`, `promote-seed`) — never arbitrary shell strings — returning structured exit status and live stdout/stderr output.
@@ -60,14 +60,14 @@ A lightweight Node (≥ 22.6) TypeScript HTTP server (`127.0.0.1:4174`, proxied 
 
 ## 4. Bevy Remote Protocol (`bevy_remote`) Contract
 
-Any Bevy game integrates with the Level Blueprint & Live Bridge tab by enabling `RemotePlugin` + `RemoteHttpPlugin` and exposing custom `director/*` RPC methods alongside standard `bevy/query` / `bevy/get`:
-- `director/get_snapshot` → `{ level_id, camera, debug: { god_mode, show_gizmos, paused }, player, entities }`
-- `director/teleport_camera` → params `{ x, y, zoom?, follow_player? }` moves the live Bevy camera.
-- `director/teleport_player` → params `{ x, y }` teleports the player entity directly to any room/coordinate.
-- `director/set_debug` / `director/step_frame` / `director/refill_vitals` / `director/respawn_enemies` → live playtest debug controls (God Mode, Bevy `Gizmos`, Pause & Step +1f, refill HP/stamina, respawn room enemies).
-- `director/get_telemetry` / `director/clear_telemetry` → movement breadcrumbs, combat/parry/damage/death events, and per-room dwell timers rendered on the Level Blueprint.
-- `director/capture_view` → params `{ name, x?, y?, zoom? }` triggers a native Metal screenshot into `<game-dir>/docs/captures/<name>.png`.
-- `director/reload_data` → reloads RON definitions on demand.
+Any Bevy game integrates with the Level Blueprint & Live Bridge tab by enabling `RemotePlugin` + `RemoteHttpPlugin` and exposing custom `mise/*` RPC methods alongside standard `bevy/query` / `bevy/get`:
+- `mise/get_snapshot` → `{ level_id, camera, debug: { god_mode, show_gizmos, paused }, player, entities }`
+- `mise/teleport_camera` → params `{ x, y, zoom?, follow_player? }` moves the live Bevy camera.
+- `mise/teleport_player` → params `{ x, y }` teleports the player entity directly to any room/coordinate.
+- `mise/set_debug` / `mise/step_frame` / `mise/refill_vitals` / `mise/respawn_enemies` → live playtest debug controls (God Mode, Bevy `Gizmos`, Pause & Step +1f, refill HP/stamina, respawn room enemies).
+- `mise/get_telemetry` / `mise/clear_telemetry` → movement breadcrumbs, combat/parry/damage/death events, and per-room dwell timers rendered on the Level Blueprint.
+- `mise/capture_view` → params `{ name, x?, y?, zoom? }` triggers a native Metal screenshot into `<game-dir>/docs/captures/<name>.png`.
+- `mise/reload_data` → reloads RON definitions on demand.
 
 ### Playtest Capture Hotkeys & `.meta.json` Contract
 Any Bevy game can optionally read `capture.silentHotkey` (default `Backslash` / `\`) and `capture.pauseHotkey` (default `F10`) from `<game-dir>/studio.config.json` (configurable in the **Captures** tab). Pressing the capture hotkey saves `docs/captures/playtest_<timestamp>.png` alongside an optional companion `docs/captures/playtest_<timestamp>.meta.json` containing `{ captured_at, source, paused_on_capture, level_id, room_id, camera: { x, y, zoom }, viewport: { width, height }, player, entities }`. The sidecar detects new captures immediately via `fs.watch` and projects drawn crop boxes back into Bevy world coordinates when `camera` + `viewport` are present.
@@ -100,7 +100,7 @@ Tabs register as `{ id, label, shortcut, tier, genres, badgeCount, Component }` 
    - `sprites`: 2D sprite-sheet grid slicer, foot-anchor crosshair, frame-by-frame hitbox/hurtbox overlays.
    - `levels`: Tilemaps (`.tmj`/LDtk) with jump-arc ruler, square/hex tactical grids, and multi-elevation 2D room/wall/light/spawn blueprints with spatial pins + live Bevy camera teleport.
    - `combat`: 60fps Windup/Active/Recovery/Parry/Cancel frame scrubber, 2D reach/arc visualizer, and jump/dash/acceleration feel curves.
-3. **Per-Game Custom Tabs (`<game-dir>/.director/tabs/*.tsx`):**
-   - Authored by any coding agent following `docs/agent/CUSTOM_TABS.md` and importing from `react` + `@director/sdk`.
+3. **Per-Game Custom Tabs (`<game-dir>/.mise-maker/tabs/*.tsx`):**
+   - Authored by any coding agent following `docs/agent/CUSTOM_TABS.md` and importing from `react` + `@mise-maker/sdk`.
    - Declare optional `tabMeta.mcp` metadata (`whenToUse`, `dataFiles`, `reviewKeys`, `suggestedActions`, `llmGuidance`) and optional `_<id>.mcp.ts` (`summarize(ctx)`) computed summary companions so the bundled MCP server automatically evaluates and surfaces them to LLMs.
    - Compiled via `esbuild` in the sidecar, hot-reloaded over SSE, isolated inside `CustomTabBoundary` (reporting runtime errors to `/api/custom-tabs/runtime-error` + **Copy Error for Agent**), and automatically persisted to `docs/review_ledger.json` (`custom_reviews`) + MCP + **Copy Review Prompt**.

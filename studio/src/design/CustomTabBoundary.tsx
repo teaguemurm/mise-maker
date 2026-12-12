@@ -19,13 +19,13 @@ export const CustomTabErrorCard: React.FC<ErrorPanelProps> = ({
 
   const handleCopy = async () => {
     const prompt = [
-      `Please fix the ${kind} error in my custom Director's Console tab \`${file}\` (tab id: \`${tabId}\`):`,
+      `Please fix the ${kind} error in my custom Mise Maker tab \`${file}\` (tab id: \`${tabId}\`):`,
       '',
       '```',
       message,
       '```',
       '',
-      'Keep imports restricted to `react` and `@director/sdk` (see `docs/agent/CUSTOM_TABS.md`).',
+      'Keep imports restricted to `react` and `@mise-maker/sdk` (see `docs/agent/CUSTOM_TABS.md`).',
     ].join('\n');
     try {
       await navigator.clipboard.writeText(prompt);
@@ -87,7 +87,7 @@ export const CustomTabErrorCard: React.FC<ErrorPanelProps> = ({
           {message}
         </pre>
         <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-          Edit <span className="mono">{file}</span> and save — Director&apos;s Console will automatically recompile and hot-reload this tab.
+          Edit <span className="mono">{file}</span> and save — Mise Maker will automatically recompile and hot-reload this tab.
         </div>
       </div>
     </div>

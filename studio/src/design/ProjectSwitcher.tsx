@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { ProjectSummary, StudioConfig } from '../shared/types.ts';
+import type { NewGameEngine, ProjectSummary, StudioConfig } from '../shared/types.ts';
 import type { ProjectsApi } from './useProjects.ts';
 
 export interface ProjectSwitcherProps {
@@ -9,6 +9,7 @@ export interface ProjectSwitcherProps {
   onOpenNewGame: () => void;
   onOpenAttachProject: () => void;
   onRequestRemoveProject: (project: ProjectSummary) => void;
+  onRequestResetDemo?: (project: ProjectSummary) => void;
 }
 
 function formatGenreShort(raw: string): string {
@@ -34,6 +35,14 @@ function formatStrategyShort(strategy?: 'open-source' | 'generated' | 'mixed'): 
   return null;
 }
 
+function formatStackShort(stack?: NewGameEngine): string | null {
+  if (stack === 'phaser') return 'Phaser';
+  if (stack === 'three') return 'Three.js';
+  if (stack === 'monogame') return 'MonoGame';
+  if (stack === 'bevy') return 'Bevy';
+  return null;
+}
+
 export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
   config,
   projectsApi,
@@ -41,6 +50,7 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
   onOpenNewGame,
   onOpenAttachProject,
   onRequestRemoveProject,
+  onRequestResetDemo,
 }) => {
   const [open, setOpen] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -149,6 +159,7 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
               const demoList = projectsApi.projects.filter((p) => p.isExample);
               const renderItem = (p: (typeof projectsApi.projects)[number]) => {
                 const strat = formatStrategyShort(p.demo?.assetStrategy);
+                const stackLabel = formatStackShort(p.demo?.stack);
                 return (
                   <div
                     key={p.gameDir}
@@ -196,6 +207,22 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
                           >
                             {p.title}
                           </span>
+                          {stackLabel && (
+                            <span
+                              className="mono"
+                              style={{
+                                fontSize: 9.5,
+                                padding: '0 5px',
+                                borderRadius: 4,
+                                background: 'rgba(88, 209, 235, 0.1)',
+                                border: '1px solid rgba(88, 209, 235, 0.28)',
+                                color: 'var(--accent-cyan)',
+                                flexShrink: 0,
+                              }}
+                            >
+                              {stackLabel}
+                            </span>
+                          )}
                           {strat && (
                             <span
                               className="mono"
@@ -210,6 +237,21 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
                               }}
                             >
                               {strat}
+                            </span>
+                          )}
+                          {p.demoDirty && (
+                            <span
+                              className="mono"
+                              style={{
+                                fontSize: 9,
+                                padding: '0 4px',
+                                borderRadius: 4,
+                                background: 'rgba(240, 136, 62, 0.14)',
+                                color: 'var(--accent)',
+                                flexShrink: 0,
+                              }}
+                            >
+                              Edited
                             </span>
                           )}
                         </div>
@@ -236,6 +278,29 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
                         </span>
                       )}
                     </button>
+                    {p.isExample && onRequestResetDemo && (
+                      <button
+                        type="button"
+                        className="ghost"
+                        disabled={projectsApi.switching}
+                        aria-label={`Reset ${p.title} Demo`}
+                        title={`Reset ${p.title} demo back to default…`}
+                        onClick={() => {
+                          setOpen(false);
+                          onRequestResetDemo(p);
+                        }}
+                        style={{
+                          padding: '5px 7px',
+                          fontSize: 12,
+                          lineHeight: 1,
+                          color: p.demoDirty ? 'var(--accent)' : 'var(--text-muted)',
+                          flexShrink: 0,
+                          borderRadius: 'var(--radius-sm)',
+                        }}
+                      >
+                        ↺
+                      </button>
+                    )}
                     {!p.isExample && (
                       <button
                         type="button"

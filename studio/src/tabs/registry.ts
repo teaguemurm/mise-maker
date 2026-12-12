@@ -235,7 +235,7 @@ export function resolveActiveTabs(
     return requested.has(tab.id);
   });
 
-  // Per-game custom tabs from .director/tabs/*.tsx are shown automatically unless hidden
+  // Per-game custom tabs from .mise-maker/tabs/*.tsx are shown automatically unless hidden
   const builtInIds = new Set(TAB_REGISTRY.map((t) => t.id));
   const activeCustom = customTabs.filter((tab) => !builtInIds.has(tab.id));
 

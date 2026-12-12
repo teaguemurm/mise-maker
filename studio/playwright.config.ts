@@ -5,7 +5,7 @@ import { defineConfig } from '@playwright/test';
 
 const E2E_API_PORT = Number(process.env.E2E_API_PORT || 4274);
 const E2E_UI_PORT = Number(process.env.E2E_UI_PORT || 5273);
-const E2E_CACHE_DIR = path.join(os.tmpdir(), `director-console-pw-cache-${process.pid}`);
+const E2E_CACHE_DIR = path.join(os.tmpdir(), `mise-maker-pw-cache-${process.pid}`);
 fs.mkdirSync(E2E_CACHE_DIR, { recursive: true });
 
 export default defineConfig({
@@ -39,8 +39,8 @@ export default defineConfig({
       env: {
         ...process.env,
         STUDIO_API_PORT: String(E2E_API_PORT),
-        DIRECTOR_CONSOLE_CACHE: E2E_CACHE_DIR,
-        DIRECTOR_LAUNCHER_MODE: '1',
+        MISE_MAKER_CACHE: E2E_CACHE_DIR,
+        MISE_MAKER_LAUNCHER_MODE: '1',
       },
     },
     {

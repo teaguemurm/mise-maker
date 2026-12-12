@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type {
   BevySnapshot,
-  DirectorDebugState,
+  MiseDebugState,
   LiveSceneTransformPayload,
   PlaytestTelemetryData,
 } from '../shared/types.ts';
@@ -17,7 +17,7 @@ export interface BevyRemoteApi {
   clearTelemetry: () => Promise<void>;
   teleportCamera: (x: number, y: number, zoom?: number) => Promise<boolean>;
   teleportPlayer: (x: number, y: number) => Promise<boolean>;
-  setDebug: (patch: Partial<DirectorDebugState>) => Promise<boolean>;
+  setDebug: (patch: Partial<MiseDebugState>) => Promise<boolean>;
   stepFrame: (frames?: number) => Promise<boolean>;
   refillVitals: () => Promise<boolean>;
   respawnEnemies: () => Promise<boolean>;
@@ -52,7 +52,7 @@ export function useBevyRemote(pollIntervalMs = 1500): BevyRemoteApi {
 
   const refreshTelemetry = useCallback(async () => {
     try {
-      const res = await callRpc('director/get_telemetry');
+      const res = await callRpc('mise/get_telemetry');
       if (res.connected && !res.error && res.result) {
         setTelemetry(res.result as PlaytestTelemetryData);
       }
@@ -97,7 +97,7 @@ export function useBevyRemote(pollIntervalMs = 1500): BevyRemoteApi {
 
   const teleportCamera = useCallback(
     async (x: number, y: number, zoom?: number) => {
-      const res = await callRpc('director/teleport_camera', {
+      const res = await callRpc('mise/teleport_camera', {
         x,
         y,
         ...(zoom !== undefined ? { zoom } : {}),
@@ -113,7 +113,7 @@ export function useBevyRemote(pollIntervalMs = 1500): BevyRemoteApi {
 
   const teleportPlayer = useCallback(
     async (x: number, y: number) => {
-      const res = await callRpc('director/teleport_player', { x, y });
+      const res = await callRpc('mise/teleport_player', { x, y });
       if (res.connected && !res.error) {
         void pollNow();
         return true;
@@ -124,8 +124,8 @@ export function useBevyRemote(pollIntervalMs = 1500): BevyRemoteApi {
   );
 
   const setDebug = useCallback(
-    async (patch: Partial<DirectorDebugState>) => {
-      const res = await callRpc('director/set_debug', patch);
+    async (patch: Partial<MiseDebugState>) => {
+      const res = await callRpc('mise/set_debug', patch);
       if (res.connected && !res.error) {
         void pollNow();
         return true;
@@ -137,7 +137,7 @@ export function useBevyRemote(pollIntervalMs = 1500): BevyRemoteApi {
 
   const stepFrame = useCallback(
     async (frames = 1) => {
-      const res = await callRpc('director/step_frame', { frames });
+      const res = await callRpc('mise/step_frame', { frames });
       if (res.connected && !res.error) {
         void pollNow();
         return true;
@@ -148,7 +148,7 @@ export function useBevyRemote(pollIntervalMs = 1500): BevyRemoteApi {
   );
 
   const refillVitals = useCallback(async () => {
-    const res = await callRpc('director/refill_vitals');
+    const res = await callRpc('mise/refill_vitals');
     if (res.connected && !res.error) {
       void pollNow();
       return true;
@@ -157,7 +157,7 @@ export function useBevyRemote(pollIntervalMs = 1500): BevyRemoteApi {
   }, [callRpc, pollNow]);
 
   const respawnEnemies = useCallback(async () => {
-    const res = await callRpc('director/respawn_enemies');
+    const res = await callRpc('mise/respawn_enemies');
     if (res.connected && !res.error) {
       void pollNow();
       return true;
@@ -166,13 +166,13 @@ export function useBevyRemote(pollIntervalMs = 1500): BevyRemoteApi {
   }, [callRpc, pollNow]);
 
   const clearTelemetry = useCallback(async () => {
-    await callRpc('director/clear_telemetry');
+    await callRpc('mise/clear_telemetry');
     setTelemetry({ breadcrumbs: [], events: [], room_dwell_secs: {} });
   }, [callRpc]);
 
   const captureView = useCallback(
     async (name: string, x?: number, y?: number, zoom?: number) => {
-      const res = await callRpc('director/capture_view', {
+      const res = await callRpc('mise/capture_view', {
         name,
         ...(x !== undefined ? { x } : {}),
         ...(y !== undefined ? { y } : {}),
@@ -188,13 +188,13 @@ export function useBevyRemote(pollIntervalMs = 1500): BevyRemoteApi {
   );
 
   const reloadData = useCallback(async () => {
-    const res = await callRpc('director/reload_data');
+    const res = await callRpc('mise/reload_data');
     return Boolean(res.connected && !res.error);
   }, [callRpc]);
 
   const setTransform = useCallback(
     async (payload: LiveSceneTransformPayload) => {
-      const res = await callRpc('director/set_transform', payload);
+      const res = await callRpc('mise/set_transform', payload);
       return Boolean(res.connected && !res.error);
     },
     [callRpc]

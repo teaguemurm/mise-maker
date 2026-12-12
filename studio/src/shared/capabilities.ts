@@ -2,12 +2,12 @@
  * Single-source capability registry shared across the Web UI, Sidecar API,
  * Custom Tab SDK shim, MCP Server, and anti-drift verification tests.
  *
- * Whenever a new ledger section, allowlisted action, @director/sdk export, or
- * built-in tab is added to Director's Console, register it here so the MCP
+ * Whenever a new ledger section, allowlisted action, @mise-maker/sdk export, or
+ * built-in tab is added to Mise Maker, register it here so the MCP
  * server and custom-tab tooling stay automatically in sync.
  */
 
-export const DIRECTOR_CONSOLE_VERSION = '0.1.0';
+export const MISE_MAKER_VERSION = '0.1.0';
 
 export const LEDGER_SIMPLE_SECTIONS = [
   'animation_reviews',
@@ -129,7 +129,7 @@ export const ALLOWLISTED_STUDIO_ACTIONS: readonly StudioActionMeta[] = [
 
 export const ALLOWLISTED_ACTION_IDS: readonly string[] = ALLOWLISTED_STUDIO_ACTIONS.map((a) => a.id);
 
-export const DIRECTOR_SDK_EXPORTS = [
+export const MISE_MAKER_SDK_EXPORTS = [
   'SplitInspector',
   'CanvasStage',
   'ContextMenu',
@@ -148,7 +148,7 @@ export const DIRECTOR_SDK_EXPORTS = [
   'assetUrl',
 ] as const;
 
-export type DirectorSdkExportName = (typeof DIRECTOR_SDK_EXPORTS)[number];
+export type MiseMakerSdkExportName = (typeof MISE_MAKER_SDK_EXPORTS)[number];
 
 export interface BuiltinTabMeta {
   id: string;

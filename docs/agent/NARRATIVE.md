@@ -1,6 +1,6 @@
-# Director's Console — Narrative, Dialogue & Quest Graph Contract
+# Mise Maker — Narrative, Dialogue & Quest Graph Contract
 
-When `"narrative"` (**Narrative Graph**) is enabled in `studio.config.json` → `tabs`, Director's Console automatically discovers branching dialogue, story events, and quest files under `data/dialogue/`, `data/narrative/`, `data/quests/` (or any `data/**/*.json` containing a `nodes` array) and renders:
+When `"narrative"` (**Narrative Graph**) is enabled in `studio.config.json` → `tabs`, Mise Maker automatically discovers branching dialogue, story events, and quest files under `data/dialogue/`, `data/narrative/`, `data/quests/` (or any `data/**/*.json` containing a `nodes` array) and renders:
 - An **auto-laid-out SVG flow graph** (zero manual dragging needed)
 - A **static flow linter** (broken links, unreachable orphan nodes, unmarked dead ends, condition flags)
 - An **interactive playthrough simulator** with toggleable world flags

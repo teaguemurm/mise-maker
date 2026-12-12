@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { SplitInspector, VerdictPanel, assetUrl, useCustomReview, useGameData } from '@director/sdk';
-import type { StudioTabContext } from '@director/sdk';
+import { SplitInspector, VerdictPanel, assetUrl, useCustomReview, useGameData } from '@mise-maker/sdk';
+import type { StudioTabContext } from '@mise-maker/sdk';
 
 export const tabMeta = {
   id: 'deck-curve',
@@ -128,7 +128,7 @@ export default function DeckCurveTab(ctx: StudioTabContext) {
       <div>
         <h3 style={{ margin: 0, fontSize: 16 }}>Hexbound Cost Curve &amp; Efficiency Outliers</h3>
         <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'var(--text-secondary)' }}>
-          Powered by <span className="mono">.director/tabs/deck-curve.tsx</span> &amp; <span className="mono">@director/sdk</span>.
+          Powered by <span className="mono">.mise-maker/tabs/deck-curve.tsx</span> &amp; <span className="mono">@mise-maker/sdk</span>.
           Mean efficiency: <strong className="mono">{avgEfficiency.toFixed(2)} power / energy</strong>.
         </p>
       </div>

@@ -1,6 +1,6 @@
 # Flagship Stack Blueprint — TypeScript + Phaser 3 (Vite)
 
-**TypeScript + Phaser 3 (Vite)** is Director's Console's zero-friction web flagship stack: instant browser reload, native JSON data tuning, and full 1:1 playtest capture parity with native engines via the sidecar's localhost capture ingest endpoint.
+**TypeScript + Phaser 3 (Vite)** is Mise Maker's zero-friction web flagship stack: instant browser reload, native JSON data tuning, and full 1:1 playtest capture parity with native engines via the sidecar's localhost capture ingest endpoint.
 
 ---
 
@@ -18,26 +18,26 @@
 ├── data/                   # Declarative JSON files edited in Studio's Tuning / Custom tabs
 ├── docs/
 │   ├── GAME_DESIGN.md
-│   ├── captures/           # Receives live PNG + .meta.json from directorBridge.ts
+│   ├── captures/           # Receives live PNG + .meta.json from miseBridge.ts
 │   └── review_ledger.json
-├── .director/
-│   └── tabs/               # Game-specific custom Director's Console tabs (*.tsx)
+├── .mise-maker/
+│   └── tabs/               # Game-specific custom Mise Maker tabs (*.tsx)
 └── src/
     ├── main.ts
-    ├── directorBridge.ts   # Capture hotkey + live metadata snapshot bridge
+    ├── miseBridge.ts   # Capture hotkey + live metadata snapshot bridge
     └── scenes/
 ```
 
 ### Sharing `assets/` and `data/` Cleanly with Vite
 Configure `vite.config.ts` so the Phaser game can fetch or import directly from `<game-dir>/assets/` and `<game-dir>/data/` without duplicating files into `public/`:
-- Pin `server.port = 5175` (never `5173`, which Director's Console uses).
+- Pin `server.port = 5175` (never `5173`, which Mise Maker uses).
 - Either set `publicDir: '.'` selectively via a tiny Vite middleware serving `/assets/*` and `/data/*` from disk (recommended so live edits in Studio's **Tuning** tab take effect immediately on reload without restarting Vite!), or import JSON modules directly with Vite HMR (`import.meta.hot`).
 
 ---
 
-## 2. Drop-In Playtest Capture Bridge (`src/directorBridge.ts`)
+## 2. Drop-In Playtest Capture Bridge (`src/miseBridge.ts`)
 
-Because browsers cannot write directly to disk, Director's Console's local sidecar exposes a localhost-only endpoint:
+Because browsers cannot write directly to disk, Mise Maker's local sidecar exposes a localhost-only endpoint:
 
 ```
 POST http://127.0.0.1:4174/api/captures/ingest
@@ -57,12 +57,12 @@ Content-Type: application/json
 }
 ```
 
-Drop this ~40-line helper into any Phaser 3 game (dev-only) and call `attachDirectorBridge(game, getMeta)` on boot:
+Drop this ~40-line helper into any Phaser 3 game (dev-only) and call `attachMiseBridge(game, getMeta)` on boot:
 
 ```ts
 import type Phaser from 'phaser';
 
-export interface DirectorSnapshotMeta {
+export interface MiseSnapshotMeta {
   level_id?: string;
   room_id?: string;
   camera?: { x: number; y: number; zoom: number };
@@ -82,9 +82,9 @@ export interface DirectorSnapshotMeta {
 
 const STUDIO_INGEST_URL = 'http://127.0.0.1:4174/api/captures/ingest';
 
-export function attachDirectorBridge(
+export function attachMiseBridge(
   game: Phaser.Game,
-  getSnapshotMeta: () => DirectorSnapshotMeta
+  getSnapshotMeta: () => MiseSnapshotMeta
 ): () => void {
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.repeat) return;
@@ -116,7 +116,7 @@ export function attachDirectorBridge(
           meta,
         }),
       }).catch(() => {
-        // Director's Console sidecar not running — ignore silently
+        // Mise Maker sidecar not running — ignore silently
       });
     });
   };
@@ -151,4 +151,4 @@ export function attachDirectorBridge(
 
 1. Run `npm run typecheck` and `npm run build` with zero errors.
 2. Confirm `data/*.json` files parse cleanly and drive real runtime values.
-3. Verify the game launches cleanly from Director's Console's **▶ Play** button at `http://127.0.0.1:5175` and pressing `\` sends a capture straight into the **Captures** tab.
+3. Verify the game launches cleanly from Mise Maker's **▶ Play** button at `http://127.0.0.1:5175` and pressing `\` sends a capture straight into the **Captures** tab.

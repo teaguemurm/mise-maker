@@ -86,6 +86,7 @@ export class GameProcessManager {
           this.state === 'starting' &&
           (line.includes('Creating new window') ||
             line.includes('AdapterInfo') ||
+            line.includes('Window ready') ||
             /\b(Local:|Playable at|listening on)\b/i.test(line))
         ) {
           this.state = 'running';
@@ -138,7 +139,20 @@ export class GameProcessManager {
     child.stdout?.on('data', (chunk) => this.pushLog('stdout', String(chunk)));
     child.stderr?.on('data', (chunk) => this.pushLog('stderr', String(chunk)));
     child.on('error', (err) => {
-      this.pushLog('stderr', `Failed to launch process: ${err.message}`);
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT') {
+        const hint =
+          cmd === 'dotnet'
+            ? 'Install the .NET SDK (https://dot.net) to launch C# + MonoGame projects. All Mise Maker tabs still work without it.'
+            : cmd === 'cargo'
+              ? 'Install Rust / Cargo (https://rustup.rs) to launch Rust + Bevy projects. All Mise Maker tabs still work without it.'
+              : cmd === 'godot'
+                ? 'Install Godot 4 and ensure `godot` is in PATH to launch Godot projects.'
+                : `Ensure \`${cmd}\` is installed and available in PATH.`;
+        this.pushLog('stderr', `Toolchain '${cmd}' not found in PATH. ${hint}`);
+      } else {
+        this.pushLog('stderr', `Failed to launch process: ${err.message}`);
+      }
       this.state = 'exited';
       this.exitCode = 1;
       if (this.child === child) this.child = null;

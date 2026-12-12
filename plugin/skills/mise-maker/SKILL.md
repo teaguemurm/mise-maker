@@ -1,21 +1,21 @@
 ---
-name: director-console
+name: mise-maker
 description: >-
   Agent-Native, Zero-GUI-Editor Rust + Bevy game development workflow paired with the
-  Genre-Adaptive Web Director's Console. Use when scaffolding or iterating on a Rust + Bevy
+  Genre-Adaptive Web Mise Maker. Use when scaffolding or iterating on a Rust + Bevy
   game backed by declarative RON/TOML/WGSL data, bevy_remote live inspection, native Metal
   --capture-views self-vision, foot-anchored sprite packing, and unified docs/review_ledger.json
   review queues.
 ---
 
-# Director's Console Workflow (Rust + Bevy, Zero GUI Editor)
+# Mise Maker Workflow (Rust + Bevy, Zero GUI Editor)
 
-Build and iterate on Rust + Bevy games where the **agent owns 100% of code, schemas, physics, shaders, and linters**, while the developer's sole interface is the **Web Director's Console** (`director-console/studio/`) plus playtesting the native Bevy window.
+Build and iterate on Rust + Bevy games where the **agent owns 100% of code, schemas, physics, shaders, and linters**, while the developer's sole interface is the **Web Mise Maker** (`mise-maker/studio/`) plus playtesting the native Bevy window.
 
 ## 1. Two-Repo Boundary
-- **Tool Repo (`director-console/`):** Reusable Web Director's Console (`studio/`), shared finishing & pack-ingest tools (`tools/`), and reusable skills (`plugin/`). Launch against any game via:
+- **Tool Repo (`mise-maker/`):** Reusable Web Mise Maker (`studio/`), shared finishing & pack-ingest tools (`tools/`), and reusable skills (`plugin/`). Launch against any game via:
   ```bash
-  cd /path/to/director-console/studio
+  cd /path/to/mise-maker/studio
   npm run dev -- --game-dir /path/to/your-game
   ```
 - **Game Repo (`<game-dir>/`):** Pure game code (`Cargo.toml`, `crates/game_data`, `crates/game_app`), hot-reloadable declarative schemas (`data/*.ron`), game assets (`assets/`), `studio.config.json`, living `docs/GAME_DESIGN.md`, and `docs/review_ledger.json`.
@@ -43,4 +43,4 @@ When the developer says *"process the queue"* (or pastes the output of **Copy Re
 1. Read `<game-dir>/docs/review_ledger.json` (containing `assets`, `animation_reviews`, `level_pins`, `combat_reviews`, `capture_reviews`, and `tool_feedback`).
 2. **Playtest Screenshot & Crop Annotations (`capture_reviews`):** When open annotations exist, inspect both the full frame (`docs/captures/<rel>`) and any saved crop cutout (`docs/captures/_crops/<id>.png`) via `read_file`, using the attached world coordinates, room/level metadata, and nearby entities to locate the exact asset, level object, or code responsible.
 3. **Feedback Semantics:** Treat all notes as **Feedback for Agent**. Never paste raw negative critique verbatim into image/audio generation prompts (avoids negative-prompt leakage). Translate critiques into clean positive physical descriptions, approved style reference images, or targeted DSP/RON parameter updates.
-4. Replace revised assets **in-place** (never `_v2`), re-run `tools/asset_review.py scan --game-dir <game-dir> --scope all` (or refresh in Director's Console; SHA-256 automatically flips changed assets to `re-review` while preserving `previous_notes`), and re-run `cargo test` + `--capture-views`.
+4. Replace revised assets **in-place** (never `_v2`), re-run `tools/asset_review.py scan --game-dir <game-dir> --scope all` (or refresh in Mise Maker; SHA-256 automatically flips changed assets to `re-review` while preserving `previous_notes`), and re-run `cargo test` + `--capture-views`.

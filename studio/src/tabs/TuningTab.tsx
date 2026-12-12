@@ -737,7 +737,7 @@ export const TuningTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyA
 
   const handleCopyStarterPrompt = async () => {
     const ext = config.dataFormat === 'ron' ? 'ron' : 'json';
-    const prompt = `Externalize key gameplay balance values for ${config.title} (${config.gameDir || config.project}) into clean declarative ${ext.toUpperCase()} files under ${config.dataDir}/ (for example weapons.${ext}, enemies.${ext}, or balance.${ext}) so I can tune numbers and leave balance feedback directly in Director's Console → Tuning.`;
+    const prompt = `Externalize key gameplay balance values for ${config.title} (${config.gameDir || config.project}) into clean declarative ${ext.toUpperCase()} files under ${config.dataDir}/ (for example weapons.${ext}, enemies.${ext}, or balance.${ext}) so I can tune numbers and leave balance feedback directly in Mise Maker → Tuning.`;
     try {
       await navigator.clipboard.writeText(prompt);
     } catch {
@@ -1060,7 +1060,7 @@ export const TuningTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyA
               type="button"
               disabled={saving || Boolean(rawJsonError)}
               onClick={() => void handleSave(true)}
-              title="Save file and call director/reload_data in the running game"
+              title="Save file and call mise/reload_data in the running game"
               style={{ fontSize: 11.5, padding: '4px 9px' }}
             >
               Save &amp; Reload

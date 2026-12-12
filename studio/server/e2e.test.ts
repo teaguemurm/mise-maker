@@ -97,8 +97,20 @@ test('Tier 1 E2E: spawned sidecar + SSE + Streamable HTTP /mcp + stdio mcp.ts + 
   const hexDir = path.join(tmpRoot, 'hexbound');
   const hopDir = path.join(tmpRoot, 'cinder-hop');
   fs.mkdirSync(cacheDir, { recursive: true });
-  fs.cpSync(path.join(TOOL_ROOT, 'examples', 'hexbound'), hexDir, { recursive: true });
-  fs.cpSync(path.join(TOOL_ROOT, 'examples', 'cinder-hop'), hopDir, { recursive: true });
+  const skipDirs = new Set(['node_modules', 'dist', 'bin', 'obj', 'target', '.vite']);
+  const copyClean = (srcDir: string, dstDir: string) => {
+    fs.cpSync(srcDir, dstDir, {
+      recursive: true,
+      filter: (p) => {
+        const rel = path.relative(srcDir, p);
+        return !rel || !rel.split(path.sep).some((seg) => skipDirs.has(seg));
+      },
+    });
+    const nm = path.join(srcDir, 'node_modules');
+    if (fs.existsSync(nm)) fs.symlinkSync(nm, path.join(dstDir, 'node_modules'), 'dir');
+  };
+  copyClean(path.join(TOOL_ROOT, 'examples', 'hexbound'), hexDir);
+  copyClean(path.join(TOOL_ROOT, 'examples', 'cinder-hop'), hopDir);
 
   const apiPort = await getFreePort();
   const gamePort = await getFreePort();
@@ -109,7 +121,7 @@ test('Tier 1 E2E: spawned sidecar + SSE + Streamable HTTP /mcp + stdio mcp.ts + 
   const hopCfg = JSON.parse(fs.readFileSync(hopCfgPath, 'utf-8')) as Record<string, unknown>;
   hopCfg.commands = {
     ...(hopCfg.commands as Record<string, unknown>),
-    play: ['node', '-e', `process.env.PORT='${gamePort}'; import('./play.mjs');`],
+    play: ['npm', 'run', 'dev', '--', '--port', String(gamePort)],
   };
   fs.writeFileSync(hopCfgPath, JSON.stringify(hopCfg, null, 2) + '\n', 'utf-8');
 
@@ -125,8 +137,8 @@ test('Tier 1 E2E: spawned sidecar + SSE + Streamable HTTP /mcp + stdio mcp.ts + 
       env: {
         ...process.env,
         STUDIO_API_PORT: String(apiPort),
-        DIRECTOR_CONSOLE_CACHE: cacheDir,
-        DIRECTOR_LAUNCHER_MODE: '1',
+        MISE_MAKER_CACHE: cacheDir,
+        MISE_MAKER_LAUNCHER_MODE: '1',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -177,7 +189,7 @@ test('Tier 1 E2E: spawned sidecar + SSE + Streamable HTTP /mcp + stdio mcp.ts + 
     await sseCustom.waitForEvent('connected');
 
     // Break deck-curve.tsx on disk, observe SSE changed + MCP compileError, then restore
-    const deckPath = path.join(hexDir, '.director', 'tabs', 'deck-curve.tsx');
+    const deckPath = path.join(hexDir, '.mise-maker', 'tabs', 'deck-curve.tsx');
     const origDeck = fs.readFileSync(deckPath, 'utf-8');
     fs.writeFileSync(deckPath, 'export const tabMeta = { id: "deck-curve" }; export default function X( { return <div/>; }', 'utf-8');
     await sseCustom.waitForEvent('"changed"');
@@ -334,7 +346,7 @@ test('Tier 1 E2E: spawned sidecar + SSE + Streamable HTTP /mcp + stdio mcp.ts + 
       method: 'initialize',
       params: { protocolVersion: '2025-03-26' },
     })) as { result: { serverInfo: { name: string } } };
-    assert.equal(initStdio.result.serverInfo.name, 'director-console-mcp');
+    assert.equal(initStdio.result.serverInfo.name, 'mise-maker-mcp');
 
     const capInspect = (await rpc({
       jsonrpc: '2.0',

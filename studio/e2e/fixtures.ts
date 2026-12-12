@@ -41,12 +41,25 @@ export interface TempProjectHandle {
  * Copies one of the bundled demo games into an isolated temp directory so E2E
  * tests never mutate `examples/`.
  */
+const SKIP_EXAMPLE_COPY_DIRS = new Set(['node_modules', 'dist', 'bin', 'obj', 'target', '.vite']);
+
 export function cloneExampleToTemp(
   slug: 'cinder-hop' | 'hexbound' | 'lantern-ward' | 'sunstone-keep'
 ): TempProjectHandle {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `dc-pw-${slug}-`));
   const gameDir = path.join(tmpRoot, slug);
-  fs.cpSync(path.join(TOOL_ROOT, 'examples', slug), gameDir, { recursive: true });
+  const srcDir = path.join(TOOL_ROOT, 'examples', slug);
+  fs.cpSync(srcDir, gameDir, {
+    recursive: true,
+    filter: (p) => {
+      const rel = path.relative(srcDir, p);
+      return !rel || !rel.split(path.sep).some((seg) => SKIP_EXAMPLE_COPY_DIRS.has(seg));
+    },
+  });
+  const nm = path.join(srcDir, 'node_modules');
+  if (fs.existsSync(nm)) {
+    fs.symlinkSync(nm, path.join(gameDir, 'node_modules'), 'dir');
+  }
   return {
     tmpRoot,
     gameDir,
