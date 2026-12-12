@@ -10,9 +10,21 @@
       "label": "Hero Explorer",
       "kind": "player",
       "asset": "models/character-human.glb",
-      "position": [0, 0, 3.5],
-      "rotation": [0, 180, 0],
-      "scale": [1, 1, 1],
+      "position": [
+        0,
+        0,
+        3.5
+      ],
+      "rotation": [
+        0,
+        180,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
       "color": "#3fb950",
       "moveSpeed": 4.2
     },
@@ -21,9 +33,21 @@
       "label": "Courtyard Sentry",
       "kind": "enemy",
       "asset": "models/character-orc.glb",
-      "position": [2.5, 0, -1.5],
-      "rotation": [0, -35, 0],
-      "scale": [1, 1, 1],
+      "position": [
+        2.5,
+        0,
+        -1.5
+      ],
+      "rotation": [
+        0,
+        -35,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
       "color": "#f85149",
       "patrolRadius": 2.2
     },
@@ -32,9 +56,21 @@
       "label": "Sunstone Relic Chest",
       "kind": "pickup",
       "asset": "models/chest.glb",
-      "position": [0, 0, -3.5],
-      "rotation": [0, 0, 0],
-      "scale": [1.15, 1.15, 1.15],
+      "position": [
+        0,
+        0,
+        -3.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1.15,
+        1.15,
+        1.15
+      ],
       "color": "#e3b341",
       "locked": false,
       "loot": "Sunstone Signet"
@@ -44,9 +80,21 @@
       "label": "Sun Coin (West)",
       "kind": "pickup",
       "asset": "models/coin.glb",
-      "position": [-2.5, 0.35, 1.0],
-      "rotation": [0, 45, 0],
-      "scale": [1.2, 1.2, 1.2],
+      "position": [
+        -2.5,
+        0.35,
+        1
+      ],
+      "rotation": [
+        0,
+        45,
+        0
+      ],
+      "scale": [
+        1.2,
+        1.2,
+        1.2
+      ],
       "color": "#ffd43b",
       "value": 10
     },
@@ -55,9 +103,21 @@
       "label": "Keep Arch Gate",
       "kind": "architecture",
       "asset": "models/gate.glb",
-      "position": [0, 0, -5.0],
-      "rotation": [0, 0, 0],
-      "scale": [1.5, 1.5, 1.5],
+      "position": [
+        0,
+        0,
+        -5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1.5,
+        1.5,
+        1.5
+      ],
       "color": "#8b98b0"
     },
     {
@@ -65,9 +125,21 @@
       "label": "North-West Wall",
       "kind": "architecture",
       "asset": "models/wall.glb",
-      "position": [-2.5, 0, -5.0],
-      "rotation": [0, 0, 0],
-      "scale": [1.5, 1.5, 1.5],
+      "position": [
+        -2.5,
+        0,
+        -5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1.5,
+        1.5,
+        1.5
+      ],
       "color": "#7c8aa3"
     },
     {
@@ -75,9 +147,21 @@
       "label": "North-East Wall",
       "kind": "architecture",
       "asset": "models/wall.glb",
-      "position": [2.5, 0, -5.0],
-      "rotation": [0, 0, 0],
-      "scale": [1.5, 1.5, 1.5],
+      "position": [
+        2.5,
+        0,
+        -3
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1.5,
+        1.5,
+        1.5
+      ],
       "color": "#7c8aa3"
     },
     {
@@ -85,9 +169,21 @@
       "label": "West Courtyard Pillar",
       "kind": "prop",
       "asset": "models/column.glb",
-      "position": [-3.5, 0, -1.0],
-      "rotation": [0, 0, 0],
-      "scale": [1.2, 1.35, 1.2],
+      "position": [
+        -3.5,
+        0,
+        -1
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1.2,
+        1.35,
+        1.2
+      ],
       "color": "#9aa6bc"
     },
     {
@@ -95,9 +191,21 @@
       "label": "East Courtyard Pillar",
       "kind": "prop",
       "asset": "models/column.glb",
-      "position": [3.5, 0, -1.0],
-      "rotation": [0, 0, 0],
-      "scale": [1.2, 1.35, 1.2],
+      "position": [
+        3.5,
+        0,
+        -1
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1.2,
+        1.35,
+        1.2
+      ],
       "color": "#9aa6bc"
     },
     {
@@ -105,9 +213,21 @@
       "label": "Sunstone Banner",
       "kind": "prop",
       "asset": "models/banner.glb",
-      "position": [-1.8, 0, -3.8],
-      "rotation": [0, 20, 0],
-      "scale": [1.25, 1.25, 1.25],
+      "position": [
+        -1.8,
+        0,
+        -3.8
+      ],
+      "rotation": [
+        0,
+        20,
+        0
+      ],
+      "scale": [
+        1.25,
+        1.25,
+        1.25
+      ],
       "color": "#f0883e"
     },
     {
@@ -115,9 +235,21 @@
       "label": "Supply Barrel",
       "kind": "prop",
       "asset": "models/barrel.glb",
-      "position": [2.8, 0, 2.0],
-      "rotation": [0, 15, 0],
-      "scale": [1.1, 1.1, 1.1],
+      "position": [
+        0,
+        0,
+        1
+      ],
+      "rotation": [
+        0,
+        15,
+        0
+      ],
+      "scale": [
+        1.1,
+        1.1,
+        1.1
+      ],
       "color": "#a87447",
       "destructible": true
     },
@@ -126,9 +258,21 @@
       "label": "Mossy Boulders",
       "kind": "prop",
       "asset": "models/rocks.glb",
-      "position": [-3.8, 0, 2.8],
-      "rotation": [0, 60, 0],
-      "scale": [1.2, 1.2, 1.2],
+      "position": [
+        -3.8,
+        0,
+        2.8
+      ],
+      "rotation": [
+        0,
+        60,
+        0
+      ],
+      "scale": [
+        1.2,
+        1.2,
+        1.2
+      ],
       "color": "#6e7a8f"
     },
     {
@@ -136,9 +280,21 @@
       "label": "South Steps",
       "kind": "architecture",
       "asset": "models/stairs.glb",
-      "position": [0, 0, 5.2],
-      "rotation": [0, 180, 0],
-      "scale": [1.5, 1.0, 1.4],
+      "position": [
+        0,
+        0,
+        5.2
+      ],
+      "rotation": [
+        0,
+        180,
+        0
+      ],
+      "scale": [
+        1.5,
+        1,
+        1.4
+      ],
       "color": "#7c8aa3"
     },
     {
@@ -146,9 +302,21 @@
       "label": "Courtyard Brazier Light",
       "kind": "light",
       "shape": "light",
-      "position": [-1.5, 1.6, -2.5],
-      "rotation": [0, 0, 0],
-      "scale": [1, 1, 1],
+      "position": [
+        -1.5,
+        1.6,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
       "color": "#ff9438",
       "lightIntensity": 2.4
     }

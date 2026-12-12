@@ -109,15 +109,14 @@ export function attachMiseBridge(opts: MiseBridgeOptions): {
       const batch = frameWindow;
       frameWindow = [];
       lastPerfPush = now;
-      const samples = batch.map((ms, idx) => ({
-        t_s: Number(((now - (batch.length - idx) * 16.6) / 1000).toFixed(2)),
+      const frames = batch.map((ms, idx) => ({
+        t_ms: Number(Math.max(0, now - (batch.length - idx) * 16.6).toFixed(2)),
         frame_ms: Number(ms.toFixed(2)),
-        fps: Number((1000 / Math.max(ms, 1)).toFixed(1)),
       }));
       void fetch(`${apiUrl}/api/perf/ingest`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ engine: 'three', target_fps: 60, samples }),
+        body: JSON.stringify({ engine: 'three', scene: prefix, target_fps: 60, frames }),
       }).catch(() => {
         // sidecar offline — ignore
       });

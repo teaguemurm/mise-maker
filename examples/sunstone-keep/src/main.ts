@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { attachMiseBridge, type MiseSceneEvent } from './miseBridge.ts';
 
 interface SceneObjectDef {
@@ -98,6 +99,7 @@ let sceneData: CourtyardSceneDoc | null = null;
 let tuning: TuningDoc = { player_move_speed: 4.2 };
 let heroGroup: THREE.Group | null = null;
 let heroSpawnPos: [number, number, number] = [0, 0, 3.5];
+let heroSpawnRot: [number, number, number] = [0, 180, 0];
 
 async function loadGlb(assetRel: string): Promise<THREE.Object3D | null> {
   if (!glbCache.has(assetRel)) {
@@ -118,7 +120,7 @@ async function loadGlb(assetRel: string): Promise<THREE.Object3D | null> {
     );
   }
   const tpl = await glbCache.get(assetRel)!;
-  return tpl ? tpl.clone(true) : null;
+  return tpl ? cloneSkeleton(tpl) : null;
 }
 
 async function rebuildScene(data: CourtyardSceneDoc): Promise<void> {
@@ -176,6 +178,7 @@ async function rebuildScene(data: CourtyardSceneDoc): Promise<void> {
     if (obj.id === 'hero_spawn' || obj.kind === 'player') {
       heroGroup = grp;
       heroSpawnPos = [pos[0] || 0, pos[1] || 0, pos[2] || 0];
+      heroSpawnRot = [rot[0] || 0, rot[1] || 0, rot[2] || 0];
     }
   }
 }
@@ -265,10 +268,24 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-document.getElementById('btn-reload')?.addEventListener('click', () => void loadSceneFromDisk());
-document.getElementById('btn-capture')?.addEventListener('click', () => void bridge.capture(false));
-document.getElementById('btn-reset')?.addEventListener('click', () => {
-  if (heroGroup) heroGroup.position.set(heroSpawnPos[0], heroSpawnPos[1], heroSpawnPos[2]);
+document.getElementById('btn-reload')?.addEventListener('click', (e) => {
+  (e.currentTarget as HTMLButtonElement | null)?.blur();
+  void loadSceneFromDisk();
+});
+document.getElementById('btn-capture')?.addEventListener('click', (e) => {
+  (e.currentTarget as HTMLButtonElement | null)?.blur();
+  void bridge.capture(false);
+});
+document.getElementById('btn-reset')?.addEventListener('click', (e) => {
+  (e.currentTarget as HTMLButtonElement | null)?.blur();
+  if (heroGroup) {
+    heroGroup.position.set(heroSpawnPos[0], heroSpawnPos[1], heroSpawnPos[2]);
+    heroGroup.rotation.set(
+      heroSpawnRot[0] * DEG_TO_RAD,
+      heroSpawnRot[1] * DEG_TO_RAD,
+      heroSpawnRot[2] * DEG_TO_RAD
+    );
+  }
 });
 
 let last = performance.now();

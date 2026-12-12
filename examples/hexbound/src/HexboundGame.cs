@@ -27,6 +27,8 @@ public sealed class HexboundGame : Game
     private bool _paused;
     private bool _pendingCapture;
     private bool _pendingCapturePaused;
+    private readonly bool _captureViewsMode;
+    private int _captureViewsFrames;
 
     private KeyboardState _prevKb;
     private MouseState _prevMouse;
@@ -35,8 +37,9 @@ public sealed class HexboundGame : Game
     private const int ScreenH = 600;
     private const float HexRadius = 34f;
 
-    public HexboundGame()
+    public HexboundGame(bool captureViewsMode = false)
     {
+        _captureViewsMode = captureViewsMode;
         _root = HexboundDataLoader.ResolveWorkspaceRoot();
         _graphics = new GraphicsDeviceManager(this)
         {
@@ -99,13 +102,31 @@ public sealed class HexboundGame : Game
     {
         _board = HexboundDataLoader.LoadBoard(_root, _boardPaths[_boardIndex]);
         _cards = HexboundDataLoader.LoadCards(_root).Cards.Take(4).ToList();
-        _selectedEntityId ??= _board.Entities.FirstOrDefault(e => e.Kind == "ally")?.Id;
+        if (_selectedEntityId is null || !_board.Entities.Any(e => e.Id == _selectedEntityId))
+        {
+            _selectedEntityId = _board.Entities.FirstOrDefault(e => e.Kind == "ally")?.Id;
+        }
         Window.Title = $"Hexbound (C# + MonoGame) — {_board.Name} · Tab Board · R Reload · \\ Capture";
     }
 
     protected override void Update(GameTime gameTime)
     {
-        _bridge.RecordFrameMs(gameTime.ElapsedGameTime.TotalMilliseconds, gameTime.TotalGameTime.TotalSeconds);
+        _bridge.RecordFrameMs(gameTime.ElapsedGameTime.TotalMilliseconds, gameTime.TotalGameTime.TotalSeconds, _board.Id);
+
+        if (_captureViewsMode)
+        {
+            _captureViewsFrames++;
+            if (_captureViewsFrames == 4)
+            {
+                _pendingCapture = true;
+                _pendingCapturePaused = false;
+            }
+            else if (_captureViewsFrames >= 8)
+            {
+                Exit();
+                return;
+            }
+        }
 
         while (_bridge.TryDequeueEvent(out var ev))
         {
@@ -135,7 +156,7 @@ public sealed class HexboundGame : Game
             _selectedEntityId = null;
             ReloadData();
         }
-        if (JustPressed(kb, Keys.OemPipe))
+        if (JustPressed(kb, Keys.OemPipe) || JustPressed(kb, Keys.OemBackslash))
         {
             _pendingCapture = true;
             _pendingCapturePaused = false;
@@ -252,7 +273,8 @@ public sealed class HexboundGame : Game
                     return new { id = e.Id, kind = e.Kind, x = (int)p.X, y = (int)p.Y };
                 }).ToArray(),
             };
-            var saved = MiseBridge.SavePlaytestCapture(_captureTarget, _root, _pendingCapturePaused, meta);
+            var fileStem = _captureViewsMode ? "hexbound_view" : null;
+            var saved = MiseBridge.SavePlaytestCapture(_captureTarget, _root, _pendingCapturePaused, meta, fileStem);
             Console.WriteLine($"[Hexbound] Saved capture -> {saved}");
             _pendingCapture = false;
         }
@@ -266,7 +288,11 @@ public sealed class HexboundGame : Game
         GraphicsDevice.Clear(new Color(14, 18, 28));
         _spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
 
-        var tileLookup = _board.Tiles.ToDictionary(t => (t.Col, t.Row));
+        var tileLookup = new Dictionary<(int, int), BoardTileDef>();
+        foreach (var t in _board.Tiles)
+        {
+            tileLookup[(t.Col, t.Row)] = t;
+        }
         for (var r = 0; r < _board.Rows; r++)
         {
             for (var c = 0; c < _board.Cols; c++)

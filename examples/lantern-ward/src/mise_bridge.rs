@@ -107,6 +107,7 @@ fn handle_capture_views_exit(
     mut state: ResMut<MiseBridgeState>,
     mut exit: EventWriter<AppExit>,
     windows: Query<&Window>,
+    player_q: Query<&Transform, With<PlayerTag>>,
 ) {
     if !state.capture_views_mode {
         return;
@@ -120,7 +121,8 @@ fn handle_capture_views_exit(
             .get_single()
             .map(|w| (w.width(), w.height()))
             .unwrap_or((960.0, 540.0));
-        write_capture_meta(&captures_dir, "lantern_ward_view", false, None, viewport);
+        let player_pos = player_q.get_single().ok().map(|t| t.translation.truncate());
+        write_capture_meta(&captures_dir, "lantern_ward_view", false, player_pos, viewport);
         commands
             .spawn(Screenshot::primary_window())
             .observe(save_to_disk(png_path));

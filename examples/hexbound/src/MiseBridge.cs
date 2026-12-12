@@ -68,7 +68,7 @@ public sealed class MiseBridge : IDisposable
 
     public bool TryDequeueEvent(out MiseSceneEvent ev) => _events.TryDequeue(out ev!);
 
-    public void RecordFrameMs(double frameMs, double totalSec)
+    public void RecordFrameMs(double frameMs, double totalSec, string scene = "bridge_ambush")
     {
         _frameSamples.Add(Math.Clamp(frameMs, 1.0, 100.0));
         if (totalSec - _lastPerfPushSec < 1.0 || _frameSamples.Count == 0) return;
@@ -80,12 +80,12 @@ public sealed class MiseBridge : IDisposable
         var payload = new
         {
             engine = "monogame",
+            scene,
             target_fps = 60,
-            samples = batch.Select((ms, idx) => new
+            frames = batch.Select((ms, idx) => new
             {
-                t_s = Math.Round(totalSec - (batch.Length - idx) * 0.0166, 2),
+                t_ms = Math.Round(Math.Max(0.0, (totalSec - (batch.Length - idx) * 0.0166) * 1000.0), 2),
                 frame_ms = Math.Round(ms, 2),
-                fps = Math.Round(1000.0 / Math.Max(ms, 1.0), 1),
             }).ToArray(),
         };
 
@@ -108,13 +108,16 @@ public sealed class MiseBridge : IDisposable
         RenderTarget2D frame,
         string workspaceRoot,
         bool paused,
-        object metaPayload)
+        object metaPayload,
+        string? stemOverride = null)
     {
         var capturesDir = Path.Combine(workspaceRoot, "docs", "captures");
         Directory.CreateDirectory(capturesDir);
-        var stamp = DateTime.UtcNow.ToString("yyyyMMdd_HHmmss_fff");
-        var pngPath = Path.Combine(capturesDir, $"hexbound_{stamp}.png");
-        var metaPath = Path.Combine(capturesDir, $"hexbound_{stamp}.meta.json");
+        var stem = string.IsNullOrWhiteSpace(stemOverride)
+            ? $"hexbound_{DateTime.UtcNow:yyyyMMdd_HHmmss_fff}"
+            : stemOverride;
+        var pngPath = Path.Combine(capturesDir, $"{stem}.png");
+        var metaPath = Path.Combine(capturesDir, $"{stem}.meta.json");
 
         using (var fs = File.Create(pngPath))
         {

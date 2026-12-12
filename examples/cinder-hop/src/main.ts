@@ -245,10 +245,38 @@ class CinderHopScene extends Phaser.Scene {
     this.vx = 0;
     this.vy = 0;
     this.applyStageEntities();
+    this.updateHudText();
+  }
+
+  public isPaused(): boolean {
+    return this.paused;
   }
 
   public setPaused(p: boolean): void {
     this.paused = p;
+    this.updateHudText();
+    showToast(p ? 'Paused (press F10 to resume)' : 'Resumed');
+  }
+
+  private respawnPlayer(): void {
+    const ts = this.stage?.tileSize || 32;
+    const spawn = this.stage?.entities.find((e) => e.kind === 'spawn' || e.id === 'spawn_player');
+    this.px = spawn ? (spawn.col + 0.5) * ts : 80;
+    this.py = spawn ? (spawn.row + 1) * ts : 320;
+    this.vx = 0;
+    this.vy = 0;
+    this.dashMs = 0;
+    this.hero.setPosition(this.px, this.py);
+  }
+
+  private updateHudText(): void {
+    if (!this.hudText) return;
+    const pauseBadge = this.paused ? '  ·  PAUSED (F10)' : '';
+    this.hudText.setText(
+      `HP ${this.heroHp}/100  ·  Ash Knight ${this.knightHp > 0 ? `${this.knightHp} HP` : 'Defeated'}  ·  ${
+        this.shrineReached ? 'Shrine Lit ✓' : 'Reach Cinder Shrine →'
+      }${pauseBadge}`
+    );
   }
 
   public applyLiveTransform(ev: MiseSceneEvent): void {
@@ -435,9 +463,16 @@ class CinderHopScene extends Phaser.Scene {
       this.onGround = true;
     } else if (tile === 4) {
       this.heroHp = Math.max(0, this.heroHp - 20);
-      this.resetRun();
+      if (this.cache.audio.exists('sfx_hit')) this.sound.play('sfx_hit', { volume: 0.45 });
+      if (this.heroHp <= 0) {
+        showToast('Defeated by spikes! Resetting run.');
+        this.resetRun();
+      } else {
+        showToast(`Spikes! -20 HP (${this.heroHp}/100)`);
+        this.respawnPlayer();
+      }
     } else if (this.py > 416) {
-      this.resetRun();
+      this.respawnPlayer();
     }
 
     // Melee slash (J)
@@ -516,11 +551,7 @@ class CinderHopScene extends Phaser.Scene {
       if (this.hero.anims.currentAnim?.key !== targetAnim) this.hero.play(targetAnim);
     }
 
-    this.hudText.setText(
-      `HP ${this.heroHp}/100  ·  Ash Knight ${this.knightHp > 0 ? `${this.knightHp} HP` : 'Defeated'}  ·  ${
-        this.shrineReached ? 'Shrine Lit ✓' : 'Reach Cinder Shrine →'
-      }`
-    );
+    this.updateHudText();
   }
 }
 
@@ -545,6 +576,7 @@ const bridge = attachMiseBridge({
     liveBadgeEl.textContent = connected ? '● Live Sync Connected' : '○ Mise Maker Offline';
     liveBadgeEl.style.color = connected ? '#3fb950' : '#8b949e';
   },
+  isPaused: () => scene.isPaused(),
   onPauseToggle: (paused) => scene.setPaused(paused),
   onLiveTransform: (ev) => scene.applyLiveTransform(ev),
   onDataSaved: () => void scene.reloadData(),
@@ -552,6 +584,15 @@ const bridge = attachMiseBridge({
 
 scene.onFrameSample = (ms) => bridge.recordFrameMs(ms);
 
-document.getElementById('btn-reload')?.addEventListener('click', () => void scene.reloadData());
-document.getElementById('btn-capture')?.addEventListener('click', () => bridge.capture(false));
-document.getElementById('btn-reset')?.addEventListener('click', () => scene.resetRun());
+document.getElementById('btn-reload')?.addEventListener('click', (e) => {
+  (e.currentTarget as HTMLButtonElement | null)?.blur();
+  void scene.reloadData();
+});
+document.getElementById('btn-capture')?.addEventListener('click', (e) => {
+  (e.currentTarget as HTMLButtonElement | null)?.blur();
+  bridge.capture(false);
+});
+document.getElementById('btn-reset')?.addEventListener('click', (e) => {
+  (e.currentTarget as HTMLButtonElement | null)?.blur();
+  scene.resetRun();
+});

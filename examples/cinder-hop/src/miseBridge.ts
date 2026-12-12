@@ -17,6 +17,7 @@ export interface MiseBridgeOptions {
   getMeta: () => Record<string, unknown>;
   onToast?: (msg: string) => void;
   onLiveBadge?: (connected: boolean) => void;
+  isPaused?: () => boolean;
   onPauseToggle?: (paused: boolean) => void;
   onLiveTransform?: (ev: MiseSceneEvent) => void;
   onDataSaved?: (ev: MiseSceneEvent) => void;
@@ -44,14 +45,18 @@ export function attachMiseBridge(opts: MiseBridgeOptions): {
   let frameWindow: number[] = [];
   let lastPerfPush = performance.now();
 
-  const capture = (paused: boolean) => {
-    if (paused) opts.onPauseToggle?.(true);
+  const capture = (togglePause: boolean) => {
+    let pausedState = opts.isPaused?.() ?? false;
+    if (togglePause) {
+      pausedState = !pausedState;
+      opts.onPauseToggle?.(pausedState);
+    }
     opts.game.renderer.snapshot((image) => {
       if (!(image instanceof HTMLImageElement)) return;
       const meta = {
         captured_at: new Date().toISOString(),
         source: 'hotkey' as const,
-        paused_on_capture: paused,
+        paused_on_capture: pausedState,
         viewport: { width: opts.game.scale.width, height: opts.game.scale.height },
         ...opts.getMeta(),
       };
@@ -111,15 +116,14 @@ export function attachMiseBridge(opts: MiseBridgeOptions): {
       const batch = frameWindow;
       frameWindow = [];
       lastPerfPush = now;
-      const samples = batch.map((ms, idx) => ({
-        t_s: Number(((now - (batch.length - idx) * 16.6) / 1000).toFixed(2)),
+      const frames = batch.map((ms, idx) => ({
+        t_ms: Number(Math.max(0, now - (batch.length - idx) * 16.6).toFixed(2)),
         frame_ms: Number(ms.toFixed(2)),
-        fps: Number((1000 / Math.max(ms, 1)).toFixed(1)),
       }));
       void fetch(`${apiUrl}/api/perf/ingest`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ engine: 'phaser', target_fps: 60, samples }),
+        body: JSON.stringify({ engine: 'phaser', scene: prefix, target_fps: 60, frames }),
       }).catch(() => {
         // sidecar offline — ignore
       });

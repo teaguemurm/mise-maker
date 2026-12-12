@@ -45,6 +45,32 @@ fn to_world(x: f32, y: f32) -> Vec2 {
     Vec2::new(x - 384.0, 240.0 - y)
 }
 
+fn from_world(p: Vec2) -> Vec2 {
+    Vec2::new(p.x + 384.0, 240.0 - p.y)
+}
+
+fn rect_overlaps_circle_aabb(px: f32, py: f32, r: f32, rx: f32, ry: f32, rw: f32, rh: f32) -> bool {
+    px + r > rx && px - r < rx + rw && py + r > ry && py - r < ry + rh
+}
+
+fn collides_with_level(level: &LevelDef, gate_open: bool, world_pos: Vec2) -> bool {
+    let lp = from_world(world_pos);
+    let r = 11.0;
+    for wall in &level.walls {
+        if rect_overlaps_circle_aabb(lp.x, lp.y, r, wall.x, wall.y, wall.width, wall.height) {
+            return true;
+        }
+    }
+    if !gate_open {
+        for gate in &level.gates {
+            if rect_overlaps_circle_aabb(lp.x, lp.y, r, gate.x, gate.y, gate.width, gate.height) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn main() {
     let capture_views_mode = std::env::args().any(|a| a == "--capture-views");
     let root = PathBuf::from(".");
@@ -264,6 +290,7 @@ fn move_player(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     bridge: Res<MiseBridgeState>,
+    state: Res<SanctuaryState>,
     mut player_q: Query<&mut Transform, With<PlayerTag>>,
 ) {
     if bridge.paused {
@@ -287,8 +314,14 @@ fn move_player(
     }
     if dir != Vec2::ZERO {
         let delta = dir.normalize() * 165.0 * time.delta_secs();
-        tf.translation.x = (tf.translation.x + delta.x).clamp(-350.0, 350.0);
-        tf.translation.y = (tf.translation.y + delta.y).clamp(-155.0, 155.0);
+        let next_x = (tf.translation.x + delta.x).clamp(-350.0, 350.0);
+        if !collides_with_level(&state.level, state.gate_open, Vec2::new(next_x, tf.translation.y)) {
+            tf.translation.x = next_x;
+        }
+        let next_y = (tf.translation.y + delta.y).clamp(-155.0, 155.0);
+        if !collides_with_level(&state.level, state.gate_open, Vec2::new(tf.translation.x, next_y)) {
+            tf.translation.y = next_y;
+        }
     }
 }
 
@@ -331,6 +364,8 @@ fn handle_interact_and_reload(
             }
             state.level = reloaded;
             state.gate_open = false;
+            state.has_signet = false;
+            state.has_relic = false;
             spawn_level_geometry(&mut commands, &asset_server, &state.level);
             state.dialogue_line = "Reloaded data/levels/sanctuary.json".into();
         }
@@ -387,11 +422,13 @@ fn update_hud(
         } else {
             String::new()
         };
+        let pause_tag = if bridge.paused { "  |  PAUSED (F10)" } else { "" };
         text.0 = format!(
-            "Lantern Ward (Rust + Bevy)  ·  Signet: {}  ·  Relic: {}  ·  Gate: {}\n{}{}",
-            if state.has_signet { "✓" } else { "—" },
-            if state.has_relic { "✓" } else { "—" },
+            "Lantern Ward (Rust + Bevy)  |  Signet: {}  |  Relic: {}  |  Gate: {}{}\n{}{}",
+            if state.has_signet { "YES" } else { "-" },
+            if state.has_relic { "YES" } else { "-" },
             if state.gate_open { "Open" } else { "Sealed" },
+            pause_tag,
             state.dialogue_line,
             suffix,
         );
