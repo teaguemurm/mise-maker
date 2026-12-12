@@ -521,7 +521,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
           gap: 6,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minWidth: 0 }}>
           <strong style={{ fontSize: 13 }}>{sceneDoc?.name || fileRel}</strong>
           <button
             type="button"
@@ -813,6 +813,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
               border: '1px solid var(--border-subtle)',
               borderRadius: 8,
               cursor: pinMode ? 'crosshair' : 'default',
+              overflow: 'visible',
             }}
           >
             {objects.map((obj) => {

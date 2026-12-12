@@ -421,14 +421,16 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
     }) => {
       if (!sceneDoc?.editable) return;
       const target = threeRef.current?.orbit.target;
-      const spawnPos: [number, number, number] = [
-        target ? Math.round(target.x * 2) / 2 : 0,
-        spec.kind === 'light' ? 2.5 : 0,
-        target ? Math.round(target.z * 2) / 2 : 0,
-      ];
+      const tx = target ? Math.round(target.x * 2) / 2 : 0;
+      const tz = target ? Math.round(target.z * 2) / 2 : 0;
+      const spawnPos: [number, number, number] =
+        spec.kind === 'camera'
+          ? [tx, 6, tz + 10]
+          : [tx, spec.kind === 'light' ? 2.5 : 0, tz];
       const { nextDoc, newId } = addSceneObject(rawDoc, sceneDoc, {
         ...spec,
         position: spawnPos,
+        ...(spec.kind === 'camera' ? { extra: { ...(spec.extra || {}), target: [tx, 1, tz] } } : {}),
       });
       commitDoc(nextDoc);
       setSelected({ kind: 'object', id: newId });

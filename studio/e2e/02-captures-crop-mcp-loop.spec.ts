@@ -96,7 +96,7 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
               }>;
             };
           };
-          const capEntry = (queue.sections.capture_reviews || []).find((c) => /^cinder_hop_20\d+/.test(c.rel));
+          const capEntry = (queue.sections.capture_reviews || []).find((c) => /^[^/]+\/cinder_hop_20\d+/.test(c.rel));
           const ann = capEntry?.open_annotations.find((a) =>
             a.note.includes('Tighten platform edge collision by 2px')
           );
