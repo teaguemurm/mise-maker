@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { getStackGuideFilename } from '../src/shared/projectPresets.ts';
 import type { NewGameEngine } from '../src/shared/types.ts';
 
 const POINTER_START = '<!-- director-console:start -->';
@@ -18,9 +19,7 @@ export interface AgentDocsOptions {
 }
 
 function stackGuideFilename(engine: NewGameEngine): string | null {
-  if (engine === 'phaser') return 'STACK_PHASER.md';
-  if (engine === 'bevy') return 'STACK_BEVY.md';
-  return null;
+  return getStackGuideFilename(engine);
 }
 
 function writeFileIfMissing(filePath: string, content: string): boolean {

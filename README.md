@@ -2,9 +2,11 @@
 
 A harness-agnostic, AI-extensible **local game studio companion** for agent-native game development. Works seamlessly with **Claude Code**, **Cursor**, **Codex**, **Antigravity**, or any coding agent — with **zero mandatory plugins or Python dependencies** and a **local bundled MCP server** that launches automatically with the web console.
 
-Two flagship stacks are supported out of the box with full playtest capture, live telemetry, and tuning parity:
-- **TypeScript + Phaser (Vite)** — instant browser hot-reload, JSON tuning, live `\` / `F10` screenshot + metadata capture (`POST /api/captures/ingest`), and live frame-time telemetry (`POST /api/perf/ingest`) — needs only Node.js.
-- **Rust + Bevy** — native window, validated JSON/RON tuning via `data_codec`, native `docs/captures/` screenshots, and optional `--capture-views` + `bevy_remote` live RPC.
+Four flagship stacks are supported out of the box with full playtest capture, live telemetry, World & Scene sync, and tuning parity:
+- **TypeScript + Phaser (Vite)** — 2D web flagship: instant browser hot-reload, JSON tuning, live `\` / `F10` screenshot + metadata capture (`POST /api/captures/ingest`), and live SSE scene sync — needs only Node.js.
+- **TypeScript + Three.js (Vite)** — 3D web flagship: `.glb` assets, 3D **World & Scene** live SSE transform sync, and `\` / `F10` captures (`POST /api/captures/ingest`).
+- **C# + MonoGame** — mature native 2D/3D flagship: stable cross-platform desktop API, fast `dotnet` builds/tests, raw `assets/` + JSON tuning, native `docs/captures/`, and live SSE scene sync.
+- **Rust + Bevy** — systems native 2D/3D flagship: native window, validated JSON/RON tuning via `data_codec`, native `docs/captures/` screenshots, and optional `--capture-views` + `bevy_remote` live RPC.
 
 ---
 
@@ -38,7 +40,7 @@ On a fresh checkout with no projects yet, Director's Console boots cleanly into 
 - **Zero-Setup Fallback:** Prefer not to wire MCP yet? Every tab still compiles into a single one-click **Copy Review Prompt** backed by `docs/review_ledger.json`.
 
 ### 3. Create or Attach a Game & Mutate the Studio Per Game
-- **Create New Game:** Pick a stack (**TypeScript + Phaser** or **Rust + Bevy**), optionally point at a **Local Asset Library folder** (pre-indexed into `docs/local_asset_inventory.json`), and scaffold `studio.config.json`, `pipeline.config.json`, `AGENTS.md`, `CLAUDE.md`, `.director/README.md`, and a tailored **Kickoff Prompt**.
+- **Create New Game:** Pick a stack (**TypeScript + Phaser**, **TypeScript + Three.js**, **C# + MonoGame**, **Rust + Bevy**, or **Custom**), optionally point at a **Local Asset Library folder** (pre-indexed into `docs/local_asset_inventory.json`), and scaffold `studio.config.json`, `pipeline.config.json`, `AGENTS.md`, `CLAUDE.md`, `.director/README.md`, and a tailored **Kickoff Prompt**.
 - **Attach Existing Project:** Point at any existing game folder. Director's Console auto-detects engine, assets, and data folders non-destructively (never overwriting existing `CLAUDE.md` / `AGENTS.md`), writes `docs/DIRECTOR_CONSOLE.md`, and generates a tiered **Integration Prompt**.
 - **Self-Mutating Custom Tabs (`.director/tabs/*.tsx`):** Ask your agent (or use **Settings → + Build Custom Tab Prompt** / MCP prompt `author_custom_tab`) to build bespoke React + TypeScript tabs using `@director/sdk`. They compile on demand with `esbuild`, hot-reload live into the studio, report compile/runtime errors back to MCP for 1-turn self-healing, and declare `tabMeta.mcp` (+ optional `_<id>.mcp.ts` `summarize(ctx)` companions) so future LLM sessions automatically discover and use them.
 
@@ -109,7 +111,7 @@ npm run test:all
 - **[docs/agent/PERFORMANCE.md](docs/agent/PERFORMANCE.md):** Live performance telemetry probe (`/api/perf/ingest`), repeatable benchmark snapshots, and static asset/VRAM budgets.
 - **[docs/agent/ASSET_PIPELINE.md](docs/agent/ASSET_PIPELINE.md):** Bring-Your-Own asset generation pipeline contract & blueprints.
 - **[docs/agent/DESIGN_AUDIT.md](docs/agent/DESIGN_AUDIT.md)**, **[SIMULATIONS.md](docs/agent/SIMULATIONS.md)**, **[ACTION_FEEL.md](docs/agent/ACTION_FEEL.md)**, **[NARRATIVE.md](docs/agent/NARRATIVE.md)**, **[WORLD_GRID.md](docs/agent/WORLD_GRID.md):** Optional lab data contracts.
-- **[docs/agent/STACK_PHASER.md](docs/agent/STACK_PHASER.md)** & **[docs/agent/STACK_BEVY.md](docs/agent/STACK_BEVY.md):** Flagship stack blueprints.
+- **[docs/agent/STACK_PHASER.md](docs/agent/STACK_PHASER.md)**, **[STACK_THREE.md](docs/agent/STACK_THREE.md)**, **[STACK_MONOGAME.md](docs/agent/STACK_MONOGAME.md)**, & **[STACK_BEVY.md](docs/agent/STACK_BEVY.md):** Flagship stack blueprints.
 - **[ARCHITECTURE.md](ARCHITECTURE.md):** System architecture, `studio.config.json` schema, MCP & anti-drift capability registry, and API routes.
 - **[PIPELINE.md](PIPELINE.md):** Universal visual/audio finishing, pack ingest, and `CREDITS.md` tools (`uv` / Python).
 - **[ROADMAP.md](ROADMAP.md):** Planned future capabilities and stabilization discipline.

@@ -82,6 +82,10 @@ export interface EnginePreset {
   id: NewGameEngine;
   label: string;
   subtitle: string;
+  bestFor?: string;
+  category?: 'web' | 'native' | 'custom';
+  stackDoc?: string;
+  defaultVisualStyle?: NewGameVisualStyle;
   defaultDataFormat: 'ron' | 'json';
   playCmd?: string[];
   linterCmd?: string[];
@@ -93,16 +97,50 @@ export const ENGINE_PRESETS: Record<NewGameEngine, EnginePreset> = {
   phaser: {
     id: 'phaser',
     label: 'TypeScript + Phaser',
-    subtitle: 'Flagship web stack — instant Vite hot reload, JSON tuning, and live \\ capture bridge.',
+    subtitle: '2D web flagship — instant Vite HMR, JSON tuning, live SSE scene sync & \\ captures.',
+    bestFor: '2D action, platformers, roguelikes, top-down RPGs, arcade, tactics & puzzles',
+    category: 'web',
+    stackDoc: 'STACK_PHASER.md',
+    defaultVisualStyle: 'stylized-2d',
     defaultDataFormat: 'json',
     playCmd: ['npm', 'run', 'dev', '--', '--port', '5175'],
     linterCmd: ['npm', 'run', 'typecheck'],
     gitignoreLines: ['node_modules/', 'dist/', '.vite/'],
   },
+  three: {
+    id: 'three',
+    label: 'TypeScript + Three.js',
+    subtitle: '3D web flagship — Vite HMR, .glb assets, 3D World & Scene live SSE sync & \\ captures.',
+    bestFor: '3D exploration, action-adventure, dioramas, low-poly worlds & isometric 3D',
+    category: 'web',
+    stackDoc: 'STACK_THREE.md',
+    defaultVisualStyle: 'lowpoly-3d',
+    defaultDataFormat: 'json',
+    playCmd: ['npm', 'run', 'dev', '--', '--port', '5175'],
+    linterCmd: ['npm', 'run', 'typecheck'],
+    gitignoreLines: ['node_modules/', 'dist/', '.vite/'],
+  },
+  monogame: {
+    id: 'monogame',
+    label: 'C# + MonoGame',
+    subtitle: 'Mature native 2D/3D — stable API, fast dotnet builds, raw assets, live SSE sync & disk captures.',
+    bestFor: 'Native 2D/3D action, platformers, tactics, sims & desktop/Steam releases',
+    category: 'native',
+    stackDoc: 'STACK_MONOGAME.md',
+    defaultVisualStyle: 'stylized-2d',
+    defaultDataFormat: 'json',
+    playCmd: ['dotnet', 'run'],
+    linterCmd: ['dotnet', 'test'],
+    gitignoreLines: ['bin/', 'obj/', '.vs/', '*.user'],
+  },
   bevy: {
     id: 'bevy',
     label: 'Rust + Bevy',
-    subtitle: 'Flagship native stack — native window, JSON/RON tuning, captures, optional BRP.',
+    subtitle: 'Systems native 2D/3D — native window, JSON/RON tuning, captures & optional BRP.',
+    bestFor: 'Systems-heavy native 2D/3D, ECS simulations, high entity counts & Rust codebases',
+    category: 'native',
+    stackDoc: 'STACK_BEVY.md',
+    defaultVisualStyle: 'stylized-2d',
     defaultDataFormat: 'json',
     playCmd: ['cargo', 'run'],
     linterCmd: ['cargo', 'test'],
@@ -112,7 +150,10 @@ export const ENGINE_PRESETS: Record<NewGameEngine, EnginePreset> = {
   web: {
     id: 'web',
     label: 'Web (TypeScript)',
-    subtitle: 'Canvas, Pixi, Phaser, or Three.js iteration in the browser.',
+    subtitle: 'Canvas, PixiJS, Phaser, or Three.js iteration in the browser.',
+    bestFor: 'Custom browser frameworks, PixiJS card/tactics games & HTML5 canvas',
+    category: 'web',
+    defaultVisualStyle: 'stylized-2d',
     defaultDataFormat: 'json',
     playCmd: ['npm', 'run', 'dev', '--', '--port', '5175'],
     linterCmd: ['npm', 'run', 'typecheck'],
@@ -122,6 +163,9 @@ export const ENGINE_PRESETS: Record<NewGameEngine, EnginePreset> = {
     id: 'godot',
     label: 'Godot 4',
     subtitle: 'GDScript / C# project paired with Director Console asset & review tools.',
+    bestFor: 'Existing Godot 4 projects or full-editor 2D/3D workflows',
+    category: 'native',
+    defaultVisualStyle: 'stylized-2d',
     defaultDataFormat: 'json',
     playCmd: ['godot', '--path', '.'],
     gitignoreLines: ['.godot/', '*.translation'],
@@ -130,12 +174,19 @@ export const ENGINE_PRESETS: Record<NewGameEngine, EnginePreset> = {
     id: 'custom',
     label: 'Other / Custom Stack',
     subtitle: 'Engine-agnostic setup — choose any stack with your coding agent.',
+    bestFor: 'PixiJS, LÖVE2D, Godot 4, Raylib, Unity, or any other runtime',
+    category: 'custom',
+    defaultVisualStyle: 'stylized-2d',
     defaultDataFormat: 'json',
     gitignoreLines: [],
   },
 };
 
-export const FLAGSHIP_ENGINE_IDS: NewGameEngine[] = ['phaser', 'bevy', 'custom'];
+export const FLAGSHIP_ENGINE_IDS: NewGameEngine[] = ['phaser', 'three', 'monogame', 'bevy', 'custom'];
+
+export function getStackGuideFilename(engine: NewGameEngine): string | null {
+  return ENGINE_PRESETS[engine]?.stackDoc ?? null;
+}
 
 export interface VisualStylePreset {
   id: NewGameVisualStyle;
@@ -233,15 +284,14 @@ export function createDefaultProjectRequest(
   defaultParentDir = '',
   defaultLocalLibraryPath = ''
 ): CreateProjectRequest {
-  const preset = GENRE_PRESETS[4]; // Strategy / Puzzle is a clean minimal non-roguelike default, easily switched
   const hasLocalLib = Boolean(defaultLocalLibraryPath.trim());
   return {
     title: '',
     slug: '',
     parentDir: defaultParentDir,
-    genre: preset.genre,
+    genre: 'custom',
     customGenre: '',
-    tabs: [...preset.defaultTabs],
+    tabs: [...CORE_DEFAULT_TABS],
     engine: 'phaser',
     customEngine: '',
     dataFormat: 'json',
@@ -256,7 +306,7 @@ export function createDefaultProjectRequest(
     },
     defaultVisualTier: hasLocalLib ? 'tier0-local-library' : 'tier0-opensource',
     defaultAudioTier: hasLocalLib ? 'tier0-local-library' : 'tier0-opensource',
-    visualStyle: preset.defaultVisualStyle,
+    visualStyle: 'stylized-2d',
     customVisualStyle: '',
     audioScope: 'sfx-only',
     customAudioScope: '',
@@ -304,10 +354,14 @@ export function buildKickoffPrompt(
   const audioScope = AUDIO_SCOPE_OPTIONS.find((a) => a.id === req.audioScope);
   const milestone = MILESTONE_OPTIONS.find((m) => m.id === req.milestone);
 
+  const resolvedGenre = resolveGenreSlug(req);
+  const hasExplicitGenre =
+    (req.genre === 'other' && Boolean(req.customGenre?.trim())) ||
+    (req.genre !== 'other' && req.genre !== 'custom' && Boolean(req.genre?.trim()));
   const genreDisplay =
     req.genre === 'other' && req.customGenre?.trim()
-      ? `${req.customGenre.trim()} (\`${resolveGenreSlug(req)}\`)`
-      : `\`${resolveGenreSlug(req)}\``;
+      ? `${req.customGenre.trim()} (\`${resolvedGenre}\`)`
+      : `\`${resolvedGenre}\``;
 
   const engineDisplay =
     req.engine === 'custom' && req.customEngine?.trim()
@@ -364,12 +418,8 @@ export function buildKickoffPrompt(
     ? req.pitch.trim()
     : '[DESCRIBE YOUR GAME HERE — core loop, player fantasy, controls, mood/vibe, and any inspirations]';
 
-  const stackDocPath =
-    req.engine === 'phaser'
-      ? `${paths.toolRoot}/docs/agent/STACK_PHASER.md`
-      : req.engine === 'bevy'
-        ? `${paths.toolRoot}/docs/agent/STACK_BEVY.md`
-        : null;
+  const stackGuideFile = getStackGuideFilename(req.engine);
+  const stackDocPath = stackGuideFile ? `${paths.toolRoot}/docs/agent/${stackGuideFile}` : null;
 
   const lines: string[] = [
     `# New Game Kickoff: ${req.title.trim() || req.slug}`,
@@ -403,14 +453,14 @@ export function buildKickoffPrompt(
     `- **Game Directory:** \`${paths.gameDir}\``,
     `- **Scaffolded Baseline Files:** \`studio.config.json\`, \`pipeline.config.json\`, \`AGENTS.md\`, \`CLAUDE.md\`, and \`.director/README.md\` are already initialized.`,
     `- **Read First:** Read \`AGENTS.md\`${stackDocPath ? ` and \`${stackDocPath}\`` : ''} plus \`${paths.toolRoot}/docs/agent/CUSTOM_TABS.md\` before planning.`,
-    `- **Genre:** ${genreDisplay}`,
+    ...(hasExplicitGenre ? [`- **Genre:** ${genreDisplay}`] : []),
     `- **Engine / Stack:** ${engineDisplay}`,
     `- **Data Format:** \`${req.dataFormat}\`${
       req.dataFormat === 'json'
         ? ' (use clean JSON files under `data/` — do NOT build a `data_codec` RON bridge unless asked later)'
         : ' (expose a zero-Bevy `game_data` crate + `data_codec` binary matching `studio.config.json`)'
     }`,
-    `- **Active Studio Tabs:** \`assets\`, \`tuning\`, \`captures\`, \`pipeline\`${activeOptionalTabs.length ? `, ${activeOptionalTabs.map((t) => `\`${t}\``).join(', ')}` : ''}`,
+    `- **Active Studio Tabs:** ${CORE_DEFAULT_TABS.map((t) => `\`${t}\``).join(', ')}${activeOptionalTabs.length ? `, ${activeOptionalTabs.map((t) => `\`${t}\``).join(', ')}` : ''}`,
     ...(activeLabContracts.length > 0
       ? [`- **Active Lab Contracts:** ${activeLabContracts.join(', ')}`]
       : []),
@@ -465,9 +515,21 @@ export function buildKickoffPrompt(
   );
 
   if (req.enableCaptureHotkey) {
-    if (req.engine === 'phaser' || req.engine === 'web') {
+    if (req.engine === 'phaser') {
       lines.push(
-        '- **Step 3 (Playtest Capture Bridge):** Wire `\\` (silent) and `F10` (pause+snap) via `game.renderer.snapshot(...)` POSTing `{ pngBase64, meta }` to `http://127.0.0.1:4174/api/captures/ingest` (see `STACK_PHASER.md`) so playtest frames pop straight into the **Captures** tab.'
+        '- **Step 3 (Playtest Capture & Live Scene Bridge):** Wire `\\` (silent) and `F10` (pause+snap) via `game.renderer.snapshot(...)` POSTing `{ pngBase64, meta }` to `http://127.0.0.1:4174/api/captures/ingest` (see `STACK_PHASER.md`), and optionally subscribe to `GET http://127.0.0.1:4174/api/scene/events` (`WORLD_GRID.md`) for live **World & Scene** edits.'
+      );
+    } else if (req.engine === 'three') {
+      lines.push(
+        '- **Step 3 (Playtest Capture & 3D Live Scene Bridge):** Wire `\\` (silent) and `F10` (pause+snap) via `renderer.render(scene, camera)` + `renderer.domElement.toDataURL(\'image/png\')` POSTing `{ pngBase64, meta }` to `http://127.0.0.1:4174/api/captures/ingest`, and subscribe to `GET http://127.0.0.1:4174/api/scene/events` for live 3D **World & Scene** sync (see `STACK_THREE.md` and `WORLD_GRID.md`).'
+      );
+    } else if (req.engine === 'web') {
+      lines.push(
+        '- **Step 3 (Playtest Capture & Live Scene Bridge):** Wire `\\` (silent) and `F10` (pause+snap) snapshotting the game canvas and POSTing `{ pngBase64, meta }` to `http://127.0.0.1:4174/api/captures/ingest`, and optionally subscribe to `GET http://127.0.0.1:4174/api/scene/events` (`WORLD_GRID.md`) for live **World & Scene** edits.'
+      );
+    } else if (req.engine === 'monogame') {
+      lines.push(
+        '- **Step 3 (Playtest Screenshots & Live Scene Sync):** Support `\\` (silent) and `F10` (pause+snap) saving PNG frames (+ optional `.meta.json`) directly into `docs/captures/`, and optionally subscribe to `GET http://127.0.0.1:4174/api/scene/events` for live **World & Scene** sync (see `STACK_MONOGAME.md`).'
       );
     } else {
       lines.push(
@@ -509,12 +571,8 @@ export function buildAttachIntegrationPrompt(
   }
 ): string {
   const engine = ENGINE_PRESETS[req.engine] || ENGINE_PRESETS.custom;
-  const stackDocPath =
-    req.engine === 'phaser'
-      ? `${paths.toolRoot}/docs/agent/STACK_PHASER.md`
-      : req.engine === 'bevy'
-        ? `${paths.toolRoot}/docs/agent/STACK_BEVY.md`
-        : null;
+  const stackGuideFile = getStackGuideFilename(req.engine);
+  const stackDocPath = stackGuideFile ? `${paths.toolRoot}/docs/agent/${stackGuideFile}` : null;
   const localLibPath = (req.localLibraryPath || '').trim();
   const playCmdStr =
     req.playCmd && req.playCmd.length > 0
@@ -560,9 +618,15 @@ export function buildAttachIntegrationPrompt(
     '## Requested Onboarding Plan (Tiered)',
     '1. **Tier 0 Check (Zero Code Changes):** Confirm `studio.config.json` paths (`assetsDir`, `dataDir`, `commands.play`, `commands.linter`) match how this project actually builds and runs. Fix any mismatches in `studio.config.json`.',
     `2. **Tier 1 Bindings (Playtest Captures):** Propose and wire a minimal \`\\\` (silent) and \`F10\` (pause+snap) capture hotkey:${
-      req.engine === 'phaser' || req.engine === 'web'
+      req.engine === 'phaser'
         ? ' snapshot the canvas and `POST` `{ pngBase64, meta }` to `http://127.0.0.1:4174/api/captures/ingest` (see `STACK_PHASER.md`).'
-        : ' write `docs/captures/playtest_<timestamp>.png` and optional companion `.meta.json` directly on disk.'
+        : req.engine === 'three'
+          ? ' render and `POST` `renderer.domElement.toDataURL(\'image/png\')` + `meta` to `http://127.0.0.1:4174/api/captures/ingest` (see `STACK_THREE.md`).'
+          : req.engine === 'web'
+            ? ' snapshot the canvas and `POST` `{ pngBase64, meta }` to `http://127.0.0.1:4174/api/captures/ingest`.'
+            : req.engine === 'monogame'
+              ? ' write `docs/captures/playtest_<timestamp>.png` and optional companion `.meta.json` directly on disk (see `STACK_MONOGAME.md`).'
+              : ' write `docs/captures/playtest_<timestamp>.png` and optional companion `.meta.json` directly on disk.'
     }`,
     '3. **Tier 2 Studio Mutation (Custom Tabs & MCP Discoverability):** After inspecting the game\'s mechanics and data files, propose **1–2 bespoke custom tabs** (`.director/tabs/*.tsx` using `@director/sdk`) that would make iterating on this specific game dramatically faster (e.g., level/wave/card/economy/physics inspector). Whenever authoring a custom tab, populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `llmGuidance`) and optionally `_<slug>.mcp.ts` (`summarize(ctx)`), and verify via MCP `custom_tabs_inspect` so future sessions automatically discover it.',
     '',

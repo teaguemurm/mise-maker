@@ -80,7 +80,7 @@ Games should support a quick playtest screenshot hotkey (`Backslash` / `\` by de
 }
 ```
 
-- **Native stacks (e.g. Rust + Bevy):** Write directly to `docs/captures/playtest_<ts>.png` and `.meta.json`.
-- **Browser stacks (e.g. TypeScript + Phaser):** `POST` `{ pngBase64, namePrefix, meta }` to `http://127.0.0.1:4174/api/captures/ingest` (see `STACK_PHASER.md`).
+- **Native stacks (e.g. C# + MonoGame, Rust + Bevy):** Write directly to `docs/captures/playtest_<ts>.png` and `.meta.json` (see `STACK_MONOGAME.md` / `STACK_BEVY.md`).
+- **Browser stacks (e.g. TypeScript + Phaser, TypeScript + Three.js):** `POST` `{ pngBase64, namePrefix, meta }` to `http://127.0.0.1:4174/api/captures/ingest` (see `STACK_PHASER.md` / `STACK_THREE.md`).
 
 When `camera` and `viewport` are present, Director's Console projects user-drawn crop boxes directly into world coordinates.

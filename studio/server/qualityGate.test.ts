@@ -3,7 +3,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { CORE_DEFAULT_TABS, GENRE_PRESETS } from '../src/shared/projectPresets.ts';
+import {
+  CORE_DEFAULT_TABS,
+  ENGINE_PRESETS,
+  FLAGSHIP_ENGINE_IDS,
+  GENRE_PRESETS,
+  getStackGuideFilename,
+} from '../src/shared/projectPresets.ts';
 import { buildInboxBuckets } from '../src/shared/reviewQueue.ts';
 import type { AssetItem, ReviewLedger } from '../src/shared/types.ts';
 import { deleteCaptureBundle, ingestPlaytestCapture, listRichCaptures } from './captures.ts';
@@ -76,6 +82,24 @@ test('GENRE_PRESETS default every new game to the 6 Core Workspaces (including W
       CORE_DEFAULT_TABS,
       `Preset ${preset.id} should default to Core 6 only`
     );
+  }
+});
+
+test('FLAGSHIP_ENGINE_IDS cover Web 2D/3D and Native stacks with bestFor hints and existing stack docs', () => {
+  const toolRoot = path.resolve(import.meta.dirname, '..', '..');
+  assert.deepEqual(FLAGSHIP_ENGINE_IDS, ['phaser', 'three', 'monogame', 'bevy', 'custom']);
+  for (const id of FLAGSHIP_ENGINE_IDS) {
+    const preset = ENGINE_PRESETS[id];
+    assert.ok(preset, `Missing ENGINE_PRESETS entry for ${id}`);
+    assert.ok(preset.bestFor && preset.bestFor.trim().length > 0, `Expected bestFor hint for ${id}`);
+    if (id !== 'custom') {
+      const guide = getStackGuideFilename(id);
+      assert.ok(guide, `Expected stackDoc for flagship engine ${id}`);
+      assert.ok(
+        fs.existsSync(path.join(toolRoot, 'docs', 'agent', guide)),
+        `Expected docs/agent/${guide} to exist on disk`
+      );
+    }
   }
 });
 

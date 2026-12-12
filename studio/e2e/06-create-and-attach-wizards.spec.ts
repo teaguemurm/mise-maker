@@ -37,6 +37,21 @@ test.describe('Create New Game & Attach Existing Project Wizards', () => {
       }
 
       await expect(page.getByText('Start a New Game Project')).toBeVisible();
+      // Stack-first Step 1: no Genre grid, 4 flagship stacks + Custom with Best for hints, and World & Scene in Core Workspaces
+      await expect(page.getByText('Genre & Perspective')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /TypeScript \+ Phaser/i })).toBeVisible();
+      await expect(page.getByRole('button', { name: /TypeScript \+ Three\.js/i })).toBeVisible();
+      await expect(page.getByRole('button', { name: /C# \+ MonoGame/i })).toBeVisible();
+      await expect(page.getByRole('button', { name: /Rust \+ Bevy/i })).toBeVisible();
+      await expect(page.getByRole('button', { name: /Other \/ Custom Stack/i })).toBeVisible();
+      await expect(page.getByText(/Best for:/).first()).toBeVisible();
+      await expect(page.locator('strong', { hasText: 'World & Scene' })).toBeVisible();
+
+      // Verify switching stacks works cleanly before settling on Phaser for the creation flow
+      await page.getByRole('button', { name: /TypeScript \+ Three\.js/i }).click();
+      await page.getByRole('button', { name: /C# \+ MonoGame/i }).click();
+      await page.getByRole('button', { name: /TypeScript \+ Phaser/i }).click();
+
       await page
         .getByPlaceholder('e.g. Starlight Syndicate, Moss & Lantern, Orbital Salvage…')
         .fill('Nebula Drift');

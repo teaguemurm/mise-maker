@@ -803,7 +803,7 @@ export interface TuningFileDocument {
   warning?: string;
 }
 
-export type NewGameEngine = 'phaser' | 'bevy' | 'web' | 'godot' | 'custom';
+export type NewGameEngine = 'phaser' | 'three' | 'monogame' | 'bevy' | 'web' | 'godot' | 'custom';
 export type NewGameVisualStyle = 'pixel-art' | 'stylized-2d' | 'lowpoly-3d' | 'minimal-procedural' | 'other';
 export type NewGameAudioScope = 'full' | 'sfx-only' | 'minimal' | 'other';
 export type NewGameMilestone = 'greybox-first' | 'vertical-slice' | 'other';

@@ -637,4 +637,139 @@ describe('projects server module', () => {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it('scaffolds TypeScript + Three.js and C# + MonoGame flagship projects with accurate stack guides and core tabs', async () => {
+    const root = makeTempDir('dc-three-mg-create-');
+    const regPath = path.join(root, 'projects.json');
+    const fakeToolRoot = path.join(root, 'director-console');
+    fs.mkdirSync(fakeToolRoot, { recursive: true });
+
+    try {
+      // 1. Three.js 3D web flagship
+      const threeReq = createDefaultProjectRequest(root);
+      threeReq.title = 'Sunlit Ruins';
+      threeReq.slug = 'sunlit-ruins';
+      threeReq.engine = 'three';
+      threeReq.visualStyle = 'lowpoly-3d';
+      threeReq.initGit = false;
+
+      const threeRes = await createNewProject(threeReq, { toolRoot: fakeToolRoot, registryPath: regPath });
+      const threeAgents = fs.readFileSync(path.join(threeRes.project.gameDir, 'AGENTS.md'), 'utf-8');
+      assert.match(threeAgents, /STACK_THREE\.md/);
+      assert.match(threeRes.kickoffPrompt, /STACK_THREE\.md/);
+      assert.match(threeRes.kickoffPrompt, /toDataURL/);
+      assert.match(threeRes.kickoffPrompt, /\/api\/captures\/ingest/);
+      assert.match(threeRes.kickoffPrompt, /\/api\/scene\/events/);
+      assert.match(threeRes.kickoffPrompt, /`assets`, `tuning`, `levels`, `captures`, `performance`, `pipeline`/);
+      assert.ok(!/- \*\*Genre:\*\*/.test(threeRes.kickoffPrompt), 'Default stack-first prompt should omit redundant Genre line');
+
+      // 2. C# + MonoGame native flagship
+      const mgReq = createDefaultProjectRequest(root);
+      mgReq.title = 'Iron Spire';
+      mgReq.slug = 'iron-spire';
+      mgReq.engine = 'monogame';
+      mgReq.initGit = false;
+
+      const mgRes = await createNewProject(mgReq, { toolRoot: fakeToolRoot, registryPath: regPath });
+      const mgCfg = JSON.parse(
+        fs.readFileSync(path.join(mgRes.project.gameDir, 'studio.config.json'), 'utf-8')
+      ) as StudioConfig;
+      assert.deepEqual(mgCfg.commands?.play, ['dotnet', 'run']);
+      assert.deepEqual(mgCfg.commands?.linter, ['dotnet', 'test']);
+      const mgGitignore = fs.readFileSync(path.join(mgRes.project.gameDir, '.gitignore'), 'utf-8');
+      assert.match(mgGitignore, /^bin\/$/m);
+      assert.match(mgGitignore, /^obj\/$/m);
+      const mgAgents = fs.readFileSync(path.join(mgRes.project.gameDir, 'AGENTS.md'), 'utf-8');
+      assert.match(mgAgents, /STACK_MONOGAME\.md/);
+      assert.match(mgRes.kickoffPrompt, /STACK_MONOGAME\.md/);
+      assert.match(mgRes.kickoffPrompt, /docs\/captures\//);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('auto-detects existing Three.js and MonoGame repos and links their stack guides on attach', () => {
+    const root = makeTempDir('dc-three-mg-detect-');
+    const regPath = path.join(root, 'projects.json');
+    const fakeToolRoot = path.join(root, 'director-console');
+    const threeDir = path.join(root, 'orbit-walker');
+    const mgDir = path.join(root, 'bastion-blade');
+    fs.mkdirSync(fakeToolRoot, { recursive: true });
+
+    // Existing Three.js project
+    fs.mkdirSync(path.join(threeDir, 'assets', 'models'), { recursive: true });
+    fs.mkdirSync(path.join(threeDir, 'data', 'scenes'), { recursive: true });
+    fs.writeFileSync(
+      path.join(threeDir, 'package.json'),
+      JSON.stringify({ name: 'orbit-walker', scripts: { dev: 'vite' }, dependencies: { three: '^0.170.0' } }),
+      'utf-8'
+    );
+
+    // Existing MonoGame project with bin/obj artifacts that should be skipped
+    fs.mkdirSync(path.join(mgDir, 'assets'), { recursive: true });
+    fs.mkdirSync(path.join(mgDir, 'data'), { recursive: true });
+    fs.mkdirSync(path.join(mgDir, 'bin', 'Debug'), { recursive: true });
+    fs.mkdirSync(path.join(mgDir, 'obj', 'Debug'), { recursive: true });
+    fs.writeFileSync(
+      path.join(mgDir, 'BastionBlade.csproj'),
+      '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.2" /></ItemGroup></Project>\n',
+      'utf-8'
+    );
+    fs.writeFileSync(path.join(mgDir, 'assets', 'hero.png'), Buffer.from([1, 2, 3]));
+    fs.writeFileSync(path.join(mgDir, 'bin', 'Debug', 'ignored.png'), Buffer.from([1, 2, 3]));
+    fs.writeFileSync(path.join(mgDir, 'data', 'tuning.json'), '{"speed":5}\n', 'utf-8');
+
+    try {
+      const inspectedThree = inspectExistingProject(threeDir, { toolRoot: fakeToolRoot });
+      assert.equal(inspectedThree.detectedEngine, 'three');
+      assert.deepEqual(inspectedThree.detectedPlayCmd, ['npm', 'run', 'dev', '--', '--port', '5175']);
+      assert.ok(inspectedThree.detectedTabs.includes('levels'));
+      assert.ok(inspectedThree.detectedTabs.includes('performance'));
+
+      const attachedThree = attachExistingProject(
+        {
+          gameDir: threeDir,
+          title: 'Orbit Walker',
+          genre: '3d-action-rpg',
+          engine: 'three',
+          dataFormat: 'json',
+          assetsDir: 'assets',
+          dataDir: 'data',
+          tabs: inspectedThree.detectedTabs,
+        },
+        { toolRoot: fakeToolRoot, registryPath: regPath }
+      );
+      assert.match(attachedThree.integrationPrompt, /STACK_THREE\.md/);
+      assert.match(attachedThree.integrationPrompt, /toDataURL/);
+
+      const inspectedMg = inspectExistingProject(mgDir, { toolRoot: fakeToolRoot });
+      assert.equal(inspectedMg.detectedEngine, 'monogame');
+      assert.deepEqual(inspectedMg.detectedPlayCmd, ['dotnet', 'run']);
+      assert.equal(inspectedMg.counts.assetFiles, 1);
+
+      // Discovery should also spot unattached MonoGame sibling repos via .csproj
+      const discovered = discoverProjects(null, { toolRoot: fakeToolRoot, scanParentDir: root, registryPath: regPath });
+      const siblingMg = discovered.unattachedSiblings?.find((s) => s.name === 'bastion-blade');
+      assert.ok(siblingMg, 'Expected MonoGame folder in unattachedSiblings');
+      assert.equal(siblingMg?.detectedEngine, 'monogame');
+
+      const attachedMg = attachExistingProject(
+        {
+          gameDir: mgDir,
+          title: 'Bastion Blade',
+          genre: 'custom',
+          engine: 'monogame',
+          dataFormat: 'json',
+          assetsDir: 'assets',
+          dataDir: 'data',
+          tabs: inspectedMg.detectedTabs,
+        },
+        { toolRoot: fakeToolRoot, registryPath: regPath }
+      );
+      assert.match(attachedMg.integrationPrompt, /STACK_MONOGAME\.md/);
+      assert.match(attachedMg.integrationPrompt, /docs\/captures\//);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

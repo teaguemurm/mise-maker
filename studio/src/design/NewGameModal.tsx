@@ -3,10 +3,10 @@ import { Disclosure } from './Disclosure.tsx';
 import {
   AUDIO_DEFAULT_TIERS,
   AUDIO_SCOPE_OPTIONS,
+  CORE_DEFAULT_TABS,
   createDefaultProjectRequest,
   ENGINE_PRESETS,
   FLAGSHIP_ENGINE_IDS,
-  GENRE_PRESETS,
   MILESTONE_OPTIONS,
   slugifyProjectName,
   VISUAL_DEFAULT_TIERS,
@@ -35,8 +35,7 @@ const STEP_LABELS = ['1. Basics & Stack', '2. Art & Assets', '3. Milestone, Refs
 const OPTIONAL_TABS: Array<{ id: string; label: string; hint: string }> = [
   { id: 'design', label: 'Design Audit', hint: 'Living GAME_DESIGN.md, editable craft rubric & structured agent design audits (off by default)' },
   { id: 'sprites', label: '2D Sprite Lab', hint: '2D sprite-sheet slicer, foot anchor & hitboxes (data/sprites/)' },
-  { id: 'levels', label: '2D World Blueprint', hint: 'Top-down room/wall/light map & spatial pins (data/levels/)' },
-  { id: 'combat', label: 'Melee Timing Lab', hint: '60fps melee windup/active/recovery/parry scrubber (data/combat/)' },
+  { id: 'combat', label: 'Action & Feel Lab', hint: '60fps melee/ranged timing, movement feel & hitstop scrubber (data/combat/)' },
 ];
 
 const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
@@ -62,6 +61,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
     createDefaultProjectRequest(projectsApi.defaultParentDir, projectsApi.defaultLocalLibraryPath)
   );
   const [slugEdited, setSlugEdited] = useState(false);
+  const [visualStyleTouched, setVisualStyleTouched] = useState(false);
   const [editLocation, setEditLocation] = useState(false);
   const [refUrlDraft, setRefUrlDraft] = useState('');
   const [refNoteDraft, setRefNoteDraft] = useState('');
@@ -83,6 +83,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
       createDefaultProjectRequest(projectsApi.defaultParentDir, projectsApi.defaultLocalLibraryPath)
     );
     setSlugEdited(false);
+    setVisualStyleTouched(false);
     setEditLocation(false);
     setRefUrlDraft('');
     setRefNoteDraft('');
@@ -140,23 +141,14 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
 
   if (!open) return null;
 
-  const selectGenrePreset = (genreId: string) => {
-    const preset = GENRE_PRESETS.find((g) => g.id === genreId);
-    if (!preset) return;
-    setForm((prev) => ({
-      ...prev,
-      genre: preset.genre,
-      tabs: [...preset.defaultTabs],
-      visualStyle: preset.id === 'other' ? prev.visualStyle : preset.defaultVisualStyle,
-    }));
-  };
-
   const selectEngine = (engine: NewGameEngine) => {
     const preset = ENGINE_PRESETS[engine];
     setForm((prev) => ({
       ...prev,
       engine,
       dataFormat: engine === 'bevy' ? prev.dataFormat : preset.defaultDataFormat,
+      visualStyle:
+        !visualStyleTouched && preset.defaultVisualStyle ? preset.defaultVisualStyle : prev.visualStyle,
       enableCaptureViews: engine === 'bevy',
       enableBevyRemote: engine === 'bevy' ? prev.enableBevyRemote : false,
     }));
@@ -167,7 +159,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
       const next = new Set(prev.tabs);
       if (next.has(tabId)) next.delete(tabId);
       else next.add(tabId);
-      next.add('assets');
+      for (const coreTab of CORE_DEFAULT_TABS) next.add(coreTab);
       return { ...prev, tabs: Array.from(next) };
     });
   };
@@ -593,115 +585,17 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <label style={{ fontSize: 12, fontWeight: 600 }}>Genre &amp; Perspective</label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-                  {GENRE_PRESETS.map((preset) => {
-                    const selected = form.genre === preset.genre;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => selectGenrePreset(preset.id)}
-                        style={{
-                          flexDirection: 'column',
-                          alignItems: 'flex-start',
-                          gap: 3,
-                          padding: '9px 11px',
-                          textAlign: 'left',
-                          borderRadius: 'var(--radius-md)',
-                          background: selected ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                          borderColor: selected ? 'rgba(240, 136, 62, 0.55)' : 'var(--border-subtle)',
-                        }}
-                      >
-                        <strong style={{ fontSize: 12.5, color: selected ? 'var(--accent)' : 'var(--text-primary)' }}>
-                          {preset.label}
-                        </strong>
-                        <span style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.35 }}>
-                          {preset.summary}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {form.genre === 'other' && (
-                  <input
-                    type="text"
-                    placeholder="Describe your genre / perspective (e.g. First-person detective, Rhythm roguelite, Voxel automation)…"
-                    value={form.customGenre || ''}
-                    onChange={(e) => setForm((prev) => ({ ...prev, customGenre: e.target.value }))}
-                    style={{ width: '100%', padding: '7px 10px', fontSize: 12 }}
-                  />
-                )}
-
-                <div
-                  style={{
-                    padding: '10px 11px',
-                    borderRadius: 'var(--radius-sm)',
-                    background: 'var(--bg-elevated)',
-                    border: '1px solid var(--border-subtle)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 8,
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
-                    <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-primary)' }}>
-                      Core Workspaces (Always On)
-                    </span>
-                    <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                      <strong>Assets</strong> · <strong>Tuning</strong> · <strong>Captures</strong> · <strong>Performance</strong> · <strong>Settings</strong>
-                    </span>
-                  </div>
-                  <Disclosure
-                    title={`Optional Starter Labs (Examples${OPTIONAL_TABS.filter((t) => form.tabs.includes(t.id)).length > 0 ? ` · ${OPTIONAL_TABS.filter((t) => form.tabs.includes(t.id)).length} selected` : ''})`}
-                    defaultOpen={false}
-                  >
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4 }}>
-                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                        Leave unchecked to start clean — you can toggle these anytime in Settings or let your agent author tailored tabs in <span className="mono">.director/tabs/*.tsx</span>.
-                      </span>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, alignItems: 'center' }}>
-                        {OPTIONAL_TABS.map((t) => {
-                          const checked = form.tabs.includes(t.id);
-                          return (
-                            <button
-                              key={t.id}
-                              type="button"
-                              title={t.hint}
-                              onClick={() => toggleOptionalTab(t.id)}
-                              style={{
-                                fontSize: 11.5,
-                                padding: '4px 9px',
-                                borderRadius: 'var(--radius-sm)',
-                                background: checked ? 'var(--accent-soft)' : 'var(--bg-panel)',
-                                borderColor: checked ? 'rgba(240, 136, 62, 0.55)' : 'var(--border-subtle)',
-                                color: checked ? 'var(--accent)' : 'var(--text-secondary)',
-                                fontWeight: checked ? 600 : 400,
-                              }}
-                            >
-                              {checked ? '✓ ' : '+ '}
-                              {t.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </Disclosure>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
                   <label style={{ fontSize: 12, fontWeight: 600 }}>Engine / Tech Stack</label>
                   <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                    Flagship stacks include capture bridge &amp; blueprint guides
+                    Flagship stacks include capture bridge, live sync &amp; blueprint guides
                   </span>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
-                  {FLAGSHIP_ENGINE_IDS.map((engId) => {
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+                  {FLAGSHIP_ENGINE_IDS.filter((id) => id !== 'custom').map((engId) => {
                     const eng = ENGINE_PRESETS[engId];
                     const selected = form.engine === engId;
+                    const categoryLabel = eng.category === 'web' ? 'Web' : eng.category === 'native' ? 'Native' : null;
                     return (
                       <button
                         key={engId}
@@ -710,29 +604,86 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                         style={{
                           flexDirection: 'column',
                           alignItems: 'flex-start',
-                          gap: 3,
-                          padding: '9px 10px',
+                          gap: 4,
+                          padding: '10px 11px',
                           textAlign: 'left',
                           borderRadius: 'var(--radius-md)',
                           background: selected ? 'var(--accent-soft)' : 'var(--bg-elevated)',
                           borderColor: selected ? 'rgba(240, 136, 62, 0.55)' : 'var(--border-subtle)',
                         }}
                       >
-                        <strong style={{ fontSize: 12, color: selected ? 'var(--accent)' : 'var(--text-primary)' }}>
-                          {eng.label}
-                        </strong>
-                        <span style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.3 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 6 }}>
+                          <strong style={{ fontSize: 12.5, color: selected ? 'var(--accent)' : 'var(--text-primary)' }}>
+                            {eng.label}
+                          </strong>
+                          {categoryLabel && (
+                            <span
+                              style={{
+                                fontSize: 10,
+                                fontWeight: 600,
+                                padding: '1px 6px',
+                                borderRadius: 999,
+                                background: selected ? 'rgba(240, 136, 62, 0.16)' : 'var(--bg-panel)',
+                                color: selected ? 'var(--accent)' : 'var(--text-muted)',
+                                border: '1px solid var(--border-subtle)',
+                              }}
+                            >
+                              {categoryLabel}
+                            </span>
+                          )}
+                        </div>
+                        <span style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.35 }}>
                           {eng.subtitle}
                         </span>
+                        {eng.bestFor && (
+                          <span style={{ fontSize: 10.5, color: 'var(--text-muted)', lineHeight: 1.3 }}>
+                            <strong style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>Best for:</strong> {eng.bestFor}
+                          </span>
+                        )}
                       </button>
                     );
                   })}
                 </div>
 
+                {(() => {
+                  const customEng = ENGINE_PRESETS.custom;
+                  const selected = form.engine === 'custom';
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => selectEngine('custom')}
+                      style={{
+                        flexDirection: 'column',
+                        alignItems: 'flex-start',
+                        gap: 3,
+                        padding: '9px 11px',
+                        textAlign: 'left',
+                        borderRadius: 'var(--radius-md)',
+                        background: selected ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                        borderColor: selected ? 'rgba(240, 136, 62, 0.55)' : 'var(--border-subtle)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', width: '100%', gap: 8, flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: 12, color: selected ? 'var(--accent)' : 'var(--text-primary)' }}>
+                          {customEng.label}
+                        </strong>
+                        <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                          {customEng.subtitle}
+                        </span>
+                      </div>
+                      {customEng.bestFor && (
+                        <span style={{ fontSize: 10.5, color: 'var(--text-muted)', lineHeight: 1.3 }}>
+                          <strong style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>Best for:</strong> {customEng.bestFor}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })()}
+
                 {form.engine === 'custom' && (
                   <input
                     type="text"
-                    placeholder="Optional: specify engine or framework (e.g. Godot 4, PixiJS, Three.js, Unity, LÖVE2D)…"
+                    placeholder="Optional: specify engine or framework (e.g. Godot 4, PixiJS, LÖVE2D, Raylib, Unity)…"
                     value={form.customEngine || ''}
                     onChange={(e) => setForm((prev) => ({ ...prev, customEngine: e.target.value }))}
                     style={{ width: '100%', padding: '7px 10px', fontSize: 12 }}
@@ -783,6 +734,62 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                   </div>
                 </div>
               )}
+
+              <div
+                style={{
+                  padding: '10px 11px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                  <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+                    Core Workspaces (Always On)
+                  </span>
+                  <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                    <strong>Assets</strong> · <strong>Tuning</strong> · <strong>World &amp; Scene</strong> · <strong>Captures</strong> · <strong>Performance</strong> · <strong>Settings</strong>
+                  </span>
+                </div>
+                <Disclosure
+                  title={`Optional Starter Labs (Examples${OPTIONAL_TABS.filter((t) => form.tabs.includes(t.id)).length > 0 ? ` · ${OPTIONAL_TABS.filter((t) => form.tabs.includes(t.id)).length} selected` : ''})`}
+                  defaultOpen={false}
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4 }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      Leave unchecked to start clean — you can toggle these anytime in Settings or let your agent author tailored tabs in <span className="mono">.director/tabs/*.tsx</span>.
+                    </span>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, alignItems: 'center' }}>
+                      {OPTIONAL_TABS.map((t) => {
+                        const checked = form.tabs.includes(t.id);
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            title={t.hint}
+                            onClick={() => toggleOptionalTab(t.id)}
+                            style={{
+                              fontSize: 11.5,
+                              padding: '4px 9px',
+                              borderRadius: 'var(--radius-sm)',
+                              background: checked ? 'var(--accent-soft)' : 'var(--bg-panel)',
+                              borderColor: checked ? 'rgba(240, 136, 62, 0.55)' : 'var(--border-subtle)',
+                              color: checked ? 'var(--accent)' : 'var(--text-secondary)',
+                              fontWeight: checked ? 600 : 400,
+                            }}
+                          >
+                            {checked ? '✓ ' : '+ '}
+                            {t.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </Disclosure>
+              </div>
             </>
           )}
 
@@ -954,7 +961,10 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                       <button
                         key={v.id}
                         type="button"
-                        onClick={() => setForm((prev) => ({ ...prev, visualStyle: v.id }))}
+                        onClick={() => {
+                          setVisualStyleTouched(true);
+                          setForm((prev) => ({ ...prev, visualStyle: v.id }));
+                        }}
                         style={{
                           flexDirection: 'column',
                           alignItems: 'flex-start',

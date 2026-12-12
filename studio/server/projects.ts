@@ -415,9 +415,36 @@ function readProjectSummary(
   }
 }
 
+function hasMonoGameCsproj(dirPath: string): boolean {
+  const inspectDir = (target: string, depth: number): boolean => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(target, { withFileTypes: true });
+    } catch {
+      return false;
+    }
+    for (const ent of entries) {
+      if (ent.name.startsWith('.')) continue;
+      if (ent.isFile() && ent.name.toLowerCase().endsWith('.csproj')) {
+        try {
+          const text = fs.readFileSync(path.join(target, ent.name), 'utf-8');
+          if (/monogame/i.test(text)) return true;
+        } catch {
+          // ignore unreadable csproj
+        }
+      } else if (depth === 0 && ent.isDirectory() && !['node_modules', 'bin', 'obj', 'target', 'dist'].includes(ent.name)) {
+        if (inspectDir(path.join(target, ent.name), 1)) return true;
+      }
+    }
+    return false;
+  };
+  return inspectDir(dirPath, 0);
+}
+
 function detectEngineForDir(dirPath: string): NewGameEngine {
   if (fs.existsSync(path.join(dirPath, 'Cargo.toml'))) return 'bevy';
   if (fs.existsSync(path.join(dirPath, 'project.godot'))) return 'godot';
+  if (hasMonoGameCsproj(dirPath)) return 'monogame';
   const pkgPath = path.join(dirPath, 'package.json');
   if (fs.existsSync(pkgPath)) {
     try {
@@ -425,8 +452,12 @@ function detectEngineForDir(dirPath: string): NewGameEngine {
         dependencies?: Record<string, string>;
         devDependencies?: Record<string, string>;
       };
-      if (pkg.dependencies?.phaser || pkg.devDependencies?.phaser) {
+      const deps = { ...pkg.devDependencies, ...pkg.dependencies };
+      if (deps.phaser) {
         return 'phaser';
+      }
+      if (deps.three || deps['@react-three/fiber']) {
+        return 'three';
       }
     } catch {
       // ignore malformed package.json
@@ -482,7 +513,7 @@ function countFilesBounded(dirPath: string, exts?: Set<string>, limit = 250): { 
   let count = 0;
   let hasRon = false;
   if (!fs.existsSync(dirPath)) return { count, hasRon };
-  const skip = new Set(['.git', 'node_modules', 'target', '_staging', '.godot', 'dist']);
+  const skip = new Set(['.git', 'node_modules', 'target', '_staging', '.godot', 'dist', 'bin', 'obj']);
 
   const walk = (cur: string, depth: number) => {
     if (depth > 5 || count >= limit) return;
@@ -511,7 +542,12 @@ function countFilesBounded(dirPath: string, exts?: Set<string>, limit = 250): { 
 
 function isLikelyGameFolder(dirPath: string): boolean {
   const markers = ['Cargo.toml', 'package.json', 'project.godot', 'assets', 'data'];
-  return markers.some((m) => fs.existsSync(path.join(dirPath, m)));
+  if (markers.some((m) => fs.existsSync(path.join(dirPath, m)))) return true;
+  try {
+    return fs.readdirSync(dirPath).some((name) => /\.(csproj|sln)$/i.test(name));
+  } catch {
+    return false;
+  }
 }
 
 export function discoverProjects(
@@ -639,7 +675,7 @@ export function inspectExistingProject(
       detectedAssetsDir: 'assets',
       detectedDataDir: 'data',
       detectedPlayCmd: [],
-      detectedTabs: ['assets', 'tuning', 'captures', 'pipeline'],
+      detectedTabs: ['assets', 'tuning', 'levels', 'captures', 'performance', 'pipeline'],
       hasDataCodec: false,
       counts: { assetFiles: 0, dataFiles: 0 },
     };
@@ -690,24 +726,24 @@ export function inspectExistingProject(
     fs.existsSync(path.join(gameDir, 'crates', 'game_data', 'src', 'bin', 'data_codec.rs'));
   const detectedDataFormat: 'ron' | 'json' = dataScan.hasRon || hasDataCodec ? 'ron' : 'json';
 
-  const detectedTabs: string[] = ['assets', 'tuning'];
+  const detectedTabs: string[] = ['assets', 'tuning', 'levels'];
   if (hasAnyFilesInDir(path.join(gameDir, detectedDataDir, 'sprites'))) detectedTabs.push('sprites');
-  if (hasAnyFilesInDir(path.join(gameDir, detectedDataDir, 'levels'))) detectedTabs.push('levels');
   if (hasAnyFilesInDir(path.join(gameDir, detectedDataDir, 'combat'))) detectedTabs.push('combat');
-  detectedTabs.push('captures', 'pipeline');
+  detectedTabs.push('captures', 'performance', 'pipeline');
 
   let detectedPlayCmd = ENGINE_PRESETS[detectedEngine].playCmd
     ? [...ENGINE_PRESETS[detectedEngine].playCmd!]
     : [];
-  if (detectedEngine === 'web' || detectedEngine === 'phaser') {
+  if (detectedEngine === 'web' || detectedEngine === 'phaser' || detectedEngine === 'three') {
     try {
       const pkg = JSON.parse(fs.readFileSync(path.join(gameDir, 'package.json'), 'utf-8')) as {
         scripts?: Record<string, string>;
       };
       if (pkg.scripts?.dev) {
-        detectedPlayCmd = detectedEngine === 'phaser'
-          ? ['npm', 'run', 'dev', '--', '--port', '5175']
-          : ['npm', 'run', 'dev'];
+        detectedPlayCmd =
+          detectedEngine === 'phaser' || detectedEngine === 'three'
+            ? ['npm', 'run', 'dev', '--', '--port', '5175']
+            : ['npm', 'run', 'dev'];
       } else if (pkg.scripts?.start) {
         detectedPlayCmd = ['npm', 'start'];
       } else {

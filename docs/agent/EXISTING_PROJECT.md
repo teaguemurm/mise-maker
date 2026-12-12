@@ -27,8 +27,8 @@ Confirm these work out of the box and fix paths in `studio.config.json` if neede
 
 Wire these minimal hooks without disturbing core gameplay architecture:
 1. **Playtest Capture Hotkey (`\` silent, `F10` pause-and-snap):**
-   - **TypeScript + Phaser / Web:** Add a small `directorBridge.ts` module that snapshots the canvas and POSTs `{ pngBase64, meta }` to `http://127.0.0.1:4174/api/captures/ingest` (see `STACK_PHASER.md`).
-   - **Rust + Bevy / Native:** Write `docs/captures/playtest_<timestamp>.png` and companion `.meta.json` directly on disk (see `STACK_BEVY.md`).
+   - **TypeScript + Phaser / Three.js / Web:** Add a small `directorBridge.ts` module that snapshots the canvas and POSTs `{ pngBase64, meta }` to `http://127.0.0.1:4174/api/captures/ingest` (see `STACK_PHASER.md` / `STACK_THREE.md`).
+   - **C# + MonoGame / Rust + Bevy / Native:** Write `docs/captures/playtest_<timestamp>.png` and companion `.meta.json` directly on disk (see `STACK_MONOGAME.md` / `STACK_BEVY.md`).
 2. **Externalize Key Tuning Constants (Optional):** If key gameplay feel constants (speeds, cooldowns, spawn rates, damage) are currently hardcoded, propose moving the highest-leverage ones into a clean JSON file under `data/` so the user can tune them live in the **Tuning** tab.
 
 ---

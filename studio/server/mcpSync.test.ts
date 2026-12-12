@@ -106,10 +106,14 @@ test('anti-drift: every built-in tab in registry.ts matches BUILTIN_TABS_META', 
   }
 });
 
-test('anti-drift: docs/agent/*.md includes MCP.md and PERFORMANCE.md for dynamic MCP resources', () => {
+test('anti-drift: docs/agent/*.md includes core & flagship stack blueprints for dynamic MCP resources', () => {
   const docs = listAgentDocsOnDisk(TOOL_ROOT);
   assert.ok(docs.includes('MCP.md'), 'Expected docs/agent/MCP.md');
   assert.ok(docs.includes('PERFORMANCE.md'), 'Expected docs/agent/PERFORMANCE.md');
   assert.ok(docs.includes('CUSTOM_TABS.md'), 'Expected docs/agent/CUSTOM_TABS.md');
   assert.ok(docs.includes('WORKFLOW.md'), 'Expected docs/agent/WORKFLOW.md');
+  assert.ok(docs.includes('STACK_PHASER.md'), 'Expected docs/agent/STACK_PHASER.md');
+  assert.ok(docs.includes('STACK_THREE.md'), 'Expected docs/agent/STACK_THREE.md');
+  assert.ok(docs.includes('STACK_MONOGAME.md'), 'Expected docs/agent/STACK_MONOGAME.md');
+  assert.ok(docs.includes('STACK_BEVY.md'), 'Expected docs/agent/STACK_BEVY.md');
 });
