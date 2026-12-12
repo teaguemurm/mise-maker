@@ -63,10 +63,11 @@ export function validateSessionId(raw: string): string {
 }
 
 export function formatSessionLabel(sessionId: string): string {
-  // e.g. "2026-12-12_21-45_boss-lighting" -> "2026-12-12 21:45 · boss-lighting"
-  const m = /^(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})(?:_(.+))?$/.exec(sessionId);
+  // e.g. "2026-12-12_21-45-30_boss-lighting" -> "2026-12-12 21:45:30 · boss-lighting"
+  const m = /^(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})(?:-(\d{2}))?(?:_(.+))?$/.exec(sessionId);
   if (m) {
-    return m[4] ? `${m[1]} ${m[2]}:${m[3]} · ${m[4]}` : `${m[1]} ${m[2]}:${m[3]}`;
+    const time = m[4] ? `${m[2]}:${m[3]}:${m[4]}` : `${m[2]}:${m[3]}`;
+    return m[5] ? `${m[1]} ${time} · ${m[5]}` : `${m[1]} ${time}`;
   }
   return sessionId;
 }

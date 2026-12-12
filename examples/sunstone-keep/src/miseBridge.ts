@@ -241,7 +241,7 @@ export function attachMiseBridge(opts: MiseBridgeOptions): {
       void fetch(`${apiUrl}/api/perf/ingest`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ engine: 'three', scene: prefix, target_fps: 60, frames }),
+        body: JSON.stringify({ project: prefix.replace(/_/g, '-'), engine: 'three', scene: prefix, target_fps: 60, frames }),
       }).catch(() => {
         // sidecar offline — ignore
       });

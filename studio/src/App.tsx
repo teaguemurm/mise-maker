@@ -347,13 +347,14 @@ export const App: React.FC = () => {
     async (gameDir: string) => {
       const nextCfg = await projectsApi.switchProject(gameDir);
       if (nextCfg) {
+        // Keep the inline NewGameModal mounted through Step 4 even when booting from zero-project launcher mode
+        if (newGameOpen && !config) setLauncherOpen(true);
+        else if (!newGameOpen) setLauncherOpen(false);
         setConfig(nextCfg);
-        // Keep the inline NewGameModal mounted through Step 4 if switching from inside the wizard
-        if (!newGameOpen) setLauncherOpen(false);
         document.title = `${nextCfg.title} — Mise Maker`;
       }
     },
-    [projectsApi, newGameOpen]
+    [projectsApi, newGameOpen, config]
   );
 
   const handleStartGuidedDemo = useCallback(
