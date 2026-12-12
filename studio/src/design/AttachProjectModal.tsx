@@ -94,6 +94,9 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
     [projectsApi]
   );
 
+  const runInspectRef = React.useRef(runInspect);
+  runInspectRef.current = runInspect;
+
   useEffect(() => {
     if (!open) return;
     setPathInput(initialPath?.trim() || '');
@@ -109,9 +112,9 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
     setPromptDraft('');
     setCopiedPrompt(false);
     if (initialPath?.trim()) {
-      void runInspect(initialPath.trim());
+      void runInspectRef.current(initialPath.trim());
     }
-  }, [open, initialPath, projectsApi.defaultLocalLibraryPath, runInspect]);
+  }, [open, initialPath, projectsApi.defaultLocalLibraryPath]);
 
   useHotkeys({ Escape: onClose }, open);
 
