@@ -1,29 +1,55 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
+import { Disclosure } from '../design/Disclosure.tsx';
+import { ObjectPropertyEditor } from '../design/ObjectPropertyEditor.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
-import { VerdictPanel } from '../design/VerdictPanel.tsx';
+import type { BevyRemoteApi } from '../design/useBevyRemote.ts';
 import type { ReviewLedgerApi } from '../design/useReviewLedger.ts';
+import { VerdictPanel } from '../design/VerdictPanel.tsx';
+import { broadcastLiveTransform, saveStructuredDataFile } from '../shared/liveSceneSync.ts';
+import {
+  createUndoState,
+  extractBasicProperties,
+  pushUndoState,
+  redoStep,
+  type UndoState,
+  undoStep,
+} from '../shared/sceneModel.ts';
 import type { LevelPin, ReviewStatus } from '../shared/types.ts';
-import type { WorldGridCell, WorldGridEntity, WorldGridMap } from '../shared/worldGrid.ts';
+import {
+  deleteWorldGridEntity,
+  duplicateWorldGridEntity,
+  parseWorldGrid,
+  patchWorldGridEntityPosition,
+  patchWorldGridEntityProperty,
+  type WorldGridCell,
+  type WorldGridEntity,
+  type WorldGridMap,
+} from '../shared/worldGrid.ts';
 
 export interface WorldGridViewProps {
-  map: WorldGridMap;
+  fileRel: string;
+  initialRawDoc: unknown;
+  codecKind?: string;
   allMapOptions: Array<{ key: string; label: string; kindBadge: string }>;
   activeMapKey: string;
   onSelectMapKey: (key: string) => void;
+  onSavedRawDoc: (fileRel: string, nextRawDoc: unknown) => void;
   ledgerApi: ReviewLedgerApi;
+  bevyApi: BevyRemoteApi;
   jumpDefaults?: { peakPx: number; spanPx: number };
   onCopySetupPrompt: () => void;
   copiedPrompt: boolean;
 }
 
 type GridSelection =
-  | { kind: 'entity'; entity: WorldGridEntity }
+  | { kind: 'entity'; id: string }
   | { kind: 'cell'; col: number; row: number; cell?: WorldGridCell }
   | { kind: 'pin'; pin: LevelPin };
 
 const PIN_CATEGORIES = ['layout', 'clearance', 'pacing', 'sightline', 'encounter', 'polish'];
+const EXCLUDED_GRID_PROPS = new Set(['col', 'row', 'x', 'y']);
 
 function hexCenter(col: number, row: number, r: number): { cx: number; cy: number } {
   const w = Math.sqrt(3) * r;
@@ -45,15 +71,21 @@ function hexPoints(cx: number, cy: number, r: number): string {
 }
 
 export const WorldGridView: React.FC<WorldGridViewProps> = ({
-  map,
+  fileRel,
+  initialRawDoc,
+  codecKind,
   allMapOptions,
   activeMapKey,
   onSelectMapKey,
+  onSavedRawDoc,
   ledgerApi,
+  bevyApi,
   jumpDefaults,
   onCopySetupPrompt,
   copiedPrompt,
 }) => {
+  const [undo, setUndo] = useState<UndoState<unknown>>(() => createUndoState(initialRawDoc));
+  const [savedSnapshot, setSavedSnapshot] = useState<unknown>(initialRawDoc);
   const [backdrop, setBackdrop] = useState<StageBackdrop>('dark');
   const [zoom, setZoom] = useState(1);
   const [pinMode, setPinMode] = useState(false);
@@ -65,23 +97,45 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
   const [jumpDir, setJumpDir] = useState<1 | -1>(1);
   const [selected, setSelected] = useState<GridSelection | null>(null);
   const [hoveredCoord, setHoveredCoord] = useState<{ col: number; row: number } | null>(null);
+  const [dragPreview, setDragPreview] = useState<{ id: string; col: number; row: number } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [statusMsg, setStatusMsg] = useState('');
+  const svgRef = useRef<SVGSVGElement | null>(null);
+
+  useEffect(() => {
+    setUndo(createUndoState(initialRawDoc));
+    setSavedSnapshot(initialRawDoc);
+    setSelected(null);
+    setDragPreview(null);
+    setStatusMsg('');
+  }, [fileRel, initialRawDoc]);
+
+  const rawDoc = undo.present;
+  const isDirty = useMemo(() => JSON.stringify(rawDoc) !== JSON.stringify(savedSnapshot), [rawDoc, savedSnapshot]);
+  const map = useMemo<WorldGridMap | null>(() => parseWorldGrid(fileRel, rawDoc), [fileRel, rawDoc]);
 
   const cellLookup = useMemo(() => {
     const m = new Map<string, WorldGridCell>();
-    for (const c of map.cells) m.set(`${c.col},${c.row}`, c);
+    for (const c of map?.cells ?? []) m.set(`${c.col},${c.row}`, c);
     return m;
-  }, [map.cells]);
+  }, [map?.cells]);
 
   const mapPins = useMemo(
-    () => (ledgerApi.ledger.level_pins || []).filter((p) => p.level === map.id),
-    [ledgerApi.ledger.level_pins, map.id]
+    () => (map ? (ledgerApi.ledger.level_pins || []).filter((p) => p.level === map.id) : []),
+    [ledgerApi.ledger.level_pins, map]
   );
 
-  const isHex = map.mode === 'tactical-hex';
-  const cellPx = Math.max(20, Math.min(48, map.tileSize));
+  const selectedEntity = useMemo<WorldGridEntity | null>(
+    () => (selected?.kind === 'entity' && map ? map.entities.find((e) => e.id === selected.id) || null : null),
+    [selected, map]
+  );
+
+  const isHex = map?.mode === 'tactical-hex';
+  const cellPx = Math.max(20, Math.min(48, map?.tileSize ?? 32));
   const hexR = Math.max(18, Math.min(30, Math.round(cellPx * 0.58)));
 
   const svgSize = useMemo(() => {
+    if (!map) return { width: 400, height: 300 };
     if (isHex) {
       const w = Math.sqrt(3) * hexR;
       return {
@@ -93,14 +147,244 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
       width: Math.ceil(40 + map.cols * cellPx),
       height: Math.ceil(40 + map.rows * cellPx),
     };
-  }, [isHex, hexR, map.cols, map.rows, cellPx]);
+  }, [isHex, hexR, map, cellPx]);
 
-  const cellToSvg = (col: number, row: number): { cx: number; cy: number } => {
-    if (isHex) return hexCenter(col, row, hexR);
-    return {
-      cx: 20 + (col + 0.5) * cellPx,
-      cy: 20 + (row + 0.5) * cellPx,
+  const cellToSvg = useCallback(
+    (col: number, row: number): { cx: number; cy: number } => {
+      if (isHex) return hexCenter(col, row, hexR);
+      return {
+        cx: 20 + (col + 0.5) * cellPx,
+        cy: 20 + (row + 0.5) * cellPx,
+      };
+    },
+    [isHex, hexR, cellPx]
+  );
+
+  const svgClientToCell = useCallback(
+    (clientX: number, clientY: number): { col: number; row: number } | null => {
+      if (!svgRef.current || !map) return null;
+      const rect = svgRef.current.getBoundingClientRect();
+      const sx = ((clientX - rect.left) / Math.max(1, rect.width)) * svgSize.width;
+      const sy = ((clientY - rect.top) / Math.max(1, rect.height)) * svgSize.height;
+
+      if (isHex) {
+        // Exact nearest hex center lookup (fast & handles staggered odd rows accurately)
+        let bestCol = 0;
+        let bestRow = 0;
+        let bestDist = Infinity;
+        for (let r = 0; r < map.rows; r++) {
+          for (let c = 0; c < map.cols; c++) {
+            const center = hexCenter(c, r, hexR);
+            const d = (center.cx - sx) ** 2 + (center.cy - sy) ** 2;
+            if (d < bestDist) {
+              bestDist = d;
+              bestCol = c;
+              bestRow = r;
+            }
+          }
+        }
+        return { col: bestCol, row: bestRow };
+      }
+
+      const col = Math.max(0, Math.min(map.cols - 1, Math.floor((sx - 20) / cellPx)));
+      const row = Math.max(0, Math.min(map.rows - 1, Math.floor((sy - 20) / cellPx)));
+      return { col, row };
+    },
+    [map, svgSize, isHex, hexR, cellPx]
+  );
+
+  const commitDoc = useCallback((nextDoc: unknown) => {
+    setUndo((prev) => pushUndoState(prev, nextDoc));
+  }, []);
+
+  const handleSave = useCallback(async () => {
+    if (!map?.editable) return;
+    setSaving(true);
+    setStatusMsg('');
+    try {
+      await saveStructuredDataFile(fileRel, rawDoc, codecKind);
+      setSavedSnapshot(rawDoc);
+      onSavedRawDoc(fileRel, rawDoc);
+      if (bevyApi.connected) void bevyApi.reloadData();
+      setStatusMsg('Saved');
+      window.setTimeout(() => setStatusMsg(''), 1800);
+    } catch (err) {
+      setStatusMsg(`Save error: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSaving(false);
+    }
+  }, [map, fileRel, rawDoc, codecKind, onSavedRawDoc, bevyApi]);
+
+  const moveEntityToCell = useCallback(
+    (ent: WorldGridEntity, col: number, row: number) => {
+      if (!map?.editable) return;
+      const clampedCol = Math.max(0, Math.min(map.cols - 1, Math.round(col)));
+      const clampedRow = Math.max(0, Math.min(map.rows - 1, Math.round(row)));
+      const next = patchWorldGridEntityPosition(rawDoc, ent, clampedCol, clampedRow, map.tileSize);
+      commitDoc(next);
+      broadcastLiveTransform({
+        file: fileRel,
+        entityId: ent.id,
+        kind: ent.kind,
+        col: clampedCol,
+        row: clampedRow,
+        position: [Math.round(clampedCol * map.tileSize), Math.round(clampedRow * map.tileSize)],
+        forwardToBevy: bevyApi.connected,
+      });
+    },
+    [map, rawDoc, commitDoc, fileRel, bevyApi.connected]
+  );
+
+  const editEntityProperty = useCallback(
+    (ent: WorldGridEntity, key: string, value: unknown) => {
+      if (!map?.editable) return;
+      const next = patchWorldGridEntityProperty(rawDoc, ent, key, value);
+      commitDoc(next);
+      broadcastLiveTransform({
+        file: fileRel,
+        entityId: ent.id,
+        kind: ent.kind,
+        props: { [key]: value },
+        forwardToBevy: bevyApi.connected,
+      });
+    },
+    [map, rawDoc, commitDoc, fileRel, bevyApi.connected]
+  );
+
+  const handleDuplicateEntity = useCallback(
+    (ent: WorldGridEntity) => {
+      if (!map?.editable) return;
+      const { nextDoc, newId } = duplicateWorldGridEntity(rawDoc, ent, map.cols, map.rows, map.tileSize);
+      commitDoc(nextDoc);
+      setSelected({ kind: 'entity', id: newId });
+    },
+    [map, rawDoc, commitDoc]
+  );
+
+  const handleDeleteEntity = useCallback(
+    (ent: WorldGridEntity) => {
+      if (!map?.editable) return;
+      commitDoc(deleteWorldGridEntity(rawDoc, ent));
+      setSelected(null);
+    },
+    [map, rawDoc, commitDoc]
+  );
+
+  // Keyboard shortcuts: Cmd+S, Cmd+Z, Cmd+Shift+Z, Cmd+D, Arrow nudge
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void handleSave();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !inInput) {
+        e.preventDefault();
+        setUndo((prev) => (e.shiftKey ? redoStep(prev) : undoStep(prev)));
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd' && !inInput && selectedEntity && map?.editable) {
+        e.preventDefault();
+        handleDuplicateEntity(selectedEntity);
+        return;
+      }
+      if (inInput || e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const k = e.key.toLowerCase();
+      if (k === 'w') {
+        setPinMode(false);
+        setJumpRulerOn(false);
+      } else if (k === 'p') {
+        setPinMode((v) => !v);
+        setJumpRulerOn(false);
+      } else if (selectedEntity && map?.editable) {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          moveEntityToCell(selectedEntity, selectedEntity.col - 1, selectedEntity.row);
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          moveEntityToCell(selectedEntity, selectedEntity.col + 1, selectedEntity.row);
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          moveEntityToCell(selectedEntity, selectedEntity.col, selectedEntity.row - 1);
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          moveEntityToCell(selectedEntity, selectedEntity.col, selectedEntity.row + 1);
+        }
+      }
     };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleSave, handleDuplicateEntity, moveEntityToCell, selectedEntity, map]);
+
+  // Build SVG jump parabola path scaled from world pixels to SVG pixels
+  const jumpArcPath = useMemo(() => {
+    if (!map || !jumpOrigin || !jumpRulerOn || map.mode !== 'tilemap') return '';
+    const scale = cellPx / Math.max(1, map.tileSize);
+    const spanSvg = jumpSpanPx * scale * jumpDir;
+    const peakSvg = jumpPeakPx * scale;
+    const pts: string[] = [];
+    for (let i = 0; i <= 24; i++) {
+      const t = i / 24;
+      const x = jumpOrigin.x + spanSvg * t;
+      const y = jumpOrigin.y - 4 * peakSvg * t * (1 - t);
+      pts.push(`${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`);
+    }
+    return pts.join(' ');
+  }, [map, jumpOrigin, jumpRulerOn, cellPx, jumpSpanPx, jumpPeakPx, jumpDir]);
+
+  if (!map) {
+    return <div style={{ padding: 24, color: 'var(--text-muted)' }}>Unable to parse grid map {fileRel}</div>;
+  }
+
+  const startEntityDrag = (e: React.PointerEvent, ent: WorldGridEntity) => {
+    if (e.button !== 0 || pinMode || jumpRulerOn) return;
+    e.stopPropagation();
+    setSelected({ kind: 'entity', id: ent.id });
+    if (!map.editable) return;
+
+    let latestCol = Math.round(ent.col);
+    let latestRow = Math.round(ent.row);
+    let moved = false;
+
+    const onMove = (ev: PointerEvent) => {
+      const cell = svgClientToCell(ev.clientX, ev.clientY);
+      if (!cell) return;
+      if (cell.col !== latestCol || cell.row !== latestRow) {
+        moved = true;
+        latestCol = cell.col;
+        latestRow = cell.row;
+        setDragPreview({ id: ent.id, col: cell.col, row: cell.row });
+        broadcastLiveTransform(
+          {
+            file: fileRel,
+            entityId: ent.id,
+            kind: ent.kind,
+            col: cell.col,
+            row: cell.row,
+            position: [Math.round(cell.col * map.tileSize), Math.round(cell.row * map.tileSize)],
+            forwardToBevy: bevyApi.connected,
+          },
+          { throttleMs: 50 }
+        );
+      }
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setDragPreview(null);
+      if (moved) {
+        moveEntityToCell(ent, latestCol, latestRow);
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
   };
 
   const dropPinAtCell = async (col: number, row: number) => {
@@ -153,16 +437,32 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
   };
 
   const openEntityContextMenu = (e: React.MouseEvent, ent: WorldGridEntity) => {
-    setSelected({ kind: 'entity', entity: ent });
+    setSelected({ kind: 'entity', id: ent.id });
     const entKey = `${map.id}::${ent.kind}::${ent.id}`;
     const curStatus = ledgerApi.ledger.level_entity_reviews?.[entKey]?.status || 'unreviewed';
     ctxMenu.openMenu(
       e,
       [
+        ...(map.editable
+          ? [
+              {
+                id: 'dup',
+                label: 'Duplicate Entity (Cmd+D)',
+                onSelect: () => handleDuplicateEntity(ent),
+              },
+              {
+                id: 'del',
+                label: 'Delete Entity',
+                danger: true,
+                onSelect: () => handleDeleteEntity(ent),
+              },
+            ]
+          : []),
         {
           id: 'approve',
           label: 'Approve',
           checked: curStatus === 'approved',
+          separatorBefore: map.editable,
           onSelect: () => ledgerApi.setLevelEntityVerdict({ key: entKey, status: 'approved' }),
         },
         {
@@ -227,44 +527,18 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
       return;
     }
     if (pinMode) {
-      const wx = Math.round((col + 0.5) * map.tileSize);
-      const wy = Math.round((row + 0.5) * map.tileSize);
-      await ledgerApi.saveLevelPin({
-        level: map.id,
-        room_id: `cell_${col}_${row}`,
-        x: wx,
-        y: wy,
-        elevation: 0,
-        category: map.mode === 'tilemap' ? 'clearance' : 'layout',
-        note: '',
-      });
+      await dropPinAtCell(col, row);
       setPinMode(false);
       return;
     }
     setSelected({ kind: 'cell', col, row, cell: cellLookup.get(`${col},${row}`) });
   };
 
-  // Build SVG jump parabola path scaled from world pixels to SVG pixels
-  const jumpArcPath = useMemo(() => {
-    if (!jumpOrigin || !jumpRulerOn || map.mode !== 'tilemap') return '';
-    const scale = cellPx / Math.max(1, map.tileSize);
-    const spanSvg = jumpSpanPx * scale * jumpDir;
-    const peakSvg = jumpPeakPx * scale;
-    const pts: string[] = [];
-    for (let i = 0; i <= 24; i++) {
-      const t = i / 24;
-      const x = jumpOrigin.x + spanSvg * t;
-      const y = jumpOrigin.y - 4 * peakSvg * t * (1 - t);
-      pts.push(`${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`);
-    }
-    return pts.join(' ');
-  }, [jumpOrigin, jumpRulerOn, map.mode, map.tileSize, cellPx, jumpSpanPx, jumpPeakPx, jumpDir]);
-
   const leftPane = (
     <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div>
         <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
-          Maps & Boards ({allMapOptions.length})
+          Scenes &amp; Maps ({allMapOptions.length})
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           {allMapOptions.map((opt) => (
@@ -320,13 +594,14 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
           {map.entities.map((ent) => {
-            const isSel = selected?.kind === 'entity' && selected.entity.id === ent.id;
+            const isSel = selected?.kind === 'entity' && selected.id === ent.id;
             return (
               <button
                 key={ent.id}
                 type="button"
+                data-testid={`scene-outliner-${ent.id}`}
                 className={isSel ? 'active' : 'ghost'}
-                onClick={() => setSelected({ kind: 'entity', entity: ent })}
+                onClick={() => setSelected({ kind: 'entity', id: ent.id })}
                 onContextMenu={(e) => openEntityContextMenu(e, ent)}
                 style={{ justifyContent: 'space-between', fontSize: 11.5 }}
               >
@@ -373,7 +648,7 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       <div
         style={{
-          padding: '8px 12px',
+          padding: '7px 12px',
           borderBottom: '1px solid var(--border-subtle)',
           background: 'var(--bg-panel)',
           display: 'flex',
@@ -383,40 +658,112 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
           gap: 8,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <strong style={{ fontSize: 13.5 }}>{map.name}</strong>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <strong style={{ fontSize: 13 }}>{map.name}</strong>
           <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-            {map.cols}×{map.rows} ({map.mode})
-            {hoveredCoord ? ` · cell (${hoveredCoord.col}, ${hoveredCoord.row})` : ''}
+            {map.cols}×{map.rows}
+            {dragPreview
+              ? ` · moving (${dragPreview.col}, ${dragPreview.row})`
+              : hoveredCoord
+                ? ` · cell (${hoveredCoord.col}, ${hoveredCoord.row})`
+                : ''}
           </span>
+          {map.externalFormat === 'tiled' && (
+            <span className="pill pill-unreviewed" style={{ fontSize: 9.5 }} title="Tiled .tmj file — entity objects editable">
+              Tiled .tmj
+            </span>
+          )}
+          {!map.editable && (
+            <span className="pill pill-unreviewed" style={{ fontSize: 9.5 }}>
+              Read-Only
+            </span>
+          )}
         </div>
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 5, alignItems: 'center', flexWrap: 'wrap' }}>
           <button
             type="button"
-            className={pinMode ? 'primary' : ''}
+            className={!pinMode && !jumpRulerOn ? 'active' : 'ghost'}
+            onClick={() => {
+              setPinMode(false);
+              setJumpRulerOn(false);
+            }}
+            style={{ fontSize: 11.5, padding: '3px 8px' }}
+            title="Drag entities or nudge with Arrow keys (W)"
+          >
+            Move (W)
+          </button>
+          <button
+            type="button"
+            className={pinMode ? 'primary' : 'ghost'}
             onClick={() => {
               setPinMode((v) => !v);
               setJumpRulerOn(false);
             }}
-            style={{ fontSize: 11.5 }}
+            style={{ fontSize: 11.5, padding: '3px 8px' }}
+            title="Drop a spatial note for your coding agent (P)"
           >
-            {pinMode ? 'Click Tile to Drop Pin…' : '+ Drop Spatial Pin'}
+            {pinMode ? 'Click Tile to Pin…' : '+ Pin (P)'}
           </button>
           {map.mode === 'tilemap' && (
             <button
               type="button"
-              className={jumpRulerOn ? 'active' : ''}
+              className={jumpRulerOn ? 'active' : 'ghost'}
               onClick={() => {
                 setJumpRulerOn((v) => !v);
                 setPinMode(false);
               }}
-              style={{ fontSize: 11.5 }}
+              style={{ fontSize: 11.5, padding: '3px 8px' }}
             >
               Jump Ruler
             </button>
           )}
-          <button type="button" className="ghost" style={{ fontSize: 11.5 }} onClick={onCopySetupPrompt}>
-            {copiedPrompt ? 'Copied Setup Prompt!' : 'Setup Prompt'}
+
+          {map.editable && (
+            <>
+              <span style={{ width: 1, height: 16, background: 'var(--border-subtle)', margin: '0 2px' }} />
+              <button
+                type="button"
+                className="ghost"
+                disabled={undo.past.length === 0}
+                onClick={() => setUndo((p) => undoStep(p))}
+                style={{ fontSize: 11, padding: '3px 6px' }}
+              >
+                Undo
+              </button>
+              <button
+                type="button"
+                className="ghost"
+                disabled={undo.future.length === 0}
+                onClick={() => setUndo((p) => redoStep(p))}
+                style={{ fontSize: 11, padding: '3px 6px' }}
+              >
+                Redo
+              </button>
+              {isDirty && (
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => setUndo(createUndoState(savedSnapshot))}
+                  style={{ fontSize: 11, padding: '3px 6px' }}
+                >
+                  Revert
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="scene-save-btn"
+                className={isDirty ? 'primary' : ''}
+                disabled={!isDirty || saving}
+                onClick={() => void handleSave()}
+                style={{ fontSize: 11.5, padding: '3px 10px' }}
+              >
+                {saving ? 'Saving…' : isDirty ? 'Save*' : 'Saved'}
+              </button>
+            </>
+          )}
+          {statusMsg && <span style={{ fontSize: 11, color: 'var(--status-approved)' }}>{statusMsg}</span>}
+          <button type="button" className="ghost" style={{ fontSize: 11 }} onClick={onCopySetupPrompt}>
+            {copiedPrompt ? 'Copied!' : 'Setup'}
           </button>
         </div>
       </div>
@@ -461,12 +808,13 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
 
       <div style={{ flex: 1, minHeight: 0 }}>
         <CanvasStage backdrop={backdrop} onBackdropChange={setBackdrop} zoom={zoom} onZoomChange={setZoom}>
-          <svg width={svgSize.width} height={svgSize.height} viewBox={`0 0 ${svgSize.width} ${svgSize.height}`}>
+          <svg ref={svgRef} width={svgSize.width} height={svgSize.height} viewBox={`0 0 ${svgSize.width} ${svgSize.height}`}>
             {/* Grid cells */}
             {Array.from({ length: map.rows }).map((_, row) =>
               Array.from({ length: map.cols }).map((__, col) => {
                 const cell = cellLookup.get(`${col},${row}`);
                 const isSel = selected?.kind === 'cell' && selected.col === col && selected.row === row;
+                const isDropTarget = dragPreview && dragPreview.col === col && dragPreview.row === row;
                 if (isHex) {
                   const { cx, cy } = hexCenter(col, row, hexR);
                   return (
@@ -481,8 +829,8 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
                         points={hexPoints(cx, cy, hexR - 1)}
                         fill={cell ? cell.color : '#161b26'}
                         fillOpacity={cell ? 0.85 : 0.65}
-                        stroke={isSel ? '#f0883e' : 'rgba(255,255,255,0.12)'}
-                        strokeWidth={isSel ? 2.2 : 1}
+                        stroke={isDropTarget ? '#58d1eb' : isSel ? '#f0883e' : 'rgba(255,255,255,0.12)'}
+                        strokeWidth={isDropTarget || isSel ? 2.4 : 1}
                       />
                       <text
                         x={cx}
@@ -513,8 +861,8 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
                       width={cellPx}
                       height={cellPx}
                       fill={cell ? cell.color : 'rgba(255,255,255,0.025)'}
-                      stroke={isSel ? '#f0883e' : 'rgba(255,255,255,0.08)'}
-                      strokeWidth={isSel ? 2 : 0.8}
+                      stroke={isDropTarget ? '#58d1eb' : isSel ? '#f0883e' : 'rgba(255,255,255,0.08)'}
+                      strokeWidth={isDropTarget || isSel ? 2.2 : 0.8}
                     />
                     {map.mode === 'tactical-square' && cellPx >= 28 && (
                       <text
@@ -532,35 +880,39 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
               })
             )}
 
-            {/* Entities */}
+            {/* Entities (directly draggable when map.editable) */}
             {map.entities.map((ent) => {
-              const pos = cellToSvg(ent.col, ent.row);
-              const isSel = selected?.kind === 'entity' && selected.entity.id === ent.id;
+              const col = dragPreview?.id === ent.id ? dragPreview.col : ent.col;
+              const row = dragPreview?.id === ent.id ? dragPreview.row : ent.row;
+              const pos = cellToSvg(col, row);
+              const isSel = selected?.kind === 'entity' && selected.id === ent.id;
               return (
                 <g
                   key={ent.id}
+                  onPointerDown={(e) => startEntityDrag(e, ent)}
                   onClick={(e) => {
                     e.stopPropagation();
-                    setSelected({ kind: 'entity', entity: ent });
+                    setSelected({ kind: 'entity', id: ent.id });
                   }}
                   onContextMenu={(e) => openEntityContextMenu(e, ent)}
-                  style={{ cursor: 'pointer' }}
+                  style={{ cursor: pinMode || jumpRulerOn ? 'crosshair' : map.editable ? 'grab' : 'pointer' }}
                 >
                   <circle
                     cx={pos.cx}
                     cy={pos.cy}
-                    r={isSel ? 11 : 8.5}
+                    r={isSel ? 11.5 : 8.5}
                     fill={ent.color}
                     stroke={isSel ? '#ffffff' : '#0b0d10'}
-                    strokeWidth={isSel ? 2.4 : 1.5}
+                    strokeWidth={isSel ? 2.6 : 1.5}
                   />
                   <text
                     x={pos.cx}
-                    y={pos.cy - 12}
+                    y={pos.cy - 13}
                     textAnchor="middle"
                     fill="#eceff4"
                     fontSize={9.5}
                     fontWeight={600}
+                    style={{ pointerEvents: 'none' }}
                   >
                     {ent.label}
                   </text>
@@ -609,7 +961,6 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
     </div>
   );
 
-  // Right pane: Pin editor, Entity/Cell VerdictPanel, or General Map Feedback
   const rightPane = (() => {
     if (selected?.kind === 'pin') {
       const pin = mapPins.find((p) => p.id === selected.pin.id) || selected.pin;
@@ -666,11 +1017,49 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
       );
     }
 
-    if (selected?.kind === 'entity' || selected?.kind === 'cell') {
-      const key =
-        selected.kind === 'entity'
-          ? `${map.id}::${selected.entity.kind}::${selected.entity.id}`
-          : `${map.id}::cell::${selected.col}_${selected.row}`;
+    if (selectedEntity) {
+      const key = `${map.id}::${selectedEntity.kind}::${selectedEntity.id}`;
+      const rev = ledgerApi.ledger.level_entity_reviews?.[key] || {
+        status: 'unreviewed' as ReviewStatus,
+        tags: [],
+        note: '',
+        updated_at: '',
+      };
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column' }}>
+          <ObjectPropertyEditor
+            title={selectedEntity.label}
+            subtitle={`${selectedEntity.kind} · ${map.fileRel}`}
+            dimension="2d-grid"
+            editable={map.editable && Boolean(selectedEntity.sourcePath)}
+            readOnlyReason={map.readOnlyReason}
+            position={[Math.round(selectedEntity.col), Math.round(selectedEntity.row)]}
+            positionStep={1}
+            basicProps={extractBasicProperties(selectedEntity.rawObject || {}, EXCLUDED_GRID_PROPS)}
+            rawObject={selectedEntity.rawObject}
+            onPositionChange={(next) => moveEntityToCell(selectedEntity, next[0] ?? 0, next[1] ?? 0)}
+            onPropertyChange={(propKey, val) => editEntityProperty(selectedEntity, propKey, val)}
+            onDuplicate={() => handleDuplicateEntity(selectedEntity)}
+            onDelete={() => handleDeleteEntity(selectedEntity)}
+          />
+          <Disclosure title="Review Verdict & Notes for Agent">
+            <VerdictPanel
+              title={`${selectedEntity.label} (${selectedEntity.kind})`}
+              subtitle={`Grid (${Math.round(selectedEntity.col)}, ${Math.round(selectedEntity.row)}) · ${map.fileRel}`}
+              modality="level_entity"
+              showTargetTier={false}
+              status={rev.status}
+              tags={rev.tags}
+              note={rev.note}
+              onChange={(patch) => void ledgerApi.setLevelEntityVerdict({ key, ...patch })}
+            />
+          </Disclosure>
+        </div>
+      );
+    }
+
+    if (selected?.kind === 'cell') {
+      const key = `${map.id}::cell::${selected.col}_${selected.row}`;
       const rev = ledgerApi.ledger.level_entity_reviews?.[key] || {
         status: 'unreviewed' as ReviewStatus,
         tags: [],
@@ -679,16 +1068,8 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
       };
       return (
         <VerdictPanel
-          title={
-            selected.kind === 'entity'
-              ? `${selected.entity.label} (${selected.entity.kind})`
-              : `Cell (${selected.col}, ${selected.row})`
-          }
-          subtitle={
-            selected.kind === 'entity'
-              ? `Grid (${Math.round(selected.entity.col)}, ${Math.round(selected.entity.row)}) · ${map.fileRel}`
-              : `${selected.cell ? `${selected.cell.label} [${selected.cell.code}]` : 'Empty cell'} · ${map.fileRel}`
-          }
+          title={`Cell (${selected.col}, ${selected.row})`}
+          subtitle={`${selected.cell ? `${selected.cell.label} [${selected.cell.code}]` : 'Empty cell'} · ${map.fileRel}`}
           modality="level_entity"
           showTargetTier={false}
           status={rev.status}
@@ -701,9 +1082,11 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
 
     return (
       <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <strong style={{ fontSize: 13 }}>General Map Feedback — {map.name}</strong>
+        <strong style={{ fontSize: 13 }}>World &amp; Scene — {map.name}</strong>
         <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
-          Click any tile or entity to attach targeted feedback, or use <strong>+ Drop Spatial Pin</strong> to mark an exact cell for your LLM.
+          Drag any entity to reposition it directly (or nudge with <strong>Arrow</strong> keys) and press{' '}
+          <strong>Save</strong>. Use <strong>+ Pin (P)</strong> for structural changes you want your coding agent to
+          handle.
         </p>
         <textarea
           rows={6}
@@ -717,7 +1100,7 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
 
   return (
     <>
-      <SplitInspector left={leftPane} center={centerPane} right={rightPane} leftWidth={265} rightWidth={315} />
+      <SplitInspector left={leftPane} center={centerPane} right={rightPane} leftWidth={265} rightWidth={320} />
       <ContextMenu {...ctxMenu.menuProps} />
     </>
   );

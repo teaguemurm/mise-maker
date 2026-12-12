@@ -49,7 +49,7 @@ describe('projectPresets', () => {
 
     assert.match(prompt, /\[DESCRIBE YOUR GAME HERE/);
     assert.match(prompt, /`\/tmp\/games\/orbital-deck`/);
-    assert.match(prompt, /Disabled Built-In Labs.*`sprites`.*`levels`.*`combat`/);
+    assert.match(prompt, /Disabled Built-In Labs.*`sprites`.*`combat`/);
     assert.match(prompt, /Do NOT Use:.*AI asset generation/);
     assert.match(prompt, /do NOT build a `data_codec` RON bridge/);
     assert.ok(!/antigravity/i.test(prompt), 'Kickoff prompt must be harness-agnostic');

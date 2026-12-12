@@ -138,6 +138,17 @@ function broadcastLedgerUpdate(reason = 'updated') {
     }
   }
 }
+const sceneSseClients = new Set<http.ServerResponse>();
+function broadcastSceneEvent(event: Record<string, unknown>) {
+  const payload = `data: ${JSON.stringify({ ...event, ts: event.ts ?? Date.now() })}\n\n`;
+  for (const client of Array.from(sceneSseClients)) {
+    try {
+      client.write(payload);
+    } catch {
+      sceneSseClients.delete(client);
+    }
+  }
+}
 let switchLock: Promise<void> = Promise.resolve();
 
 const mcpBackend = new InProcessSidecarBackend({
@@ -303,10 +314,13 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // Localhost CORS preflight for browser-game capture & perf ingest (e.g. TS + Phaser)
+    // Localhost CORS preflight for browser-game capture, perf & live scene sync
     if (
       method === 'OPTIONS' &&
-      (pathname === '/api/captures/ingest' || pathname === '/api/perf/ingest')
+      (pathname === '/api/captures/ingest' ||
+        pathname === '/api/perf/ingest' ||
+        pathname === '/api/scene/events' ||
+        pathname === '/api/scene/live-transform')
     ) {
       applyLocalhostCors(req, res);
       res.writeHead(204);
@@ -908,14 +922,53 @@ const server = http.createServer(async (req, res) => {
     }
     if (method === 'PUT' && pathname === '/api/data/file') {
       const body = await readJsonBody(req);
+      const savedPath = String(body.path || '');
       const doc = await writeTuningFile(activeCtx, {
-        path: String(body.path || ''),
+        path: savedPath,
         mode: body.mode === 'structured' ? 'structured' : 'raw',
         data: body.data,
         rawText: typeof body.rawText === 'string' ? body.rawText : undefined,
         codecKind: typeof body.codecKind === 'string' ? body.codecKind : undefined,
       });
+      broadcastSceneEvent({ type: 'data_saved', path: savedPath });
       return sendJson(res, 200, doc);
+    }
+
+    // Live Scene Transform & Save Sync Stream (for browser games & live preview)
+    if (method === 'GET' && pathname === '/api/scene/events') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'Access-Control-Allow-Origin': '*',
+      });
+      res.write(`data: ${JSON.stringify({ type: 'connected', ts: Date.now() })}\n\n`);
+      sceneSseClients.add(res);
+      req.on('close', () => {
+        sceneSseClients.delete(res);
+      });
+      return;
+    }
+    if (method === 'POST' && pathname === '/api/scene/live-transform') {
+      const body = await readJsonBody(req);
+      const event = {
+        type: 'transform',
+        file: String(body.file || ''),
+        entityId: String(body.entityId || ''),
+        kind: typeof body.kind === 'string' ? body.kind : undefined,
+        position: Array.isArray(body.position) ? body.position : undefined,
+        rotation: Array.isArray(body.rotation) ? body.rotation : undefined,
+        scale: Array.isArray(body.scale) ? body.scale : undefined,
+        col: typeof body.col === 'number' ? body.col : undefined,
+        row: typeof body.row === 'number' ? body.row : undefined,
+        props: body.props && typeof body.props === 'object' ? body.props : undefined,
+        ts: Date.now(),
+      };
+      broadcastSceneEvent(event);
+      if (body.forwardToBevy && ctx) {
+        void callBevyRemote(ctx, 'director/set_transform', event, 1200).catch(() => {});
+      }
+      return sendJson(res, 200, { ok: true, clients: sceneSseClients.size });
     }
 
     // Declarative Game Data (via Rust data_codec — zero TS RON parser!)

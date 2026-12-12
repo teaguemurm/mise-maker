@@ -17,7 +17,7 @@ export interface GenrePreset {
   defaultVisualStyle: NewGameVisualStyle;
 }
 
-export const CORE_DEFAULT_TABS: string[] = ['assets', 'tuning', 'captures', 'performance', 'pipeline'];
+export const CORE_DEFAULT_TABS: string[] = ['assets', 'tuning', 'levels', 'captures', 'performance', 'pipeline'];
 
 export const GENRE_PRESETS: GenrePreset[] = [
   {
@@ -346,18 +346,18 @@ export function buildKickoffPrompt(
     (on ? enabledSources : disabledSources).push(desc);
   }
 
-  const allSchemaLabs = ['balance', 'simulations', 'narrative', 'sprites', 'levels', 'combat'];
+  const allSchemaLabs = ['balance', 'simulations', 'narrative', 'sprites', 'combat'];
   const allOptionalTabs = ['design', ...allSchemaLabs];
   const activeOptionalTabs = allOptionalTabs.filter((t) => req.tabs.includes(t));
   const disabledOptionalTabs = allSchemaLabs.filter((t) => !req.tabs.includes(t));
 
   const activeLabContracts: string[] = [
+    `\`${paths.toolRoot}/docs/agent/WORLD_GRID.md\``,
     `\`${paths.toolRoot}/docs/agent/PERFORMANCE.md\``,
   ];
   if (req.tabs.includes('simulations')) activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/SIMULATIONS.md\``);
   if (req.tabs.includes('combat')) activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/ACTION_FEEL.md\``);
   if (req.tabs.includes('narrative')) activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/NARRATIVE.md\``);
-  if (req.tabs.includes('levels')) activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/WORLD_GRID.md\``);
   if (req.tabs.includes('design')) activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/DESIGN_AUDIT.md\``);
 
   const pitchBlock = req.pitch.trim()

@@ -1,3 +1,5 @@
+import { getAtPath, type JsonPath, setAtPath } from './sceneModel.ts';
+
 export type WorldGridMode = 'tilemap' | 'tactical-square' | 'tactical-hex';
 
 export interface WorldGridCell {
@@ -18,6 +20,9 @@ export interface WorldGridEntity {
   x: number;
   y: number;
   color: string;
+  sourcePath?: JsonPath;
+  coordStyle?: 'col-row' | 'xy-cell' | 'xy-px';
+  rawObject?: Record<string, unknown>;
 }
 
 export interface WorldGridMap {
@@ -31,6 +36,9 @@ export interface WorldGridMap {
   cells: WorldGridCell[];
   entities: WorldGridEntity[];
   legend: Array<{ code: string; label: string; color: string }>;
+  editable: boolean;
+  readOnlyReason?: string;
+  externalFormat?: 'tiled' | 'ldtk';
 }
 
 const DEFAULT_TILE_COLORS: Record<string, { label: string; color: string }> = {
@@ -158,10 +166,12 @@ export function parseWorldGrid(fileRel: string, rawData: unknown): WorldGridMap 
     }
 
     const entities: WorldGridEntity[] = [];
-    const pushEntities = (arr: unknown, defaultKind: string) => {
+    const pushEntities = (arrKey: string, defaultKind: string) => {
+      const arr = rawData[arrKey];
       if (!Array.isArray(arr)) return;
       arr.forEach((rawE, idx) => {
         if (!isPlainObj(rawE)) return;
+        const hasColRow = typeof rawE.col === 'number' || typeof rawE.row === 'number';
         const col = Number(rawE.col ?? rawE.x ?? 0);
         const row = Number(rawE.row ?? rawE.y ?? 0);
         const kind = String(rawE.kind ?? rawE.type ?? defaultKind);
@@ -177,13 +187,16 @@ export function parseWorldGrid(fileRel: string, rawData: unknown): WorldGridMap 
           x: (col + 0.5) * tileSize,
           y: (row + 0.5) * tileSize,
           color,
+          sourcePath: [arrKey, idx],
+          coordStyle: hasColRow ? 'col-row' : 'xy-cell',
+          rawObject: rawE,
         });
       });
     };
-    pushEntities(rawData.entities, 'entity');
-    pushEntities(rawData.units, 'unit');
-    pushEntities(rawData.pieces, 'piece');
-    pushEntities(rawData.objectives, 'objective');
+    pushEntities('entities', 'entity');
+    pushEntities('units', 'unit');
+    pushEntities('pieces', 'piece');
+    pushEntities('objectives', 'objective');
 
     return {
       fileRel,
@@ -196,10 +209,11 @@ export function parseWorldGrid(fileRel: string, rawData: unknown): WorldGridMap 
       cells: Array.from(cellMap.values()),
       entities,
       legend: Array.from(legendMap.values()),
+      editable: true,
     };
   }
 
-  // 2. LDtk (.ldtk)
+  // 2. LDtk (.ldtk) — External format kept strictly read-only
   if (Array.isArray(rawData.levels) && rawData.levels.length > 0 && isPlainObj(rawData.levels[0])) {
     const lvl = rawData.levels[0] as Record<string, unknown>;
     if (Array.isArray(lvl.layerInstances)) {
@@ -239,6 +253,7 @@ export function parseWorldGrid(fileRel: string, rawData: unknown): WorldGridMap 
               x: ((gridPos[0] ?? 0) + 0.5) * tileSize,
               y: ((gridPos[1] ?? 0) + 0.5) * tileSize,
               color: entityColor(kind),
+              rawObject: e,
             });
           });
         }
@@ -256,6 +271,9 @@ export function parseWorldGrid(fileRel: string, rawData: unknown): WorldGridMap 
           cells,
           entities,
           legend: Array.from(legendMap.values()),
+          editable: false,
+          readOnlyReason: 'External LDtk project (read-only — use Spatial Pins or edit in LDtk)',
+          externalFormat: 'ldtk',
         };
       }
     }
@@ -266,6 +284,7 @@ export function parseWorldGrid(fileRel: string, rawData: unknown): WorldGridMap 
   const hasRootGrid = Array.isArray(rawData.grid) && rawData.grid.length > 0;
   if (!hasLayers && !hasRootGrid) return null;
 
+  const isTiled = fileRel.toLowerCase().endsWith('.tmj') || typeof rawData.tiledversion === 'string' || typeof rawData.tilewidth === 'number';
   const tileSize = Math.max(8, Math.round(Number(rawData.tilewidth ?? rawData.tileSize ?? rawData.tile_size ?? 32)));
   let cols = Math.round(Number(rawData.width ?? rawData.cols ?? 0));
   let rows = Math.round(Number(rawData.height ?? rawData.rows ?? 0));
@@ -303,8 +322,8 @@ export function parseWorldGrid(fileRel: string, rawData: unknown): WorldGridMap 
   }
 
   if (hasLayers) {
-    for (const rawLayer of rawData.layers as unknown[]) {
-      if (!isPlainObj(rawLayer)) continue;
+    (rawData.layers as unknown[]).forEach((rawLayer, layerIdx) => {
+      if (!isPlainObj(rawLayer)) return;
       if (Array.isArray(rawLayer.grid)) {
         ingestGrid2D(rawLayer.grid);
       } else if (Array.isArray(rawLayer.data)) {
@@ -334,15 +353,19 @@ export function parseWorldGrid(fileRel: string, rawData: unknown): WorldGridMap 
             x,
             y,
             color: entityColor(kind),
+            sourcePath: ['layers', layerIdx, 'objects', idx],
+            coordStyle: 'xy-px',
+            rawObject: o,
           });
         });
       }
-    }
+    });
   }
 
   if (Array.isArray(rawData.entities)) {
     (rawData.entities as unknown[]).forEach((rawE, idx) => {
       if (!isPlainObj(rawE)) return;
+      const hasColRow = typeof rawE.col === 'number' || typeof rawE.row === 'number';
       const col = Number(rawE.col ?? (typeof rawE.x === 'number' ? rawE.x / tileSize : 0));
       const row = Number(rawE.row ?? (typeof rawE.y === 'number' ? rawE.y / tileSize : 0));
       const kind = String(rawE.kind ?? rawE.type ?? 'entity');
@@ -358,6 +381,9 @@ export function parseWorldGrid(fileRel: string, rawData: unknown): WorldGridMap 
         x: typeof rawE.x === 'number' ? rawE.x : (col + 0.5) * tileSize,
         y: typeof rawE.y === 'number' ? rawE.y : (row + 0.5) * tileSize,
         color,
+        sourcePath: ['entities', idx],
+        coordStyle: hasColRow ? 'col-row' : 'xy-px',
+        rawObject: rawE,
       });
     });
   }
@@ -375,5 +401,109 @@ export function parseWorldGrid(fileRel: string, rawData: unknown): WorldGridMap 
     cells: Array.from(cellMap.values()),
     entities,
     legend: Array.from(legendMap.values()),
+    editable: true,
+    ...(isTiled ? { externalFormat: 'tiled' as const } : {}),
   };
+}
+
+/**
+ * Non-destructively move a WorldGridEntity in the raw document, preserving
+ * its original coordinate representation (col/row vs pixel x/y).
+ */
+export function patchWorldGridEntityPosition<T>(
+  rawDoc: T,
+  entity: WorldGridEntity,
+  nextCol: number,
+  nextRow: number,
+  tileSize: number
+): T {
+  if (!entity.sourcePath) return rawDoc;
+  const existing = getAtPath(rawDoc, entity.sourcePath);
+  if (!isPlainObj(existing)) return rawDoc;
+
+  const nextObj: Record<string, unknown> = { ...existing };
+  if (entity.coordStyle === 'xy-px') {
+    nextObj.x = Math.round(nextCol * tileSize);
+    nextObj.y = Math.round(nextRow * tileSize);
+  } else if (entity.coordStyle === 'xy-cell') {
+    nextObj.x = Math.round(nextCol);
+    nextObj.y = Math.round(nextRow);
+  } else {
+    nextObj.col = Math.round(nextCol);
+    nextObj.row = Math.round(nextRow);
+  }
+  return setAtPath(rawDoc, entity.sourcePath, nextObj);
+}
+
+/**
+ * Non-destructively patch a single basic property on a WorldGridEntity.
+ */
+export function patchWorldGridEntityProperty<T>(
+  rawDoc: T,
+  entity: WorldGridEntity,
+  propKey: string,
+  value: unknown
+): T {
+  if (!entity.sourcePath) return rawDoc;
+  return setAtPath(rawDoc, [...entity.sourcePath, propKey], value);
+}
+
+/**
+ * Duplicate a WorldGridEntity inside its parent array with a unique id and 1-cell offset.
+ */
+export function duplicateWorldGridEntity<T>(
+  rawDoc: T,
+  entity: WorldGridEntity,
+  maxCols: number,
+  maxRows: number,
+  tileSize: number
+): { nextDoc: T; newId: string } {
+  if (!entity.sourcePath) return { nextDoc: rawDoc, newId: entity.id };
+  const parentPath = entity.sourcePath.slice(0, -1);
+  const idx = entity.sourcePath[entity.sourcePath.length - 1];
+  const parent = getAtPath(rawDoc, parentPath);
+  if (!Array.isArray(parent) || typeof idx !== 'number') return { nextDoc: rawDoc, newId: entity.id };
+
+  const existingIds = new Set(
+    parent.map((it) => (isPlainObj(it) && it.id !== undefined ? String(it.id) : '')).filter(Boolean)
+  );
+  const baseId = entity.id.replace(/_\d+$/, '');
+  const numericId = typeof (parent[idx] as Record<string, unknown>)?.id === 'number';
+  let counter = 2;
+  let newId = numericId ? String(parent.length + 100) : `${baseId}_${counter}`;
+  while (existingIds.has(newId)) {
+    counter += 1;
+    newId = numericId ? String(parent.length + 100 + counter) : `${baseId}_${counter}`;
+  }
+
+  const cloned = structuredClone(parent[idx]) as Record<string, unknown>;
+  if ('id' in cloned) cloned.id = numericId ? Number(newId) : newId;
+  if (typeof cloned.label === 'string') cloned.label = `${cloned.label} (${counter})`;
+  else if (typeof cloned.name === 'string') cloned.name = `${cloned.name} (${counter})`;
+
+  const nextArr = [...parent.slice(0, idx + 1), cloned, ...parent.slice(idx + 1)];
+  let nextDoc = setAtPath(rawDoc, parentPath, nextArr);
+
+  const nextCol = Math.min(Math.max(0, maxCols - 1), Math.round(entity.col) + 1);
+  const nextRow = Math.min(Math.max(0, maxRows - 1), Math.round(entity.row));
+  const insertedEntity: WorldGridEntity = {
+    ...entity,
+    id: newId,
+    sourcePath: [...parentPath, idx + 1],
+  };
+  nextDoc = patchWorldGridEntityPosition(nextDoc, insertedEntity, nextCol, nextRow, tileSize);
+  return { nextDoc, newId };
+}
+
+/**
+ * Delete a WorldGridEntity from its parent array.
+ */
+export function deleteWorldGridEntity<T>(rawDoc: T, entity: WorldGridEntity): T {
+  if (!entity.sourcePath) return rawDoc;
+  const parentPath = entity.sourcePath.slice(0, -1);
+  const idx = entity.sourcePath[entity.sourcePath.length - 1];
+  const parent = getAtPath(rawDoc, parentPath);
+  if (!Array.isArray(parent) || typeof idx !== 'number') return rawDoc;
+  const nextArr = [...parent.slice(0, idx), ...parent.slice(idx + 1)];
+  return setAtPath(rawDoc, parentPath, nextArr);
 }

@@ -414,4 +414,63 @@ async function boot() {
   };
   requestAnimationFrame(loop);
 }
+function connectDirectorLiveSync() {
+  if (typeof EventSource === 'undefined') return;
+  try {
+    const es = new EventSource(`${DIRECTOR_API}/api/scene/events`);
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'data_saved') {
+          void loadData(false);
+          return;
+        }
+        if (msg.type === 'transform' && state.level && (!msg.file || msg.file.includes('sanctuary'))) {
+          const [px, py] = Array.isArray(msg.position) ? msg.position : [undefined, undefined];
+          if (msg.entityId === 'player_spawn' && typeof px === 'number' && typeof py === 'number') {
+            state.level.player_spawn.x = px;
+            state.level.player_spawn.y = py;
+            state.player.x = px;
+            state.player.y = py;
+            showToast(`Live sync: Player Spawn → (${px}, ${py})`);
+            return;
+          }
+          const collections = [
+            state.level.torches,
+            state.level.pickups,
+            state.level.spawns,
+            state.level.gates,
+            state.level.secret_walls,
+            state.level.walls,
+            state.level.rooms,
+          ];
+          for (const arr of collections) {
+            const item = (arr || []).find((it) => it.id === msg.entityId);
+            if (!item) continue;
+            if (msg.kind === 'gate_lever' && typeof px === 'number' && typeof py === 'number') {
+              item.lever_x = px;
+              item.lever_y = py;
+            } else if (typeof px === 'number' && typeof py === 'number') {
+              item.x = px;
+              item.y = py;
+            }
+            if (msg.props && typeof msg.props === 'object') Object.assign(item, msg.props);
+            if (msg.kind === 'spawn') {
+              state.guard.x = item.x;
+              state.guard.y = item.y;
+            }
+            showToast(`Live sync: ${item.label || item.name || item.id}`);
+            break;
+          }
+        }
+      } catch {
+        // ignore
+      }
+    };
+  } catch {
+    // offline
+  }
+}
+
+connectDirectorLiveSync();
 void boot();

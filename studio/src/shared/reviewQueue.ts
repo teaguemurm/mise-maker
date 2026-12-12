@@ -75,7 +75,7 @@ const SIMPLE_SECTION_META: Array<{
   { section: 'simulation_reviews', tabId: 'simulations', label: 'Simulations' },
   { section: 'narrative_reviews', tabId: 'narrative', label: 'Narrative' },
   { section: 'animation_reviews', tabId: 'sprites', label: '2D Sprite Lab' },
-  { section: 'level_entity_reviews', tabId: 'levels', label: '2D World & Grid' },
+  { section: 'level_entity_reviews', tabId: 'levels', label: 'World & Scene' },
   { section: 'combat_reviews', tabId: 'combat', label: 'Action & Feel Lab' },
 ];
 
@@ -263,7 +263,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
       bucket: hasFix ? 're-verify' : 'agent',
       section: 'level_pins',
       tabId: 'levels',
-      sectionLabel: '2D World & Grid',
+      sectionLabel: 'World & Scene',
       key: pin.id,
       title: `Pin in ${pin.room_id} (${pin.category})`,
       status: hasFix ? 're-review' : 'open',

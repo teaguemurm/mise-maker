@@ -146,35 +146,48 @@ export function buildLabSetupBundle(
 
   if (labId === 'levels') {
     const doc = docPath(toolRoot, 'docs/agent/WORLD_GRID.md');
-    const tilemapPrompt = [
-      `# Wire Director's Console: 2D World & Grid Lab (Tilemap / Side-Scroller)`,
+    const scene3dPrompt = [
+      `# Wire Director's Console: World & Scene (3D Scene Editor)`,
       '',
       `Project: ${hdr}`,
       '',
-      `Please wire our 2D levels into \`${dataDir}/levels/\` (or \`${dataDir}/maps/\`) so we can inspect tilemaps, test jump-arc clearance, and drop spatial review pins in Director's Console.`,
+      `Please store our 3D scene object placements in \`${dataDir}/scenes/*.${ext}\` so we can move, rotate, scale, and tweak basic object properties directly in Director's Console **World & Scene** (with optional live game sync).`,
+      '',
+      `## Steps`,
+      `1. Read the 3D Scene section of \`${doc}\` (\`dimension: "3d"\`, \`objects[]\` with \`id\`, \`label\`, \`kind\`, \`position: [x, y, z]\`, \`rotation: [rx, ry, rz]\`, \`scale: [sx, sy, sz]\`, optional \`asset\` \`.glb\` path, and basic scalar properties).`,
+      `2. Load the scene JSON at runtime and optionally subscribe to \`GET http://127.0.0.1:4174/api/scene/events\` (or \`director/set_transform\` in Bevy) for live real-time preview while dragging gizmos.`,
+      `3. Verify the 3D scene opens and saves cleanly in Director's Console **World & Scene**.`,
+    ].join('\n');
+
+    const tilemapPrompt = [
+      `# Wire Director's Console: World & Scene (2D Tilemap / Side-Scroller)`,
+      '',
+      `Project: ${hdr}`,
+      '',
+      `Please wire our 2D levels into \`${dataDir}/levels/\` (or \`${dataDir}/maps/\`) so we can inspect tilemaps, move placed entities directly, test jump-arc clearance, and drop spatial review pins in Director's Console.`,
       '',
       `## Steps`,
       `1. Read the Tilemap / Side-Scroller section of \`${doc}\`.`,
       `2. Save levels as Tiled JSON (\`.tmj\` / \`.json\`), LDtk (\`.ldtk\`), or the simple \`{ id, name, tileSize, width, height, layers, entities }\` JSON format under \`${dataDir}/levels/\`.`,
       `3. Optionally include \`${dataDir}/movement.${ext}\` so the jump-arc ruler matches our real jump physics.`,
-      `4. Verify the map renders cleanly in Director's Console **2D World & Grid**.`,
+      `4. Verify the map renders cleanly in Director's Console **World & Scene**.`,
     ].join('\n');
 
     const gridPrompt = [
-      `# Wire Director's Console: 2D World & Grid Lab (Tactical / Puzzle Grid)`,
+      `# Wire Director's Console: World & Scene (Tactical / Puzzle Grid)`,
       '',
       `Project: ${hdr}`,
       '',
-      `Please expose our board / puzzle / tactics maps under \`${dataDir}/levels/*.json\` so we can inspect square or hex layouts, terrain tags, unit placements, and leave exact \`(col, row)\` spatial feedback pins in Director's Console.`,
+      `Please expose our board / puzzle / tactics maps under \`${dataDir}/levels/*.json\` so we can inspect square or hex layouts, move units/objectives directly, and leave exact \`(col, row)\` spatial feedback pins in Director's Console.`,
       '',
       `## Steps`,
       `1. Read the Tactical / Puzzle Grid section of \`${doc}\` (\`gridType: "square" | "hex"\`, \`cols\`, \`rows\`, \`tiles\`, \`entities\`, \`objectives\`).`,
       `2. Store our boards under \`${dataDir}/levels/\` (or \`${dataDir}/boards/\`) and load them at runtime.`,
-      `3. Verify coordinates, terrain legend, and pins work in Director's Console **2D World & Grid**.`,
+      `3. Verify coordinates, terrain legend, direct entity moves, and pins work in Director's Console **World & Scene**.`,
     ].join('\n');
 
     const roomPrompt = [
-      `# Wire Director's Console: 2D World & Grid Lab (Room Blueprint)`,
+      `# Wire Director's Console: World & Scene (2D Room Blueprint)`,
       '',
       `Project: ${hdr}`,
       '',
@@ -184,10 +197,11 @@ export function buildLabSetupBundle(
     return {
       labId,
       contractDocRel: 'docs/agent/WORLD_GRID.md',
-      expectedPath: `${dataDir}/levels/*.{json,tmj,ldtk,ron}`,
+      expectedPath: `${dataDir}/{scenes,levels,maps,boards}/*.{json,ron,tmj,ldtk}`,
       primaryPrompt: tilemapPrompt,
       actions: [
-        { id: 'levels:tilemap', label: 'Copy Tilemap Prompt', prompt: tilemapPrompt, primary: true },
+        { id: 'levels:scene3d', label: 'Copy 3D Scene Prompt', prompt: scene3dPrompt, primary: true },
+        { id: 'levels:tilemap', label: 'Copy 2D Tilemap Prompt', prompt: tilemapPrompt },
         { id: 'levels:grid', label: 'Copy Tactical Grid Prompt', prompt: gridPrompt },
         { id: 'levels:rooms', label: 'Copy Room Blueprint Prompt', prompt: roomPrompt },
       ],

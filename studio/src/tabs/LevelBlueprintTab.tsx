@@ -1,20 +1,53 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
 import { LabEmptyState } from '../design/LabEmptyState.tsx';
+import { ObjectPropertyEditor } from '../design/ObjectPropertyEditor.tsx';
 import { PopoverMenu } from '../design/PopoverMenu.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { VerdictPanel } from '../design/VerdictPanel.tsx';
 import { buildLabSetupBundle, copyPromptText } from '../shared/labSetupPrompts.ts';
+import { broadcastLiveTransform, saveStructuredDataFile } from '../shared/liveSceneSync.ts';
+import {
+  createUndoState,
+  extractBasicProperties,
+  parseSceneDocument,
+  pushUndoState,
+  redoStep,
+  type SceneDocument,
+  type UndoState,
+  undoStep,
+} from '../shared/sceneModel.ts';
 import type { LevelDef, LevelPin, TuningFileDocument, TuningFileSummary } from '../shared/types.ts';
 import { parseWorldGrid, type WorldGridMap } from '../shared/worldGrid.ts';
 import type { StudioTabContext } from './registry.ts';
+import { Scene2DView } from './Scene2DView.tsx';
 import { WorldGridView } from './WorldGridView.tsx';
+
+// Strictly lazy-loaded so 2D games never download Three.js at boot
+const Scene3DView = React.lazy(() =>
+  import('./Scene3DView.tsx').then((m) => ({ default: m.Scene3DView }))
+);
 
 interface LevelRecord {
   path: string;
   data: LevelDef;
+  codecKind?: string;
+}
+
+interface GridDocRecord {
+  fileRel: string;
+  map: WorldGridMap;
+  rawDoc: unknown;
+  codecKind?: string;
+}
+
+interface SceneDocRecord {
+  fileRel: string;
+  scene: SceneDocument;
+  rawDoc: unknown;
+  codecKind?: string;
 }
 
 interface CaptureItem {
@@ -23,8 +56,8 @@ interface CaptureItem {
   mtimeMs: number;
 }
 
-type EntityKind = 'room' | 'wall' | 'gate' | 'secret' | 'torch' | 'spawn' | 'pickup';
-type LayerKey = EntityKind | 'pin' | 'telemetry';
+type EntityKind = 'player_spawn' | 'room' | 'wall' | 'gate' | 'secret' | 'torch' | 'spawn' | 'pickup';
+type LayerKey = Exclude<EntityKind, 'player_spawn'> | 'pin' | 'telemetry';
 
 const LAYER_LABELS: Array<{ key: LayerKey; label: string; color: string }> = [
   { key: 'room', label: 'Rooms', color: '#9aa6bc' },
@@ -38,23 +71,104 @@ const LAYER_LABELS: Array<{ key: LayerKey; label: string; color: string }> = [
   { key: 'telemetry', label: 'Playtest Trail', color: '#3fb950' },
 ];
 
+const EXCLUDED_BLUEPRINT_PROPS = new Set(['x', 'y', 'width', 'height']);
+
 interface MapEntityItem {
   kind: EntityKind;
   id: string;
   label: string;
   x: number;
   y: number;
+  width?: number;
+  height?: number;
   elevation: number;
   data: Record<string, unknown>;
 }
 
 type SelectedMapEntity =
-  | { kind: 'entity'; entity: MapEntityItem }
+  | { kind: 'entity'; entityKind: EntityKind; id: string }
   | { kind: 'pin'; id: string; pin: LevelPin };
+
+function mutateBlueprintEntity(
+  lvl: LevelDef,
+  kind: EntityKind,
+  id: string,
+  updater: (obj: Record<string, unknown>) => Record<string, unknown>
+): LevelDef {
+  const next = structuredClone(lvl);
+  if (kind === 'player_spawn') {
+    next.player_spawn = updater(next.player_spawn as unknown as Record<string, unknown>) as unknown as LevelDef['player_spawn'];
+    return next;
+  }
+  const mapArray = (arr: Array<{ id: string }>) =>
+    arr.map((item) => (item.id === id ? (updater(item as unknown as Record<string, unknown>) as { id: string }) : item));
+  if (kind === 'room') next.rooms = mapArray(next.rooms) as LevelDef['rooms'];
+  else if (kind === 'wall') next.walls = mapArray(next.walls) as LevelDef['walls'];
+  else if (kind === 'gate') next.gates = mapArray(next.gates) as LevelDef['gates'];
+  else if (kind === 'secret') next.secret_walls = mapArray(next.secret_walls) as LevelDef['secret_walls'];
+  else if (kind === 'torch') next.torches = mapArray(next.torches) as LevelDef['torches'];
+  else if (kind === 'spawn') next.spawns = mapArray(next.spawns) as LevelDef['spawns'];
+  else if (kind === 'pickup') next.pickups = mapArray(next.pickups) as LevelDef['pickups'];
+  return next;
+}
+
+function duplicateBlueprintEntity(lvl: LevelDef, kind: EntityKind, id: string, offset: number): { next: LevelDef; newId: string } {
+  if (kind === 'player_spawn') return { next: lvl, newId: id };
+  const next = structuredClone(lvl);
+  const key =
+    kind === 'room'
+      ? 'rooms'
+      : kind === 'wall'
+        ? 'walls'
+        : kind === 'gate'
+          ? 'gates'
+          : kind === 'secret'
+            ? 'secret_walls'
+            : kind === 'torch'
+              ? 'torches'
+              : kind === 'spawn'
+                ? 'spawns'
+                : 'pickups';
+  const arr = next[key] as unknown as Array<Record<string, unknown>>;
+  const idx = arr.findIndex((item) => item.id === id);
+  if (idx < 0) return { next: lvl, newId: id };
+
+  const existing = new Set(arr.map((it) => String(it.id)));
+  const base = id.replace(/_\d+$/, '');
+  let c = 2;
+  let newId = `${base}_${c}`;
+  while (existing.has(newId)) {
+    c += 1;
+    newId = `${base}_${c}`;
+  }
+  const cloned = structuredClone(arr[idx]);
+  cloned.id = newId;
+  if (typeof cloned.x === 'number') cloned.x = Math.round(cloned.x + offset);
+  if (typeof cloned.y === 'number') cloned.y = Math.round(cloned.y + offset);
+  if (typeof cloned.lever_x === 'number') cloned.lever_x = Math.round(cloned.lever_x + offset);
+  if (typeof cloned.label === 'string') cloned.label = `${cloned.label} (${c})`;
+  if (typeof cloned.name === 'string') cloned.name = `${cloned.name} (${c})`;
+  arr.splice(idx + 1, 0, cloned);
+  return { next, newId };
+}
+
+function deleteBlueprintEntity(lvl: LevelDef, kind: EntityKind, id: string): LevelDef {
+  if (kind === 'player_spawn') return lvl;
+  const next = structuredClone(lvl);
+  if (kind === 'room') next.rooms = next.rooms.filter((x) => x.id !== id);
+  else if (kind === 'wall') next.walls = next.walls.filter((x) => x.id !== id);
+  else if (kind === 'gate') next.gates = next.gates.filter((x) => x.id !== id);
+  else if (kind === 'secret') next.secret_walls = next.secret_walls.filter((x) => x.id !== id);
+  else if (kind === 'torch') next.torches = next.torches.filter((x) => x.id !== id);
+  else if (kind === 'spawn') next.spawns = next.spawns.filter((x) => x.id !== id);
+  else if (kind === 'pickup') next.pickups = next.pickups.filter((x) => x.id !== id);
+  return next;
+}
 
 export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyApi, toolRoot, onSelectTab }) => {
   const [levels, setLevels] = useState<LevelRecord[]>([]);
-  const [gridMaps, setGridMaps] = useState<WorldGridMap[]>([]);
+  const [gridDocs, setGridDocs] = useState<GridDocRecord[]>([]);
+  const [sceneDocs, setSceneDocs] = useState<SceneDocRecord[]>([]);
   const [activeMapKey, setActiveMapKey] = useState('');
   const [jumpDefaults, setJumpDefaults] = useState<{ peakPx: number; spanPx: number } | undefined>(undefined);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
@@ -62,6 +176,14 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
   const [loadHint, setLoadHint] = useState<string | undefined>(undefined);
   const [captures, setCaptures] = useState<CaptureItem[]>([]);
   const [selectedPath, setSelectedPath] = useState('');
+
+  // Room Blueprint editing state
+  const [roomUndo, setRoomUndo] = useState<UndoState<LevelDef | null>>(() => createUndoState<LevelDef | null>(null));
+  const [savedRoomSnapshot, setSavedRoomSnapshot] = useState<LevelDef | null>(null);
+  const [snapOn, setSnapOn] = useState(true);
+  const [savingRoom, setSavingRoom] = useState(false);
+  const [dragState, setDragState] = useState<{ kind: EntityKind; id: string; sub?: 'lever'; x: number; y: number } | null>(null);
+
   const [elevationFilter, setElevationFilter] = useState<'all' | 0 | 1>('all');
   const [entitySearch, setEntitySearch] = useState('');
   const [visibleLayers, setVisibleLayers] = useState<Record<LayerKey, boolean>>({
@@ -81,6 +203,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
   const [zoom, setZoom] = useState(1);
   const [activeCaptureUrl, setActiveCaptureUrl] = useState<string | null>(null);
   const [statusNote, setStatusNote] = useState('');
+  const svgRef = useRef<SVGSVGElement | null>(null);
   const ctxMenu = useContextMenu();
 
   const setupBundle = useMemo(
@@ -104,7 +227,6 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
       let roomLevels: LevelRecord[] = [];
       if (resp.ok) {
         const json = (await resp.json()) as { levels?: LevelRecord[]; captures?: CaptureItem[]; hint?: string };
-        // Filter strictly to valid Room Blueprint LevelDef entries
         roomLevels = (json.levels || []).filter(
           (l) => l.data && Array.isArray(l.data.rooms) && Array.isArray(l.data.walls)
         );
@@ -119,25 +241,45 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
         }
       }
 
-      const discoveredGrids: WorldGridMap[] = [];
+      const discoveredGrids: GridDocRecord[] = [];
+      const discoveredScenes: SceneDocRecord[] = [];
       if (filesResp.ok) {
         const listJson = (await filesResp.json()) as { files?: TuningFileSummary[] };
         const allFiles = listJson.files || [];
         const mapCandidates = allFiles.filter(
-          (f) => /(level|map|board|puzzle|stage|arena|grid)/i.test(f.rel) || f.ext === 'tmj' || f.ext === 'ldtk'
+          (f) => /(level|map|board|puzzle|stage|arena|grid|scene|world|courtyard|room)/i.test(f.rel) || f.ext === 'tmj' || f.ext === 'ldtk'
         );
-        for (const f of mapCandidates.slice(0, 25)) {
+        for (const f of mapCandidates.slice(0, 30)) {
           try {
             const r = await fetch(`/api/data/file?path=${encodeURIComponent(f.rel)}`);
             if (!r.ok) continue;
             const doc = (await r.json()) as TuningFileDocument;
             if (doc.mode !== 'structured') continue;
-            const parsed = parseWorldGrid(f.rel, doc.data);
-            if (parsed) discoveredGrids.push(parsed);
+
+            const parsedGrid = parseWorldGrid(f.rel, doc.data);
+            if (parsedGrid) {
+              discoveredGrids.push({
+                fileRel: f.rel,
+                map: parsedGrid,
+                rawDoc: doc.data,
+                codecKind: doc.codecKind,
+              });
+              continue;
+            }
+            const parsedScene = parseSceneDocument(f.rel, doc.data);
+            if (parsedScene) {
+              discoveredScenes.push({
+                fileRel: f.rel,
+                scene: parsedScene,
+                rawDoc: doc.data,
+                codecKind: doc.codecKind,
+              });
+            }
           } catch {
             // ignore
           }
         }
+
         // Optional jump physics lookup from data/movement.*
         const moveFile = allFiles.find((f) => /(movement|physics|player)/i.test(f.name));
         if (moveFile) {
@@ -166,12 +308,17 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
           }
         }
       }
-      setGridMaps(discoveredGrids);
+      setGridDocs(discoveredGrids);
+      setSceneDocs(discoveredScenes);
 
       setActiveMapKey((prev) => {
         if (prev) return prev;
+        if (discoveredScenes.length > 0 && roomLevels.length === 0 && discoveredGrids.length === 0) {
+          return `scene::${discoveredScenes[0].fileRel}`;
+        }
         if (roomLevels.length > 0) return `room::${roomLevels[0].path}`;
         if (discoveredGrids.length > 0) return `grid::${discoveredGrids[0].fileRel}`;
+        if (discoveredScenes.length > 0) return `scene::${discoveredScenes[0].fileRel}`;
         return '';
       });
     } finally {
@@ -183,21 +330,50 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
     void loadLevels();
   }, [loadLevels]);
 
-  const level = useMemo(
-    () => (levels.find((l) => l.path === selectedPath) || levels[0])?.data || null,
+  const activeLevelRec = useMemo(
+    () => levels.find((l) => l.path === selectedPath) || levels[0] || null,
     [levels, selectedPath]
   );
 
+  // Sync undo buffer when selected Room Blueprint changes
+  useEffect(() => {
+    if (activeLevelRec) {
+      setRoomUndo(createUndoState<LevelDef | null>(activeLevelRec.data));
+      setSavedRoomSnapshot(activeLevelRec.data);
+      setDragState(null);
+    }
+  }, [activeLevelRec]);
+
+  const level = roomUndo.present;
+  const isRoomDirty = useMemo(
+    () => Boolean(level && savedRoomSnapshot && JSON.stringify(level) !== JSON.stringify(savedRoomSnapshot)),
+    [level, savedRoomSnapshot]
+  );
+
+  const snapStep = Math.max(4, Math.round((level?.tile_size ?? 32) / 2));
+
   const allEntities = useMemo<MapEntityItem[]>(() => {
     if (!level) return [];
-    const list: MapEntityItem[] = [];
+    const list: MapEntityItem[] = [
+      {
+        kind: 'player_spawn',
+        id: 'player_spawn',
+        label: 'Player Spawn',
+        x: level.player_spawn.x,
+        y: level.player_spawn.y,
+        elevation: 0,
+        data: level.player_spawn as unknown as Record<string, unknown>,
+      },
+    ];
     for (const r of level.rooms) {
       list.push({
         kind: 'room',
         id: r.id,
         label: r.name,
-        x: r.x + r.width / 2,
-        y: r.y + r.height / 2,
+        x: r.x,
+        y: r.y,
+        width: r.width,
+        height: r.height,
         elevation: r.elevation,
         data: r as unknown as Record<string, unknown>,
       });
@@ -240,8 +416,10 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
         kind: 'gate',
         id: g.id,
         label: g.id.replace(/_/g, ' '),
-        x: g.x + g.width / 2,
-        y: g.y + g.height / 2,
+        x: g.x,
+        y: g.y,
+        width: g.width,
+        height: g.height,
         elevation: 0,
         data: g as unknown as Record<string, unknown>,
       });
@@ -251,8 +429,10 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
         kind: 'secret',
         id: sw.id,
         label: sw.id.replace(/_/g, ' '),
-        x: sw.x + sw.width / 2,
-        y: sw.y + sw.height / 2,
+        x: sw.x,
+        y: sw.y,
+        width: sw.width,
+        height: sw.height,
         elevation: 0,
         data: sw as unknown as Record<string, unknown>,
       });
@@ -262,8 +442,10 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
         kind: 'wall',
         id: w.id,
         label: w.id.replace(/_/g, ' '),
-        x: w.x + w.width / 2,
-        y: w.y + w.height / 2,
+        x: w.x,
+        y: w.y,
+        width: w.width,
+        height: w.height,
         elevation: w.elevation,
         data: w as unknown as Record<string, unknown>,
       });
@@ -271,10 +453,15 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
     return list;
   }, [level]);
 
+  const selectedEntityItem = useMemo<MapEntityItem | null>(() => {
+    if (selected?.kind !== 'entity') return null;
+    return allEntities.find((e) => e.kind === selected.entityKind && e.id === selected.id) || null;
+  }, [selected, allEntities]);
+
   const filteredEntities = useMemo(() => {
     const q = entitySearch.trim().toLowerCase();
     return allEntities.filter((e) => {
-      if (!visibleLayers[e.kind]) return false;
+      if (e.kind !== 'player_spawn' && !visibleLayers[e.kind]) return false;
       if (elevationFilter !== 'all' && e.kind === 'room' && e.elevation !== elevationFilter) return false;
       if (q && !e.id.toLowerCase().includes(q) && !e.label.toLowerCase().includes(q) && !e.kind.includes(q)) {
         return false;
@@ -304,19 +491,249 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
     y: Math.round(bounds.maxY - sy),
   });
 
+  const clientToWorld = (clientX: number, clientY: number) => {
+    const svg = svgRef.current;
+    if (!svg) return { x: 0, y: 0 };
+    const rect = svg.getBoundingClientRect();
+    const sx = ((clientX - rect.left) / Math.max(1, rect.width)) * bounds.w;
+    const sy = ((clientY - rect.top) / Math.max(1, rect.height)) * bounds.h;
+    return toWorld(sx, sy);
+  };
+
   const levelPins = useMemo(
     () => (level ? ledgerApi.ledger.level_pins.filter((p) => p.level === level.id) : []),
     [ledgerApi.ledger.level_pins, level]
   );
 
-  const findRoomAt = (wx: number, wy: number) => {
-    if (!level) return { id: 'outside', elevation: 0 };
-    const hits = level.rooms.filter(
-      (r) => wx >= r.x && wx <= r.x + r.width && wy >= r.y && wy <= r.y + r.height
-    );
-    if (hits.length === 0) return { id: 'outside', elevation: 0 };
-    hits.sort((a, b) => b.elevation - a.elevation);
-    return { id: hits[0].id, elevation: hits[0].elevation };
+  const findRoomAt = useCallback(
+    (wx: number, wy: number) => {
+      if (!level) return { id: 'outside', elevation: 0 };
+      const hits = level.rooms.filter(
+        (r) => wx >= r.x && wx <= r.x + r.width && wy >= r.y && wy <= r.y + r.height
+      );
+      if (hits.length === 0) return { id: 'outside', elevation: 0 };
+      hits.sort((a, b) => b.elevation - a.elevation);
+      return { id: hits[0].id, elevation: hits[0].elevation };
+    },
+    [level]
+  );
+
+  const commitRoom = useCallback((next: LevelDef) => {
+    setRoomUndo((prev) => pushUndoState(prev, next));
+  }, []);
+
+  const handleSaveRoom = useCallback(async () => {
+    if (!level || !activeLevelRec) return;
+    setSavingRoom(true);
+    try {
+      await saveStructuredDataFile(activeLevelRec.path, level, activeLevelRec.codecKind || 'level');
+      setSavedRoomSnapshot(level);
+      setLevels((prev) => prev.map((l) => (l.path === activeLevelRec.path ? { ...l, data: level } : l)));
+      if (bevyApi.connected) void bevyApi.reloadData();
+      setStatusNote('Saved level changes');
+      window.setTimeout(() => setStatusNote(''), 2000);
+    } catch (err) {
+      setStatusNote(`Save error: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSavingRoom(false);
+    }
+  }, [level, activeLevelRec, bevyApi]);
+
+  const moveBlueprintEntity = useCallback(
+    (kind: EntityKind, id: string, nextX: number, nextY: number, sub?: 'lever') => {
+      if (!level || !activeLevelRec) return;
+      const rx = Math.round(nextX);
+      const ry = Math.round(nextY);
+      const next = mutateBlueprintEntity(level, kind, id, (obj) => {
+        if (sub === 'lever') {
+          const hit = findRoomAt(rx, ry);
+          return { ...obj, lever_x: rx, lever_y: ry, ...(hit.id !== 'outside' ? { lever_room_id: hit.id } : {}) };
+        }
+        const patch: Record<string, unknown> = { ...obj, x: rx, y: ry };
+        if (kind === 'spawn' || kind === 'pickup') {
+          const hit = findRoomAt(rx, ry);
+          if (hit.id !== 'outside') {
+            patch.room_id = hit.id;
+            patch.elevation = hit.elevation;
+          }
+        }
+        return patch;
+      });
+      commitRoom(next);
+      broadcastLiveTransform({
+        file: activeLevelRec.path,
+        entityId: id,
+        kind: sub === 'lever' ? 'gate_lever' : kind,
+        position: [rx, ry],
+        forwardToBevy: bevyApi.connected,
+      });
+    },
+    [level, activeLevelRec, findRoomAt, commitRoom, bevyApi.connected]
+  );
+
+  const editBlueprintProperty = useCallback(
+    (kind: EntityKind, id: string, propKey: string, val: unknown) => {
+      if (!level || !activeLevelRec) return;
+      const next = mutateBlueprintEntity(level, kind, id, (obj) => ({ ...obj, [propKey]: val }));
+      commitRoom(next);
+      broadcastLiveTransform({
+        file: activeLevelRec.path,
+        entityId: id,
+        kind,
+        props: { [propKey]: val },
+        forwardToBevy: bevyApi.connected,
+      });
+    },
+    [level, activeLevelRec, commitRoom, bevyApi.connected]
+  );
+
+  // Keyboard shortcuts when viewing Room Blueprint
+  const allMapOptions = useMemo(
+    () => [
+      ...levels.map((l) => ({ key: `room::${l.path}`, label: l.data.name || l.path, kindBadge: '2D Rooms' })),
+      ...gridDocs.map((g) => ({
+        key: `grid::${g.fileRel}`,
+        label: g.map.name,
+        kindBadge: g.map.mode === 'tactical-hex' ? '2D Hex' : g.map.mode === 'tactical-square' ? '2D Grid' : '2D Tilemap',
+      })),
+      ...sceneDocs.map((s) => ({
+        key: `scene::${s.fileRel}`,
+        label: s.scene.name,
+        kindBadge: s.scene.dimension === '3d' ? '3D Scene' : '2D Scene',
+      })),
+    ],
+    [levels, gridDocs, sceneDocs]
+  );
+
+  const selectedGridDoc = useMemo(() => {
+    if (activeMapKey.startsWith('grid::')) {
+      const rel = activeMapKey.slice('grid::'.length);
+      return gridDocs.find((g) => g.fileRel === rel) || null;
+    }
+    if (!activeMapKey && levels.length === 0 && gridDocs.length > 0) return gridDocs[0];
+    return null;
+  }, [activeMapKey, gridDocs, levels.length]);
+
+  const selectedSceneDoc = useMemo(() => {
+    if (activeMapKey.startsWith('scene::')) {
+      const rel = activeMapKey.slice('scene::'.length);
+      return sceneDocs.find((s) => s.fileRel === rel) || null;
+    }
+    if (!activeMapKey && levels.length === 0 && gridDocs.length === 0 && sceneDocs.length > 0) return sceneDocs[0];
+    return null;
+  }, [activeMapKey, sceneDocs, levels.length, gridDocs.length]);
+
+  const isViewingRoom = !selectedGridDoc && !selectedSceneDoc;
+
+  useEffect(() => {
+    if (!isViewingRoom) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void handleSaveRoom();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !inInput) {
+        e.preventDefault();
+        setRoomUndo((prev) => (e.shiftKey ? redoStep(prev) : undoStep(prev)));
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd' && !inInput && selectedEntityItem && level) {
+        e.preventDefault();
+        const { next, newId } = duplicateBlueprintEntity(level, selectedEntityItem.kind, selectedEntityItem.id, snapStep);
+        commitRoom(next);
+        setSelected({ kind: 'entity', entityKind: selectedEntityItem.kind, id: newId });
+        return;
+      }
+      if (inInput || e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const k = e.key.toLowerCase();
+      if (k === 'w') setPinMode(false);
+      else if (k === 'p') setPinMode((v) => !v);
+      else if (selectedEntityItem) {
+        const step = e.shiftKey ? 1 : snapOn ? snapStep : 4;
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          moveBlueprintEntity(selectedEntityItem.kind, selectedEntityItem.id, selectedEntityItem.x - step, selectedEntityItem.y);
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          moveBlueprintEntity(selectedEntityItem.kind, selectedEntityItem.id, selectedEntityItem.x + step, selectedEntityItem.y);
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          moveBlueprintEntity(selectedEntityItem.kind, selectedEntityItem.id, selectedEntityItem.x, selectedEntityItem.y + step);
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          moveBlueprintEntity(selectedEntityItem.kind, selectedEntityItem.id, selectedEntityItem.x, selectedEntityItem.y - step);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isViewingRoom, handleSaveRoom, selectedEntityItem, level, snapOn, snapStep, commitRoom, moveBlueprintEntity]);
+
+  const startRoomEntityDrag = (
+    e: React.PointerEvent,
+    kind: EntityKind,
+    id: string,
+    origX: number,
+    origY: number,
+    sub?: 'lever'
+  ) => {
+    if (e.button !== 0 || pinMode || e.shiftKey) return;
+    e.stopPropagation();
+    setSelected({ kind: 'entity', entityKind: kind, id });
+    const startW = clientToWorld(e.clientX, e.clientY);
+    let latestX = origX;
+    let latestY = origY;
+    let moved = false;
+
+    const onMove = (ev: PointerEvent) => {
+      const curW = clientToWorld(ev.clientX, ev.clientY);
+      const useSnap = ev.shiftKey ? !snapOn : snapOn;
+      let nx = origX + (curW.x - startW.x);
+      let ny = origY + (curW.y - startW.y);
+      if (useSnap) {
+        nx = Math.round(nx / snapStep) * snapStep;
+        ny = Math.round(ny / snapStep) * snapStep;
+      } else {
+        nx = Math.round(nx);
+        ny = Math.round(ny);
+      }
+      if (nx !== latestX || ny !== latestY) {
+        moved = true;
+        latestX = nx;
+        latestY = ny;
+        setDragState({ kind, id, sub, x: nx, y: ny });
+        if (activeLevelRec) {
+          broadcastLiveTransform(
+            {
+              file: activeLevelRec.path,
+              entityId: id,
+              kind: sub === 'lever' ? 'gate_lever' : kind,
+              position: [nx, ny],
+              forwardToBevy: bevyApi.connected,
+            },
+            { throttleMs: 50 }
+          );
+        }
+      }
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setDragState(null);
+      if (moved) {
+        moveBlueprintEntity(kind, id, latestX, latestY, sub);
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
   };
 
   const toggleLayer = (k: LayerKey) => {
@@ -324,9 +741,99 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
   };
 
   const selectEntityById = (kind: EntityKind, id: string) => {
-    const found = allEntities.find((e) => e.kind === kind && e.id === id);
-    if (found) setSelected({ kind: 'entity', entity: found });
+    setSelected({ kind: 'entity', entityKind: kind, id });
   };
+
+  const handleSelectMapKey = (key: string) => {
+    setActiveMapKey(key);
+    if (key.startsWith('room::')) setSelectedPath(key.slice('room::'.length));
+    setSelected(null);
+  };
+
+  const handleSavedGridDoc = (fileRel: string, nextRawDoc: unknown) => {
+    const reparsed = parseWorldGrid(fileRel, nextRawDoc);
+    if (!reparsed) return;
+    setGridDocs((prev) =>
+      prev.map((g) => (g.fileRel === fileRel ? { ...g, map: reparsed, rawDoc: nextRawDoc } : g))
+    );
+  };
+
+  const handleSavedSceneDoc = (fileRel: string, nextRawDoc: unknown) => {
+    const reparsed = parseSceneDocument(fileRel, nextRawDoc);
+    if (!reparsed) return;
+    setSceneDocs((prev) =>
+      prev.map((s) => (s.fileRel === fileRel ? { ...s, scene: reparsed, rawDoc: nextRawDoc } : s))
+    );
+  };
+
+  const debugState = bevyApi.snapshot?.debug;
+  const telemetry = bevyApi.telemetry;
+  const anyDebugOn = Boolean(debugState?.paused || debugState?.show_gizmos || debugState?.god_mode);
+  const hiddenLayerCount = Object.values(visibleLayers).filter((v) => !v).length;
+
+  const telemetryPolylinePoints = useMemo(() => {
+    if (!telemetry?.breadcrumbs?.length) return '';
+    return telemetry.breadcrumbs.map((b) => `${b.x - bounds.minX},${bounds.maxY - b.y}`).join(' ');
+  }, [telemetry, bounds]);
+
+  // Delegate to 3D Scene / 2D Freeform Scene / 2D Grid views
+  if (selectedSceneDoc) {
+    if (selectedSceneDoc.scene.dimension === '3d') {
+      return (
+        <React.Suspense
+          fallback={<div style={{ padding: 24, color: 'var(--text-muted)' }}>Loading 3D Scene viewport…</div>}
+        >
+          <Scene3DView
+            fileRel={selectedSceneDoc.fileRel}
+            initialRawDoc={selectedSceneDoc.rawDoc}
+            codecKind={selectedSceneDoc.codecKind}
+            allMapOptions={allMapOptions}
+            activeMapKey={`scene::${selectedSceneDoc.fileRel}`}
+            onSelectMapKey={handleSelectMapKey}
+            onSavedRawDoc={handleSavedSceneDoc}
+            ledgerApi={ledgerApi}
+            bevyApi={bevyApi}
+            onCopySetupPrompt={() => void handleCopySetup()}
+            copiedPrompt={copiedPrompt}
+          />
+        </React.Suspense>
+      );
+    }
+    return (
+      <Scene2DView
+        fileRel={selectedSceneDoc.fileRel}
+        initialRawDoc={selectedSceneDoc.rawDoc}
+        codecKind={selectedSceneDoc.codecKind}
+        allMapOptions={allMapOptions}
+        activeMapKey={`scene::${selectedSceneDoc.fileRel}`}
+        onSelectMapKey={handleSelectMapKey}
+        onSavedRawDoc={handleSavedSceneDoc}
+        ledgerApi={ledgerApi}
+        bevyApi={bevyApi}
+        onCopySetupPrompt={() => void handleCopySetup()}
+        copiedPrompt={copiedPrompt}
+      />
+    );
+  }
+
+  if (selectedGridDoc) {
+    return (
+      <WorldGridView
+        fileRel={selectedGridDoc.fileRel}
+        initialRawDoc={selectedGridDoc.rawDoc}
+        codecKind={selectedGridDoc.codecKind}
+        allMapOptions={allMapOptions}
+        activeMapKey={`grid::${selectedGridDoc.fileRel}`}
+        onSelectMapKey={handleSelectMapKey}
+        onSavedRawDoc={handleSavedGridDoc}
+        ledgerApi={ledgerApi}
+        bevyApi={bevyApi}
+        jumpDefaults={jumpDefaults}
+        onCopySetupPrompt={() => void handleCopySetup()}
+        copiedPrompt={copiedPrompt}
+      />
+    );
+  }
 
   const dropPinAtWorld = async (x: number, y: number) => {
     if (!level) return;
@@ -348,12 +855,32 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
     setSelected({ kind: 'pin', id, pin: newPin });
   };
 
+  const handleFocusCamera = async (x: number, y: number, targetZoom = 0.65) => {
+    const ok = await bevyApi.teleportCamera(x, y, targetZoom);
+    setStatusNote(ok ? `Camera focused (${Math.round(x)}, ${Math.round(y)})` : 'Start the game (Play) to focus live camera');
+  };
+
+  const handleMovePlayer = async (x: number, y: number) => {
+    const ok = await bevyApi.teleportPlayer(x, y);
+    setStatusNote(ok ? `Player moved to (${Math.round(x)}, ${Math.round(y)})` : 'Start the game (Play) to move player');
+  };
+
+  const handleTakeScreenshot = async (name: string, x?: number, y?: number, targetZoom = 0.65) => {
+    const rel = await bevyApi.captureView(name, x, y, targetZoom);
+    if (rel) {
+      window.setTimeout(async () => {
+        await loadLevels();
+        setActiveCaptureUrl(`/api/files/capture/${encodeURIComponent(rel)}?t=${Date.now()}`);
+        setStatusNote(`Saved screenshot: ${name}`);
+      }, 650);
+    } else {
+      setStatusNote('Start the game or click Take Screenshots in the bottom bar');
+    }
+  };
+
   const openMapContextMenu = (e: React.MouseEvent<SVGSVGElement>) => {
     if (!level) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const sx = ((e.clientX - rect.left) / rect.width) * bounds.w;
-    const sy = ((e.clientY - rect.top) / rect.height) * bounds.h;
-    const { x, y } = toWorld(sx, sy);
+    const { x, y } = clientToWorld(e.clientX, e.clientY);
     const hit = findRoomAt(x, y);
     ctxMenu.openMenu(
       e,
@@ -432,16 +959,39 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
 
   const openEntityContextMenu = (e: React.MouseEvent, ent: MapEntityItem) => {
     if (!level) return;
-    setSelected({ kind: 'entity', entity: ent });
+    setSelected({ kind: 'entity', entityKind: ent.kind, id: ent.id });
     const key = entityReviewKey(level.id, ent.kind, ent.id);
     const curStatus = ledgerApi.ledger.level_entity_reviews[key]?.status || 'unreviewed';
     ctxMenu.openMenu(
       e,
       [
+        ...(ent.kind !== 'player_spawn'
+          ? [
+              {
+                id: 'dup',
+                label: 'Duplicate (Cmd+D)',
+                onSelect: () => {
+                  const { next, newId } = duplicateBlueprintEntity(level, ent.kind, ent.id, snapStep);
+                  commitRoom(next);
+                  setSelected({ kind: 'entity', entityKind: ent.kind, id: newId });
+                },
+              },
+              {
+                id: 'del',
+                label: 'Delete Entity',
+                danger: true,
+                onSelect: () => {
+                  commitRoom(deleteBlueprintEntity(level, ent.kind, ent.id));
+                  setSelected(null);
+                },
+              },
+            ]
+          : []),
         {
           id: 'approve',
           label: 'Approve',
           checked: curStatus === 'approved',
+          separatorBefore: ent.kind !== 'player_spawn',
           onSelect: () => ledgerApi.setLevelEntityVerdict({ key, status: 'approved' }),
         },
         {
@@ -476,80 +1026,44 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
 
   const handleSvgClick = async (e: React.MouseEvent<SVGSVGElement>) => {
     if (!level || (!pinMode && !e.shiftKey)) return;
-    const svg = e.currentTarget;
-    const rect = svg.getBoundingClientRect();
-    const sx = ((e.clientX - rect.left) / rect.width) * bounds.w;
-    const sy = ((e.clientY - rect.top) / rect.height) * bounds.h;
-    const { x, y } = toWorld(sx, sy);
-    const hit = findRoomAt(x, y);
-    const id = `pin_${Date.now().toString(36)}`;
-    const newPin: LevelPin = {
-      id,
-      level: level.id,
-      room_id: hit.id,
-      x,
-      y,
-      elevation: hit.elevation,
-      status: 'open',
-      category: 'layout',
-      note: '',
-      updated_at: new Date().toISOString(),
-    };
-    await ledgerApi.saveLevelPin(newPin);
-    setSelected({ kind: 'pin', id, pin: newPin });
+    const { x, y } = clientToWorld(e.clientX, e.clientY);
+    await dropPinAtWorld(x, y);
     setPinMode(false);
   };
 
-  const handleFocusCamera = async (x: number, y: number, targetZoom = 0.65) => {
-    const ok = await bevyApi.teleportCamera(x, y, targetZoom);
-    setStatusNote(ok ? `Camera focused (${Math.round(x)}, ${Math.round(y)})` : 'Start the game (Play) to focus live camera');
-  };
-
-  const handleMovePlayer = async (x: number, y: number) => {
-    const ok = await bevyApi.teleportPlayer(x, y);
-    setStatusNote(ok ? `Player moved to (${Math.round(x)}, ${Math.round(y)})` : 'Start the game (Play) to move player');
-  };
-
-  const handleTakeScreenshot = async (name: string, x?: number, y?: number, targetZoom = 0.65) => {
-    const rel = await bevyApi.captureView(name, x, y, targetZoom);
-    if (rel) {
-      window.setTimeout(async () => {
-        await loadLevels();
-        setActiveCaptureUrl(`/api/files/capture/${encodeURIComponent(rel)}?t=${Date.now()}`);
-        setStatusNote(`Saved screenshot: ${name}`);
-      }, 650);
-    } else {
-      setStatusNote('Start the game or click Take Screenshots in the bottom bar');
-    }
-  };
-
-  const debugState = bevyApi.snapshot?.debug;
-  const telemetry = bevyApi.telemetry;
-  const anyDebugOn = Boolean(debugState?.paused || debugState?.show_gizmos || debugState?.god_mode);
-  const hiddenLayerCount = Object.values(visibleLayers).filter((v) => !v).length;
-
-  const telemetryPolylinePoints = useMemo(() => {
-    if (!telemetry?.breadcrumbs?.length) return '';
-    return telemetry.breadcrumbs.map((b) => `${toSvgX(b.x)},${toSvgY(b.y)}`).join(' ');
-  }, [telemetry, bounds]);
+  if (loaded && levels.length === 0 && gridDocs.length === 0 && sceneDocs.length === 0) {
+    return (
+      <LabEmptyState
+        title="World & Scene — No Scenes or Maps Found"
+        description="Edit object positions, rotations, scales, and basic properties directly in 2D (tilemaps, hex/square grids, room blueprints, freeform 2D) or 3D scenes (.glb + transform gizmos) with optional live preview in your running game."
+        expectedPath={setupBundle.expectedPath}
+        contractDoc={setupBundle.contractDocRel}
+        hint={loadHint}
+        wiringPrompt={setupBundle.primaryPrompt}
+        promptActions={setupBundle.actions}
+        onOpenTuning={() => onSelectTab('tuning')}
+        onOpenSettings={() => onSelectTab('pipeline')}
+      />
+    );
+  }
 
   const leftPane = (
     <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 12, height: '100%' }}>
       <div>
         <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
-          Areas
+          Scenes &amp; Maps ({allMapOptions.length})
         </div>
-        {levels.map((l) => (
+        {allMapOptions.map((opt) => (
           <button
-            key={l.path}
-            className={l.path === selectedPath ? 'active' : 'ghost'}
-            onClick={() => {
-              setSelectedPath(l.path);
-              setSelected(null);
-            }}
-            style={{ width: '100%', justifyContent: 'space-between', padding: '6px 8px', marginBottom: 3 }}
+            key={opt.key}
+            className={opt.key === (activeMapKey || (activeLevelRec ? `room::${activeLevelRec.path}` : '')) ? 'active' : 'ghost'}
+            onClick={() => handleSelectMapKey(opt.key)}
+            style={{ width: '100%', justifyContent: 'space-between', padding: '6px 8px', marginBottom: 3, fontSize: 12 }}
           >
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.data.name}</span>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{opt.label}</span>
+            <span className="pill pill-unreviewed" style={{ fontSize: 9 }}>
+              {opt.kindBadge}
+            </span>
           </button>
         ))}
       </div>
@@ -578,22 +1092,20 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
           />
           <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
             {filteredEntities.map((ent) => {
-              const isSel =
-                selected?.kind === 'entity' &&
-                selected.entity.kind === ent.kind &&
-                selected.entity.id === ent.id;
+              const isSel = selected?.kind === 'entity' && selected.entityKind === ent.kind && selected.id === ent.id;
               const rev = ledgerApi.ledger.level_entity_reviews[entityReviewKey(level.id, ent.kind, ent.id)];
               return (
                 <button
                   key={`${ent.kind}-${ent.id}`}
+                  data-testid={`scene-outliner-${ent.id}`}
                   className={isSel ? 'active' : 'ghost'}
-                  onClick={() => setSelected({ kind: 'entity', entity: ent })}
+                  onClick={() => selectEntityById(ent.kind, ent.id)}
                   onContextMenu={(e) => openEntityContextMenu(e, ent)}
                   style={{ justifyContent: 'space-between', textAlign: 'left', padding: '5px 8px' }}
                 >
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12 }}>
                     <span style={{ fontSize: 10, color: 'var(--text-muted)', marginRight: 6, textTransform: 'capitalize' }}>
-                      {ent.kind === 'torch' ? 'light' : ent.kind === 'spawn' ? 'enemy' : ent.kind}
+                      {ent.kind === 'torch' ? 'light' : ent.kind === 'spawn' ? 'enemy' : ent.kind === 'player_spawn' ? 'start' : ent.kind}
                     </span>
                     {ent.label}
                   </span>
@@ -663,6 +1175,13 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
     </div>
   );
 
+  const getDragXY = (kind: EntityKind, id: string, fallbackX: number, fallbackY: number, sub?: 'lever') => {
+    if (dragState && dragState.kind === kind && dragState.id === id && dragState.sub === sub) {
+      return { x: dragState.x, y: dragState.y };
+    }
+    return { x: fallbackX, y: fallbackY };
+  };
+
   const centerPane = level ? (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', position: 'relative' }}>
       <CanvasStage
@@ -672,6 +1191,33 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
         onZoomChange={setZoom}
         leftToolbar={
           <>
+            <button
+              className={!pinMode ? 'active' : 'ghost'}
+              onClick={() => setPinMode(false)}
+              style={{ padding: '4px 8px', fontSize: 11.5 }}
+              title="Drag objects directly or nudge with Arrow keys (W)"
+            >
+              Move (W)
+            </button>
+
+            <button
+              className={pinMode ? 'primary' : 'ghost'}
+              onClick={() => setPinMode((v) => !v)}
+              style={{ padding: '4px 8px', fontSize: 11.5 }}
+              title="Click on the map (or Shift+Click anytime) to place a spatial note (P)"
+            >
+              {pinMode ? 'Click Map to Pin…' : '+ Pin (P)'}
+            </button>
+
+            <button
+              className={snapOn ? 'active' : 'ghost'}
+              onClick={() => setSnapOn((v) => !v)}
+              style={{ padding: '4px 7px', fontSize: 11 }}
+              title="Toggle grid snap (hold Shift while dragging to temporarily invert)"
+            >
+              Snap {snapOn ? `${snapStep}px` : 'Off'}
+            </button>
+
             <PopoverMenu
               label={hiddenLayerCount > 0 ? `Layers (${LAYER_LABELS.length - hiddenLayerCount}/${LAYER_LABELS.length})` : 'Layers'}
               active={hiddenLayerCount > 0 || elevationFilter !== 'all'}
@@ -715,20 +1261,8 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
                     key={key}
                     style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, cursor: 'pointer' }}
                   >
-                    <input
-                      type="checkbox"
-                      checked={visibleLayers[key]}
-                      onChange={() => toggleLayer(key)}
-                    />
-                    <span
-                      style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: '50%',
-                        background: color,
-                        display: 'inline-block',
-                      }}
-                    />
+                    <input type="checkbox" checked={visibleLayers[key]} onChange={() => toggleLayer(key)} />
+                    <span style={{ width: 8, height: 8, borderRadius: '50%', background: color, display: 'inline-block' }} />
                     <span>{label}</span>
                   </label>
                 ))}
@@ -810,43 +1344,78 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
               </div>
             </PopoverMenu>
 
-            <button
-              className={pinMode ? 'primary' : 'ghost'}
-              onClick={() => setPinMode((v) => !v)}
-              style={{ padding: '4px 8px', fontSize: 12 }}
-              title="Click on the map (or Shift+Click anytime) to place a spatial note"
-            >
-              {pinMode ? 'Click Map to Place Pin…' : '+ Drop Pin'}
-            </button>
-
             {statusNote && (
-              <span style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 6, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <span style={{ fontSize: 11, color: 'var(--status-approved)', marginLeft: 4 }}>
                 {statusNote}
               </span>
             )}
           </>
         }
         toolbarExtra={
-          level.camera_bookmarks.length > 0 ? (
-            <PopoverMenu label="Cameras" align="right" width={190}>
-              <div style={{ fontSize: 10, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-                Focus Camera On
-              </div>
-              {level.camera_bookmarks.map((bm) => (
-                <button
-                  key={bm.name}
-                  className="ghost"
-                  onClick={() => void handleFocusCamera(bm.x, bm.y, bm.zoom)}
-                  style={{ justifyContent: 'flex-start', fontSize: 12, textTransform: 'capitalize' }}
-                >
-                  {bm.name.replace(/_/g, ' ')}
-                </button>
-              ))}
-            </PopoverMenu>
-          ) : null
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <button
+              type="button"
+              className="ghost"
+              disabled={roomUndo.past.length === 0}
+              onClick={() => setRoomUndo((p) => undoStep(p))}
+              style={{ fontSize: 11, padding: '3px 6px' }}
+              title="Undo (Cmd+Z)"
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              className="ghost"
+              disabled={roomUndo.future.length === 0}
+              onClick={() => setRoomUndo((p) => redoStep(p))}
+              style={{ fontSize: 11, padding: '3px 6px' }}
+              title="Redo (Cmd+Shift+Z)"
+            >
+              Redo
+            </button>
+            {isRoomDirty && (
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => setRoomUndo(createUndoState<LevelDef | null>(savedRoomSnapshot))}
+                style={{ fontSize: 11, padding: '3px 6px' }}
+              >
+                Revert
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="scene-save-btn"
+              className={isRoomDirty ? 'primary' : ''}
+              disabled={!isRoomDirty || savingRoom}
+              onClick={() => void handleSaveRoom()}
+              style={{ fontSize: 11.5, padding: '3px 10px' }}
+              title="Save directly to level file (Cmd+S)"
+            >
+              {savingRoom ? 'Saving…' : isRoomDirty ? 'Save*' : 'Saved'}
+            </button>
+            {level.camera_bookmarks.length > 0 && (
+              <PopoverMenu label="Cameras" align="right" width={190}>
+                <div style={{ fontSize: 10, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
+                  Focus Camera On
+                </div>
+                {level.camera_bookmarks.map((bm) => (
+                  <button
+                    key={bm.name}
+                    className="ghost"
+                    onClick={() => void handleFocusCamera(bm.x, bm.y, bm.zoom)}
+                    style={{ justifyContent: 'flex-start', fontSize: 12, textTransform: 'capitalize' }}
+                  >
+                    {bm.name.replace(/_/g, ' ')}
+                  </button>
+                ))}
+              </PopoverMenu>
+            )}
+          </div>
         }
       >
         <svg
+          ref={svgRef}
           width={Math.min(640, Math.round(bounds.w * 0.6))}
           height={Math.min(460, Math.round(bounds.h * 0.6))}
           viewBox={`0 0 ${bounds.w} ${bounds.h}`}
@@ -856,7 +1425,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
             background: '#0a0c10',
             border: '1px solid var(--border-subtle)',
             borderRadius: 8,
-            cursor: pinMode ? 'crosshair' : 'pointer',
+            cursor: pinMode ? 'crosshair' : 'default',
           }}
         >
           {/* Rooms */}
@@ -865,16 +1434,14 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
               .filter((r) => elevationFilter === 'all' || r.elevation === elevationFilter)
               .sort((a, b) => a.elevation - b.elevation)
               .map((r) => {
-                const isSel =
-                  selected?.kind === 'entity' &&
-                  selected.entity.kind === 'room' &&
-                  selected.entity.id === r.id;
+                const pos = getDragXY('room', r.id, r.x, r.y);
+                const isSel = selected?.kind === 'entity' && selected.entityKind === 'room' && selected.id === r.id;
                 const rev = ledgerApi.ledger.level_entity_reviews[entityReviewKey(level.id, 'room', r.id)];
                 return (
                   <rect
                     key={r.id}
-                    x={toSvgX(r.x)}
-                    y={toSvgY(r.y + r.height)}
+                    x={toSvgX(pos.x)}
+                    y={toSvgY(pos.y + r.height)}
                     width={r.width}
                     height={r.height}
                     fill={r.elevation > 0 ? 'rgba(240, 136, 62, 0.18)' : 'rgba(104, 116, 139, 0.18)'}
@@ -882,17 +1449,14 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
                       isSel
                         ? '#f0883e'
                         : rev && rev.status !== 'unreviewed'
-                        ? '#58d1eb'
-                        : r.elevation > 0
-                        ? '#d29922'
-                        : '#3e475c'
+                          ? '#58d1eb'
+                          : r.elevation > 0
+                            ? '#d29922'
+                            : '#3e475c'
                     }
                     strokeWidth={isSel ? 4 : 2}
-                    onClick={(e) => {
-                      if (pinMode || e.shiftKey) return;
-                      e.stopPropagation();
-                      selectEntityById('room', r.id);
-                    }}
+                    style={{ cursor: pinMode ? 'crosshair' : 'grab' }}
+                    onPointerDown={(e) => startRoomEntityDrag(e, 'room', r.id, r.x, r.y)}
                   />
                 );
               })}
@@ -900,115 +1464,117 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
           {/* Walls */}
           {visibleLayers.wall &&
             level.walls.map((w) => {
-              const isSel =
-                selected?.kind === 'entity' &&
-                selected.entity.kind === 'wall' &&
-                selected.entity.id === w.id;
+              const pos = getDragXY('wall', w.id, w.x, w.y);
+              const isSel = selected?.kind === 'entity' && selected.entityKind === 'wall' && selected.id === w.id;
               return (
                 <rect
                   key={w.id}
-                  x={toSvgX(w.x)}
-                  y={toSvgY(w.y + w.height)}
+                  x={toSvgX(pos.x)}
+                  y={toSvgY(pos.y + w.height)}
                   width={w.width}
                   height={w.height}
                   fill="#262c3a"
                   stroke={isSel ? '#58d1eb' : '#161922'}
                   strokeWidth={isSel ? 3 : 1}
-                  onClick={(e) => {
-                    if (pinMode || e.shiftKey) return;
-                    e.stopPropagation();
-                    selectEntityById('wall', w.id);
-                  }}
+                  style={{ cursor: pinMode ? 'crosshair' : 'grab' }}
+                  onPointerDown={(e) => startRoomEntityDrag(e, 'wall', w.id, w.x, w.y)}
                 />
               );
             })}
 
           {/* Gates */}
           {visibleLayers.gate &&
-            level.gates.map((g) => (
-              <g
-                key={g.id}
-                onClick={(e) => {
-                  if (pinMode || e.shiftKey) return;
-                  e.stopPropagation();
-                  selectEntityById('gate', g.id);
-                }}
-              >
-                <rect
-                  x={toSvgX(g.x)}
-                  y={toSvgY(g.y + g.height)}
-                  width={g.width}
-                  height={g.height}
-                  fill="rgba(227, 179, 65, 0.52)"
-                  stroke="#e3b341"
-                  strokeWidth={2}
-                />
-                <line
-                  x1={toSvgX(g.x + g.width / 2)}
-                  y1={toSvgY(g.y + g.height / 2)}
-                  x2={toSvgX(g.lever_x)}
-                  y2={toSvgY(g.lever_y)}
-                  stroke="#e3b341"
-                  strokeDasharray="6 4"
-                  strokeWidth={2}
-                />
-                <circle cx={toSvgX(g.lever_x)} cy={toSvgY(g.lever_y)} r={8} fill="#e3b341" />
-              </g>
-            ))}
+            level.gates.map((g) => {
+              const pos = getDragXY('gate', g.id, g.x, g.y);
+              const lever = getDragXY('gate', g.id, g.lever_x, g.lever_y, 'lever');
+              const isSel = selected?.kind === 'entity' && selected.entityKind === 'gate' && selected.id === g.id;
+              return (
+                <g key={g.id}>
+                  <rect
+                    x={toSvgX(pos.x)}
+                    y={toSvgY(pos.y + g.height)}
+                    width={g.width}
+                    height={g.height}
+                    fill="rgba(227, 179, 65, 0.52)"
+                    stroke={isSel ? '#ffffff' : '#e3b341'}
+                    strokeWidth={isSel ? 3 : 2}
+                    style={{ cursor: pinMode ? 'crosshair' : 'grab' }}
+                    onPointerDown={(e) => startRoomEntityDrag(e, 'gate', g.id, g.x, g.y)}
+                  />
+                  <line
+                    x1={toSvgX(pos.x + g.width / 2)}
+                    y1={toSvgY(pos.y + g.height / 2)}
+                    x2={toSvgX(lever.x)}
+                    y2={toSvgY(lever.y)}
+                    stroke="#e3b341"
+                    strokeDasharray="6 4"
+                    strokeWidth={2}
+                    pointerEvents="none"
+                  />
+                  <circle
+                    cx={toSvgX(lever.x)}
+                    cy={toSvgY(lever.y)}
+                    r={9}
+                    fill="#e3b341"
+                    stroke={isSel ? '#ffffff' : '#0a0c10'}
+                    strokeWidth={2}
+                    style={{ cursor: pinMode ? 'crosshair' : 'grab' }}
+                    onPointerDown={(e) => startRoomEntityDrag(e, 'gate', g.id, g.lever_x, g.lever_y, 'lever')}
+                  />
+                </g>
+              );
+            })}
 
           {/* Secrets */}
           {visibleLayers.secret &&
-            level.secret_walls.map((sw) => (
-              <rect
-                key={sw.id}
-                x={toSvgX(sw.x)}
-                y={toSvgY(sw.y + sw.height)}
-                width={sw.width}
-                height={sw.height}
-                fill="rgba(88, 209, 235, 0.32)"
-                stroke="#58d1eb"
-                strokeDasharray="5 3"
-                strokeWidth={2.5}
-                onClick={(e) => {
-                  if (pinMode || e.shiftKey) return;
-                  e.stopPropagation();
-                  selectEntityById('secret', sw.id);
-                }}
-              />
-            ))}
+            level.secret_walls.map((sw) => {
+              const pos = getDragXY('secret', sw.id, sw.x, sw.y);
+              const isSel = selected?.kind === 'entity' && selected.entityKind === 'secret' && selected.id === sw.id;
+              return (
+                <rect
+                  key={sw.id}
+                  x={toSvgX(pos.x)}
+                  y={toSvgY(pos.y + sw.height)}
+                  width={sw.width}
+                  height={sw.height}
+                  fill="rgba(88, 209, 235, 0.32)"
+                  stroke={isSel ? '#ffffff' : '#58d1eb'}
+                  strokeDasharray="5 3"
+                  strokeWidth={isSel ? 3 : 2.5}
+                  style={{ cursor: pinMode ? 'crosshair' : 'grab' }}
+                  onPointerDown={(e) => startRoomEntityDrag(e, 'secret', sw.id, sw.x, sw.y)}
+                />
+              );
+            })}
 
           {/* Lights */}
           {visibleLayers.torch &&
             level.torches.map((t) => {
-              const isSel =
-                selected?.kind === 'entity' &&
-                selected.entity.kind === 'torch' &&
-                selected.entity.id === t.id;
+              const pos = getDragXY('torch', t.id, t.x, t.y);
+              const isSel = selected?.kind === 'entity' && selected.entityKind === 'torch' && selected.id === t.id;
               const rev = ledgerApi.ledger.level_entity_reviews[entityReviewKey(level.id, 'torch', t.id)];
               return (
                 <g
                   key={t.id}
-                  onClick={(e) => {
-                    if (pinMode || e.shiftKey) return;
-                    e.stopPropagation();
-                    selectEntityById('torch', t.id);
-                  }}
+                  style={{ cursor: pinMode ? 'crosshair' : 'grab' }}
+                  onPointerDown={(e) => startRoomEntityDrag(e, 'torch', t.id, t.x, t.y)}
                 >
                   <circle
-                    cx={toSvgX(t.x)}
-                    cy={toSvgY(t.y)}
+                    cx={toSvgX(pos.x)}
+                    cy={toSvgY(pos.y)}
                     r={t.radius * 0.4}
                     fill="rgba(255, 148, 56, 0.10)"
                     stroke={isSel ? '#ffffff' : 'rgba(255, 148, 56, 0.30)'}
                     strokeWidth={isSel ? 2 : 1}
+                    pointerEvents="none"
                   />
                   <circle
-                    cx={toSvgX(t.x)}
-                    cy={toSvgY(t.y)}
-                    r={7}
+                    cx={toSvgX(pos.x)}
+                    cy={toSvgY(pos.y)}
+                    r={isSel ? 10 : 7.5}
                     fill="#ff9438"
-                    stroke={rev && rev.status !== 'unreviewed' ? '#58d1eb' : '#0a0c10'}
-                    strokeWidth={2}
+                    stroke={isSel ? '#ffffff' : rev && rev.status !== 'unreviewed' ? '#58d1eb' : '#0a0c10'}
+                    strokeWidth={2.2}
                   />
                 </g>
               );
@@ -1017,26 +1583,21 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
           {/* Pickups */}
           {visibleLayers.pickup &&
             level.pickups.map((pk) => {
-              const isSel =
-                selected?.kind === 'entity' &&
-                selected.entity.kind === 'pickup' &&
-                selected.entity.id === pk.id;
+              const pos = getDragXY('pickup', pk.id, pk.x, pk.y);
+              const isSel = selected?.kind === 'entity' && selected.entityKind === 'pickup' && selected.id === pk.id;
               return (
                 <rect
                   key={pk.id}
-                  x={toSvgX(pk.x) - 8}
-                  y={toSvgY(pk.y) - 8}
+                  x={toSvgX(pos.x) - 8}
+                  y={toSvgY(pos.y) - 8}
                   width={16}
                   height={16}
                   rx={3}
                   fill="#a371f7"
                   stroke={isSel ? '#fff' : '#0a0c10'}
-                  strokeWidth={2}
-                  onClick={(e) => {
-                    if (pinMode || e.shiftKey) return;
-                    e.stopPropagation();
-                    selectEntityById('pickup', pk.id);
-                  }}
+                  strokeWidth={isSel ? 3 : 2}
+                  style={{ cursor: pinMode ? 'crosshair' : 'grab' }}
+                  onPointerDown={(e) => startRoomEntityDrag(e, 'pickup', pk.id, pk.x, pk.y)}
                 />
               );
             })}
@@ -1044,34 +1605,30 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
           {/* Enemies */}
           {visibleLayers.spawn &&
             level.spawns.map((sp) => {
-              const isSel =
-                selected?.kind === 'entity' &&
-                selected.entity.kind === 'spawn' &&
-                selected.entity.id === sp.id;
+              const pos = getDragXY('spawn', sp.id, sp.x, sp.y);
+              const isSel = selected?.kind === 'entity' && selected.entityKind === 'spawn' && selected.id === sp.id;
               const rev = ledgerApi.ledger.level_entity_reviews[entityReviewKey(level.id, 'spawn', sp.id)];
               return (
                 <g
                   key={sp.id}
-                  onClick={(e) => {
-                    if (pinMode || e.shiftKey) return;
-                    e.stopPropagation();
-                    selectEntityById('spawn', sp.id);
-                  }}
+                  style={{ cursor: pinMode ? 'crosshair' : 'grab' }}
+                  onPointerDown={(e) => startRoomEntityDrag(e, 'spawn', sp.id, sp.x, sp.y)}
                 >
                   <circle
-                    cx={toSvgX(sp.x)}
-                    cy={toSvgY(sp.y)}
+                    cx={toSvgX(pos.x)}
+                    cy={toSvgY(pos.y)}
                     r={11}
                     fill="#f85149"
                     stroke={isSel ? '#ffd43b' : rev && rev.status !== 'unreviewed' ? '#58d1eb' : '#fff'}
                     strokeWidth={isSel ? 3 : 2}
                   />
                   <text
-                    x={toSvgX(sp.x) + 14}
-                    y={toSvgY(sp.y) + 4}
+                    x={toSvgX(pos.x) + 14}
+                    y={toSvgY(pos.y) + 4}
                     fill="#ffb4af"
                     fontSize="12"
                     fontFamily="sans-serif"
+                    pointerEvents="none"
                   >
                     {sp.enemy_id.replace(/_/g, ' ')}
                   </text>
@@ -1079,15 +1636,23 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
               );
             })}
 
-          {/* Player Spawn */}
-          <circle
-            cx={toSvgX(level.player_spawn.x)}
-            cy={toSvgY(level.player_spawn.y)}
-            r={10}
-            fill="#3fb950"
-            stroke="#ffffff"
-            strokeWidth={2}
-          />
+          {/* Player Spawn (draggable!) */}
+          {(() => {
+            const p = getDragXY('player_spawn', 'player_spawn', level.player_spawn.x, level.player_spawn.y);
+            const isSel = selected?.kind === 'entity' && selected.entityKind === 'player_spawn';
+            return (
+              <circle
+                cx={toSvgX(p.x)}
+                cy={toSvgY(p.y)}
+                r={isSel ? 12 : 10}
+                fill="#3fb950"
+                stroke="#ffffff"
+                strokeWidth={isSel ? 3 : 2}
+                style={{ cursor: pinMode ? 'crosshair' : 'grab' }}
+                onPointerDown={(e) => startRoomEntityDrag(e, 'player_spawn', 'player_spawn', level.player_spawn.x, level.player_spawn.y)}
+              />
+            );
+          })()}
 
           {/* Playtest Trail */}
           {visibleLayers.telemetry && telemetry && (
@@ -1138,12 +1703,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
                 stroke="#58d1eb"
                 strokeWidth={3}
               />
-              <circle
-                cx={toSvgX(bevyApi.snapshot.camera.x)}
-                cy={toSvgY(bevyApi.snapshot.camera.y)}
-                r={5}
-                fill="#58d1eb"
-              />
+              <circle cx={toSvgX(bevyApi.snapshot.camera.x)} cy={toSvgY(bevyApi.snapshot.camera.y)} r={5} fill="#58d1eb" />
             </g>
           )}
 
@@ -1152,20 +1712,23 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
             <g pointerEvents="none">
               {level.rooms
                 .filter((r) => elevationFilter === 'all' || r.elevation === elevationFilter)
-                .map((r) => (
-                  <text
-                    key={`lbl_${r.id}`}
-                    x={toSvgX(r.x) + (r.elevation > 0 ? 10 : 40)}
-                    y={toSvgY(r.y + r.height) + (r.elevation > 0 ? 18 : 50)}
-                    fill={r.elevation > 0 ? '#ffd09b' : '#dbe5f7'}
-                    fontSize="13"
-                    fontWeight="600"
-                    fontFamily="sans-serif"
-                    style={{ paintOrder: 'stroke', stroke: '#0a0c10', strokeWidth: 3 }}
-                  >
-                    {r.name}
-                  </text>
-                ))}
+                .map((r) => {
+                  const pos = getDragXY('room', r.id, r.x, r.y);
+                  return (
+                    <text
+                      key={`lbl_${r.id}`}
+                      x={toSvgX(pos.x) + (r.elevation > 0 ? 10 : 40)}
+                      y={toSvgY(pos.y + r.height) + (r.elevation > 0 ? 18 : 50)}
+                      fill={r.elevation > 0 ? '#ffd09b' : '#dbe5f7'}
+                      fontSize="13"
+                      fontWeight="600"
+                      fontFamily="sans-serif"
+                      style={{ paintOrder: 'stroke', stroke: '#0a0c10', strokeWidth: 3 }}
+                    >
+                      {r.name}
+                    </text>
+                  );
+                })}
             </g>
           )}
 
@@ -1202,9 +1765,9 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
   );
 
   const selectedEntityRev =
-    level && selected?.kind === 'entity'
+    level && selectedEntityItem
       ? ledgerApi.ledger.level_entity_reviews[
-          entityReviewKey(level.id, selected.entity.kind, selected.entity.id)
+          entityReviewKey(level.id, selectedEntityItem.kind, selectedEntityItem.id)
         ] || { status: 'unreviewed' as const, tags: [], note: '', updated_at: '' }
       : null;
 
@@ -1249,9 +1812,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
             />
           </label>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <button onClick={() => void handleFocusCamera(selected.pin.x, selected.pin.y, 0.55)}>
-              Focus Camera
-            </button>
+            <button onClick={() => void handleFocusCamera(selected.pin.x, selected.pin.y, 0.55)}>Focus Camera</button>
             <button disabled={!bevyApi.connected} onClick={() => void handleMovePlayer(selected.pin.x, selected.pin.y)}>
               Move Player Here
             </button>
@@ -1279,71 +1840,102 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
             </button>
           </div>
         </div>
-      ) : selected?.kind === 'entity' && level && selectedEntityRev ? (
-        <VerdictPanel
-          title={selected.entity.label}
-          subtitle={`${selected.entity.kind === 'torch' ? 'Light' : selected.entity.kind === 'spawn' ? 'Enemy' : selected.entity.kind} · ${
-            selected.entity.elevation > 0 ? 'Raised floor' : 'Ground floor'
-          }`}
-          modality="level_entity"
-          showTargetTier={false}
-          status={selectedEntityRev.status}
-          tags={selectedEntityRev.tags}
-          note={selectedEntityRev.note}
-          onChange={(patch) =>
-            void ledgerApi.setLevelEntityVerdict({
-              key: entityReviewKey(level.id, selected.entity.kind, selected.entity.id),
-              ...patch,
-            })
-          }
-          extra={
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <button
-                  onClick={() => void handleFocusCamera(selected.entity.x, selected.entity.y, 0.6)}
-                >
-                  Focus Camera
-                </button>
-                <button
-                  disabled={!bevyApi.connected}
-                  onClick={() => void handleMovePlayer(selected.entity.x, selected.entity.y)}
-                >
-                  Move Player Here
-                </button>
-                <button
-                  onClick={() =>
-                    void handleTakeScreenshot(
-                      `inspect_${selected.entity.id}`,
-                      selected.entity.x,
-                      selected.entity.y,
-                      0.6
-                    )
+      ) : selectedEntityItem && level && selectedEntityRev ? (
+        <div style={{ display: 'flex', flexDirection: 'column' }}>
+          <ObjectPropertyEditor
+            title={selectedEntityItem.label}
+            subtitle={`${selectedEntityItem.kind === 'torch' ? 'Light' : selectedEntityItem.kind === 'spawn' ? 'Enemy' : selectedEntityItem.kind} · ${
+              selectedEntityItem.elevation > 0 ? 'Raised floor' : 'Ground floor'
+            }`}
+            dimension="2d"
+            editable={true}
+            position={[selectedEntityItem.x, selectedEntityItem.y]}
+            positionStep={snapOn ? snapStep : 1}
+            rectSize={
+              typeof selectedEntityItem.width === 'number' && typeof selectedEntityItem.height === 'number'
+                ? { width: selectedEntityItem.width, height: selectedEntityItem.height }
+                : undefined
+            }
+            basicProps={extractBasicProperties(selectedEntityItem.data, EXCLUDED_BLUEPRINT_PROPS)}
+            rawObject={selectedEntityItem.data}
+            onPositionChange={(next) =>
+              moveBlueprintEntity(selectedEntityItem.kind, selectedEntityItem.id, next[0] ?? 0, next[1] ?? 0)
+            }
+            onRectSizeChange={(sz) => {
+              const nextLvl = mutateBlueprintEntity(level, selectedEntityItem.kind, selectedEntityItem.id, (obj) => ({
+                ...obj,
+                width: sz.width,
+                height: sz.height,
+              }));
+              commitRoom(nextLvl);
+            }}
+            onPropertyChange={(key, val) => editBlueprintProperty(selectedEntityItem.kind, selectedEntityItem.id, key, val)}
+            onDuplicate={
+              selectedEntityItem.kind !== 'player_spawn'
+                ? () => {
+                    const { next, newId } = duplicateBlueprintEntity(
+                      level,
+                      selectedEntityItem.kind,
+                      selectedEntityItem.id,
+                      snapStep
+                    );
+                    commitRoom(next);
+                    setSelected({ kind: 'entity', entityKind: selectedEntityItem.kind, id: newId });
                   }
-                >
-                  Screenshot
-                </button>
-              </div>
-              <Disclosure title="Technical Details">
-                <pre
-                  className="mono"
-                  style={{
-                    margin: 0,
-                    padding: 8,
-                    background: 'var(--bg-input)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: 5,
-                    fontSize: 10,
-                    overflow: 'auto',
-                    maxHeight: 170,
-                    color: 'var(--text-secondary)',
-                  }}
-                >
-                  {JSON.stringify(selected.entity.data, null, 2)}
-                </pre>
-              </Disclosure>
-            </div>
-          }
-        />
+                : undefined
+            }
+            onDelete={
+              selectedEntityItem.kind !== 'player_spawn'
+                ? () => {
+                    commitRoom(deleteBlueprintEntity(level, selectedEntityItem.kind, selectedEntityItem.id));
+                    setSelected(null);
+                  }
+                : undefined
+            }
+          />
+          <Disclosure title="Review Verdict & Notes for Agent">
+            <VerdictPanel
+              title={selectedEntityItem.label}
+              subtitle="Optional agent handoff note"
+              modality="level_entity"
+              showTargetTier={false}
+              status={selectedEntityRev.status}
+              tags={selectedEntityRev.tags}
+              note={selectedEntityRev.note}
+              onChange={(patch) =>
+                void ledgerApi.setLevelEntityVerdict({
+                  key: entityReviewKey(level.id, selectedEntityItem.kind, selectedEntityItem.id),
+                  ...patch,
+                })
+              }
+              extra={
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button onClick={() => void handleFocusCamera(selectedEntityItem.x, selectedEntityItem.y, 0.6)}>
+                    Focus Camera
+                  </button>
+                  <button
+                    disabled={!bevyApi.connected}
+                    onClick={() => void handleMovePlayer(selectedEntityItem.x, selectedEntityItem.y)}
+                  >
+                    Move Player Here
+                  </button>
+                  <button
+                    onClick={() =>
+                      void handleTakeScreenshot(
+                        `inspect_${selectedEntityItem.id}`,
+                        selectedEntityItem.x,
+                        selectedEntityItem.y,
+                        0.6
+                      )
+                    }
+                  >
+                    Screenshot
+                  </button>
+                </div>
+              }
+            />
+          </Disclosure>
+        </div>
       ) : (
         <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
@@ -1352,6 +1944,10 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
               {level?.name || 'Select an area'}
             </div>
           </div>
+          <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+            Drag any torch, pickup, spawn, gate, lever, wall, or room directly on the map and press{' '}
+            <strong>Save (Cmd+S)</strong>. Live edits stream directly to the running game window.
+          </p>
           <textarea
             rows={5}
             value={(level && ledgerApi.ledger.level_general_feedback?.[level.id]) || ''}
@@ -1401,64 +1997,9 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
     </div>
   );
 
-  const allMapOptions = useMemo(
-    () => [
-      ...levels.map((l) => ({ key: `room::${l.path}`, label: l.data.name || l.path, kindBadge: 'Rooms' })),
-      ...gridMaps.map((g) => ({
-        key: `grid::${g.fileRel}`,
-        label: g.name,
-        kindBadge: g.mode === 'tactical-hex' ? 'Hex' : g.mode === 'tactical-square' ? 'Grid' : 'Tilemap',
-      })),
-    ],
-    [levels, gridMaps]
-  );
-
-  const selectedGridMap = useMemo(() => {
-    if (activeMapKey.startsWith('grid::')) {
-      const rel = activeMapKey.slice('grid::'.length);
-      return gridMaps.find((g) => g.fileRel === rel) || null;
-    }
-    if (levels.length === 0 && gridMaps.length > 0) return gridMaps[0];
-    return null;
-  }, [activeMapKey, gridMaps, levels.length]);
-
-  if (selectedGridMap) {
-    return (
-      <WorldGridView
-        map={selectedGridMap}
-        allMapOptions={allMapOptions}
-        activeMapKey={`grid::${selectedGridMap.fileRel}`}
-        onSelectMapKey={(key) => {
-          setActiveMapKey(key);
-          if (key.startsWith('room::')) setSelectedPath(key.slice('room::'.length));
-        }}
-        ledgerApi={ledgerApi}
-        jumpDefaults={jumpDefaults}
-        onCopySetupPrompt={() => void handleCopySetup()}
-        copiedPrompt={copiedPrompt}
-      />
-    );
-  }
-
-  if (loaded && levels.length === 0 && gridMaps.length === 0) {
-    return (
-      <LabEmptyState
-        title="2D World & Grid — No Maps or Boards Found"
-        description="Inspect 2D tilemaps & side-scroller levels (Tiled .tmj, LDtk .ldtk, or simple JSON with a Jump-Arc clearance ruler), square/hex tactical & puzzle grids, or top-down room blueprints — all sharing spatial feedback pins."
-        expectedPath={setupBundle.expectedPath}
-        contractDoc={setupBundle.contractDocRel}
-        hint={loadHint}
-        wiringPrompt={setupBundle.primaryPrompt}
-        promptActions={setupBundle.actions}
-        onOpenTuning={() => onSelectTab('tuning')}
-        onOpenSettings={() => onSelectTab('pipeline')}
-      />
-    );
-  }
-
   return (
     <>
-      <SplitInspector left={leftPane} center={centerPane} right={rightPane} leftWidth={265} rightWidth={315} />
+      <SplitInspector left={leftPane} center={centerPane} right={rightPane} leftWidth={265} rightWidth={320} />
       <ContextMenu {...ctxMenu.menuProps} />
     </>
   );

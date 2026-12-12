@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sunstone Keep (3D) — Director's Console Demo</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0d1117;
+        color: #e6edf3;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      }
+      #viewport { width: 100vw; height: 100vh; display: block; }
+      #hud {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        right: 12px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        pointer-events: none;
+        gap: 12px;
+      }
+      .hud-card {
+        pointer-events: auto;
+        background: rgba(13, 17, 23, 0.84);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 8px;
+        padding: 7px 12px;
+        font-size: 12px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      button {
+        background: #21262d;
+        color: #e6edf3;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        border-radius: 5px;
+        padding: 4px 9px;
+        font-size: 11.5px;
+        cursor: pointer;
+      }
+      button:hover { background: #30363d; }
+      #toast {
+        position: fixed;
+        bottom: 16px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(20, 26, 36, 0.92);
+        border: 1px solid #f0883e;
+        color: #f0f6fc;
+        padding: 6px 14px;
+        border-radius: 999px;
+        font-size: 12px;
+        opacity: 0;
+        transition: opacity 0.2s;
+        pointer-events: none;
+      }
+      #toast.show { opacity: 1; }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/vendor/three/build/three.module.js",
+          "three/addons/": "/vendor/three/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="viewport"></div>
+    <div id="hud">
+      <div class="hud-card">
+        <strong>Sunstone Keep (3D)</strong>
+        <span style="color:#8b949e">WASD Move · Mouse Orbit · \ Capture</span>
+        <span id="live-badge" style="color:#3fb950">● Live Sync Ready</span>
+      </div>
+      <div class="hud-card">
+        <button id="btn-reload">Reload Scene</button>
+        <button id="btn-capture">Capture (\)</button>
+        <button id="btn-reset">Reset Hero</button>
+      </div>
+    </div>
+    <div id="toast"></div>
+    <script type="module" src="/game.js"></script>
+  </body>
+</html>

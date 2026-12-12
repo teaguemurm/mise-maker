@@ -404,4 +404,51 @@ async function boot() {
   sfx.hit = new Audio('/assets/audio/attack_hit.wav');
   await loadData(true);
 }
+function connectDirectorLiveSync() {
+  if (typeof EventSource === 'undefined') return;
+  try {
+    const es = new EventSource(`${DIRECTOR_API}/api/scene/events`);
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'data_saved') {
+          void loadData(false);
+          return;
+        }
+        if (msg.type === 'transform' && state.board && (!msg.file || msg.file.includes('bridge_ambush'))) {
+          const unit = state.units.find((u) => u.id === msg.entityId);
+          if (unit) {
+            if (typeof msg.col === 'number') unit.col = msg.col;
+            if (typeof msg.row === 'number') unit.row = msg.row;
+            if (msg.props && typeof msg.props === 'object') {
+              if (typeof msg.props.label === 'string') unit.name = msg.props.label;
+            }
+            draw();
+            showToast(`Live sync: ${unit.name} → (${unit.col}, ${unit.row})`);
+          }
+          const boardEnt = (state.board.entities || []).find((e) => e.id === msg.entityId);
+          if (boardEnt) {
+            if (typeof msg.col === 'number') boardEnt.col = msg.col;
+            if (typeof msg.row === 'number') boardEnt.row = msg.row;
+            if (msg.props && typeof msg.props === 'object') Object.assign(boardEnt, msg.props);
+          }
+          const obj = (state.board.objectives || []).find((o) => o.id === msg.entityId);
+          if (obj) {
+            if (typeof msg.col === 'number') obj.col = msg.col;
+            if (typeof msg.row === 'number') obj.row = msg.row;
+            if (msg.props && typeof msg.props === 'object') Object.assign(obj, msg.props);
+            draw();
+            showToast(`Live sync: ${obj.label || obj.id} → (${obj.col}, ${obj.row})`);
+          }
+        }
+      } catch {
+        // ignore
+      }
+    };
+  } catch {
+    // offline
+  }
+}
+
+connectDirectorLiveSync();
 void boot();

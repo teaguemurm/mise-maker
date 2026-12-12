@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type {
   BevySnapshot,
   DirectorDebugState,
+  LiveSceneTransformPayload,
   PlaytestTelemetryData,
 } from '../shared/types.ts';
 
@@ -22,6 +23,7 @@ export interface BevyRemoteApi {
   respawnEnemies: () => Promise<boolean>;
   captureView: (name: string, x?: number, y?: number, zoom?: number) => Promise<string | null>;
   reloadData: () => Promise<boolean>;
+  setTransform: (payload: LiveSceneTransformPayload) => Promise<boolean>;
   callRpc: (method: string, params?: unknown) => Promise<{ connected: boolean; result?: unknown; error?: string }>;
 }
 
@@ -190,6 +192,14 @@ export function useBevyRemote(pollIntervalMs = 1500): BevyRemoteApi {
     return Boolean(res.connected && !res.error);
   }, [callRpc]);
 
+  const setTransform = useCallback(
+    async (payload: LiveSceneTransformPayload) => {
+      const res = await callRpc('director/set_transform', payload);
+      return Boolean(res.connected && !res.error);
+    },
+    [callRpc]
+  );
+
   return {
     connected,
     url,
@@ -207,6 +217,7 @@ export function useBevyRemote(pollIntervalMs = 1500): BevyRemoteApi {
     respawnEnemies,
     captureView,
     reloadData,
+    setTransform,
     callRpc,
   };
 }

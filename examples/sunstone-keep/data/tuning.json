@@ -1,0 +1,7 @@
+{
+  "player_move_speed": 4.2,
+  "camera_distance": 9.5,
+  "camera_height": 7.0,
+  "ambient_light": 1.1,
+  "sun_intensity": 1.45
+}

@@ -63,8 +63,9 @@ test.describe('Create New Game & Attach Existing Project Wizards', () => {
       await page.getByRole('button', { name: /Switch Console to Nebula Drift/i }).click();
       await page.getByRole('button', { name: 'Done' }).click();
       await expect(page.getByTestId('rail-tab-assets')).toBeVisible();
-      // New games default cleanly to the 5 Core Workspaces only (no Genre Labs enabled by default)
+      // New games default cleanly to the 6 Core Workspaces only (no Genre Labs enabled by default)
       await expect(page.getByTestId('rail-tab-tuning')).toBeVisible();
+      await expect(page.getByTestId('rail-tab-levels')).toBeVisible();
       await expect(page.getByTestId('rail-tab-captures')).toBeVisible();
       await expect(page.getByTestId('rail-tab-performance')).toBeVisible();
       await expect(page.getByTestId('rail-tab-balance')).toHaveCount(0);

@@ -10,6 +10,10 @@ import { VerdictPanel } from '../design/VerdictPanel.tsx';
 import type { AssetItem, CommandResult, ReviewStatus } from '../shared/types.ts';
 import type { StudioTabContext } from './registry.ts';
 
+const Model3DPreview = React.lazy(() =>
+  import('../design/Model3DPreview.tsx').then((m) => ({ default: m.Model3DPreview }))
+);
+
 const AudioPlayerStage: React.FC<{
   item: AssetItem;
   onSelectWinner: (candRel: string) => void;
@@ -678,25 +682,44 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ ledgerApi, pipeline
       }
     />
   ) : selected.modality === 'model' ? (
-    <div style={{ padding: 20, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <strong style={{ fontSize: 15 }}>{selected.key}</strong>
-      <div className="mono" style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
-        Triangles: {String(selected.meta?.triangles ?? '—')} • Nodes: {String(selected.meta?.nodes ?? '—')} •{' '}
-        .bbmodel source: {selected.meta?.has_bbmodel ? 'Present' : 'Missing'}
+    <div style={{ padding: 20, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 14, height: '100%' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
+        <strong style={{ fontSize: 15 }}>{selected.key}</strong>
+        <div className="mono" style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
+          Triangles: {String(selected.meta?.triangles ?? '—')} • Nodes: {String(selected.meta?.nodes ?? '—')} •{' '}
+          .bbmodel source: {selected.meta?.has_bbmodel ? 'Present' : 'Missing'}
+        </div>
       </div>
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-        {((selected.meta?.textures as string[]) || []).map((texRel) => (
-          <div key={texRel} style={{ padding: 8, background: 'var(--bg-panel)', border: '1px solid var(--border-subtle)', borderRadius: 6 }}>
-            <img
-              src={`/api/files/asset/${texRel.split('/').map(encodeURIComponent).join('/')}`}
-              alt={texRel}
-              className="pixelated backdrop-checker"
-              style={{ width: 128, height: 128, objectFit: 'contain' }}
-            />
-            <div className="mono" style={{ fontSize: 10, marginTop: 4 }}>{texRel}</div>
+      <React.Suspense
+        fallback={
+          <div style={{ height: 340, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+            Loading 3D viewer…
           </div>
-        ))}
-      </div>
+        }
+      >
+        <Model3DPreview
+          url={`/api/files/${encodeURIComponent(selected.slot)}/${selected.rel
+            .split('/')
+            .map(encodeURIComponent)
+            .join('/')}?t=${encodeURIComponent(selected.sha256 || '')}`}
+          label={selected.rel}
+        />
+      </React.Suspense>
+      {((selected.meta?.textures as string[]) || []).length > 0 && (
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          {((selected.meta?.textures as string[]) || []).map((texRel) => (
+            <div key={texRel} style={{ padding: 8, background: 'var(--bg-panel)', border: '1px solid var(--border-subtle)', borderRadius: 6 }}>
+              <img
+                src={`/api/files/asset/${texRel.split('/').map(encodeURIComponent).join('/')}`}
+                alt={texRel}
+                className="pixelated backdrop-checker"
+                style={{ width: 128, height: 128, objectFit: 'contain' }}
+              />
+              <div className="mono" style={{ fontSize: 10, marginTop: 4 }}>{texRel}</div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   ) : (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>

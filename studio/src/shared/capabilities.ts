@@ -214,10 +214,10 @@ export const BUILTIN_TABS_META: readonly BuiltinTabMeta[] = [
   },
   {
     id: 'levels',
-    label: '2D World & Grid',
-    tier: 'lab',
-    description: '2D tilemaps with jump-arc ruler, square/hex tactical & puzzle grids, or top-down room blueprints with spatial pins.',
-    schemaHint: 'data/{levels,maps,boards}/*.{json,tmj,ldtk,ron}',
+    label: 'World & Scene',
+    tier: 'core',
+    description: 'Direct 2D & 3D scene editor for object placement, rotation, scale, basic properties, live game sync, and spatial review pins.',
+    schemaHint: 'data/{scenes,levels,maps,boards}/*.{json,ron,tmj,ldtk}',
     contractDoc: 'docs/agent/WORLD_GRID.md',
   },
   {

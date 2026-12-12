@@ -211,10 +211,30 @@ test('Tier 1 E2E: spawned sidecar + SSE + Streamable HTTP /mcp + stdio mcp.ts + 
 
     sseCaptures = openSseWatcher(`${baseUrl}/api/captures/events`);
     ssePerf = openSseWatcher(`${baseUrl}/api/perf/events`);
+    const sseScene = openSseWatcher(`${baseUrl}/api/scene/events`);
     await Promise.all([
       sseCaptures.waitForEvent('connected'),
       ssePerf.waitForEvent('connected'),
+      sseScene.waitForEvent('connected'),
     ]);
+
+    const liveTransformResp = (await (
+      await fetch(`${baseUrl}/api/scene/live-transform`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          file: 'levels/stage_01.json',
+          entityId: 'ash_knight_1',
+          kind: 'enemy',
+          col: 12,
+          row: 10,
+        }),
+      })
+    ).json()) as { ok: boolean; clients: number };
+    assert.equal(liveTransformResp.ok, true);
+    assert.ok(liveTransformResp.clients >= 1);
+    await sseScene.waitForEvent('ash_knight_1');
+    sseScene.close();
 
     const ingestCap = (await (
       await fetch(`${baseUrl}/api/captures/ingest`, {

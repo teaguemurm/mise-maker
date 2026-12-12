@@ -40,7 +40,7 @@ describe('centralized labSetupPrompts & genre kickoff contracts', () => {
     assert.equal(combatBundle.actions.length, 2);
 
     const levelsBundle = buildLabSetupBundle('levels', MOCK_CONFIG, '/tmp/director-console');
-    assert.equal(levelsBundle.actions.length, 3);
+    assert.equal(levelsBundle.actions.length, 4);
 
     const perfBundle = buildLabSetupBundle('performance', MOCK_CONFIG, '/tmp/director-console');
     assert.equal(perfBundle.actions.length, 3);

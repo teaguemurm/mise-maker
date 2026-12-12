@@ -45,7 +45,7 @@ Read `capture.silentHotkey` (default `Backslash`) and `capture.pauseHotkey` (def
    - Keep schemas in a zero-Bevy `crates/game_data` crate so `cargo test -p game_data` finishes in < 1s.
    - Expose a tiny `data_codec` binary implementing `ron2json <kind> <path>` and `json2ron <kind> <path>` configured under `studio.config.json` → `codec`.
 3. **Live Bevy Remote Protocol (`bevy_remote`, `http://127.0.0.1:15702`):**
-   - Enable `RemotePlugin` + `RemoteHttpPlugin` and expose `director/get_snapshot`, `director/teleport_camera`, `director/teleport_player`, `director/set_debug`, `director/step_frame`, `director/capture_view`, and `director/reload_data`.
+   - Enable `RemotePlugin` + `RemoteHttpPlugin` and expose `director/get_snapshot`, `director/teleport_camera`, `director/teleport_player`, `director/set_debug`, `director/step_frame`, `director/capture_view`, `director/reload_data`, and optional `director/set_transform` (for real-time WYSIWYG drag preview from Director's Console's 2D/3D **World & Scene** editor).
    - Keep this opt-in—don't add BRP plumbing until the core prototype is fun.
 
 ---

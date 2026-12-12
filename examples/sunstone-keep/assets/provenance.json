@@ -1,0 +1,136 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-11T19:05:00+00:00",
+  "assets": {
+    "models/banner.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Mini Dungeon",
+      "source_url": "https://kenney.nl/assets/mini-dungeon",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-11T19:05:00+00:00"
+    },
+    "models/barrel.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Mini Dungeon",
+      "source_url": "https://kenney.nl/assets/mini-dungeon",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-11T19:05:00+00:00"
+    },
+    "models/character-human.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Mini Dungeon",
+      "source_url": "https://kenney.nl/assets/mini-dungeon",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-11T19:05:00+00:00"
+    },
+    "models/character-orc.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Mini Dungeon",
+      "source_url": "https://kenney.nl/assets/mini-dungeon",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-11T19:05:00+00:00"
+    },
+    "models/chest.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Mini Dungeon",
+      "source_url": "https://kenney.nl/assets/mini-dungeon",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-11T19:05:00+00:00"
+    },
+    "models/coin.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Mini Dungeon",
+      "source_url": "https://kenney.nl/assets/mini-dungeon",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-11T19:05:00+00:00"
+    },
+    "models/column.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Mini Dungeon",
+      "source_url": "https://kenney.nl/assets/mini-dungeon",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-11T19:05:00+00:00"
+    },
+    "models/floor.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Mini Dungeon",
+      "source_url": "https://kenney.nl/assets/mini-dungeon",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-11T19:05:00+00:00"
+    },
+    "models/gate.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Mini Dungeon",
+      "source_url": "https://kenney.nl/assets/mini-dungeon",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-11T19:05:00+00:00"
+    },
+    "models/rocks.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Mini Dungeon",
+      "source_url": "https://kenney.nl/assets/mini-dungeon",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-11T19:05:00+00:00"
+    },
+    "models/stairs.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Mini Dungeon",
+      "source_url": "https://kenney.nl/assets/mini-dungeon",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-11T19:05:00+00:00"
+    },
+    "models/wall.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Mini Dungeon",
+      "source_url": "https://kenney.nl/assets/mini-dungeon",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-11T19:05:00+00:00"
+    },
+    "models/Textures/colormap.png": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Mini Dungeon",
+      "source_url": "https://kenney.nl/assets/mini-dungeon",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-11T19:05:00+00:00"
+    }
+  }
+}

@@ -14,6 +14,7 @@ import type {
   SpriteSheetDef,
   WeaponsFile,
 } from '../src/shared/types.ts';
+import { parseSceneDocument } from '../src/shared/sceneModel.ts';
 import { parseWorldGrid } from '../src/shared/worldGrid.ts';
 import { listRichCaptures } from './captures.ts';
 import { loadStudioContextForDir, TOOL_ROOT } from './config.ts';
@@ -39,7 +40,7 @@ function copyExampleToTemp(slug: string): { dir: string; cleanup: () => void } {
 }
 
 describe('bundled demo & test games (examples/)', () => {
-  it('discovers all 3 bundled examples tagged isExample with distinct asset strategies', () => {
+  it('discovers all 4 bundled examples tagged isExample with distinct asset strategies', () => {
     const tmpReg = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dc-ex-reg-')), 'projects.json');
     try {
       const list = discoverProjects(null, {
@@ -48,11 +49,12 @@ describe('bundled demo & test games (examples/)', () => {
         registryPath: tmpReg,
       });
       const examples = list.projects.filter((p) => p.isExample);
-      assert.equal(examples.length, 3);
+      assert.equal(examples.length, 4);
       const bySlug = Object.fromEntries(examples.map((p) => [p.project, p]));
       assert.equal(bySlug['cinder-hop']?.demo?.assetStrategy, 'open-source');
       assert.equal(bySlug['hexbound']?.demo?.assetStrategy, 'generated');
       assert.equal(bySlug['lantern-ward']?.demo?.assetStrategy, 'mixed');
+      assert.equal(bySlug['sunstone-keep']?.demo?.assetStrategy, 'open-source');
     } finally {
       fs.rmSync(path.dirname(tmpReg), { recursive: true, force: true });
     }
@@ -268,6 +270,40 @@ describe('bundled demo & test games (examples/)', () => {
       assert.equal(design.rubricExistsOnDisk, true);
       assert.ok(design.rubric.categories.some((c) => c.id === 'mystery-clues-pacing'));
       assert.equal(design.audit?.suggestions.length, 3);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('validates Sunstone Keep (3D CC0): 3D scene parsing, Kenney Mini Dungeon .glb models, provenance & playable boot', async () => {
+    const { dir, cleanup } = copyExampleToTemp('sunstone-keep');
+    try {
+      const ctx = loadStudioContextForDir(dir);
+      const prov = readProvenancePayload(ctx);
+      assert.ok(Object.keys(prov.assets).length >= 12);
+      assert.ok(Object.values(prov.assets).every((e) => e.source_type === 'cc0' && e.license === 'CC0-1.0'));
+      assert.match(prov.creditsMarkdown, /Kenney/);
+
+      const { items } = scanAssetsNode(ctx);
+      const glbModels = items.filter((i) => i.modality === 'model');
+      assert.ok(glbModels.length >= 12, 'Sunstone Keep should discover >= 12 Kenney Mini Dungeon .glb models');
+
+      const sceneDoc = await readTuningFile(ctx, 'scenes/courtyard.json');
+      assert.equal(sceneDoc.mode, 'structured');
+      const parsed3d = parseSceneDocument('scenes/courtyard.json', sceneDoc.data);
+      assert.ok(parsed3d);
+      assert.equal(parsed3d.dimension, '3d');
+      assert.ok(parsed3d.objects.length >= 10);
+      assert.ok(parsed3d.objects.some((o) => o.id === 'relic_chest' && o.assetRel === 'models/chest.glb'));
+
+      const proc = new GameProcessManager(ctx);
+      try {
+        const started = await proc.startAndWait(2500);
+        assert.equal(started.state, 'running');
+        assert.match(started.url || '', /^http:\/\/127\.0\.0\.1:\d+/);
+      } finally {
+        await proc.stop();
+      }
     } finally {
       cleanup();
     }

@@ -1,0 +1,1324 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
+import { Disclosure } from '../design/Disclosure.tsx';
+import { ObjectPropertyEditor } from '../design/ObjectPropertyEditor.tsx';
+import { SplitInspector } from '../design/SplitInspector.tsx';
+import type { BevyRemoteApi } from '../design/useBevyRemote.ts';
+import type { ReviewLedgerApi } from '../design/useReviewLedger.ts';
+import { VerdictPanel } from '../design/VerdictPanel.tsx';
+import { broadcastLiveTransform, saveStructuredDataFile } from '../shared/liveSceneSync.ts';
+import {
+  createUndoState,
+  deleteSceneObject,
+  duplicateSceneObject,
+  extractBasicProperties,
+  parseSceneDocument,
+  patchSceneObjectProperty,
+  patchSceneObjectTransform,
+  pushUndoState,
+  redoStep,
+  type SceneDocument,
+  type SceneObject,
+  type UndoState,
+  undoStep,
+} from '../shared/sceneModel.ts';
+import type { LevelPin, ReviewStatus } from '../shared/types.ts';
+
+export interface Scene3DViewProps {
+  fileRel: string;
+  initialRawDoc: unknown;
+  codecKind?: string;
+  allMapOptions: Array<{ key: string; label: string; kindBadge: string }>;
+  activeMapKey: string;
+  onSelectMapKey: (key: string) => void;
+  onSavedRawDoc: (fileRel: string, nextRawDoc: unknown) => void;
+  ledgerApi: ReviewLedgerApi;
+  bevyApi: BevyRemoteApi;
+  onCopySetupPrompt: () => void;
+  copiedPrompt: boolean;
+}
+
+type ToolMode = 'translate' | 'rotate' | 'scale' | 'pin';
+type Selection3D = { kind: 'object'; id: string } | { kind: 'pin'; id: string } | null;
+
+const DEG_TO_RAD = Math.PI / 180;
+const RAD_TO_DEG = 180 / Math.PI;
+const PIN_CATEGORIES = ['layout', 'sightline', 'lighting', 'clearance', 'encounter', 'polish'];
+
+function assetUrl(relPath: string): string {
+  const clean = relPath.replace(/^\/+/, '').replace(/^assets\//, '');
+  return `/api/files/asset/${clean
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/')}`;
+}
+
+function createProxyMesh(obj: SceneObject): THREE.Object3D {
+  const grp = new THREE.Group();
+  const color = new THREE.Color(obj.color || '#58d1eb');
+  const mat = new THREE.MeshStandardMaterial({
+    color,
+    roughness: 0.55,
+    metalness: 0.1,
+    flatShading: true,
+  });
+
+  const [sw, sh, sd] = obj.size || [1, 1, 1];
+  let mesh: THREE.Mesh;
+
+  if (obj.shape === 'light') {
+    mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.28, 12, 10),
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.85, roughness: 0.3 })
+    );
+    mesh.position.y = 0.28;
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.45, 0.5, 24),
+      new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.45 })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.02;
+    grp.add(ring);
+  } else if (obj.shape === 'spawn') {
+    mesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.75, 6, 12), mat);
+    mesh.position.y = 0.7;
+    const arrow = new THREE.Mesh(
+      new THREE.ConeGeometry(0.18, 0.45, 8),
+      new THREE.MeshStandardMaterial({ color: '#ffffff', flatShading: true })
+    );
+    arrow.rotation.x = Math.PI / 2;
+    arrow.position.set(0, 0.7, 0.55);
+    grp.add(arrow);
+  } else if (obj.shape === 'capsule') {
+    mesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.7, 6, 12), mat);
+    mesh.position.y = 0.68;
+  } else if (obj.shape === 'cylinder') {
+    mesh = new THREE.Mesh(new THREE.CylinderGeometry(sw * 0.45, sw * 0.5, sh, 10), mat);
+    mesh.position.y = sh * 0.5;
+  } else if (obj.shape === 'sphere') {
+    mesh = new THREE.Mesh(new THREE.SphereGeometry(Math.max(sw, sh) * 0.45, 14, 10), mat);
+    mesh.position.y = Math.max(sw, sh) * 0.45;
+  } else if (obj.shape === 'marker') {
+    mesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.38, 0), mat);
+    mesh.position.y = 0.5;
+  } else {
+    mesh = new THREE.Mesh(new THREE.BoxGeometry(sw, sh, sd), mat);
+    mesh.position.y = sh * 0.5;
+  }
+
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  grp.add(mesh);
+  return grp;
+}
+
+function disposeObject3D(root: THREE.Object3D): void {
+  root.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (mesh.geometry) mesh.geometry.dispose();
+    const mat = mesh.material;
+    if (Array.isArray(mat)) {
+      mat.forEach((m) => m.dispose());
+    } else if (mat) {
+      mat.dispose();
+    }
+  });
+}
+
+export const Scene3DView: React.FC<Scene3DViewProps> = ({
+  fileRel,
+  initialRawDoc,
+  codecKind,
+  allMapOptions,
+  activeMapKey,
+  onSelectMapKey,
+  onSavedRawDoc,
+  ledgerApi,
+  bevyApi,
+  onCopySetupPrompt,
+  copiedPrompt,
+}) => {
+  const [undo, setUndo] = useState<UndoState<unknown>>(() => createUndoState(initialRawDoc));
+  const [savedSnapshot, setSavedSnapshot] = useState<unknown>(initialRawDoc);
+  const [toolMode, setToolMode] = useState<ToolMode>('translate');
+  const [snapOn, setSnapOn] = useState(true);
+  const [localSpace, setLocalSpace] = useState(false);
+  const [backdrop, setBackdrop] = useState<'dark' | 'slate' | 'light'>('dark');
+  const [selected, setSelected] = useState<Selection3D>(null);
+  const [search, setSearch] = useState('');
+  const [hiddenKinds, setHiddenKinds] = useState<Set<string>>(new Set());
+  const [saving, setSaving] = useState(false);
+  const [statusMsg, setStatusMsg] = useState('');
+  const [webglError, setWebglError] = useState<string | null>(null);
+  const ctxMenu = useContextMenu();
+
+  // Reset undo state when switching files
+  useEffect(() => {
+    setUndo(createUndoState(initialRawDoc));
+    setSavedSnapshot(initialRawDoc);
+    setSelected(null);
+    setStatusMsg('');
+  }, [fileRel, initialRawDoc]);
+
+  const rawDoc = undo.present;
+  const isDirty = useMemo(() => JSON.stringify(rawDoc) !== JSON.stringify(savedSnapshot), [rawDoc, savedSnapshot]);
+
+  const sceneDoc = useMemo<SceneDocument | null>(() => parseSceneDocument(fileRel, rawDoc), [fileRel, rawDoc]);
+  const objects = sceneDoc?.objects ?? [];
+
+  const scenePins = useMemo(
+    () => (sceneDoc ? (ledgerApi.ledger.level_pins || []).filter((p) => p.level === sceneDoc.id) : []),
+    [ledgerApi.ledger.level_pins, sceneDoc]
+  );
+
+  const uniqueKinds = useMemo(() => Array.from(new Set(objects.map((o) => o.kind))).sort(), [objects]);
+
+  const filteredObjects = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return objects.filter((o) => {
+      if (hiddenKinds.has(o.kind)) return false;
+      if (q && !o.id.toLowerCase().includes(q) && !o.label.toLowerCase().includes(q) && !o.kind.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [objects, hiddenKinds, search]);
+
+  const selectedObject = useMemo(
+    () => (selected?.kind === 'object' ? objects.find((o) => o.id === selected.id) || null : null),
+    [selected, objects]
+  );
+
+  const selectedPin = useMemo(
+    () => (selected?.kind === 'pin' ? scenePins.find((p) => p.id === selected.id) || null : null),
+    [selected, scenePins]
+  );
+
+  // Refs for Three.js lifecycle
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const threeRef = useRef<{
+    renderer: THREE.WebGLRenderer;
+    scene: THREE.Scene;
+    camera: THREE.PerspectiveCamera;
+    orbit: OrbitControls;
+    transform: TransformControls;
+    objectsRoot: THREE.Group;
+    pinsRoot: THREE.Group;
+    grid: THREE.GridHelper;
+    groupById: Map<string, THREE.Group>;
+    glbCache: Map<string, Promise<THREE.Group | null>>;
+    loader: GLTFLoader;
+    isDraggingGizmo: boolean;
+    rafId: number;
+  } | null>(null);
+
+  // Latest callbacks kept in refs so Three.js event listeners stay fresh without recreating renderer
+  const latestRef = useRef({
+    rawDoc,
+    sceneDoc,
+    objects,
+    selected,
+    toolMode,
+    snapOn,
+    bevyConnected: bevyApi.connected,
+    fileRel,
+    ledgerApi,
+  });
+  latestRef.current = {
+    rawDoc,
+    sceneDoc,
+    objects,
+    selected,
+    toolMode,
+    snapOn,
+    bevyConnected: bevyApi.connected,
+    fileRel,
+    ledgerApi,
+  };
+
+  const commitDoc = useCallback((nextDoc: unknown) => {
+    setUndo((prev) => pushUndoState(prev, nextDoc));
+  }, []);
+
+  const handleSave = useCallback(async () => {
+    if (!sceneDoc?.editable) return;
+    setSaving(true);
+    setStatusMsg('');
+    try {
+      await saveStructuredDataFile(fileRel, rawDoc, codecKind);
+      setSavedSnapshot(rawDoc);
+      onSavedRawDoc(fileRel, rawDoc);
+      if (bevyApi.connected) void bevyApi.reloadData();
+      setStatusMsg('Saved scene');
+      window.setTimeout(() => setStatusMsg(''), 2000);
+    } catch (err) {
+      setStatusMsg(`Save failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSaving(false);
+    }
+  }, [sceneDoc, fileRel, rawDoc, codecKind, onSavedRawDoc, bevyApi]);
+
+  const handleTransformEdit = useCallback(
+    (
+      obj: SceneObject,
+      patch: { position?: [number, number, number]; rotationDeg?: [number, number, number]; scale?: [number, number, number] },
+      pushToUndo = true
+    ) => {
+      if (!sceneDoc?.editable) return;
+      const next = patchSceneObjectTransform(rawDoc, obj, patch, '3d', sceneDoc.rotationUnit);
+      if (pushToUndo) {
+        commitDoc(next);
+      } else {
+        setUndo((prev) => ({ ...prev, present: next }));
+      }
+      broadcastLiveTransform(
+        {
+          file: fileRel,
+          entityId: obj.id,
+          kind: obj.kind,
+          position: patch.position ?? obj.position,
+          rotation: patch.rotationDeg ?? obj.rotationDeg,
+          scale: patch.scale ?? obj.scale,
+          forwardToBevy: bevyApi.connected,
+        },
+        { throttleMs: pushToUndo ? 0 : 50 }
+      );
+    },
+    [sceneDoc, rawDoc, commitDoc, fileRel, bevyApi.connected]
+  );
+
+  const handlePropertyEdit = useCallback(
+    (obj: SceneObject, propKey: string, value: unknown) => {
+      if (!sceneDoc?.editable) return;
+      const next = patchSceneObjectProperty(rawDoc, obj, propKey, value);
+      commitDoc(next);
+      broadcastLiveTransform({
+        file: fileRel,
+        entityId: obj.id,
+        kind: obj.kind,
+        props: { [propKey]: value },
+        forwardToBevy: bevyApi.connected,
+      });
+    },
+    [sceneDoc, rawDoc, commitDoc, fileRel, bevyApi.connected]
+  );
+
+  const handleDuplicate = useCallback(
+    (obj: SceneObject) => {
+      if (!sceneDoc?.editable) return;
+      const step = Math.max(0.5, sceneDoc.unitSize);
+      const { nextDoc, newId } = duplicateSceneObject(rawDoc, obj, [step, 0, step], '3d', sceneDoc.rotationUnit);
+      commitDoc(nextDoc);
+      setSelected({ kind: 'object', id: newId });
+    },
+    [sceneDoc, rawDoc, commitDoc]
+  );
+
+  const handleDelete = useCallback(
+    (obj: SceneObject) => {
+      if (!sceneDoc?.editable) return;
+      const nextDoc = deleteSceneObject(rawDoc, obj);
+      commitDoc(nextDoc);
+      setSelected(null);
+    },
+    [sceneDoc, rawDoc, commitDoc]
+  );
+
+  const setCameraPreset = useCallback((preset: 'persp' | 'top' | 'front' | 'side' | 'frame') => {
+    const t = threeRef.current;
+    if (!t) return;
+    const target = new THREE.Vector3(0, 0, 0);
+    if (preset === 'frame' && selectedObject) {
+      target.set(selectedObject.position[0], selectedObject.position[1] + 0.5, selectedObject.position[2]);
+      t.orbit.target.copy(target);
+      t.camera.position.set(target.x + 5, target.y + 4, target.z + 5);
+      t.orbit.update();
+      return;
+    }
+    t.orbit.target.copy(target);
+    if (preset === 'top') {
+      t.camera.position.set(0, 18, 0.01);
+    } else if (preset === 'front') {
+      t.camera.position.set(0, 4, 16);
+    } else if (preset === 'side') {
+      t.camera.position.set(16, 4, 0);
+    } else {
+      t.camera.position.set(10, 9, 12);
+    }
+    t.orbit.update();
+  }, [selectedObject]);
+
+  // Keyboard shortcuts (W/E/R/G/L/P/F, Cmd+S, Cmd+Z, Cmd+Shift+Z, Cmd+D)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void handleSave();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !inInput) {
+        e.preventDefault();
+        setUndo((prev) => (e.shiftKey ? redoStep(prev) : undoStep(prev)));
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd' && !inInput && selectedObject) {
+        e.preventDefault();
+        handleDuplicate(selectedObject);
+        return;
+      }
+      if (inInput || e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const k = e.key.toLowerCase();
+      if (k === 'w') setToolMode('translate');
+      else if (k === 'e') setToolMode('rotate');
+      else if (k === 'r') setToolMode('scale');
+      else if (k === 'p') setToolMode('pin');
+      else if (k === 'g') setSnapOn((v) => !v);
+      else if (k === 'l') setLocalSpace((v) => !v);
+      else if (k === 'f') setCameraPreset('frame');
+      else if (k === 'escape') setSelected(null);
+      else if ((k === 'backspace' || k === 'delete') && selectedObject && sceneDoc?.editable) {
+        e.preventDefault();
+        handleDelete(selectedObject);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleSave, handleDuplicate, handleDelete, selectedObject, sceneDoc, setCameraPreset]);
+
+  // Initialize Three.js renderer once on mount
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    } catch (err) {
+      setWebglError(err instanceof Error ? err.message : 'WebGL context unavailable');
+      return;
+    }
+
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(Math.max(container.clientWidth, 300), Math.max(container.clientHeight, 240));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+    container.innerHTML = '';
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#0f131a');
+
+    const camera = new THREE.PerspectiveCamera(
+      50,
+      Math.max(container.clientWidth, 300) / Math.max(container.clientHeight, 240),
+      0.1,
+      500
+    );
+    camera.position.set(10, 9, 12);
+
+    const hemi = new THREE.HemisphereLight('#dce8ff', '#2a303c', 1.1);
+    scene.add(hemi);
+    const dir = new THREE.DirectionalLight('#fff4df', 1.35);
+    dir.position.set(12, 18, 10);
+    dir.castShadow = true;
+    dir.shadow.mapSize.set(1024, 1024);
+    scene.add(dir);
+
+    const grid = new THREE.GridHelper(32, 32, '#3b4559', '#1e2430');
+    scene.add(grid);
+
+    const axes = new THREE.AxesHelper(2.5);
+    axes.position.set(0, 0.015, 0);
+    scene.add(axes);
+
+    const objectsRoot = new THREE.Group();
+    const pinsRoot = new THREE.Group();
+    scene.add(objectsRoot);
+    scene.add(pinsRoot);
+
+    const orbit = new OrbitControls(camera, renderer.domElement);
+    orbit.enableDamping = true;
+    orbit.dampingFactor = 0.08;
+    orbit.maxPolarAngle = Math.PI * 0.495;
+
+    const transform = new TransformControls(camera, renderer.domElement);
+    const gizmoHelper = transform.getHelper();
+    scene.add(gizmoHelper);
+
+    const ctx = {
+      renderer,
+      scene,
+      camera,
+      orbit,
+      transform,
+      objectsRoot,
+      pinsRoot,
+      grid,
+      groupById: new Map<string, THREE.Group>(),
+      glbCache: new Map<string, Promise<THREE.Group | null>>(),
+      loader: new GLTFLoader(),
+      isDraggingGizmo: false,
+      rafId: 0,
+    };
+    threeRef.current = ctx;
+
+    // Gizmo dragging lifecycle
+    const onDraggingChanged = (event: { value: unknown }) => {
+      const dragging = Boolean(event.value);
+      orbit.enabled = !dragging;
+      ctx.isDraggingGizmo = dragging;
+
+      if (!dragging && transform.object) {
+        const entityId = transform.object.userData.entityId as string | undefined;
+        const { objects: curObjs, sceneDoc: curDoc, rawDoc: curRaw, fileRel: curRel, bevyConnected } = latestRef.current;
+        const obj = curObjs.find((o) => o.id === entityId);
+        if (obj && curDoc?.editable) {
+          const tObj = transform.object;
+          const pos: [number, number, number] = [tObj.position.x, tObj.position.y, tObj.position.z];
+          const rotDeg: [number, number, number] = [
+            tObj.rotation.x * RAD_TO_DEG,
+            tObj.rotation.y * RAD_TO_DEG,
+            tObj.rotation.z * RAD_TO_DEG,
+          ];
+          const scl: [number, number, number] = [tObj.scale.x, tObj.scale.y, tObj.scale.z];
+          const next = patchSceneObjectTransform(
+            curRaw,
+            obj,
+            { position: pos, rotationDeg: rotDeg, scale: scl },
+            '3d',
+            curDoc.rotationUnit
+          );
+          setUndo((prev) => pushUndoState(prev, next));
+          broadcastLiveTransform({
+            file: curRel,
+            entityId: obj.id,
+            kind: obj.kind,
+            position: pos,
+            rotation: rotDeg,
+            scale: scl,
+            forwardToBevy: bevyConnected,
+          });
+        }
+      }
+    };
+
+    const onObjectChange = () => {
+      if (!ctx.isDraggingGizmo || !transform.object) return;
+      const entityId = transform.object.userData.entityId as string | undefined;
+      if (!entityId) return;
+      const tObj = transform.object;
+      const { objects: curObjs, fileRel: curRel, bevyConnected } = latestRef.current;
+      const obj = curObjs.find((o) => o.id === entityId);
+      if (!obj) return;
+      broadcastLiveTransform(
+        {
+          file: curRel,
+          entityId: obj.id,
+          kind: obj.kind,
+          position: [tObj.position.x, tObj.position.y, tObj.position.z],
+          rotation: [
+            tObj.rotation.x * RAD_TO_DEG,
+            tObj.rotation.y * RAD_TO_DEG,
+            tObj.rotation.z * RAD_TO_DEG,
+          ],
+          scale: [tObj.scale.x, tObj.scale.y, tObj.scale.z],
+          forwardToBevy: bevyConnected,
+        },
+        { throttleMs: 55 }
+      );
+    };
+
+    transform.addEventListener('dragging-changed', onDraggingChanged);
+    transform.addEventListener('objectChange', onObjectChange);
+
+    // Raycast click-to-select (and Pin placement)
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let downPos = { x: 0, y: 0 };
+
+    const onPointerDown = (e: PointerEvent) => {
+      downPos = { x: e.clientX, y: e.clientY };
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      if (ctx.isDraggingGizmo) return;
+      const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+      if (dist > 5) return; // orbit drag, not click
+
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+
+      const { toolMode: curTool, sceneDoc: curDoc, ledgerApi: curLedger } = latestRef.current;
+
+      if (curTool === 'pin' && curDoc) {
+        const hits = raycaster.intersectObjects(objectsRoot.children, true);
+        let hitPt: THREE.Vector3 | null = hits[0]?.point ?? null;
+        if (!hitPt) {
+          const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+          const pt = new THREE.Vector3();
+          if (raycaster.ray.intersectPlane(groundPlane, pt)) hitPt = pt;
+        }
+        if (hitPt) {
+          const pinId = `pin_${Date.now().toString(36)}`;
+          const newPin: LevelPin = {
+            id: pinId,
+            level: curDoc.id,
+            room_id: `pt_${Math.round(hitPt.x)}_${Math.round(hitPt.z)}`,
+            x: Math.round(hitPt.x * 100) / 100,
+            y: Math.round(hitPt.y * 100) / 100,
+            z: Math.round(hitPt.z * 100) / 100,
+            elevation: 0,
+            status: 'open',
+            category: 'layout',
+            note: '',
+            updated_at: new Date().toISOString(),
+          };
+          void curLedger.saveLevelPin(newPin);
+          setSelected({ kind: 'pin', id: pinId });
+          setToolMode('translate');
+        }
+        return;
+      }
+
+      // Check pin clicks first
+      const pinHits = raycaster.intersectObjects(pinsRoot.children, true);
+      if (pinHits.length > 0) {
+        let cur: THREE.Object3D | null = pinHits[0].object;
+        while (cur && !cur.userData.pinId) cur = cur.parent;
+        if (cur?.userData.pinId) {
+          setSelected({ kind: 'pin', id: String(cur.userData.pinId) });
+          return;
+        }
+      }
+
+      // Check scene objects
+      const hits = raycaster.intersectObjects(objectsRoot.children, true);
+      if (hits.length > 0) {
+        let cur: THREE.Object3D | null = hits[0].object;
+        while (cur && !cur.userData.entityId) cur = cur.parent;
+        if (cur?.userData.entityId) {
+          setSelected({ kind: 'object', id: String(cur.userData.entityId) });
+          return;
+        }
+      }
+      setSelected(null);
+    };
+
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
+
+    const ro = new ResizeObserver(() => {
+      const w = Math.max(container.clientWidth, 240);
+      const h = Math.max(container.clientHeight, 200);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    });
+    ro.observe(container);
+
+    const animate = () => {
+      ctx.rafId = requestAnimationFrame(animate);
+      orbit.update();
+      renderer.render(scene, camera);
+    };
+    animate();
+
+    return () => {
+      cancelAnimationFrame(ctx.rafId);
+      ro.disconnect();
+      transform.removeEventListener('dragging-changed', onDraggingChanged);
+      transform.removeEventListener('objectChange', onObjectChange);
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      transform.detach();
+      transform.dispose();
+      orbit.dispose();
+      disposeObject3D(objectsRoot);
+      disposeObject3D(pinsRoot);
+      renderer.dispose();
+      threeRef.current = null;
+    };
+  }, []);
+
+  // Sync backdrop color
+  useEffect(() => {
+    const t = threeRef.current;
+    if (!t) return;
+    t.scene.background = new THREE.Color(
+      backdrop === 'light' ? '#d8dfe8' : backdrop === 'slate' ? '#1c222d' : '#0f131a'
+    );
+  }, [backdrop]);
+
+  // Sync scene objects into Three.js scene graph
+  useEffect(() => {
+    const t = threeRef.current;
+    if (!t) return;
+
+    const currentIds = new Set(objects.map((o) => o.id));
+    // Remove deleted objects
+    for (const [id, grp] of t.groupById.entries()) {
+      if (!currentIds.has(id)) {
+        if (t.transform.object === grp) t.transform.detach();
+        t.objectsRoot.remove(grp);
+        disposeObject3D(grp);
+        t.groupById.delete(id);
+      }
+    }
+
+    for (const obj of objects) {
+      let grp = t.groupById.get(obj.id);
+      const assetKey = obj.assetRel && /\.(glb|gltf)$/i.test(obj.assetRel) ? obj.assetRel : '';
+      const visualSig = `${assetKey}|${obj.shape}|${obj.color}|${(obj.size || []).join(',')}`;
+
+      if (!grp) {
+        grp = new THREE.Group();
+        grp.userData.entityId = obj.id;
+        t.objectsRoot.add(grp);
+        t.groupById.set(obj.id, grp);
+      }
+
+      if (grp.userData.visualSig !== visualSig) {
+        grp.userData.visualSig = visualSig;
+        while (grp.children.length > 0) {
+          const c = grp.children[0];
+          grp.remove(c);
+          disposeObject3D(c);
+        }
+
+        // Immediate proxy so scene paints instantly
+        const proxy = createProxyMesh(obj);
+        grp.add(proxy);
+
+        // Optional point light visualization if lightIntensity is present
+        if (typeof obj.rawObject.lightIntensity === 'number' && obj.rawObject.lightIntensity > 0) {
+          const pl = new THREE.PointLight(obj.color || '#ff9438', obj.rawObject.lightIntensity, 10);
+          pl.position.y = 0.8;
+          grp.add(pl);
+        }
+
+        if (assetKey) {
+          let cached = t.glbCache.get(assetKey);
+          if (!cached) {
+            cached = t.loader
+              .loadAsync(assetUrl(assetKey))
+              .then((gltf) => {
+                gltf.scene.traverse((child) => {
+                  const m = child as THREE.Mesh;
+                  if (m.isMesh) {
+                    m.castShadow = true;
+                    m.receiveShadow = true;
+                  }
+                });
+                return gltf.scene;
+              })
+              .catch(() => null);
+            t.glbCache.set(assetKey, cached);
+          }
+
+          const targetGrp = grp;
+          const expectedSig = visualSig;
+          void cached.then((loadedScene) => {
+            if (!loadedScene || targetGrp.userData.visualSig !== expectedSig) return;
+            targetGrp.remove(proxy);
+            disposeObject3D(proxy);
+            targetGrp.add(loadedScene.clone(true));
+          });
+        }
+      }
+
+      grp.visible = !hiddenKinds.has(obj.kind);
+
+      // Update transform unless currently dragging this exact object with gizmo
+      if (!t.isDraggingGizmo || t.transform.object !== grp) {
+        grp.position.set(obj.position[0], obj.position[1], obj.position[2]);
+        grp.rotation.set(
+          obj.rotationDeg[0] * DEG_TO_RAD,
+          obj.rotationDeg[1] * DEG_TO_RAD,
+          obj.rotationDeg[2] * DEG_TO_RAD
+        );
+        grp.scale.set(obj.scale[0], obj.scale[1], obj.scale[2]);
+      }
+    }
+  }, [objects, hiddenKinds]);
+
+  // Sync 3D spatial pins
+  useEffect(() => {
+    const t = threeRef.current;
+    if (!t) return;
+    while (t.pinsRoot.children.length > 0) {
+      const c = t.pinsRoot.children[0];
+      t.pinsRoot.remove(c);
+      disposeObject3D(c);
+    }
+    for (const pin of scenePins) {
+      const pGrp = new THREE.Group();
+      pGrp.userData.pinId = pin.id;
+      const pinColor = pin.status === 'open' ? '#f0883e' : '#3fb950';
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.24, 12, 10),
+        new THREE.MeshStandardMaterial({ color: pinColor, emissive: pinColor, emissiveIntensity: 0.45 })
+      );
+      head.position.y = 0.9;
+      const stem = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.04, 0.04, 0.85, 8),
+        new THREE.MeshBasicMaterial({ color: '#ffffff' })
+      );
+      stem.position.y = 0.425;
+      pGrp.add(head, stem);
+      pGrp.position.set(pin.x, pin.y, pin.z ?? 0);
+      t.pinsRoot.add(pGrp);
+    }
+  }, [scenePins]);
+
+  // Sync TransformControls attachment, mode, snap, and space
+  useEffect(() => {
+    const t = threeRef.current;
+    if (!t) return;
+
+    if (toolMode === 'pin' || selected?.kind !== 'object' || !sceneDoc?.editable) {
+      t.transform.detach();
+      return;
+    }
+
+    const grp = t.groupById.get(selected.id);
+    if (grp) {
+      t.transform.attach(grp);
+      t.transform.setMode(toolMode);
+      t.transform.setSpace(localSpace ? 'local' : 'world');
+      t.transform.setTranslationSnap(snapOn ? Math.max(0.25, (sceneDoc?.unitSize ?? 1) * 0.5) : null);
+      t.transform.setRotationSnap(snapOn ? 15 * DEG_TO_RAD : null);
+      t.transform.setScaleSnap(snapOn ? 0.25 : null);
+    } else {
+      t.transform.detach();
+    }
+  }, [selected, toolMode, snapOn, localSpace, sceneDoc, objects]);
+
+  const leftPane = (
+    <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 10, height: '100%' }}>
+      <div>
+        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
+          Scenes &amp; Maps ({allMapOptions.length})
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+          {allMapOptions.map((opt) => (
+            <button
+              key={opt.key}
+              type="button"
+              className={opt.key === activeMapKey ? 'active' : 'ghost'}
+              onClick={() => onSelectMapKey(opt.key)}
+              style={{ justifyContent: 'space-between', textAlign: 'left', fontSize: 12 }}
+            >
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{opt.label}</span>
+              <span className="pill pill-unreviewed" style={{ fontSize: 9 }}>
+                {opt.kindBadge}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Objects Outliner */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1, minHeight: 0, borderTop: '1px solid var(--border-subtle)', paddingTop: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>
+            Objects ({filteredObjects.length})
+          </span>
+          <button type="button" className="ghost" style={{ fontSize: 10.5, padding: '2px 5px' }} onClick={() => setSelected(null)}>
+            Scene Notes
+          </button>
+        </div>
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Filter objects…"
+          style={{ width: '100%' }}
+        />
+
+        {uniqueKinds.length > 1 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+            {uniqueKinds.map((kind) => {
+              const hidden = hiddenKinds.has(kind);
+              return (
+                <button
+                  key={kind}
+                  type="button"
+                  className={hidden ? 'ghost' : 'active'}
+                  onClick={() =>
+                    setHiddenKinds((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(kind)) next.delete(kind);
+                      else next.add(kind);
+                      return next;
+                    })
+                  }
+                  style={{ fontSize: 10, padding: '1px 6px', opacity: hidden ? 0.5 : 1 }}
+                >
+                  {kind}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
+          {filteredObjects.map((obj) => {
+            const isSel = selected?.kind === 'object' && selected.id === obj.id;
+            const revKey = `${sceneDoc?.id || fileRel}::${obj.kind}::${obj.id}`;
+            const rev = ledgerApi.ledger.level_entity_reviews?.[revKey];
+            return (
+              <button
+                key={obj.id}
+                type="button"
+                data-testid={`scene-outliner-${obj.id}`}
+                className={isSel ? 'active' : 'ghost'}
+                onClick={() => setSelected({ kind: 'object', id: obj.id })}
+                onContextMenu={(e) => {
+                  setSelected({ kind: 'object', id: obj.id });
+                  ctxMenu.openMenu(
+                    e,
+                    [
+                      { id: 'frame', label: 'Frame in Viewport (F)', onSelect: () => setCameraPreset('frame') },
+                      {
+                        id: 'dup',
+                        label: 'Duplicate (Cmd+D)',
+                        disabled: !sceneDoc?.editable,
+                        onSelect: () => handleDuplicate(obj),
+                      },
+                      {
+                        id: 'copy-id',
+                        label: 'Copy Object ID',
+                        separatorBefore: true,
+                        onSelect: () => void copyClipboardText(obj.id),
+                      },
+                      {
+                        id: 'del',
+                        label: 'Delete Object',
+                        danger: true,
+                        disabled: !sceneDoc?.editable,
+                        separatorBefore: true,
+                        onSelect: () => handleDelete(obj),
+                      },
+                    ],
+                    obj.label
+                  );
+                }}
+                style={{ justifyContent: 'space-between', textAlign: 'left', padding: '5px 8px', fontSize: 11.5 }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, overflow: 'hidden' }}>
+                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: obj.color, flexShrink: 0 }} />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{obj.label}</span>
+                </span>
+                {rev && (rev.status !== 'unreviewed' || rev.note.trim()) ? (
+                  <span className={`pill pill-${rev.status}`} style={{ fontSize: 9, padding: '0 4px' }}>
+                    {rev.status}
+                  </span>
+                ) : (
+                  <span className="mono" style={{ fontSize: 9.5, color: 'var(--text-muted)' }}>
+                    {obj.kind}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 3D Spatial Pins */}
+      {scenePins.length > 0 && (
+        <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 8 }}>
+          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 4 }}>
+            3D Pins ({scenePins.length})
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, maxHeight: 90, overflowY: 'auto' }}>
+            {scenePins.map((pin) => (
+              <button
+                key={pin.id}
+                type="button"
+                className={selected?.kind === 'pin' && selected.id === pin.id ? 'active' : 'ghost'}
+                onClick={() => setSelected({ kind: 'pin', id: pin.id })}
+                style={{ justifyContent: 'space-between', fontSize: 11, padding: '4px 6px' }}
+              >
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {pin.note || `${pin.category} (${pin.x}, ${pin.y}, ${pin.z ?? 0})`}
+                </span>
+                <span className={`pill ${pin.status === 'open' ? 'pill-edit' : 'pill-approved'}`} style={{ fontSize: 9 }}>
+                  {pin.status}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  const centerPane = (
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+      {/* Top 3D Editor Toolbar */}
+      <div
+        style={{
+          padding: '7px 10px',
+          borderBottom: '1px solid var(--border-subtle)',
+          background: 'var(--bg-panel)',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 6,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            data-testid="scene3d-tool-translate"
+            className={toolMode === 'translate' ? 'active' : 'ghost'}
+            onClick={() => setToolMode('translate')}
+            style={{ fontSize: 11.5, padding: '3px 8px' }}
+            title="Move Gizmo (W)"
+          >
+            Move (W)
+          </button>
+          <button
+            type="button"
+            data-testid="scene3d-tool-rotate"
+            className={toolMode === 'rotate' ? 'active' : 'ghost'}
+            onClick={() => setToolMode('rotate')}
+            style={{ fontSize: 11.5, padding: '3px 8px' }}
+            title="Rotate Gizmo (E)"
+          >
+            Rotate (E)
+          </button>
+          <button
+            type="button"
+            data-testid="scene3d-tool-scale"
+            className={toolMode === 'scale' ? 'active' : 'ghost'}
+            onClick={() => setToolMode('scale')}
+            style={{ fontSize: 11.5, padding: '3px 8px' }}
+            title="Scale Gizmo (R)"
+          >
+            Scale (R)
+          </button>
+          <button
+            type="button"
+            className={toolMode === 'pin' ? 'primary' : 'ghost'}
+            onClick={() => setToolMode((m) => (m === 'pin' ? 'translate' : 'pin'))}
+            style={{ fontSize: 11.5, padding: '3px 8px' }}
+            title="Click ground or object to place a 3D Spatial Pin (P)"
+          >
+            {toolMode === 'pin' ? 'Click 3D Point…' : '+ Pin (P)'}
+          </button>
+
+          <span style={{ width: 1, height: 16, background: 'var(--border-subtle)', margin: '0 2px' }} />
+
+          <button
+            type="button"
+            className={snapOn ? 'active' : 'ghost'}
+            onClick={() => setSnapOn((v) => !v)}
+            style={{ fontSize: 11, padding: '3px 7px' }}
+            title="Toggle Grid/Angle Snap (G)"
+          >
+            Snap {snapOn ? 'On' : 'Off'}
+          </button>
+          <button
+            type="button"
+            className={localSpace ? 'active' : 'ghost'}
+            onClick={() => setLocalSpace((v) => !v)}
+            style={{ fontSize: 11, padding: '3px 7px' }}
+            title="Toggle Local / World Transform Space (L)"
+          >
+            {localSpace ? 'Local' : 'World'}
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+          {/* Camera presets */}
+          <div style={{ display: 'inline-flex', gap: 2 }}>
+            {(['persp', 'top', 'front', 'side'] as const).map((p) => (
+              <button
+                key={p}
+                type="button"
+                className="ghost"
+                onClick={() => setCameraPreset(p)}
+                style={{ fontSize: 10.5, padding: '2px 6px', textTransform: 'capitalize' }}
+              >
+                {p}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => setBackdrop((b) => (b === 'dark' ? 'slate' : b === 'slate' ? 'light' : 'dark'))}
+              style={{ fontSize: 10.5, padding: '2px 6px' }}
+              title="Cycle viewport backdrop"
+            >
+              BG
+            </button>
+          </div>
+
+          <span style={{ width: 1, height: 16, background: 'var(--border-subtle)', margin: '0 2px' }} />
+
+          <button
+            type="button"
+            className="ghost"
+            disabled={undo.past.length === 0}
+            onClick={() => setUndo((prev) => undoStep(prev))}
+            style={{ fontSize: 11, padding: '3px 6px' }}
+            title="Undo (Cmd+Z)"
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            className="ghost"
+            disabled={undo.future.length === 0}
+            onClick={() => setUndo((prev) => redoStep(prev))}
+            style={{ fontSize: 11, padding: '3px 6px' }}
+            title="Redo (Cmd+Shift+Z)"
+          >
+            Redo
+          </button>
+          {isDirty && (
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => setUndo(createUndoState(savedSnapshot))}
+              style={{ fontSize: 11, padding: '3px 6px' }}
+            >
+              Revert
+            </button>
+          )}
+          <button
+            type="button"
+            data-testid="scene-save-btn"
+            className={isDirty ? 'primary' : ''}
+            disabled={!isDirty || saving}
+            onClick={() => void handleSave()}
+            style={{ fontSize: 11.5, padding: '3px 10px' }}
+            title="Save changes directly to data file (Cmd+S)"
+          >
+            {saving ? 'Saving…' : isDirty ? 'Save*' : 'Saved'}
+          </button>
+        </div>
+      </div>
+
+      {/* Viewport */}
+      <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
+        {webglError ? (
+          <div
+            data-testid="scene3d-webgl-fallback"
+            style={{
+              padding: 24,
+              height: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'center',
+              alignItems: 'center',
+              gap: 8,
+              color: 'var(--text-secondary)',
+              background: '#0f131a',
+            }}
+          >
+            <strong>3D WebGL Viewport Unavailable ({webglError})</strong>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)', maxWidth: 420, textAlign: 'center' }}>
+              You can still select objects in the Outliner on the left and edit their XYZ Position, Rotation, Scale, and
+              Basic Properties directly in the Inspector on the right.
+            </span>
+          </div>
+        ) : (
+          <div
+            ref={mountRef}
+            data-testid="scene3d-canvas-mount"
+            style={{ width: '100%', height: '100%', cursor: toolMode === 'pin' ? 'crosshair' : 'grab' }}
+          />
+        )}
+
+        {/* HUD status overlay */}
+        <div
+          style={{
+            position: 'absolute',
+            left: 10,
+            bottom: 10,
+            padding: '4px 9px',
+            borderRadius: 6,
+            background: 'rgba(13, 17, 23, 0.82)',
+            border: '1px solid var(--border-subtle)',
+            fontSize: 11,
+            color: 'var(--text-secondary)',
+            pointerEvents: 'none',
+            display: 'flex',
+            gap: 10,
+            alignItems: 'center',
+          }}
+        >
+          <span className="mono">{sceneDoc?.name || fileRel}</span>
+          <span style={{ color: 'var(--text-muted)' }}>LMB Orbit · RMB Pan · Wheel Zoom · W/E/R Gizmo · F Frame</span>
+          {statusMsg && <span style={{ color: 'var(--status-approved)' }}>{statusMsg}</span>}
+        </div>
+      </div>
+    </div>
+  );
+
+  const rightPane = (() => {
+    if (selectedPin) {
+      return (
+        <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <strong style={{ fontSize: 13 }}>3D Spatial Pin</strong>
+            <span className={`pill ${selectedPin.status === 'open' ? 'pill-edit' : 'pill-approved'}`}>
+              {selectedPin.status}
+            </span>
+          </div>
+          <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+            World ({selectedPin.x}, {selectedPin.y}, {selectedPin.z ?? 0})
+          </div>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5 }}>
+            Category
+            <select
+              value={selectedPin.category}
+              onChange={(e) => void ledgerApi.saveLevelPin({ ...selectedPin, category: e.target.value })}
+            >
+              {PIN_CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5 }}>
+            Feedback for Agent
+            <textarea
+              rows={4}
+              value={selectedPin.note}
+              onChange={(e) => void ledgerApi.saveLevelPin({ ...selectedPin, note: e.target.value })}
+              placeholder="Describe structural layout, lighting, or gameplay changes needed here…"
+            />
+          </label>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              className="primary"
+              onClick={() =>
+                void ledgerApi.saveLevelPin({
+                  ...selectedPin,
+                  status: selectedPin.status === 'open' ? 'resolved' : 'open',
+                })
+              }
+            >
+              {selectedPin.status === 'open' ? 'Resolve' : 'Reopen'}
+            </button>
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => {
+                void ledgerApi.removeLevelPin(selectedPin.id);
+                setSelected(null);
+              }}
+            >
+              Delete Pin
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (selectedObject && sceneDoc) {
+      const revKey = `${sceneDoc.id}::${selectedObject.kind}::${selectedObject.id}`;
+      const rev = ledgerApi.ledger.level_entity_reviews?.[revKey] || {
+        status: 'unreviewed' as ReviewStatus,
+        tags: [],
+        note: '',
+        updated_at: '',
+      };
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column' }}>
+          <ObjectPropertyEditor
+            title={selectedObject.label}
+            subtitle={`${selectedObject.kind} · ${fileRel}`}
+            dimension="3d"
+            editable={sceneDoc.editable}
+            readOnlyReason={sceneDoc.readOnlyReason}
+            position={selectedObject.position}
+            rotationDeg={selectedObject.rotationDeg}
+            scale={selectedObject.scale}
+            basicProps={extractBasicProperties(selectedObject.rawObject)}
+            rawObject={selectedObject.rawObject}
+            onPositionChange={(next) =>
+              handleTransformEdit(selectedObject, { position: [next[0] ?? 0, next[1] ?? 0, next[2] ?? 0] })
+            }
+            onRotationChange={(next) =>
+              handleTransformEdit(selectedObject, { rotationDeg: [next[0] ?? 0, next[1] ?? 0, next[2] ?? 0] })
+            }
+            onScaleChange={(next) =>
+              handleTransformEdit(selectedObject, { scale: [next[0] ?? 1, next[1] ?? 1, next[2] ?? 1] })
+            }
+            onPropertyChange={(key, val) => handlePropertyEdit(selectedObject, key, val)}
+            onDuplicate={() => handleDuplicate(selectedObject)}
+            onDelete={() => handleDelete(selectedObject)}
+          />
+          <Disclosure title="Review Verdict & Notes for Agent">
+            <VerdictPanel
+              title={selectedObject.label}
+              subtitle="Optional agent handoff note"
+              modality="level_entity"
+              showTargetTier={false}
+              status={rev.status}
+              tags={rev.tags}
+              note={rev.note}
+              onChange={(patch) => void ledgerApi.setLevelEntityVerdict({ key: revKey, ...patch })}
+            />
+          </Disclosure>
+        </div>
+      );
+    }
+
+    return (
+      <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <strong style={{ fontSize: 13 }}>3D Scene — {sceneDoc?.name || fileRel}</strong>
+          <button type="button" className="ghost" style={{ fontSize: 11 }} onClick={onCopySetupPrompt}>
+            {copiedPrompt ? 'Copied!' : 'Setup Prompt'}
+          </button>
+        </div>
+        <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+          Click any object in the 3D viewport or Outliner to move (<strong>W</strong>), rotate (<strong>E</strong>),
+          scale (<strong>R</strong>), or edit its basic properties directly without calling an LLM. Changes stream live
+          to connected game windows and write cleanly back to <span className="mono">{fileRel}</span> on{' '}
+          <strong>Save</strong>.
+        </p>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5 }}>
+          General Scene Notes for Agent
+          <textarea
+            rows={5}
+            value={(sceneDoc && ledgerApi.ledger.level_general_feedback?.[sceneDoc.id]) || ''}
+            onChange={(e) => {
+              if (sceneDoc) void ledgerApi.setLevelGeneralFeedback(sceneDoc.id, e.target.value);
+            }}
+            placeholder="Overall notes on layout, lighting, scale, or encounter flow…"
+          />
+        </label>
+      </div>
+    );
+  })();
+
+  return (
+    <>
+      <SplitInspector left={leftPane} center={centerPane} right={rightPane} leftWidth={265} rightWidth={320} />
+      <ContextMenu {...ctxMenu.menuProps} />
+    </>
+  );
+};

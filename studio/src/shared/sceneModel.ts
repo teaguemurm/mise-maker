@@ -1,0 +1,638 @@
+/**
+ * Unified 2D Freeform & 3D Scene Data Model + Non-Destructive Path Patching.
+ *
+ * Pure TypeScript (zero DOM dependencies) so it can be unit-tested in Node
+ * and shared across 2D/3D viewports and custom tabs.
+ */
+
+export type JsonPath = Array<string | number>;
+
+export type SceneDimension = '2d' | '3d';
+
+export type SceneProxyShape =
+  | 'box'
+  | 'sphere'
+  | 'capsule'
+  | 'cylinder'
+  | 'light'
+  | 'spawn'
+  | 'marker';
+
+export interface SceneTransformEncoding {
+  posStyle: 'vec3' | 'vec2' | 'xyz-obj' | 'xy-obj' | 'xyz-flat' | 'xy-flat';
+  rotStyle: 'vec3-deg' | 'vec3-rad' | 'scalar-deg' | 'scalar-rad' | 'none';
+  scaleStyle: 'vec3' | 'vec2' | 'scalar' | 'none';
+  posKey?: string;
+  rotKey?: string;
+  scaleKey?: string;
+}
+
+export interface SceneObject {
+  id: string;
+  label: string;
+  kind: string;
+  color: string;
+  assetRel?: string;
+  shape: SceneProxyShape;
+  size?: [number, number, number];
+  position: [number, number, number];
+  rotationDeg: [number, number, number];
+  scale: [number, number, number];
+  sourcePath: JsonPath;
+  encoding: SceneTransformEncoding;
+  rawObject: Record<string, unknown>;
+}
+
+export interface SceneDocument {
+  fileRel: string;
+  id: string;
+  name: string;
+  dimension: SceneDimension;
+  unitSize: number;
+  rotationUnit: 'deg' | 'rad';
+  objects: SceneObject[];
+  editable: boolean;
+  readOnlyReason?: string;
+}
+
+export interface TransformPatch {
+  position?: [number, number, number];
+  rotationDeg?: [number, number, number];
+  scale?: [number, number, number];
+}
+
+const RESERVED_TRANSFORM_KEYS = new Set([
+  'position',
+  'pos',
+  'x',
+  'y',
+  'z',
+  'rotation',
+  'rot',
+  'rotationDeg',
+  'rotation_deg',
+  'angle',
+  'yaw',
+  'scale',
+]);
+
+const RAD_TO_DEG = 180 / Math.PI;
+const DEG_TO_RAD = Math.PI / 180;
+
+function isPlainObj(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
+function roundClean(n: number, decimals = 3): number {
+  const f = 10 ** decimals;
+  const r = Math.round(n * f) / f;
+  return Object.is(r, -0) ? 0 : r;
+}
+
+export function getAtPath(root: unknown, path: JsonPath): unknown {
+  let cur = root;
+  for (const seg of path) {
+    if (cur == null || typeof cur !== 'object') return undefined;
+    cur = (cur as Record<string | number, unknown>)[seg];
+  }
+  return cur;
+}
+
+export function setAtPath<T>(root: T, path: JsonPath, value: unknown): T {
+  if (path.length === 0) return value as T;
+  const [head, ...rest] = path;
+  if (Array.isArray(root) && typeof head === 'number') {
+    const next = [...root];
+    next[head] = setAtPath(next[head], rest, value);
+    return next as unknown as T;
+  }
+  if (isPlainObj(root)) {
+    return {
+      ...root,
+      [String(head)]: setAtPath(root[String(head)], rest, value),
+    } as T;
+  }
+  return root;
+}
+
+function defaultColorForKind(kind: string): string {
+  const k = kind.toLowerCase();
+  if (/light|torch|brazier|lamp|lantern/.test(k)) return '#ff9438';
+  if (/enemy|foe|orc|guard|boss|hazard|trap/.test(k)) return '#f85149';
+  if (/player|hero|ally|spawn|start|knight/.test(k)) return '#3fb950';
+  if (/pickup|chest|coin|loot|relic|objective|goal/.test(k)) return '#e3b341';
+  if (/wall|pillar|column|arch|gate|floor|ground|terrain|stairs|rock/.test(k)) return '#7c8aa3';
+  return '#58d1eb';
+}
+
+function defaultShapeForKind(kind: string): SceneProxyShape {
+  const k = kind.toLowerCase();
+  if (/light|torch|brazier|lamp|lantern/.test(k)) return 'light';
+  if (/player|hero|spawn|start/.test(k)) return 'spawn';
+  if (/enemy|foe|npc|guard|orc|knight|character/.test(k)) return 'capsule';
+  if (/pillar|column|barrel|tree|tower/.test(k)) return 'cylinder';
+  if (/orb|coin|crystal|sphere/.test(k)) return 'sphere';
+  if (/waypoint|trigger|marker|camera|objective/.test(k)) return 'marker';
+  return 'box';
+}
+
+function isRoomBlueprint(obj: Record<string, unknown>): boolean {
+  return Array.isArray(obj.rooms) && Array.isArray(obj.walls) && typeof obj.tile_size === 'number';
+}
+
+function isGridLike(obj: Record<string, unknown>): boolean {
+  if (obj.gridType === 'square' || obj.gridType === 'hex') return true;
+  if (Array.isArray(obj.levels) && obj.levels.length > 0 && isPlainObj(obj.levels[0]) && Array.isArray(obj.levels[0].layerInstances)) {
+    return true;
+  }
+  if (Array.isArray(obj.layers) && obj.layers.length > 0) return true;
+  if (Array.isArray(obj.grid) && obj.grid.length > 0) return true;
+  if (typeof obj.cols === 'number' && typeof obj.rows === 'number' && Array.isArray(obj.tiles)) return true;
+  return false;
+}
+
+function isNumArray(v: unknown, minLen: number): v is number[] {
+  return Array.isArray(v) && v.length >= minLen && v.slice(0, minLen).every((n) => typeof n === 'number' && Number.isFinite(n));
+}
+
+function extractAssetRel(obj: Record<string, unknown>): string | undefined {
+  for (const key of ['asset', 'model', 'mesh', 'glb', 'gltf', 'sprite', 'texture']) {
+    const val = obj[key];
+    if (typeof val === 'string' && val.trim()) return val.trim();
+  }
+  return undefined;
+}
+
+function looks3DObject(obj: Record<string, unknown>): boolean {
+  const pos = obj.position ?? obj.pos;
+  if (isNumArray(pos, 3)) return true;
+  if (isPlainObj(pos) && typeof pos.z === 'number') return true;
+  if (typeof obj.z === 'number') return true;
+  const asset = extractAssetRel(obj);
+  if (asset && /\.(glb|gltf)$/i.test(asset)) return true;
+  const rot = obj.rotation ?? obj.rot;
+  if (isNumArray(rot, 3)) return true;
+  const scale = obj.scale;
+  if (isNumArray(scale, 3)) return true;
+  return false;
+}
+
+function hasAnyPosition(obj: Record<string, unknown>): boolean {
+  const pos = obj.position ?? obj.pos;
+  if (isNumArray(pos, 2)) return true;
+  if (isPlainObj(pos) && typeof pos.x === 'number' && typeof pos.y === 'number') return true;
+  if (typeof obj.x === 'number' && typeof obj.y === 'number') return true;
+  return false;
+}
+
+function parseSingleObject(
+  raw: Record<string, unknown>,
+  sourcePath: JsonPath,
+  defaultKind: string,
+  idx: number,
+  dimension: SceneDimension,
+  rotationUnit: 'deg' | 'rad'
+): SceneObject {
+  const kind = String(raw.kind ?? raw.type ?? defaultKind);
+  const id = String(raw.id ?? `${kind}_${idx + 1}`);
+  const label = String(raw.label ?? raw.name ?? id);
+  const color = typeof raw.color === 'string' && raw.color.startsWith('#') ? raw.color : defaultColorForKind(kind);
+  const assetRel = extractAssetRel(raw);
+  const shape: SceneProxyShape =
+    typeof raw.shape === 'string' &&
+    ['box', 'sphere', 'capsule', 'cylinder', 'light', 'spawn', 'marker'].includes(raw.shape)
+      ? (raw.shape as SceneProxyShape)
+      : defaultShapeForKind(kind);
+
+  // Position parsing & encoding capture
+  let position: [number, number, number] = [0, 0, 0];
+  let posStyle: SceneTransformEncoding['posStyle'] = dimension === '3d' ? 'vec3' : 'vec2';
+  let posKey: string | undefined = 'position';
+
+  const rawPosKey = raw.position !== undefined ? 'position' : raw.pos !== undefined ? 'pos' : undefined;
+  const rawPosVal = rawPosKey ? raw[rawPosKey] : undefined;
+
+  if (isNumArray(rawPosVal, 3)) {
+    position = [rawPosVal[0], rawPosVal[1], rawPosVal[2]];
+    posStyle = 'vec3';
+    posKey = rawPosKey;
+  } else if (isNumArray(rawPosVal, 2)) {
+    position = [rawPosVal[0], rawPosVal[1], 0];
+    posStyle = 'vec2';
+    posKey = rawPosKey;
+  } else if (isPlainObj(rawPosVal) && typeof rawPosVal.x === 'number' && typeof rawPosVal.y === 'number') {
+    if (typeof rawPosVal.z === 'number' || dimension === '3d') {
+      position = [Number(rawPosVal.x), Number(rawPosVal.y), Number(rawPosVal.z ?? 0)];
+      posStyle = 'xyz-obj';
+    } else {
+      position = [Number(rawPosVal.x), Number(rawPosVal.y), 0];
+      posStyle = 'xy-obj';
+    }
+    posKey = rawPosKey;
+  } else if (typeof raw.x === 'number' && typeof raw.y === 'number') {
+    if (typeof raw.z === 'number' || dimension === '3d') {
+      position = [Number(raw.x), Number(raw.y), Number(raw.z ?? 0)];
+      posStyle = 'xyz-flat';
+    } else {
+      position = [Number(raw.x), Number(raw.y), 0];
+      posStyle = 'xy-flat';
+    }
+    posKey = undefined;
+  }
+
+  // Rotation parsing & encoding capture
+  let rotationDeg: [number, number, number] = [0, 0, 0];
+  let rotStyle: SceneTransformEncoding['rotStyle'] = 'none';
+  let rotKey: string | undefined;
+  const toDeg = (v: number) => (rotationUnit === 'rad' ? roundClean(v * RAD_TO_DEG, 2) : roundClean(v, 2));
+
+  const candidateRotKey =
+    raw.rotation !== undefined
+      ? 'rotation'
+      : raw.rot !== undefined
+        ? 'rot'
+        : raw.rotationDeg !== undefined
+          ? 'rotationDeg'
+          : raw.angle !== undefined
+            ? 'angle'
+            : raw.yaw !== undefined
+              ? 'yaw'
+              : undefined;
+
+  if (candidateRotKey) {
+    const rv = raw[candidateRotKey];
+    rotKey = candidateRotKey;
+    const isExplicitDeg = candidateRotKey === 'rotationDeg';
+    const conv = (v: number) => (isExplicitDeg ? roundClean(v, 2) : toDeg(v));
+    if (isNumArray(rv, 3)) {
+      rotationDeg = [conv(rv[0]), conv(rv[1]), conv(rv[2])];
+      rotStyle = isExplicitDeg || rotationUnit === 'deg' ? 'vec3-deg' : 'vec3-rad';
+    } else if (typeof rv === 'number' && Number.isFinite(rv)) {
+      if (dimension === '3d') {
+        rotationDeg = [0, conv(rv), 0];
+      } else {
+        rotationDeg = [0, 0, conv(rv)];
+      }
+      rotStyle = isExplicitDeg || rotationUnit === 'deg' ? 'scalar-deg' : 'scalar-rad';
+    }
+  }
+
+  // Scale parsing & encoding capture
+  let scale: [number, number, number] = [1, 1, 1];
+  let scaleStyle: SceneTransformEncoding['scaleStyle'] = 'none';
+  let scaleKey: string | undefined;
+
+  if (raw.scale !== undefined) {
+    scaleKey = 'scale';
+    if (isNumArray(raw.scale, 3)) {
+      scale = [raw.scale[0], raw.scale[1], raw.scale[2]];
+      scaleStyle = 'vec3';
+    } else if (isNumArray(raw.scale, 2)) {
+      scale = [raw.scale[0], raw.scale[1], 1];
+      scaleStyle = 'vec2';
+    } else if (typeof raw.scale === 'number' && Number.isFinite(raw.scale)) {
+      scale = [raw.scale, raw.scale, raw.scale];
+      scaleStyle = 'scalar';
+    }
+  }
+
+  // Optional bounding size
+  let size: [number, number, number] | undefined;
+  if (isNumArray(raw.size, 3)) {
+    size = [raw.size[0], raw.size[1], raw.size[2]];
+  } else if (isNumArray(raw.size, 2)) {
+    size = [raw.size[0], raw.size[1], 1];
+  } else if (typeof raw.width === 'number' && typeof raw.height === 'number') {
+    size = [raw.width, raw.height, typeof raw.depth === 'number' ? raw.depth : 1];
+  }
+
+  return {
+    id,
+    label,
+    kind,
+    color,
+    assetRel,
+    shape,
+    size,
+    position,
+    rotationDeg,
+    scale,
+    sourcePath,
+    encoding: {
+      posStyle,
+      rotStyle,
+      scaleStyle,
+      posKey,
+      rotKey,
+      scaleKey,
+    },
+    rawObject: raw,
+  };
+}
+
+const OBJECT_ARRAY_KEYS: Array<{ key: string; defaultKind: string }> = [
+  { key: 'objects', defaultKind: 'prop' },
+  { key: 'entities', defaultKind: 'entity' },
+  { key: 'props', defaultKind: 'prop' },
+  { key: 'lights', defaultKind: 'light' },
+  { key: 'spawns', defaultKind: 'spawn' },
+  { key: 'pickups', defaultKind: 'pickup' },
+  { key: 'actors', defaultKind: 'actor' },
+];
+
+export function parseSceneDocument(fileRel: string, rawData: unknown): SceneDocument | null {
+  if (!isPlainObj(rawData)) return null;
+  if (isRoomBlueprint(rawData) || isGridLike(rawData)) return null;
+
+  // Collect candidate object arrays
+  const foundArrays: Array<{ key: string; defaultKind: string; items: Record<string, unknown>[] }> = [];
+  for (const { key, defaultKind } of OBJECT_ARRAY_KEYS) {
+    const arr = rawData[key];
+    if (!Array.isArray(arr) || arr.length === 0) continue;
+    const valid = arr.filter((it): it is Record<string, unknown> => isPlainObj(it) && hasAnyPosition(it));
+    if (valid.length > 0) {
+      foundArrays.push({ key, defaultKind, items: arr as Record<string, unknown>[] });
+    }
+  }
+
+  const explicitDim =
+    rawData.dimension === '3d' || rawData.dimension === '3D'
+      ? '3d'
+      : rawData.dimension === '2d' || rawData.dimension === '2D'
+        ? '2d'
+        : null;
+
+  if (foundArrays.length === 0 && !explicitDim) return null;
+
+  let detected3D = explicitDim === '3d';
+  if (!explicitDim) {
+    for (const grp of foundArrays) {
+      if (grp.items.some((it) => isPlainObj(it) && looks3DObject(it))) {
+        detected3D = true;
+        break;
+      }
+    }
+  }
+
+  const dimension: SceneDimension = detected3D ? '3d' : '2d';
+  const rotationUnit: 'deg' | 'rad' = rawData.rotationUnit === 'rad' || rawData.rotation_unit === 'rad' ? 'rad' : 'deg';
+  const unitSize = Math.max(
+    0.1,
+    Number(rawData.unitSize ?? rawData.gridSize ?? rawData.tileSize ?? rawData.tile_size ?? (dimension === '3d' ? 1 : 32))
+  );
+
+  const objects: SceneObject[] = [];
+  for (const grp of foundArrays) {
+    grp.items.forEach((rawItem, idx) => {
+      if (!isPlainObj(rawItem) || !hasAnyPosition(rawItem)) return;
+      objects.push(parseSingleObject(rawItem, [grp.key, idx], grp.defaultKind, idx, dimension, rotationUnit));
+    });
+  }
+
+  if (objects.length === 0 && !explicitDim) return null;
+
+  const baseId =
+    (typeof rawData.id === 'string' && rawData.id.trim()) ||
+    fileRel.replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '_');
+  const baseName =
+    (typeof rawData.name === 'string' && rawData.name.trim()) ||
+    (typeof rawData.title === 'string' && rawData.title.trim()) ||
+    fileRel;
+
+  return {
+    fileRel,
+    id: baseId,
+    name: baseName,
+    dimension,
+    unitSize,
+    rotationUnit,
+    objects,
+    editable: true,
+  };
+}
+
+/**
+ * Non-destructively patch an object's transform on the raw JSON/RON document,
+ * preserving its original encoding (array vs object vs flat fields, deg vs rad)
+ * and leaving all unknown game-specific keys untouched.
+ */
+export function patchSceneObjectTransform<T>(
+  rawDoc: T,
+  obj: SceneObject,
+  patch: TransformPatch,
+  dimension: SceneDimension = '3d',
+  docRotationUnit: 'deg' | 'rad' = 'deg'
+): T {
+  const existing = getAtPath(rawDoc, obj.sourcePath);
+  if (!isPlainObj(existing)) return rawDoc;
+
+  const nextObj: Record<string, unknown> = { ...existing };
+  const enc = obj.encoding;
+
+  if (patch.position) {
+    const [px, py, pz] = patch.position.map((v) => roundClean(v, 3));
+    if (enc.posStyle === 'vec3') {
+      nextObj[enc.posKey || 'position'] = [px, py, pz];
+    } else if (enc.posStyle === 'vec2') {
+      nextObj[enc.posKey || 'position'] = [px, py];
+    } else if (enc.posStyle === 'xyz-obj') {
+      const prevPos = isPlainObj(nextObj[enc.posKey || 'position'])
+        ? (nextObj[enc.posKey || 'position'] as Record<string, unknown>)
+        : {};
+      nextObj[enc.posKey || 'position'] = { ...prevPos, x: px, y: py, z: pz };
+    } else if (enc.posStyle === 'xy-obj') {
+      const prevPos = isPlainObj(nextObj[enc.posKey || 'position'])
+        ? (nextObj[enc.posKey || 'position'] as Record<string, unknown>)
+        : {};
+      nextObj[enc.posKey || 'position'] = { ...prevPos, x: px, y: py };
+    } else if (enc.posStyle === 'xyz-flat') {
+      nextObj.x = px;
+      nextObj.y = py;
+      nextObj.z = pz;
+    } else {
+      nextObj.x = px;
+      nextObj.y = py;
+    }
+  }
+
+  if (patch.rotationDeg) {
+    const [rx, ry, rz] = patch.rotationDeg;
+    const isRad =
+      enc.rotStyle === 'vec3-rad' ||
+      enc.rotStyle === 'scalar-rad' ||
+      (enc.rotStyle === 'none' && docRotationUnit === 'rad');
+    const out = (deg: number) => (isRad ? roundClean(deg * DEG_TO_RAD, 4) : roundClean(deg, 2));
+
+    if (enc.rotStyle === 'vec3-deg' || enc.rotStyle === 'vec3-rad') {
+      nextObj[enc.rotKey || 'rotation'] = [out(rx), out(ry), out(rz)];
+    } else if (enc.rotStyle === 'scalar-deg' || enc.rotStyle === 'scalar-rad') {
+      nextObj[enc.rotKey || 'rotation'] = out(dimension === '3d' ? ry : rz);
+    } else {
+      // Object had no rotation key yet — add clean canonical key
+      if (dimension === '3d') {
+        nextObj.rotation = [out(rx), out(ry), out(rz)];
+      } else {
+        nextObj.rotation = out(rz);
+      }
+    }
+  }
+
+  if (patch.scale) {
+    const [sx, sy, sz] = patch.scale.map((v) => roundClean(v, 3));
+    if (enc.scaleStyle === 'vec3') {
+      nextObj[enc.scaleKey || 'scale'] = [sx, sy, sz];
+    } else if (enc.scaleStyle === 'vec2') {
+      nextObj[enc.scaleKey || 'scale'] = [sx, sy];
+    } else if (enc.scaleStyle === 'scalar') {
+      nextObj[enc.scaleKey || 'scale'] = sx;
+    } else {
+      nextObj.scale = dimension === '3d' ? [sx, sy, sz] : [sx, sy];
+    }
+  }
+
+  return setAtPath(rawDoc, obj.sourcePath, nextObj);
+}
+
+/**
+ * Non-destructively patch a single basic property on a SceneObject.
+ */
+export function patchSceneObjectProperty<T>(
+  rawDoc: T,
+  obj: SceneObject,
+  propKey: string,
+  value: unknown
+): T {
+  const existing = getAtPath(rawDoc, obj.sourcePath);
+  if (!isPlainObj(existing)) return rawDoc;
+  return setAtPath(rawDoc, [...obj.sourcePath, propKey], value);
+}
+
+/**
+ * Extract basic editable non-transform properties from any object record.
+ */
+export function extractBasicProperties(
+  rawObj: Record<string, unknown>,
+  extraExclude?: Set<string>
+): Array<{ key: string; value: unknown }> {
+  const out: Array<{ key: string; value: unknown }> = [];
+  for (const [k, v] of Object.entries(rawObj)) {
+    if (RESERVED_TRANSFORM_KEYS.has(k) || extraExclude?.has(k)) continue;
+    if (
+      typeof v === 'string' ||
+      typeof v === 'number' ||
+      typeof v === 'boolean' ||
+      (Array.isArray(v) && v.length >= 2 && v.length <= 4 && v.every((n) => typeof n === 'number'))
+    ) {
+      out.push({ key: k, value: v });
+    }
+  }
+  return out;
+}
+
+/**
+ * Duplicate a SceneObject inside its parent array with a unique ID and slight offset.
+ */
+export function duplicateSceneObject<T>(
+  rawDoc: T,
+  obj: SceneObject,
+  offset: [number, number, number] = [1, 0, 1],
+  dimension: SceneDimension = '3d',
+  docRotationUnit: 'deg' | 'rad' = 'deg'
+): { nextDoc: T; newId: string } {
+  const parentPath = obj.sourcePath.slice(0, -1);
+  const idx = obj.sourcePath[obj.sourcePath.length - 1];
+  const parent = getAtPath(rawDoc, parentPath);
+  if (!Array.isArray(parent) || typeof idx !== 'number') {
+    return { nextDoc: rawDoc, newId: obj.id };
+  }
+
+  const existingIds = new Set(
+    parent.map((it) => (isPlainObj(it) && typeof it.id === 'string' ? it.id : '')).filter(Boolean)
+  );
+  const baseId = obj.id.replace(/_\d+$/, '');
+  let counter = 2;
+  let newId = `${baseId}_${counter}`;
+  while (existingIds.has(newId)) {
+    counter += 1;
+    newId = `${baseId}_${counter}`;
+  }
+
+  const cloned = structuredClone(parent[idx]) as Record<string, unknown>;
+  if (typeof cloned.id === 'string' || 'id' in cloned) cloned.id = newId;
+  if (typeof cloned.label === 'string') cloned.label = `${cloned.label} (${counter})`;
+  else if (typeof cloned.name === 'string') cloned.name = `${cloned.name} (${counter})`;
+
+  const nextArr = [...parent.slice(0, idx + 1), cloned, ...parent.slice(idx + 1)];
+  let nextDoc = setAtPath(rawDoc, parentPath, nextArr);
+  const insertedObj: SceneObject = {
+    ...obj,
+    id: newId,
+    sourcePath: [...parentPath, idx + 1],
+  };
+  nextDoc = patchSceneObjectTransform(
+    nextDoc,
+    insertedObj,
+    {
+      position: [
+        obj.position[0] + offset[0],
+        obj.position[1] + offset[1],
+        obj.position[2] + offset[2],
+      ],
+    },
+    dimension,
+    docRotationUnit
+  );
+
+  return { nextDoc, newId };
+}
+
+/**
+ * Delete a SceneObject from its parent array.
+ */
+export function deleteSceneObject<T>(rawDoc: T, obj: SceneObject): T {
+  const parentPath = obj.sourcePath.slice(0, -1);
+  const idx = obj.sourcePath[obj.sourcePath.length - 1];
+  const parent = getAtPath(rawDoc, parentPath);
+  if (!Array.isArray(parent) || typeof idx !== 'number') return rawDoc;
+  const nextArr = [...parent.slice(0, idx), ...parent.slice(idx + 1)];
+  return setAtPath(rawDoc, parentPath, nextArr);
+}
+
+/**
+ * Pure immutable undo/redo stack for scene edits.
+ */
+export interface UndoState<T> {
+  past: T[];
+  present: T;
+  future: T[];
+}
+
+export function createUndoState<T>(initial: T): UndoState<T> {
+  return { past: [], present: initial, future: [] };
+}
+
+export function pushUndoState<T>(state: UndoState<T>, next: T, maxDepth = 50): UndoState<T> {
+  const past = [...state.past, state.present];
+  if (past.length > maxDepth) past.splice(0, past.length - maxDepth);
+  return { past, present: next, future: [] };
+}
+
+export function undoStep<T>(state: UndoState<T>): UndoState<T> {
+  if (state.past.length === 0) return state;
+  const previous = state.past[state.past.length - 1];
+  return {
+    past: state.past.slice(0, -1),
+    present: previous,
+    future: [state.present, ...state.future],
+  };
+}
+
+export function redoStep<T>(state: UndoState<T>): UndoState<T> {
+  if (state.future.length === 0) return state;
+  const next = state.future[0];
+  return {
+    past: [...state.past, state.present],
+    present: next,
+    future: state.future.slice(1),
+  };
+}

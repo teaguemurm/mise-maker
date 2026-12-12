@@ -14,4 +14,4 @@ Whenever you add, rename, or remove a capability in Director's Console:
 6. **Always run `npm test && npm run typecheck && npm run build` (and `npm run test:e2e` for UI/workflow changes).** `studio/server/mcpSync.test.ts` enforces items 1–5 automatically, `studio/server/e2e.test.ts` verifies the full spawned sidecar + SSE + MCP process loop, and `studio/e2e/*.spec.ts` runs real Chromium Playwright E2E journeys against isolated ports (`4274`/`5273`).
 
 ## 2. Two-Repo Boundary
-Never commit game-specific assets or game logic into `director-console` outside the three small zero-dependency demo fixtures under `examples/`.
+Never commit game-specific assets or game logic into `director-console` outside the four small zero-dependency demo fixtures under `examples/`.

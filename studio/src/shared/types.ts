@@ -67,12 +67,27 @@ export interface LevelPin {
   room_id: string;
   x: number;
   y: number;
+  z?: number;
   elevation: number;
   status: 'open' | 'resolved';
   category: string;
   note: string;
   updated_at: string;
   agent_fix?: AgentFixMetadata;
+}
+
+export interface LiveSceneTransformPayload {
+  file: string;
+  entityId: string;
+  kind?: string;
+  position?: number[];
+  rotation?: number[];
+  scale?: number[];
+  col?: number;
+  row?: number;
+  props?: Record<string, unknown>;
+  forwardToBevy?: boolean;
+  ts?: number;
 }
 
 export interface CaptureCropRect {

@@ -42,7 +42,7 @@ export interface TempProjectHandle {
  * tests never mutate `examples/`.
  */
 export function cloneExampleToTemp(
-  slug: 'cinder-hop' | 'hexbound' | 'lantern-ward'
+  slug: 'cinder-hop' | 'hexbound' | 'lantern-ward' | 'sunstone-keep'
 ): TempProjectHandle {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `dc-pw-${slug}-`));
   const gameDir = path.join(tmpRoot, slug);

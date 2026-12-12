@@ -1,0 +1,40 @@
+{
+  "project": "sunstone-keep",
+  "title": "Sunstone Keep (3D)",
+  "genre": "3d-action-rpg",
+  "defaultLevel": "courtyard",
+  "assetsDir": "assets",
+  "dataDir": "data",
+  "capturesDir": "docs/captures",
+  "ledgerPath": "docs/review_ledger.json",
+  "bevyRemoteUrl": "http://127.0.0.1:15702",
+  "tabs": [
+    "assets",
+    "tuning",
+    "levels",
+    "captures",
+    "performance",
+    "pipeline"
+  ],
+  "capture": {
+    "silentHotkey": "Backslash",
+    "pauseHotkey": "F10",
+    "autoFocusNew": true
+  },
+  "dataFormat": "json",
+  "commands": {
+    "play": [
+      "node",
+      "play.mjs"
+    ],
+    "verify": [
+      "node",
+      "-e",
+      "const fs=require('fs'); for (const f of ['data/scenes/courtyard.json','data/tuning.json']) JSON.parse(fs.readFileSync(f,'utf8')); console.log('Sunstone Keep 3D JSON smoke check OK');"
+    ]
+  },
+  "demo": {
+    "assetStrategy": "open-source",
+    "tagline": "3D CC0 low-poly diorama (Kenney Mini Dungeon) · 3D Scene Gizmos, Live Sync & .glb Asset Preview"
+  }
+}

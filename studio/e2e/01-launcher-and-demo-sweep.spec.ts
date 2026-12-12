@@ -18,9 +18,10 @@ test.describe('Welcome Launcher & 3-Demo Full Tab Smoke Sweep', () => {
     await expect(page.getByTestId('cinder-hop-quick-tour')).toBeVisible();
     await expect(page.getByTestId('welcome-demo-hexbound')).toBeVisible();
     await expect(page.getByTestId('welcome-demo-lantern-ward')).toBeVisible();
+    await expect(page.getByTestId('welcome-demo-sunstone-keep')).toBeVisible();
 
     const demos: Array<{
-      slug: 'cinder-hop' | 'hexbound' | 'lantern-ward';
+      slug: 'cinder-hop' | 'hexbound' | 'lantern-ward' | 'sunstone-keep';
       expectedTabs: string[];
     }> = [
       {
@@ -34,6 +35,10 @@ test.describe('Welcome Launcher & 3-Demo Full Tab Smoke Sweep', () => {
       {
         slug: 'lantern-ward',
         expectedTabs: ['assets', 'tuning', 'design', 'narrative', 'levels', 'captures', 'performance', 'pipeline'],
+      },
+      {
+        slug: 'sunstone-keep',
+        expectedTabs: ['assets', 'tuning', 'levels', 'captures', 'performance', 'pipeline'],
       },
     ];
 

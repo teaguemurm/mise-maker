@@ -23,10 +23,11 @@ npm start
 - **Local Sidecar API:** `http://127.0.0.1:4174`
 - **Bundled MCP Server (Streamable HTTP — auto-launched with `npm start`):** `http://127.0.0.1:4174/mcp` *(also available over `stdio` via `npm run mcp` with read-only offline fallback)*
 
-On a fresh checkout with no projects yet, Director's Console boots cleanly into the **Welcome Launcher**, where you can create/attach a game or immediately explore the **3 Bundled Demo Games** (`examples/`):
-- **Cinder Hop** (`examples/cinder-hop`, *100% Open-Source CC0*) — 2D action-platformer showcasing 2D Sprite Lab, Action & Feel Lab (melee + ranged + movement), Tilemap + Tiled `.tmj` + Jump Ruler, Performance snapshots & live probe (`docs/perf/`), staging seeds, and live `\` captures.
-- **Hexbound** (`examples/hexbound`, *100% Generated*) — Turn-based hex tactics & cards showcasing Hex & Square tactical grids, Balance & Curves outliers, Before/After Simulation diffing + live `▶ Run Sim`, TOML tuning, and an MCP-ready custom tab (`.director/tabs/deck-curve.tsx` + `_deck-curve.mcp.ts` computed summary companion).
-- **Lantern Ward** (`examples/lantern-ward`, *Mixed CC0 + Generated + 3D*) — Top-down sanctuary mystery showcasing Narrative Graph (clean dialogue + WIP linter warnings), Room Blueprint `LevelDef`, 3D `.glb` + seamless loop audio, custom Design Audit rubric, and mixed provenance/`CREDITS.md`.
+On a fresh checkout with no projects yet, Director's Console boots cleanly into the **Welcome Launcher**, where you can create/attach a game or immediately explore the **4 Bundled Demo Games** (`examples/`):
+- **Cinder Hop** (`examples/cinder-hop`, *100% Open-Source CC0*) — 2D action-platformer showcasing 2D Sprite Lab, Action & Feel Lab (melee + ranged + movement), direct 2D Tilemap entity editing + Jump Ruler + live game sync, Performance snapshots & live probe (`docs/perf/`), staging seeds, and live `\` captures.
+- **Hexbound** (`examples/hexbound`, *100% Generated*) — Turn-based hex tactics & cards showcasing direct Hex & Square unit placement + live sync, Balance & Curves outliers, Before/After Simulation diffing + live `▶ Run Sim`, TOML tuning, and an MCP-ready custom tab (`.director/tabs/deck-curve.tsx` + `_deck-curve.mcp.ts` computed summary companion).
+- **Lantern Ward** (`examples/lantern-ward`, *Mixed CC0 + Generated + 3D*) — Top-down sanctuary mystery showcasing Narrative Graph (clean dialogue + WIP linter warnings), directly editable Room Blueprint `LevelDef` + live sync, 3D `.glb` turntable preview + seamless loop audio, custom Design Audit rubric, and mixed provenance/`CREDITS.md`.
+- **Sunstone Keep (3D)** (`examples/sunstone-keep`, *100% Open-Source CC0 — Kenney Mini Dungeon*) — Playable 3D low-poly courtyard diorama showcasing the 3D **World & Scene** editor (`W`/`E`/`R` transform gizmos, basic properties, live real-time sync into the running 3D game window), interactive `.glb` asset inspection, and `\` captures.
 
 ### 2. Connect Your Coding Agent (MCP or Clipboard Prompts)
 - **Bundled Local MCP (Recommended):** Already live at `http://127.0.0.1:4174/mcp` whenever `npm start` is running. Copy one-click configs for **Claude Code**, **Cursor**, **Codex**, or **Antigravity** right from **Settings (`,`) → Connect Your Agent (MCP)**, or run:
@@ -45,9 +46,10 @@ On a fresh checkout with no projects yet, Director's Console boots cleanly into 
 
 ## Workspaces Overview
 
-- **5 Core Workspaces (Always On, Default for Every New Project):**
-  - **Assets:** Pure-Node 2D, 3D (`.glb`/glTF), and Web Audio triage queue with SHA-256 automatic `re-review`, staging seed promotion, pitch stress-tester, and alpha/tile-seam checks.
+- **6 Core Workspaces (Always On, Default for Every New Project):**
+  - **Assets:** Pure-Node 2D, interactive 3D (`.glb`/glTF turntable), and Web Audio triage queue with SHA-256 automatic `re-review`, staging seed promotion, pitch stress-tester, and alpha/tile-seam checks.
   - **Tuning:** Schema-agnostic editor for JSON, RON (via `data_codec`), TOML, and YAML files under `data/`.
+  - **World & Scene:** Direct 2D & 3D scene editor for moving, rotating, scaling, duplicating, deleting, and tweaking basic properties of placed objects (with Undo/Redo, non-destructive JSON/RON save, optional live preview sync to the running game window, and spatial review pins).
   - **Captures:** Live playtest screenshot inbox (`\` silent snap, `F10` pause+snap), drag-to-crop issue annotations, screen-to-world coordinate projection + optional **Repro State** snapshots, and **Before / After Swipe & Side-by-Side Comparison** for verification.
   - **Performance:** Frame-time timeline, hitch & phase attribution, live telemetry monitor (`/api/perf/ingest`), static asset/VRAM budgets, process RSS/CPU, and before/after benchmark diffs.
   - **Settings (`,`):** **Agent, MCP & Workspaces** (one-click MCP configs, custom tab prompt builder with 3 `@director/sdk` recipes), **Assets & Sourcing** (Local Asset Library + compliance policies), and the clearly optional **Python Finishing Add-On** (`uv`).
@@ -55,7 +57,7 @@ On a fresh checkout with no projects yet, Director's Console boots cleanly into 
   - Persistent two-bucket handoff badge (**Open for Agent** vs. **Ready for Your Re-Verify**) backed by `docs/review_ledger.json`, live SSE updates, `agent_fix` + `verification_capture` previews, project smoke-check status (`commands.verify`), and one-click **Approve / Re-open** — agents can never self-approve.
 - **Unlimited Per-Game Custom Tabs (`.director/tabs/*.tsx`):** Game-specific tools built by your agent using 3 starter `@director/sdk` recipes and automatically exposed via MCP (`director://custom-tabs/<id>`).
 - **Optional Starter Labs (Lazy-Loaded Examples, Off by Default):**
-  - Toggleable reference examples (**Design Audit**, **Balance & Curves**, **Simulations**, **Narrative Graph**, **2D Sprite Lab**, **2D World & Grid**, **Action & Feel Lab**) tucked inside Settings for inspiration or quick prototyping.
+  - Toggleable reference examples (**Design Audit**, **Balance & Curves**, **Simulations**, **Narrative Graph**, **2D Sprite Lab**, **Action & Feel Lab**) tucked inside Settings for inspiration or quick prototyping.
 
 ---
 

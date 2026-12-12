@@ -546,4 +546,43 @@ async function boot() {
   requestAnimationFrame(loop);
 }
 
+function connectDirectorLiveSync() {
+  if (typeof EventSource === 'undefined') return;
+  try {
+    const es = new EventSource(`${DIRECTOR_API}/api/scene/events`);
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'data_saved') {
+          void loadData(false);
+          return;
+        }
+        if (msg.type === 'transform' && state.level && (!msg.file || msg.file.includes('stage_01'))) {
+          const ent = (state.level.entities || []).find((e) => e.id === msg.entityId);
+          if (ent) {
+            if (typeof msg.col === 'number') ent.col = msg.col;
+            if (typeof msg.row === 'number') ent.row = msg.row;
+            if (msg.props && typeof msg.props === 'object') Object.assign(ent, msg.props);
+            if (ent.kind === 'spawn' && state.player) {
+              state.player.x = ent.col * TILE + 6;
+              state.player.y = ent.row * TILE;
+              state.player.vx = 0;
+              state.player.vy = 0;
+            } else if (ent.kind === 'enemy' && state.knight) {
+              state.knight.x = ent.col * TILE + 4;
+              state.knight.y = ent.row * TILE;
+            }
+            showToast(`Live sync: ${ent.label || ent.id} → (${ent.col}, ${ent.row})`);
+          }
+        }
+      } catch {
+        // ignore malformed event
+      }
+    };
+  } catch {
+    // offline
+  }
+}
+
+connectDirectorLiveSync();
 void boot();

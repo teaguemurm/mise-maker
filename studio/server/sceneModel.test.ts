@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  createUndoState,
+  deleteSceneObject,
+  duplicateSceneObject,
+  extractBasicProperties,
+  parseSceneDocument,
+  patchSceneObjectProperty,
+  patchSceneObjectTransform,
+  pushUndoState,
+  redoStep,
+  undoStep,
+} from '../src/shared/sceneModel.ts';
+
+describe('Unified 2D/3D Scene Model & Non-Destructive Path Patching', () => {
+  it('auto-detects 3D scenes, preserves custom keys and encodings on transform & property patches', () => {
+    const raw = {
+      id: 'courtyard',
+      name: 'Courtyard 3D',
+      dimension: '3d',
+      rotationUnit: 'deg',
+      customMetadata: { keepMe: true },
+      objects: [
+        {
+          id: 'relic_chest',
+          label: 'Relic Chest',
+          kind: 'pickup',
+          asset: 'models/chest.glb',
+          position: [0, 0, -3.5],
+          rotation: [0, 15, 0],
+          scale: [1, 1, 1],
+          locked: false,
+          nestedLootTable: [{ item: 'signet', chance: 1 }],
+        },
+        {
+          id: 'brazier',
+          label: 'Brazier',
+          kind: 'light',
+          position: { x: -1.5, y: 1.6, z: -2.5 },
+          color: '#ff9438',
+          lightIntensity: 2.4,
+        },
+      ],
+    };
+
+    const doc = parseSceneDocument('scenes/courtyard.json', raw);
+    assert.ok(doc);
+    assert.equal(doc.dimension, '3d');
+    assert.equal(doc.objects.length, 2);
+    assert.equal(doc.objects[0].encoding.posStyle, 'vec3');
+    assert.equal(doc.objects[1].encoding.posStyle, 'xyz-obj');
+
+    // Patch vec3 transform without clobbering nestedLootTable or customMetadata
+    const moved = patchSceneObjectTransform(raw, doc.objects[0], {
+      position: [2.5, 0.5, -1.25],
+      rotationDeg: [0, 90, 0],
+      scale: [1.5, 1.5, 1.5],
+    });
+    assert.deepEqual(moved.objects[0].position, [2.5, 0.5, -1.25]);
+    assert.deepEqual(moved.objects[0].rotation, [0, 90, 0]);
+    assert.deepEqual(moved.objects[0].scale, [1.5, 1.5, 1.5]);
+    assert.deepEqual(moved.objects[0].nestedLootTable, [{ item: 'signet', chance: 1 }]);
+    assert.deepEqual(moved.customMetadata, { keepMe: true });
+
+    // Patch xyz-obj position preserves object format
+    const movedBrazier = patchSceneObjectTransform(moved, doc.objects[1], {
+      position: [3, 2, -1],
+    });
+    assert.deepEqual(movedBrazier.objects[1].position, { x: 3, y: 2, z: -1 });
+
+    // Patch basic property
+    const toggled = patchSceneObjectProperty(movedBrazier, doc.objects[0], 'locked', true);
+    assert.equal(toggled.objects[0].locked, true);
+
+    // Basic property extraction excludes transform & nested arrays
+    const basic = extractBasicProperties(doc.objects[0].rawObject);
+    assert.ok(basic.some((p) => p.key === 'locked'));
+    assert.ok(basic.some((p) => p.key === 'asset'));
+    assert.ok(!basic.some((p) => p.key === 'position'));
+    assert.ok(!basic.some((p) => p.key === 'nestedLootTable'));
+  });
+
+  it('respects radian rotationUnit when reading and patching 3D scenes', () => {
+    const raw = {
+      id: 'rad_scene',
+      dimension: '3d',
+      rotationUnit: 'rad',
+      objects: [{ id: 'statue', position: [0, 0, 0], rotation: [0, Math.PI / 2, 0] }],
+    };
+    const doc = parseSceneDocument('scenes/rad.json', raw);
+    assert.ok(doc);
+    assert.equal(Math.round(doc.objects[0].rotationDeg[1]), 90);
+
+    const next = patchSceneObjectTransform(raw, doc.objects[0], { rotationDeg: [0, 180, 0] }, '3d', 'rad');
+    assert.ok(Math.abs(next.objects[0].rotation[1] - Math.PI) < 0.001);
+  });
+
+  it('supports 2D freeform scenes, duplicate, delete, and undo/redo stack', () => {
+    const raw = {
+      id: 'arena_2d',
+      name: 'Arena 2D',
+      dimension: '2d',
+      objects: [{ id: 'turret_1', label: 'Turret', kind: 'enemy', position: [100, 200], angle: 45 }],
+    };
+    const doc = parseSceneDocument('scenes/arena.json', raw);
+    assert.ok(doc);
+    assert.equal(doc.dimension, '2d');
+    assert.equal(doc.objects[0].rotationDeg[2], 45);
+
+    const { nextDoc: dupDoc, newId } = duplicateSceneObject(raw, doc.objects[0], [16, 16, 0], '2d');
+    assert.equal(newId, 'turret_2');
+    assert.equal(dupDoc.objects.length, 2);
+    assert.deepEqual(dupDoc.objects[1].position, [116, 216]);
+
+    const reparsed = parseSceneDocument('scenes/arena.json', dupDoc)!;
+    const delDoc = deleteSceneObject(dupDoc, reparsed.objects[1]);
+    assert.equal(delDoc.objects.length, 1);
+
+    // Undo / redo stack
+    let u = createUndoState(raw);
+    u = pushUndoState(u, dupDoc);
+    u = pushUndoState(u, delDoc);
+    assert.equal(u.present.objects.length, 1);
+    u = undoStep(u);
+    assert.equal(u.present.objects.length, 2);
+    u = undoStep(u);
+    assert.equal(u.present.objects.length, 1);
+    u = redoStep(u);
+    assert.equal(u.present.objects.length, 2);
+  });
+});

@@ -68,12 +68,13 @@ function makeTempCtx(extraCommands: Record<string, string[]> = {}): {
   };
 }
 
-test('GENRE_PRESETS default every new game to the 5 Core Workspaces only', () => {
+test('GENRE_PRESETS default every new game to the 6 Core Workspaces (including World & Scene)', () => {
+  assert.ok(CORE_DEFAULT_TABS.includes('levels'), 'World & Scene (levels) must be a Core Workspace');
   for (const preset of GENRE_PRESETS) {
     assert.deepEqual(
       preset.defaultTabs,
       CORE_DEFAULT_TABS,
-      `Preset ${preset.id} should default to Core 5 only`
+      `Preset ${preset.id} should default to Core 6 only`
     );
   }
 });

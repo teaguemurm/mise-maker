@@ -153,11 +153,11 @@ export const TAB_REGISTRY: StudioTabDefinition[] = [
   },
   {
     id: 'levels',
-    label: '2D World & Grid',
-    description: '2D tilemaps with jump-arc ruler, square/hex tactical & puzzle grids, or top-down room blueprints with spatial pins.',
-    tier: 'lab',
-    schemaHint: 'data/{levels,maps,boards}/*.{json,tmj,ldtk,ron}',
-    shortcut: '6',
+    label: 'World & Scene',
+    description: 'Direct 2D & 3D scene editor for object placement, rotation, scale, basic properties, live game sync, and spatial review pins.',
+    tier: 'core',
+    schemaHint: 'data/{scenes,levels,maps,boards}/*.{json,ron,tmj,ldtk}',
+    shortcut: '3',
     genres: '*',
     badgeCount: (api) => api.badges.levels,
     Component: LevelBlueprintTab,
@@ -214,15 +214,24 @@ export function resolveActiveTabs(
   config: StudioConfig,
   customTabs: StudioTabDefinition[] = []
 ): StudioTabDefinition[] {
-  const requested = new Set(config.tabs || ['assets', 'tuning', 'captures', 'performance', 'pipeline']);
+  const requested = new Set(config.tabs || ['assets', 'tuning', 'levels', 'captures', 'performance', 'pipeline']);
   requested.add('assets');
   requested.add('tuning');
+  requested.add('levels');
   requested.add('captures');
   requested.add('performance');
   requested.add('pipeline');
 
-  const builtInBeforeCaptures = TAB_REGISTRY.filter((tab) => {
-    if (tab.isSettings || tab.id === 'captures' || tab.id === 'performance') return false;
+  const coreOrder = ['assets', 'tuning', 'levels'];
+  const coreFront = coreOrder
+    .map((id) => TAB_REGISTRY.find((t) => t.id === id))
+    .filter((t): t is StudioTabDefinition => Boolean(t));
+  const coreFrontIds = new Set(coreOrder);
+
+  const builtInLabs = TAB_REGISTRY.filter((tab) => {
+    if (tab.isSettings || tab.id === 'captures' || tab.id === 'performance' || coreFrontIds.has(tab.id)) {
+      return false;
+    }
     return requested.has(tab.id);
   });
 
@@ -231,7 +240,7 @@ export function resolveActiveTabs(
   const activeCustom = customTabs.filter((tab) => !builtInIds.has(tab.id));
 
   const trailingCore = TAB_REGISTRY.filter((t) => t.id === 'captures' || t.id === 'performance');
-  const primary = [...builtInBeforeCaptures, ...activeCustom, ...trailingCore].map((tab, idx) => ({
+  const primary = [...coreFront, ...builtInLabs, ...activeCustom, ...trailingCore].map((tab, idx) => ({
     ...tab,
     shortcut: idx < 9 ? String(idx + 1) : '',
   }));
