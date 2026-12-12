@@ -409,3 +409,65 @@ test('new and attached project agent docs include MCP workflow and tabMeta.mcp e
     fs.rmSync(attachDir, { recursive: true, force: true });
   }
 });
+
+test('McpProtocolServer tracks live connection status, clientInfo, tool calls, and external stdio activity', async () => {
+  const hexboundDir = path.join(TOOL_ROOT, 'examples', 'hexbound');
+  const { server: mcp } = makeInProcessMcp(hexboundDir);
+  const endpoint = 'http://127.0.0.1:4174/mcp';
+
+  const before = mcp.getConnectionStats(endpoint);
+  assert.equal(before.ready, true);
+  assert.equal(before.endpoint, endpoint);
+  assert.equal(before.connected, false);
+  assert.equal(before.everConnected, false);
+  assert.equal(before.totalRequests, 0);
+  assert.equal(before.lastClient, null);
+  assert.equal(before.lastToolCall, null);
+
+  await mcp.handleMessage(
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: '2025-03-26', clientInfo: { name: 'claude-code', version: '2.1.0' } },
+    },
+    'http'
+  );
+
+  const afterInit = mcp.getConnectionStats(endpoint);
+  assert.equal(afterInit.connected, true);
+  assert.equal(afterInit.everConnected, true);
+  assert.equal(afterInit.totalRequests, 1);
+  assert.deepEqual(afterInit.lastClient, {
+    name: 'claude-code',
+    version: '2.1.0',
+    transport: 'http',
+  });
+
+  await mcp.handleMessage(
+    {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: { name: 'mise_status', arguments: {} },
+    },
+    'http'
+  );
+
+  const afterTool = mcp.getConnectionStats(endpoint);
+  assert.equal(afterTool.totalRequests, 2);
+  assert.equal(afterTool.lastToolCall?.name, 'mise_status');
+
+  mcp.recordExternalActivity({
+    client: { name: 'cursor', version: '1.0', transport: 'stdio' },
+    toolName: 'review_get_queue',
+  });
+  const afterStdio = mcp.getConnectionStats(endpoint);
+  assert.equal(afterStdio.totalRequests, 3);
+  assert.deepEqual(afterStdio.lastClient, {
+    name: 'cursor',
+    version: '1.0',
+    transport: 'stdio',
+  });
+  assert.equal(afterStdio.lastToolCall?.name, 'review_get_queue');
+});

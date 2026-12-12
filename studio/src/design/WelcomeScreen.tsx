@@ -2,14 +2,20 @@ import React from 'react';
 import type { NewGameEngine, ProjectSummary } from '../shared/types.ts';
 import { MiseMascot } from './MiseMascot.tsx';
 import { MiseWordmark } from './MiseWordmark.tsx';
+import type { McpStatusApi } from './useMcpStatus.ts';
+import type { OnboardingApi } from './useOnboarding.ts';
 import type { ProjectsApi } from './useProjects.ts';
 import { useTheme } from './useTheme.ts';
+import { WelcomeBriefCard } from './WelcomeBriefCard.tsx';
 
 export interface WelcomeScreenProps {
   projectsApi: ProjectsApi;
+  onboarding: OnboardingApi;
+  mcpStatusApi: McpStatusApi;
   onOpenNewGame: () => void;
   onOpenAttachProject: () => void;
   onSwitchProject: (gameDir: string) => Promise<void>;
+  onStartGuidedDemo: (project: ProjectSummary) => Promise<void>;
   onRequestRemoveProject: (project: ProjectSummary) => void;
   onRequestResetDemo?: (project: ProjectSummary) => void;
 }
@@ -24,14 +30,18 @@ function formatStackBadge(stack?: NewGameEngine): string | null {
 
 export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   projectsApi,
+  onboarding,
+  mcpStatusApi,
   onOpenNewGame,
   onOpenAttachProject,
   onSwitchProject,
+  onStartGuidedDemo,
   onRequestRemoveProject,
   onRequestResetDemo,
 }) => {
   const userProjects = projectsApi.projects.filter((p) => !p.isExample);
   const bundledDemos = projectsApi.projects.filter((p) => p.isExample);
+  const cinderHopDemo = bundledDemos.find((p) => p.project === 'cinder-hop');
   const { isLight, toggleTheme } = useTheme();
 
   return (
@@ -91,16 +101,35 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 </h1>
               </div>
             </div>
-            <button
-              type="button"
-              data-testid="welcome-theme-toggle"
-              className="ghost"
-              onClick={toggleTheme}
-              title={isLight ? 'Switch to Matte Slate (Dark)' : 'Switch to Poster Light (Light)'}
-              style={{ fontSize: 11.5, padding: '5px 9px', border: '1px solid var(--border-subtle)', flexShrink: 0 }}
-            >
-              {isLight ? '☾ Matte Slate' : '☀ Poster Light'}
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+              {onboarding.state.welcomeBriefDismissed && (
+                <button
+                  type="button"
+                  data-testid="welcome-brief-show-btn"
+                  className="ghost"
+                  onClick={onboarding.showWelcomeBrief}
+                  title="Show Developer Quickstart Brief"
+                  style={{
+                    fontSize: 11.5,
+                    padding: '5px 9px',
+                    border: '1px solid var(--accent-cyan-border)',
+                    color: 'var(--accent-cyan)',
+                  }}
+                >
+                  Quickstart Brief
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="welcome-theme-toggle"
+                className="ghost"
+                onClick={toggleTheme}
+                title={isLight ? 'Switch to Matte Slate (Dark)' : 'Switch to Poster Light (Light)'}
+                style={{ fontSize: 11.5, padding: '5px 9px', border: '1px solid var(--border-subtle)', flexShrink: 0 }}
+              >
+                {isLight ? '☾ Matte Slate' : '☀ Poster Light'}
+              </button>
+            </div>
           </div>
 
           <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55, maxWidth: 680 }}>
@@ -109,6 +138,16 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             to scaffold baseline <span className="mono">AGENTS.md</span> / <span className="mono">CLAUDE.md</span>{' '}
             files, review assets &amp; playtest captures, and evolve custom studio tabs per game.
           </p>
+
+          {!onboarding.state.welcomeBriefDismissed && (
+            <WelcomeBriefCard
+              onboarding={onboarding}
+              mcpStatusApi={mcpStatusApi}
+              toolRoot={projectsApi.toolRoot}
+              cinderHopDemo={cinderHopDemo}
+              onStartGuidedDemo={onStartGuidedDemo}
+            />
+          )}
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
             <button

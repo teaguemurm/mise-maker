@@ -1419,3 +1419,22 @@ export interface LivePerfStatus {
   recent_frames: PerfFrameSample[];
   phases: PerfPhaseSummary[];
 }
+
+export interface McpClientSummary {
+  name: string;
+  version?: string;
+  transport: 'http' | 'stdio';
+}
+
+export interface McpConnectionStatus {
+  ready: boolean;
+  endpoint: string;
+  connected: boolean;
+  everConnected: boolean;
+  activeSessions: number;
+  sseClients: number;
+  totalRequests: number;
+  lastClient: McpClientSummary | null;
+  lastToolCall: { name: string; at: string } | null;
+  lastActivityAt: string | null;
+}

@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AttachProjectModal } from './design/AttachProjectModal.tsx';
 import { HotkeyHelpModal } from './design/HotkeyHelpModal.tsx';
 import { NewGameModal } from './design/NewGameModal.tsx';
@@ -9,6 +9,8 @@ import { useBevyRemote } from './design/useBevyRemote.ts';
 import { useCustomTabs } from './design/useCustomTabs.ts';
 import { useGameProcess } from './design/useGameProcess.ts';
 import { useHotkeys } from './design/useHotkeys.ts';
+import { type McpStatusApi, useMcpStatus } from './design/useMcpStatus.ts';
+import { type OnboardingApi, useOnboarding } from './design/useOnboarding.ts';
 import { usePipelineConfig } from './design/usePipelineConfig.ts';
 import { type ProjectsApi, useProjects } from './design/useProjects.ts';
 import { useReviewLedger } from './design/useReviewLedger.ts';
@@ -26,6 +28,8 @@ import { resolveActiveTabs } from './tabs/registry.ts';
 interface StudioWorkspaceProps {
   config: StudioConfig;
   projectsApi: ProjectsApi;
+  mcpStatusApi: McpStatusApi;
+  onboarding: OnboardingApi;
   modalOpen: boolean;
   onSwitchProject: (gameDir: string) => Promise<void>;
   onOpenNewGame: () => void;
@@ -39,6 +43,8 @@ interface StudioWorkspaceProps {
 const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   config,
   projectsApi,
+  mcpStatusApi,
+  onboarding,
   modalOpen,
   onSwitchProject,
   onOpenNewGame,
@@ -58,6 +64,34 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const gameProcApi = useGameProcess();
   const pipelineApi = usePipelineConfig();
   const customTabsApi = useCustomTabs();
+  const initialLedgerStampRef = useRef<string | null>(null);
+
+  // Auto-detect onboarding progress from live studio state
+  useEffect(() => {
+    onboarding.markAutoSteps({ 'open-project': true });
+  }, [onboarding.markAutoSteps]);
+
+  useEffect(() => {
+    if (
+      gameProcApi.status.state === 'starting' ||
+      gameProcApi.status.state === 'running' ||
+      Boolean(gameProcApi.status.startedAt)
+    ) {
+      onboarding.markAutoSteps({ 'play-game': true });
+    }
+  }, [gameProcApi.status.state, gameProcApi.status.startedAt, onboarding.markAutoSteps]);
+
+  useEffect(() => {
+    if (ledgerApi.loading) return;
+    const stamp = ledgerApi.ledger.updated_at || '';
+    if (initialLedgerStampRef.current === null) {
+      initialLedgerStampRef.current = stamp;
+      return;
+    }
+    if (stamp && stamp !== initialLedgerStampRef.current) {
+      onboarding.markAutoSteps({ 'capture-and-annotate': true });
+    }
+  }, [ledgerApi.loading, ledgerApi.ledger.updated_at, onboarding.markAutoSteps]);
 
   const tabs = useMemo(
     () => resolveActiveTabs(config, customTabsApi.tabs),
@@ -140,6 +174,8 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         bevyApi={bevyApi}
         gameProcApi={gameProcApi}
         projectsApi={projectsApi}
+        mcpStatusApi={mcpStatusApi}
+        onboarding={onboarding}
         onSwitchProject={onSwitchProject}
         onOpenNewGame={onOpenNewGame}
         onOpenAttachProject={onOpenAttachProject}
@@ -173,6 +209,7 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             bevyApi={bevyApi}
             pipelineApi={pipelineApi}
             customTabsApi={customTabsApi}
+            mcpStatusApi={mcpStatusApi}
             toolRoot={projectsApi.toolRoot}
             runAction={runAction}
             updateCaptureConfig={updateCaptureConfig}
@@ -195,6 +232,20 @@ export const App: React.FC = () => {
   const [resetDemoTarget, setResetDemoTarget] = useState<ProjectSummary | null>(null);
   const [workspaceResetNonce, setWorkspaceResetNonce] = useState(0);
   const projectsApi = useProjects();
+  const mcpStatusApi = useMcpStatus();
+  const onboarding = useOnboarding();
+
+  useEffect(() => {
+    if (mcpStatusApi.status?.connected || mcpStatusApi.status?.everConnected) {
+      onboarding.markAutoSteps({ 'connect-mcp': true });
+    }
+  }, [mcpStatusApi.status?.connected, mcpStatusApi.status?.everConnected, onboarding.markAutoSteps]);
+
+  useEffect(() => {
+    if (projectsApi.projects.some((p) => !p.isExample)) {
+      onboarding.markAutoSteps({ 'own-project': true });
+    }
+  }, [projectsApi.projects, onboarding.markAutoSteps]);
 
   useEffect(() => {
     fetch('/api/config')
@@ -292,6 +343,14 @@ export const App: React.FC = () => {
     [projectsApi]
   );
 
+  const handleStartGuidedDemo = useCallback(
+    async (project: ProjectSummary) => {
+      onboarding.openDrawer();
+      await handleSwitchProject(project.gameDir);
+    },
+    [onboarding, handleSwitchProject]
+  );
+
   const handleAttachedProject = useCallback((nextCfg: StudioConfig) => {
     setConfig(nextCfg);
     document.title = `${nextCfg.title} — Mise Maker`;
@@ -334,6 +393,8 @@ export const App: React.FC = () => {
           key={workspaceKey}
           config={config}
           projectsApi={projectsApi}
+          mcpStatusApi={mcpStatusApi}
+          onboarding={onboarding}
           modalOpen={newGameOpen || attachOpen || Boolean(removeTarget) || Boolean(resetDemoTarget)}
           onSwitchProject={handleSwitchProject}
           onOpenNewGame={() => setNewGameOpen(true)}
@@ -346,9 +407,12 @@ export const App: React.FC = () => {
       ) : (
         <WelcomeScreen
           projectsApi={projectsApi}
+          onboarding={onboarding}
+          mcpStatusApi={mcpStatusApi}
           onOpenNewGame={() => setNewGameOpen(true)}
           onOpenAttachProject={() => setAttachOpen(true)}
           onSwitchProject={handleSwitchProject}
+          onStartGuidedDemo={handleStartGuidedDemo}
           onRequestRemoveProject={(p) => setRemoveTarget(p)}
           onRequestResetDemo={(p) => setResetDemoTarget(p)}
         />

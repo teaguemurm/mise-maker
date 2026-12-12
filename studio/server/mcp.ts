@@ -26,6 +26,45 @@ const gameDir = explicitGameDirRaw
 const backend = new HttpProxyMcpBackend({ apiUrl, gameDir });
 const mcpServer = createMiseMcpServer(backend);
 
+function reportStdioActivity(event: {
+  client?: { name: string; version?: string; transport: 'http' | 'stdio' };
+  toolName?: string;
+}): void {
+  try {
+    const parsed = new URL(`${apiUrl}/api/mcp/activity`);
+    const payload = JSON.stringify({
+      ...(event.client ? { client: event.client } : {}),
+      ...(event.toolName ? { toolName: event.toolName } : {}),
+    });
+    const req = http.request({
+      hostname: parsed.hostname,
+      port: parsed.port || 80,
+      path: parsed.pathname,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(payload),
+      },
+      timeout: 1500,
+    });
+    req.on('error', () => {
+      // ignore offline sidecar
+    });
+    req.on('timeout', () => {
+      req.destroy();
+    });
+    req.end(payload);
+  } catch {
+    // ignore invalid URL or offline sidecar
+  }
+}
+
+mcpServer.setActivityListener((event) => {
+  if (event.method === 'initialize' || event.method === 'tools/call') {
+    reportStdioActivity(event);
+  }
+});
+
 // Subscribe to sidecar custom-tabs SSE so connected MCP clients receive
 // notifications/resources/list_changed whenever .mise-maker/tabs/*.tsx changes.
 let sseReq: http.ClientRequest | null = null;

@@ -145,13 +145,24 @@ test('Tier 1 E2E: spawned sidecar + SSE + Streamable HTTP /mcp + stdio mcp.ts + 
 
     await waitForHealth(baseUrl);
 
-    // 1. Verify clean zero-project launcher boot
+    // 1. Verify clean zero-project launcher boot & initial idle MCP status
     const health0 = (await (await fetch(`${baseUrl}/api/health`)).json()) as {
       ok: boolean;
       active: boolean;
     };
     assert.equal(health0.ok, true);
     assert.equal(health0.active, false);
+
+    const mcpStatus0 = (await (await fetch(`${baseUrl}/api/mcp/status`)).json()) as {
+      ready: boolean;
+      connected: boolean;
+      everConnected: boolean;
+      endpoint: string;
+    };
+    assert.equal(mcpStatus0.ready, true);
+    assert.equal(mcpStatus0.connected, false);
+    assert.equal(mcpStatus0.everConnected, false);
+    assert.equal(mcpStatus0.endpoint, `${baseUrl}/mcp`);
 
     // 2. Switch to Hexbound, verify capabilities + Streamable HTTP /mcp + custom tab SSE
     const swHex = await fetch(`${baseUrl}/api/projects/switch`, {
@@ -184,6 +195,17 @@ test('Tier 1 E2E: spawned sidecar + SSE + Streamable HTTP /mcp + stdio mcp.ts + 
     assert.equal(mcpInit.status, 200);
     const sid = mcpInit.headers.get('mcp-session-id') || '';
     assert.ok(sid.length > 0);
+
+    const mcpStatus1 = (await (await fetch(`${baseUrl}/api/mcp/status`)).json()) as {
+      connected: boolean;
+      everConnected: boolean;
+      activeSessions: number;
+      lastClient: { name: string; version?: string; transport: string } | null;
+    };
+    assert.equal(mcpStatus1.connected, true);
+    assert.equal(mcpStatus1.everConnected, true);
+    assert.equal(mcpStatus1.activeSessions, 1);
+    assert.equal(mcpStatus1.lastClient?.name, 'e2e');
 
     sseCustom = openSseWatcher(`${baseUrl}/api/custom-tabs/events`);
     await sseCustom.waitForEvent('connected');

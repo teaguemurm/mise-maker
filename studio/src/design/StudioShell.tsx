@@ -4,10 +4,13 @@ import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { LiveControlsMenu } from './LiveControlsMenu.tsx';
 import { MiseMascot } from './MiseMascot.tsx';
 import { MiseWordmark } from './MiseWordmark.tsx';
+import { OnboardingDrawer } from './OnboardingDrawer.tsx';
 import { ProjectSwitcher } from './ProjectSwitcher.tsx';
 import { ReviewInboxDrawer } from './ReviewInboxDrawer.tsx';
 import type { BevyRemoteApi } from './useBevyRemote.ts';
 import type { GameProcessApi } from './useGameProcess.ts';
+import type { McpStatusApi } from './useMcpStatus.ts';
+import type { OnboardingApi } from './useOnboarding.ts';
 import type { ProjectsApi } from './useProjects.ts';
 import type { ReviewLedgerApi } from './useReviewLedger.ts';
 import { useTheme } from './useTheme.ts';
@@ -31,6 +34,8 @@ export interface StudioShellProps {
   bevyApi: BevyRemoteApi;
   gameProcApi: GameProcessApi;
   projectsApi: ProjectsApi;
+  mcpStatusApi: McpStatusApi;
+  onboarding: OnboardingApi;
   onSwitchProject: (gameDir: string) => Promise<void>;
   onOpenNewGame: () => void;
   onOpenAttachProject: () => void;
@@ -214,6 +219,8 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   bevyApi,
   gameProcApi,
   projectsApi,
+  mcpStatusApi,
+  onboarding,
   onSwitchProject,
   onOpenNewGame,
   onOpenAttachProject,
@@ -636,6 +643,69 @@ export const StudioShell: React.FC<StudioShellProps> = ({
             </span>
           </button>
           <button
+            type="button"
+            data-testid="rail-quickstart-btn"
+            onClick={() => {
+              if (!onboarding.state.drawerOpen) setInboxOpen(false);
+              onboarding.toggleDrawer();
+            }}
+            title={`Tester Quickstart (${onboarding.progress.completed}/${onboarding.progress.total})`}
+            className="ghost"
+            style={{
+              width: railCollapsed ? 34 : '100%',
+              height: 32,
+              padding: railCollapsed ? 0 : '0 9px',
+              justifyContent: railCollapsed ? 'center' : 'space-between',
+              borderRadius: 8,
+              fontSize: 12,
+              fontWeight: 500,
+              background: onboarding.state.drawerOpen ? 'var(--bg-elevated)' : 'transparent',
+              borderColor: onboarding.state.drawerOpen ? 'var(--accent-cyan-border)' : 'transparent',
+              color: onboarding.state.drawerOpen ? 'var(--accent-cyan)' : 'var(--text-muted)',
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+              <span style={{ width: 18, display: 'inline-flex', justifyContent: 'center' }}>
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <circle cx="12" cy="12" r="9" />
+                  <polygon points="15.5,8.5 13.5,13.5 8.5,15.5 10.5,10.5" />
+                </svg>
+              </span>
+              {!railCollapsed && (
+                <span
+                  style={{
+                    fontSize: 12.5,
+                    fontWeight: 500,
+                    color: onboarding.state.drawerOpen ? 'var(--accent-cyan)' : 'var(--text-secondary)',
+                  }}
+                >
+                  Quickstart
+                </span>
+              )}
+            </span>
+            {!railCollapsed && (
+              <span
+                className="mono"
+                style={{
+                  fontSize: 10,
+                  color: onboarding.progress.allDone ? 'var(--status-approved)' : 'var(--accent-cyan)',
+                  opacity: 0.9,
+                }}
+              >
+                {onboarding.progress.allDone ? '✓' : `${onboarding.progress.completed}/${onboarding.progress.total}`}
+              </span>
+            )}
+          </button>
+          <button
             onClick={onOpenHotkeys}
             title="Keyboard Shortcuts (?)"
             className="ghost"
@@ -824,7 +894,11 @@ export const StudioShell: React.FC<StudioShellProps> = ({
             {/* Review Queue Button (Two-Bucket: Agent Queue vs. Ready for Your Re-Verify) */}
             <button
               data-testid="topbar-review-queue-btn"
-              onClick={() => setInboxOpen(true)}
+              onClick={() => {
+                onboarding.closeDrawer();
+                onboarding.markAutoSteps({ 'review-handoff': true });
+                setInboxOpen(true);
+              }}
               style={{
                 padding: '5px 11px',
                 fontSize: 12,
@@ -1177,6 +1251,25 @@ export const StudioShell: React.FC<StudioShellProps> = ({
           </pre>
         </div>
       )}
+
+      {/* Non-Blocking Quickstart Drawer & First-Visit Floating Pill */}
+      <OnboardingDrawer
+        config={config}
+        toolRoot={projectsApi.toolRoot}
+        onboarding={onboarding}
+        mcpStatusApi={mcpStatusApi}
+        isGameRunning={isRunning}
+        onPlayGame={handlePlay}
+        onSelectTab={onSelectTab}
+        onOpenReviewQueue={() => {
+          onboarding.closeDrawer();
+          onboarding.markAutoSteps({ 'review-handoff': true });
+          setInboxOpen(true);
+        }}
+        onOpenNewGame={onOpenNewGame}
+        onOpenAttachProject={onOpenAttachProject}
+        onOpenHotkeys={onOpenHotkeys}
+      />
 
       {/* Slide-Over Review Queue Inbox */}
       <ReviewInboxDrawer

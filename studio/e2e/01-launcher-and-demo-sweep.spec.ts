@@ -14,6 +14,17 @@ test.describe('Welcome Launcher & 3-Demo Full Tab Smoke Sweep', () => {
     // 1. Fresh sidecar boots in launcher mode -> Welcome Screen
     await page.goto('/');
     await expect(page.getByTestId('welcome-screen')).toBeVisible();
+    // Verify Welcome Architecture Brief + live MCP panel + hide/reopen persistence
+    await expect(page.getByTestId('welcome-onboarding-brief')).toBeVisible();
+    await expect(page.getByTestId('welcome-mcp-panel')).toBeVisible();
+    await expect(page.getByTestId('welcome-start-guided-btn')).toBeVisible();
+    await page.getByTestId('welcome-brief-hide-btn').click();
+    await expect(page.getByTestId('welcome-onboarding-brief')).toHaveCount(0);
+    await expect(page.getByTestId('welcome-brief-show-btn')).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId('welcome-onboarding-brief')).toHaveCount(0);
+    await page.getByTestId('welcome-brief-show-btn').click();
+    await expect(page.getByTestId('welcome-onboarding-brief')).toBeVisible();
     // Verify Poster Light / Matte Slate toggle persists across reload
     await expect(page.getByTestId('welcome-theme-toggle')).toBeVisible();
     await page.getByTestId('welcome-theme-toggle').click();

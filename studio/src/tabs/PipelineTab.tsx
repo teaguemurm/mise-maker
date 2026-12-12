@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Disclosure } from '../design/Disclosure.tsx';
+import { McpConnectPanel } from '../design/McpConnectPanel.tsx';
 import { MiseMascot } from '../design/MiseMascot.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { pickDirectoryOnDisk } from '../design/useProjects.ts';
@@ -28,6 +29,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
   config,
   pipelineApi,
   customTabsApi,
+  mcpStatusApi,
   toolRoot,
   runAction,
   updateTabsConfig,
@@ -45,7 +47,6 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
   const [customTabRecipe, setCustomTabRecipe] = useState<'ledger-list' | 'canvas-inspector' | 'diff-table'>('ledger-list');
   const [copiedCustomPrompt, setCopiedCustomPrompt] = useState(false);
   const [pickingLocalLib, setPickingLocalLib] = useState(false);
-  const [copiedMcpKey, setCopiedMcpKey] = useState<string | null>(null);
   const [copiedLabPromptId, setCopiedLabPromptId] = useState<string | null>(null);
   const [pipelineRecipe, setPipelineRecipe] = useState<AssetPipelineRecipeId>('cloud-api');
   const [pipelineToolsHint, setPipelineToolsHint] = useState('');
@@ -183,16 +184,6 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
       await navigator.clipboard.writeText(prompt);
       setCopiedCustomPrompt(true);
       setTimeout(() => setCopiedCustomPrompt(false), 1800);
-    } catch {
-      // clipboard blocked
-    }
-  };
-
-  const handleCopyMcpSnippet = async (key: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedMcpKey(key);
-      setTimeout(() => setCopiedMcpKey((prev) => (prev === key ? null : prev)), 1800);
     } catch {
       // clipboard blocked
     }
@@ -386,87 +377,14 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
           </div>
 
           {/* Connect Your Agent (Local Bundled MCP Server) */}
-          {(() => {
-            const mcpHttpUrl = 'http://127.0.0.1:4174/mcp';
-            const claudeHttpCmd = `claude mcp add --transport http mise-maker ${mcpHttpUrl}`;
-            const codexTomlConfig = `[mcp_servers.mise-maker]\nurl = "${mcpHttpUrl}"`;
-            const httpJsonConfig = JSON.stringify(
-              { mcpServers: { 'mise-maker': { url: mcpHttpUrl } } },
-              null,
-              2
-            );
-            const mcpEntryPath = toolRoot
-              ? `${toolRoot.replace(/\/+$/, '')}/studio/server/mcp.ts`
-              : 'mise-maker/studio/server/mcp.ts';
-            const stdioArgs = ['--experimental-strip-types', mcpEntryPath];
-            if (config.gameDir) stdioArgs.push('--game-dir', config.gameDir);
-            const stdioJsonConfig = JSON.stringify(
-              { mcpServers: { 'mise-maker': { command: 'node', args: stdioArgs } } },
-              null,
-              2
-            );
-            return (
-              <div
-                style={{
-                  padding: 12,
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-panel)',
-                  border: '1px solid var(--border-subtle)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <strong style={{ fontSize: 12.5 }}>Connect Your Agent (Local Bundled MCP)</strong>
-                    <span className="pill pill-approved">Live on /mcp</span>
-                  </div>
-                  <span className="mono" style={{ fontSize: 11, color: 'var(--accent-cyan)' }}>
-                    {mcpHttpUrl}
-                  </span>
-                </div>
-                <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  Zero-dependency local MCP server launched automatically with the studio. Agents can inspect captures,
-                  tune data, run smoke checks, and mark fixes ready for <span className="mono">re-review</span> — while never self-approving human verdicts.
-                </span>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  <button
-                    type="button"
-                    className="primary"
-                    style={{ fontSize: 11, padding: '4px 10px' }}
-                    onClick={() => void handleCopyMcpSnippet('claude-http', claudeHttpCmd)}
-                  >
-                    {copiedMcpKey === 'claude-http' ? 'Copied ✓' : 'Copy Claude Code (HTTP)'}
-                  </button>
-                  <button
-                    type="button"
-                    className="ghost"
-                    style={{ fontSize: 11, padding: '4px 10px' }}
-                    onClick={() => void handleCopyMcpSnippet('codex-toml', codexTomlConfig)}
-                  >
-                    {copiedMcpKey === 'codex-toml' ? 'Copied ✓' : 'Copy Codex (TOML)'}
-                  </button>
-                  <button
-                    type="button"
-                    className="ghost"
-                    style={{ fontSize: 11, padding: '4px 10px' }}
-                    onClick={() => void handleCopyMcpSnippet('http-json', httpJsonConfig)}
-                  >
-                    {copiedMcpKey === 'http-json' ? 'Copied ✓' : 'Copy HTTP MCP JSON (Cursor / Antigravity)'}
-                  </button>
-                  <button
-                    type="button"
-                    className="ghost"
-                    style={{ fontSize: 11, padding: '4px 10px' }}
-                    onClick={() => void handleCopyMcpSnippet('stdio-json', stdioJsonConfig)}
-                  >
-                    {copiedMcpKey === 'stdio-json' ? 'Copied ✓' : 'Copy Stdio MCP JSON (Offline Fallback)'}
-                  </button>
-                </div>
-              </div>
-            );
-          })()}
+          <McpConnectPanel
+            status={mcpStatusApi?.status ?? null}
+            toolRoot={toolRoot}
+            gameDir={config.gameDir}
+            variant="full"
+            onRefreshStatus={mcpStatusApi?.refresh}
+            dataTestId="settings-mcp-panel"
+          />
 
           {/* Per-Game Custom Tabs (.mise-maker/tabs/*.tsx) */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

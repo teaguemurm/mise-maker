@@ -1,6 +1,7 @@
 import React from 'react';
 import type { BevyRemoteApi } from '../design/useBevyRemote.ts';
 import type { CustomTabsApi } from '../design/useCustomTabs.ts';
+import type { McpStatusApi } from '../design/useMcpStatus.ts';
 import type { PipelineConfigApi } from '../design/usePipelineConfig.ts';
 import type { ReviewLedgerApi } from '../design/useReviewLedger.ts';
 import type { CaptureHotkeyConfig, CommandResult, StudioConfig } from '../shared/types.ts';
@@ -49,6 +50,7 @@ export interface StudioTabContext {
   bevyApi: BevyRemoteApi;
   pipelineApi: PipelineConfigApi;
   customTabsApi?: CustomTabsApi;
+  mcpStatusApi?: McpStatusApi;
   toolRoot?: string;
   runAction: (action: string, params?: Record<string, unknown>) => Promise<CommandResult>;
   updateCaptureConfig: (patch: Partial<CaptureHotkeyConfig>) => Promise<void>;

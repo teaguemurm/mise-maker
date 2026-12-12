@@ -32,17 +32,43 @@ On a fresh checkout with no projects yet, Mise Maker boots cleanly into the **We
 - **Lantern Ward** (`examples/lantern-ward`, *Rust + Bevy · Mixed CC0 + Generated + 3D*) — Top-down sanctuary mystery showcasing Narrative Graph (clean dialogue + WIP linter warnings), directly editable Room Blueprint `LevelDef`, native Bevy `\` captures + `--capture-views` + optional `--features brp`, 3D `.glb` turntable preview + seamless loop audio, custom Design Audit rubric, and mixed provenance/`CREDITS.md`.
 
 ### 2. Connect Your Coding Agent (MCP or Clipboard Prompts)
-- **Bundled Local MCP (Recommended):** Already live at `http://127.0.0.1:4174/mcp` whenever `npm start` is running. Copy one-click configs for **Claude Code**, **Cursor**, **Codex**, or **Antigravity** right from **Settings (`,`) → Connect Your Agent (MCP)**, or run:
+- **Bundled Local MCP (Recommended):** Already live at `http://127.0.0.1:4174/mcp` whenever `npm start` is running. Copy one-click configs for **Claude Code**, **Cursor**, **Codex**, or **Antigravity** (with a live **Agent Connected** indicator) right from the **Welcome Launcher**, the **Quickstart** drawer, or **Settings (`,`)**, or run:
   ```bash
   claude mcp add --transport http mise-maker http://127.0.0.1:4174/mcp
   ```
   Your agent gets 14 focused tools (`mise_status`, `review_get_queue`, `review_inspect_capture` with inline PNG crops + world coordinates, `review_mark_addressed`, `performance_inspect`, `simulations_inspect`, `custom_tabs_inspect`, `game_data`, `game_control`, `capture_snap`, `run_studio_action`, `pipeline_get_rules`, etc.) — while **never being allowed to self-approve human verdicts**.
-- **Zero-Setup Fallback:** Prefer not to wire MCP yet? Every tab still compiles into a single one-click **Copy Review Prompt** backed by `docs/review_ledger.json`.
+- **Zero-Setup Fallback:** Prefer not to wire MCP yet? Open **Review Queue** from the top bar and click **Copy for Agent** to copy a structured Markdown prompt compiled directly from `docs/review_ledger.json`.
 
 ### 3. Create or Attach a Game & Mutate the Studio Per Game
 - **Create New Game:** Pick a stack (**TypeScript + Phaser**, **TypeScript + Three.js**, **C# + MonoGame**, **Rust + Bevy**, or **Custom**), optionally point at a **Local Asset Library folder** (pre-indexed into `docs/local_asset_inventory.json`), and scaffold `studio.config.json`, `pipeline.config.json`, `AGENTS.md`, `CLAUDE.md`, `.mise-maker/README.md`, and a tailored **Kickoff Prompt**.
 - **Attach Existing Project:** Point at any existing game folder. Mise Maker auto-detects engine, assets, and data folders non-destructively (never overwriting existing `CLAUDE.md` / `AGENTS.md`), writes `docs/MISE_MAKER.md`, and generates a tiered **Integration Prompt**.
 - **Self-Mutating Custom Tabs (`.mise-maker/tabs/*.tsx`):** Ask your agent (or use **Settings → + Build Custom Tab Prompt** / MCP prompt `author_custom_tab`) to build bespoke React + TypeScript tabs using `@mise-maker/sdk`. They compile on demand with `esbuild`, hot-reload live into the studio, report compile/runtime errors back to MCP for 1-turn self-healing, and declare `tabMeta.mcp` (+ optional `_<id>.mcp.ts` `summarize(ctx)` companions) so future LLM sessions automatically discover and use them.
+
+---
+
+## Example Workflows
+
+### Workflow A — Zero-Setup Playtest & Triage (Ending with Copy Prompt)
+*Best for trying Mise Maker in 60 seconds without configuring MCP.*
+
+1. **Launch a demo:** On the **Welcome Launcher**, click **Start Guided Test in Cinder Hop →** (Node.js only) and press **▶ Play** in the top bar.
+2. **Capture an issue live:** While playing, spot a bug or feel tweak and press `\` — Mise Maker ingests a screenshot alongside its `.meta.json` (camera, world coordinates, and repro state) into `docs/captures/`.
+3. **Crop & annotate:** Open **Captures**, drag a marquee box over a runtime, hitbox, or rendering issue (static placement tweaks you can drag directly with gizmos in **World & Scene**), and leave a note (e.g., *"Slash VFX spawns behind the knight when facing left, and knockback clips the player into the wall"*). Optionally triage an asset in **Assets** (`E` for `edit`, `R` for `redo`).
+4. **Copy the structured prompt:** Click **Review Queue** in the top-right bar, then click **Copy for Agent**. Mise Maker compiles every open crop path, world coordinate, verdict, and note from `docs/review_ledger.json` into one ready-to-paste Markdown prompt.
+5. **Paste & verify:** Paste the prompt into **Claude Code**, **Cursor**, **Codex**, or **Antigravity**. Once your agent makes the fix, reload/playtest in Mise Maker and click **Approve**.
+
+### Workflow B — Closed-Loop Iteration (Using Bundled Local MCP)
+*Best for day-to-day development — zero copy-pasting, inline crop images, and structured human re-verification.*
+
+1. **Wire MCP once:** Copy a config from the **Welcome Launcher**, **Quickstart** drawer, or **Settings (`,`)** (e.g. `claude mcp add --transport http mise-maker http://127.0.0.1:4174/mcp`), or simply ask your coding agent to connect to the local MCP server at `http://127.0.0.1:4174/mcp`. The live status badge flips to **`● Agent Connected`** on the first handshake.
+2. **Leave feedback naturally:** Playtest with **▶ Play**, snap with `\`, crop issues in **Captures**, drop a spatial pin in **World & Scene**, or leave a tuning note in **Tuning** — all saved automatically to `docs/review_ledger.json`.
+3. **Hand off with a one-liner:** Tell your coding agent: *"Check Mise Maker for open review items and fix them."*
+4. **Agent executes the loop over MCP:**
+   - Calls `mise_status` and `review_get_queue` to read all open human feedback.
+   - Calls `review_inspect_capture` to view cropped PNGs inline with exact `world_pos`, nearby entities, and repro parameters (plus `game_control({ action: "logs" })` for runtime/browser errors).
+   - Edits code or `data/` files, runs `run_studio_action({ action: "verify" })`, and optionally triggers `capture_snap` for a verification screenshot.
+   - Calls `review_mark_addressed` with a fix summary (and optional `verificationCapture`), moving each item to **`re-review`** — agents can never self-approve human verdicts.
+5. **Re-verify & approve:** The top-bar **Review Queue** updates live via SSE with a cyan **`N re-verify`** badge. Review the fix summary (or drag the **Before / After** swipe slider in **Captures**) and click **Approve** or **Re-open**.
 
 ---
 

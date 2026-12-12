@@ -1,6 +1,15 @@
 import crypto from 'node:crypto';
 import type http from 'node:http';
 import readline from 'node:readline';
+import type { McpClientSummary, McpConnectionStatus } from '../src/shared/types.ts';
+
+export interface McpActivityEvent {
+  method: string;
+  transport: 'http' | 'stdio';
+  client?: McpClientSummary;
+  toolName?: string;
+  at: string;
+}
 
 export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-03-26', '2024-11-05'] as const;
 export const DEFAULT_PROTOCOL_VERSION = '2025-03-26';
@@ -97,9 +106,87 @@ export class McpProtocolServer {
   private readonly sseClients = new Set<http.ServerResponse>();
   private readonly sessions = new Map<string, { createdAt: number }>();
   private stdioWriter: ((line: string) => void) | null = null;
+  private totalRequests = 0;
+  private lastActivityMs: number | null = null;
+  private lastClient: McpClientSummary | null = null;
+  private lastToolCall: { name: string; at: string } | null = null;
+  private activityListener: ((event: McpActivityEvent) => void) | null = null;
 
   constructor(info: { name: string; version: string }) {
     this.serverInfo = info;
+  }
+
+  setActivityListener(listener: ((event: McpActivityEvent) => void) | null): void {
+    this.activityListener = listener;
+  }
+
+  recordExternalActivity(activity: {
+    client?: McpClientSummary;
+    toolName?: string;
+    at?: string;
+  }): void {
+    const nowMs = Date.now();
+    const at = activity.at || new Date(nowMs).toISOString();
+    this.totalRequests += 1;
+    this.lastActivityMs = nowMs;
+    if (activity.client && activity.client.name) {
+      this.lastClient = {
+        name: activity.client.name,
+        ...(activity.client.version ? { version: activity.client.version } : {}),
+        transport: activity.client.transport || 'stdio',
+      };
+    }
+    if (activity.toolName) {
+      this.lastToolCall = { name: activity.toolName, at };
+    }
+  }
+
+  getConnectionStats(endpoint: string, nowMs = Date.now()): McpConnectionStatus {
+    const recentWindowMs = 10 * 60_000;
+    const isRecentlyActive =
+      this.lastActivityMs !== null && nowMs - this.lastActivityMs < recentWindowMs;
+    return {
+      ready: true,
+      endpoint,
+      connected: this.sessions.size > 0 || this.sseClients.size > 0 || isRecentlyActive,
+      everConnected: this.totalRequests > 0,
+      activeSessions: this.sessions.size,
+      sseClients: this.sseClients.size,
+      totalRequests: this.totalRequests,
+      lastClient: this.lastClient,
+      lastToolCall: this.lastToolCall,
+      lastActivityAt: this.lastActivityMs !== null ? new Date(this.lastActivityMs).toISOString() : null,
+    };
+  }
+
+  private trackActivity(
+    method: string,
+    transport: 'http' | 'stdio',
+    extra?: { client?: McpClientSummary; toolName?: string }
+  ): void {
+    const nowMs = Date.now();
+    const at = new Date(nowMs).toISOString();
+    this.totalRequests += 1;
+    this.lastActivityMs = nowMs;
+    if (extra?.client) {
+      this.lastClient = extra.client;
+    }
+    if (extra?.toolName) {
+      this.lastToolCall = { name: extra.toolName, at };
+    }
+    if (this.activityListener) {
+      try {
+        this.activityListener({
+          method,
+          transport,
+          ...(extra?.client ? { client: extra.client } : {}),
+          ...(extra?.toolName ? { toolName: extra.toolName } : {}),
+          at,
+        });
+      } catch {
+        // never break JSON-RPC handling on listener errors
+      }
+    }
   }
 
   registerTool(def: McpToolDefinition): void {
@@ -151,7 +238,10 @@ export class McpProtocolServer {
     }
   }
 
-  async handleMessage(raw: unknown): Promise<JsonRpcResponse | null> {
+  async handleMessage(
+    raw: unknown,
+    transport: 'http' | 'stdio' = 'http'
+  ): Promise<JsonRpcResponse | null> {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
       return {
         jsonrpc: '2.0',
@@ -192,6 +282,25 @@ export class McpProtocolServer {
         const protocolVersion = (SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(requested)
           ? requested
           : DEFAULT_PROTOCOL_VERSION;
+        const rawClientInfo =
+          params.clientInfo && typeof params.clientInfo === 'object' && !Array.isArray(params.clientInfo)
+            ? (params.clientInfo as Record<string, unknown>)
+            : null;
+        const clientName =
+          rawClientInfo && typeof rawClientInfo.name === 'string' && rawClientInfo.name.trim()
+            ? rawClientInfo.name.trim()
+            : 'MCP Client';
+        const clientVersion =
+          rawClientInfo && typeof rawClientInfo.version === 'string' && rawClientInfo.version.trim()
+            ? rawClientInfo.version.trim()
+            : undefined;
+        this.trackActivity(method, transport, {
+          client: {
+            name: clientName,
+            ...(clientVersion ? { version: clientVersion } : {}),
+            transport,
+          },
+        });
         result = {
           protocolVersion,
           capabilities: {
@@ -208,8 +317,10 @@ export class McpProtocolServer {
           ].join('\n'),
         };
       } else if (method === 'ping') {
+        this.trackActivity(method, transport);
         result = {};
       } else if (method === 'tools/list') {
+        this.trackActivity(method, transport);
         result = {
           tools: Array.from(this.tools.values()).map((t) => ({
             name: t.name,
@@ -229,6 +340,7 @@ export class McpProtocolServer {
                 error: { code: -32602, message: `Unknown MCP tool: ${name}` },
               };
         }
+        this.trackActivity(method, transport, { toolName: name });
         const toolArgs =
           params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments)
             ? (params.arguments as Record<string, unknown>)
@@ -243,11 +355,14 @@ export class McpProtocolServer {
           } satisfies McpToolResult;
         }
       } else if (method === 'resources/list') {
+        this.trackActivity(method, transport);
         const resources = await this.listResourcesFn();
         result = { resources };
       } else if (method === 'resources/templates/list') {
+        this.trackActivity(method, transport);
         result = { resourceTemplates: this.resourceTemplates };
       } else if (method === 'resources/read') {
+        this.trackActivity(method, transport);
         const uri = String(params.uri || '');
         if (!uri) {
           throw Object.assign(new Error('Missing resource uri'), { code: -32602 });
@@ -255,6 +370,7 @@ export class McpProtocolServer {
         const content = await this.readResourceFn(uri);
         result = { contents: [content] };
       } else if (method === 'prompts/list') {
+        this.trackActivity(method, transport);
         result = {
           prompts: Array.from(this.prompts.values()).map((p) => ({
             name: p.name,
@@ -263,6 +379,7 @@ export class McpProtocolServer {
           })),
         };
       } else if (method === 'prompts/get') {
+        this.trackActivity(method, transport);
         const name = String(params.name || '');
         const prompt = this.prompts.get(name);
         if (!prompt) {
@@ -386,7 +503,7 @@ export class McpProtocolServer {
     const messages = Array.isArray(parsed) ? parsed : [parsed];
     const responses: JsonRpcResponse[] = [];
     for (const m of messages) {
-      const resp = await this.handleMessage(m);
+      const resp = await this.handleMessage(m, 'http');
       if (resp) responses.push(resp);
     }
 
@@ -440,7 +557,7 @@ export class McpProtocolServer {
         }
         const messages = Array.isArray(parsed) ? parsed : [parsed];
         for (const m of messages) {
-          const resp = await this.handleMessage(m);
+          const resp = await this.handleMessage(m, 'stdio');
           if (resp) {
             this.stdioWriter?.(JSON.stringify(resp));
           }

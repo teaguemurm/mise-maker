@@ -496,6 +496,35 @@ const server = http.createServer(async (req, res) => {
         gameDir: ctx?.gameDir ?? null,
       });
     }
+    if (method === 'GET' && pathname === '/api/mcp/status') {
+      return sendJson(res, 200, mcpServer.getConnectionStats(`http://127.0.0.1:${apiPort}/mcp`));
+    }
+    if (method === 'POST' && pathname === '/api/mcp/activity') {
+      const body = await readJsonBody(req);
+      const rawClient =
+        body.client && typeof body.client === 'object' && !Array.isArray(body.client)
+          ? (body.client as Record<string, unknown>)
+          : null;
+      const client =
+        rawClient && typeof rawClient.name === 'string' && rawClient.name.trim()
+          ? {
+              name: rawClient.name.trim(),
+              ...(typeof rawClient.version === 'string' && rawClient.version.trim()
+                ? { version: rawClient.version.trim() }
+                : {}),
+              transport: (rawClient.transport === 'http' ? 'http' : 'stdio') as 'http' | 'stdio',
+            }
+          : undefined;
+      const toolName =
+        typeof body.toolName === 'string' && body.toolName.trim() ? body.toolName.trim() : undefined;
+      mcpServer.recordExternalActivity({
+        ...(client ? { client } : {}),
+        ...(toolName ? { toolName } : {}),
+      });
+      res.writeHead(204);
+      res.end();
+      return;
+    }
     if (method === 'GET' && pathname === '/api/system/capabilities') {
       return sendJson(res, 200, getSystemCapabilities());
     }
