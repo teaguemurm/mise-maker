@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "files": {
+    "cards.json": {
+      "cards[*].school": {
+        "widget": "enum",
+        "options": ["Pyre", "Bastion", "Gale"]
+      },
+      "cards[*].rarity": {
+        "widget": "enum",
+        "options": ["Common", "Uncommon", "Rare", "Mythic"]
+      },
+      "cards[*].icon": {
+        "widget": "asset",
+        "modality": "visual",
+        "prefix": "cards/"
+      },
+      "cards[*].cost": { "widget": "range", "min": 0, "max": 8, "step": 1 },
+      "cards[*].power": { "widget": "range", "min": 1, "max": 30, "step": 1 },
+      "cards[*].range": { "widget": "range", "min": 1, "max": 6, "step": 1 },
+      "cards[*].cooldown": { "widget": "range", "min": 0, "max": 6, "step": 1 }
+    },
+    "units.json": {
+      "units[*].faction": {
+        "widget": "enum",
+        "options": ["Sunward", "Ironveil"]
+      },
+      "units[*].role": {
+        "widget": "enum",
+        "options": ["Tank", "Ranged", "Flanker", "Support"]
+      },
+      "units[*].icon": {
+        "widget": "asset",
+        "modality": "visual",
+        "prefix": "units/"
+      },
+      "units[*].hp": { "widget": "range", "min": 5, "max": 60, "step": 1, "unit": "HP" },
+      "units[*].attack": { "widget": "range", "min": 1, "max": 25, "step": 1 },
+      "units[*].armor": { "widget": "range", "min": 0, "max": 10, "step": 1 },
+      "units[*].move": { "widget": "range", "min": 1, "max": 6, "step": 1 },
+      "units[*].range": { "widget": "range", "min": 1, "max": 6, "step": 1 }
+    },
+    "boards/*.json": {
+      "tiles[*].terrain": {
+        "widget": "enum",
+        "options": ["plain", "water", "bridge", "forest", "highground", "wall", "lava"],
+        "allowCustom": true
+      },
+      "tiles[*].color": { "widget": "color" },
+      "entities[*].kind": {
+        "widget": "enum",
+        "options": ["ally", "enemy", "neutral", "objective"]
+      },
+      "entities[*].color": { "widget": "color" }
+    }
+  }
+}

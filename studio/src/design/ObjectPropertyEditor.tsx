@@ -1,5 +1,7 @@
 import React from 'react';
+import type { DataFieldContextPayload, DataFieldPath } from '../shared/dataFields.ts';
 import { Disclosure } from './Disclosure.tsx';
+import { SmartFieldControl } from './SmartFieldControl.tsx';
 
 export interface ObjectPropertyEditorProps {
   title: string;
@@ -19,6 +21,14 @@ export interface ObjectPropertyEditorProps {
   basicProps: Array<{ key: string; value: unknown }>;
   /** Full raw JSON object for the collapsed Raw JSON disclosure */
   rawObject?: Record<string, unknown>;
+  /** Optional game-aware field context (Layer 2 schema rules + assets) */
+  fieldContext?: DataFieldContextPayload | null;
+  /** Full raw document for live $self reference lookups */
+  draftData?: unknown;
+  /** JSON path to this object inside the file (e.g. ['objects', 2]) */
+  recordPathPrefix?: DataFieldPath;
+  /** Sibling objects in the same array for Layer 1 enum/tag suggestions */
+  siblingObjects?: Array<Record<string, unknown>>;
   /** Position step for numeric inputs */
   positionStep?: number;
   onPositionChange?: (next: number[]) => void;
@@ -37,43 +47,7 @@ function humanizeKey(raw: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-function smartStep(num: number): number {
-  if (!Number.isFinite(num)) return 1;
-  if (Number.isInteger(num)) return 1;
-  const abs = Math.abs(num);
-  if (abs < 0.2) return 0.01;
-  if (abs < 5) return 0.05;
-  return 0.1;
-}
-
-function rgbTupleToHex(arr: number[]): string {
-  const toByte = (v: number) => {
-    const scaled = v <= 1 ? Math.round(Math.max(0, Math.min(1, v)) * 255) : Math.round(Math.max(0, Math.min(255, v)));
-    return scaled.toString(16).padStart(2, '0');
-  };
-  return `#${toByte(arr[0])}${toByte(arr[1])}${toByte(arr[2])}`;
-}
-
-function hexToRgbTuple(hex: string, normalized: boolean): [number, number, number] {
-  const clean = hex.replace('#', '');
-  const r = parseInt(clean.slice(0, 2), 16) || 0;
-  const g = parseInt(clean.slice(2, 4), 16) || 0;
-  const b = parseInt(clean.slice(4, 6), 16) || 0;
-  if (normalized) {
-    return [
-      Math.round((r / 255) * 100) / 100,
-      Math.round((g / 255) * 100) / 100,
-      Math.round((b / 255) * 100) / 100,
-    ];
-  }
-  return [r, g, b];
-}
-
-function isColorKey(key: string): boolean {
-  return /color|tint|emissive/i.test(key);
-}
-
-const AXIS_COLORS = ['#f85149', '#3fb950', '#58a6ff'];
+const AXIS_COLORS = ['var(--status-redo)', 'var(--status-approved)', 'var(--accent-cyan)'];
 
 export const ObjectPropertyEditor: React.FC<ObjectPropertyEditorProps> = ({
   title,
@@ -87,6 +61,10 @@ export const ObjectPropertyEditor: React.FC<ObjectPropertyEditorProps> = ({
   rectSize,
   basicProps,
   rawObject,
+  fieldContext,
+  draftData,
+  recordPathPrefix,
+  siblingObjects,
   positionStep = dimension === '3d' ? 0.25 : 1,
   onPositionChange,
   onRotationChange,
@@ -348,64 +326,50 @@ export const ObjectPropertyEditor: React.FC<ObjectPropertyEditorProps> = ({
             Basic Properties
           </div>
           {basicProps.map(({ key, value }) => {
-            const isId = key === 'id';
-            if (typeof value === 'boolean') {
+            const propPath: DataFieldPath = recordPathPrefix ? [...recordPathPrefix, key] : [key];
+            const isBool = typeof value === 'boolean';
+            const isTagArray = Array.isArray(value) && value.every((v) => typeof v === 'string');
+            const isLongText = typeof value === 'string' && (value.includes('\n') || value.length > 90);
+
+            if (isBool) {
               return (
                 <label
                   key={key}
                   style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5 }}
                 >
                   <span style={{ color: 'var(--text-secondary)' }}>{humanizeKey(key)}</span>
-                  <input
-                    type="checkbox"
-                    disabled={!editable || !onPropertyChange}
-                    data-testid={`prop-${key}`}
-                    checked={value}
-                    onChange={(e) => onPropertyChange?.(key, e.target.checked)}
-                  />
-                </label>
-              );
-            }
-
-            if (typeof value === 'number') {
-              return (
-                <label
-                  key={key}
-                  style={{ display: 'grid', gridTemplateColumns: '105px minmax(0, 1fr)', alignItems: 'center', gap: 6, fontSize: 11.5 }}
-                >
-                  <span
-                    style={{
-                      color: 'var(--text-secondary)',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
-                    title={key}
-                  >
-                    {humanizeKey(key)}
-                  </span>
-                  <input
-                    type="number"
-                    step={smartStep(value)}
-                    disabled={!editable || !onPropertyChange}
-                    data-testid={`prop-${key}`}
+                  <SmartFieldControl
+                    keyName={key}
+                    path={propPath}
                     value={value}
-                    onChange={(e) => {
-                      const n = Number(e.target.value);
-                      if (Number.isFinite(n)) onPropertyChange?.(key, n);
-                    }}
-                    style={{ width: '100%', padding: '3px 6px', fontSize: 11.5 }}
+                    disabled={!editable || !onPropertyChange}
+                    density="compact"
+                    fieldContext={fieldContext}
+                    draftData={draftData}
+                    siblingRecords={siblingObjects}
+                    inputTestId={`prop-${key}`}
+                    onChange={(next) => onPropertyChange?.(key, next)}
                   />
                 </label>
               );
             }
 
-            if (typeof value === 'string') {
-              const isHexColor = isColorKey(key) && /^#[0-9a-fA-F]{6}$/.test(value.trim());
+            if (
+              typeof value === 'number' ||
+              typeof value === 'string' ||
+              (Array.isArray(value) && value.length >= 2 && value.length <= 4 && value.every((n) => typeof n === 'number')) ||
+              isTagArray
+            ) {
               return (
-                <label
+                <div
                   key={key}
-                  style={{ display: 'grid', gridTemplateColumns: '105px minmax(0, 1fr)', alignItems: 'center', gap: 6, fontSize: 11.5 }}
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: isTagArray || isLongText ? '1fr' : '105px minmax(0, 1fr)',
+                    alignItems: isTagArray || isLongText ? 'stretch' : 'center',
+                    gap: isTagArray || isLongText ? 4 : 6,
+                    fontSize: 11.5,
+                  }}
                 >
                   <span
                     style={{
@@ -418,56 +382,19 @@ export const ObjectPropertyEditor: React.FC<ObjectPropertyEditorProps> = ({
                   >
                     {humanizeKey(key)}
                   </span>
-                  <div style={{ display: 'flex', gap: 4, alignItems: 'center', minWidth: 0 }}>
-                    {isHexColor && (
-                      <input
-                        type="color"
-                        disabled={!editable || !onPropertyChange}
-                        value={value}
-                        onChange={(e) => onPropertyChange?.(key, e.target.value)}
-                        style={{ width: 24, height: 22, padding: 0, border: 'none', background: 'transparent', flexShrink: 0 }}
-                      />
-                    )}
-                    <input
-                      type="text"
-                      disabled={!editable || isId || !onPropertyChange}
-                      data-testid={`prop-${key}`}
-                      value={value}
-                      onChange={(e) => onPropertyChange?.(key, e.target.value)}
-                      style={{
-                        width: '100%',
-                        minWidth: 0,
-                        padding: '3px 6px',
-                        fontSize: 11.5,
-                        opacity: isId ? 0.7 : 1,
-                      }}
-                    />
-                  </div>
-                </label>
-              );
-            }
-
-            if (Array.isArray(value) && value.length === 3 && isColorKey(key) && value.every((n) => typeof n === 'number')) {
-              const normalized = value.every((n) => n <= 1.01);
-              return (
-                <label
-                  key={key}
-                  style={{ display: 'grid', gridTemplateColumns: '105px minmax(0, 1fr)', alignItems: 'center', gap: 6, fontSize: 11.5 }}
-                >
-                  <span style={{ color: 'var(--text-secondary)' }}>{humanizeKey(key)}</span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <input
-                      type="color"
-                      disabled={!editable || !onPropertyChange}
-                      value={rgbTupleToHex(value as number[])}
-                      onChange={(e) => onPropertyChange?.(key, hexToRgbTuple(e.target.value, normalized))}
-                      style={{ width: 28, height: 22, padding: 0, border: 'none', background: 'transparent' }}
-                    />
-                    <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                      [{(value as number[]).map((n) => Number(n.toFixed(2))).join(', ')}]
-                    </span>
-                  </div>
-                </label>
+                  <SmartFieldControl
+                    keyName={key}
+                    path={propPath}
+                    value={value}
+                    disabled={!editable || !onPropertyChange}
+                    density="compact"
+                    fieldContext={fieldContext}
+                    draftData={draftData}
+                    siblingRecords={siblingObjects}
+                    inputTestId={`prop-${key}`}
+                    onChange={(next) => onPropertyChange?.(key, next)}
+                  />
+                </div>
               );
             }
 

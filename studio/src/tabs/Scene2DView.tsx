@@ -3,6 +3,7 @@ import { CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
 import { ObjectPropertyEditor } from '../design/ObjectPropertyEditor.tsx';
+import { useDataFieldContext } from '../design/useDataFieldContext.ts';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import type { BevyRemoteApi } from '../design/useBevyRemote.ts';
 import type { ReviewLedgerApi } from '../design/useReviewLedger.ts';
@@ -75,6 +76,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
   }, [fileRel, initialRawDoc]);
 
   const rawDoc = undo.present;
+  const { fieldContext } = useDataFieldContext(fileRel);
   const isDirty = useMemo(() => JSON.stringify(rawDoc) !== JSON.stringify(savedSnapshot), [rawDoc, savedSnapshot]);
   const sceneDoc = useMemo(() => parseSceneDocument(fileRel, rawDoc), [fileRel, rawDoc]);
   const objects = sceneDoc?.objects ?? [];
@@ -542,6 +544,10 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
             scale={[selectedObject.scale[0], selectedObject.scale[1]]}
             basicProps={extractBasicProperties(selectedObject.rawObject)}
             rawObject={selectedObject.rawObject}
+            fieldContext={fieldContext}
+            draftData={rawDoc}
+            recordPathPrefix={selectedObject.sourcePath}
+            siblingObjects={objects.map((o) => o.rawObject)}
             onPositionChange={(next) => applyTransform(selectedObject, { position: [next[0] ?? 0, next[1] ?? 0, 0] })}
             onRotationChange={(next) => applyTransform(selectedObject, { rotationDeg: [0, 0, next[0] ?? 0] })}
             onScaleChange={(next) => applyTransform(selectedObject, { scale: [next[0] ?? 1, next[1] ?? 1, 1] })}

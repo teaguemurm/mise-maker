@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "files": {
+    "dialogue/innkeeper.json": {
+      "nodes": {
+        "greeting": {
+          "x": 40,
+          "y": 40
+        },
+        "crypt_rumor": {
+          "x": 352,
+          "y": 16
+        },
+        "quiet_hint": {
+          "x": 350,
+          "y": 200
+        },
+        "signet_branch": {
+          "x": 350,
+          "y": 356
+        },
+        "hearth_end": {
+          "x": 350,
+          "y": 512
+        }
+      }
+    }
+  }
+}

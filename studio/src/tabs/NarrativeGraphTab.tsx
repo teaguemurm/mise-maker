@@ -1,17 +1,45 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { StageBackdrop } from '../design/CanvasStage.tsx';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { LabEmptyState } from '../design/LabEmptyState.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
-import { VerdictPanel } from '../design/VerdictPanel.tsx';
 import { buildLabSetupBundle, copyPromptText } from '../shared/labSetupPrompts.ts';
+import { saveStructuredDataFile } from '../shared/liveSceneSync.ts';
 import {
+  addNarrativeChoice,
+  addNarrativeNode,
+  computeAutoNarrativeLayout,
+  connectNarrativePin,
+  deleteNarrativeChoice,
+  deleteNarrativeNode,
+  disconnectNarrativeNodeLinks,
+  duplicateNarrativeNode,
   evaluateCondition,
   extractNarrativeGraph,
+  insertNarrativeNodeOnEdge,
+  NARRATIVE_COL_STEP,
+  type NarrativeChoice,
+  type NarrativeEdge,
   type NarrativeGraph,
   type NarrativeNode,
+  type NarrativePinRef,
+  type NarrativePoint,
+  reconcileNarrativeLayout,
+  reorderNarrativeChoice,
+  setNarrativeStart,
+  updateNarrativeChoice,
+  updateNarrativeNode,
 } from '../shared/narrativeGraph.ts';
+import {
+  createUndoState,
+  pushUndoState,
+  redoStep,
+  type UndoState,
+  undoStep,
+} from '../shared/sceneModel.ts';
 import type { ReviewStatus, TuningFileDocument, TuningFileSummary } from '../shared/types.ts';
+import { NarrativeGraphCanvas, type NodeSpawnKind } from './NarrativeGraphCanvas.tsx';
+import { NarrativeNodeInspector } from './NarrativeNodeInspector.tsx';
 import type { StudioTabContext } from './registry.ts';
 
 interface NarrativeFileEntry {
@@ -20,10 +48,12 @@ interface NarrativeFileEntry {
   graph: NarrativeGraph;
 }
 
-type ViewMode = 'graph' | 'play';
+interface NarrativeDraftSnapshot {
+  rawDoc: unknown;
+  positions: Record<string, NarrativePoint>;
+}
 
-const NODE_W = 196;
-const NODE_H = 74;
+type ViewMode = 'graph' | 'play' | 'raw';
 
 export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
   config,
@@ -37,80 +67,243 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
   const [selectedRel, setSelectedRel] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>('graph');
   const [selectedNodeId, setSelectedNodeId] = useState('');
+  const [selectedEdge, setSelectedEdge] = useState<NarrativeEdge | null>(null);
   const [nodeSearch, setNodeSearch] = useState('');
   const [backdrop, setBackdrop] = useState<StageBackdrop>('dark');
-  const [zoom, setZoom] = useState(1);
+  const [focusSignal, setFocusSignal] = useState<{ seq: number; choiceIndex: number | null }>({
+    seq: 0,
+    choiceIndex: null,
+  });
   const ctxMenu = useContextMenu();
+
+  // Draft + Undo/Redo state for active file
+  const [undo, setUndo] = useState<UndoState<NarrativeDraftSnapshot> | null>(null);
+  const [savedRawJson, setSavedRawJson] = useState('');
+  const [autoPlacedIds, setAutoPlacedIds] = useState<string[]>([]);
+
+  // Raw data editor state
+  const [rawTextDraft, setRawTextDraft] = useState('');
+  const [rawParseError, setRawParseError] = useState<string | null>(null);
+  const rawEditingRef = useRef(false);
 
   // Interactive playthrough state
   const [playNodeId, setPlayNodeId] = useState('');
   const [playTrail, setPlayTrail] = useState<string[]>([]);
   const [simFlags, setSimFlags] = useState<Record<string, boolean>>({});
 
-  // Tasteful inline copy-polish on selected node
-  const [editText, setEditText] = useState('');
-  const [textDirty, setTextDirty] = useState(false);
+  // Save & feedback status
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState('');
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+
+  const layoutSaveTimerRef = useRef<number | null>(null);
+  const isDirtyRef = useRef(false);
 
   const setupBundle = useMemo(
     () => buildLabSetupBundle('narrative', config, toolRoot),
     [config, toolRoot]
   );
 
-  const loadFiles = useCallback(async () => {
-    try {
-      const resp = await fetch('/api/data/all');
-      if (!resp.ok) return;
-      const json = (await resp.json()) as { files?: TuningFileSummary[] };
-      const all = json.files || [];
-      // Prioritize dialogue/narrative/quest folders first, then scan other structured files
-      const prioritized = [...all].sort((a, b) => {
-        const score = (rel: string) => (/(dialogue|narrative|quest|story|event)/i.test(rel) ? 0 : 1);
-        return score(a.rel) - score(b.rel) || a.rel.localeCompare(b.rel);
-      });
+  const persistLayoutNow = useCallback(
+    async (rel: string, positions: Record<string, NarrativePoint>, validNodeIds: string[]) => {
+      if (!rel) return;
+      try {
+        await fetch('/api/narrative/layout', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: rel, nodes: positions, validNodeIds }),
+        });
+      } catch {
+        // Non-fatal if sidecar is offline
+      }
+    },
+    []
+  );
 
-      const found: NarrativeFileEntry[] = [];
-      for (const f of prioritized.slice(0, 40)) {
-        try {
-          const r = await fetch(`/api/data/file?path=${encodeURIComponent(f.rel)}`);
-          if (!r.ok) continue;
-          const doc = (await r.json()) as TuningFileDocument;
-          if (doc.mode !== 'structured') continue;
-          const graph = extractNarrativeGraph(f.rel, doc.data);
-          if (graph) found.push({ rel: f.rel, doc, graph });
-        } catch {
-          // ignore unreadable
+  const scheduleLayoutPersist = useCallback(
+    (rel: string, positions: Record<string, NarrativePoint>, validNodeIds: string[]) => {
+      if (layoutSaveTimerRef.current !== null) {
+        window.clearTimeout(layoutSaveTimerRef.current);
+      }
+      layoutSaveTimerRef.current = window.setTimeout(() => {
+        layoutSaveTimerRef.current = null;
+        void persistLayoutNow(rel, positions, validNodeIds);
+      }, 350);
+    },
+    [persistLayoutNow]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (layoutSaveTimerRef.current !== null) {
+        window.clearTimeout(layoutSaveTimerRef.current);
+      }
+    };
+  }, []);
+
+  const loadFileIntoDraft = useCallback(
+    async (entry: NarrativeFileEntry, preserveSelection = false) => {
+      let savedNodes: Record<string, NarrativePoint> = {};
+      try {
+        const resp = await fetch(`/api/narrative/layout?path=${encodeURIComponent(entry.rel)}`);
+        if (resp.ok) {
+          const json = (await resp.json()) as { nodes?: Record<string, NarrativePoint> };
+          if (json.nodes && typeof json.nodes === 'object') {
+            savedNodes = json.nodes;
+          }
         }
+      } catch {
+        // fall back to pure auto-layout
       }
 
-      setFiles(found);
-      setSelectedRel((prev) => (prev && found.some((e) => e.rel === prev) ? prev : found[0]?.rel || ''));
-    } finally {
-      setLoaded(true);
-    }
-  }, []);
+      const reconciled = reconcileNarrativeLayout(entry.graph, savedNodes);
+      const initialRaw = structuredClone(entry.doc.data);
+      setUndo(createUndoState<NarrativeDraftSnapshot>({ rawDoc: initialRaw, positions: reconciled.positions }));
+      setSavedRawJson(JSON.stringify(initialRaw));
+      setAutoPlacedIds(reconciled.autoPlacedIds);
+      setRawTextDraft(JSON.stringify(initialRaw, null, 2) + '\n');
+      setRawParseError(null);
+      setSelectedEdge(null);
+      setSaveMsg('');
+
+      if (!preserveSelection) {
+        setSelectedNodeId(entry.graph.startId);
+        setPlayNodeId(entry.graph.startId);
+        setPlayTrail([entry.graph.startId]);
+        setSimFlags({});
+      } else {
+        const validIds = new Set(entry.graph.nodes.map((n) => n.id));
+        setSelectedNodeId((prev) => (prev && validIds.has(prev) ? prev : entry.graph.startId));
+        setPlayNodeId((prev) => (prev && validIds.has(prev) ? prev : entry.graph.startId));
+      }
+
+      // Lazily prune deleted node keys from sidecar layout if any were present
+      if (reconciled.staleIds.length > 0 && Object.keys(savedNodes).length > 0) {
+        void persistLayoutNow(
+          entry.rel,
+          reconciled.positions,
+          entry.graph.nodes.map((n) => n.id)
+        );
+      }
+    },
+    [persistLayoutNow]
+  );
+
+  const loadFiles = useCallback(
+    async (opts?: { preserveSelection?: boolean }) => {
+      try {
+        const resp = await fetch('/api/data/all');
+        if (!resp.ok) return;
+        const json = (await resp.json()) as { files?: TuningFileSummary[] };
+        const all = json.files || [];
+        const prioritized = [...all].sort((a, b) => {
+          const score = (rel: string) =>
+            /(dialogue|narrative|quest|story|event)/i.test(rel) ? 0 : 1;
+          return score(a.rel) - score(b.rel) || a.rel.localeCompare(b.rel);
+        });
+
+        const found: NarrativeFileEntry[] = [];
+        for (const f of prioritized.slice(0, 40)) {
+          try {
+            const r = await fetch(`/api/data/file?path=${encodeURIComponent(f.rel)}`);
+            if (!r.ok) continue;
+            const doc = (await r.json()) as TuningFileDocument;
+            if (doc.mode !== 'structured') continue;
+            const graph = extractNarrativeGraph(f.rel, doc.data);
+            if (graph) found.push({ rel: f.rel, doc, graph });
+          } catch {
+            // ignore unreadable
+          }
+        }
+
+        setFiles(found);
+        const nextRel =
+          selectedRel && found.some((e) => e.rel === selectedRel)
+            ? selectedRel
+            : found[0]?.rel || '';
+        setSelectedRel(nextRel);
+        const targetEntry = found.find((e) => e.rel === nextRel) || found[0] || null;
+        if (targetEntry) {
+          await loadFileIntoDraft(targetEntry, Boolean(opts?.preserveSelection));
+        }
+      } finally {
+        setLoaded(true);
+      }
+    },
+    [selectedRel, loadFileIntoDraft]
+  );
 
   useEffect(() => {
     void loadFiles();
-  }, [loadFiles]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const activeFile = useMemo(
     () => files.find((f) => f.rel === selectedRel) || files[0] || null,
     [files, selectedRel]
   );
 
-  const graph = activeFile?.graph || null;
+  const handleSelectFile = useCallback(
+    (entry: NarrativeFileEntry) => {
+      if (entry.rel === selectedRel) return;
+      setSelectedRel(entry.rel);
+      void loadFileIntoDraft(entry, false);
+    },
+    [selectedRel, loadFileIntoDraft]
+  );
 
+  const draft = undo?.present || null;
+
+  // Live parsed graph from current in-memory draft (always reflects unsaved edits!)
+  const graph = useMemo(() => {
+    if (!activeFile) return null;
+    if (!draft) return activeFile.graph;
+    return extractNarrativeGraph(activeFile.rel, draft.rawDoc) || activeFile.graph;
+  }, [activeFile, draft]);
+
+  const positions = useMemo(() => {
+    if (!graph) return {};
+    if (!draft) return computeAutoNarrativeLayout(graph);
+    return draft.positions;
+  }, [graph, draft]);
+
+  const isDirty = useMemo(() => {
+    if (!draft) return false;
+    return JSON.stringify(draft.rawDoc) !== savedRawJson;
+  }, [draft, savedRawJson]);
+  isDirtyRef.current = isDirty;
+
+  // Keep Raw Data textarea synced when changes come from Graph / Inspector / Undo / Redo
   useEffect(() => {
-    if (!graph) return;
-    setSelectedNodeId(graph.startId);
-    setPlayNodeId(graph.startId);
-    setPlayTrail([graph.startId]);
-    setSimFlags({});
-    setSaveMsg('');
-  }, [activeFile?.rel]);
+    if (!draft || rawEditingRef.current) return;
+    setRawTextDraft(JSON.stringify(draft.rawDoc, null, 2) + '\n');
+    setRawParseError(null);
+  }, [draft?.rawDoc]);
+
+  // Listen for external / LLM data_saved SSE events when draft is clean
+  useEffect(() => {
+    if (!activeFile) return;
+    const rel = activeFile.rel;
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource('/api/scene/events');
+      es.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data) as { type?: string; path?: string };
+          if (msg.type === 'data_saved' && msg.path === rel && !isDirtyRef.current) {
+            void loadFiles({ preserveSelection: true });
+          }
+        } catch {
+          // ignore
+        }
+      };
+    } catch {
+      // EventSource unavailable
+    }
+    return () => {
+      es?.close();
+    };
+  }, [activeFile?.rel, loadFiles]);
 
   const nodeMap = useMemo(() => {
     const m = new Map<string, NarrativeNode>();
@@ -121,13 +314,6 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
   const selectedNode = nodeMap.get(selectedNodeId) || graph?.nodes[0] || null;
   const playNode = nodeMap.get(playNodeId) || graph?.nodes[0] || null;
 
-  useEffect(() => {
-    if (selectedNode) {
-      setEditText(selectedNode.text);
-      setTextDirty(false);
-    }
-  }, [selectedNode?.id, activeFile?.rel]);
-
   const issuesByNode = useMemo(() => {
     const map = new Map<string, NarrativeGraph['issues']>();
     for (const iss of graph?.issues || []) {
@@ -137,7 +323,410 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
     return map;
   }, [graph]);
 
-  const handleChoose = (nextId: string | null, effects?: Record<string, boolean | number | string>) => {
+  const reviewStatusByNode = useMemo(() => {
+    const m = new Map<string, ReviewStatus>();
+    if (!activeFile || !graph) return m;
+    for (const n of graph.nodes) {
+      const entry = ledgerApi.ledger.narrative_reviews?.[`${activeFile.rel}::${n.id}`];
+      if (entry?.status) m.set(n.id, entry.status);
+    }
+    return m;
+  }, [activeFile, graph, ledgerApi.ledger.narrative_reviews]);
+
+  const commitDraft = useCallback(
+    (
+      nextRawDoc: unknown,
+      nextPositions?: Record<string, NarrativePoint>,
+      opts?: { persistLayout?: boolean }
+    ) => {
+      if (!activeFile) return;
+      setUndo((prev) => {
+        if (!prev) return prev;
+        const pos = nextPositions ?? prev.present.positions;
+        if (opts?.persistLayout) {
+          const nextGraph = extractNarrativeGraph(activeFile.rel, nextRawDoc);
+          const validIds = nextGraph ? nextGraph.nodes.map((n) => n.id) : Object.keys(pos);
+          scheduleLayoutPersist(activeFile.rel, pos, validIds);
+        }
+        return pushUndoState(prev, { rawDoc: nextRawDoc, positions: pos });
+      });
+    },
+    [activeFile, scheduleLayoutPersist]
+  );
+
+  // ============================================================================
+  // Graph & Inspector Mutation Handlers
+  // ============================================================================
+
+  const handleMoveNode = useCallback(
+    (nodeId: string, pos: NarrativePoint) => {
+      if (!draft || !activeFile) return;
+      const nextPositions = { ...draft.positions, [nodeId]: pos };
+      setAutoPlacedIds((prev) => prev.filter((id) => id !== nodeId));
+      commitDraft(draft.rawDoc, nextPositions, { persistLayout: true });
+    },
+    [draft, activeFile, commitDraft]
+  );
+
+  const handleConnectPin = useCallback(
+    (source: NarrativePinRef, targetNodeId: string | null) => {
+      if (!draft) return;
+      try {
+        const nextDoc = connectNarrativePin(draft.rawDoc, source, targetNodeId);
+        commitDraft(nextDoc);
+        if (targetNodeId === null) setSelectedEdge(null);
+      } catch (err) {
+        setSaveMsg(`Error: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+    [draft, commitDraft]
+  );
+
+  const buildNodeOptsForKind = (kind: NodeSpawnKind) => {
+    const defaultSpeaker = selectedNode?.speaker || graph?.nodes[0]?.speaker || '';
+    if (kind === 'end') {
+      return {
+        id: 'ending',
+        speaker: defaultSpeaker,
+        text: 'End of conversation.',
+        end: true,
+      };
+    }
+    if (kind === 'branch') {
+      return {
+        id: 'branch',
+        speaker: defaultSpeaker,
+        text: 'Choose how to respond.',
+        choices: [{ text: 'Option 1' }, { text: 'Option 2' }],
+      };
+    }
+    return {
+      id: 'node',
+      speaker: defaultSpeaker,
+      text: 'New dialogue line…',
+    };
+  };
+
+  const handleAddNodeAt = useCallback(
+    (kind: NodeSpawnKind, pos: NarrativePoint) => {
+      if (!draft) return;
+      const { nextDoc, nodeId } = addNarrativeNode(draft.rawDoc, buildNodeOptsForKind(kind));
+      const nextPositions = { ...draft.positions, [nodeId]: pos };
+      commitDraft(nextDoc, nextPositions, { persistLayout: true });
+      setSelectedNodeId(nodeId);
+      setSelectedEdge(null);
+      setFocusSignal((s) => ({ seq: s.seq + 1, choiceIndex: null }));
+    },
+    [draft, selectedNode, graph, commitDraft]
+  );
+
+  const handleSpawnAndConnect = useCallback(
+    (source: NarrativePinRef, kind: NodeSpawnKind, pos: NarrativePoint) => {
+      if (!draft) return;
+      const { nextDoc: withNode, nodeId } = addNarrativeNode(
+        draft.rawDoc,
+        buildNodeOptsForKind(kind)
+      );
+      const wired = connectNarrativePin(withNode, source, nodeId);
+      const nextPositions = { ...draft.positions, [nodeId]: pos };
+      commitDraft(wired, nextPositions, { persistLayout: true });
+      setSelectedNodeId(nodeId);
+      setSelectedEdge(null);
+      setFocusSignal((s) => ({ seq: s.seq + 1, choiceIndex: null }));
+    },
+    [draft, selectedNode, graph, commitDraft]
+  );
+
+  const handleInsertNodeOnEdge = useCallback(
+    (source: NarrativePinRef, targetNodeId: string, pos: NarrativePoint) => {
+      if (!draft) return;
+      const defaultSpeaker = selectedNode?.speaker || graph?.nodes[0]?.speaker || '';
+      const { nextDoc, nodeId } = insertNarrativeNodeOnEdge(draft.rawDoc, source, targetNodeId, {
+        speaker: defaultSpeaker,
+        text: 'Inserted beat…',
+      });
+      const nextPositions = { ...draft.positions, [nodeId]: pos };
+      commitDraft(nextDoc, nextPositions, { persistLayout: true });
+      setSelectedNodeId(nodeId);
+      setSelectedEdge(null);
+      setFocusSignal((s) => ({ seq: s.seq + 1, choiceIndex: null }));
+    },
+    [draft, selectedNode, graph, commitDraft]
+  );
+
+  const handleAddChoice = useCallback(
+    (nodeId: string) => {
+      if (!draft) return;
+      const { nextDoc, choiceIndex } = addNarrativeChoice(draft.rawDoc, nodeId);
+      commitDraft(nextDoc);
+      setSelectedNodeId(nodeId);
+      setFocusSignal((s) => ({ seq: s.seq + 1, choiceIndex }));
+    },
+    [draft, commitDraft]
+  );
+
+  const handleDuplicateNode = useCallback(
+    (nodeId: string) => {
+      if (!draft) return;
+      const { nextDoc, nodeId: newId } = duplicateNarrativeNode(draft.rawDoc, nodeId);
+      const srcPos = draft.positions[nodeId] || { x: 40, y: 40 };
+      const nextPositions = {
+        ...draft.positions,
+        [newId]: { x: srcPos.x + 32, y: srcPos.y + 48 },
+      };
+      commitDraft(nextDoc, nextPositions, { persistLayout: true });
+      setSelectedNodeId(newId);
+    },
+    [draft, commitDraft]
+  );
+
+  const handleSetStartNode = useCallback(
+    (nodeId: string) => {
+      if (!draft) return;
+      commitDraft(setNarrativeStart(draft.rawDoc, nodeId));
+    },
+    [draft, commitDraft]
+  );
+
+  const handleToggleEndNode = useCallback(
+    (nodeId: string) => {
+      if (!draft) return;
+      const cur = nodeMap.get(nodeId);
+      if (!cur) return;
+      const { nextDoc } = updateNarrativeNode(draft.rawDoc, nodeId, { end: !cur.end });
+      commitDraft(nextDoc);
+    },
+    [draft, nodeMap, commitDraft]
+  );
+
+  const handleDisconnectNodeLinks = useCallback(
+    (nodeId: string) => {
+      if (!draft) return;
+      commitDraft(disconnectNarrativeNodeLinks(draft.rawDoc, nodeId, 'both'));
+      setSelectedEdge(null);
+    },
+    [draft, commitDraft]
+  );
+
+  const handleDeleteNode = useCallback(
+    (nodeId: string) => {
+      if (!draft || !graph || graph.nodes.length <= 1) return;
+      const nextDoc = deleteNarrativeNode(draft.rawDoc, nodeId, { clearIncomingRefs: true });
+      const nextPositions = { ...draft.positions };
+      delete nextPositions[nodeId];
+      commitDraft(nextDoc, nextPositions, { persistLayout: true });
+      const remaining = graph.nodes.filter((n) => n.id !== nodeId);
+      setSelectedNodeId(remaining[0]?.id || '');
+      setSelectedEdge(null);
+    },
+    [draft, graph, commitDraft]
+  );
+
+  const handleAutoLayout = useCallback(() => {
+    if (!draft || !graph) return;
+    const fresh = computeAutoNarrativeLayout(graph);
+    setAutoPlacedIds([]);
+    commitDraft(draft.rawDoc, fresh, { persistLayout: true });
+  }, [draft, graph, commitDraft]);
+
+  const handleUpdateSelectedNode = useCallback(
+    (patch: Parameters<typeof updateNarrativeNode>[2]): string | null => {
+      if (!draft || !selectedNode || !activeFile) return null;
+      try {
+        const res = updateNarrativeNode(draft.rawDoc, selectedNode.id, patch);
+        let nextPositions = draft.positions;
+        let persistLayout = false;
+        if (res.renamedFrom && res.nodeId !== res.renamedFrom) {
+          nextPositions = { ...draft.positions };
+          if (res.renamedFrom in nextPositions) {
+            nextPositions[res.nodeId] = nextPositions[res.renamedFrom];
+            delete nextPositions[res.renamedFrom];
+          }
+          persistLayout = true;
+          setSelectedNodeId(res.nodeId);
+          setPlayNodeId((prev) => (prev === res.renamedFrom ? res.nodeId : prev));
+          setPlayTrail((prev) =>
+            prev.map((id) => (id === res.renamedFrom ? res.nodeId : id))
+          );
+          void ledgerApi.renameNarrativeKey(
+            `${activeFile.rel}::${res.renamedFrom}`,
+            `${activeFile.rel}::${res.nodeId}`
+          );
+        }
+        commitDraft(res.nextDoc, nextPositions, { persistLayout });
+        return null;
+      } catch (err) {
+        return err instanceof Error ? err.message : String(err);
+      }
+    },
+    [draft, selectedNode, activeFile, commitDraft, ledgerApi]
+  );
+
+  const handleCreateMissingTarget = useCallback(
+    (missingId: string) => {
+      if (!draft || !selectedNode) return;
+      const srcPos = draft.positions[selectedNode.id] || { x: 40, y: 40 };
+      const { nextDoc, nodeId } = addNarrativeNode(draft.rawDoc, {
+        id: missingId,
+        speaker: selectedNode.speaker,
+        text: 'New branch target…',
+        end: true,
+      });
+      const nextPositions = {
+        ...draft.positions,
+        [nodeId]: { x: srcPos.x + NARRATIVE_COL_STEP, y: srcPos.y },
+      };
+      commitDraft(nextDoc, nextPositions, { persistLayout: true });
+      setSelectedNodeId(nodeId);
+    },
+    [draft, selectedNode, commitDraft]
+  );
+
+  const handleToolbarAddNode = useCallback(() => {
+    if (!draft) return;
+    const anchor = (selectedNode && draft.positions[selectedNode.id]) || { x: 40, y: 40 };
+    handleAddNodeAt('dialogue', { x: anchor.x + NARRATIVE_COL_STEP, y: anchor.y + 24 });
+  }, [draft, selectedNode, handleAddNodeAt]);
+
+  // ============================================================================
+  // Raw Data Editor Sync
+  // ============================================================================
+
+  const handleRawTextChange = (nextText: string) => {
+    rawEditingRef.current = true;
+    setRawTextDraft(nextText);
+    if (!activeFile || !draft) {
+      rawEditingRef.current = false;
+      return;
+    }
+    try {
+      const parsed = JSON.parse(nextText) as unknown;
+      const parsedGraph = extractNarrativeGraph(activeFile.rel, parsed);
+      if (!parsedGraph) {
+        setRawParseError(
+          'Valid JSON, but must contain a narrative node array (each node needs id + text/choices/next).'
+        );
+      } else {
+        setRawParseError(null);
+        const reconciled = reconcileNarrativeLayout(parsedGraph, draft.positions);
+        commitDraft(parsed, reconciled.positions);
+      }
+    } catch (err) {
+      setRawParseError(`JSON syntax error: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      window.setTimeout(() => {
+        rawEditingRef.current = false;
+      }, 0);
+    }
+  };
+
+  const handleFormatRawJson = () => {
+    try {
+      const parsed = JSON.parse(rawTextDraft) as unknown;
+      setRawTextDraft(JSON.stringify(parsed, null, 2) + '\n');
+      setRawParseError(null);
+    } catch (err) {
+      setRawParseError(`Cannot format invalid JSON: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  // ============================================================================
+  // Save, Discard & Keyboard Shortcuts
+  // ============================================================================
+
+  const handleSave = useCallback(async () => {
+    if (!activeFile || !draft) return;
+    if (viewMode === 'raw' && rawParseError) {
+      setSaveMsg(`Fix Raw Data error before saving: ${rawParseError}`);
+      return;
+    }
+    setSaving(true);
+    setSaveMsg('');
+    try {
+      await saveStructuredDataFile(activeFile.rel, draft.rawDoc, activeFile.doc.codecKind);
+      const nextGraph = extractNarrativeGraph(activeFile.rel, draft.rawDoc) || activeFile.graph;
+      await persistLayoutNow(
+        activeFile.rel,
+        draft.positions,
+        nextGraph.nodes.map((n) => n.id)
+      );
+      setSavedRawJson(JSON.stringify(draft.rawDoc));
+      setFiles((prev) =>
+        prev.map((f) =>
+          f.rel === activeFile.rel
+            ? {
+                ...f,
+                doc: { ...f.doc, data: structuredClone(draft.rawDoc) },
+                graph: nextGraph,
+              }
+            : f
+        )
+      );
+      if (bevyApi.connected) void bevyApi.reloadData();
+      setSaveMsg('Saved');
+      window.setTimeout(() => setSaveMsg(''), 2000);
+    } catch (err) {
+      setSaveMsg(`Error: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSaving(false);
+    }
+  }, [activeFile, draft, viewMode, rawParseError, persistLayoutNow, bevyApi]);
+
+  const handleDiscard = useCallback(() => {
+    if (!activeFile) return;
+    void loadFileIntoDraft(activeFile, true);
+  }, [activeFile, loadFileIntoDraft]);
+
+  const handleUndo = useCallback(() => {
+    setUndo((prev) => (prev ? undoStep(prev) : prev));
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    setUndo((prev) => (prev ? redoStep(prev) : prev));
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (isDirtyRef.current) void handleSave();
+        return;
+      }
+      if (!inInput && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
+      if (!inInput && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+      if (!inInput && (e.key === 'Delete' || e.key === 'Backspace') && selectedEdge) {
+        e.preventDefault();
+        handleConnectPin(
+          { nodeId: selectedEdge.sourceNodeId, choiceIndex: selectedEdge.choiceIndex },
+          null
+        );
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleSave, handleUndo, handleRedo, selectedEdge, handleConnectPin]);
+
+  const handleChoose = (
+    nextId: string | null,
+    effects?: Record<string, boolean | number | string>
+  ) => {
     if (effects) {
       setSimFlags((prev) => {
         const next = { ...prev };
@@ -154,57 +743,11 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
     }
   };
 
-  const handleSaveNodeText = async () => {
-    if (!activeFile || !selectedNode) return;
-    setSaving(true);
-    setSaveMsg('');
-    try {
-      const cloned = structuredClone(activeFile.doc.data);
-      const arr = activeFile.graph.containerKey
-        ? ((cloned as Record<string, unknown>)[activeFile.graph.containerKey] as Record<string, unknown>[])
-        : (cloned as Record<string, unknown>[]);
-      const target = arr?.[selectedNode.rawIndex];
-      if (!target) throw new Error('Could not locate node index in source document');
-      const textKey = ['text', 'line', 'body', 'prompt', 'description'].find((k) => k in target) || 'text';
-      target[textKey] = editText;
-
-      const resp = await fetch('/api/data/file', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: activeFile.rel, data: cloned }),
-      });
-      if (!resp.ok) throw new Error(await resp.text());
-      await bevyApi.reloadData();
-      setTextDirty(false);
-      setSaveMsg('Saved node text');
-      await loadFiles();
-    } catch (err) {
-      setSaveMsg(`Error: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const handleCopySetup = async () => {
     await copyPromptText(setupBundle.primaryPrompt);
     setCopiedPrompt(true);
     window.setTimeout(() => setCopiedPrompt(false), 1800);
   };
-
-  if (loaded && files.length === 0) {
-    return (
-      <LabEmptyState
-        title="Narrative & Dialogue Graph — No Branching Graph Files Found"
-        description="Inspect dialogue, story events, and quest flows as an auto-laid-out DAG, step through flag-gated branches like a player, catch dead ends & broken links automatically, and send node-specific feedback to your LLM."
-        expectedPath={setupBundle.expectedPath}
-        contractDoc={setupBundle.contractDocRel}
-        wiringPrompt={setupBundle.primaryPrompt}
-        promptActions={setupBundle.actions}
-        onOpenTuning={() => onSelectTab('tuning')}
-        onOpenSettings={() => onSelectTab('pipeline')}
-      />
-    );
-  }
 
   const filteredNodes = useMemo(() => {
     const q = nodeSearch.trim().toLowerCase();
@@ -218,38 +761,70 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
     });
   }, [graph, nodeSearch]);
 
+  if (loaded && files.length === 0) {
+    return (
+      <LabEmptyState
+        title="Narrative & Dialogue Graph — No Branching Graph Files Found"
+        description="Author and inspect dialogue, story events, and quest flows in a Blueprint-style node graph, edit raw JSON in sync, step through flag-gated branches like a player, catch dead ends & broken links automatically, and send node-specific feedback to your LLM."
+        expectedPath={setupBundle.expectedPath}
+        contractDoc={setupBundle.contractDocRel}
+        wiringPrompt={setupBundle.primaryPrompt}
+        promptActions={setupBundle.actions}
+        onOpenTuning={() => onSelectTab('tuning')}
+        onOpenSettings={() => onSelectTab('pipeline')}
+      />
+    );
+  }
+
   const errorCount = (graph?.issues || []).filter((i) => i.severity === 'error').length;
   const warnCount = (graph?.issues || []).filter((i) => i.severity === 'warn').length;
+  const canUndo = Boolean(undo && undo.past.length > 0);
+  const canRedo = Boolean(undo && undo.future.length > 0);
 
   const leftPane = (
-    <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 10, height: '100%' }}>
       <div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: 6,
+          }}
+        >
           <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>
             Graph Files ({files.length})
           </span>
-          <button type="button" className="ghost" style={{ fontSize: 11, padding: '2px 6px' }} onClick={() => void loadFiles()}>
+          <button
+            type="button"
+            data-testid="narr-btn-refresh"
+            className="ghost"
+            style={{ fontSize: 11, padding: '2px 6px' }}
+            onClick={() => void loadFiles({ preserveSelection: true })}
+          >
             Refresh
           </button>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           {files.map((f) => {
-            const errs = f.graph.issues.filter((i) => i.severity === 'error').length;
+            const fGraph = f.rel === activeFile?.rel && graph ? graph : f.graph;
+            const errs = fGraph.issues.filter((i) => i.severity === 'error').length;
             return (
               <button
                 key={f.rel}
                 type="button"
+                data-testid={`narr-file-${f.rel}`}
                 className={f.rel === activeFile?.rel ? 'active' : 'ghost'}
-                onClick={() => setSelectedRel(f.rel)}
+                onClick={() => handleSelectFile(f)}
                 style={{ justifyContent: 'space-between', textAlign: 'left', fontSize: 12 }}
               >
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {f.graph.title}
+                  {fGraph.title}
                 </span>
                 <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
                   {errs > 0 && <span className="pill pill-redo">{errs}</span>}
                   <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-                    {f.graph.nodes.length}
+                    {fGraph.nodes.length}
                   </span>
                 </span>
               </button>
@@ -259,12 +834,28 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
       </div>
 
       {graph && (
-        <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div
+          style={{
+            borderTop: '1px solid var(--border-subtle)',
+            paddingTop: 10,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+            flex: 1,
+            minHeight: 0,
+          }}
+        >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>
               Nodes ({filteredNodes.length})
             </span>
-            <span className="mono" style={{ fontSize: 10, color: errorCount ? 'var(--status-redo)' : 'var(--text-muted)' }}>
+            <span
+              className="mono"
+              style={{
+                fontSize: 10,
+                color: errorCount ? 'var(--status-redo)' : 'var(--text-muted)',
+              }}
+            >
               {errorCount} err · {warnCount} warn
             </span>
           </div>
@@ -275,19 +866,23 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
             placeholder="Filter nodes or speaker…"
             style={{ fontSize: 11.5 }}
           />
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+          <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 3 }}>
             {filteredNodes.map((n) => {
               const isSel = n.id === selectedNode?.id;
               const nodeIssues = issuesByNode.get(n.id) || [];
-              const rev = activeFile ? ledgerApi.ledger.narrative_reviews?.[`${activeFile.rel}::${n.id}`] : undefined;
+              const rev = activeFile
+                ? ledgerApi.ledger.narrative_reviews?.[`${activeFile.rel}::${n.id}`]
+                : undefined;
               return (
                 <button
                   key={n.id}
                   type="button"
+                  data-testid={`narr-list-node-${n.id}`}
                   className={isSel ? 'active' : 'ghost'}
                   onClick={() => {
                     setSelectedNodeId(n.id);
                     setPlayNodeId(n.id);
+                    setSelectedEdge(null);
                   }}
                   onContextMenu={(e) => {
                     setSelectedNodeId(n.id);
@@ -297,8 +892,33 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
                       e,
                       [
                         {
+                          id: 'list-add-choice',
+                          label: 'Add Choice',
+                          onSelect: () => handleAddChoice(n.id),
+                        },
+                        {
+                          id: 'list-dup',
+                          label: 'Duplicate Node',
+                          onSelect: () => handleDuplicateNode(n.id),
+                        },
+                        {
+                          id: 'list-start',
+                          label: 'Set as Start Node',
+                          disabled: n.id === graph.startId,
+                          onSelect: () => handleSetStartNode(n.id),
+                        },
+                        {
+                          id: 'list-del',
+                          label: 'Delete Node',
+                          danger: true,
+                          disabled: graph.nodes.length <= 1,
+                          confirmLabel: `Confirm Delete "${n.id}"?`,
+                          onSelect: () => handleDeleteNode(n.id),
+                        },
+                        {
                           id: 'play-from',
                           label: 'Start Playthrough from Here',
+                          separatorBefore: true,
                           onSelect: () => {
                             setSelectedNodeId(n.id);
                             setPlayNodeId(n.id);
@@ -311,25 +931,22 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
                           label: 'Approve',
                           separatorBefore: true,
                           checked: curStatus === 'approved',
-                          onSelect: () => ledgerApi.setNarrativeVerdict({ key: nodeKey, status: 'approved' }),
+                          onSelect: () =>
+                            ledgerApi.setNarrativeVerdict({ key: nodeKey, status: 'approved' }),
                         },
                         {
                           id: 'edit',
                           label: 'Tweak',
                           checked: curStatus === 'edit',
-                          onSelect: () => ledgerApi.setNarrativeVerdict({ key: nodeKey, status: 'edit' }),
+                          onSelect: () =>
+                            ledgerApi.setNarrativeVerdict({ key: nodeKey, status: 'edit' }),
                         },
                         {
                           id: 'redo',
                           label: 'Replace',
                           checked: curStatus === 'redo',
-                          onSelect: () => ledgerApi.setNarrativeVerdict({ key: nodeKey, status: 'redo' }),
-                        },
-                        {
-                          id: 'reset',
-                          label: 'Reset to Unreviewed',
-                          disabled: curStatus === 'unreviewed',
-                          onSelect: () => ledgerApi.setNarrativeVerdict({ key: nodeKey, status: 'unreviewed' }),
+                          onSelect: () =>
+                            ledgerApi.setNarrativeVerdict({ key: nodeKey, status: 'redo' }),
                         },
                         {
                           id: 'copy-id',
@@ -349,11 +966,23 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
                     textAlign: 'left',
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 4, alignItems: 'center' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      gap: 4,
+                      alignItems: 'center',
+                    }}
+                  >
                     <span className="mono" style={{ fontSize: 11, fontWeight: 600 }}>
                       {n.id}
                     </span>
                     <span style={{ display: 'inline-flex', gap: 3 }}>
+                      {n.id === graph.startId && (
+                        <span className="pill pill-approved" style={{ fontSize: 9, padding: '0 4px' }}>
+                          start
+                        </span>
+                      )}
                       {nodeIssues.some((i) => i.severity === 'error') && (
                         <span className="pill pill-redo" style={{ fontSize: 9, padding: '0 4px' }}>
                           broken
@@ -365,7 +994,10 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
                         </span>
                       )}
                       {rev && rev.status !== 'unreviewed' && (
-                        <span className={`pill pill-${rev.status}`} style={{ fontSize: 9, padding: '0 4px' }}>
+                        <span
+                          className={`pill pill-${rev.status}`}
+                          style={{ fontSize: 9, padding: '0 4px' }}
+                        >
                           {rev.status}
                         </span>
                       )}
@@ -392,426 +1024,381 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
     </div>
   );
 
-  const centerPane = !activeFile || !graph ? (
-    <div style={{ padding: 24, color: 'var(--text-muted)' }}>Scanning narrative graphs…</div>
-  ) : (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      {/* Top Toolbar */}
-      <div
-        style={{
-          padding: '8px 14px',
-          borderBottom: '1px solid var(--border-subtle)',
-          background: 'var(--bg-panel)',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 8,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <strong style={{ fontSize: 13.5 }}>{graph.title}</strong>
-          <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-            {activeFile.rel}
-          </span>
-        </div>
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          <button
-            type="button"
-            className={viewMode === 'graph' ? 'active' : ''}
-            onClick={() => setViewMode('graph')}
-            style={{ fontSize: 11.5 }}
-          >
-            Flow Graph
-          </button>
-          <button
-            type="button"
-            className={viewMode === 'play' ? 'active' : ''}
-            onClick={() => setViewMode('play')}
-            style={{ fontSize: 11.5 }}
-          >
-            Playthrough & Polish
-          </button>
-          <button type="button" className="ghost" style={{ fontSize: 11.5 }} onClick={() => void handleCopySetup()}>
-            {copiedPrompt ? 'Copied Setup Prompt!' : 'Setup Prompt'}
-          </button>
-        </div>
-      </div>
-
-      {/* Main Content */}
-      {viewMode === 'graph' ? (
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-          <div style={{ flex: 1, minHeight: 0 }}>
-            <CanvasStage
-              backdrop={backdrop}
-              onBackdropChange={setBackdrop}
-              zoom={zoom}
-              onZoomChange={setZoom}
-              toolbarExtra={
-                <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  {graph.nodes.length} nodes · start: {graph.startId}
-                </span>
-              }
-            >
-              <svg
-                width={graph.bounds.width}
-                height={graph.bounds.height}
-                viewBox={`0 0 ${graph.bounds.width} ${graph.bounds.height}`}
-                style={{ display: 'block' }}
+  const centerPane =
+    !activeFile || !graph ? (
+      <div style={{ padding: 24, color: 'var(--text-muted)' }}>Scanning narrative graphs…</div>
+    ) : (
+      <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+        {/* Top Toolbar */}
+        <div
+          style={{
+            padding: '8px 14px',
+            borderBottom: '1px solid var(--border-subtle)',
+            background: 'var(--bg-panel)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 8,
+            flexShrink: 0,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+            <strong style={{ fontSize: 13.5 }}>{graph.title}</strong>
+            <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+              {activeFile.rel}
+            </span>
+            {saveMsg && (
+              <span
+                style={{
+                  fontSize: 11,
+                  color: saveMsg.startsWith('Error') || saveMsg.startsWith('Fix')
+                    ? 'var(--status-redo)'
+                    : 'var(--accent-cyan)',
+                }}
               >
-                <defs>
-                  <marker id="narr-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#667085" />
-                  </marker>
-                  <marker id="narr-arrow-active" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#58d1eb" />
-                  </marker>
-                </defs>
-
-                {/* Edges */}
-                {graph.nodes.flatMap((n) => {
-                  const src = graph.layout[n.id];
-                  if (!src) return [];
-                  const edges: Array<{ tgt: string; label?: string; cond?: string }> = [];
-                  if (n.next) edges.push({ tgt: n.next });
-                  for (const c of n.choices) {
-                    if (c.next) edges.push({ tgt: c.next, label: c.text, cond: c.condition });
-                  }
-                  return edges.map((e, idx) => {
-                    const dst = graph.layout[e.tgt];
-                    if (!dst) return null;
-                    const x1 = src.x + NODE_W;
-                    const y1 = src.y + NODE_H / 2 + (idx - (edges.length - 1) / 2) * 10;
-                    const x2 = dst.x;
-                    const y2 = dst.y + NODE_H / 2;
-                    const dx = Math.max(40, Math.abs(x2 - x1) * 0.45);
-                    const onTrail = playTrail.includes(n.id) && playTrail.includes(e.tgt);
-                    return (
-                      <g key={`${n.id}-${e.tgt}-${idx}`}>
-                        <path
-                          d={`M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`}
-                          fill="none"
-                          stroke={onTrail ? '#58d1eb' : '#4a5568'}
-                          strokeWidth={onTrail ? 2.2 : 1.4}
-                          strokeDasharray={e.cond ? '4 3' : undefined}
-                          markerEnd={onTrail ? 'url(#narr-arrow-active)' : 'url(#narr-arrow)'}
-                        />
-                        {e.cond && (
-                          <text
-                            x={(x1 + x2) / 2}
-                            y={(y1 + y2) / 2 - 4}
-                            textAnchor="middle"
-                            fill="#e3b341"
-                            fontSize={9}
-                            fontFamily="var(--font-mono)"
-                          >
-                            [{e.cond}]
-                          </text>
-                        )}
-                      </g>
-                    );
-                  });
-                })}
-
-                {/* Nodes */}
-                {graph.nodes.map((n) => {
-                  const pos = graph.layout[n.id];
-                  if (!pos) return null;
-                  const isSel = n.id === selectedNode?.id;
-                  const isStart = n.id === graph.startId;
-                  const nodeIssues = issuesByNode.get(n.id) || [];
-                  const hasErr = nodeIssues.some((i) => i.severity === 'error');
-                  const hasWarn = nodeIssues.some((i) => i.severity === 'warn');
-                  const stroke = isSel
-                    ? '#f0883e'
-                    : hasErr
-                    ? '#f85149'
-                    : hasWarn
-                    ? '#e3b341'
-                    : isStart
-                    ? '#3fb950'
-                    : 'var(--border-strong)';
-                  return (
-                    <g
-                      key={n.id}
-                      transform={`translate(${pos.x}, ${pos.y})`}
-                      onClick={() => {
-                        setSelectedNodeId(n.id);
-                        setPlayNodeId(n.id);
-                      }}
-                      onContextMenu={(e) => {
-                        setSelectedNodeId(n.id);
-                        const nodeKey = activeFile ? `${activeFile.rel}::${n.id}` : n.id;
-                        const curStatus = ledgerApi.ledger.narrative_reviews?.[nodeKey]?.status || 'unreviewed';
-                        ctxMenu.openMenu(
-                          e,
-                          [
-                            {
-                              id: 'play-from',
-                              label: 'Start Playthrough from Here',
-                              onSelect: () => {
-                                setSelectedNodeId(n.id);
-                                setPlayNodeId(n.id);
-                                setPlayTrail([n.id]);
-                                setViewMode('play');
-                              },
-                            },
-                            {
-                              id: 'approve',
-                              label: 'Approve',
-                              separatorBefore: true,
-                              checked: curStatus === 'approved',
-                              onSelect: () => ledgerApi.setNarrativeVerdict({ key: nodeKey, status: 'approved' }),
-                            },
-                            {
-                              id: 'edit',
-                              label: 'Tweak',
-                              checked: curStatus === 'edit',
-                              onSelect: () => ledgerApi.setNarrativeVerdict({ key: nodeKey, status: 'edit' }),
-                            },
-                            {
-                              id: 'redo',
-                              label: 'Replace',
-                              checked: curStatus === 'redo',
-                              onSelect: () => ledgerApi.setNarrativeVerdict({ key: nodeKey, status: 'redo' }),
-                            },
-                            {
-                              id: 'copy-id',
-                              label: 'Copy Node ID',
-                              separatorBefore: true,
-                              onSelect: () => void copyClipboardText(n.id),
-                            },
-                          ],
-                          n.id
-                        );
-                      }}
-                      style={{ cursor: 'pointer' }}
-                    >
-                      <rect
-                        width={NODE_W}
-                        height={NODE_H}
-                        rx={7}
-                        fill={isSel ? '#231b15' : '#141821'}
-                        stroke={stroke}
-                        strokeWidth={isSel ? 2.2 : 1.2}
-                      />
-                      <text x={9} y={16} fill="#eceff4" fontSize={10.5} fontWeight={700} fontFamily="var(--font-mono)">
-                        {n.id.length > 22 ? `${n.id.slice(0, 21)}…` : n.id}
-                      </text>
-                      {n.end && (
-                        <text x={NODE_W - 8} y={16} textAnchor="end" fill="#3fb950" fontSize={9} fontWeight={700}>
-                          END
-                        </text>
-                      )}
-                      {n.speaker && (
-                        <text x={9} y={31} fill="#58d1eb" fontSize={9.5}>
-                          {n.speaker.length > 26 ? `${n.speaker.slice(0, 25)}…` : n.speaker}
-                        </text>
-                      )}
-                      <text x={9} y={48} fill="#98a2b3" fontSize={10}>
-                        {(n.text || '(empty)').slice(0, 29)}
-                        {n.text.length > 29 ? '…' : ''}
-                      </text>
-                      <text x={9} y={64} fill="#667085" fontSize={9} fontFamily="var(--font-mono)">
-                        {n.choices.length > 0
-                          ? `${n.choices.length} choice${n.choices.length === 1 ? '' : 's'}`
-                          : n.next
-                          ? `→ ${n.next}`
-                          : n.end
-                          ? 'terminal'
-                          : 'dead end'}
-                      </text>
-                    </g>
-                  );
-                })}
-              </svg>
-            </CanvasStage>
+                {saveMsg}
+              </span>
+            )}
           </div>
 
-          {/* Static Linter Footer Strip */}
-          {graph.issues.length > 0 && (
+          <div style={{ display: 'flex', gap: 5, alignItems: 'center', flexWrap: 'wrap' }}>
+            {/* Mode Switcher */}
+            <button
+              type="button"
+              data-testid="narr-mode-graph"
+              className={viewMode === 'graph' ? 'active' : ''}
+              onClick={() => setViewMode('graph')}
+              style={{ fontSize: 11.5 }}
+            >
+              Flow Graph
+            </button>
+            <button
+              type="button"
+              data-testid="narr-mode-play"
+              className={viewMode === 'play' ? 'active' : ''}
+              onClick={() => setViewMode('play')}
+              style={{ fontSize: 11.5 }}
+            >
+              Playthrough
+            </button>
+            <button
+              type="button"
+              data-testid="narr-mode-raw"
+              className={viewMode === 'raw' ? 'active' : ''}
+              onClick={() => setViewMode('raw')}
+              style={{ fontSize: 11.5 }}
+            >
+              Raw Data
+            </button>
+
             <div
               style={{
-                maxHeight: 112,
-                overflowY: 'auto',
-                borderTop: '1px solid var(--border-subtle)',
-                background: 'var(--bg-panel)',
-                padding: '8px 12px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 4,
+                width: 1,
+                height: 18,
+                background: 'var(--border-subtle)',
+                margin: '0 2px',
               }}
+            />
+
+            {/* Undo / Redo / Save */}
+            <button
+              type="button"
+              data-testid="narr-btn-undo"
+              className="ghost"
+              disabled={!canUndo}
+              onClick={handleUndo}
+              style={{ fontSize: 11.5, padding: '4px 7px' }}
+              title="Undo (Cmd/Ctrl+Z)"
             >
-              <strong style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                Static Flow Linter ({graph.issues.length})
-              </strong>
-              {graph.issues.map((iss, idx) => (
-                <div
-                  key={idx}
-                  onClick={() => setSelectedNodeId(iss.nodeId)}
-                  style={{
-                    fontSize: 11.5,
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 7,
-                  }}
-                >
-                  <span
-                    className={`pill ${
-                      iss.severity === 'error' ? 'pill-redo' : iss.severity === 'warn' ? 'pill-edit' : 'pill-re-review'
-                    }`}
-                  >
-                    {iss.kind}
-                  </span>
-                  <span style={{ color: 'var(--text-secondary)' }}>{iss.message}</span>
-                </div>
-              ))}
-            </div>
-          )}
+              Undo
+            </button>
+            <button
+              type="button"
+              data-testid="narr-btn-redo"
+              className="ghost"
+              disabled={!canRedo}
+              onClick={handleRedo}
+              style={{ fontSize: 11.5, padding: '4px 7px' }}
+              title="Redo (Cmd/Ctrl+Shift+Z)"
+            >
+              Redo
+            </button>
+            {isDirty && (
+              <button
+                type="button"
+                data-testid="narr-btn-discard"
+                className="ghost"
+                onClick={handleDiscard}
+                style={{ fontSize: 11.5, padding: '4px 7px', color: 'var(--text-muted)' }}
+              >
+                Discard
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="narr-save-btn"
+              className={isDirty ? 'primary' : ''}
+              disabled={!isDirty || saving || (viewMode === 'raw' && Boolean(rawParseError))}
+              onClick={() => void handleSave()}
+              style={{ fontSize: 11.5 }}
+              title="Save narrative file to disk (Cmd/Ctrl+S)"
+            >
+              {saving ? 'Saving…' : isDirty ? 'Save *' : 'Saved'}
+            </button>
+            <button
+              type="button"
+              className="ghost"
+              style={{ fontSize: 11.5 }}
+              onClick={() => void handleCopySetup()}
+            >
+              {copiedPrompt ? 'Copied!' : 'Setup Prompt'}
+            </button>
+          </div>
         </div>
-      ) : (
-        /* INTERACTIVE PLAYTHROUGH & INLINE COPY POLISH */
-        <div style={{ flex: 1, overflowY: 'auto', padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {/* Simulated World Flags */}
+
+        {/* Main Content Area */}
+        {viewMode === 'graph' ? (
+          <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+            <div style={{ flex: 1, minHeight: 0 }}>
+              <NarrativeGraphCanvas
+                graph={graph}
+                positions={positions}
+                autoPlacedIds={autoPlacedIds}
+                selectedNodeId={selectedNode?.id || ''}
+                selectedEdgeId={selectedEdge?.id || null}
+                playTrail={playTrail}
+                issuesByNode={issuesByNode}
+                reviewStatusByNode={reviewStatusByNode}
+                backdrop={backdrop}
+                onBackdropChange={setBackdrop}
+                leftToolbar={
+                  <>
+                    <button
+                      type="button"
+                      data-testid="narr-btn-add-node"
+                      className="ghost"
+                      onClick={handleToolbarAddNode}
+                      style={{ fontSize: 11, padding: '3px 8px' }}
+                    >
+                      + Node
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="narr-btn-auto-layout"
+                      className="ghost"
+                      onClick={handleAutoLayout}
+                      style={{ fontSize: 11, padding: '3px 8px' }}
+                      title="Re-arrange all nodes cleanly into layered columns (undoable)"
+                    >
+                      Auto-Layout
+                    </button>
+                    {autoPlacedIds.length > 0 && (
+                      <span
+                        data-testid="narr-reconcile-banner"
+                        className="pill pill-re-review"
+                        style={{
+                          fontSize: 10.5,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          padding: '2px 7px',
+                        }}
+                      >
+                        {autoPlacedIds.length} new node{autoPlacedIds.length === 1 ? '' : 's'}{' '}
+                        auto-placed
+                        <button
+                          type="button"
+                          className="ghost"
+                          onClick={handleAutoLayout}
+                          style={{
+                            fontSize: 10,
+                            padding: '0 4px',
+                            textDecoration: 'underline',
+                          }}
+                        >
+                          Re-layout
+                        </button>
+                      </span>
+                    )}
+                  </>
+                }
+                rightToolbar={
+                  <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                    {graph.nodes.length} nodes · start: {graph.startId}
+                  </span>
+                }
+                onSelectNode={(id) => {
+                  setSelectedNodeId(id);
+                  setPlayNodeId(id);
+                }}
+                onSelectEdge={(edge) => {
+                  setSelectedEdge(edge);
+                  if (edge) setSelectedNodeId(edge.sourceNodeId);
+                }}
+                onFocusNodeEditor={(id, choiceIndex) => {
+                  setSelectedNodeId(id);
+                  setFocusSignal((s) => ({ seq: s.seq + 1, choiceIndex: choiceIndex ?? null }));
+                }}
+                onMoveNode={handleMoveNode}
+                onConnectPin={handleConnectPin}
+                onAddNodeAt={handleAddNodeAt}
+                onSpawnAndConnect={handleSpawnAndConnect}
+                onInsertNodeOnEdge={handleInsertNodeOnEdge}
+                onAddChoice={handleAddChoice}
+                onDuplicateNode={handleDuplicateNode}
+                onSetStartNode={handleSetStartNode}
+                onToggleEndNode={handleToggleEndNode}
+                onDisconnectNodeLinks={handleDisconnectNodeLinks}
+                onDeleteNode={handleDeleteNode}
+                onAutoLayout={handleAutoLayout}
+                onStartPlaythroughFrom={(id) => {
+                  setSelectedNodeId(id);
+                  setPlayNodeId(id);
+                  setPlayTrail([id]);
+                  setViewMode('play');
+                }}
+                onSetNodeVerdict={(id, status) => {
+                  void ledgerApi.setNarrativeVerdict({
+                    key: `${activeFile.rel}::${id}`,
+                    status,
+                  });
+                }}
+                onSwitchToRaw={() => setViewMode('raw')}
+              />
+            </div>
+
+            {/* Static Linter Footer Strip */}
+            {graph.issues.length > 0 && (
+              <div
+                data-testid="narr-linter-strip"
+                style={{
+                  maxHeight: 112,
+                  overflowY: 'auto',
+                  borderTop: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-panel)',
+                  padding: '8px 12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                  flexShrink: 0,
+                }}
+              >
+                <strong style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                  Static Flow Linter ({graph.issues.length})
+                </strong>
+                {graph.issues.map((iss, idx) => (
+                  <div
+                    key={idx}
+                    onClick={() => setSelectedNodeId(iss.nodeId)}
+                    style={{
+                      fontSize: 11.5,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 7,
+                    }}
+                  >
+                    <span
+                      className={`pill ${
+                        iss.severity === 'error'
+                          ? 'pill-redo'
+                          : iss.severity === 'warn'
+                          ? 'pill-edit'
+                          : 'pill-re-review'
+                      }`}
+                    >
+                      {iss.kind}
+                    </span>
+                    <span style={{ color: 'var(--text-secondary)' }}>{iss.message}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : viewMode === 'raw' ? (
+          /* RAW DATA EDITOR (LIVE SYNCED WITH FLOW GRAPH) */
           <div
             style={{
-              padding: 12,
-              background: 'var(--bg-panel)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-md)',
+              flex: 1,
+              minHeight: 0,
               display: 'flex',
               flexDirection: 'column',
+              padding: 12,
               gap: 8,
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <strong style={{ fontSize: 12 }}>Simulated World Flags</strong>
-              <button
-                type="button"
-                className="ghost"
-                style={{ fontSize: 11 }}
-                onClick={() => {
-                  setPlayNodeId(graph.startId);
-                  setSelectedNodeId(graph.startId);
-                  setPlayTrail([graph.startId]);
-                  setSimFlags({});
-                }}
-              >
-                Reset Playthrough
-              </button>
-            </div>
-            {graph.allFlags.length === 0 ? (
-              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                No condition or effect flags defined in this graph.
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {graph.allFlags.map((flag) => {
-                  const on = Boolean(simFlags[flag]);
-                  return (
-                    <button
-                      key={flag}
-                      type="button"
-                      className={on ? 'active' : ''}
-                      onClick={() => setSimFlags((prev) => ({ ...prev, [flag]: !prev[flag] }))}
-                      style={{ fontSize: 11, fontFamily: 'var(--font-mono)' }}
-                    >
-                      {on ? '✓' : '○'} {flag}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Active Dialogue Stage */}
-          {playNode && (
-            <div
-              style={{
-                padding: 16,
-                background: 'var(--bg-panel)',
-                border: '1px solid var(--border-strong)',
-                borderRadius: 'var(--radius-md)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 12,
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  {playNode.speaker && (
-                    <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent-cyan)' }}>
-                      {playNode.speaker}
-                    </span>
-                  )}
-                  <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: playNode.speaker ? 8 : 0 }}>
-                    #{playNode.id}
-                  </span>
-                </div>
-                {playNode.end && <span className="pill pill-approved">End Node</span>}
-              </div>
-
-              <div style={{ fontSize: 14, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
-                {playNode.text || '(empty node text)'}
-              </div>
-
-              {playNode.effects && (
-                <div className="mono" style={{ fontSize: 11, color: 'var(--status-approved)' }}>
-                  Effects: {Object.entries(playNode.effects).map(([k, v]) => `${k}=${String(v)}`).join(', ')}
-                </div>
-              )}
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
-                {playNode.choices.length > 0 ? (
-                  playNode.choices.map((c, idx) => {
-                    const unlocked = evaluateCondition(c.condition, simFlags);
-                    return (
-                      <button
-                        key={idx}
-                        type="button"
-                        disabled={!unlocked || !c.next}
-                        onClick={() => handleChoose(c.next, c.effects)}
-                        style={{
-                          justifyContent: 'space-between',
-                          textAlign: 'left',
-                          padding: '9px 11px',
-                          opacity: unlocked ? 1 : 0.48,
-                        }}
-                      >
-                        <span>
-                          <strong>{idx + 1}.</strong> {c.text}
-                        </span>
-                        <span className="mono" style={{ fontSize: 10.5, color: unlocked ? 'var(--text-muted)' : 'var(--status-edit)' }}>
-                          {c.condition ? `[${c.condition}] ` : ''}
-                          {c.next ? `→ ${c.next}` : '(no target)'}
-                        </span>
-                      </button>
-                    );
-                  })
-                ) : playNode.next ? (
-                  <button
-                    type="button"
-                    className="primary"
-                    style={{ alignSelf: 'flex-start' }}
-                    onClick={() => handleChoose(playNode.next, playNode.effects)}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <strong style={{ fontSize: 12 }}>Raw Narrative Data ({activeFile.rel})</strong>
+                {rawParseError ? (
+                  <span
+                    data-testid="narr-raw-error"
+                    className="pill pill-redo"
+                    style={{ fontSize: 10.5 }}
                   >
-                    Continue → {playNode.next}
-                  </button>
+                    {rawParseError}
+                  </span>
                 ) : (
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                    {playNode.end ? 'End of branch.' : 'Dead end (no choices or next target).'}
-                  </div>
+                  <span className="pill pill-approved" style={{ fontSize: 10.5 }}>
+                    Valid · Synced with Flow Graph
+                  </span>
                 )}
               </div>
+              <button
+                type="button"
+                data-testid="narr-btn-format-json"
+                className="ghost"
+                onClick={handleFormatRawJson}
+                style={{ fontSize: 11 }}
+              >
+                Format JSON
+              </button>
             </div>
-          )}
 
-          {/* Tasteful Inline Copy Polish for Selected Node */}
-          {selectedNode && (
+            <textarea
+              data-testid="narr-raw-editor"
+              value={rawTextDraft}
+              onChange={(e) => handleRawTextChange(e.target.value)}
+              spellCheck={false}
+              className="mono"
+              style={{
+                flex: 1,
+                minHeight: 0,
+                width: '100%',
+                resize: 'none',
+                fontSize: 12,
+                lineHeight: 1.5,
+                padding: 12,
+                background: 'var(--bg-canvas)',
+                color: 'var(--text-primary)',
+                border: `1px solid ${rawParseError ? 'var(--status-redo)' : 'var(--border-subtle)'}`,
+                borderRadius: 'var(--radius-md)',
+              }}
+            />
+
+            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+              Edits here update the Flow Graph and Playthrough live. Manual node positions live in{' '}
+              <code className="mono">.mise-maker/narrative-layout.json</code> so your game data
+              stays clean.
+            </div>
+          </div>
+        ) : (
+          /* INTERACTIVE PLAYTHROUGH & INLINE COPY POLISH */
+          <div
+            style={{
+              flex: 1,
+              overflowY: 'auto',
+              padding: 18,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 14,
+            }}
+          >
+            {/* Simulated World Flags */}
             <div
               style={{
-                padding: 13,
+                padding: 12,
                 background: 'var(--bg-panel)',
                 border: '1px solid var(--border-subtle)',
                 borderRadius: 'var(--radius-md)',
@@ -820,34 +1407,187 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
                 gap: 8,
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <strong style={{ fontSize: 12 }}>Quick Copy Polish — #{selectedNode.id}</strong>
+              <div
+                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+              >
+                <strong style={{ fontSize: 12 }}>Simulated World Flags</strong>
                 <button
                   type="button"
-                  className="primary"
-                  disabled={!textDirty || saving}
-                  onClick={() => void handleSaveNodeText()}
-                  style={{ fontSize: 11.5 }}
+                  className="ghost"
+                  style={{ fontSize: 11 }}
+                  onClick={() => {
+                    setPlayNodeId(graph.startId);
+                    setSelectedNodeId(graph.startId);
+                    setPlayTrail([graph.startId]);
+                    setSimFlags({});
+                  }}
                 >
-                  {saving ? 'Saving…' : textDirty ? 'Save Text *' : 'Saved'}
+                  Reset Playthrough
                 </button>
               </div>
-              <textarea
-                rows={3}
-                value={editText}
-                onChange={(e) => {
-                  setEditText(e.target.value);
-                  setTextDirty(true);
-                }}
-                style={{ width: '100%', resize: 'vertical', lineHeight: 1.5 }}
-              />
-              {saveMsg && <div style={{ fontSize: 11.5, color: 'var(--accent-cyan)' }}>{saveMsg}</div>}
+              {graph.allFlags.length === 0 ? (
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  No condition or effect flags defined in this graph.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {graph.allFlags.map((flag) => {
+                    const on = Boolean(simFlags[flag]);
+                    return (
+                      <button
+                        key={flag}
+                        type="button"
+                        className={on ? 'active' : ''}
+                        onClick={() =>
+                          setSimFlags((prev) => ({ ...prev, [flag]: !prev[flag] }))
+                        }
+                        style={{ fontSize: 11, fontFamily: 'var(--font-mono)' }}
+                      >
+                        {on ? '✓' : '○'} {flag}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
+
+            {/* Active Dialogue Stage */}
+            {playNode && (
+              <div
+                style={{
+                  padding: 16,
+                  background: 'var(--bg-panel)',
+                  border: '1px solid var(--border-strong)',
+                  borderRadius: 'var(--radius-md)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 12,
+                }}
+              >
+                <div
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                >
+                  <div>
+                    {playNode.speaker && (
+                      <span
+                        style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent-cyan)' }}
+                      >
+                        {playNode.speaker}
+                      </span>
+                    )}
+                    <span
+                      className="mono"
+                      style={{
+                        fontSize: 11,
+                        color: 'var(--text-muted)',
+                        marginLeft: playNode.speaker ? 8 : 0,
+                      }}
+                    >
+                      #{playNode.id}
+                    </span>
+                  </div>
+                  {playNode.end && <span className="pill pill-approved">End Node</span>}
+                </div>
+
+                <div style={{ fontSize: 14, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
+                  {playNode.text || '(empty node text)'}
+                </div>
+
+                {playNode.effects && (
+                  <div className="mono" style={{ fontSize: 11, color: 'var(--status-approved)' }}>
+                    Effects:{' '}
+                    {Object.entries(playNode.effects)
+                      .map(([k, v]) => `${k}=${String(v)}`)
+                      .join(', ')}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+                  {playNode.choices.length > 0 ? (
+                    playNode.choices.map((c, idx) => {
+                      const unlocked = evaluateCondition(c.condition, simFlags);
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          disabled={!unlocked || !c.next}
+                          onClick={() => handleChoose(c.next, c.effects)}
+                          style={{
+                            justifyContent: 'space-between',
+                            textAlign: 'left',
+                            padding: '9px 11px',
+                            opacity: unlocked ? 1 : 0.48,
+                          }}
+                        >
+                          <span>
+                            <strong>{idx + 1}.</strong> {c.text}
+                          </span>
+                          <span
+                            className="mono"
+                            style={{
+                              fontSize: 10.5,
+                              color: unlocked ? 'var(--text-muted)' : 'var(--status-edit)',
+                            }}
+                          >
+                            {c.condition ? `[${c.condition}] ` : ''}
+                            {c.next ? `→ ${c.next}` : '(no target)'}
+                          </span>
+                        </button>
+                      );
+                    })
+                  ) : playNode.next ? (
+                    <button
+                      type="button"
+                      className="primary"
+                      style={{ alignSelf: 'flex-start' }}
+                      onClick={() => handleChoose(playNode.next, playNode.effects)}
+                    >
+                      Continue → {playNode.next}
+                    </button>
+                  ) : (
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                      {playNode.end
+                        ? 'End of branch.'
+                        : 'Dead end (no choices or next target).'}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Quick Copy Polish (Directly updates Undoable Draft) */}
+            {selectedNode && (
+              <div
+                style={{
+                  padding: 13,
+                  background: 'var(--bg-panel)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: 'var(--radius-md)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <div
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                >
+                  <strong style={{ fontSize: 12 }}>Quick Copy Polish — #{selectedNode.id}</strong>
+                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    {isDirty ? 'Unsaved draft (use Save * above)' : 'Synced'}
+                  </span>
+                </div>
+                <textarea
+                  rows={3}
+                  value={selectedNode.text}
+                  onChange={(e) => handleUpdateSelectedNode({ text: e.target.value })}
+                  style={{ width: '100%', resize: 'vertical', lineHeight: 1.5 }}
+                />
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
 
   const reviewKey = activeFile && selectedNode ? `${activeFile.rel}::${selectedNode.id}` : '';
   const reviewEntry = (reviewKey && ledgerApi.ledger.narrative_reviews?.[reviewKey]) || {
@@ -857,23 +1597,37 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
     updated_at: '',
   };
 
-  const rightPane = activeFile && selectedNode ? (
-    <VerdictPanel
-      title={`Node: ${selectedNode.id}`}
-      subtitle={`${selectedNode.speaker || 'Narrator'} · ${selectedNode.choices.length} choice(s)`}
-      modality="narrative"
-      showTargetTier={false}
-      status={reviewEntry.status}
-      tags={reviewEntry.tags}
-      note={reviewEntry.note}
-      onChange={(patch) => void ledgerApi.setNarrativeVerdict({ key: reviewKey, ...patch })}
-      extra={
-        <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.45 }}>
-          {selectedNode.text ? `"${selectedNode.text.slice(0, 140)}${selectedNode.text.length > 140 ? '…' : ''}"` : '(empty text)'}
-        </div>
-      }
-    />
-  ) : null;
+  const rightPane =
+    activeFile && graph && selectedNode ? (
+      <NarrativeNodeInspector
+        graph={graph}
+        node={selectedNode}
+        issues={issuesByNode.get(selectedNode.id) || []}
+        reviewEntry={reviewEntry}
+        focusSignal={focusSignal}
+        onUpdateNode={handleUpdateSelectedNode}
+        onSetStart={() => handleSetStartNode(selectedNode.id)}
+        onDuplicateNode={() => handleDuplicateNode(selectedNode.id)}
+        onDeleteNode={() => handleDeleteNode(selectedNode.id)}
+        onAddChoice={() => handleAddChoice(selectedNode.id)}
+        onUpdateChoice={(choiceIdx: number, patch: Partial<NarrativeChoice>) => {
+          if (!draft) return;
+          commitDraft(updateNarrativeChoice(draft.rawDoc, selectedNode.id, choiceIdx, patch));
+        }}
+        onDeleteChoice={(choiceIdx: number) => {
+          if (!draft) return;
+          commitDraft(deleteNarrativeChoice(draft.rawDoc, selectedNode.id, choiceIdx));
+        }}
+        onReorderChoice={(fromIdx: number, toIdx: number) => {
+          if (!draft) return;
+          commitDraft(reorderNarrativeChoice(draft.rawDoc, selectedNode.id, fromIdx, toIdx));
+        }}
+        onCreateMissingTarget={handleCreateMissingTarget}
+        onVerdictChange={(patch) =>
+          void ledgerApi.setNarrativeVerdict({ key: reviewKey, ...patch })
+        }
+      />
+    ) : null;
 
   return (
     <>

@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "files": {
+    "combat/weapons.json": {
+      "weapons[*].icon": {
+        "widget": "asset",
+        "modality": "visual",
+        "extensions": [".png", ".webp"]
+      },
+      "weapons[*].attacks[*].kind": {
+        "widget": "enum",
+        "options": ["melee", "ranged"]
+      },
+      "weapons[*].attacks[*].shape": {
+        "widget": "enum",
+        "options": ["Arc", "Cleave", "Thrust", "Beam"],
+        "allowCustom": true
+      },
+      "weapons[*].attacks[*].sfx_swing": {
+        "widget": "asset",
+        "modality": "audio",
+        "prefix": "audio/"
+      },
+      "weapons[*].attacks[*].sfx_hit": {
+        "widget": "asset",
+        "modality": "audio",
+        "prefix": "audio/"
+      },
+      "weapons[*].attacks[*].arc_degrees": { "widget": "range", "min": 5, "max": 360, "step": 5, "unit": "°" },
+      "weapons[*].attacks[*].spread_deg": { "widget": "range", "min": 0, "max": 90, "step": 1, "unit": "°" },
+      "weapons[*].attacks[*].windup_frames": { "widget": "range", "min": 1, "max": 45, "step": 1, "unit": "f" },
+      "weapons[*].attacks[*].active_frames": { "widget": "range", "min": 1, "max": 30, "step": 1, "unit": "f" },
+      "weapons[*].attacks[*].recovery_frames": { "widget": "range", "min": 1, "max": 60, "step": 1, "unit": "f" }
+    },
+    "combat/enemies.json": {
+      "enemies[*].sprite_sheet": {
+        "widget": "asset",
+        "modality": "visual",
+        "prefix": "sprites/"
+      },
+      "enemies[*].sfx_telegraph": {
+        "widget": "asset",
+        "modality": "audio",
+        "prefix": "audio/"
+      },
+      "enemies[*].sfx_hit": {
+        "widget": "asset",
+        "modality": "audio",
+        "prefix": "audio/"
+      },
+      "enemies[*].max_hp": { "widget": "range", "min": 10, "max": 300, "step": 2, "unit": "HP" },
+      "enemies[*].move_speed": { "widget": "range", "min": 20, "max": 400, "step": 5, "unit": "px/s" },
+      "enemies[*].aggro_radius": { "widget": "range", "min": 40, "max": 500, "step": 10, "unit": "px" }
+    },
+    "movement.json": {
+      "move_speed": { "widget": "range", "min": 50, "max": 600, "step": 5, "unit": "px/s" },
+      "air_control": { "widget": "range", "min": 0, "max": 1, "step": 0.02 },
+      "jump_velocity": { "widget": "range", "min": 150, "max": 900, "step": 10, "unit": "px/s" },
+      "gravity": { "widget": "range", "min": 400, "max": 3000, "step": 20, "unit": "px/s²" },
+      "coyote_ms": { "widget": "range", "min": 0, "max": 300, "step": 5, "unit": "ms" },
+      "jump_buffer_ms": { "widget": "range", "min": 0, "max": 300, "step": 5, "unit": "ms" },
+      "dash_duration_ms": { "widget": "range", "min": 40, "max": 400, "step": 10, "unit": "ms" },
+      "dash_cooldown_ms": { "widget": "range", "min": 100, "max": 2000, "step": 20, "unit": "ms" }
+    }
+  }
+}

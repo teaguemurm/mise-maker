@@ -129,7 +129,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-            <MiseMascot mood={inbox.counts.total === 0 ? 'wrap' : 'default'} size={30} />
+            <MiseMascot mood={inbox.counts.total === 0 ? 'wrap' : 'inspect'} size={32} />
             <div style={{ minWidth: 0 }}>
               <strong style={{ fontSize: 14 }}>Human ↔ Agent Review Queue</strong>
               <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>

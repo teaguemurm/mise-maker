@@ -57,6 +57,7 @@ function buildNewProjectAgentsMd(opts: AgentDocsOptions): string {
   const mcpDoc = path.join(opts.toolRoot, 'docs', 'agent', 'MCP.md');
   const assetPipelineDoc = path.join(opts.toolRoot, 'docs', 'agent', 'ASSET_PIPELINE.md');
   const customTabsDoc = path.join(opts.toolRoot, 'docs', 'agent', 'CUSTOM_TABS.md');
+  const dataFieldsDoc = path.join(opts.toolRoot, 'docs', 'agent', 'DATA_FIELDS.md');
   const designAuditDoc = path.join(opts.toolRoot, 'docs', 'agent', 'DESIGN_AUDIT.md');
   const simulationsDoc = path.join(opts.toolRoot, 'docs', 'agent', 'SIMULATIONS.md');
   const performanceDoc = path.join(opts.toolRoot, 'docs', 'agent', 'PERFORMANCE.md');
@@ -80,6 +81,7 @@ function buildNewProjectAgentsMd(opts: AgentDocsOptions): string {
     `- \`${opts.dataDir}/\` — declarative \`${opts.dataFormat.toUpperCase()}\` data edited live in Mise Maker.`,
     '- `docs/captures/` — playtest screenshots (`*.png`), optional `*.meta.json`, and issue crops (`_crops/*.png`).',
     '- `.mise-maker/tabs/*.tsx` — per-game custom Mise Maker tabs hot-reloaded by the studio.',
+    '- `.mise-maker/data-fields.json` — optional game-aware field bindings (cross-file dropdowns, asset pickers, ranges, enums) for **Tuning** and **World & Scene**.',
   ];
 
   if (opts.localLibraryPath?.trim()) {
@@ -112,6 +114,7 @@ function buildNewProjectAgentsMd(opts: AgentDocsOptions): string {
     `- Local Bundled MCP Server Contract: \`mise-maker://docs/MCP.md\` (local: \`${mcpDoc}\`)`,
     `- Bring-Your-Own Asset Pipeline Contract: \`mise-maker://docs/ASSET_PIPELINE.md\` (local: \`${assetPipelineDoc}\`)`,
     `- Custom Tab Authoring Kit (\`@mise-maker/sdk\` & \`tabMeta.mcp\`): \`mise-maker://sdk/custom-tabs\` (local: \`${customTabsDoc}\`)`,
+    `- Game-Aware Data Fields (\`.mise-maker/data-fields.json\`): \`mise-maker://docs/DATA_FIELDS.md\` (local: \`${dataFieldsDoc}\`)`,
     `- Performance Profiler & Asset Budgets Contract: \`mise-maker://docs/PERFORMANCE.md\` (local: \`${performanceDoc}\`)`,
     `- Optional Design Self-Analysis Contract: \`mise-maker://docs/DESIGN_AUDIT.md\` (local: \`${designAuditDoc}\`)`,
     `- Optional Lab Contracts: \`mise-maker://docs/SIMULATIONS.md\`, \`mise-maker://docs/ACTION_FEEL.md\`, \`mise-maker://docs/NARRATIVE.md\`, \`mise-maker://docs/WORLD_GRID.md\` (local: \`${simulationsDoc}\`, \`${actionFeelDoc}\`, \`${narrativeDoc}\`, \`${worldGridDoc}\`)`,
@@ -131,6 +134,7 @@ function buildAttachGuideMd(opts: AgentDocsOptions): string {
   const assetPipelineDoc = path.join(opts.toolRoot, 'docs', 'agent', 'ASSET_PIPELINE.md');
   const existingDoc = path.join(opts.toolRoot, 'docs', 'agent', 'EXISTING_PROJECT.md');
   const customTabsDoc = path.join(opts.toolRoot, 'docs', 'agent', 'CUSTOM_TABS.md');
+  const dataFieldsDoc = path.join(opts.toolRoot, 'docs', 'agent', 'DATA_FIELDS.md');
   const designAuditDoc = path.join(opts.toolRoot, 'docs', 'agent', 'DESIGN_AUDIT.md');
   const simulationsDoc = path.join(opts.toolRoot, 'docs', 'agent', 'SIMULATIONS.md');
   const performanceDoc = path.join(opts.toolRoot, 'docs', 'agent', 'PERFORMANCE.md');
@@ -151,6 +155,7 @@ function buildAttachGuideMd(opts: AgentDocsOptions): string {
     '- **Playtest Captures:** `docs/captures/` (PNG + optional `.meta.json` + `_crops/*.png`)',
     '- **Unified Review Ledger:** `docs/review_ledger.json`',
     '- **Per-Game Custom Studio Tabs:** `.mise-maker/tabs/*.tsx`',
+    '- **Game-Aware Data Field Bindings:** `.mise-maker/data-fields.json`',
   ];
 
   if (opts.localLibraryPath?.trim()) {
@@ -176,6 +181,7 @@ function buildAttachGuideMd(opts: AgentDocsOptions): string {
     `- Local Bundled MCP Server Contract: \`mise-maker://docs/MCP.md\` (local: \`${mcpDoc}\`)`,
     `- Bring-Your-Own Asset Pipeline Contract: \`mise-maker://docs/ASSET_PIPELINE.md\` (local: \`${assetPipelineDoc}\`)`,
     `- Custom Tab Authoring Kit (\`@mise-maker/sdk\` & \`tabMeta.mcp\`): \`mise-maker://sdk/custom-tabs\` (local: \`${customTabsDoc}\`)`,
+    `- Game-Aware Data Fields (\`.mise-maker/data-fields.json\`): \`mise-maker://docs/DATA_FIELDS.md\` (local: \`${dataFieldsDoc}\`)`,
     `- Performance Profiler & Asset Budgets Contract: \`mise-maker://docs/PERFORMANCE.md\` (local: \`${performanceDoc}\`)`,
     `- Optional Design Self-Analysis Contract: \`mise-maker://docs/DESIGN_AUDIT.md\` (local: \`${designAuditDoc}\`)`,
     `- Optional Lab Contracts: \`mise-maker://docs/SIMULATIONS.md\`, \`mise-maker://docs/ACTION_FEEL.md\`, \`mise-maker://docs/NARRATIVE.md\`, \`mise-maker://docs/WORLD_GRID.md\` (local: \`${simulationsDoc}\`, \`${actionFeelDoc}\`, \`${narrativeDoc}\`, \`${worldGridDoc}\`)`,

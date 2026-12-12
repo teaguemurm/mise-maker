@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "files": {
+    "scenes/*.json": {
+      "objects[*].loot": {
+        "widget": "ref",
+        "source": "items.json",
+        "path": "items",
+        "valueKey": "name",
+        "labelKey": "name",
+        "detailKey": "rarity",
+        "filter": { "droppable": true },
+        "allowEmpty": true,
+        "description": "Eligible droppable item from data/items.json"
+      },
+      "objects[*].kind": {
+        "widget": "enum",
+        "options": ["player", "enemy", "pickup", "architecture", "prop", "light"]
+      },
+      "objects[*].shape": {
+        "widget": "enum",
+        "options": ["box", "cylinder", "sphere", "plane"],
+        "allowCustom": true
+      },
+      "objects[*].asset": {
+        "widget": "asset",
+        "modality": "model",
+        "prefix": "models/",
+        "extensions": [".glb", ".gltf"],
+        "allowEmpty": true
+      },
+      "objects[*].color": {
+        "widget": "color"
+      },
+      "objects[*].moveSpeed": {
+        "widget": "range",
+        "min": 1,
+        "max": 12,
+        "step": 0.1,
+        "unit": "m/s"
+      },
+      "objects[*].patrolRadius": {
+        "widget": "range",
+        "min": 0,
+        "max": 10,
+        "step": 0.1,
+        "unit": "m"
+      },
+      "objects[*].lightIntensity": {
+        "widget": "range",
+        "min": 0,
+        "max": 5,
+        "step": 0.1
+      },
+      "objects[*].value": {
+        "widget": "range",
+        "min": 1,
+        "max": 500,
+        "step": 5,
+        "unit": "g"
+      }
+    },
+    "items.json": {
+      "items[*].rarity": {
+        "widget": "enum",
+        "options": ["Common", "Uncommon", "Rare", "Relic", "Quest"]
+      },
+      "items[*].model": {
+        "widget": "asset",
+        "modality": "model",
+        "prefix": "models/",
+        "extensions": [".glb", ".gltf"]
+      },
+      "items[*].tags": {
+        "widget": "tags",
+        "options": ["relic", "sunstone", "courtyard", "treasure", "charm", "consumable", "supply", "quest", "key"],
+        "allowCustom": true
+      },
+      "items[*].value": {
+        "widget": "range",
+        "min": 0,
+        "max": 1000,
+        "step": 5,
+        "unit": "g"
+      }
+    },
+    "tuning.json": {
+      "player_move_speed": { "widget": "range", "min": 1, "max": 12, "step": 0.1, "unit": "m/s" },
+      "camera_distance": { "widget": "range", "min": 4, "max": 20, "step": 0.25, "unit": "m" },
+      "camera_height": { "widget": "range", "min": 2, "max": 16, "step": 0.25, "unit": "m" },
+      "ambient_light": { "widget": "range", "min": 0, "max": 3, "step": 0.05 },
+      "sun_intensity": { "widget": "range", "min": 0, "max": 4, "step": 0.05 }
+    }
+  }
+}

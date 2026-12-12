@@ -328,6 +328,33 @@ export function deleteSectionVerdict(
   return ledger;
 }
 
+export function renameSectionReviewKey(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  section: LedgerSimpleSection,
+  fromKey: string,
+  toKey: string
+): ReviewLedger {
+  const src = String(fromKey || '').trim();
+  const dst = String(toKey || '').trim();
+  if (!src || !dst || src === dst) {
+    return readLedgerSync(ctx.ledgerPath);
+  }
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  if (!(src in ledger[section])) {
+    return ledger;
+  }
+  const entry = ledger[section][src];
+  delete ledger[section][src];
+  ledger[section][dst] = {
+    ...entry,
+    updated_at: new Date().toISOString(),
+  };
+  const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+  cache.ledger = saved;
+  return saved;
+}
+
 export function upsertLevelPin(
   ctx: ResolvedStudioContext,
   cache: LedgerStateCache,

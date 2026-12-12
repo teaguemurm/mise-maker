@@ -1,9 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
+import { SmartFieldControl } from '../design/SmartFieldControl.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
+import { useDataFieldContext } from '../design/useDataFieldContext.ts';
 import { useHotkeys } from '../design/useHotkeys.ts';
 import { VerdictPanel } from '../design/VerdictPanel.tsx';
+import {
+  type DataFieldContextPayload,
+  resolveFieldDescriptor,
+} from '../shared/dataFields.ts';
 import type { TuningFileDocument, TuningFileSummary } from '../shared/types.ts';
 import type { StudioTabContext } from './registry.ts';
 
@@ -113,10 +119,6 @@ function extractRecordGroups(data: unknown): PrimaryRecordGroup[] {
   return groups;
 }
 
-function isShortNumericTuple(v: unknown): v is number[] {
-  return Array.isArray(v) && v.length >= 2 && v.length <= 4 && v.every((n) => typeof n === 'number');
-}
-
 function isPrimitiveArray(v: unknown): v is Array<string | number | boolean> {
   return (
     Array.isArray(v) &&
@@ -132,10 +134,6 @@ function smartStep(num: number): number {
   if (abs < 0.2) return 0.01;
   if (abs < 5) return 0.05;
   return 0.1;
-}
-
-function looksLikeAssetPath(s: string): boolean {
-  return /\.(png|jpg|jpeg|webp|glb|gltf|ogg|wav|mp3|ron|json)$/i.test(s.trim());
 }
 
 function matchesFilter(key: string, value: unknown, query: string): boolean {
@@ -160,6 +158,9 @@ interface FieldNodeProps {
   baselineValue: unknown;
   depth: number;
   filterQuery: string;
+  fieldContext?: DataFieldContextPayload | null;
+  draftData?: unknown;
+  siblingRecords?: Array<Record<string, unknown>>;
   onUpdate: (path: JsonPath, nextVal: unknown) => void;
   onSelectRecord?: (arrayPath: JsonPath, index: number) => void;
 }
@@ -172,130 +173,125 @@ const FieldNode: React.FC<FieldNodeProps> = ({
   baselineValue,
   depth,
   filterQuery,
+  fieldContext,
+  draftData,
+  siblingRecords,
   onUpdate,
   onSelectRecord,
 }) => {
   if (!matchesFilter(keyName, value, filterQuery)) return null;
 
   const dirty = !deepEqual(value, baselineValue);
+  const descriptor = resolveFieldDescriptor({
+    keyName,
+    path,
+    value,
+    fieldContext,
+    draftData,
+    siblingRecords,
+  });
+  const displayLabel = descriptor.label || label;
 
-  if (typeof value === 'number') {
-    return (
-      <label
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(150px, 1.15fr) minmax(110px, 0.85fr)',
-          alignItems: 'center',
-          gap: 10,
-          padding: '5px 8px',
-          borderRadius: 'var(--radius-sm)',
-          background: dirty ? 'var(--accent-soft)' : 'transparent',
-          border: `1px solid ${dirty ? 'var(--accent-border)' : 'transparent'}`,
-        }}
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-          <span style={{ fontSize: 12, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 5 }}>
-            {dirty && <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--accent)', flexShrink: 0 }} />}
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
-          </span>
-          <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>{keyName}</span>
-        </div>
-        <input
-          type="number"
-          step={smartStep(value)}
-          value={Number.isFinite(value) ? value : 0}
-          onChange={(e) => {
-            const parsed = Number(e.target.value);
-            if (!Number.isNaN(parsed)) onUpdate(path, parsed);
+  const isLeafSmartWidget =
+    typeof value === 'number' ||
+    typeof value === 'boolean' ||
+    typeof value === 'string' ||
+    descriptor.widget === 'color' ||
+    descriptor.widget === 'vec' ||
+    descriptor.widget === 'tags';
+
+  if (isLeafSmartWidget) {
+    const isMultiline = descriptor.widget === 'multiline';
+    const isTags = descriptor.widget === 'tags';
+    const isBoolean = descriptor.widget === 'boolean' && typeof value === 'boolean';
+    const badgeLabel =
+      descriptor.widget === 'asset'
+        ? descriptor.assetModality || 'asset'
+        : descriptor.widget === 'ref'
+          ? 'ref'
+          : descriptor.widget === 'color'
+            ? 'color'
+            : null;
+
+    if (isBoolean) {
+      return (
+        <label
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            padding: '6px 8px',
+            borderRadius: 'var(--radius-sm)',
+            background: dirty ? 'var(--accent-soft)' : 'transparent',
+            border: `1px solid ${dirty ? 'var(--accent-border)' : 'transparent'}`,
+            cursor: 'pointer',
           }}
-          className="mono"
-          style={{ width: '100%', fontSize: 12, padding: '4px 7px' }}
-        />
-      </label>
-    );
-  }
-
-  if (typeof value === 'boolean') {
-    return (
-      <label
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 10,
-          padding: '6px 8px',
-          borderRadius: 'var(--radius-sm)',
-          background: dirty ? 'var(--accent-soft)' : 'transparent',
-          border: `1px solid ${dirty ? 'var(--accent-border)' : 'transparent'}`,
-          cursor: 'pointer',
-        }}
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-          <span style={{ fontSize: 12, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 5 }}>
-            {dirty && <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--accent)', flexShrink: 0 }} />}
-            <span>{label}</span>
-          </span>
-          <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>{keyName}</span>
-        </div>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <input
-            type="checkbox"
-            checked={value}
-            onChange={(e) => onUpdate(path, e.target.checked)}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+            <span style={{ fontSize: 12, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 5 }}>
+              {dirty && <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--accent)', flexShrink: 0 }} />}
+              <span>{displayLabel}</span>
+            </span>
+            <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>{keyName}</span>
+          </div>
+          <SmartFieldControl
+            keyName={keyName}
+            path={path}
+            value={value}
+            fieldContext={fieldContext}
+            draftData={draftData}
+            siblingRecords={siblingRecords}
+            descriptor={descriptor}
+            onChange={(next) => onUpdate(path, next)}
           />
-          <span className="mono" style={{ fontSize: 11, color: value ? 'var(--status-approved)' : 'var(--text-muted)', minWidth: 34 }}>
-            {value ? 'true' : 'false'}
-          </span>
-        </span>
-      </label>
-    );
-  }
+        </label>
+      );
+    }
 
-  if (typeof value === 'string') {
-    const multiline = value.includes('\n') || value.length > 90;
-    const isAsset = looksLikeAssetPath(value);
     return (
-      <label
+      <div
         style={{
           display: 'grid',
-          gridTemplateColumns: multiline ? '1fr' : 'minmax(150px, 1.05fr) minmax(150px, 1.25fr)',
-          alignItems: multiline ? 'stretch' : 'center',
-          gap: multiline ? 5 : 10,
+          gridTemplateColumns:
+            isMultiline || isTags
+              ? '1fr'
+              : descriptor.widget === 'vec'
+                ? 'minmax(150px, 1fr) 1.4fr'
+                : 'minmax(150px, 1.05fr) minmax(150px, 1.25fr)',
+          alignItems: isMultiline || isTags ? 'stretch' : 'center',
+          gap: isMultiline || isTags ? 5 : 10,
           padding: '5px 8px',
           borderRadius: 'var(--radius-sm)',
           background: dirty ? 'var(--accent-soft)' : 'transparent',
           border: `1px solid ${dirty ? 'var(--accent-border)' : 'transparent'}`,
         }}
       >
-        <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }} title={descriptor.description || keyName}>
           <span style={{ fontSize: 12, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 5 }}>
             {dirty && <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--accent)', flexShrink: 0 }} />}
-            <span>{label}</span>
-            {isAsset && (
-              <span className="pill pill-unreviewed" style={{ fontSize: 9, padding: '0 4px' }}>
-                path
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{displayLabel}</span>
+            {badgeLabel && (
+              <span className="pill pill-unreviewed" style={{ fontSize: 9.5, padding: '0 5px', flexShrink: 0 }}>
+                {badgeLabel}
               </span>
             )}
           </span>
-          <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>{keyName}</span>
+          <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+            {descriptor.description ? `${keyName} · ${descriptor.description}` : keyName}
+          </span>
         </div>
-        {multiline ? (
-          <textarea
-            rows={3}
-            value={value}
-            onChange={(e) => onUpdate(path, e.target.value)}
-            style={{ width: '100%', fontSize: 12 }}
-          />
-        ) : (
-          <input
-            type="text"
-            value={value}
-            onChange={(e) => onUpdate(path, e.target.value)}
-            className={isAsset ? 'mono' : undefined}
-            style={{ width: '100%', fontSize: isAsset ? 11.5 : 12, padding: '4px 7px' }}
-          />
-        )}
-      </label>
+        <SmartFieldControl
+          keyName={keyName}
+          path={path}
+          value={value}
+          fieldContext={fieldContext}
+          draftData={draftData}
+          siblingRecords={siblingRecords}
+          descriptor={descriptor}
+          onChange={(next) => onUpdate(path, next)}
+        />
+      </div>
     );
   }
 
@@ -310,53 +306,8 @@ const FieldNode: React.FC<FieldNodeProps> = ({
           fontSize: 12,
         }}
       >
-        <span style={{ color: 'var(--text-secondary)' }}>{label}</span>
+        <span style={{ color: 'var(--text-secondary)' }}>{displayLabel}</span>
         <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>null</span>
-      </div>
-    );
-  }
-
-  if (isShortNumericTuple(value)) {
-    const axisLabels = value.length === 2 ? ['x', 'y'] : value.length === 3 ? ['x', 'y', 'z'] : ['0', '1', '2', '3'];
-    return (
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(150px, 1fr) 1.4fr',
-          alignItems: 'center',
-          gap: 10,
-          padding: '5px 8px',
-          borderRadius: 'var(--radius-sm)',
-          background: dirty ? 'var(--accent-soft)' : 'transparent',
-          border: `1px solid ${dirty ? 'var(--accent-border)' : 'transparent'}`,
-        }}
-      >
-        <div style={{ display: 'flex', flexDirection: 'column' }}>
-          <span style={{ fontSize: 12, color: 'var(--text-primary)' }}>{label}</span>
-          <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>{keyName}</span>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: `repeat(${value.length}, minmax(0, 1fr))`, gap: 5 }}>
-          {value.map((n, idx) => (
-            <label key={idx} style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-              <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>{axisLabels[idx]}</span>
-              <input
-                type="number"
-                step={smartStep(n)}
-                value={n}
-                onChange={(e) => {
-                  const parsed = Number(e.target.value);
-                  if (!Number.isNaN(parsed)) {
-                    const next = [...value];
-                    next[idx] = parsed;
-                    onUpdate(path, next);
-                  }
-                }}
-                className="mono"
-                style={{ width: '100%', fontSize: 11.5, padding: '3px 5px' }}
-              />
-            </label>
-          ))}
-        </div>
       </div>
     );
   }
@@ -365,7 +316,7 @@ const FieldNode: React.FC<FieldNodeProps> = ({
     if (value.length === 0) {
       return (
         <div style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 8px', fontSize: 12 }}>
-          <span style={{ color: 'var(--text-secondary)' }}>{label}</span>
+          <span style={{ color: 'var(--text-secondary)' }}>{displayLabel}</span>
           <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>[ ] (empty)</span>
         </div>
       );
@@ -373,7 +324,7 @@ const FieldNode: React.FC<FieldNodeProps> = ({
 
     if (isPrimitiveArray(value)) {
       return (
-        <Disclosure title={`${label} (${value.length})`} defaultOpen={depth < 1 || Boolean(filterQuery)}>
+        <Disclosure title={`${displayLabel} (${value.length})`} defaultOpen={depth < 1 || Boolean(filterQuery)}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             {value.map((item, idx) => (
               <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -415,9 +366,12 @@ const FieldNode: React.FC<FieldNodeProps> = ({
       Boolean(onSelectRecord) &&
       depth === 0 &&
       value.every((it) => isPlainObject(it));
+    const arraySiblings = value.every((it) => isPlainObject(it))
+      ? (value as Array<Record<string, unknown>>)
+      : undefined;
 
     return (
-      <Disclosure title={`${label} (${value.length} items)`} defaultOpen={depth < 1 || Boolean(filterQuery)}>
+      <Disclosure title={`${displayLabel} (${value.length} items)`} defaultOpen={depth < 1 || Boolean(filterQuery)}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {value.map((item, idx) => {
             const obj = isPlainObject(item) ? item : null;
@@ -448,7 +402,7 @@ const FieldNode: React.FC<FieldNodeProps> = ({
                     {itemDirty ? '● ' : ''}
                     {itemTitle}
                   </span>
-                  <span style={{ fontSize: 11, color: 'var(--accent)' }}>Edit →</span>
+                  <span style={{ fontSize: 11, color: 'var(--accent-text)' }}>Edit →</span>
                 </button>
               );
             }
@@ -467,6 +421,9 @@ const FieldNode: React.FC<FieldNodeProps> = ({
                         baselineValue={isPlainObject(baseItem) ? baseItem[k] : undefined}
                         depth={depth + 2}
                         filterQuery={filterQuery}
+                        fieldContext={fieldContext}
+                        draftData={draftData}
+                        siblingRecords={arraySiblings}
                         onUpdate={onUpdate}
                       />
                     ))
@@ -479,6 +436,8 @@ const FieldNode: React.FC<FieldNodeProps> = ({
                       baselineValue={baseItem}
                       depth={depth + 2}
                       filterQuery={filterQuery}
+                      fieldContext={fieldContext}
+                      draftData={draftData}
                       onUpdate={onUpdate}
                     />
                   )}
@@ -495,7 +454,7 @@ const FieldNode: React.FC<FieldNodeProps> = ({
     const entries = Object.entries(value);
     const baseObj = isPlainObject(baselineValue) ? baselineValue : {};
     return (
-      <Disclosure title={`${label} (${entries.length} fields)`} defaultOpen={depth < 1 || Boolean(filterQuery)}>
+      <Disclosure title={`${displayLabel} (${entries.length} fields)`} defaultOpen={depth < 1 || Boolean(filterQuery)}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           {entries.map(([k, v]) => (
             <FieldNode
@@ -507,6 +466,8 @@ const FieldNode: React.FC<FieldNodeProps> = ({
               baselineValue={baseObj[k]}
               depth={depth + 1}
               filterQuery={filterQuery}
+              fieldContext={fieldContext}
+              draftData={draftData}
               onUpdate={onUpdate}
             />
           ))}
@@ -540,6 +501,7 @@ export const TuningTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyA
   const [saveError, setSaveError] = useState<string | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const { fieldContext } = useDataFieldContext(selectedRel);
 
   const loadFiles = useCallback(async () => {
     setLoadingList(true);
@@ -960,6 +922,12 @@ export const TuningTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyA
   const selectedRecordBaseline = selectedRecord
     ? getAtPath(doc?.data, [...selectedRecord.arrayPath, selectedRecord.index])
     : null;
+  const selectedRecordSiblings = useMemo(() => {
+    if (!selectedRecord) return undefined;
+    const arr = getAtPath(draftData, selectedRecord.arrayPath);
+    if (!Array.isArray(arr) || !arr.every((it) => isPlainObject(it))) return undefined;
+    return arr as Array<Record<string, unknown>>;
+  }, [draftData, selectedRecord]);
   const normalizedFilter = fieldFilter.trim().toLowerCase();
 
   const centerPane = loadingDoc ? (
@@ -1000,6 +968,15 @@ export const TuningTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyA
             {doc.format.toUpperCase()}
             {doc.codecKind ? ` · ${doc.codecKind}` : doc.mode === 'raw' ? ' · raw' : ''}
           </span>
+          {fieldContext?.hasConfig && (
+            <span
+              className="pill pill-unreviewed"
+              title={`Game-aware field rules active (${fieldContext.configSource || '.mise-maker/data-fields.json'})`}
+              style={{ fontSize: 10 }}
+            >
+              Smart Fields
+            </span>
+          )}
           {isDirty && (
             <span className="pill pill-edit" style={{ fontSize: 10 }}>
               Unsaved
@@ -1151,6 +1128,9 @@ export const TuningTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyA
                   baselineValue={isPlainObject(selectedRecordBaseline) ? selectedRecordBaseline[k] : undefined}
                   depth={0}
                   filterQuery={normalizedFilter}
+                  fieldContext={fieldContext}
+                  draftData={draftData}
+                  siblingRecords={selectedRecordSiblings}
                   onUpdate={handleFieldUpdate}
                 />
               ))}
@@ -1177,6 +1157,8 @@ export const TuningTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyA
                   baselineValue={isPlainObject(doc.data) ? doc.data[k] : undefined}
                   depth={0}
                   filterQuery={normalizedFilter}
+                  fieldContext={fieldContext}
+                  draftData={draftData}
                   onUpdate={handleFieldUpdate}
                   onSelectRecord={(arrPath, idx) => {
                     const group = recordGroups.find((g) => g.arrayPath.join('.') === arrPath.join('.'));
@@ -1197,6 +1179,8 @@ export const TuningTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyA
               baselineValue={doc.data}
               depth={0}
               filterQuery={normalizedFilter}
+              fieldContext={fieldContext}
+              draftData={draftData}
               onUpdate={handleFieldUpdate}
               onSelectRecord={(arrPath, idx) => {
                 const group = recordGroups.find((g) => g.arrayPath.join('.') === arrPath.join('.'));

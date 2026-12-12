@@ -1,10 +1,14 @@
 # Mise Maker — Narrative, Dialogue & Quest Graph Contract
 
 When `"narrative"` (**Narrative Graph**) is enabled in `studio.config.json` → `tabs`, Mise Maker automatically discovers branching dialogue, story events, and quest files under `data/dialogue/`, `data/narrative/`, `data/quests/` (or any `data/**/*.json` containing a `nodes` array) and renders:
-- An **auto-laid-out SVG flow graph** (zero manual dragging needed)
-- A **static flow linter** (broken links, unreachable orphan nodes, unmarked dead ends, condition flags)
-- An **interactive playthrough simulator** with toggleable world flags
-- **Optional inline text polish** + **per-node LLM feedback** (`narrative_reviews` → **Copy Review Prompt**)
+- A **Blueprint-inspired interactive Flow Graph** with draggable node cards, per-choice output pins, drag-to-wire & drag-to-spawn connections, right-click context menus (add/duplicate/delete nodes, insert node on wire, break links), `Alt+Click` wire disconnect, and Undo/Redo (`Cmd/Ctrl+Z`)
+- A **live-synced Raw Data editor** (JSON/RON) + **Node & Choice Inspector** (preserving custom fields and schema aliases)
+- A **static flow linter** (broken links, unreachable orphan nodes, unmarked dead ends, condition flags) with 1-click quick fixes
+- An **interactive playthrough simulator** with toggleable world flags (live against unsaved edits)
+- **Per-node LLM feedback** (`narrative_reviews` → **Copy Review Prompt**)
+
+> **Sidecar Node Layout (`.mise-maker/narrative-layout.json`):**
+> Manual graph node positions are stored in `<gameDir>/.mise-maker/narrative-layout.json` rather than inside `data/**/*.json`. **Never add `_layout`, `x`, or `y` editor coordinates into narrative data files.** When an agent adds, renames, or removes nodes in the raw JSON file, Mise Maker automatically reconciles the layout—keeping pinned nodes in place, placing newly added nodes cleanly next to their parent without overlap, and lazily pruning deleted node IDs.
 
 ---
 

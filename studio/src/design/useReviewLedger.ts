@@ -80,6 +80,7 @@ export interface ReviewLedgerApi {
     tags?: string[];
     note?: string;
   }) => Promise<void>;
+  renameNarrativeKey: (fromKey: string, toKey: string) => Promise<void>;
   setPerfVerdict: (payload: {
     key: string;
     status?: ReviewStatus;
@@ -332,6 +333,18 @@ export function useReviewLedger(): ReviewLedgerApi {
     },
     []
   );
+
+  const renameNarrativeKey = useCallback(async (fromKey: string, toKey: string) => {
+    const resp = await fetch('/api/ledger/narrative/rename', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fromKey, toKey }),
+    });
+    if (resp.ok) {
+      const data = (await resp.json()) as { ledger: ReviewLedger };
+      setLedger(data.ledger);
+    }
+  }, []);
 
   const setPerfVerdict = useCallback(
     async (payload: { key: string; status?: ReviewStatus; tags?: string[]; note?: string }) => {
@@ -861,6 +874,7 @@ export function useReviewLedger(): ReviewLedgerApi {
     setDesignVerdict,
     setSimulationVerdict,
     setNarrativeVerdict,
+    renameNarrativeKey,
     setPerfVerdict,
     setCustomVerdict,
     getCustomTabBadgeCount,

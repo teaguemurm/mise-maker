@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
 import { ObjectPropertyEditor } from '../design/ObjectPropertyEditor.tsx';
+import { useDataFieldContext } from '../design/useDataFieldContext.ts';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import type { BevyRemoteApi } from '../design/useBevyRemote.ts';
 import type { ReviewLedgerApi } from '../design/useReviewLedger.ts';
@@ -165,6 +166,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
   }, [fileRel, initialRawDoc]);
 
   const rawDoc = undo.present;
+  const { fieldContext } = useDataFieldContext(fileRel);
   const isDirty = useMemo(() => JSON.stringify(rawDoc) !== JSON.stringify(savedSnapshot), [rawDoc, savedSnapshot]);
 
   const sceneDoc = useMemo<SceneDocument | null>(() => parseSceneDocument(fileRel, rawDoc), [fileRel, rawDoc]);
@@ -1257,6 +1259,10 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
             scale={selectedObject.scale}
             basicProps={extractBasicProperties(selectedObject.rawObject)}
             rawObject={selectedObject.rawObject}
+            fieldContext={fieldContext}
+            draftData={rawDoc}
+            recordPathPrefix={selectedObject.sourcePath}
+            siblingObjects={objects.map((o) => o.rawObject)}
             onPositionChange={(next) =>
               handleTransformEdit(selectedObject, { position: [next[0] ?? 0, next[1] ?? 0, next[2] ?? 0] })
             }

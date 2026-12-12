@@ -28,6 +28,7 @@ import {
   reportCustomTabRuntimeError,
   runCustomTabMcpSummary,
 } from './customTabs.ts';
+import { resolveDataFieldContext } from './dataFields.ts';
 import { InProcessSidecarBackend } from './mcpBackend.ts';
 import { createMiseMcpServer } from './mcpServer.ts';
 import {
@@ -64,6 +65,10 @@ import {
   writeTuningFile,
 } from './gameData.ts';
 import { GameProcessManager } from './gameProcess.ts';
+import {
+  readNarrativeFileLayout,
+  writeNarrativeFileLayout,
+} from './narrativeLayout.ts';
 import { scanLocalAssetLibrary } from './nodeAssetScanner.ts';
 import {
   readPipelinePayload,
@@ -102,6 +107,7 @@ import {
   type MarkAddressedPayload,
   markLedgerItemAddressed,
   readLedgerSync,
+  renameSectionReviewKey,
   rescanAssets,
   updateAssetVerdict,
   updateCaptureReview,
@@ -643,6 +649,17 @@ const server = http.createServer(async (req, res) => {
       );
       return sendJson(res, 200, { ledger });
     }
+    if (method === 'POST' && pathname === '/api/ledger/narrative/rename') {
+      const body = await readJsonBody(req);
+      const ledger = renameSectionReviewKey(
+        activeCtx,
+        cache,
+        'narrative_reviews',
+        String(body.fromKey || ''),
+        String(body.toKey || '')
+      );
+      return sendJson(res, 200, { ledger });
+    }
     if (method === 'POST' && pathname === '/api/ledger/perf') {
       const body = await readJsonBody(req);
       const ledger = updateSectionVerdict(
@@ -991,6 +1008,11 @@ const server = http.createServer(async (req, res) => {
         files,
       });
     }
+    if (method === 'GET' && pathname === '/api/data/field-context') {
+      const rel = url.searchParams.get('path') || '';
+      const payload = await resolveDataFieldContext(activeCtx, rel, cache.items);
+      return sendJson(res, 200, payload);
+    }
     if (method === 'GET' && pathname === '/api/data/file') {
       const rel = url.searchParams.get('path') || '';
       if (!rel) return sendJson(res, 400, { error: 'Missing path query parameter' });
@@ -1009,6 +1031,32 @@ const server = http.createServer(async (req, res) => {
       });
       broadcastSceneEvent({ type: 'data_saved', path: savedPath });
       return sendJson(res, 200, doc);
+    }
+
+    // Sidecar Narrative Graph Layout (.mise-maker/narrative-layout.json)
+    if (method === 'GET' && pathname === '/api/narrative/layout') {
+      const rel = url.searchParams.get('path') || '';
+      if (!rel) return sendJson(res, 400, { error: 'Missing path query parameter' });
+      const layout = readNarrativeFileLayout(activeCtx, rel);
+      return sendJson(res, 200, { path: rel, ...layout });
+    }
+    if (method === 'PUT' && pathname === '/api/narrative/layout') {
+      const body = await readJsonBody(req);
+      const rel = String(body.path || '');
+      const saved = writeNarrativeFileLayout(activeCtx, rel, {
+        nodes: (body.nodes && typeof body.nodes === 'object' ? body.nodes : {}) as Record<
+          string,
+          { x: number; y: number }
+        >,
+        viewport:
+          body.viewport && typeof body.viewport === 'object'
+            ? (body.viewport as { panX: number; panY: number; zoom: number })
+            : undefined,
+        validNodeIds: Array.isArray(body.validNodeIds)
+          ? body.validNodeIds.filter((v): v is string => typeof v === 'string')
+          : undefined,
+      });
+      return sendJson(res, 200, { path: rel, ...saved });
     }
 
     // Live Scene Transform & Save Sync Stream (for browser games & live preview)

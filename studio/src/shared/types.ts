@@ -1,3 +1,16 @@
+import type { DataFieldRule } from './dataFields.ts';
+export type {
+  DataFieldAssetEntry,
+  DataFieldContextPayload,
+  DataFieldOptionInput,
+  DataFieldPath,
+  DataFieldRule,
+  DataFieldsConfig,
+  DataFieldWidget,
+  ResolvedFieldDescriptor,
+  ResolvedFieldOption,
+} from './dataFields.ts';
+
 export type ReviewStatus =
   | 'unreviewed'
   | 'approved'
@@ -220,6 +233,7 @@ export interface StudioConfig {
     stack?: NewGameEngine;
     tagline?: string;
   };
+  dataFields?: Record<string, Record<string, DataFieldRule>>;
   gameDir?: string;
 }
 

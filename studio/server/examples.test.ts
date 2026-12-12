@@ -19,6 +19,7 @@ import { parseWorldGrid } from '../src/shared/worldGrid.ts';
 import { listRichCaptures } from './captures.ts';
 import { loadStudioContextForDir, TOOL_ROOT } from './config.ts';
 import { getCompiledCustomTabBundle, listCustomTabs } from './customTabs.ts';
+import { loadDataFieldsConfig, resolveDataFieldContext } from './dataFields.ts';
 import { readDesignWorkspacePayload } from './designAudit.ts';
 import { listAllTuningFiles, readSchemaFile, readTuningFile } from './gameData.ts';
 import { GameProcessManager } from './gameProcess.ts';
@@ -355,6 +356,21 @@ describe('bundled demo & test games (examples/)', () => {
 
       assert.ok(fs.existsSync(path.join(dir, 'src', 'main.ts')));
       assert.ok(fs.existsSync(path.join(dir, 'src', 'miseBridge.ts')));
+
+      // Verify smart data-fields schema across Sunstone Keep
+      const df = loadDataFieldsConfig(ctx);
+      assert.equal(df.hasConfig, true);
+      assert.equal(df.warning, null);
+      const courtyardFields = await resolveDataFieldContext(ctx, 'scenes/courtyard.json', items);
+      assert.ok((courtyardFields.resolvedOptions['objects[*].loot']?.length ?? 0) >= 4);
+
+      // Verify all 4 bundled examples ship valid .mise-maker/data-fields.json schemas
+      for (const slug of ['cinder-hop', 'hexbound', 'lantern-ward', 'sunstone-keep']) {
+        const exCtx = loadStudioContextForDir(path.join(TOOL_ROOT, 'examples', slug));
+        const exDf = loadDataFieldsConfig(exCtx);
+        assert.equal(exDf.hasConfig, true, `${slug} should include .mise-maker/data-fields.json`);
+        assert.equal(exDf.warning, null, `${slug} data-fields.json should parse cleanly`);
+      }
       if (fs.existsSync(path.join(dir, 'node_modules'))) {
         const proc = new GameProcessManager(ctx);
         try {

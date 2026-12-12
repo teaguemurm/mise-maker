@@ -1,0 +1,49 @@
+{
+  "items": [
+    {
+      "id": "sunstone_signet",
+      "name": "Sunstone Signet",
+      "rarity": "Relic",
+      "value": 250,
+      "droppable": true,
+      "model": "models/coin.glb",
+      "tags": ["relic", "sunstone", "courtyard"]
+    },
+    {
+      "id": "gilded_goblet",
+      "name": "Gilded Goblet",
+      "rarity": "Rare",
+      "value": 120,
+      "droppable": true,
+      "model": "models/chest.glb",
+      "tags": ["treasure", "courtyard"]
+    },
+    {
+      "id": "sunfire_charm",
+      "name": "Sunfire Charm",
+      "rarity": "Uncommon",
+      "value": 85,
+      "droppable": true,
+      "model": "models/coin.glb",
+      "tags": ["charm", "sunstone"]
+    },
+    {
+      "id": "iron_ration",
+      "name": "Keep Ration Pack",
+      "rarity": "Common",
+      "value": 25,
+      "droppable": true,
+      "model": "models/barrel.glb",
+      "tags": ["consumable", "supply"]
+    },
+    {
+      "id": "keep_master_key",
+      "name": "Keep Master Key",
+      "rarity": "Quest",
+      "value": 0,
+      "droppable": false,
+      "model": "models/gate.glb",
+      "tags": ["quest", "key"]
+    }
+  ]
+}

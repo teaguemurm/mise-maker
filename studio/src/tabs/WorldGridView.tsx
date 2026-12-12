@@ -3,6 +3,7 @@ import { CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
 import { ObjectPropertyEditor } from '../design/ObjectPropertyEditor.tsx';
+import { useDataFieldContext } from '../design/useDataFieldContext.ts';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import type { BevyRemoteApi } from '../design/useBevyRemote.ts';
 import type { ReviewLedgerApi } from '../design/useReviewLedger.ts';
@@ -111,6 +112,7 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
   }, [fileRel, initialRawDoc]);
 
   const rawDoc = undo.present;
+  const { fieldContext } = useDataFieldContext(fileRel);
   const isDirty = useMemo(() => JSON.stringify(rawDoc) !== JSON.stringify(savedSnapshot), [rawDoc, savedSnapshot]);
   const map = useMemo<WorldGridMap | null>(() => parseWorldGrid(fileRel, rawDoc), [fileRel, rawDoc]);
 
@@ -1037,6 +1039,10 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
             positionStep={1}
             basicProps={extractBasicProperties(selectedEntity.rawObject || {}, EXCLUDED_GRID_PROPS)}
             rawObject={selectedEntity.rawObject}
+            fieldContext={fieldContext}
+            draftData={rawDoc}
+            recordPathPrefix={selectedEntity.sourcePath}
+            siblingObjects={map.entities.map((e) => e.rawObject).filter((r): r is Record<string, unknown> => Boolean(r))}
             onPositionChange={(next) => moveEntityToCell(selectedEntity, next[0] ?? 0, next[1] ?? 0)}
             onPropertyChange={(propKey, val) => editEntityProperty(selectedEntity, propKey, val)}
             onDuplicate={() => handleDuplicateEntity(selectedEntity)}
