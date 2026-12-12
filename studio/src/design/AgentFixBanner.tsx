@@ -1,5 +1,6 @@
 import React from 'react';
 import type { AgentFixMetadata } from '../shared/types.ts';
+import { MiseMascot } from './MiseMascot.tsx';
 
 export interface AgentFixBannerProps {
   status?: string;
@@ -37,23 +38,24 @@ export const AgentFixBanner: React.FC<AgentFixBannerProps> = ({
       style={{
         padding: compact ? '8px 10px' : '10px 12px',
         borderRadius: 'var(--radius-md)',
-        background: 'rgba(88, 209, 235, 0.08)',
-        border: '1px solid rgba(88, 209, 235, 0.42)',
+        background: 'var(--accent-cyan-soft)',
+        border: '1px solid var(--accent-cyan-border)',
         display: 'flex',
         flexDirection: 'column',
         gap: 6,
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+          {!compact && <MiseMascot mood="inspect" size={24} />}
           <span
             className="pill"
             style={{
-              background: 'rgba(88, 209, 235, 0.2)',
+              background: 'var(--accent-cyan-soft)',
               color: 'var(--accent-cyan)',
-              borderColor: 'rgba(88, 209, 235, 0.45)',
+              borderColor: 'var(--accent-cyan-border)',
               fontWeight: 700,
-              fontSize: 10,
+              fontSize: 10.5,
             }}
           >
             READY FOR RE-VERIFY
@@ -74,7 +76,7 @@ export const AgentFixBanner: React.FC<AgentFixBannerProps> = ({
                 fontSize: 11,
                 padding: '3px 8px',
                 color: 'var(--accent-cyan)',
-                borderColor: 'rgba(88, 209, 235, 0.35)',
+                borderColor: 'var(--accent-cyan-border)',
               }}
             >
               Compare Before/After
@@ -97,7 +99,7 @@ export const AgentFixBanner: React.FC<AgentFixBannerProps> = ({
               padding: '3px 9px',
               background: 'var(--status-approved)',
               borderColor: 'var(--status-approved)',
-              color: '#0b0d10',
+              color: 'var(--status-approved-ink)',
             }}
           >
             {approveLabel}

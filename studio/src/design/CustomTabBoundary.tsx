@@ -1,4 +1,5 @@
 import React from 'react';
+import { MiseMascot } from './MiseMascot.tsx';
 
 interface ErrorPanelProps {
   tabId: string;
@@ -42,20 +43,23 @@ export const CustomTabErrorCard: React.FC<ErrorPanelProps> = ({
         style={{
           padding: 16,
           borderRadius: 'var(--radius-md)',
-          background: 'rgba(248, 81, 73, 0.1)',
-          border: '1px solid rgba(248, 81, 73, 0.35)',
+          background: 'var(--status-redo-soft)',
+          border: '1px solid var(--status-redo-border)',
           display: 'flex',
           flexDirection: 'column',
           gap: 10,
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-          <div>
-            <strong style={{ color: 'var(--status-redo)', fontSize: 14 }}>
-              Custom Tab {kind === 'compile' ? 'Compile' : 'Runtime'} Error
-            </strong>
-            <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>
-              {file}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+            <MiseMascot mood="alarm" size={46} title="Mise dismayed by custom tab error" />
+            <div style={{ minWidth: 0 }}>
+              <strong style={{ color: 'var(--status-redo)', fontSize: 14 }}>
+                Custom Tab {kind === 'compile' ? 'Compile' : 'Runtime'} Error
+              </strong>
+              <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>
+                {file}
+              </div>
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>

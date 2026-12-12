@@ -474,42 +474,70 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ ledgerApi, pipeline
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search assets or tags… (/)"
         />
-        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-          {(['all', 'visual', 'audio', 'model'] as const).map((m) => {
-            const count =
-              m === 'all'
-                ? ledgerApi.items.length
-                : ledgerApi.items.filter((i) => i.modality === m).length;
-            return (
-              <button
-                key={m}
-                className={modalityFilter === m ? 'active' : ''}
-                onClick={() => setModalityFilter(m)}
-                style={{ padding: '3px 7px', fontSize: 11, textTransform: 'capitalize' }}
-              >
-                {m} ({count})
-              </button>
-            );
-          })}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <span
+            className="mono"
+            style={{
+              fontSize: 10,
+              fontWeight: 600,
+              textTransform: 'uppercase',
+              letterSpacing: '0.06em',
+              color: 'var(--text-muted)',
+            }}
+          >
+            Type
+          </span>
+          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }} role="group" aria-label="Filter by asset type">
+            {(['all', 'visual', 'audio', 'model'] as const).map((m) => {
+              const count =
+                m === 'all'
+                  ? ledgerApi.items.length
+                  : ledgerApi.items.filter((i) => i.modality === m).length;
+              return (
+                <button
+                  key={m}
+                  className={modalityFilter === m ? 'active' : ''}
+                  onClick={() => setModalityFilter(m)}
+                  style={{ padding: '3px 7px', fontSize: 11, textTransform: 'capitalize' }}
+                >
+                  {m} ({count})
+                </button>
+              );
+            })}
+          </div>
         </div>
-        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-          {(
-            [
-              ['all', `All (${ledgerApi.items.length})`],
-              ['queue', 'Queue'],
-              ['unreviewed', 'New'],
-              ['approved', 'Approved'],
-            ] as const
-          ).map(([val, label]) => (
-            <button
-              key={val}
-              className={statusFilter === val ? 'active' : ''}
-              onClick={() => setStatusFilter(val)}
-              style={{ padding: '2px 7px', fontSize: 11 }}
-            >
-              {label}
-            </button>
-          ))}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <span
+            className="mono"
+            style={{
+              fontSize: 10,
+              fontWeight: 600,
+              textTransform: 'uppercase',
+              letterSpacing: '0.06em',
+              color: 'var(--text-muted)',
+            }}
+          >
+            Status
+          </span>
+          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }} role="group" aria-label="Filter by review status">
+            {(
+              [
+                ['all', 'All'],
+                ['queue', 'Queue'],
+                ['unreviewed', 'New'],
+                ['approved', 'Approved'],
+              ] as const
+            ).map(([val, label]) => (
+              <button
+                key={val}
+                className={statusFilter === val ? 'active' : ''}
+                onClick={() => setStatusFilter(val)}
+                style={{ padding: '2px 7px', fontSize: 11 }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 

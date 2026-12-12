@@ -74,14 +74,17 @@ export const DEFAULT_PIPELINE_CONFIG: PipelineConfig = {
       { value: 'ai-generate-hero', label: 'AI Generate (Hero / API)', enabled: true, kind: 'ai_gen' },
       { value: 'pixelize-cutout', label: 'Re-Finish / Cutout', enabled: true, kind: 'finish' },
       { value: 'pack-spritesheet', label: 'Re-Pack Sprite Sheet', enabled: true, kind: 'finish' },
+      { value: 'manual-provide', label: 'Provide Your Own Asset', enabled: true, kind: 'manual' },
     ],
     audio: [
       { value: 'tier0-local-library', label: 'Reuse from Local Asset Folder', enabled: true, kind: 'source_local' },
       { value: 'tier0-opensource', label: 'Find Open-Source / CC0 Audio', enabled: true, kind: 'source_open' },
       { value: 'tier0-paid', label: 'Scout Paid Audio Pack', enabled: true, kind: 'source_paid' },
+      { value: 'procedural-audio', label: 'Generate Audio (Procedural / Synth)', enabled: true, kind: 'procedural' },
       { value: 'tier1-dsp', label: 'Audio Mastering / EQ', enabled: true, kind: 'finish' },
       { value: 'ai-sfx', label: 'AI Generate SFX / Foley', enabled: true, kind: 'ai_gen' },
       { value: 'ai-music-voice', label: 'AI Generate Music / Voice', enabled: true, kind: 'ai_gen' },
+      { value: 'manual-provide', label: 'Provide Your Own Asset', enabled: true, kind: 'manual' },
     ],
     model: [
       { value: 'tier0-local-library', label: 'Reuse from Local Asset Folder', enabled: true, kind: 'source_local' },
@@ -89,6 +92,7 @@ export const DEFAULT_PIPELINE_CONFIG: PipelineConfig = {
       { value: 'tier0-paid', label: 'Scout Paid 3D Pack', enabled: true, kind: 'source_paid' },
       { value: 'mesh-cleanup', label: 'Clean Up Mesh / UV', enabled: true, kind: 'finish' },
       { value: 'ai-3d', label: 'AI Generate 3D Model', enabled: true, kind: 'ai_gen' },
+      { value: 'manual-provide', label: 'Provide Your Own Asset', enabled: true, kind: 'manual' },
     ],
   },
 };

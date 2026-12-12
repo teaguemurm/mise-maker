@@ -6,6 +6,7 @@ import {
   ScatterPlot,
   SortableTable,
 } from '../design/DataCharts.tsx';
+import { MiseMascot } from '../design/MiseMascot.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { VerdictPanel } from '../design/VerdictPanel.tsx';
 import { buildLabSetupBundle, copyPromptText } from '../shared/labSetupPrompts.ts';
@@ -220,7 +221,7 @@ const FrameTimelineChart: React.FC<{
                       width={barW + 1}
                       height={plotH}
                       fill="none"
-                      stroke={isSel ? 'var(--accent)' : 'rgba(255,255,255,0.45)'}
+                      stroke={isSel ? 'var(--accent)' : 'var(--chart-hover)'}
                       strokeWidth={isSel ? 1.5 : 1}
                     />
                   )}
@@ -230,12 +231,12 @@ const FrameTimelineChart: React.FC<{
 
             const yTop = yOf(bar.frame_ms);
             const h = Math.max(1.5, padT + plotH - yTop);
-            const fill =
-              bar.frame_ms >= hitchMs
-                ? '#f85149'
-                : bar.frame_ms > budgetMs
-                  ? '#e3b341'
-                  : '#3fb950';
+            const isHitch = bar.frame_ms >= hitchMs;
+            const fill = isHitch
+              ? 'var(--status-redo)'
+              : bar.frame_ms > budgetMs
+                ? 'var(--status-edit)'
+                : 'var(--status-approved)';
             return (
               <g
                 key={i}
@@ -250,8 +251,14 @@ const FrameTimelineChart: React.FC<{
                   width={barW}
                   height={h}
                   fill={fill}
-                  fillOpacity={isSel || isHov ? 1 : 0.8}
+                  fillOpacity={isSel || isHov ? 1 : 0.84}
                 />
+                {isHitch && (
+                  <polygon
+                    points={`${x + barW / 2},${Math.max(padT + 1, yTop - 6)} ${x + barW / 2 + 2.6},${Math.max(padT + 3.5, yTop - 3.4)} ${x + barW / 2},${Math.max(padT + 6, yTop - 0.8)} ${x + barW / 2 - 2.6},${Math.max(padT + 3.5, yTop - 3.4)}`}
+                    fill="var(--status-redo)"
+                  />
+                )}
                 {(isSel || isHov) && (
                   <rect
                     x={x - 0.5}
@@ -259,7 +266,7 @@ const FrameTimelineChart: React.FC<{
                     width={barW + 1}
                     height={plotH}
                     fill="none"
-                    stroke={isSel ? 'var(--accent)' : 'rgba(255,255,255,0.4)'}
+                    stroke={isSel ? 'var(--accent)' : 'var(--chart-hover)'}
                     strokeWidth={isSel ? 1.5 : 1}
                   />
                 )}
@@ -273,7 +280,7 @@ const FrameTimelineChart: React.FC<{
             y1={yOf(budgetMs)}
             x2={width - padR}
             y2={yOf(budgetMs)}
-            stroke="#3fb950"
+            stroke="var(--status-approved)"
             strokeWidth={1.1}
             strokeDasharray="4 3"
           />
@@ -281,8 +288,8 @@ const FrameTimelineChart: React.FC<{
             x={width - padR - 3}
             y={Math.max(padT + 10, yOf(budgetMs) - 3)}
             textAnchor="end"
-            fill="#3fb950"
-            fontSize={9.5}
+            fill="var(--status-approved)"
+            fontSize={10}
             fontFamily="var(--font-mono)"
           >
             Budget {budgetMs.toFixed(1)}ms
@@ -296,7 +303,7 @@ const FrameTimelineChart: React.FC<{
                 y1={yOf(hitchMs)}
                 x2={width - padR}
                 y2={yOf(hitchMs)}
-                stroke="#f85149"
+                stroke="var(--status-redo)"
                 strokeWidth={1.1}
                 strokeDasharray="3 3"
               />
@@ -304,8 +311,8 @@ const FrameTimelineChart: React.FC<{
                 x={width - padR - 3}
                 y={Math.max(padT + 10, yOf(hitchMs) - 3)}
                 textAnchor="end"
-                fill="#f85149"
-                fontSize={9.5}
+                fill="var(--status-redo)"
+                fontSize={10}
                 fontFamily="var(--font-mono)"
               >
                 Hitch {hitchMs.toFixed(0)}ms
@@ -314,15 +321,15 @@ const FrameTimelineChart: React.FC<{
           )}
 
           {/* X-axis endpoints */}
-          <text x={padL} y={height - 5} fill="#667085" fontSize={9.5} fontFamily="var(--font-mono)">
+          <text x={padL} y={height - 5} fill="var(--text-muted)" fontSize={10} fontFamily="var(--font-mono)">
             {(bars[0].t_ms / 1000).toFixed(1)}s
           </text>
           <text
             x={width - padR}
             y={height - 5}
             textAnchor="end"
-            fill="#667085"
-            fontSize={9.5}
+            fill="var(--text-muted)"
+            fontSize={10}
             fontFamily="var(--font-mono)"
           >
             {(bars[bars.length - 1].t_ms / 1000).toFixed(1)}s ({frames.length} frames)
@@ -403,7 +410,7 @@ const ProcessSparkline: React.FC<{ samples: ProcessPerfSample[] }> = ({ samples 
     <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height, display: 'block' }}>
       <line x1={padL} y1={padT} x2={width - padR} y2={padT} stroke="rgba(255,255,255,0.06)" />
       <line x1={padL} y1={padT + plotH} x2={width - padR} y2={padT + plotH} stroke="rgba(255,255,255,0.08)" />
-      <polyline points={pts} fill="none" stroke="#58d1eb" strokeWidth={1.8} />
+      <polyline points={pts} fill="none" stroke="var(--accent-cyan)" strokeWidth={1.8} />
       <text x={padL - 4} y={padT + 8} textAnchor="end" fill="#667085" fontSize={9.5} fontFamily="var(--font-mono)">
         {maxV.toFixed(0)}MB
       </text>
@@ -1105,7 +1112,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                  <strong style={{ fontSize: 12, color: isActive ? 'var(--accent)' : 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <strong style={{ fontSize: 12, color: isActive ? 'var(--accent-text)' : 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {r.label}
                   </strong>
                   <span
@@ -1248,7 +1255,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                     borderRadius: 99,
                     background:
                       t.badge === 'LIVE' ? 'rgba(63, 185, 80, 0.2)' : 'rgba(240, 136, 62, 0.2)',
-                    color: t.badge === 'LIVE' ? 'var(--status-approved)' : 'var(--accent)',
+                    color: t.badge === 'LIVE' ? 'var(--status-approved)' : 'var(--accent-text)',
                   }}
                 >
                   {t.badge}
@@ -1423,11 +1430,18 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                   ))}
                 </div>
 
-                {/* Automated Perf Alerts */}
-                {activeAlerts.length > 0 && (
+                {/* Automated Perf Alerts & Mise Frame-Pace Punctuation */}
+                {activeAlerts.length > 0 ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                      Detected Bottlenecks &amp; Alerts ({activeAlerts.length})
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <MiseMascot
+                        mood={activeAlerts.some((a) => a.severity === 'critical') || activeSummary.hitch_count > 0 ? 'alarm' : 'inspect'}
+                        size={30}
+                        title="Mise reviewing detected performance bottlenecks"
+                      />
+                      <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                        Detected Bottlenecks &amp; Alerts ({activeAlerts.length})
+                      </div>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 8 }}>
                       {activeAlerts.map((al) => (
@@ -1468,7 +1482,24 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                       ))}
                     </div>
                   </div>
-                )}
+                ) : activeSummary.hitch_count === 0 && activeSummary.p95_ms <= activeSummary.budget_ms ? (
+                  <div
+                    style={{
+                      padding: '8px 12px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--status-approved-soft)',
+                      border: '1px solid var(--status-approved-border)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                    }}
+                  >
+                    <MiseMascot mood="approve" size={30} title="Mise approving clean frame pacing" />
+                    <div style={{ fontSize: 12, color: 'var(--text-primary)' }}>
+                      <strong style={{ color: 'var(--status-approved)' }}>Clean frame pacing</strong> — zero hitches recorded, P95 {activeSummary.p95_ms.toFixed(1)}ms within {activeSummary.budget_ms}ms budget.
+                    </div>
+                  </div>
+                ) : null}
 
                 {/* Interactive Frame-Time Timeline */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -1830,7 +1861,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                       bins={16}
                       unit="ms"
                       height={150}
-                      color="#f0883e"
+                      color="var(--accent)"
                     />
                   </div>
                 )}
@@ -2006,7 +2037,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                       href={latestProc.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      style={{ fontSize: 11.5, color: 'var(--accent)' }}
+                      style={{ fontSize: 11.5, color: 'var(--accent-text)' }}
                     >
                       Open Game ↗
                     </a>

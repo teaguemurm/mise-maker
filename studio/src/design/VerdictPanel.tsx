@@ -12,6 +12,7 @@ const VISUAL_TIERS = [
   { value: 'ai-generate-hero', label: 'AI Generate (Hero / API)' },
   { value: 'pixelize-cutout', label: 'Re-Finish / Cutout' },
   { value: 'pack-spritesheet', label: 'Re-Pack Sprite Sheet' },
+  { value: 'manual-provide', label: 'Provide Your Own Asset' },
 ];
 
 const MODEL_TIERS = [
@@ -21,6 +22,7 @@ const MODEL_TIERS = [
   { value: 'tier0-paid', label: 'Scout Paid 3D Pack' },
   { value: 'mesh-cleanup', label: 'Clean Up Mesh / UV' },
   { value: 'ai-3d', label: 'AI Generate 3D Model' },
+  { value: 'manual-provide', label: 'Provide Your Own Asset' },
 ];
 
 const AUDIO_TIERS = [
@@ -28,9 +30,11 @@ const AUDIO_TIERS = [
   { value: 'tier0-local-library', label: 'Reuse from Local Asset Folder' },
   { value: 'tier0-opensource', label: 'Find Open-Source / CC0 Audio' },
   { value: 'tier0-paid', label: 'Scout Paid Audio Pack' },
+  { value: 'procedural-audio', label: 'Generate Audio (Procedural / Synth)' },
   { value: 'tier1-dsp', label: 'Audio Mastering / EQ' },
   { value: 'ai-sfx', label: 'AI Generate SFX / Foley' },
   { value: 'ai-music-voice', label: 'AI Generate Music / Voice' },
+  { value: 'manual-provide', label: 'Provide Your Own Asset' },
 ];
 
 const TAGS_BY_MODALITY: Record<

@@ -133,7 +133,7 @@ export function SortableTable<T>({
                     padding: '7px 9px',
                     fontSize: 11,
                     fontWeight: 600,
-                    color: isActive ? 'var(--accent)' : 'var(--text-secondary)',
+                    color: isActive ? 'var(--accent-text)' : 'var(--text-secondary)',
                     background: 'var(--bg-elevated)',
                     borderBottom: '1px solid var(--border-subtle)',
                     cursor: 'pointer',
@@ -165,9 +165,9 @@ export function SortableTable<T>({
                   background: isSelected
                     ? 'var(--accent-soft)'
                     : idx % 2 === 1
-                    ? 'rgba(255, 255, 255, 0.015)'
+                    ? 'var(--surface-tint)'
                     : 'transparent',
-                  borderBottom: '1px solid rgba(255, 255, 255, 0.04)',
+                  borderBottom: '1px solid var(--border-subtle)',
                 }}
               >
                 {columns.map((col) => (
@@ -219,13 +219,13 @@ export interface ScatterPlotProps {
 }
 
 const GROUP_PALETTE = [
-  '#f0883e',
-  '#58d1eb',
-  '#3fb950',
+  '#f4c430',
+  '#4ecdc4',
+  '#52c47d',
   '#a371f7',
-  '#e3b341',
-  '#f85149',
-  '#79c0ff',
+  '#e63946',
+  '#5aa9e6',
+  '#f0883e',
   '#f778ba',
 ];
 
@@ -343,12 +343,12 @@ export const ScatterPlot: React.FC<ScatterPlotProps> = ({
             const y = sy(t);
             return (
               <g key={`y-${i}`}>
-                <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="rgba(255,255,255,0.06)" />
+                <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="var(--chart-grid)" />
                 <text
                   x={padL - 7}
                   y={y + 3.5}
                   textAnchor="end"
-                  fill="#667085"
+                  fill="var(--text-muted)"
                   fontSize={10}
                   fontFamily="var(--font-mono)"
                 >
@@ -361,12 +361,12 @@ export const ScatterPlot: React.FC<ScatterPlotProps> = ({
             const x = sx(t);
             return (
               <g key={`x-${i}`}>
-                <line x1={x} y1={padT} x2={x} y2={height - padB} stroke="rgba(255,255,255,0.06)" />
+                <line x1={x} y1={padT} x2={x} y2={height - padB} stroke="var(--chart-grid)" />
                 <text
                   x={x}
                   y={height - padB + 14}
                   textAnchor="middle"
-                  fill="#667085"
+                  fill="var(--text-muted)"
                   fontSize={10}
                   fontFamily="var(--font-mono)"
                 >
@@ -383,7 +383,7 @@ export const ScatterPlot: React.FC<ScatterPlotProps> = ({
               y1={sy(refY)}
               x2={width - padR}
               y2={sy(refY)}
-              stroke="rgba(88, 209, 235, 0.45)"
+              stroke="var(--accent-cyan-border)"
               strokeDasharray="4 4"
             />
           )}
@@ -393,14 +393,14 @@ export const ScatterPlot: React.FC<ScatterPlotProps> = ({
               y1={padT}
               x2={sx(refX)}
               y2={height - padB}
-              stroke="rgba(88, 209, 235, 0.45)"
+              stroke="var(--accent-cyan-border)"
               strokeDasharray="4 4"
             />
           )}
 
           {/* Optional progression curve line */}
           {connectLine && sortedForLine.length > 1 && (
-            <path d={linePath} fill="none" stroke="rgba(240, 136, 62, 0.55)" strokeWidth={1.75} />
+            <path d={linePath} fill="none" stroke="var(--accent-border)" strokeWidth={1.75} />
           )}
 
           {/* Points */}
@@ -409,7 +409,7 @@ export const ScatterPlot: React.FC<ScatterPlotProps> = ({
             const cy = sy(p.y);
             const isSel = selectedId === p.id;
             const isHov = hoveredId === p.id;
-            const color = p.color || groupColors.get(p.group || 'Default') || '#f0883e';
+            const color = p.color || groupColors.get(p.group || 'Default') || 'var(--accent)';
             const r = p.radius ?? (isSel ? 6.5 : isHov ? 6 : 4.6);
             return (
               <g
@@ -424,15 +424,15 @@ export const ScatterPlot: React.FC<ScatterPlotProps> = ({
                   cy={cy}
                   r={r}
                   fill={color}
-                  fillOpacity={isSel || isHov ? 1 : 0.82}
-                  stroke={isSel ? '#ffffff' : isHov ? '#eceff4' : '#0b0d10'}
+                  fillOpacity={isSel || isHov ? 1 : 0.85}
+                  stroke={isSel ? 'var(--text-primary)' : isHov ? 'var(--text-secondary)' : 'var(--bg-app)'}
                   strokeWidth={isSel ? 2 : 1.2}
                 />
                 {(isSel || isHov || validPoints.length <= 16) && (
                   <text
                     x={cx + 7}
                     y={cy + 3.5}
-                    fill={isSel || isHov ? '#eceff4' : '#98a2b3'}
+                    fill={isSel || isHov ? 'var(--text-primary)' : 'var(--text-secondary)'}
                     fontSize={isSel || isHov ? 10.5 : 9.5}
                     fontWeight={isSel ? 600 : 400}
                     style={{ pointerEvents: 'none' }}
@@ -610,7 +610,7 @@ export const HeatmapGrid: React.FC<HeatmapGridProps> = ({
                   fontWeight: 600,
                   color: 'var(--text-primary)',
                   background: 'var(--bg-elevated)',
-                  borderBottom: '1px solid rgba(255,255,255,0.04)',
+                  borderBottom: '1px solid var(--border-subtle)',
                   whiteSpace: 'nowrap',
                 }}
               >
@@ -627,7 +627,7 @@ export const HeatmapGrid: React.FC<HeatmapGridProps> = ({
                         textAlign: 'center',
                         padding: '6px 4px',
                         color: 'var(--text-muted)',
-                        borderBottom: '1px solid rgba(255,255,255,0.04)',
+                        borderBottom: '1px solid var(--border-subtle)',
                       }}
                     >
                       —
@@ -674,7 +674,7 @@ export const HistogramChart: React.FC<HistogramChartProps> = ({
   bins = 12,
   unit = '',
   height = 140,
-  color = '#58d1eb',
+  color = 'var(--accent-cyan)',
 }) => {
   const finite = useMemo(() => values.filter((v) => Number.isFinite(v)), [values]);
 

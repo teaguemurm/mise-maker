@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-12T12:36:00.906Z",
+  "updated_at": "2026-12-12T16:32:39.273Z",
   "tool_feedback": "",
   "general_feedback": "",
   "assets": {
@@ -51,13 +51,13 @@
     "assets/models/Textures/colormap.png": {
       "sha256": "2acae7ff27edbb52417c92beb6a741628b18c2052ca4a77741d70bc84b5bd5e9",
       "modality": "visual",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T09:59:28.320Z"
+      "updated_at": "2026-12-12T16:32:39.273Z"
     },
     "assets/models/banner.glb": {
       "sha256": "4bf81fe57be35c39a7307444f4735781598425dfb32fa9377c41306db84dc2f1",

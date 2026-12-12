@@ -1046,7 +1046,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                       padding: '1px 6px',
                       borderRadius: 999,
                       background: 'var(--accent)',
-                      color: '#0b0d10',
+                      color: 'var(--accent-ink)',
                     }}
                   >
                     {openCount} crop{openCount === 1 ? '' : 's'}
@@ -2178,7 +2178,8 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                         borderRadius: 4,
                         background:
                           ann.status === 'resolved' ? 'var(--status-approved)' : 'var(--accent)',
-                        color: '#0b0d10',
+                        color:
+                          ann.status === 'resolved' ? 'var(--status-approved-ink)' : 'var(--accent-ink)',
                         fontSize: 11,
                         fontWeight: 700,
                       }}

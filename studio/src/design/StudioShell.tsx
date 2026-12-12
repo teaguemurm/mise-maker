@@ -1,12 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { CommandResult, ProjectSummary, StudioConfig } from '../shared/types.ts';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
+import { MiseMascot } from './MiseMascot.tsx';
+import { MiseWordmark } from './MiseWordmark.tsx';
 import { ProjectSwitcher } from './ProjectSwitcher.tsx';
 import { ReviewInboxDrawer } from './ReviewInboxDrawer.tsx';
 import type { BevyRemoteApi } from './useBevyRemote.ts';
 import type { GameProcessApi } from './useGameProcess.ts';
 import type { ProjectsApi } from './useProjects.ts';
 import type { ReviewLedgerApi } from './useReviewLedger.ts';
+import { useTheme } from './useTheme.ts';
 
 export interface TabSummary {
   id: string;
@@ -65,11 +68,11 @@ const RailIcon: React.FC<{ id: string }> = ({ id }) => {
     return (
       <svg {...common}>
         <line x1="4" y1="6" x2="20" y2="6" />
-        <circle cx="9" cy="6" r="2" fill="#0d0f14" />
+        <circle cx="9" cy="6" r="2" fill="var(--bg-rail)" />
         <line x1="4" y1="12" x2="20" y2="12" />
-        <circle cx="15" cy="12" r="2" fill="#0d0f14" />
+        <circle cx="15" cy="12" r="2" fill="var(--bg-rail)" />
         <line x1="4" y1="18" x2="20" y2="18" />
-        <circle cx="10" cy="18" r="2" fill="#0d0f14" />
+        <circle cx="10" cy="18" r="2" fill="var(--bg-rail)" />
       </svg>
     );
   }
@@ -236,6 +239,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   const prevErrCountRef = useRef(0);
   const pendingPopupRef = useRef<Window | null>(null);
   const ctxMenu = useContextMenu();
+  const { isLight, toggleTheme } = useTheme();
 
   const toggleRail = () => {
     setRailCollapsed((prev) => {
@@ -332,8 +336,8 @@ export const StudioShell: React.FC<StudioShellProps> = ({
       {/* Collapsible Left Navigation Sidebar (196px expanded by default, 54px icon rail collapsed) */}
       <aside
         style={{
-          width: railCollapsed ? 54 : 196,
-          background: '#0d0f14',
+          width: railCollapsed ? 54 : 204,
+          background: 'var(--bg-rail)',
           borderRight: '1px solid var(--border-subtle)',
           display: 'flex',
           flexDirection: 'column',
@@ -360,43 +364,21 @@ export const StudioShell: React.FC<StudioShellProps> = ({
               display: 'flex',
               alignItems: 'center',
               justifyContent: railCollapsed ? 'center' : 'space-between',
-              gap: 8,
+              gap: 6,
               padding: railCollapsed ? '0 0 8px' : '0 4px 10px',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-              <div
-                title={`${config.title} — Creative Studio`}
-                style={{
-                  width: 28,
-                  height: 28,
-                  borderRadius: 7,
-                  background: 'var(--accent-soft)',
-                  color: 'var(--accent)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontWeight: 700,
-                  fontSize: 14,
-                  flexShrink: 0,
-                }}
-              >
-                ◆
-              </div>
+            <div
+              title={`${config.title} — Mise Maker`}
+              style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}
+            >
+              <MiseMascot mood={isRunning ? 'live' : 'default'} size={30} />
               {!railCollapsed && (
-                <span
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 600,
-                    letterSpacing: '0.03em',
-                    color: 'var(--text-secondary)',
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                  }}
-                >
-                  Studio
-                </span>
+                <MiseWordmark
+                  variant="rail"
+                  subtitle={isRunning ? '● Live' : undefined}
+                  subtitleColor={isRunning ? 'var(--status-redo)' : undefined}
+                />
               )}
             </div>
             {!railCollapsed && (
@@ -404,7 +386,8 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                 className="ghost"
                 onClick={toggleRail}
                 title="Collapse sidebar to icons"
-                style={{ width: 24, height: 24, padding: 0, justifyContent: 'center', fontSize: 12, color: 'var(--text-muted)' }}
+                aria-label="Collapse sidebar to icons"
+                style={{ width: 24, height: 24, padding: 0, justifyContent: 'center', fontSize: 12, color: 'var(--text-muted)', flexShrink: 0 }}
               >
                 «
               </button>
@@ -475,6 +458,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                   background: active ? 'var(--bg-elevated)' : 'transparent',
                   color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
                   borderColor: active ? 'var(--border-strong)' : 'transparent',
+                  boxShadow: active && !railCollapsed ? 'inset 2.5px 0 0 var(--accent)' : undefined,
                 }}
               >
                 <span
@@ -517,8 +501,8 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                         padding: '0 3px',
                         borderRadius: 999,
                         background: 'var(--accent)',
-                        color: '#0b0d10',
-                        fontSize: 9,
+                        color: 'var(--accent-ink)',
+                        fontSize: 9.5,
                         fontWeight: 700,
                         display: 'flex',
                         alignItems: 'center',
@@ -536,8 +520,8 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                       padding: '0 5px',
                       borderRadius: 999,
                       background: 'var(--accent)',
-                      color: '#0b0d10',
-                      fontSize: 10,
+                      color: 'var(--accent-ink)',
+                      fontSize: 10.5,
                       fontWeight: 700,
                       display: 'inline-flex',
                       alignItems: 'center',
@@ -578,8 +562,8 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                 width: '100%',
                 padding: '7px 9px',
                 borderRadius: 8,
-                background: reVerifyCount > 0 ? 'rgba(88, 209, 235, 0.1)' : 'var(--bg-elevated)',
-                border: `1px solid ${reVerifyCount > 0 ? 'rgba(88, 209, 235, 0.42)' : 'var(--border-subtle)'}`,
+                background: reVerifyCount > 0 ? 'var(--accent-cyan-soft)' : 'var(--bg-elevated)',
+                border: `1px solid ${reVerifyCount > 0 ? 'var(--accent-cyan-border)' : 'var(--border-subtle)'}`,
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'flex-start',
@@ -640,6 +624,43 @@ export const StudioShell: React.FC<StudioShellProps> = ({
               )}
             </button>
           )}
+          <button
+            type="button"
+            data-testid="theme-toggle-btn"
+            onClick={toggleTheme}
+            title={isLight ? 'Switch to Matte Slate (Dark)' : 'Switch to Poster Light (Light)'}
+            className="ghost"
+            style={{
+              width: railCollapsed ? 34 : '100%',
+              height: 32,
+              padding: railCollapsed ? 0 : '0 9px',
+              justifyContent: railCollapsed ? 'center' : 'space-between',
+              borderRadius: 8,
+              fontSize: 12,
+              fontWeight: 500,
+              color: 'var(--text-muted)',
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+              <span style={{ width: 18, display: 'inline-flex', justifyContent: 'center' }}>
+                {isLight ? (
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                  </svg>
+                ) : (
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="4" />
+                    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+                  </svg>
+                )}
+              </span>
+              {!railCollapsed && (
+                <span style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--text-secondary)' }}>
+                  {isLight ? 'Matte Slate' : 'Poster Light'}
+                </span>
+              )}
+            </span>
+          </button>
           <button
             onClick={onOpenHotkeys}
             title="Keyboard Shortcuts (?)"
@@ -781,8 +802,8 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                       color: 'var(--accent-cyan)',
                       textDecoration: 'none',
                       borderRadius: 4,
-                      background: 'rgba(88, 209, 235, 0.1)',
-                      border: '1px solid rgba(88, 209, 235, 0.25)',
+                      background: 'var(--accent-cyan-soft)',
+                      border: '1px solid var(--accent-cyan-border)',
                     }}
                   >
                     Open ↗
@@ -817,7 +838,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                 padding: '5px 11px',
                 fontSize: 12,
                 gap: 6,
-                borderColor: reVerifyCount > 0 ? 'rgba(88, 209, 235, 0.5)' : undefined,
+                borderColor: reVerifyCount > 0 ? 'var(--accent-cyan-border)' : undefined,
               }}
               title="Open Human <-> Agent Review Queue & Re-Verify Inbox"
             >
@@ -828,10 +849,10 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                   className="pill"
                   style={{
                     padding: '1px 6px',
-                    fontSize: 10,
-                    background: 'rgba(88, 209, 235, 0.2)',
+                    fontSize: 10.5,
+                    background: 'var(--accent-cyan-soft)',
                     color: 'var(--accent-cyan)',
-                    borderColor: 'rgba(88, 209, 235, 0.45)',
+                    borderColor: 'var(--accent-cyan-border)',
                     fontWeight: 700,
                   }}
                 >
@@ -842,7 +863,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                 <span
                   data-testid="agent-queue-badge"
                   className="pill pill-edit"
-                  style={{ padding: '1px 6px', fontSize: 10 }}
+                  style={{ padding: '1px 6px', fontSize: 10.5 }}
                 >
                   {agentQueueCount} for agent
                 </span>
@@ -865,7 +886,8 @@ export const StudioShell: React.FC<StudioShellProps> = ({
             style={{
               height: 195,
               borderTop: '1px solid var(--border-strong)',
-              background: '#0a0c10',
+              background: 'var(--bg-terminal)',
+              color: 'var(--text-terminal)',
               display: 'flex',
               flexDirection: 'column',
               flexShrink: 0,
@@ -916,13 +938,13 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                           : line.level === 'warn'
                           ? '#e3b341'
                           : line.stream === 'system'
-                          ? '#58d1eb'
-                          : '#aeb8ca',
+                          ? '#4ecdc4'
+                          : 'var(--text-terminal)',
                       whiteSpace: 'pre-wrap',
                       wordBreak: 'break-word',
                     }}
                   >
-                    <span style={{ color: '#525b6e', marginRight: 8 }}>{line.ts}</span>
+                    <span style={{ color: 'var(--text-terminal-ts)', marginRight: 8 }}>{line.ts}</span>
                     {line.stream === 'browser' && (
                       <span
                         style={{
@@ -951,7 +973,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
             style={{
               maxHeight: 190,
               borderTop: '1px solid var(--border-strong)',
-              background: '#0e1117',
+              background: 'var(--bg-app)',
               display: 'flex',
               flexDirection: 'column',
               flexShrink: 0,
@@ -1000,7 +1022,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                         color: 'var(--text-secondary)',
                       }}
                     >
-                      <strong style={{ color: 'var(--accent)' }}>{f.status}</strong> {f.path}
+                      <strong style={{ color: 'var(--accent-text)' }}>{f.status}</strong> {f.path}
                     </span>
                   ))}
                 </div>
@@ -1016,7 +1038,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
           style={{
             height: 28,
             padding: '0 10px',
-            background: '#0d0f14',
+            background: 'var(--bg-rail)',
             borderTop: '1px solid var(--border-subtle)',
             display: 'flex',
             alignItems: 'center',
@@ -1130,10 +1152,13 @@ export const StudioShell: React.FC<StudioShellProps> = ({
             boxShadow: 'var(--shadow-popover)',
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-            <strong style={{ fontSize: 12, color: lastToast.ok ? 'var(--status-approved)' : 'var(--status-redo)' }}>
-              {lastToast.ok ? '✓' : '✕'} {lastToast.action} ({lastToast.durationMs}ms)
-            </strong>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+              <MiseMascot mood={lastToast.ok ? 'approve' : 'alarm'} size={26} />
+              <strong style={{ fontSize: 12, color: lastToast.ok ? 'var(--status-approved)' : 'var(--status-redo)' }}>
+                {lastToast.ok ? '✓' : '✕'} {lastToast.action} ({lastToast.durationMs}ms)
+              </strong>
+            </div>
             <div style={{ display: 'flex', gap: 4 }}>
               <button className="ghost" onClick={() => setToastExpanded(false)} style={{ padding: '2px 6px', fontSize: 11 }}>
                 Hide

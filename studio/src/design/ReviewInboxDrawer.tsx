@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { InboxItem } from '../shared/reviewQueue.ts';
 import type { CommandResult } from '../shared/types.ts';
 import { Disclosure } from './Disclosure.tsx';
+import { MiseMascot } from './MiseMascot.tsx';
 import { useHotkeys } from './useHotkeys.ts';
 import type { ReviewLedgerApi } from './useReviewLedger.ts';
 
@@ -95,12 +96,15 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
         position: 'fixed',
         inset: 0,
         zIndex: 85,
-        background: 'rgba(5, 7, 10, 0.56)',
+        background: 'var(--backdrop-scrim)',
         display: 'flex',
         justifyContent: 'flex-end',
       }}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Human to Agent Review Queue"
         onClick={(e) => e.stopPropagation()}
         style={{
           width: 460,
@@ -110,7 +114,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
           borderLeft: '1px solid var(--border-strong)',
           display: 'flex',
           flexDirection: 'column',
-          boxShadow: '-18px 0 48px rgba(0, 0, 0, 0.55)',
+          boxShadow: 'var(--shadow-modal)',
         }}
       >
         {/* Header */}
@@ -124,19 +128,22 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
             gap: 8,
           }}
         >
-          <div>
-            <strong style={{ fontSize: 14 }}>Human ↔ Agent Review Queue</strong>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-              {inbox.counts.total === 0
-                ? 'All caught up — no open items or pending re-verifications'
-                : `${inbox.counts.reVerify} ready for your re-verify · ${inbox.counts.forAgent} open for agent`}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+            <MiseMascot mood={inbox.counts.total === 0 ? 'wrap' : 'default'} size={30} />
+            <div style={{ minWidth: 0 }}>
+              <strong style={{ fontSize: 14 }}>Human ↔ Agent Review Queue</strong>
+              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                {inbox.counts.total === 0
+                  ? 'All caught up — no open items or pending re-verifications'
+                  : `${inbox.counts.reVerify} ready for your re-verify · ${inbox.counts.forAgent} open for agent`}
+              </div>
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
             <button className="primary" onClick={() => void handleCopy()}>
               {copied ? 'Copied!' : 'Copy for Agent'}
             </button>
-            <button className="ghost" onClick={onClose} title="Close (Esc)">
+            <button className="ghost" onClick={onClose} title="Close (Esc)" aria-label="Close Review Queue">
               ✕
             </button>
           </div>
@@ -213,7 +220,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
               padding: '7px 10px',
               fontSize: 12,
               borderColor:
-                view === 're-verify' && inbox.counts.reVerify > 0 ? 'rgba(88, 209, 235, 0.55)' : undefined,
+                view === 're-verify' && inbox.counts.reVerify > 0 ? 'var(--accent-cyan-border)' : undefined,
             }}
           >
             <span>Ready to Re-Verify</span>
@@ -221,8 +228,8 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
               className="pill"
               style={{
                 padding: '1px 6px',
-                fontSize: 10,
-                background: inbox.counts.reVerify > 0 ? 'rgba(88, 209, 235, 0.2)' : 'var(--bg-elevated)',
+                fontSize: 10.5,
+                background: inbox.counts.reVerify > 0 ? 'var(--accent-cyan-soft)' : 'var(--bg-elevated)',
                 color: inbox.counts.reVerify > 0 ? 'var(--accent-cyan)' : 'var(--text-muted)',
               }}
             >
@@ -255,19 +262,25 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
               {inbox.reVerify.length === 0 ? (
                 <div
                   style={{
-                    padding: '18px 14px',
+                    padding: '22px 16px',
                     borderRadius: 'var(--radius-md)',
                     background: 'var(--bg-elevated)',
                     border: '1px dashed var(--border-strong)',
                     fontSize: 12,
                     color: 'var(--text-secondary)',
                     lineHeight: 1.5,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 14,
                   }}
                 >
-                  <strong>No fixes waiting for your sign-off.</strong>
-                  <div style={{ color: 'var(--text-muted)', marginTop: 4 }}>
-                    When your coding agent fixes an item and calls MCP <span className="mono">review_mark_addressed</span>{' '}
-                    (or modifies an approved asset on disk), it lands here for your final approval. Agents can never self-approve.
+                  <MiseMascot mood="wrap" size={64} title="Mise enjoying an espresso break" />
+                  <div>
+                    <strong style={{ color: 'var(--text-primary)' }}>No fixes waiting for your sign-off.</strong>
+                    <div style={{ color: 'var(--text-muted)', marginTop: 4 }}>
+                      When your coding agent fixes an item and calls MCP <span className="mono">review_mark_addressed</span>{' '}
+                      (or modifies an approved asset on disk), it lands here for your final approval. Agents can never self-approve.
+                    </div>
                   </div>
                 </div>
               ) : (
@@ -426,7 +439,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                                 padding: '3px 10px',
                                 background: 'var(--status-approved)',
                                 borderColor: 'var(--status-approved)',
-                                color: '#0b0d10',
+                                color: 'var(--status-approved-ink)',
                               }}
                             >
                               {busy ? 'Saving…' : 'Approve ✓'}
@@ -446,20 +459,26 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
               {inbox.forAgent.length === 0 ? (
                 <div
                   style={{
-                    padding: '18px 14px',
+                    padding: '22px 16px',
                     borderRadius: 'var(--radius-md)',
                     background: 'var(--bg-elevated)',
                     border: '1px dashed var(--border-strong)',
                     fontSize: 12,
                     color: 'var(--text-secondary)',
                     lineHeight: 1.5,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 14,
                   }}
                 >
-                  <strong>No open items waiting on your coding agent.</strong>
-                  <div style={{ color: 'var(--text-muted)', marginTop: 4 }}>
-                    Crop a playtest issue in <strong>Captures</strong>, mark an asset <em>Edit/Redo</em>, or leave a note
-                    in <strong>Tuning</strong>, <strong>Performance</strong>, or any custom tab to queue work for MCP{' '}
-                    <span className="mono">review_get_queue</span>.
+                  <MiseMascot mood="wrap" size={64} title="Mise enjoying an espresso break" />
+                  <div>
+                    <strong style={{ color: 'var(--text-primary)' }}>No open items waiting on your coding agent.</strong>
+                    <div style={{ color: 'var(--text-muted)', marginTop: 4 }}>
+                      Crop a playtest issue in <strong>Captures</strong>, mark an asset <em>Edit/Redo</em>, or leave a note
+                      in <strong>Tuning</strong>, <strong>Performance</strong>, or any custom tab to queue work for MCP{' '}
+                      <span className="mono">review_get_queue</span>.
+                    </div>
                   </div>
                 </div>
               ) : (

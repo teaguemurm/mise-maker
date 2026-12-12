@@ -156,7 +156,7 @@ export const ResetDemoModal: React.FC<ResetDemoModalProps> = ({
             onClick={() => void handleConfirm()}
             style={{
               background: 'var(--accent)',
-              color: '#0d0f14',
+              color: 'var(--accent-ink)',
               fontWeight: 600,
             }}
           >

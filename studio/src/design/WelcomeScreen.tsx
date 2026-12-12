@@ -1,6 +1,9 @@
 import React from 'react';
 import type { NewGameEngine, ProjectSummary } from '../shared/types.ts';
+import { MiseMascot } from './MiseMascot.tsx';
+import { MiseWordmark } from './MiseWordmark.tsx';
 import type { ProjectsApi } from './useProjects.ts';
+import { useTheme } from './useTheme.ts';
 
 export interface WelcomeScreenProps {
   projectsApi: ProjectsApi;
@@ -29,107 +32,136 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 }) => {
   const userProjects = projectsApi.projects.filter((p) => !p.isExample);
   const bundledDemos = projectsApi.projects.filter((p) => p.isExample);
+  const { isLight, toggleTheme } = useTheme();
 
   return (
     <div
       data-testid="welcome-screen"
       style={{
-        minHeight: '100vh',
+        height: '100%',
+        overflowY: 'auto',
         background: 'var(--bg-base)',
         color: 'var(--text-primary)',
         display: 'flex',
-        alignItems: 'center',
+        alignItems: 'flex-start',
         justifyContent: 'center',
         padding: 24,
       }}
     >
       <div
         style={{
-          width: 760,
+          width: 780,
           maxWidth: '100%',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 20,
+          margin: 'auto 0',
+          background: 'var(--bg-panel)',
+          border: '1px solid var(--border-strong)',
+          borderRadius: 'var(--radius-lg)',
+          overflow: 'hidden',
+          boxShadow: 'var(--shadow-modal)',
         }}
       >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span
-              style={{
-                display: 'inline-block',
-                width: 10,
-                height: 10,
-                borderRadius: '50%',
-                background: 'var(--accent)',
-              }}
-            />
-            <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-              Mise Maker
-            </span>
+        <div className="clapper-whisper" />
+        <div
+          style={{
+            padding: '24px 26px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 20,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 14, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 16, minWidth: 0 }}>
+              <MiseMascot mood="default" size={68} title="Mise — Mise Maker Director Mouse" />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+                <MiseWordmark variant="hero" subtitle="Agent-Native Game Studio" />
+                <h1
+                  style={{
+                    position: 'absolute',
+                    width: 1,
+                    height: 1,
+                    padding: 0,
+                    margin: -1,
+                    overflow: 'hidden',
+                    clip: 'rect(0, 0, 0, 0)',
+                    whiteSpace: 'nowrap',
+                    border: 0,
+                  }}
+                >
+                  Mise Maker — Agent-Native Game Studio
+                </h1>
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid="welcome-theme-toggle"
+              className="ghost"
+              onClick={toggleTheme}
+              title={isLight ? 'Switch to Matte Slate (Dark)' : 'Switch to Poster Light (Light)'}
+              style={{ fontSize: 11.5, padding: '5px 9px', border: '1px solid var(--border-subtle)', flexShrink: 0 }}
+            >
+              {isLight ? '☾ Matte Slate' : '☀ Poster Light'}
+            </button>
           </div>
-          <h1 style={{ margin: 0, fontSize: 26, fontWeight: 700, letterSpacing: '-0.02em' }}>
-            Agent-Native Game Studio
-          </h1>
-          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.55, maxWidth: 640 }}>
+
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55, maxWidth: 680 }}>
             Works with any coding agent — <strong>Claude Code</strong>, <strong>Cursor</strong>,{' '}
             <strong>Codex</strong>, or <strong>Antigravity</strong>. Create a new project or attach an existing repo
             to scaffold baseline <span className="mono">AGENTS.md</span> / <span className="mono">CLAUDE.md</span>{' '}
             files, review assets &amp; playtest captures, and evolve custom studio tabs per game.
           </p>
-        </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
-          <button
-            type="button"
-            onClick={onOpenNewGame}
-            style={{
-              flexDirection: 'column',
-              alignItems: 'flex-start',
-              gap: 8,
-              padding: 18,
-              textAlign: 'left',
-              background: 'var(--bg-panel)',
-              border: '1px solid rgba(240, 136, 62, 0.5)',
-              borderRadius: 'var(--radius-lg)',
-              cursor: 'pointer',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-              <strong style={{ fontSize: 15, color: 'var(--accent)' }}>+ Create New Game</strong>
-              <span className="pill pill-approved" style={{ fontSize: 10 }}>TS + Phaser / Bevy</span>
-            </div>
-            <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-              Scaffold <span className="mono">studio.config.json</span>, <span className="mono">AGENTS.md</span>,{' '}
-              <span className="mono">CLAUDE.md</span>, optional local asset library inventory, and copy a kickoff prompt
-              into your coding agent.
-            </span>
-          </button>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
+            <button
+              type="button"
+              onClick={onOpenNewGame}
+              style={{
+                flexDirection: 'column',
+                alignItems: 'flex-start',
+                gap: 8,
+                padding: 18,
+                textAlign: 'left',
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--accent-border)',
+                borderRadius: 'var(--radius-lg)',
+                cursor: 'pointer',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                <strong style={{ fontSize: 15, color: 'var(--accent-text)' }}>+ Create New Game</strong>
+                <span className="pill pill-approved" style={{ fontSize: 10.5 }}>TS + Phaser / Bevy</span>
+              </div>
+              <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                Scaffold <span className="mono">studio.config.json</span>, <span className="mono">AGENTS.md</span>,{' '}
+                <span className="mono">CLAUDE.md</span>, optional local asset library inventory, and copy a kickoff prompt
+                into your coding agent.
+              </span>
+            </button>
 
-          <button
-            type="button"
-            onClick={onOpenAttachProject}
-            style={{
-              flexDirection: 'column',
-              alignItems: 'flex-start',
-              gap: 8,
-              padding: 18,
-              textAlign: 'left',
-              background: 'var(--bg-panel)',
-              border: '1px solid var(--border-strong)',
-              borderRadius: 'var(--radius-lg)',
-              cursor: 'pointer',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-              <strong style={{ fontSize: 15, color: 'var(--text-primary)' }}>Attach Existing Project</strong>
-              <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>Non-destructive</span>
-            </div>
-            <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-              Point at an existing game folder to auto-detect engine, assets, and data, add non-destructive docs, and
-              get a tailored integration prompt.
-            </span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={onOpenAttachProject}
+              style={{
+                flexDirection: 'column',
+                alignItems: 'flex-start',
+                gap: 8,
+                padding: 18,
+                textAlign: 'left',
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border-strong)',
+                borderRadius: 'var(--radius-lg)',
+                cursor: 'pointer',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                <strong style={{ fontSize: 15, color: 'var(--text-primary)' }}>Attach Existing Project</strong>
+                <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>Non-destructive</span>
+              </div>
+              <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                Point at an existing game folder to auto-detect engine, assets, and data, add non-destructive docs, and
+                get a tailored integration prompt.
+              </span>
+            </button>
+          </div>
 
         {userProjects.length > 0 && (
           <div
@@ -277,8 +309,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                                 fontWeight: 600,
                                 padding: '1px 6px',
                                 borderRadius: 999,
-                                background: 'rgba(88, 209, 235, 0.12)',
-                                border: '1px solid rgba(88, 209, 235, 0.3)',
+                                background: 'var(--accent-cyan-soft)',
+                                border: '1px solid var(--accent-cyan-border)',
                                 color: 'var(--accent-cyan)',
                                 whiteSpace: 'nowrap',
                               }}
@@ -292,11 +324,11 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                             <span
                               className="mono"
                               style={{
-                                fontSize: 9.5,
+                                fontSize: 10.5,
                                 padding: '1px 6px',
                                 borderRadius: 999,
-                                background: 'rgba(240, 136, 62, 0.14)',
-                                color: 'var(--accent)',
+                                background: 'var(--accent-soft)',
+                                color: 'var(--accent-text)',
                               }}
                             >
                               Modified
@@ -313,8 +345,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                               marginTop: 4,
                               padding: '6px 8px',
                               borderRadius: 5,
-                              background: 'rgba(88, 209, 235, 0.08)',
-                              border: '1px solid rgba(88, 209, 235, 0.25)',
+                              background: 'var(--accent-cyan-soft)',
+                              border: '1px solid var(--accent-cyan-border)',
                               fontSize: 10.5,
                               color: 'var(--text-secondary)',
                               lineHeight: 1.45,
@@ -323,7 +355,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                               gap: 2,
                             }}
                           >
-                            <strong style={{ fontSize: 10, color: 'var(--accent-cyan)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                            <strong style={{ fontSize: 10.5, color: 'var(--accent-cyan)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                               60-Second Tour
                             </strong>
                             <span>1. Hit <strong>▶ Play</strong> in the top bar</span>
@@ -333,7 +365,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                         )}
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-                        <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                        <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
                           {p.tabs.length} tabs
                         </span>
                         <span className="mono" style={{ fontSize: 11, color: 'var(--accent-cyan)' }}>
@@ -346,7 +378,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                         style={{
                           padding: '5px 10px',
                           borderTop: '1px solid var(--border-subtle)',
-                          background: 'rgba(240, 136, 62, 0.06)',
+                          background: 'var(--accent-soft)',
                           display: 'flex',
                           justifyContent: 'flex-end',
                         }}
@@ -356,7 +388,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                           className="ghost"
                           aria-label={`Reset ${p.title}`}
                           onClick={() => onRequestResetDemo(p)}
-                          style={{ padding: '2px 7px', fontSize: 10.5, color: 'var(--accent)' }}
+                          style={{ padding: '2px 7px', fontSize: 10.5, color: 'var(--accent-text)' }}
                         >
                           ↺ Reset Demo
                         </button>
@@ -434,6 +466,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               <span style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.4 }}>{desc}</span>
             </div>
           ))}
+        </div>
         </div>
       </div>
     </div>

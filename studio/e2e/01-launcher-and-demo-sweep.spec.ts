@@ -14,6 +14,14 @@ test.describe('Welcome Launcher & 3-Demo Full Tab Smoke Sweep', () => {
     // 1. Fresh sidecar boots in launcher mode -> Welcome Screen
     await page.goto('/');
     await expect(page.getByTestId('welcome-screen')).toBeVisible();
+    // Verify Poster Light / Matte Slate toggle persists across reload
+    await expect(page.getByTestId('welcome-theme-toggle')).toBeVisible();
+    await page.getByTestId('welcome-theme-toggle').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await page.getByTestId('welcome-theme-toggle').click();
+    await expect(page.locator('html')).not.toHaveAttribute('data-theme', 'light');
     await expect(page.getByTestId('welcome-demo-cinder-hop')).toBeVisible();
     await expect(page.getByTestId('welcome-demo-stack-cinder-hop')).toHaveText('TS + Phaser');
     await expect(page.getByTestId('cinder-hop-quick-tour')).toBeVisible();
@@ -71,6 +79,13 @@ test.describe('Welcome Launcher & 3-Demo Full Tab Smoke Sweep', () => {
     await page.keyboard.press('Escape');
     await page.keyboard.press(',');
     await expect(page.getByText('Connect Your Agent (Local Bundled MCP)')).toBeVisible();
+    await expect(page.getByTestId('settings-theme-card')).toBeVisible();
+
+    // Verify workspace rail theme toggle switches to Poster Light and back cleanly
+    await page.getByTestId('theme-toggle-btn').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await page.getByTestId('theme-toggle-btn').click();
+    await expect(page.locator('html')).not.toHaveAttribute('data-theme', 'light');
 
     watcher.assertClean();
   });

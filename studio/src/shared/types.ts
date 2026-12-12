@@ -566,7 +566,7 @@ export interface TierOptionConfig {
   value: string;
   label: string;
   enabled: boolean;
-  kind: 'source_local' | 'source_drive' | 'source_open' | 'source_paid' | 'ai_gen' | 'finish';
+  kind: 'source_local' | 'source_drive' | 'source_open' | 'source_paid' | 'ai_gen' | 'finish' | 'procedural' | 'manual';
 }
 
 export interface PipelineConfig {

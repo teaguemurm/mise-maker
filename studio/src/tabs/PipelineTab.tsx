@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Disclosure } from '../design/Disclosure.tsx';
+import { MiseMascot } from '../design/MiseMascot.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { pickDirectoryOnDisk } from '../design/useProjects.ts';
+import { useTheme } from '../design/useTheme.ts';
 import {
   ASSET_PIPELINE_RECIPES,
   buildAssetPipelineSetupPrompt,
@@ -32,6 +34,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
   onSelectTab,
 }) => {
   const [section, setSection] = useState<PipelineSection>('workspace');
+  const { theme, setTheme } = useTheme();
   const [finishingSubTab, setFinishingSubTab] = useState<FinishingSubTab>('visual');
   const [saveMsg, setSaveMsg] = useState('');
   const [tabsBusy, setTabsBusy] = useState(false);
@@ -335,11 +338,50 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
       {/* SECTION 0: AGENT, MCP & WORKSPACES */}
       {section === 'workspace' && (
         <>
-          <div>
-            <strong style={{ fontSize: 15 }}>Agent, MCP &amp; Workspaces for {config.title}</strong>
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-              Connect your coding agent over local MCP, author bespoke per-game tabs in{' '}
-              <span className="mono">.mise-maker/tabs/*.tsx</span>, or toggle optional starter labs below.
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+            <div>
+              <strong style={{ fontSize: 15 }}>Agent, MCP &amp; Workspaces for {config.title}</strong>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                Connect your coding agent over local MCP, author bespoke per-game tabs in{' '}
+                <span className="mono">.mise-maker/tabs/*.tsx</span>, or toggle optional starter labs below.
+              </div>
+            </div>
+            <div
+              data-testid="settings-theme-card"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 10,
+                padding: '6px 10px',
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border-subtle)',
+              }}
+            >
+              <MiseMascot mood="default" size={28} />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  Studio Theme
+                </span>
+                <div style={{ display: 'inline-flex', gap: 4 }}>
+                  <button
+                    type="button"
+                    className={theme === 'dark' ? 'active' : 'ghost'}
+                    onClick={() => setTheme('dark')}
+                    style={{ padding: '2px 8px', fontSize: 11 }}
+                  >
+                    Matte Slate
+                  </button>
+                  <button
+                    type="button"
+                    className={theme === 'light' ? 'active' : 'ghost'}
+                    onClick={() => setTheme('light')}
+                    style={{ padding: '2px 8px', fontSize: 11 }}
+                  >
+                    Poster Light
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1021,7 +1063,9 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
                     style={{ fontSize: 11 }}
                   >
                     <option value="ai_gen">ai_gen</option>
+                    <option value="procedural">procedural</option>
                     <option value="finish">finish</option>
+                    <option value="manual">manual</option>
                     <option value="source_open">source_open</option>
                     <option value="source_paid">source_paid</option>
                     <option value="source_local">source_local</option>

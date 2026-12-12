@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { copyPromptText, type SetupPromptAction } from '../shared/labSetupPrompts.ts';
+import { MiseMascot } from './MiseMascot.tsx';
 
 export interface LabEmptyStateProps {
   title: string;
@@ -61,9 +62,12 @@ export const LabEmptyState: React.FC<LabEmptyStateProps> = ({
           gap: 12,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <strong style={{ fontSize: 15 }}>{title}</strong>
-          <span className="pill pill-unreviewed">Optional Lab</span>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+            <MiseMascot mood="inspect" size={46} title="Mise inspecting unwired lab" />
+            <strong style={{ fontSize: 15 }}>{title}</strong>
+          </div>
+          <span className="pill pill-unreviewed" style={{ flexShrink: 0 }}>Optional Lab</span>
         </div>
 
         <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
