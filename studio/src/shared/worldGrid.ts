@@ -9,6 +9,7 @@ export interface WorldGridCell {
   label: string;
   color: string;
   terrain?: string;
+  texture?: string;
 }
 
 export interface WorldGridEntity {
@@ -20,6 +21,9 @@ export interface WorldGridEntity {
   x: number;
   y: number;
   color: string;
+  sprite?: string;
+  spriteFrameWidth?: number;
+  spriteFrameHeight?: number;
   sourcePath?: JsonPath;
   coordStyle?: 'col-row' | 'xy-cell' | 'xy-px';
   rawObject?: Record<string, unknown>;
@@ -33,9 +37,10 @@ export interface WorldGridMap {
   cols: number;
   rows: number;
   tileSize: number;
+  defaultTexture?: string;
   cells: WorldGridCell[];
   entities: WorldGridEntity[];
-  legend: Array<{ code: string; label: string; color: string }>;
+  legend: Array<{ code: string; label: string; color: string; texture?: string }>;
   editable: boolean;
   readOnlyReason?: string;
   externalFormat?: 'tiled' | 'ldtk';
@@ -79,21 +84,45 @@ function isPlainObj(v: unknown): v is Record<string, unknown> {
 
 function colorForCode(
   code: string,
-  customLegend?: Record<string, { label?: string; color?: string }>
-): { label: string; color: string } {
+  customLegend?: Record<string, { label?: string; color?: string; texture?: string }>
+): { label: string; color: string; texture?: string } {
   const custom = customLegend?.[code];
+  const texture = typeof custom?.texture === 'string' && custom.texture.trim() ? custom.texture.trim() : undefined;
   if (custom?.color) {
-    return { label: custom.label || code, color: custom.color };
+    return { label: custom.label || code, color: custom.color, ...(texture ? { texture } : {}) };
   }
   const known = DEFAULT_TILE_COLORS[code.toLowerCase()] || DEFAULT_TILE_COLORS[code];
   if (known) {
-    return { label: custom?.label || known.label, color: known.color };
+    return { label: custom?.label || known.label, color: known.color, ...(texture ? { texture } : {}) };
   }
   let hash = 0;
   for (let i = 0; i < code.length; i++) hash = (hash * 31 + code.charCodeAt(i)) >>> 0;
   return {
     label: custom?.label || `Tile ${code}`,
     color: FALLBACK_PALETTE[hash % FALLBACK_PALETTE.length],
+    ...(texture ? { texture } : {}),
+  };
+}
+
+function extractEntitySpriteMeta(rawE: Record<string, unknown>): {
+  sprite?: string;
+  spriteFrameWidth?: number;
+  spriteFrameHeight?: number;
+} {
+  const rawSprite =
+    (typeof rawE.sprite === 'string' && rawE.sprite.trim()) ||
+    (typeof rawE.sprite_texture === 'string' && rawE.sprite_texture.trim()) ||
+    (typeof rawE.icon === 'string' && rawE.icon.trim()) ||
+    (typeof rawE.icon_texture === 'string' && rawE.icon_texture.trim()) ||
+    (typeof rawE.texture === 'string' && rawE.texture.trim()) ||
+    '';
+  if (!rawSprite) return {};
+  const fw = Number(rawE.frameWidth ?? rawE.frame_width ?? 0);
+  const fh = Number(rawE.frameHeight ?? rawE.frame_height ?? 0);
+  return {
+    sprite: rawSprite,
+    ...(fw > 0 ? { spriteFrameWidth: fw } : {}),
+    ...(fh > 0 ? { spriteFrameHeight: fh } : {}),
   };
 }
 
@@ -114,19 +143,24 @@ export function parseWorldGrid(fileRel: string, rawData: unknown): WorldGridMap 
   if (!isPlainObj(rawData)) return null;
   if (isRoomBlueprint(rawData)) return null; // handled by Room Blueprint mode
 
-  const customLegend: Record<string, { label?: string; color?: string }> = {};
+  const customLegend: Record<string, { label?: string; color?: string; texture?: string }> = {};
   if (isPlainObj(rawData.legend)) {
     for (const [k, v] of Object.entries(rawData.legend)) {
       if (isPlainObj(v)) {
         customLegend[k] = {
           label: typeof v.label === 'string' ? v.label : undefined,
           color: typeof v.color === 'string' ? v.color : undefined,
+          texture: typeof v.texture === 'string' && v.texture.trim() ? v.texture.trim() : undefined,
         };
       } else if (typeof v === 'string') {
         customLegend[k] = { label: v };
       }
     }
   }
+  const defaultTexture =
+    typeof rawData.defaultTexture === 'string' && rawData.defaultTexture.trim()
+      ? rawData.defaultTexture.trim()
+      : undefined;
 
   const baseId =
     (typeof rawData.id === 'string' && rawData.id.trim()) ||
@@ -148,7 +182,7 @@ export function parseWorldGrid(fileRel: string, rawData: unknown): WorldGridMap 
     const tileSize = Math.max(16, Math.round(Number(rawData.tileSize ?? rawData.tile_size ?? 44)));
 
     const cellMap = new Map<string, WorldGridCell>();
-    const legendMap = new Map<string, { code: string; label: string; color: string }>();
+    const legendMap = new Map<string, { code: string; label: string; color: string; texture?: string }>();
 
     if (Array.isArray(rawData.tiles)) {
       for (const rawT of rawData.tiles) {
@@ -160,8 +194,20 @@ export function parseWorldGrid(fileRel: string, rawData: unknown): WorldGridMap 
         const resolved = colorForCode(terrain, customLegend);
         const color = typeof rawT.color === 'string' ? rawT.color : resolved.color;
         const label = typeof rawT.label === 'string' ? rawT.label : resolved.label;
-        cellMap.set(`${col},${row}`, { col, row, code: terrain, label, color, terrain });
-        if (!legendMap.has(terrain)) legendMap.set(terrain, { code: terrain, label, color });
+        const texture =
+          typeof rawT.texture === 'string' && rawT.texture.trim() ? rawT.texture.trim() : resolved.texture;
+        cellMap.set(`${col},${row}`, {
+          col,
+          row,
+          code: terrain,
+          label,
+          color,
+          terrain,
+          ...(texture ? { texture } : {}),
+        });
+        if (!legendMap.has(terrain)) {
+          legendMap.set(terrain, { code: terrain, label, color, ...(texture ? { texture } : {}) });
+        }
       }
     }
 
@@ -187,6 +233,7 @@ export function parseWorldGrid(fileRel: string, rawData: unknown): WorldGridMap 
           x: (col + 0.5) * tileSize,
           y: (row + 0.5) * tileSize,
           color,
+          ...extractEntitySpriteMeta(rawE),
           sourcePath: [arrKey, idx],
           coordStyle: hasColRow ? 'col-row' : 'xy-cell',
           rawObject: rawE,
@@ -206,6 +253,7 @@ export function parseWorldGrid(fileRel: string, rawData: unknown): WorldGridMap 
       cols,
       rows,
       tileSize,
+      ...(defaultTexture ? { defaultTexture } : {}),
       cells: Array.from(cellMap.values()),
       entities,
       legend: Array.from(legendMap.values()),
@@ -291,13 +339,20 @@ export function parseWorldGrid(fileRel: string, rawData: unknown): WorldGridMap 
 
   const cellMap = new Map<string, WorldGridCell>();
   const entities: WorldGridEntity[] = [];
-  const legendMap = new Map<string, { code: string; label: string; color: string }>();
+  const legendMap = new Map<string, { code: string; label: string; color: string; texture?: string }>();
 
   const recordCell = (col: number, row: number, rawCode: string | number) => {
     const code = String(rawCode).trim();
     if (!code || code === '0' || code === '.' || code === ' ') return;
     const info = colorForCode(code, customLegend);
-    cellMap.set(`${col},${row}`, { col, row, code, label: info.label, color: info.color });
+    cellMap.set(`${col},${row}`, {
+      col,
+      row,
+      code,
+      label: info.label,
+      color: info.color,
+      ...(info.texture ? { texture: info.texture } : {}),
+    });
     if (!legendMap.has(code)) legendMap.set(code, { code, ...info });
     cols = Math.max(cols, col + 1);
     rows = Math.max(rows, row + 1);
@@ -381,6 +436,7 @@ export function parseWorldGrid(fileRel: string, rawData: unknown): WorldGridMap 
         x: typeof rawE.x === 'number' ? rawE.x : (col + 0.5) * tileSize,
         y: typeof rawE.y === 'number' ? rawE.y : (row + 0.5) * tileSize,
         color,
+        ...extractEntitySpriteMeta(rawE),
         sourcePath: ['entities', idx],
         coordStyle: hasColRow ? 'col-row' : 'xy-px',
         rawObject: rawE,
@@ -398,6 +454,7 @@ export function parseWorldGrid(fileRel: string, rawData: unknown): WorldGridMap 
     cols,
     rows,
     tileSize,
+    ...(defaultTexture ? { defaultTexture } : {}),
     cells: Array.from(cellMap.values()),
     entities,
     legend: Array.from(legendMap.values()),

@@ -18,9 +18,19 @@ test.describe('Direct 2D & 3D World & Scene Editing (Zero-LLM Tweaks)', () => {
       await page.goto('/');
       await page.getByTestId('rail-tab-levels').click();
 
-      // Select ash_knight_1 in outliner
+      // Select ash_knight_1 in outliner -> 2D movement gizmo & Textured/Blueprint toggle work
       await page.getByTestId('scene-outliner-ash_knight_1').click();
       await expect(page.getByTestId('object-property-editor')).toBeVisible();
+      await expect(page.getByTestId('gizmo-2d')).toBeVisible();
+      await expect(page.getByTestId('gizmo-2d-x')).toBeVisible();
+      await expect(page.getByTestId('gizmo-2d-y')).toBeVisible();
+
+      // Toggle Textured <-> Blueprint
+      await page.getByTestId('view-mode-textured').click();
+      await expect(page.locator('svg[data-view-mode="textured"]')).toBeVisible();
+      await page.getByTestId('view-mode-blueprint').click();
+      await expect(page.locator('svg[data-view-mode="blueprint"]')).toBeVisible();
+      await page.getByTestId('view-mode-textured').click();
 
       // Move col 15 -> 12 and edit label
       const colInput = page.getByTestId('transform-pos-col');
@@ -59,7 +69,67 @@ test.describe('Direct 2D & 3D World & Scene Editing (Zero-LLM Tweaks)', () => {
 
       await page.getByTestId('scene-outliner-torch_hearth').click();
       await expect(page.getByTestId('object-property-editor')).toBeVisible();
+      await expect(page.getByTestId('gizmo-2d')).toBeVisible();
 
+      // Toggle Textured (WYSIWYG) <-> Blueprint on 2D Rooms
+      await page.getByTestId('view-mode-textured').click();
+      await expect(page.getByTestId('wysiwyg-defs')).toBeAttached();
+      await page.getByTestId('view-mode-blueprint').click();
+      await expect(page.getByTestId('wysiwyg-defs')).toHaveCount(0);
+      await page.getByTestId('view-mode-textured').click();
+
+      // Drag red +X gizmo arrow horizontally -> X changes, Y stays locked, and canvas does NOT pan
+      const origX = Number(await page.getByTestId('transform-pos-x').inputValue());
+      const origY = await page.getByTestId('transform-pos-y').inputValue();
+      const stageBefore = await page.getByTestId('canvas-stage-viewport').evaluate((el) => el.style.transform);
+      const xHandleBox = await page.getByTestId('gizmo-2d-x').boundingBox();
+      expect(xHandleBox).not.toBeNull();
+      if (xHandleBox) {
+        const sx = xHandleBox.x + xHandleBox.width / 2;
+        const sy = xHandleBox.y + xHandleBox.height / 2;
+        await page.mouse.move(sx, sy);
+        await page.mouse.down();
+        await page.mouse.move(sx + 60, sy + 40, { steps: 6 });
+        await page.mouse.up();
+      }
+      const nextX = Number(await page.getByTestId('transform-pos-x').inputValue());
+      expect(nextX).toBeGreaterThan(origX);
+      await expect(page.getByTestId('transform-pos-y')).toHaveValue(origY);
+      const stageAfter = await page.getByTestId('canvas-stage-viewport').evaluate((el) => el.style.transform);
+      expect(stageAfter).toBe(stageBefore);
+
+      // Top-bar Live Controls works across tabs when a game registers via POST /api/game/live-state
+      const liveBtn = page.getByTestId('topbar-live-controls-btn');
+      await expect(liveBtn).toBeVisible();
+      const apiBase = `http://127.0.0.1:${process.env.E2E_API_PORT || 4274}`;
+      const hbResp = await fetch(`${apiBase}/api/game/live-state`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          engine: 'bevy',
+          level_id: 'sanctuary',
+          paused: false,
+          show_gizmos: false,
+          god_mode: false,
+        }),
+      });
+      expect(hbResp.ok).toBe(true);
+
+      await page.getByTestId('rail-tab-tuning').click();
+      await liveBtn.click();
+      await expect(page.getByTestId('live-controls-popover')).toBeVisible();
+      await expect(page.getByTestId('live-ctrl-pause')).toBeEnabled({ timeout: 5_000 });
+      await page.getByTestId('live-ctrl-pause').click();
+      await expect(liveBtn).toContainText('Paused');
+      await page.keyboard.press('Escape');
+      await fetch(`${apiBase}/api/game/live-state`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ disconnected: true }),
+      });
+
+      await page.getByTestId('rail-tab-levels').click();
+      await page.getByTestId('scene-outliner-torch_hearth').click();
       await page.getByTestId('transform-pos-x').fill('160');
       await page.getByTestId('prop-intensity').fill('1.5');
       await page.getByTestId('scene-save-btn').click();

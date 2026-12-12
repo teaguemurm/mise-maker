@@ -58,6 +58,7 @@
       }
     },
     "levels/*.json": {
+      "player_texture": { "widget": "asset", "modality": "visual" },
       "rooms[*].floor_texture": { "widget": "asset", "modality": "visual" },
       "rooms[*].ambient_tint": { "widget": "color" },
       "walls[*].texture": { "widget": "asset", "modality": "visual" },
@@ -86,7 +87,10 @@
         "path": "rooms",
         "valueKey": "id",
         "labelKey": "name"
-      }
+      },
+      "spawns[*].sprite_texture": { "widget": "asset", "modality": "visual" },
+      "npcs[*].sprite_texture": { "widget": "asset", "modality": "visual" },
+      "pickups[*].icon_texture": { "widget": "asset", "modality": "visual" }
     }
   }
 }

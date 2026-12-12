@@ -1,17 +1,133 @@
 use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, Screenshot};
-use serde_json::json;
+use serde_json::{json, Value};
+use std::collections::VecDeque;
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpStream;
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-#[derive(Resource, Default)]
+#[derive(Debug, Clone)]
+pub struct MiseLiveCommand {
+    pub method: String,
+    pub params: Value,
+}
+
+#[derive(Resource)]
 pub struct MiseBridgeState {
     pub paused: bool,
+    pub step_frames: u32,
+    pub show_gizmos: bool,
+    pub god_mode: bool,
     pub capture_views_mode: bool,
     pub capture_views_frames: u32,
     pub last_toast: String,
+    pub heartbeat_timer: f32,
+    pub command_queue: Arc<Mutex<VecDeque<MiseLiveCommand>>>,
+    pub api_host: String,
+    pub api_port: u16,
+}
+
+impl Default for MiseBridgeState {
+    fn default() -> Self {
+        Self {
+            paused: false,
+            step_frames: 0,
+            show_gizmos: false,
+            god_mode: false,
+            capture_views_mode: false,
+            capture_views_frames: 0,
+            last_toast: String::new(),
+            heartbeat_timer: 0.0,
+            command_queue: Arc::new(Mutex::new(VecDeque::new())),
+            api_host: "127.0.0.1".into(),
+            api_port: 4174,
+        }
+    }
+}
+
+impl MiseBridgeState {
+    pub fn drain_commands(&self) -> Vec<MiseLiveCommand> {
+        if let Ok(mut q) = self.command_queue.lock() {
+            q.drain(..).collect()
+        } else {
+            Vec::new()
+        }
+    }
+
+    pub fn push_live_state(&self, player_pos: Option<Vec2>) {
+        let host = self.api_host.clone();
+        let port = self.api_port;
+        let body = json!({
+            "engine": "bevy",
+            "level_id": "sanctuary",
+            "paused": self.paused,
+            "show_gizmos": self.show_gizmos,
+            "god_mode": self.god_mode,
+            "capabilities": [
+                "pause",
+                "step_frame",
+                "debug_overlays",
+                "god_mode",
+                "refill_vitals",
+                "respawn_enemies",
+                "follow_player",
+                "reload_data"
+            ],
+            "player": player_pos.map(|p| json!({
+                "x": (p.x + 384.0).round(),
+                "y": (240.0 - p.y).round(),
+                "elevation": 0
+            })),
+        })
+        .to_string();
+        thread::spawn(move || {
+            if let Ok(mut stream) = TcpStream::connect((host.as_str(), port)) {
+                let _ = stream.set_write_timeout(Some(Duration::from_millis(800)));
+                let req = format!(
+                    "POST /api/game/live-state HTTP/1.1\r\nHost: {}:{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    host, port, body.len(), body
+                );
+                let _ = stream.write_all(req.as_bytes());
+            }
+        });
+    }
+}
+
+fn spawn_sse_live_listener(host: String, port: u16, queue: Arc<Mutex<VecDeque<MiseLiveCommand>>>) {
+    thread::spawn(move || loop {
+        if let Ok(mut stream) = TcpStream::connect((host.as_str(), port)) {
+            let req = format!(
+                "GET /api/scene/events HTTP/1.1\r\nHost: {}:{}\r\nAccept: text/event-stream\r\nConnection: keep-alive\r\n\r\n",
+                host, port
+            );
+            if stream.write_all(req.as_bytes()).is_ok() {
+                let reader = BufReader::new(stream);
+                for line in reader.lines().map_while(Result::ok) {
+                    if let Some(json_str) = line.strip_prefix("data: ") {
+                        if let Ok(val) = serde_json::from_str::<Value>(json_str) {
+                            if val.get("type").and_then(Value::as_str) == Some("live_command") {
+                                if let Some(method) = val.get("method").and_then(Value::as_str) {
+                                    let params = val.get("params").cloned().unwrap_or_else(|| json!({}));
+                                    if let Ok(mut q) = queue.lock() {
+                                        q.push_back(MiseLiveCommand {
+                                            method: method.to_string(),
+                                            params,
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        thread::sleep(Duration::from_millis(1500));
+    });
 }
 
 #[derive(Component)]
@@ -23,17 +139,43 @@ pub struct MiseBridgePlugin {
 
 impl Plugin for MiseBridgePlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(MiseBridgeState {
+        let port: u16 = std::env::var("STUDIO_API_PORT")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(4174);
+        let state = MiseBridgeState {
             capture_views_mode: self.capture_views_mode,
+            api_port: port,
             ..default()
-        })
-        .add_systems(Update, (handle_capture_hotkeys, handle_capture_views_exit));
+        };
+        if !self.capture_views_mode {
+            spawn_sse_live_listener(state.api_host.clone(), state.api_port, Arc::clone(&state.command_queue));
+            state.push_live_state(None);
+        }
+        app.insert_resource(state)
+            .add_systems(Update, (handle_capture_hotkeys, handle_capture_views_exit, push_live_heartbeat));
 
         #[cfg(feature = "brp")]
         {
             use bevy::remote::{http::RemoteHttpPlugin, RemotePlugin};
             app.add_plugins((RemotePlugin::default(), RemoteHttpPlugin::default()));
         }
+    }
+}
+
+fn push_live_heartbeat(
+    time: Res<Time>,
+    mut state: ResMut<MiseBridgeState>,
+    player_q: Query<&Transform, With<PlayerTag>>,
+) {
+    if state.capture_views_mode {
+        return;
+    }
+    state.heartbeat_timer += time.delta_secs();
+    if state.heartbeat_timer >= 4.0 {
+        state.heartbeat_timer = 0.0;
+        let player_pos = player_q.get_single().ok().map(|t| t.translation.truncate());
+        state.push_live_state(player_pos);
     }
 }
 

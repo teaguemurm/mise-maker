@@ -158,6 +158,99 @@ function broadcastSceneEvent(event: Record<string, unknown>) {
     }
   }
 }
+
+interface LiveGameBridgeState {
+  engine: string;
+  level_id: string;
+  paused: boolean;
+  show_gizmos: boolean;
+  god_mode: boolean;
+  capabilities: string[];
+  player?: {
+    x: number;
+    y: number;
+    elevation: number;
+    hp: number;
+    max_hp: number;
+    stamina: number;
+    weapon: string;
+    state: string;
+  };
+  camera: { x: number; y: number; zoom: number };
+  updatedAt: number;
+}
+
+const LIVE_BRIDGE_TTL_MS = 12_000;
+let liveBridgeState: LiveGameBridgeState | null = null;
+
+function isSseLiveBridgeActive(): boolean {
+  if (!liveBridgeState) return false;
+  return Date.now() - liveBridgeState.updatedAt <= LIVE_BRIDGE_TTL_MS;
+}
+
+function buildLiveBridgeSnapshot(): Record<string, unknown> | null {
+  if (!isSseLiveBridgeActive() || !liveBridgeState) return null;
+  return {
+    level_id: liveBridgeState.level_id,
+    engine: liveBridgeState.engine,
+    transport: 'sse',
+    capabilities: liveBridgeState.capabilities,
+    camera: liveBridgeState.camera,
+    debug: {
+      paused: liveBridgeState.paused,
+      show_gizmos: liveBridgeState.show_gizmos,
+      god_mode: liveBridgeState.god_mode,
+    },
+    ...(liveBridgeState.player ? { player: liveBridgeState.player } : {}),
+    entities: [],
+  };
+}
+
+async function dispatchLiveRpcUnified(
+  activeCtx: ResolvedStudioContext,
+  rpcMethod: string,
+  params?: unknown
+) {
+  if (isSseLiveBridgeActive() && liveBridgeState) {
+    if (rpcMethod === 'mise/get_snapshot') {
+      return {
+        connected: true,
+        url: `sse://127.0.0.1:${apiPort}/api/scene/events`,
+        result: buildLiveBridgeSnapshot(),
+      };
+    }
+    if (rpcMethod === 'mise/get_telemetry' || rpcMethod === 'mise/clear_telemetry') {
+      return {
+        connected: true,
+        url: `sse://127.0.0.1:${apiPort}/api/scene/events`,
+        result: { breadcrumbs: [], events: [], room_dwell_secs: {} },
+      };
+    }
+    if (rpcMethod === 'mise/set_debug' && params && typeof params === 'object') {
+      const patch = params as Record<string, unknown>;
+      if (typeof patch.paused === 'boolean') liveBridgeState.paused = patch.paused;
+      if (typeof patch.show_gizmos === 'boolean') liveBridgeState.show_gizmos = patch.show_gizmos;
+      if (typeof patch.god_mode === 'boolean') liveBridgeState.god_mode = patch.god_mode;
+      liveBridgeState.updatedAt = Date.now();
+    }
+    broadcastSceneEvent({
+      type: 'live_command',
+      method: rpcMethod,
+      params: params ?? {},
+    });
+    return {
+      connected: true,
+      url: `sse://127.0.0.1:${apiPort}/api/scene/events`,
+      result: { ok: true, transport: 'sse', method: rpcMethod, debug: {
+        paused: liveBridgeState.paused,
+        show_gizmos: liveBridgeState.show_gizmos,
+        god_mode: liveBridgeState.god_mode,
+      } },
+    };
+  }
+  return callBevyRemote(activeCtx, rpcMethod, params);
+}
+
 let switchLock: Promise<void> = Promise.resolve();
 
 const mcpBackend = new InProcessSidecarBackend({
@@ -169,6 +262,10 @@ const mcpBackend = new InProcessSidecarBackend({
   broadcastCaptureUpdate: (rel) =>
     captureWatcher.broadcast({ type: 'added_or_updated', rel, ts: Date.now() }),
   broadcastLedgerUpdate: () => broadcastLedgerUpdate('agent_addressed'),
+  dispatchLiveRpc: async (rpcMethod, params) => {
+    const activeCtx = requireActiveCtx();
+    return dispatchLiveRpcUnified(activeCtx, rpcMethod, params);
+  },
   apiPort,
 });
 const mcpServer = createMiseMcpServer(mcpBackend);
@@ -214,6 +311,7 @@ async function switchActiveProject(
     designDocsWatcher.rebind(nextCtx);
     simulationsWatcher.rebind(nextCtx);
     livePerfBuffer.clear();
+    liveBridgeState = null;
     perfWatcher.rebind(nextCtx);
     cache.ledger = readLedgerSync(nextCtx.ledgerPath);
     cache.items = [];
@@ -379,6 +477,7 @@ const server = http.createServer(async (req, res) => {
       (pathname === '/api/captures/ingest' ||
         pathname === '/api/perf/ingest' ||
         pathname === '/api/game/logs/ingest' ||
+        pathname === '/api/game/live-state' ||
         pathname === '/api/scene/events' ||
         pathname === '/api/scene/live-transform')
     ) {
@@ -1178,8 +1277,73 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
-    // Live Bevy Remote Protocol (BRP) Proxy
+    // Universal Live Bridge State Heartbeat (works for browser & native games via HTTP + SSE)
+    if (method === 'POST' && pathname === '/api/game/live-state') {
+      applyLocalhostCors(req, res);
+      const body = await readJsonBody(req);
+      if (body.disconnected === true) {
+        liveBridgeState = null;
+        return sendJson(res, 200, { ok: true, connected: false });
+      }
+      const prev = liveBridgeState;
+      const caps = Array.isArray(body.capabilities)
+        ? body.capabilities.filter((c): c is string => typeof c === 'string')
+        : prev?.capabilities || [
+            'pause',
+            'step_frame',
+            'debug_overlays',
+            'god_mode',
+            'refill_vitals',
+            'respawn_enemies',
+            'reload_data',
+          ];
+      const camRaw =
+        body.camera && typeof body.camera === 'object' ? (body.camera as Record<string, unknown>) : null;
+      const playerRaw =
+        body.player && typeof body.player === 'object' ? (body.player as Record<string, unknown>) : null;
+      liveBridgeState = {
+        engine: typeof body.engine === 'string' && body.engine.trim() ? body.engine.trim() : prev?.engine || 'game',
+        level_id:
+          typeof body.level_id === 'string' && body.level_id.trim()
+            ? body.level_id.trim()
+            : typeof body.scene === 'string' && body.scene.trim()
+              ? body.scene.trim()
+              : prev?.level_id || activeCtx.config.defaultLevel || 'default',
+        paused: typeof body.paused === 'boolean' ? body.paused : prev?.paused ?? false,
+        show_gizmos: typeof body.show_gizmos === 'boolean' ? body.show_gizmos : prev?.show_gizmos ?? false,
+        god_mode: typeof body.god_mode === 'boolean' ? body.god_mode : prev?.god_mode ?? false,
+        capabilities: caps,
+        camera: {
+          x: Number(camRaw?.x ?? prev?.camera.x ?? 0) || 0,
+          y: Number(camRaw?.y ?? prev?.camera.y ?? 0) || 0,
+          zoom: Number(camRaw?.zoom ?? prev?.camera.zoom ?? 1) || 1,
+        },
+        player: playerRaw
+          ? {
+              x: Number(playerRaw.x ?? 0) || 0,
+              y: Number(playerRaw.y ?? 0) || 0,
+              elevation: Number(playerRaw.elevation ?? 0) || 0,
+              hp: Number(playerRaw.hp ?? 100) || 0,
+              max_hp: Number(playerRaw.max_hp ?? 100) || 100,
+              stamina: Number(playerRaw.stamina ?? 100) || 0,
+              weapon: typeof playerRaw.weapon === 'string' ? playerRaw.weapon : '',
+              state: typeof playerRaw.state === 'string' ? playerRaw.state : 'active',
+            }
+          : prev?.player,
+        updatedAt: Date.now(),
+      };
+      return sendJson(res, 200, { ok: true, connected: true, snapshot: buildLiveBridgeSnapshot() });
+    }
+
+    // Live Runtime Bridge (Universal SSE/HTTP + Bevy Remote Protocol fallback)
     if (method === 'GET' && pathname === '/api/bevy/status') {
+      if (isSseLiveBridgeActive()) {
+        return sendJson(res, 200, {
+          connected: true,
+          url: `sse://127.0.0.1:${apiPort}/api/scene/events`,
+          result: buildLiveBridgeSnapshot(),
+        });
+      }
       const resp = await callBevyRemote(activeCtx, 'mise/get_snapshot');
       return sendJson(res, 200, resp);
     }
@@ -1187,7 +1351,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const rpcMethod = String(body.method || '');
       if (!rpcMethod) return sendJson(res, 400, { error: 'Missing RPC method' });
-      const resp = await callBevyRemote(activeCtx, rpcMethod, body.params);
+      const resp = await dispatchLiveRpcUnified(activeCtx, rpcMethod, body.params);
       return sendJson(res, 200, resp);
     }
 

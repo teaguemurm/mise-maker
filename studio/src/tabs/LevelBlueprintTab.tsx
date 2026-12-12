@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
+import { Gizmo2D, type GizmoAxis } from '../design/Gizmo2D.tsx';
 import { LabEmptyState } from '../design/LabEmptyState.tsx';
 import { ObjectPropertyEditor } from '../design/ObjectPropertyEditor.tsx';
 import { PopoverMenu } from '../design/PopoverMenu.tsx';
@@ -29,6 +30,36 @@ import { WorldGridView } from './WorldGridView.tsx';
 const Scene3DView = React.lazy(() =>
   import('./Scene3DView.tsx').then((m) => ({ default: m.Scene3DView }))
 );
+
+function assetPreviewUrl(relPath: string): string {
+  const clean = relPath.trim().replace(/^\/+/, '').replace(/^assets\//, '');
+  return `/api/files/asset/${clean
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/')}`;
+}
+
+function sanitizePatternId(prefix: string, raw: string): string {
+  return `${prefix}_${raw.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+}
+
+function rgbTintCss(rgb: [number, number, number] | undefined, alpha = 1): string {
+  if (!rgb || rgb.length < 3) return `rgba(255, 255, 255, ${alpha})`;
+  const norm = rgb.every((n) => n >= 0 && n <= 1.01);
+  const to255 = (n: number) =>
+    norm ? Math.round(Math.max(0, Math.min(1, n)) * 255) : Math.round(Math.max(0, Math.min(255, n)));
+  return `rgba(${to255(rgb[0])}, ${to255(rgb[1])}, ${to255(rgb[2])}, ${alpha})`;
+}
+
+function readInitial2DViewMode(): 'textured' | 'blueprint' {
+  try {
+    const saved = window.localStorage.getItem('mise-maker:2d-view-mode');
+    if (saved === 'blueprint' || saved === 'textured') return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 'textured';
+}
 
 interface LevelRecord {
   path: string;
@@ -187,7 +218,24 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
   const [savedRoomSnapshot, setSavedRoomSnapshot] = useState<LevelDef | null>(null);
   const [snapOn, setSnapOn] = useState(true);
   const [savingRoom, setSavingRoom] = useState(false);
-  const [dragState, setDragState] = useState<{ kind: EntityKind; id: string; sub?: 'lever'; x: number; y: number } | null>(null);
+  const [dragState, setDragState] = useState<{
+    kind: EntityKind;
+    id: string;
+    sub?: 'lever';
+    axis: GizmoAxis;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [viewMode, setViewMode] = useState<'textured' | 'blueprint'>(readInitial2DViewMode);
+
+  const handleSetViewMode = (mode: 'textured' | 'blueprint') => {
+    setViewMode(mode);
+    try {
+      window.localStorage.setItem('mise-maker:2d-view-mode', mode);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const [elevationFilter, setElevationFilter] = useState<'all' | 0 | 1>('all');
   const [entitySearch, setEntitySearch] = useState('');
@@ -698,7 +746,8 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
     id: string,
     origX: number,
     origY: number,
-    sub?: 'lever'
+    sub?: 'lever',
+    axis: GizmoAxis = 'xy'
   ) => {
     if (e.button !== 0 || pinMode || e.shiftKey) return;
     e.stopPropagation();
@@ -707,15 +756,16 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
     let latestX = origX;
     let latestY = origY;
     let moved = false;
+    setDragState({ kind, id, sub, axis, x: origX, y: origY });
 
     const onMove = (ev: PointerEvent) => {
       const curW = clientToWorld(ev.clientX, ev.clientY);
       const useSnap = ev.shiftKey ? !snapOn : snapOn;
-      let nx = origX + (curW.x - startW.x);
-      let ny = origY + (curW.y - startW.y);
+      let nx = axis === 'y' ? origX : origX + (curW.x - startW.x);
+      let ny = axis === 'x' ? origY : origY + (curW.y - startW.y);
       if (useSnap) {
-        nx = Math.round(nx / snapStep) * snapStep;
-        ny = Math.round(ny / snapStep) * snapStep;
+        if (axis !== 'y') nx = Math.round(nx / snapStep) * snapStep;
+        if (axis !== 'x') ny = Math.round(ny / snapStep) * snapStep;
       } else {
         nx = Math.round(nx);
         ny = Math.round(ny);
@@ -724,7 +774,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
         moved = true;
         latestX = nx;
         latestY = ny;
-        setDragState({ kind, id, sub, x: nx, y: ny });
+        setDragState({ kind, id, sub, axis, x: nx, y: ny });
         if (activeLevelRec) {
           broadcastLiveTransform(
             {
@@ -783,9 +833,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
     );
   };
 
-  const debugState = bevyApi.snapshot?.debug;
   const telemetry = bevyApi.telemetry;
-  const anyDebugOn = Boolean(debugState?.paused || debugState?.show_gizmos || debugState?.god_mode);
   const hiddenLayerCount = Object.values(visibleLayers).filter((v) => !v).length;
 
   const telemetryPolylinePoints = useMemo(() => {
@@ -1078,7 +1126,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
             style={{ width: '100%', justifyContent: 'space-between', padding: '6px 8px', marginBottom: 3, fontSize: 12 }}
           >
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{opt.label}</span>
-            <span className="pill pill-unreviewed" style={{ fontSize: 9 }}>
+            <span className="pill pill-unreviewed" style={{ fontSize: 9.5, padding: '2px 6px' }}>
               {opt.kindBadge}
             </span>
           </button>
@@ -1211,7 +1259,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
             <button
               className={!pinMode ? 'active' : 'ghost'}
               onClick={() => setPinMode(false)}
-              style={{ padding: '4px 8px', fontSize: 11.5 }}
+              style={{ padding: '4px 8px', fontSize: 11.5, whiteSpace: 'nowrap' }}
               title="Drag objects directly or nudge with Arrow keys (W)"
             >
               Move (W)
@@ -1220,7 +1268,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
             <button
               className={pinMode ? 'primary' : 'ghost'}
               onClick={() => setPinMode((v) => !v)}
-              style={{ padding: '4px 8px', fontSize: 11.5 }}
+              style={{ padding: '4px 8px', fontSize: 11.5, whiteSpace: 'nowrap' }}
               title="Click on the map (or Shift+Click anytime) to place a spatial note (P)"
             >
               {pinMode ? 'Click Map to Pin…' : '+ Pin (P)'}
@@ -1229,11 +1277,67 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
             <button
               className={snapOn ? 'active' : 'ghost'}
               onClick={() => setSnapOn((v) => !v)}
-              style={{ padding: '4px 7px', fontSize: 11 }}
+              style={{ padding: '4px 7px', fontSize: 11, whiteSpace: 'nowrap' }}
               title="Toggle grid snap (hold Shift while dragging to temporarily invert)"
             >
               Snap {snapOn ? `${snapStep}px` : 'Off'}
             </button>
+
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                flexShrink: 0,
+                paddingLeft: 6,
+                marginLeft: 2,
+                borderLeft: '1px solid var(--border-subtle)',
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 10,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.05em',
+                  color: 'var(--text-muted)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                View
+              </span>
+              <div
+                style={{
+                  display: 'inline-flex',
+                  flexShrink: 0,
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border-subtle)',
+                  overflow: 'hidden',
+                }}
+                role="group"
+                aria-label="2D scene view mode"
+              >
+                <button
+                  type="button"
+                  data-testid="view-mode-textured"
+                  className={viewMode === 'textured' ? 'active' : 'ghost'}
+                  onClick={() => handleSetViewMode('textured')}
+                  style={{ border: 'none', borderRadius: 0, padding: '4px 8px', fontSize: 11, whiteSpace: 'nowrap' }}
+                  title="WYSIWYG view with floor/wall tiles, lighting, and sprites"
+                >
+                  WYSIWYG
+                </button>
+                <button
+                  type="button"
+                  data-testid="view-mode-blueprint"
+                  className={viewMode === 'blueprint' ? 'active' : 'ghost'}
+                  onClick={() => handleSetViewMode('blueprint')}
+                  style={{ border: 'none', borderRadius: 0, padding: '4px 8px', fontSize: 11, whiteSpace: 'nowrap' }}
+                  title="Abstract schematic blueprint view for layout auditing"
+                >
+                  Blueprint
+                </button>
+              </div>
+            </span>
 
             <PopoverMenu
               label={hiddenLayerCount > 0 ? `Layers (${LAYER_LABELS.length - hiddenLayerCount}/${LAYER_LABELS.length})` : 'Layers'}
@@ -1284,81 +1388,18 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
                   </label>
                 ))}
               </div>
-            </PopoverMenu>
-
-            <PopoverMenu
-              label="Live Controls"
-              active={anyDebugOn}
-              dotColor={bevyApi.connected ? (anyDebugOn ? 'var(--accent)' : 'var(--status-approved)') : undefined}
-              width={230}
-              title="Live playtest overrides (active when game is running)"
-            >
-              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                {bevyApi.connected ? 'Connected to running game' : 'Launch the game (Play) to use live controls'}
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
-                <button
-                  disabled={!bevyApi.connected}
-                  className={debugState?.paused ? 'active' : ''}
-                  onClick={() => void bevyApi.setDebug({ paused: !debugState?.paused })}
-                  style={{ justifyContent: 'center', fontSize: 11 }}
-                >
-                  {debugState?.paused ? '▶ Resume' : '⏸ Pause'}
-                </button>
-                <button
-                  disabled={!bevyApi.connected}
-                  onClick={() => void bevyApi.stepFrame(1)}
-                  style={{ justifyContent: 'center', fontSize: 11 }}
-                >
-                  Step +1f
-                </button>
-                <button
-                  disabled={!bevyApi.connected}
-                  className={debugState?.show_gizmos ? 'active' : ''}
-                  onClick={() => void bevyApi.setDebug({ show_gizmos: !debugState?.show_gizmos })}
-                  style={{ justifyContent: 'center', fontSize: 11 }}
-                >
-                  Debug Overlays
-                </button>
-                <button
-                  disabled={!bevyApi.connected}
-                  className={debugState?.god_mode ? 'active' : ''}
-                  onClick={() => void bevyApi.setDebug({ god_mode: !debugState?.god_mode })}
-                  style={{ justifyContent: 'center', fontSize: 11 }}
-                >
-                  Invincible
-                </button>
-                <button
-                  disabled={!bevyApi.connected}
-                  onClick={() => void bevyApi.refillVitals()}
-                  style={{ justifyContent: 'center', fontSize: 11 }}
-                >
-                  Refill Health
-                </button>
-                <button
-                  disabled={!bevyApi.connected}
-                  onClick={() => void bevyApi.respawnEnemies()}
-                  style={{ justifyContent: 'center', fontSize: 11 }}
-                >
-                  Respawn Foes
-                </button>
-              </div>
-              <div style={{ display: 'flex', gap: 5, borderTop: '1px solid var(--border-subtle)', paddingTop: 8 }}>
-                <button
-                  disabled={!bevyApi.connected}
-                  onClick={() => void bevyApi.callRpc('mise/teleport_camera', { follow_player: true })}
-                  style={{ flex: 1, justifyContent: 'center', fontSize: 11 }}
-                >
-                  Follow Player
-                </button>
-                <button
-                  disabled={!bevyApi.connected && !telemetry?.breadcrumbs?.length}
-                  onClick={() => void bevyApi.clearTelemetry()}
-                  style={{ flex: 1, justifyContent: 'center', fontSize: 11 }}
-                >
-                  Clear Trail
-                </button>
-              </div>
+              {(bevyApi.connected || (telemetry?.breadcrumbs?.length ?? 0) > 0) && (
+                <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 8 }}>
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() => void bevyApi.clearTelemetry()}
+                    style={{ width: '100%', justifyContent: 'center', fontSize: 11 }}
+                  >
+                    Clear Playtest Trail
+                  </button>
+                </div>
+              )}
             </PopoverMenu>
 
             {statusNote && (
@@ -1433,6 +1474,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
       >
         <svg
           ref={svgRef}
+          data-view-mode={viewMode}
           width={Math.min(640, Math.round(bounds.w * 0.6))}
           height={Math.min(460, Math.round(bounds.h * 0.6))}
           viewBox={`0 0 ${bounds.w} ${bounds.h}`}
@@ -1445,6 +1487,68 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
             cursor: pinMode ? 'crosshair' : 'default',
           }}
         >
+          {/* SVG defs for WYSIWYG tiled textures & torch radial glows */}
+          {viewMode === 'textured' && (() => {
+            const tileSz = Math.max(16, level.tile_size || 32);
+            const floorTextures = Array.from(
+              new Set(level.rooms.map((r) => r.floor_texture).filter((t): t is string => Boolean(t)))
+            );
+            const wallTextures = Array.from(
+              new Set(
+                [
+                  ...level.walls.map((w) => w.texture),
+                  ...level.gates.map((g) => g.texture),
+                  ...level.secret_walls.map((sw) => sw.texture),
+                ].filter((t): t is string => Boolean(t))
+              )
+            );
+            return (
+              <defs data-testid="wysiwyg-defs">
+                {floorTextures.map((tex) => (
+                  <pattern
+                    key={tex}
+                    id={sanitizePatternId('floor', tex)}
+                    patternUnits="userSpaceOnUse"
+                    width={tileSz}
+                    height={tileSz}
+                  >
+                    <image
+                      href={assetPreviewUrl(tex)}
+                      width={tileSz}
+                      height={tileSz}
+                      preserveAspectRatio="none"
+                      style={{ imageRendering: 'pixelated' }}
+                    />
+                  </pattern>
+                ))}
+                {wallTextures.map((tex) => (
+                  <pattern
+                    key={tex}
+                    id={sanitizePatternId('wall', tex)}
+                    patternUnits="userSpaceOnUse"
+                    width={Math.max(16, tileSz / 2)}
+                    height={Math.max(16, tileSz / 2)}
+                  >
+                    <image
+                      href={assetPreviewUrl(tex)}
+                      width={Math.max(16, tileSz / 2)}
+                      height={Math.max(16, tileSz / 2)}
+                      preserveAspectRatio="none"
+                      style={{ imageRendering: 'pixelated' }}
+                    />
+                  </pattern>
+                ))}
+                {level.torches.map((t) => (
+                  <radialGradient key={`glow_${t.id}`} id={sanitizePatternId('torch_glow', t.id)}>
+                    <stop offset="0%" stopColor={rgbTintCss(t.color, Math.min(0.55, 0.34 * (t.intensity || 1)))} />
+                    <stop offset="55%" stopColor={rgbTintCss(t.color, 0.14)} />
+                    <stop offset="100%" stopColor={rgbTintCss(t.color, 0)} />
+                  </radialGradient>
+                ))}
+              </defs>
+            );
+          })()}
+
           {/* Rooms */}
           {visibleLayers.room &&
             level.rooms
@@ -1454,27 +1558,60 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
                 const pos = getDragXY('room', r.id, r.x, r.y);
                 const isSel = selected?.kind === 'entity' && selected.entityKind === 'room' && selected.id === r.id;
                 const rev = ledgerApi.ledger.level_entity_reviews[entityReviewKey(level.id, 'room', r.id)];
+                const rx = toSvgX(pos.x);
+                const ry = toSvgY(pos.y + r.height);
+                const useTextured = viewMode === 'textured' && Boolean(r.floor_texture);
                 return (
-                  <rect
+                  <g
                     key={r.id}
-                    x={toSvgX(pos.x)}
-                    y={toSvgY(pos.y + r.height)}
-                    width={r.width}
-                    height={r.height}
-                    fill={r.elevation > 0 ? 'rgba(244, 196, 48, 0.18)' : 'rgba(104, 116, 139, 0.18)'}
-                    stroke={
-                      isSel
-                        ? '#f4c430'
-                        : rev && rev.status !== 'unreviewed'
-                          ? '#4ecdc4'
-                          : r.elevation > 0
-                            ? '#d29922'
-                            : '#3e475c'
-                    }
-                    strokeWidth={isSel ? 4 : 2}
                     style={{ cursor: pinMode ? 'crosshair' : 'grab' }}
                     onPointerDown={(e) => startRoomEntityDrag(e, 'room', r.id, r.x, r.y)}
-                  />
+                  >
+                    {useTextured && r.elevation > 0 && (
+                      <rect
+                        x={rx + 5}
+                        y={ry + 6}
+                        width={r.width}
+                        height={r.height}
+                        fill="rgba(0, 0, 0, 0.45)"
+                        pointerEvents="none"
+                      />
+                    )}
+                    <rect
+                      x={rx}
+                      y={ry}
+                      width={r.width}
+                      height={r.height}
+                      fill={
+                        useTextured
+                          ? `url(#${sanitizePatternId('floor', r.floor_texture)})`
+                          : r.elevation > 0
+                            ? 'rgba(244, 196, 48, 0.18)'
+                            : 'rgba(104, 116, 139, 0.18)'
+                      }
+                      stroke={
+                        isSel
+                          ? '#f4c430'
+                          : rev && rev.status !== 'unreviewed'
+                            ? '#4ecdc4'
+                            : r.elevation > 0
+                              ? '#d29922'
+                              : '#3e475c'
+                      }
+                      strokeWidth={isSel ? 4 : 2}
+                    />
+                    {useTextured && (
+                      <rect
+                        x={rx}
+                        y={ry}
+                        width={r.width}
+                        height={r.height}
+                        fill={rgbTintCss(r.ambient_tint, 0.34)}
+                        style={{ mixBlendMode: 'multiply' }}
+                        pointerEvents="none"
+                      />
+                    )}
+                  </g>
                 );
               })}
 
@@ -1483,6 +1620,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
             level.walls.map((w) => {
               const pos = getDragXY('wall', w.id, w.x, w.y);
               const isSel = selected?.kind === 'entity' && selected.entityKind === 'wall' && selected.id === w.id;
+              const useTextured = viewMode === 'textured' && Boolean(w.texture);
               return (
                 <rect
                   key={w.id}
@@ -1490,7 +1628,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
                   y={toSvgY(pos.y + w.height)}
                   width={w.width}
                   height={w.height}
-                  fill="#262c3a"
+                  fill={useTextured ? `url(#${sanitizePatternId('wall', w.texture)})` : '#262c3a'}
                   stroke={isSel ? '#58d1eb' : '#161922'}
                   strokeWidth={isSel ? 3 : 1}
                   style={{ cursor: pinMode ? 'crosshair' : 'grab' }}
@@ -1505,6 +1643,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
               const pos = getDragXY('gate', g.id, g.x, g.y);
               const lever = getDragXY('gate', g.id, g.lever_x, g.lever_y, 'lever');
               const isSel = selected?.kind === 'entity' && selected.entityKind === 'gate' && selected.id === g.id;
+              const useTextured = viewMode === 'textured' && Boolean(g.texture);
               return (
                 <g key={g.id}>
                   <rect
@@ -1512,12 +1651,22 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
                     y={toSvgY(pos.y + g.height)}
                     width={g.width}
                     height={g.height}
-                    fill="rgba(227, 179, 65, 0.52)"
+                    fill={useTextured ? `url(#${sanitizePatternId('wall', g.texture)})` : 'rgba(227, 179, 65, 0.52)'}
                     stroke={isSel ? '#ffffff' : '#e3b341'}
                     strokeWidth={isSel ? 3 : 2}
                     style={{ cursor: pinMode ? 'crosshair' : 'grab' }}
                     onPointerDown={(e) => startRoomEntityDrag(e, 'gate', g.id, g.x, g.y)}
                   />
+                  {useTextured && (
+                    <rect
+                      x={toSvgX(pos.x)}
+                      y={toSvgY(pos.y + g.height)}
+                      width={g.width}
+                      height={g.height}
+                      fill="rgba(227, 179, 65, 0.36)"
+                      pointerEvents="none"
+                    />
+                  )}
                   <line
                     x1={toSvgX(pos.x + g.width / 2)}
                     y1={toSvgY(pos.y + g.height / 2)}
@@ -1547,20 +1696,32 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
             level.secret_walls.map((sw) => {
               const pos = getDragXY('secret', sw.id, sw.x, sw.y);
               const isSel = selected?.kind === 'entity' && selected.entityKind === 'secret' && selected.id === sw.id;
+              const useTextured = viewMode === 'textured' && Boolean(sw.texture);
               return (
-                <rect
-                  key={sw.id}
-                  x={toSvgX(pos.x)}
-                  y={toSvgY(pos.y + sw.height)}
-                  width={sw.width}
-                  height={sw.height}
-                  fill="rgba(88, 209, 235, 0.32)"
-                  stroke={isSel ? '#ffffff' : '#58d1eb'}
-                  strokeDasharray="5 3"
-                  strokeWidth={isSel ? 3 : 2.5}
-                  style={{ cursor: pinMode ? 'crosshair' : 'grab' }}
-                  onPointerDown={(e) => startRoomEntityDrag(e, 'secret', sw.id, sw.x, sw.y)}
-                />
+                <g key={sw.id}>
+                  <rect
+                    x={toSvgX(pos.x)}
+                    y={toSvgY(pos.y + sw.height)}
+                    width={sw.width}
+                    height={sw.height}
+                    fill={useTextured ? `url(#${sanitizePatternId('wall', sw.texture)})` : 'rgba(88, 209, 235, 0.32)'}
+                    stroke={isSel ? '#ffffff' : '#58d1eb'}
+                    strokeDasharray="5 3"
+                    strokeWidth={isSel ? 3 : 2.5}
+                    style={{ cursor: pinMode ? 'crosshair' : 'grab' }}
+                    onPointerDown={(e) => startRoomEntityDrag(e, 'secret', sw.id, sw.x, sw.y)}
+                  />
+                  {useTextured && (
+                    <rect
+                      x={toSvgX(pos.x)}
+                      y={toSvgY(pos.y + sw.height)}
+                      width={sw.width}
+                      height={sw.height}
+                      fill="rgba(88, 209, 235, 0.22)"
+                      pointerEvents="none"
+                    />
+                  )}
+                </g>
               );
             })}
 
@@ -1570,6 +1731,9 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
               const pos = getDragXY('torch', t.id, t.x, t.y);
               const isSel = selected?.kind === 'entity' && selected.entityKind === 'torch' && selected.id === t.id;
               const rev = ledgerApi.ledger.level_entity_reviews[entityReviewKey(level.id, 'torch', t.id)];
+              const sx = toSvgX(pos.x);
+              const sy = toSvgY(pos.y);
+              const useTextured = viewMode === 'textured';
               return (
                 <g
                   key={t.id}
@@ -1577,22 +1741,40 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
                   onPointerDown={(e) => startRoomEntityDrag(e, 'torch', t.id, t.x, t.y)}
                 >
                   <circle
-                    cx={toSvgX(pos.x)}
-                    cy={toSvgY(pos.y)}
-                    r={t.radius * 0.4}
-                    fill="rgba(255, 148, 56, 0.10)"
-                    stroke={isSel ? '#ffffff' : 'rgba(255, 148, 56, 0.30)'}
+                    cx={sx}
+                    cy={sy}
+                    r={useTextured ? t.radius * 0.65 : t.radius * 0.4}
+                    fill={
+                      useTextured
+                        ? `url(#${sanitizePatternId('torch_glow', t.id)})`
+                        : 'rgba(255, 148, 56, 0.10)'
+                    }
+                    stroke={isSel ? '#ffffff' : useTextured ? 'none' : 'rgba(255, 148, 56, 0.30)'}
                     strokeWidth={isSel ? 2 : 1}
                     pointerEvents="none"
                   />
-                  <circle
-                    cx={toSvgX(pos.x)}
-                    cy={toSvgY(pos.y)}
-                    r={isSel ? 10 : 7.5}
-                    fill="#ff9438"
-                    stroke={isSel ? '#ffffff' : rev && rev.status !== 'unreviewed' ? '#58d1eb' : '#0a0c10'}
-                    strokeWidth={2.2}
-                  />
+                  {useTextured && t.texture ? (
+                    <>
+                      <image
+                        href={assetPreviewUrl(t.texture)}
+                        x={sx - 12}
+                        y={sy - 12}
+                        width={24}
+                        height={24}
+                        style={{ imageRendering: 'pixelated' }}
+                      />
+                      {isSel && <circle cx={sx} cy={sy} r={14} fill="none" stroke="#ffffff" strokeWidth={2.2} />}
+                    </>
+                  ) : (
+                    <circle
+                      cx={sx}
+                      cy={sy}
+                      r={isSel ? 10 : 7.5}
+                      fill="#ff9438"
+                      stroke={isSel ? '#ffffff' : rev && rev.status !== 'unreviewed' ? '#58d1eb' : '#0a0c10'}
+                      strokeWidth={2.2}
+                    />
+                  )}
                 </g>
               );
             })}
@@ -1602,11 +1784,41 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
             level.pickups.map((pk) => {
               const pos = getDragXY('pickup', pk.id, pk.x, pk.y);
               const isSel = selected?.kind === 'entity' && selected.entityKind === 'pickup' && selected.id === pk.id;
-              return (
+              const sx = toSvgX(pos.x);
+              const sy = toSvgY(pos.y);
+              const useTextured = viewMode === 'textured' && Boolean(pk.icon_texture);
+              return useTextured ? (
+                <g
+                  key={pk.id}
+                  style={{ cursor: pinMode ? 'crosshair' : 'grab' }}
+                  onPointerDown={(e) => startRoomEntityDrag(e, 'pickup', pk.id, pk.x, pk.y)}
+                >
+                  <image
+                    href={assetPreviewUrl(pk.icon_texture)}
+                    x={sx - 12}
+                    y={sy - 12}
+                    width={24}
+                    height={24}
+                    style={{ imageRendering: 'pixelated' }}
+                  />
+                  {isSel && (
+                    <rect
+                      x={sx - 14}
+                      y={sy - 14}
+                      width={28}
+                      height={28}
+                      rx={4}
+                      fill="none"
+                      stroke="#ffffff"
+                      strokeWidth={2.2}
+                    />
+                  )}
+                </g>
+              ) : (
                 <rect
                   key={pk.id}
-                  x={toSvgX(pos.x) - 8}
-                  y={toSvgY(pos.y) - 8}
+                  x={sx - 8}
+                  y={sy - 8}
                   width={16}
                   height={16}
                   rx={3}
@@ -1624,26 +1836,45 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
             (level.npcs || []).map((npc) => {
               const pos = getDragXY('npc', npc.id, npc.x, npc.y);
               const isSel = selected?.kind === 'entity' && selected.entityKind === 'npc' && selected.id === npc.id;
+              const sx = toSvgX(pos.x);
+              const sy = toSvgY(pos.y);
+              const useTextured = viewMode === 'textured' && Boolean(npc.sprite_texture);
               return (
                 <g
                   key={npc.id}
                   style={{ cursor: pinMode ? 'crosshair' : 'grab' }}
                   onPointerDown={(e) => startRoomEntityDrag(e, 'npc', npc.id, npc.x, npc.y)}
                 >
-                  <circle
-                    cx={toSvgX(pos.x)}
-                    cy={toSvgY(pos.y)}
-                    r={11}
-                    fill="#f2c14e"
-                    stroke={isSel ? '#fff' : '#0a0c10'}
-                    strokeWidth={isSel ? 3 : 2}
-                  />
+                  {useTextured && npc.sprite_texture ? (
+                    <>
+                      <ellipse cx={sx} cy={sy + 12} rx={10} ry={4} fill="rgba(0, 0, 0, 0.45)" pointerEvents="none" />
+                      <image
+                        href={assetPreviewUrl(npc.sprite_texture)}
+                        x={sx - 16}
+                        y={sy - 16}
+                        width={32}
+                        height={32}
+                        style={{ imageRendering: 'pixelated' }}
+                      />
+                      {isSel && <circle cx={sx} cy={sy} r={17} fill="none" stroke="#ffffff" strokeWidth={2.2} />}
+                    </>
+                  ) : (
+                    <circle
+                      cx={sx}
+                      cy={sy}
+                      r={11}
+                      fill="#f2c14e"
+                      stroke={isSel ? '#fff' : '#0a0c10'}
+                      strokeWidth={isSel ? 3 : 2}
+                    />
+                  )}
                   <text
-                    x={toSvgX(pos.x) + 14}
-                    y={toSvgY(pos.y) + 4}
+                    x={sx + (useTextured ? 18 : 14)}
+                    y={sy + 4}
                     fill="#ffe89e"
                     fontSize="12"
                     fontFamily="sans-serif"
+                    style={useTextured ? { paintOrder: 'stroke', stroke: '#0a0c10', strokeWidth: 3 } : undefined}
                     pointerEvents="none"
                   >
                     {npc.name}
@@ -1658,26 +1889,45 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
               const pos = getDragXY('spawn', sp.id, sp.x, sp.y);
               const isSel = selected?.kind === 'entity' && selected.entityKind === 'spawn' && selected.id === sp.id;
               const rev = ledgerApi.ledger.level_entity_reviews[entityReviewKey(level.id, 'spawn', sp.id)];
+              const sx = toSvgX(pos.x);
+              const sy = toSvgY(pos.y);
+              const useTextured = viewMode === 'textured' && Boolean(sp.sprite_texture);
               return (
                 <g
                   key={sp.id}
                   style={{ cursor: pinMode ? 'crosshair' : 'grab' }}
                   onPointerDown={(e) => startRoomEntityDrag(e, 'spawn', sp.id, sp.x, sp.y)}
                 >
-                  <circle
-                    cx={toSvgX(pos.x)}
-                    cy={toSvgY(pos.y)}
-                    r={11}
-                    fill="#f85149"
-                    stroke={isSel ? '#ffd43b' : rev && rev.status !== 'unreviewed' ? '#58d1eb' : '#fff'}
-                    strokeWidth={isSel ? 3 : 2}
-                  />
+                  {useTextured && sp.sprite_texture ? (
+                    <>
+                      <ellipse cx={sx} cy={sy + 12} rx={10} ry={4} fill="rgba(0, 0, 0, 0.45)" pointerEvents="none" />
+                      <image
+                        href={assetPreviewUrl(sp.sprite_texture)}
+                        x={sx - 16}
+                        y={sy - 16}
+                        width={32}
+                        height={32}
+                        style={{ imageRendering: 'pixelated' }}
+                      />
+                      {isSel && <circle cx={sx} cy={sy} r={17} fill="none" stroke="#ffd43b" strokeWidth={2.4} />}
+                    </>
+                  ) : (
+                    <circle
+                      cx={sx}
+                      cy={sy}
+                      r={11}
+                      fill="#f85149"
+                      stroke={isSel ? '#ffd43b' : rev && rev.status !== 'unreviewed' ? '#58d1eb' : '#fff'}
+                      strokeWidth={isSel ? 3 : 2}
+                    />
+                  )}
                   <text
-                    x={toSvgX(pos.x) + 14}
-                    y={toSvgY(pos.y) + 4}
+                    x={sx + (useTextured ? 18 : 14)}
+                    y={sy + 4}
                     fill="#ffb4af"
                     fontSize="12"
                     fontFamily="sans-serif"
+                    style={useTextured ? { paintOrder: 'stroke', stroke: '#0a0c10', strokeWidth: 3 } : undefined}
                     pointerEvents="none"
                   >
                     {sp.enemy_id.replace(/_/g, ' ')}
@@ -1690,16 +1940,39 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
           {(() => {
             const p = getDragXY('player_spawn', 'player_spawn', level.player_spawn.x, level.player_spawn.y);
             const isSel = selected?.kind === 'entity' && selected.entityKind === 'player_spawn';
-            return (
+            const sx = toSvgX(p.x);
+            const sy = toSvgY(p.y);
+            const useTextured = viewMode === 'textured' && Boolean(level.player_texture);
+            return useTextured && level.player_texture ? (
+              <g
+                style={{ cursor: pinMode ? 'crosshair' : 'grab' }}
+                onPointerDown={(e) =>
+                  startRoomEntityDrag(e, 'player_spawn', 'player_spawn', level.player_spawn.x, level.player_spawn.y)
+                }
+              >
+                <ellipse cx={sx} cy={sy + 12} rx={10} ry={4} fill="rgba(0, 0, 0, 0.45)" pointerEvents="none" />
+                <image
+                  href={assetPreviewUrl(level.player_texture)}
+                  x={sx - 16}
+                  y={sy - 16}
+                  width={32}
+                  height={32}
+                  style={{ imageRendering: 'pixelated' }}
+                />
+                {isSel && <circle cx={sx} cy={sy} r={17} fill="none" stroke="#ffffff" strokeWidth={2.4} />}
+              </g>
+            ) : (
               <circle
-                cx={toSvgX(p.x)}
-                cy={toSvgY(p.y)}
+                cx={sx}
+                cy={sy}
                 r={isSel ? 12 : 10}
                 fill="#3fb950"
                 stroke="#ffffff"
                 strokeWidth={isSel ? 3 : 2}
                 style={{ cursor: pinMode ? 'crosshair' : 'grab' }}
-                onPointerDown={(e) => startRoomEntityDrag(e, 'player_spawn', 'player_spawn', level.player_spawn.x, level.player_spawn.y)}
+                onPointerDown={(e) =>
+                  startRoomEntityDrag(e, 'player_spawn', 'player_spawn', level.player_spawn.x, level.player_spawn.y)
+                }
               />
             );
           })()}
@@ -1718,7 +1991,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
                   strokeLinejoin="round"
                 />
               )}
-              {telemetry.events.map((ev, i) => {
+              {(telemetry.events || []).map((ev, i) => {
                 const sx = toSvgX(ev.x);
                 const sy = toSvgY(ev.y);
                 const isDanger = ev.kind === 'damage_taken' || ev.kind === 'death';
@@ -1807,6 +2080,48 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
                 </text>
               </g>
             ))}
+
+          {/* Interactive 2D Axis-Locked Movement Gizmo on Selected Entity */}
+          {!pinMode && selectedEntityItem && (() => {
+            const isDraggingSelected =
+              dragState &&
+              dragState.kind === selectedEntityItem.kind &&
+              dragState.id === selectedEntityItem.id &&
+              !dragState.sub;
+            const livePos = getDragXY(
+              selectedEntityItem.kind,
+              selectedEntityItem.id,
+              selectedEntityItem.x,
+              selectedEntityItem.y
+            );
+            let gx = toSvgX(livePos.x);
+            let gy = toSvgY(livePos.y);
+            if (typeof selectedEntityItem.width === 'number' && typeof selectedEntityItem.height === 'number') {
+              gx = toSvgX(livePos.x + selectedEntityItem.width / 2);
+              gy = toSvgY(livePos.y + selectedEntityItem.height / 2);
+            }
+            return (
+              <Gizmo2D
+                x={gx}
+                y={gy}
+                yUp
+                size={52}
+                activeAxis={isDraggingSelected ? dragState.axis : null}
+                coordLabel={isDraggingSelected ? `x:${Math.round(livePos.x)} y:${Math.round(livePos.y)}` : undefined}
+                onAxisPointerDown={(e, axis) =>
+                  startRoomEntityDrag(
+                    e,
+                    selectedEntityItem.kind,
+                    selectedEntityItem.id,
+                    selectedEntityItem.x,
+                    selectedEntityItem.y,
+                    undefined,
+                    axis
+                  )
+                }
+              />
+            );
+          })()}
         </svg>
       </CanvasStage>
     </div>

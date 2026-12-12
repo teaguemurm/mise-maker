@@ -109,4 +109,34 @@ describe('World & Grid map parser & non-destructive entity patcher', () => {
     });
     assert.equal(roomDef, null);
   });
+
+  it('extracts optional WYSIWYG tile textures, defaultTexture, and entity sprite/frame metadata', () => {
+    const map = parseWorldGrid('levels/stage_01.json', {
+      id: 'stage_01',
+      tileSize: 32,
+      defaultTexture: 'textures/hex_stone.png',
+      legend: {
+        '1': { label: 'Grass', color: '#3fb950', texture: 'textures/grass_tile.png' },
+      },
+      layers: [{ name: 'terrain', grid: [[0, 1]] }],
+      entities: [
+        {
+          id: 'hero',
+          kind: 'spawn',
+          label: 'Hero',
+          col: 0,
+          row: 0,
+          sprite: 'sprites/hero_sheet.png',
+          frameWidth: 24,
+          frameHeight: 24,
+        },
+      ],
+    });
+    assert.ok(map);
+    assert.equal(map.defaultTexture, 'textures/hex_stone.png');
+    assert.equal(map.cells[0]?.texture, 'textures/grass_tile.png');
+    assert.equal(map.entities[0]?.sprite, 'sprites/hero_sheet.png');
+    assert.equal(map.entities[0]?.spriteFrameWidth, 24);
+    assert.equal(map.entities[0]?.spriteFrameHeight, 24);
+  });
 });

@@ -57,7 +57,8 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     [zoom, minZoom, maxZoom, onZoomChange]
   );
 
-  const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented) return;
     if (e.button !== 0 && e.button !== 1) return;
     dragRef.current = {
       active: true,
@@ -69,7 +70,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     };
   };
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current.active) return;
     const dx = e.clientX - dragRef.current.sx;
     const dy = e.clientY - dragRef.current.sy;
@@ -79,7 +80,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     setPan({ x: dragRef.current.px + dx, y: dragRef.current.py + dy });
   };
 
-  const handleMouseUp = (e: React.MouseEvent<HTMLDivElement>) => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     const wasDrag = dragRef.current.moved;
     dragRef.current.active = false;
     if (!wasDrag && onStageClick) {
@@ -89,25 +90,27 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      {/* Single Slim Contextual Canvas Bar (36px) */}
+      {/* Slim Contextual Canvas Bar */}
       <div
         style={{
-          height: 38,
+          minHeight: 38,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 8,
-          padding: '0 10px',
+          flexWrap: 'wrap',
+          rowGap: 4,
+          columnGap: 8,
+          padding: '4px 10px',
           borderBottom: '1px solid var(--border-subtle)',
           background: 'var(--bg-panel)',
           flexShrink: 0,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', minWidth: 0 }}>
           {leftToolbar}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0, marginLeft: 'auto' }}>
           {toolbarExtra}
           <PopoverMenu
             label={<span className="mono">{Math.round(zoom * 100)}%</span>}
@@ -170,10 +173,13 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       <div
         className={`backdrop-${backdrop}`}
         onWheel={handleWheel}
-        onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
-        onMouseLeave={() => {
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={() => {
+          dragRef.current.active = false;
+        }}
+        onPointerLeave={() => {
           dragRef.current.active = false;
         }}
         style={{
@@ -188,6 +194,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         }}
       >
         <div
+          data-testid="canvas-stage-viewport"
           style={{
             transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
             transformOrigin: 'center center',

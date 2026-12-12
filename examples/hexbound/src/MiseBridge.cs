@@ -5,7 +5,17 @@ using Microsoft.Xna.Framework.Graphics;
 
 namespace Hexbound;
 
-public sealed record MiseSceneEvent(string Type, string? EntityId, int? Col, int? Row, string? File);
+public sealed record MiseSceneEvent(
+    string Type,
+    string? EntityId,
+    int? Col,
+    int? Row,
+    string? File,
+    string? Method = null,
+    bool? Paused = null,
+    bool? ShowGizmos = null,
+    bool? GodMode = null,
+    int? Frames = null);
 
 public sealed class MiseBridge : IDisposable
 {
@@ -14,6 +24,7 @@ public sealed class MiseBridge : IDisposable
     private readonly ConcurrentQueue<MiseSceneEvent> _events = new();
     private readonly List<double> _frameSamples = [];
     private double _lastPerfPushSec;
+    private double _lastStatePushSec = -10.0;
 
     public bool Connected { get; private set; }
 
@@ -50,6 +61,29 @@ public sealed class MiseBridge : IDisposable
                             {
                                 _events.Enqueue(new MiseSceneEvent(type, entityId, col, row, file));
                             }
+                            else if (type == "live_command")
+                            {
+                                var method = root.TryGetProperty("method", out var m) ? m.GetString() : null;
+                                bool? paused = null;
+                                bool? showGizmos = null;
+                                bool? godMode = null;
+                                int? frames = null;
+                                if (root.TryGetProperty("params", out var p) && p.ValueKind == JsonValueKind.Object)
+                                {
+                                    if (p.TryGetProperty("paused", out var pv) && (pv.ValueKind is JsonValueKind.True or JsonValueKind.False))
+                                        paused = pv.GetBoolean();
+                                    if (p.TryGetProperty("show_gizmos", out var gv) && (gv.ValueKind is JsonValueKind.True or JsonValueKind.False))
+                                        showGizmos = gv.GetBoolean();
+                                    if (p.TryGetProperty("god_mode", out var gdv) && (gdv.ValueKind is JsonValueKind.True or JsonValueKind.False))
+                                        godMode = gdv.GetBoolean();
+                                    if (p.TryGetProperty("frames", out var fv) && fv.ValueKind == JsonValueKind.Number)
+                                        frames = fv.GetInt32();
+                                }
+                                if (!string.IsNullOrEmpty(method))
+                                {
+                                    _events.Enqueue(new MiseSceneEvent(type, null, null, null, null, method, paused, showGizmos, godMode, frames));
+                                }
+                            }
                         }
                         catch
                         {
@@ -67,6 +101,51 @@ public sealed class MiseBridge : IDisposable
     }
 
     public bool TryDequeueEvent(out MiseSceneEvent ev) => _events.TryDequeue(out ev!);
+
+    public void PushLiveState(
+        bool paused,
+        bool showGizmos,
+        bool godMode,
+        double totalSec,
+        string scene = "bridge_ambush",
+        bool force = false)
+    {
+        if (!force && totalSec - _lastStatePushSec < 4.0) return;
+        _lastStatePushSec = totalSec;
+
+        var payload = new
+        {
+            engine = "monogame",
+            level_id = scene,
+            paused,
+            show_gizmos = showGizmos,
+            god_mode = godMode,
+            capabilities = new[]
+            {
+                "pause",
+                "step_frame",
+                "debug_overlays",
+                "god_mode",
+                "refill_vitals",
+                "respawn_enemies",
+                "reload_data",
+            },
+        };
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(1.5) };
+                var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+                await http.PostAsync($"{_apiBase}/api/game/live-state", content);
+            }
+            catch
+            {
+                // sidecar offline — ignore
+            }
+        });
+    }
 
     public void RecordFrameMs(double frameMs, double totalSec, string scene = "bridge_ambush")
     {

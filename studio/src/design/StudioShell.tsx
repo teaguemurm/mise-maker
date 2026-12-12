@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { CommandResult, ProjectSummary, StudioConfig } from '../shared/types.ts';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
+import { LiveControlsMenu } from './LiveControlsMenu.tsx';
 import { MiseMascot } from './MiseMascot.tsx';
 import { MiseWordmark } from './MiseWordmark.tsx';
 import { ProjectSwitcher } from './ProjectSwitcher.tsx';
@@ -811,6 +812,14 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                 </button>
               </div>
             )}
+
+            {/* Tab-Agnostic Live Runtime Controls */}
+            <LiveControlsMenu
+              bevyApi={bevyApi}
+              isGameRunning={isRunning}
+              busy={gameProcApi.busy}
+              onPlay={() => void handlePlay()}
+            />
 
             {/* Review Queue Button (Two-Bucket: Agent Queue vs. Ready for Your Re-Verify) */}
             <button

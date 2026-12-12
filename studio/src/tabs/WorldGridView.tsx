@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
+import { Gizmo2D, type GizmoAxis } from '../design/Gizmo2D.tsx';
 import { ObjectPropertyEditor } from '../design/ObjectPropertyEditor.tsx';
 import { useDataFieldContext } from '../design/useDataFieldContext.ts';
 import { SplitInspector } from '../design/SplitInspector.tsx';
@@ -52,6 +53,24 @@ type GridSelection =
 const PIN_CATEGORIES = ['layout', 'clearance', 'pacing', 'sightline', 'encounter', 'polish'];
 const EXCLUDED_GRID_PROPS = new Set(['col', 'row', 'x', 'y']);
 
+function gridAssetUrl(relPath: string): string {
+  const clean = relPath.trim().replace(/^\/+/, '').replace(/^assets\//, '');
+  return `/api/files/asset/${clean
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/')}`;
+}
+
+function readInitialGridViewMode(): 'textured' | 'blueprint' {
+  try {
+    const saved = window.localStorage.getItem('mise-maker:2d-view-mode');
+    if (saved === 'blueprint' || saved === 'textured') return saved;
+  } catch {
+    // ignore
+  }
+  return 'textured';
+}
+
 function hexCenter(col: number, row: number, r: number): { cx: number; cy: number } {
   const w = Math.sqrt(3) * r;
   const h = 1.5 * r;
@@ -98,7 +117,16 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
   const [jumpDir, setJumpDir] = useState<1 | -1>(1);
   const [selected, setSelected] = useState<GridSelection | null>(null);
   const [hoveredCoord, setHoveredCoord] = useState<{ col: number; row: number } | null>(null);
-  const [dragPreview, setDragPreview] = useState<{ id: string; col: number; row: number } | null>(null);
+  const [dragPreview, setDragPreview] = useState<{ id: string; axis: GizmoAxis; col: number; row: number } | null>(null);
+  const [viewMode, setViewMode] = useState<'textured' | 'blueprint'>(readInitialGridViewMode);
+  const handleSetViewMode = (mode: 'textured' | 'blueprint') => {
+    setViewMode(mode);
+    try {
+      window.localStorage.setItem('mise-maker:2d-view-mode', mode);
+    } catch {
+      // ignore
+    }
+  };
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -343,32 +371,37 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
     return <div style={{ padding: 24, color: 'var(--text-muted)' }}>Unable to parse grid map {fileRel}</div>;
   }
 
-  const startEntityDrag = (e: React.PointerEvent, ent: WorldGridEntity) => {
+  const startEntityDrag = (e: React.PointerEvent, ent: WorldGridEntity, axis: GizmoAxis = 'xy') => {
     if (e.button !== 0 || pinMode || jumpRulerOn) return;
     e.stopPropagation();
     setSelected({ kind: 'entity', id: ent.id });
     if (!map.editable) return;
 
-    let latestCol = Math.round(ent.col);
-    let latestRow = Math.round(ent.row);
+    const origCol = Math.round(ent.col);
+    const origRow = Math.round(ent.row);
+    let latestCol = origCol;
+    let latestRow = origRow;
     let moved = false;
+    setDragPreview({ id: ent.id, axis, col: origCol, row: origRow });
 
     const onMove = (ev: PointerEvent) => {
       const cell = svgClientToCell(ev.clientX, ev.clientY);
       if (!cell) return;
-      if (cell.col !== latestCol || cell.row !== latestRow) {
+      const nextCol = axis === 'y' ? origCol : cell.col;
+      const nextRow = axis === 'x' ? origRow : cell.row;
+      if (nextCol !== latestCol || nextRow !== latestRow) {
         moved = true;
-        latestCol = cell.col;
-        latestRow = cell.row;
-        setDragPreview({ id: ent.id, col: cell.col, row: cell.row });
+        latestCol = nextCol;
+        latestRow = nextRow;
+        setDragPreview({ id: ent.id, axis, col: nextCol, row: nextRow });
         broadcastLiveTransform(
           {
             file: fileRel,
             entityId: ent.id,
             kind: ent.kind,
-            col: cell.col,
-            row: cell.row,
-            position: [Math.round(cell.col * map.tileSize), Math.round(cell.row * map.tileSize)],
+            col: nextCol,
+            row: nextRow,
+            position: [Math.round(nextCol * map.tileSize), Math.round(nextRow * map.tileSize)],
             forwardToBevy: bevyApi.connected,
           },
           { throttleMs: 50 }
@@ -552,7 +585,7 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
               style={{ justifyContent: 'space-between', textAlign: 'left', fontSize: 12 }}
             >
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{opt.label}</span>
-              <span className="pill pill-unreviewed" style={{ fontSize: 9 }}>
+              <span className="pill pill-unreviewed" style={{ fontSize: 9.5, padding: '2px 6px' }}>
                 {opt.kindBadge}
               </span>
             </button>
@@ -720,6 +753,62 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
             </button>
           )}
 
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              flexShrink: 0,
+              paddingLeft: 6,
+              marginLeft: 2,
+              borderLeft: '1px solid var(--border-subtle)',
+            }}
+          >
+            <span
+              style={{
+                fontSize: 10,
+                textTransform: 'uppercase',
+                letterSpacing: '0.05em',
+                color: 'var(--text-muted)',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              View
+            </span>
+            <div
+              style={{
+                display: 'inline-flex',
+                flexShrink: 0,
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid var(--border-subtle)',
+                overflow: 'hidden',
+              }}
+              role="group"
+              aria-label="2D grid view mode"
+            >
+              <button
+                type="button"
+                data-testid="view-mode-textured"
+                className={viewMode === 'textured' ? 'active' : 'ghost'}
+                onClick={() => handleSetViewMode('textured')}
+                style={{ border: 'none', borderRadius: 0, padding: '3px 8px', fontSize: 11, whiteSpace: 'nowrap' }}
+                title="WYSIWYG view with tile and sprite assets"
+              >
+                WYSIWYG
+              </button>
+              <button
+                type="button"
+                data-testid="view-mode-blueprint"
+                className={viewMode === 'blueprint' ? 'active' : 'ghost'}
+                onClick={() => handleSetViewMode('blueprint')}
+                style={{ border: 'none', borderRadius: 0, padding: '3px 8px', fontSize: 11, whiteSpace: 'nowrap' }}
+                title="Color-coded schematic blueprint view"
+              >
+                Blueprint
+              </button>
+            </div>
+          </span>
+
           {map.editable && (
             <>
               <span style={{ width: 1, height: 16, background: 'var(--border-subtle)', margin: '0 2px' }} />
@@ -810,7 +899,31 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
 
       <div style={{ flex: 1, minHeight: 0 }}>
         <CanvasStage backdrop={backdrop} onBackdropChange={setBackdrop} zoom={zoom} onZoomChange={setZoom}>
-          <svg ref={svgRef} width={svgSize.width} height={svgSize.height} viewBox={`0 0 ${svgSize.width} ${svgSize.height}`}>
+          <svg
+            ref={svgRef}
+            data-view-mode={viewMode}
+            width={svgSize.width}
+            height={svgSize.height}
+            viewBox={`0 0 ${svgSize.width} ${svgSize.height}`}
+          >
+            {viewMode === 'textured' && map.defaultTexture && (
+              <defs data-testid="wysiwyg-defs">
+                <pattern
+                  id="grid_default_tex"
+                  patternUnits="userSpaceOnUse"
+                  width={isHex ? hexR * 2 : cellPx}
+                  height={isHex ? hexR * 2 : cellPx}
+                >
+                  <image
+                    href={gridAssetUrl(map.defaultTexture)}
+                    width={isHex ? hexR * 2 : cellPx}
+                    height={isHex ? hexR * 2 : cellPx}
+                    preserveAspectRatio="xMidYMid slice"
+                    style={{ imageRendering: 'pixelated' }}
+                  />
+                </pattern>
+              </defs>
+            )}
             {/* Grid cells */}
             {Array.from({ length: map.rows }).map((_, row) =>
               Array.from({ length: map.cols }).map((__, col) => {
@@ -819,6 +932,8 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
                 const isDropTarget = dragPreview && dragPreview.col === col && dragPreview.row === row;
                 if (isHex) {
                   const { cx, cy } = hexCenter(col, row, hexR);
+                  const pts = hexPoints(cx, cy, hexR - 1);
+                  const useHexTex = viewMode === 'textured' && Boolean(map.defaultTexture);
                   return (
                     <g
                       key={`${col},${row}`}
@@ -827,10 +942,11 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
                       onContextMenu={(e) => openCellContextMenu(e, col, row)}
                       style={{ cursor: pinMode || jumpRulerOn ? 'crosshair' : 'pointer' }}
                     >
+                      {useHexTex && <polygon points={pts} fill="url(#grid_default_tex)" />}
                       <polygon
-                        points={hexPoints(cx, cy, hexR - 1)}
+                        points={pts}
                         fill={cell ? cell.color : '#161b26'}
-                        fillOpacity={cell ? 0.85 : 0.65}
+                        fillOpacity={useHexTex ? (cell ? 0.56 : 0.36) : cell ? 0.85 : 0.65}
                         stroke={isDropTarget ? 'var(--accent-cyan)' : isSel ? 'var(--accent)' : 'var(--border-subtle)'}
                         strokeWidth={isDropTarget || isSel ? 2.4 : 1}
                       />
@@ -849,6 +965,8 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
                 }
                 const x = 20 + col * cellPx;
                 const y = 20 + row * cellPx;
+                const cellTex = viewMode === 'textured' ? cell?.texture : undefined;
+                const useDefaultTex = viewMode === 'textured' && !cellTex && Boolean(map.defaultTexture);
                 return (
                   <g
                     key={`${col},${row}`}
@@ -857,15 +975,42 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
                     onContextMenu={(e) => openCellContextMenu(e, col, row)}
                     style={{ cursor: pinMode || jumpRulerOn ? 'crosshair' : 'pointer' }}
                   >
-                    <rect
-                      x={x}
-                      y={y}
-                      width={cellPx}
-                      height={cellPx}
-                      fill={cell ? cell.color : 'var(--surface-tint)'}
-                      stroke={isDropTarget ? 'var(--accent-cyan)' : isSel ? 'var(--accent)' : 'var(--border-subtle)'}
-                      strokeWidth={isDropTarget || isSel ? 2.2 : 0.8}
-                    />
+                    {useDefaultTex && (
+                      <rect x={x} y={y} width={cellPx} height={cellPx} fill="url(#grid_default_tex)" />
+                    )}
+                    {cellTex ? (
+                      <>
+                        <image
+                          href={gridAssetUrl(cellTex)}
+                          x={x}
+                          y={y}
+                          width={cellPx}
+                          height={cellPx}
+                          preserveAspectRatio="none"
+                          style={{ imageRendering: 'pixelated' }}
+                        />
+                        <rect
+                          x={x}
+                          y={y}
+                          width={cellPx}
+                          height={cellPx}
+                          fill="none"
+                          stroke={isDropTarget ? 'var(--accent-cyan)' : isSel ? 'var(--accent)' : 'rgba(0,0,0,0.22)'}
+                          strokeWidth={isDropTarget || isSel ? 2.2 : 0.7}
+                        />
+                      </>
+                    ) : (
+                      <rect
+                        x={x}
+                        y={y}
+                        width={cellPx}
+                        height={cellPx}
+                        fill={cell ? cell.color : 'var(--surface-tint)'}
+                        fillOpacity={useDefaultTex ? (cell ? 0.52 : 0.32) : 1}
+                        stroke={isDropTarget ? 'var(--accent-cyan)' : isSel ? 'var(--accent)' : 'var(--border-subtle)'}
+                        strokeWidth={isDropTarget || isSel ? 2.2 : 0.8}
+                      />
+                    )}
                     {map.mode === 'tactical-square' && cellPx >= 28 && (
                       <text
                         x={x + 3}
@@ -888,6 +1033,9 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
               const row = dragPreview?.id === ent.id ? dragPreview.row : ent.row;
               const pos = cellToSvg(col, row);
               const isSel = selected?.kind === 'entity' && selected.id === ent.id;
+              const useSprite = viewMode === 'textured' && Boolean(ent.sprite);
+              const spriteSize = isHex ? Math.round(hexR * 1.15) : Math.max(24, Math.round(cellPx * 0.96));
+              const isSheet = Boolean(ent.spriteFrameWidth && ent.spriteFrameWidth > 0);
               return (
                 <g
                   key={ent.id}
@@ -899,22 +1047,49 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
                   onContextMenu={(e) => openEntityContextMenu(e, ent)}
                   style={{ cursor: pinMode || jumpRulerOn ? 'crosshair' : map.editable ? 'grab' : 'pointer' }}
                 >
-                  <circle
-                    cx={pos.cx}
-                    cy={pos.cy}
-                    r={isSel ? 11.5 : 8.5}
-                    fill={ent.color}
-                    stroke={isSel ? '#ffffff' : '#0b0d10'}
-                    strokeWidth={isSel ? 2.6 : 1.5}
-                  />
+                  {useSprite && ent.sprite ? (
+                    <>
+                      <image
+                        href={gridAssetUrl(ent.sprite)}
+                        x={pos.cx - spriteSize / 2}
+                        y={pos.cy - spriteSize / 2}
+                        width={spriteSize}
+                        height={spriteSize}
+                        preserveAspectRatio={isSheet ? 'xMinYMin slice' : 'xMidYMid meet'}
+                        style={{ imageRendering: 'pixelated' }}
+                      />
+                      {isSel && (
+                        <circle
+                          cx={pos.cx}
+                          cy={pos.cy}
+                          r={spriteSize / 2 + 2}
+                          fill="none"
+                          stroke="#ffffff"
+                          strokeWidth={2.2}
+                        />
+                      )}
+                    </>
+                  ) : (
+                    <circle
+                      cx={pos.cx}
+                      cy={pos.cy}
+                      r={isSel ? 11.5 : 8.5}
+                      fill={ent.color}
+                      stroke={isSel ? '#ffffff' : '#0b0d10'}
+                      strokeWidth={isSel ? 2.6 : 1.5}
+                    />
+                  )}
                   <text
                     x={pos.cx}
-                    y={pos.cy - 13}
+                    y={pos.cy - (useSprite ? spriteSize / 2 + 4 : 13)}
                     textAnchor="middle"
                     fill="#eceff4"
                     fontSize={9.5}
                     fontWeight={600}
-                    style={{ pointerEvents: 'none' }}
+                    style={{
+                      pointerEvents: 'none',
+                      ...(useSprite ? { paintOrder: 'stroke', stroke: '#0a0c10', strokeWidth: 2.5 } : {}),
+                    }}
                   >
                     {ent.label}
                   </text>
@@ -957,6 +1132,25 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
                 </g>
               );
             })}
+
+            {/* Interactive 2D Axis-Locked Movement Gizmo on Selected Editable Entity */}
+            {!pinMode && !jumpRulerOn && map.editable && selectedEntity && (() => {
+              const col = dragPreview?.id === selectedEntity.id ? dragPreview.col : selectedEntity.col;
+              const row = dragPreview?.id === selectedEntity.id ? dragPreview.row : selectedEntity.row;
+              const pos = cellToSvg(col, row);
+              const isDraggingSel = dragPreview?.id === selectedEntity.id;
+              return (
+                <Gizmo2D
+                  x={pos.cx}
+                  y={pos.cy}
+                  yUp={false}
+                  size={Math.max(32, Math.round(cellPx * 1.15))}
+                  activeAxis={isDraggingSel ? dragPreview.axis : null}
+                  coordLabel={isDraggingSel ? `col ${Math.round(col)}, row ${Math.round(row)}` : undefined}
+                  onAxisPointerDown={(e, axis) => startEntityDrag(e, selectedEntity, axis)}
+                />
+              );
+            })()}
           </svg>
         </CanvasStage>
       </div>

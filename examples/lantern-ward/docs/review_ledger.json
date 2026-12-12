@@ -1,8 +1,16 @@
 {
   "version": 1,
-  "updated_at": "2026-12-12T12:27:28.963Z",
+  "updated_at": "2026-12-12T17:51:39.567Z",
   "tool_feedback": "",
   "general_feedback": "",
+  "last_verify": {
+    "ok": true,
+    "command": "cargo test",
+    "exit_code": 0,
+    "duration_ms": 3352,
+    "summary": "test level_data::tests::dialogue_conditions_and_secret_wall_carving_work ... ok | test level_data::tests::sanctuary_level_and_dialogue_parse_and_reference_valid_assets ... ok | test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s | [Parity",
+    "ran_at": "2026-12-12T17:51:39.567Z"
+  },
   "assets": {
     "assets/audio/crypt_ambience.wav": {
       "sha256": "fb46ebcfc03127e8d24710deed4ac7ed84d0fd9dc45b9620895cb91d00d61c90",

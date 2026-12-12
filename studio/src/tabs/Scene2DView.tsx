@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
+import { Gizmo2D, type GizmoAxis } from '../design/Gizmo2D.tsx';
 import { ObjectPropertyEditor } from '../design/ObjectPropertyEditor.tsx';
 import { useDataFieldContext } from '../design/useDataFieldContext.ts';
 import { SplitInspector } from '../design/SplitInspector.tsx';
@@ -64,7 +65,24 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
   const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
-  const [dragPreview, setDragPreview] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [dragPreview, setDragPreview] = useState<{ id: string; axis: GizmoAxis; x: number; y: number } | null>(null);
+  const [viewMode, setViewMode] = useState<'textured' | 'blueprint'>(() => {
+    try {
+      const saved = window.localStorage.getItem('mise-maker:2d-view-mode');
+      if (saved === 'blueprint' || saved === 'textured') return saved;
+    } catch {
+      // ignore
+    }
+    return 'textured';
+  });
+  const handleSetViewMode = (mode: 'textured' | 'blueprint') => {
+    setViewMode(mode);
+    try {
+      window.localStorage.setItem('mise-maker:2d-view-mode', mode);
+    } catch {
+      // ignore
+    }
+  };
   const svgRef = useRef<SVGSVGElement | null>(null);
   const ctxMenu = useContextMenu();
 
@@ -235,7 +253,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleSave, selectedObject, sceneDoc, snapOn, snapStep, applyTransform]);
 
-  const startDrag = (e: React.PointerEvent, obj: SceneObject) => {
+  const startDrag = (e: React.PointerEvent, obj: SceneObject, axis: GizmoAxis = 'xy') => {
     if (e.button !== 0 || pinMode || !sceneDoc?.editable) return;
     e.stopPropagation();
     setSelected({ kind: 'object', id: obj.id });
@@ -245,15 +263,16 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
     let latestX = origX;
     let latestY = origY;
     let moved = false;
+    setDragPreview({ id: obj.id, axis, x: origX, y: origY });
 
     const onMove = (ev: PointerEvent) => {
       const cur = clientToWorld(ev.clientX, ev.clientY);
       const useSnap = ev.shiftKey ? !snapOn : snapOn;
-      let nx = origX + (cur.x - startWorld.x);
-      let ny = origY + (cur.y - startWorld.y);
+      let nx = axis === 'y' ? origX : origX + (cur.x - startWorld.x);
+      let ny = axis === 'x' ? origY : origY + (cur.y - startWorld.y);
       if (useSnap) {
-        nx = Math.round(nx / snapStep) * snapStep;
-        ny = Math.round(ny / snapStep) * snapStep;
+        if (axis !== 'y') nx = Math.round(nx / snapStep) * snapStep;
+        if (axis !== 'x') ny = Math.round(ny / snapStep) * snapStep;
       } else {
         nx = Math.round(nx);
         ny = Math.round(ny);
@@ -262,7 +281,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
         moved = true;
         latestX = nx;
         latestY = ny;
-        setDragPreview({ id: obj.id, x: nx, y: ny });
+        setDragPreview({ id: obj.id, axis, x: nx, y: ny });
         broadcastLiveTransform(
           {
             file: fileRel,
@@ -312,7 +331,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
               style={{ justifyContent: 'space-between', textAlign: 'left', fontSize: 12 }}
             >
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{opt.label}</span>
-              <span className="pill pill-unreviewed" style={{ fontSize: 9 }}>
+              <span className="pill pill-unreviewed" style={{ fontSize: 9.5, padding: '2px 6px' }}>
                 {opt.kindBadge}
               </span>
             </button>
@@ -386,6 +405,59 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
           >
             Snap {snapOn ? `${snapStep}px` : 'Off'}
           </button>
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              flexShrink: 0,
+              paddingLeft: 6,
+              marginLeft: 2,
+              borderLeft: '1px solid var(--border-subtle)',
+            }}
+          >
+            <span
+              style={{
+                fontSize: 10,
+                textTransform: 'uppercase',
+                letterSpacing: '0.05em',
+                color: 'var(--text-muted)',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              View
+            </span>
+            <div
+              style={{
+                display: 'inline-flex',
+                flexShrink: 0,
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid var(--border-subtle)',
+                overflow: 'hidden',
+              }}
+              role="group"
+              aria-label="2D scene view mode"
+            >
+              <button
+                type="button"
+                data-testid="view-mode-textured"
+                className={viewMode === 'textured' ? 'active' : 'ghost'}
+                onClick={() => handleSetViewMode('textured')}
+                style={{ border: 'none', borderRadius: 0, padding: '3px 8px', fontSize: 11, whiteSpace: 'nowrap' }}
+              >
+                WYSIWYG
+              </button>
+              <button
+                type="button"
+                data-testid="view-mode-blueprint"
+                className={viewMode === 'blueprint' ? 'active' : 'ghost'}
+                onClick={() => handleSetViewMode('blueprint')}
+                style={{ border: 'none', borderRadius: 0, padding: '3px 8px', fontSize: 11, whiteSpace: 'nowrap' }}
+              >
+                Blueprint
+              </button>
+            </div>
+          </span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           {statusMsg && <span style={{ fontSize: 11, color: 'var(--status-approved)' }}>{statusMsg}</span>}
@@ -473,9 +545,34 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                   }}
                   style={{ cursor: pinMode ? 'crosshair' : 'grab' }}
                 >
-                  <circle r={isSel ? 13 : 10} fill={obj.color} stroke={isSel ? '#ffffff' : '#0a0c10'} strokeWidth={isSel ? 2.5 : 1.8} />
-                  <line x1={0} y1={0} x2={14} y2={0} stroke="#ffffff" strokeWidth={1.6} opacity={0.85} />
-                  <text x={0} y={-15} textAnchor="middle" fill="#eceff4" fontSize={11} fontWeight={600}>
+                  {viewMode === 'textured' &&
+                  obj.assetRel &&
+                  /\.(png|jpg|jpeg|webp|gif|svg)$/i.test(obj.assetRel) ? (
+                    <>
+                      <image
+                        href={`/api/files/asset/${obj.assetRel
+                          .replace(/^\/+/, '')
+                          .replace(/^assets\//, '')
+                          .split('/')
+                          .map((seg) => encodeURIComponent(seg))
+                          .join('/')}`}
+                        x={-16 * (obj.scale[0] || 1)}
+                        y={-16 * (obj.scale[1] || 1)}
+                        width={32 * (obj.scale[0] || 1)}
+                        height={32 * (obj.scale[1] || 1)}
+                        style={{ imageRendering: 'pixelated' }}
+                      />
+                      {isSel && (
+                        <circle r={18} fill="none" stroke="#ffffff" strokeWidth={2} />
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <circle r={isSel ? 13 : 10} fill={obj.color} stroke={isSel ? '#ffffff' : '#0a0c10'} strokeWidth={isSel ? 2.5 : 1.8} />
+                      <line x1={0} y1={0} x2={14} y2={0} stroke="#ffffff" strokeWidth={1.6} opacity={0.85} />
+                    </>
+                  )}
+                  <text x={0} y={-18} textAnchor="middle" fill="#eceff4" fontSize={11} fontWeight={600}>
                     {obj.label}
                   </text>
                 </g>
@@ -501,6 +598,22 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                 />
               </g>
             ))}
+
+            {!pinMode && sceneDoc?.editable && selectedObject && (() => {
+              const px = dragPreview?.id === selectedObject.id ? dragPreview.x : selectedObject.position[0];
+              const py = dragPreview?.id === selectedObject.id ? dragPreview.y : selectedObject.position[1];
+              return (
+                <Gizmo2D
+                  x={toSvgX(px)}
+                  y={toSvgY(py)}
+                  yUp={false}
+                  size={44}
+                  activeAxis={dragPreview?.id === selectedObject.id ? dragPreview.axis : null}
+                  coordLabel={dragPreview?.id === selectedObject.id ? `x:${Math.round(px)} y:${Math.round(py)}` : undefined}
+                  onAxisPointerDown={(e, axis) => startDrag(e, selectedObject, axis)}
+                />
+              );
+            })()}
           </svg>
         </CanvasStage>
       </div>

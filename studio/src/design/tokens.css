@@ -333,6 +333,7 @@ textarea:focus:not(:focus-visible) {
 .pill {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   font-size: 10.5px;
   font-weight: 600;
@@ -342,6 +343,8 @@ textarea:focus:not(:focus-visible) {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   line-height: 1.25;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .pill-approved {

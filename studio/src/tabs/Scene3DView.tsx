@@ -825,7 +825,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
               style={{ justifyContent: 'space-between', textAlign: 'left', fontSize: 12 }}
             >
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{opt.label}</span>
-              <span className="pill pill-unreviewed" style={{ fontSize: 9 }}>
+              <span className="pill pill-unreviewed" style={{ fontSize: 9.5, padding: '2px 6px' }}>
                 {opt.kindBadge}
               </span>
             </button>

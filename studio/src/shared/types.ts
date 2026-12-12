@@ -307,6 +307,7 @@ export interface EnemySpawnDef {
   x: number;
   y: number;
   elevation: number;
+  sprite_texture?: string;
 }
 
 export interface PickupDef {
@@ -345,6 +346,7 @@ export interface LevelDef {
   tile_size: number;
   player_spawn: Vec2Def;
   player_radius: number;
+  player_texture?: string;
   rooms: RoomDef[];
   walls: WallRect[];
   gates: ShortcutGateDef[];
@@ -452,6 +454,16 @@ export interface EnemiesFile {
   enemies: EnemyDef[];
 }
 
+export type LiveControlCapability =
+  | 'pause'
+  | 'step_frame'
+  | 'debug_overlays'
+  | 'god_mode'
+  | 'refill_vitals'
+  | 'respawn_enemies'
+  | 'reload_data'
+  | 'follow_player';
+
 export interface MiseDebugState {
   god_mode: boolean;
   show_gizmos: boolean;
@@ -460,6 +472,9 @@ export interface MiseDebugState {
 
 export interface BevySnapshot {
   level_id: string;
+  engine?: string;
+  transport?: 'brp' | 'sse';
+  capabilities?: LiveControlCapability[];
   camera: { x: number; y: number; zoom: number };
   debug?: MiseDebugState;
   player?: {

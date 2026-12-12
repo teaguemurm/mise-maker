@@ -1,7 +1,22 @@
 import type Phaser from 'phaser';
 
+export interface MiseLiveCommand {
+  method: string;
+  params: Record<string, unknown>;
+}
+
+export interface MiseLiveStateReport {
+  engine: string;
+  level_id?: string;
+  paused: boolean;
+  show_gizmos: boolean;
+  god_mode: boolean;
+  capabilities: string[];
+  player?: { x: number; y: number; hp?: number; max_hp?: number };
+}
+
 export interface MiseSceneEvent {
-  type: 'transform' | 'data_saved';
+  type: 'transform' | 'data_saved' | 'live_command';
   file?: string;
   entityId?: string;
   kind?: string;
@@ -9,18 +24,22 @@ export interface MiseSceneEvent {
   row?: number;
   position?: number[];
   props?: Record<string, unknown>;
+  method?: string;
+  params?: Record<string, unknown>;
 }
 
 export interface MiseBridgeOptions {
   game: Phaser.Game;
   namePrefix?: string;
   getMeta: () => Record<string, unknown>;
+  getLiveState?: () => MiseLiveStateReport;
   onToast?: (msg: string) => void;
   onLiveBadge?: (connected: boolean) => void;
   isPaused?: () => boolean;
   onPauseToggle?: (paused: boolean) => void;
   onLiveTransform?: (ev: MiseSceneEvent) => void;
   onDataSaved?: (ev: MiseSceneEvent) => void;
+  onLiveCommand?: (cmd: MiseLiveCommand) => void;
 }
 
 export function resolveMiseApiUrl(): string {
@@ -38,6 +57,7 @@ export function resolveMiseApiUrl(): string {
 export function attachMiseBridge(opts: MiseBridgeOptions): {
   capture: (paused: boolean) => void;
   recordFrameMs: (frameMs: number) => void;
+  pushLiveState: () => void;
   reportError: (message: string, source?: string, stack?: string, level?: 'error' | 'warn') => void;
   dispose: () => void;
 } {
@@ -170,21 +190,44 @@ export function attachMiseBridge(opts: MiseBridgeOptions): {
   };
   window.addEventListener('keydown', onKeyDown);
 
+  const pushLiveState = () => {
+    if (!opts.getLiveState) return;
+    void fetch(`${apiUrl}/api/game/live-state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(opts.getLiveState()),
+    }).catch(() => {
+      // sidecar offline — ignore
+    });
+  };
+
   let es: EventSource | null = null;
+  let liveHeartbeat: number | null = null;
   if (typeof EventSource !== 'undefined') {
     try {
       es = new EventSource(`${apiUrl}/api/scene/events`);
-      es.onopen = () => opts.onLiveBadge?.(true);
+      es.onopen = () => {
+        opts.onLiveBadge?.(true);
+        pushLiveState();
+      };
       es.onerror = () => opts.onLiveBadge?.(false);
       es.onmessage = (raw) => {
         try {
           const msg = JSON.parse(raw.data) as MiseSceneEvent;
           if (msg.type === 'transform') opts.onLiveTransform?.(msg);
           if (msg.type === 'data_saved') opts.onDataSaved?.(msg);
+          if (msg.type === 'live_command' && msg.method) {
+            opts.onLiveCommand?.({ method: msg.method, params: msg.params || {} });
+            pushLiveState();
+          }
         } catch {
           // ignore malformed SSE payloads
         }
       };
+      if (opts.getLiveState) {
+        pushLiveState();
+        liveHeartbeat = window.setInterval(pushLiveState, 4000);
+      }
     } catch {
       opts.onLiveBadge?.(false);
     }
@@ -214,6 +257,7 @@ export function attachMiseBridge(opts: MiseBridgeOptions): {
   return {
     capture,
     recordFrameMs,
+    pushLiveState,
     reportError: (message, source = 'game', stack, level = 'error') =>
       enqueueLog({ level, source, message, stack }),
     dispose: () => {
@@ -221,6 +265,7 @@ export function attachMiseBridge(opts: MiseBridgeOptions): {
       window.removeEventListener('error', onWindowError, true);
       window.removeEventListener('unhandledrejection', onUnhandledRejection);
       if (logFlushTimer !== null) window.clearTimeout(logFlushTimer);
+      if (liveHeartbeat !== null) window.clearInterval(liveHeartbeat);
       es?.close();
     },
   };

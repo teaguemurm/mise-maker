@@ -4,6 +4,7 @@
   "tile_size": 32,
   "player_spawn": { "x": 112, "y": 240 },
   "player_radius": 12,
+  "player_texture": "textures/explorer.png",
   "rooms": [
     {
       "id": "hearth_room",
@@ -85,7 +86,7 @@
     { "id": "torch_vault", "x": 640, "y": 240, "radius": 160, "intensity": 1.25, "color": [0.42, 0.88, 0.96], "flicker_hz": 3.2, "texture": "portraits/relic_lantern.png" }
   ],
   "spawns": [
-    { "id": "guard_nave_patrol", "enemy_id": "sanctuary_guard", "room_id": "outer_nave", "x": 384, "y": 240, "elevation": 0 }
+    { "id": "guard_nave_patrol", "enemy_id": "sanctuary_guard", "room_id": "outer_nave", "x": 384, "y": 240, "elevation": 0, "sprite_texture": "textures/guard.png" }
   ],
   "npcs": [
     {

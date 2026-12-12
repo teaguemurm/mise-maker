@@ -716,6 +716,35 @@ function applyLiveTransform(msg: MiseSceneEvent): void {
   showToast(`Live sync: ${msg.entityId}`);
 }
 
+let livePaused = false;
+let liveStepFrames = 0;
+let liveGodMode = false;
+let liveShowGizmos = false;
+const debugOverlayGroup = new THREE.Group(); // @mise-fx
+debugOverlayGroup.visible = false;
+scene.add(debugOverlayGroup);
+
+function rebuildDebugOverlays(): void {
+  while (debugOverlayGroup.children.length > 0) {
+    debugOverlayGroup.remove(debugOverlayGroup.children[0]);
+  }
+  const ringGeo = new THREE.RingGeometry(Math.max(0.4, orcPatrolRadius * 0.63), orcPatrolRadius * 0.67, 32); // @mise-fx
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0x4ecdc4, side: THREE.DoubleSide, transparent: true, opacity: 0.75 }); // @mise-fx
+  const patrolRing = new THREE.Mesh(ringGeo, ringMat); // @mise-fx
+  patrolRing.rotation.x = -Math.PI / 2;
+  patrolRing.position.set(orcHome.x, 0.08, orcHome.z);
+  debugOverlayGroup.add(patrolRing);
+
+  const heroRingGeo = new THREE.RingGeometry(HERO_RADIUS - 0.03, HERO_RADIUS + 0.03, 24); // @mise-fx
+  const heroRingMat = new THREE.MeshBasicMaterial({ color: 0xf4c430, side: THREE.DoubleSide }); // @mise-fx
+  const heroRing = new THREE.Mesh(heroRingGeo, heroRingMat); // @mise-fx
+  heroRing.name = 'hero_collider_ring';
+  heroRing.rotation.x = -Math.PI / 2;
+  heroRing.position.y = 0.09;
+  debugOverlayGroup.add(heroRing);
+  debugOverlayGroup.visible = liveShowGizmos;
+}
+
 const bridge = attachMiseBridge({
   renderer,
   scene,
@@ -734,6 +763,32 @@ const bridge = attachMiseBridge({
     },
     player: heroGroup ? { x: Number(heroGroup.position.x.toFixed(2)), y: Number(heroGroup.position.z.toFixed(2)) } : undefined,
   }),
+  getLiveState: () => ({
+    engine: 'three',
+    level_id: sceneData?.id || 'courtyard',
+    paused: livePaused,
+    show_gizmos: liveShowGizmos,
+    god_mode: liveGodMode,
+    capabilities: [
+      'pause',
+      'step_frame',
+      'debug_overlays',
+      'god_mode',
+      'refill_vitals',
+      'respawn_enemies',
+      'follow_player',
+      'reload_data',
+    ],
+    player: heroGroup
+      ? {
+          x: Number(heroGroup.position.x.toFixed(2)),
+          y: Number(heroGroup.position.z.toFixed(2)),
+          hp: heroHp,
+          max_hp: heroMaxHp,
+        }
+      : undefined,
+    camera: { x: Number(camera.position.x.toFixed(2)), y: Number(camera.position.z.toFixed(2)), zoom: 1 },
+  }),
   onToast: showToast,
   onLiveBadge: (connected) => {
     if (!liveBadgeEl) return;
@@ -742,6 +797,46 @@ const bridge = attachMiseBridge({
   },
   onLiveTransform: applyLiveTransform,
   onDataSaved: () => void loadSceneFromDisk(),
+  onLiveCommand: ({ method, params }) => {
+    if (method === 'mise/set_debug') {
+      if (typeof params.paused === 'boolean') livePaused = params.paused;
+      if (typeof params.god_mode === 'boolean') liveGodMode = params.god_mode;
+      if (typeof params.show_gizmos === 'boolean') {
+        liveShowGizmos = params.show_gizmos;
+        rebuildDebugOverlays();
+      }
+      showToast(
+        livePaused ? 'Paused via Mise Maker' : liveGodMode ? 'Invincible mode active' : liveShowGizmos ? 'Debug overlays ON' : 'Live debug updated'
+      );
+    } else if (method === 'mise/step_frame') {
+      livePaused = true;
+      liveStepFrames += Math.max(1, Number(params.frames ?? 1) || 1);
+      showToast('Stepped +1 frame');
+    } else if (method === 'mise/refill_vitals') {
+      heroHp = heroMaxHp;
+      if (gameOutcome === 'defeat') {
+        gameOutcome = 'playing';
+        if (modalBackdropEl) modalBackdropEl.style.display = 'none';
+      }
+      updateHud();
+      showToast('Health refilled!');
+    } else if (method === 'mise/respawn_enemies') {
+      orcHp = orcMaxHp;
+      orcAlive = true;
+      if (orcGroup) {
+        orcGroup.visible = true;
+        orcGroup.position.copy(orcHome);
+        playAnim(orcActor, 'idle', true);
+      }
+      showToast('Courtyard Sentry respawned');
+    } else if (method === 'mise/teleport_camera' && params.follow_player) {
+      followCamEnabled = true;
+      if (btnCamEl) btnCamEl.textContent = 'Follow Cam';
+      showToast('Camera: Follow Hero');
+    } else if (method === 'mise/reload_data') {
+      void loadSceneFromDisk();
+    }
+  },
 });
 
 function triggerHeroAttack(): void {
@@ -944,8 +1039,21 @@ function animate(now: number): void {
   requestAnimationFrame(animate);
   const deltaMs = now - last;
   bridge.recordFrameMs(deltaMs);
-  let dt = Math.min(0.05, deltaMs / 1000);
   last = now;
+
+  if (livePaused) {
+    if (liveStepFrames <= 0) {
+      renderer.render(scene, camera);
+      return;
+    }
+    liveStepFrames -= 1;
+  }
+
+  let dt = livePaused ? 1 / 60 : Math.min(0.05, deltaMs / 1000);
+  if (liveShowGizmos && heroGroup) {
+    const hr = debugOverlayGroup.getObjectByName('hero_collider_ring');
+    if (hr) hr.position.set(heroGroup.position.x, 0.09, heroGroup.position.z);
+  }
 
   if (hitStopTimer > 0) {
     hitStopTimer -= dt;
@@ -1114,7 +1222,7 @@ function animate(now: number): void {
       } else if (orcAttackCooldown <= 0) {
         orcAttackCooldown = 1.25;
         playAnim(orcActor, 'attack-melee-right', false, 0.45);
-        if (heroInvulnTimer <= 0) {
+        if (heroInvulnTimer <= 0 && !liveGodMode) {
           heroHp = Math.max(0, heroHp - 1);
           heroInvulnTimer = 1.15;
           camShakeTimer = 0.22;

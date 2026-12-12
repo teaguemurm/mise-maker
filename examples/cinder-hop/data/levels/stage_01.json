@@ -5,10 +5,10 @@
   "width": 24,
   "height": 13,
   "legend": {
-    "1": { "label": "Grass Ground", "color": "#3fb950" },
-    "2": { "label": "Earth Fill", "color": "#8b5a3c" },
-    "3": { "label": "Amber Platform", "color": "#d9924c" },
-    "4": { "label": "Iron Spikes", "color": "#f85149" }
+    "1": { "label": "Grass Ground", "color": "#3fb950", "texture": "textures/grass_tile.png" },
+    "2": { "label": "Earth Fill", "color": "#8b5a3c", "texture": "textures/stone_tile.png" },
+    "3": { "label": "Amber Platform", "color": "#d9924c", "texture": "textures/platform_tile.png" },
+    "4": { "label": "Iron Spikes", "color": "#f85149", "texture": "textures/spikes.png" }
   },
   "layers": [
     {
@@ -31,8 +31,8 @@
     }
   ],
   "entities": [
-    { "id": "spawn_player", "kind": "spawn", "label": "Player Start", "col": 2, "row": 10 },
-    { "id": "ash_knight_1", "kind": "enemy", "label": "Ash Patrol", "col": 15, "row": 10 },
-    { "id": "cinder_shrine", "kind": "goal", "label": "Cinder Shrine", "col": 21, "row": 10 }
+    { "id": "spawn_player", "kind": "spawn", "label": "Player Start", "col": 2, "row": 10, "sprite": "sprites/hero_sheet.png", "frameWidth": 24, "frameHeight": 24 },
+    { "id": "ash_knight_1", "kind": "enemy", "label": "Ash Patrol", "col": 15, "row": 10, "sprite": "sprites/knight_sheet.png", "frameWidth": 24, "frameHeight": 24 },
+    { "id": "cinder_shrine", "kind": "goal", "label": "Cinder Shrine", "col": 21, "row": 10, "sprite": "textures/cinder_shrine.png" }
   ]
 }

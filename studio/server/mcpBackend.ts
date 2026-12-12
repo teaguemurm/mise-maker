@@ -253,6 +253,7 @@ export interface InProcessSidecarHandles {
   switchProject: (gameDir: string) => Promise<{ config: StudioConfig; projects: ProjectsListPayload }>;
   broadcastCaptureUpdate: (rel: string) => void;
   broadcastLedgerUpdate?: () => void;
+  dispatchLiveRpc?: (method: string, params?: unknown) => Promise<BrpProxyResponse>;
   apiPort: number;
 }
 
@@ -450,6 +451,9 @@ export class InProcessSidecarBackend implements McpBackend {
   }
 
   async liveRpc(method: string, params?: unknown) {
+    if (this.h.dispatchLiveRpc) {
+      return this.h.dispatchLiveRpc(method, params);
+    }
     const ctx = this.requireCtx();
     return callBevyRemote(ctx, method, params);
   }

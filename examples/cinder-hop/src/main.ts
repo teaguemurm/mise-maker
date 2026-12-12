@@ -113,6 +113,10 @@ class CinderHopScene extends Phaser.Scene {
   private shrineY = 320;
   private shrineReached = false;
   private paused = false;
+  private stepFrames = 0;
+  private godMode = false;
+  private showGizmos = false;
+  private debugGraphic?: Phaser.GameObjects.Graphics;
 
   private bolts: Array<{ sprite: Phaser.GameObjects.Arc; vx: number; life: number }> = [];
   private keys!: {
@@ -249,6 +253,20 @@ class CinderHopScene extends Phaser.Scene {
     this.vx = 0;
     this.vy = 0;
     this.applyStageEntities();
+    if (!this.debugGraphic) {
+      this.debugGraphic = this.add.graphics().setDepth(99);
+    }
+    this.debugGraphic.clear();
+    if (this.showGizmos) {
+      this.debugGraphic.lineStyle(1.5, 0xf4c430, 0.9);
+      this.debugGraphic.strokeRect(this.px - 10, this.py - 26, 20, 26);
+      if (this.knightHp > 0) {
+        this.debugGraphic.lineStyle(1.5, 0x4ecdc4, 0.85);
+        this.debugGraphic.strokeRect(this.knightX - 11, this.knightY - 26, 22, 26);
+        this.debugGraphic.lineBetween(this.knightBaseX - 64, this.knightY - 2, this.knightBaseX + 64, this.knightY - 2);
+      }
+    }
+
     this.updateHudText();
   }
 
@@ -382,6 +400,54 @@ class CinderHopScene extends Phaser.Scene {
     }
   }
 
+  public getLiveState() {
+    return {
+      engine: 'phaser',
+      level_id: this.stage?.id || 'stage_01',
+      paused: this.paused,
+      show_gizmos: this.showGizmos,
+      god_mode: this.godMode,
+      capabilities: [
+        'pause',
+        'step_frame',
+        'debug_overlays',
+        'god_mode',
+        'refill_vitals',
+        'respawn_enemies',
+        'reload_data',
+      ],
+      player: { x: Math.round(this.px), y: Math.round(this.py), hp: this.heroHp, max_hp: 100 },
+    };
+  }
+
+  public applyLiveCommand(method: string, params: Record<string, unknown>): void {
+    if (method === 'mise/set_debug') {
+      if (typeof params.paused === 'boolean') this.paused = params.paused;
+      if (typeof params.god_mode === 'boolean') this.godMode = params.god_mode;
+      if (typeof params.show_gizmos === 'boolean') this.showGizmos = params.show_gizmos;
+      showToast(
+        this.paused ? 'Paused via Mise Maker' : this.godMode ? 'Invincible mode ON' : this.showGizmos ? 'Debug hitboxes ON' : 'Live debug updated'
+      );
+      this.updateHudText();
+    } else if (method === 'mise/step_frame') {
+      this.paused = true;
+      this.stepFrames += Math.max(1, Number(params.frames ?? 1) || 1);
+      showToast('Stepped +1 frame');
+    } else if (method === 'mise/refill_vitals') {
+      this.heroHp = 100;
+      this.updateHudText();
+      showToast('Hero HP refilled (100/100)');
+    } else if (method === 'mise/respawn_enemies') {
+      this.knightHp = 60;
+      this.knightX = this.knightBaseX;
+      this.knight?.setVisible(true).setPosition(this.knightX, this.knightY);
+      this.updateHudText();
+      showToast('Ash Patrol respawned');
+    } else if (method === 'mise/reload_data') {
+      void this.reloadData();
+    }
+  }
+
   private isSolid(col: number, row: number): number {
     if (!this.stage) return 0;
     const grid = this.stage.layers[0]?.grid;
@@ -394,9 +460,12 @@ class CinderHopScene extends Phaser.Scene {
     if (Phaser.Input.Keyboard.JustDown(this.keys.r)) {
       void this.reloadData();
     }
-    if (this.paused) return;
+    if (this.paused) {
+      if (this.stepFrames <= 0) return;
+      this.stepFrames -= 1;
+    }
 
-    const dt = Math.min(0.05, deltaMs / 1000);
+    const dt = this.paused ? 1 / 60 : Math.min(0.05, deltaMs / 1000);
     const ts = this.stage?.tileSize || 32;
     const mv = this.movement;
 
@@ -465,7 +534,7 @@ class CinderHopScene extends Phaser.Scene {
       this.py = footRow * ts;
       this.vy = 0;
       this.onGround = true;
-    } else if (tile === 4) {
+    } else if (tile === 4 && !this.godMode) {
       this.heroHp = Math.max(0, this.heroHp - 20);
       if (this.cache.audio.exists('sfx_hit')) this.sound.play('sfx_hit', { volume: 0.45 });
       if (this.heroHp <= 0) {
@@ -555,6 +624,20 @@ class CinderHopScene extends Phaser.Scene {
       if (this.hero.anims.currentAnim?.key !== targetAnim) this.hero.play(targetAnim);
     }
 
+    if (!this.debugGraphic) {
+      this.debugGraphic = this.add.graphics().setDepth(99);
+    }
+    this.debugGraphic.clear();
+    if (this.showGizmos) {
+      this.debugGraphic.lineStyle(1.5, 0xf4c430, 0.9);
+      this.debugGraphic.strokeRect(this.px - 10, this.py - 26, 20, 26);
+      if (this.knightHp > 0) {
+        this.debugGraphic.lineStyle(1.5, 0x4ecdc4, 0.85);
+        this.debugGraphic.strokeRect(this.knightX - 11, this.knightY - 26, 22, 26);
+        this.debugGraphic.lineBetween(this.knightBaseX - 64, this.knightY - 2, this.knightBaseX + 64, this.knightY - 2);
+      }
+    }
+
     this.updateHudText();
   }
 }
@@ -574,6 +657,7 @@ const bridge = attachMiseBridge({
   game,
   namePrefix: 'cinder_hop',
   getMeta: () => scene.getSnapshotMeta(),
+  getLiveState: () => scene.getLiveState(),
   onToast: showToast,
   onLiveBadge: (connected) => {
     if (!liveBadgeEl) return;
@@ -584,6 +668,7 @@ const bridge = attachMiseBridge({
   onPauseToggle: (paused) => scene.setPaused(paused),
   onLiveTransform: (ev) => scene.applyLiveTransform(ev),
   onDataSaved: () => void scene.reloadData(),
+  onLiveCommand: ({ method, params }) => scene.applyLiveCommand(method, params),
 });
 
 scene.onFrameSample = (ms) => bridge.recordFrameMs(ms);

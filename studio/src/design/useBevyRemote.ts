@@ -53,8 +53,13 @@ export function useBevyRemote(pollIntervalMs = 1500): BevyRemoteApi {
   const refreshTelemetry = useCallback(async () => {
     try {
       const res = await callRpc('mise/get_telemetry');
-      if (res.connected && !res.error && res.result) {
-        setTelemetry(res.result as PlaytestTelemetryData);
+      const raw = res.result as Partial<PlaytestTelemetryData> | undefined;
+      if (res.connected && !res.error && raw && Array.isArray(raw.breadcrumbs) && Array.isArray(raw.events)) {
+        setTelemetry({
+          breadcrumbs: raw.breadcrumbs,
+          events: raw.events,
+          room_dwell_secs: raw.room_dwell_secs || {},
+        });
       }
     } catch {
       // keep last recorded telemetry visible even after game window closes

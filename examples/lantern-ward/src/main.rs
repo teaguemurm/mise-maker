@@ -351,6 +351,7 @@ fn main() {
         .add_systems(
             Update,
             (
+                process_live_commands,
                 handle_dialogue_input,
                 move_player_and_lantern,
                 update_guards_and_stealth,
@@ -1567,7 +1568,7 @@ fn update_guards_and_stealth(
         }
     }
 
-    if in_sight {
+    if in_sight && !bridge.god_mode {
         state.detection_meter = (state.detection_meter + dt * 1.85).min(1.0);
     } else {
         state.detection_meter = (state.detection_meter - dt * 1.1).max(0.0);
@@ -1605,6 +1606,82 @@ fn update_guards_and_stealth(
         state.banner_message =
             "Spotted by the Sanctuary Guard! Hold [Shift] to hood your lantern, or [R] to retry undetected.".into();
         state.banner_timer = 4.2;
+    }
+}
+
+fn process_live_commands(
+    mut bridge: ResMut<MiseBridgeState>,
+    mut state: ResMut<SanctuaryState>,
+    mut guard_q: Query<(&mut Transform, &mut GuardPatrol), Without<PlayerTag>>,
+    player_q: Query<&Transform, With<PlayerTag>>,
+    mut gizmos: Gizmos,
+) {
+    let cmds = bridge.drain_commands();
+    let player_pos = player_q.get_single().ok().map(|t| t.translation.truncate());
+    for cmd in cmds {
+        match cmd.method.as_str() {
+            "mise/set_debug" => {
+                if let Some(p) = cmd.params.get("paused").and_then(|v| v.as_bool()) {
+                    bridge.paused = p;
+                }
+                if let Some(g) = cmd.params.get("show_gizmos").and_then(|v| v.as_bool()) {
+                    bridge.show_gizmos = g;
+                }
+                if let Some(gm) = cmd.params.get("god_mode").and_then(|v| v.as_bool()) {
+                    bridge.god_mode = gm;
+                }
+                state.banner_message = if bridge.paused {
+                    "Paused via Mise Maker".into()
+                } else if bridge.god_mode {
+                    "Invincible (stealth cloak) ON".into()
+                } else if bridge.show_gizmos {
+                    "Debug overlays ON".into()
+                } else {
+                    "Live debug updated".into()
+                };
+                state.banner_timer = 2.2;
+                bridge.push_live_state(player_pos);
+            }
+            "mise/step_frame" => {
+                bridge.paused = true;
+                let n = cmd.params.get("frames").and_then(|v| v.as_u64()).unwrap_or(1) as u32;
+                bridge.step_frames = bridge.step_frames.saturating_add(n.max(1));
+                bridge.push_live_state(player_pos);
+            }
+            "mise/refill_vitals" => {
+                state.detection_meter = 0.0;
+                state.alert_flash_timer = 0.0;
+                state.banner_message = "Detection meter cleared!".into();
+                state.banner_timer = 2.0;
+            }
+            "mise/respawn_enemies" => {
+                for (mut gtf, mut patrol) in &mut guard_q {
+                    gtf.translation.y = patrol.base_y;
+                    patrol.dir = 1.0;
+                    patrol.pause_timer = 0.0;
+                }
+                state.detection_meter = 0.0;
+                state.banner_message = "Sanctuary Guard reset".into();
+                state.banner_timer = 2.0;
+            }
+            "mise/reload_data" => {
+                if let Ok(reloaded) = load_sanctuary_level() {
+                    state.level = reloaded;
+                    state.banner_message = "Reloaded sanctuary.json".into();
+                    state.banner_timer = 2.0;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if bridge.show_gizmos {
+        if let Some(pp) = player_pos {
+            gizmos.circle_2d(pp, state.level.player_radius + 4.0, Color::srgb(0.96, 0.77, 0.19));
+        }
+        for (gtf, _) in &guard_q {
+            gizmos.circle_2d(gtf.translation.truncate(), 74.0, Color::srgba(0.31, 0.80, 0.77, 0.7));
+        }
     }
 }
 

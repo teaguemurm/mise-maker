@@ -35,6 +35,9 @@ public sealed class HexboundGame : Game
     private int _hoveredCardIndex = -1;
 
     private bool _paused;
+    private int _stepFrames;
+    private bool _showDebugOverlay;
+    private bool _godMode;
     private bool _pendingCapture;
     private bool _pendingCapturePaused;
     private readonly bool _captureViewsMode;
@@ -227,6 +230,7 @@ public sealed class HexboundGame : Game
         var dt = MathF.Min(0.05f, (float)gameTime.ElapsedGameTime.TotalSeconds);
         _elapsed += dt;
         _bridge.RecordFrameMs(gameTime.ElapsedGameTime.TotalMilliseconds, gameTime.TotalGameTime.TotalSeconds, _engine.Board.Id);
+        _bridge.PushLiveState(_paused, _showDebugOverlay, _godMode, gameTime.TotalGameTime.TotalSeconds, _engine.Board.Id);
 
         if (_captureViewsMode)
         {
@@ -248,6 +252,33 @@ public sealed class HexboundGame : Game
             if (ev.Type == "data_saved")
             {
                 ReloadData();
+            }
+            else if (ev.Type == "live_command" && !string.IsNullOrEmpty(ev.Method))
+            {
+                if (ev.Method == "mise/set_debug")
+                {
+                    if (ev.Paused.HasValue) _paused = ev.Paused.Value;
+                    if (ev.ShowGizmos.HasValue) _showDebugOverlay = ev.ShowGizmos.Value;
+                    if (ev.GodMode.HasValue) _godMode = ev.GodMode.Value;
+                    ShowToast(_paused ? "Paused via Mise Maker" : _godMode ? "Invincible allies ON" : _showDebugOverlay ? "Debug overlays ON" : "Live debug updated");
+                }
+                else if (ev.Method == "mise/step_frame")
+                {
+                    _paused = true;
+                    _stepFrames += Math.Max(1, ev.Frames ?? 1);
+                    ShowToast("Stepped +1 frame");
+                }
+                else if (ev.Method == "mise/refill_vitals")
+                {
+                    foreach (var u in _engine.Units.Where(x => x.IsAlly && x.Alive)) u.Hp = u.MaxHp;
+                    ShowToast("Allied squad healed");
+                }
+                else if (ev.Method is "mise/respawn_enemies" or "mise/reload_data")
+                {
+                    ReloadData();
+                    ShowToast($"Reset encounter: {_engine.Board.Name}");
+                }
+                _bridge.PushLiveState(_paused, _showDebugOverlay, _godMode, gameTime.TotalGameTime.TotalSeconds, _engine.Board.Id, force: true);
             }
             else if (ev.Type == "transform" && !string.IsNullOrEmpty(ev.EntityId))
             {
@@ -290,8 +321,18 @@ public sealed class HexboundGame : Game
 
         UpdateHoverState(mouse.X, mouse.Y);
 
-        if (!_paused)
+        var shouldTick = !_paused;
+        if (_paused && _stepFrames > 0)
         {
+            _stepFrames--;
+            shouldTick = true;
+        }
+        if (shouldTick)
+        {
+            if (_godMode)
+            {
+                foreach (var u in _engine.Units.Where(x => x.IsAlly && x.Alive)) u.Hp = u.MaxHp;
+            }
             UpdateVfx(dt);
 
             if (_enemyTurnActive)
