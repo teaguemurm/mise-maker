@@ -1,55 +1,128 @@
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
 import { STUDIO_ROOT, tryResolveGameDir } from './config.ts';
 
-const extraArgs = process.argv.slice(2);
-const gameDir = tryResolveGameDir(extraArgs);
-const env: NodeJS.ProcessEnv = { ...process.env };
-const sidecarArgs = [
-  '--watch-path=server',
-  '--watch-path=src/shared',
-  '--watch-preserve-output',
-  '--experimental-strip-types',
-  'server/index.ts',
-];
-
-if (gameDir) {
-  env.STUDIO_GAME_DIR = gameDir;
-  sidecarArgs.push('--game-dir', gameDir);
-  console.log(`[mise-maker] Launching Studio for game: ${gameDir}`);
-} else {
-  delete env.STUDIO_GAME_DIR;
-  console.log('[mise-maker] Starting in launcher mode (no active project yet) -> http://127.0.0.1:5173');
-}
-
-const sidecar = spawn(
-  process.execPath,
-  sidecarArgs,
-  { cwd: STUDIO_ROOT, env, stdio: 'inherit' }
-);
-
-const viteBin = `${STUDIO_ROOT}/node_modules/.bin/vite`;
-const ui = spawn(viteBin, ['--host', '127.0.0.1'], {
-  cwd: STUDIO_ROOT,
-  env,
-  stdio: 'inherit',
-});
-
-function shutdown() {
-  sidecar.kill('SIGTERM');
-  ui.kill('SIGTERM');
-  process.exit(0);
-}
-
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
-
-sidecar.on('exit', (code) => {
-  if (code && code !== 0) {
-    ui.kill('SIGTERM');
-    process.exit(code);
+function checkNodeVersion(): void {
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  if (major < 22 || (major === 22 && minor < 6)) {
+    console.error(
+      `[mise-maker] Node.js >= 22.6.0 is required (found v${process.versions.node}). Please upgrade Node.js and retry.`
+    );
+    process.exit(1);
   }
-});
-ui.on('exit', (code) => {
-  sidecar.kill('SIGTERM');
-  process.exit(code ?? 0);
-});
+}
+
+function isPortAvailable(port: number, host = '127.0.0.1'): Promise<boolean> {
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.once('error', () => resolve(false));
+    srv.once('listening', () => {
+      srv.close(() => resolve(true));
+    });
+    srv.listen(port, host);
+  });
+}
+
+async function isMiseSidecarHealthy(port: number): Promise<boolean> {
+  try {
+    const resp = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1200) });
+    if (!resp.ok) return false;
+    const json = (await resp.json()) as { ok?: boolean };
+    return Boolean(json.ok);
+  } catch {
+    return false;
+  }
+}
+
+async function main(): Promise<void> {
+  checkNodeVersion();
+
+  const viteJs = path.join(STUDIO_ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
+  if (!fs.existsSync(viteJs)) {
+    console.error('[mise-maker] Dependencies are not installed yet.');
+    console.error('Run this first:\n\n  npm run setup\n');
+    process.exit(1);
+  }
+
+  const apiPort = Number(process.env.STUDIO_API_PORT || 4174);
+  const uiPort = Number(process.env.VITE_PORT || 5173);
+
+  const apiFree = await isPortAvailable(apiPort);
+  const uiFree = await isPortAvailable(uiPort);
+  if (!apiFree || !uiFree) {
+    if (await isMiseSidecarHealthy(apiPort)) {
+      console.log(`[mise-maker] Already running!`);
+      console.log(`  Studio UI : http://127.0.0.1:${uiPort}`);
+      console.log(`  Local MCP : http://127.0.0.1:${apiPort}/mcp`);
+      process.exit(0);
+    }
+    const busyPort = !apiFree ? apiPort : uiPort;
+    console.error(
+      `[mise-maker] Port ${busyPort} is already in use by another process. Free port ${busyPort} or set STUDIO_API_PORT / VITE_PORT.`
+    );
+    process.exit(1);
+  }
+
+  const extraArgs = process.argv.slice(2);
+  const gameDir = tryResolveGameDir(extraArgs);
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  const sidecarArgs = [
+    '--watch-path=server',
+    '--watch-path=src/shared',
+    '--watch-preserve-output',
+    '--experimental-strip-types',
+    'server/index.ts',
+  ];
+
+  if (gameDir) {
+    env.STUDIO_GAME_DIR = gameDir;
+    sidecarArgs.push('--game-dir', gameDir);
+  } else {
+    delete env.STUDIO_GAME_DIR;
+  }
+
+  console.log('');
+  console.log('  Mise Maker Studio');
+  console.log(`  ├─ Studio UI  : http://127.0.0.1:${uiPort}`);
+  console.log(`  ├─ Sidecar API: http://127.0.0.1:${apiPort}`);
+  console.log(`  ├─ Local MCP  : http://127.0.0.1:${apiPort}/mcp`);
+  console.log(`  └─ Project    : ${gameDir || 'Welcome Launcher'}`);
+  console.log('');
+
+  const sidecar = spawn(process.execPath, sidecarArgs, {
+    cwd: STUDIO_ROOT,
+    env,
+    stdio: 'inherit',
+  });
+
+  // Spawn Vite via node + vite.js so macOS, Linux, and Windows all work identically
+  const ui = spawn(process.execPath, [viteJs, '--host', '127.0.0.1', '--port', String(uiPort)], {
+    cwd: STUDIO_ROOT,
+    env,
+    stdio: 'inherit',
+  });
+
+  function shutdown() {
+    sidecar.kill('SIGTERM');
+    ui.kill('SIGTERM');
+    process.exit(0);
+  }
+
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+
+  sidecar.on('exit', (code) => {
+    if (code && code !== 0) {
+      ui.kill('SIGTERM');
+      process.exit(code);
+    }
+  });
+  ui.on('exit', (code) => {
+    sidecar.kill('SIGTERM');
+    process.exit(code ?? 0);
+  });
+}
+
+void main();

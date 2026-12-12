@@ -1,14 +1,21 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { callBevyRemote } from './bevyProxy.ts';
 import {
+  archiveCaptureSession,
   CaptureWatcher,
+  countArchivedSessions,
   deleteCaptureBundle,
+  getActiveCaptureSession,
   ingestPlaytestCapture,
   listRichCaptures,
   removeCropPngSafe,
   saveCropPng,
   snapLiveCapture,
+  startCaptureSession,
+  summarizeCaptureSessions,
 } from './captures.ts';
 import { getChangesSummary } from './changes.ts';
 import { runAllowlistedCommand } from './commands.ts';
@@ -162,6 +169,54 @@ function broadcastSceneEvent(event: Record<string, unknown>) {
   }
 }
 
+// Lightweight data/ watcher for external-edit conflict detection in Tuning, Narrative & World/Scene
+const recentStudioDataWrites = new Map<string, number>();
+let dataDirWatcher: fs.FSWatcher | null = null;
+const dataChangeTimers = new Map<string, NodeJS.Timeout>();
+
+function markStudioDataWrite(relPath: string): void {
+  const norm = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+  recentStudioDataWrites.set(norm, Date.now());
+}
+
+function rebindDataDirWatcher(nextCtx: ResolvedStudioContext | null): void {
+  for (const t of dataChangeTimers.values()) clearTimeout(t);
+  dataChangeTimers.clear();
+  try {
+    dataDirWatcher?.close();
+  } catch {
+    // ignore
+  }
+  dataDirWatcher = null;
+  if (!nextCtx || !fs.existsSync(nextCtx.dataDir)) return;
+  const handleChange = (_event: string, fileName: string | Buffer | null) => {
+    if (!fileName) return;
+    const rel = String(fileName).replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!rel || rel.startsWith('.') || rel.endsWith('.tmp')) return;
+    const lastStudioWrite = recentStudioDataWrites.get(rel);
+    if (lastStudioWrite && Date.now() - lastStudioWrite < 750) return;
+    const prev = dataChangeTimers.get(rel);
+    if (prev) clearTimeout(prev);
+    dataChangeTimers.set(
+      rel,
+      setTimeout(() => {
+        dataChangeTimers.delete(rel);
+        broadcastSceneEvent({ type: 'external_file_changed', path: rel, ts: Date.now() });
+      }, 220)
+    );
+  };
+  try {
+    dataDirWatcher = fs.watch(nextCtx.dataDir, { persistent: false, recursive: true }, handleChange);
+  } catch {
+    try {
+      dataDirWatcher = fs.watch(nextCtx.dataDir, { persistent: false }, handleChange);
+    } catch {
+      // ignore watcher unavailability
+    }
+  }
+}
+rebindDataDirWatcher(ctx);
+
 type WebCaptureWaiter = (result: { ok: true; rel: string; meta: CaptureMeta | null }) => void;
 const pendingWebCaptureWaiters: WebCaptureWaiter[] = [];
 
@@ -227,7 +282,20 @@ interface LiveGameBridgeState {
     weapon: string;
     state: string;
   };
-  camera: { x: number; y: number; zoom: number };
+  camera: {
+    x: number;
+    y: number;
+    zoom: number;
+    width?: number;
+    height?: number;
+    position?: [number, number, number];
+    target?: [number, number, number];
+    rotation?: [number, number, number];
+    fov?: number;
+    aspect?: number;
+    near?: number;
+    far?: number;
+  };
   updatedAt: number;
 }
 
@@ -366,6 +434,7 @@ async function switchActiveProject(
     livePerfBuffer.clear();
     liveBridgeState = null;
     perfWatcher.rebind(nextCtx);
+    rebindDataDirWatcher(nextCtx);
     cache.ledger = readLedgerSync(nextCtx.ledgerPath);
     cache.items = [];
     cache.waveformCache.clear();
@@ -419,6 +488,7 @@ async function removeProjectSerialized(
       livePerfBuffer.clear();
       liveBridgeState = null;
       perfWatcher.rebind(null);
+      rebindDataDirWatcher(null);
       cache.ledger = readLedgerSync('');
       cache.items = [];
       cache.waveformCache.clear();
@@ -468,6 +538,7 @@ async function resetDemoSerialized(reqBody: ResetDemoRequest): Promise<ResetDemo
       livePerfBuffer.clear();
       liveBridgeState = null;
       perfWatcher.rebind(nextCtx);
+    rebindDataDirWatcher(nextCtx);
       cache.ledger = readLedgerSync(nextCtx.ledgerPath);
       cache.items = [];
       cache.waveformCache.clear();
@@ -591,6 +662,46 @@ const server = http.createServer(async (req, res) => {
       const defaultPath = typeof body.defaultPath === 'string' ? body.defaultPath : undefined;
       const picked = await pickDirectory({ prompt, defaultPath });
       return sendJson(res, 200, picked);
+    }
+    if (method === 'POST' && pathname === '/api/system/reveal') {
+      if (!ctx) return sendJson(res, 409, { error: 'No active project' });
+      const body = await readJsonBody(req);
+      const slot = String(body.slot || 'asset');
+      const rel = String(body.rel || '').replace(/^\/+/, '');
+      if (!rel || rel.includes('\0') || rel.includes('..') || rel.includes('\\')) {
+        return sendJson(res, 400, { error: 'Invalid file path' });
+      }
+      const baseDir =
+        slot === 'data'
+          ? ctx.dataDir
+          : slot === 'capture'
+            ? ctx.capturesDir
+            : ctx.assetsDir;
+      const resolvedBase = fs.realpathSync(baseDir);
+      const candidate = path.resolve(resolvedBase, rel);
+      if (candidate !== resolvedBase && !candidate.startsWith(resolvedBase + path.sep)) {
+        return sendJson(res, 403, { error: 'Path traversal denied' });
+      }
+      if (!fs.existsSync(candidate)) {
+        return sendJson(res, 404, { error: 'File not found' });
+      }
+      const realTarget = fs.realpathSync(candidate);
+      if (realTarget !== resolvedBase && !realTarget.startsWith(resolvedBase + path.sep)) {
+        return sendJson(res, 403, { error: 'Symlink escape denied' });
+      }
+      try {
+        if (process.platform === 'darwin') {
+          spawn('open', ['-R', realTarget], { detached: true, stdio: 'ignore' }).unref();
+        } else if (process.platform === 'win32') {
+          spawn('explorer', [`/select,${realTarget}`], { detached: true, stdio: 'ignore' }).unref();
+        } else {
+          const dir = fs.statSync(realTarget).isDirectory() ? realTarget : path.dirname(realTarget);
+          spawn('xdg-open', [dir], { detached: true, stdio: 'ignore' }).unref();
+        }
+      } catch (err) {
+        return sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
+      }
+      return sendJson(res, 200, { ok: true, path: realTarget });
     }
     if (method === 'GET' && pathname === '/api/capabilities') {
       return sendJson(res, 200, await mcpBackend.getCapabilities());
@@ -1057,10 +1168,82 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
-    // Playtest Captures Gallery, Live Watcher (SSE), Snap, Ingest & Crop Export
+    if (method === 'POST' && pathname === '/api/assets/upload') {
+      const body = await readJsonBody(req);
+      const rawName = path.basename(String(body.fileName || '').trim());
+      const ext = path.extname(rawName).toLowerCase();
+      const ALLOWED_EXTS = new Set([
+        '.png', '.jpg', '.jpeg', '.webp', '.svg',
+        '.glb', '.gltf',
+        '.wav', '.ogg', '.mp3', '.flac',
+      ]);
+      if (!rawName || !ALLOWED_EXTS.has(ext) || rawName.startsWith('.') || rawName.includes('..')) {
+        return sendJson(res, 400, { error: `Unsupported or invalid asset filename: ${rawName || '(empty)'}` });
+      }
+      const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const rawSubdir = typeof body.subdir === 'string' ? body.subdir.trim().replace(/^\/+|\/+$/g, '') : '';
+      const defaultSubdir =
+        ext === '.glb' || ext === '.gltf'
+          ? 'models'
+          : ext === '.wav' || ext === '.ogg' || ext === '.mp3' || ext === '.flac'
+            ? 'audio'
+            : 'textures';
+      const subdir = rawSubdir || defaultSubdir;
+      if (subdir.includes('..') || subdir.includes('\\') || subdir.split('/').some((s) => !s || s.startsWith('.'))) {
+        return sendJson(res, 400, { error: 'Invalid asset subdirectory' });
+      }
+      const rawB64 = String(body.dataBase64 || '').replace(/^data:[^;]+;base64,/, '').trim();
+      if (!rawB64) return sendJson(res, 400, { error: 'Empty file payload' });
+      const buf = Buffer.from(rawB64, 'base64');
+      if (buf.length === 0 || buf.length > 25 * 1024 * 1024) {
+        return sendJson(res, 400, { error: 'Asset file size out of bounds (max 25 MB)' });
+      }
+      fs.mkdirSync(activeCtx.assetsDir, { recursive: true });
+      const resolvedAssets = fs.realpathSync(activeCtx.assetsDir);
+      const targetDir = path.resolve(resolvedAssets, subdir);
+      if (targetDir !== resolvedAssets && !targetDir.startsWith(resolvedAssets + path.sep)) {
+        return sendJson(res, 403, { error: 'Path traversal denied' });
+      }
+      fs.mkdirSync(targetDir, { recursive: true });
+      const targetPath = path.join(targetDir, safeName);
+      const tmpPath = `${targetPath}.tmp`;
+      fs.writeFileSync(tmpPath, buf);
+      fs.renameSync(tmpPath, targetPath);
+      await rescanAssets(activeCtx, cache);
+      broadcastLedgerUpdate('asset_upload');
+      const rel = `${subdir}/${safeName}`;
+      const item = cache.items.find((i) => i.rel === rel) || null;
+      return sendJson(res, 200, { ok: true, rel, item });
+    }
+
+    // Playtest Captures Gallery, Live Watcher (SSE), Sessions, Snap, Ingest & Crop Export
     if (method === 'GET' && pathname === '/api/captures') {
       cache.ledger = readLedgerSync(activeCtx.ledgerPath);
-      return sendJson(res, 200, { captures: listRichCaptures(activeCtx, cache.ledger) });
+      const includeArchived = url.searchParams.get('includeArchived') === '1';
+      const captures = listRichCaptures(activeCtx, cache.ledger, { includeArchived });
+      const sessions = summarizeCaptureSessions(activeCtx, captures, { includeArchived });
+      return sendJson(res, 200, {
+        captures,
+        sessions,
+        activeSession: getActiveCaptureSession(activeCtx),
+        archivedSessionCount: countArchivedSessions(activeCtx),
+      });
+    }
+    if (method === 'POST' && pathname === '/api/captures/session') {
+      const body = await readJsonBody(req);
+      const label = typeof body.label === 'string' ? body.label : undefined;
+      const activeSession = startCaptureSession(activeCtx, label);
+      captureWatcher.broadcast({ type: 'session_changed', ts: Date.now() });
+      return sendJson(res, 200, { ok: true, activeSession });
+    }
+    if (method === 'POST' && pathname === '/api/captures/session/archive') {
+      const body = await readJsonBody(req);
+      const session = String(body.session || '').trim();
+      const archived = body.archived !== false;
+      const ledger = archiveCaptureSession(activeCtx, cache, session, archived);
+      captureWatcher.broadcast({ type: 'session_changed', ts: Date.now() });
+      broadcastLedgerUpdate('capture_session_archive');
+      return sendJson(res, 200, { ok: true, ledger });
     }
     if (method === 'GET' && pathname === '/api/captures/events') {
       captureWatcher.addClient(req, res);
@@ -1072,6 +1255,7 @@ const server = http.createServer(async (req, res) => {
       const ingested = ingestPlaytestCapture(activeCtx, {
         pngBase64: String(body.pngBase64 || ''),
         namePrefix: typeof body.namePrefix === 'string' ? body.namePrefix : 'playtest',
+        session: typeof body.session === 'string' ? body.session : undefined,
         meta:
           body.meta && typeof body.meta === 'object'
             ? (body.meta as Partial<CaptureMeta>)
@@ -1133,16 +1317,23 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, ...result });
     }
     if (method === 'POST' && pathname === '/api/game/start') {
+      startCaptureSession(activeCtx);
+      captureWatcher.broadcast({ type: 'session_changed', ts: Date.now() });
       return sendJson(res, 200, await gameProc!.startAndWait());
     }
     if (method === 'POST' && pathname === '/api/game/stop') {
       return sendJson(res, 200, await gameProc!.stop());
     }
     if (method === 'POST' && pathname === '/api/game/restart') {
+      startCaptureSession(activeCtx);
+      captureWatcher.broadcast({ type: 'session_changed', ts: Date.now() });
       return sendJson(res, 200, await gameProc!.restart());
     }
     if (method === 'POST' && pathname === '/api/game/clear-logs') {
       return sendJson(res, 200, gameProc!.clearLogs());
+    }
+    if (method === 'POST' && pathname === '/api/game/install') {
+      return sendJson(res, 200, await gameProc!.installDependencies());
     }
     if (method === 'GET' && pathname === '/api/changes') {
       const summary = await getChangesSummary(activeCtx, cache);
@@ -1214,6 +1405,7 @@ const server = http.createServer(async (req, res) => {
     if (method === 'PUT' && pathname === '/api/data/file') {
       const body = await readJsonBody(req);
       const savedPath = String(body.path || '');
+      markStudioDataWrite(savedPath);
       const doc = await writeTuningFile(activeCtx, {
         path: savedPath,
         mode: body.mode === 'structured' ? 'structured' : 'raw',
@@ -1410,6 +1602,27 @@ const server = http.createServer(async (req, res) => {
           x: Number(camRaw?.x ?? prev?.camera.x ?? 0) || 0,
           y: Number(camRaw?.y ?? prev?.camera.y ?? 0) || 0,
           zoom: Number(camRaw?.zoom ?? prev?.camera.zoom ?? 1) || 1,
+          ...(typeof camRaw?.width === 'number' && Number.isFinite(camRaw.width) ? { width: camRaw.width } : prev?.camera.width ? { width: prev.camera.width } : {}),
+          ...(typeof camRaw?.height === 'number' && Number.isFinite(camRaw.height) ? { height: camRaw.height } : prev?.camera.height ? { height: prev.camera.height } : {}),
+          ...(Array.isArray(camRaw?.position) && camRaw.position.length >= 3
+            ? { position: [Number(camRaw.position[0]) || 0, Number(camRaw.position[1]) || 0, Number(camRaw.position[2]) || 0] as [number, number, number] }
+            : prev?.camera.position
+              ? { position: prev.camera.position }
+              : {}),
+          ...(Array.isArray(camRaw?.target) && camRaw.target.length >= 3
+            ? { target: [Number(camRaw.target[0]) || 0, Number(camRaw.target[1]) || 0, Number(camRaw.target[2]) || 0] as [number, number, number] }
+            : prev?.camera.target
+              ? { target: prev.camera.target }
+              : {}),
+          ...(Array.isArray(camRaw?.rotation) && camRaw.rotation.length >= 3
+            ? { rotation: [Number(camRaw.rotation[0]) || 0, Number(camRaw.rotation[1]) || 0, Number(camRaw.rotation[2]) || 0] as [number, number, number] }
+            : prev?.camera.rotation
+              ? { rotation: prev.camera.rotation }
+              : {}),
+          ...(typeof camRaw?.fov === 'number' && Number.isFinite(camRaw.fov) ? { fov: camRaw.fov } : prev?.camera.fov ? { fov: prev.camera.fov } : {}),
+          ...(typeof camRaw?.aspect === 'number' && Number.isFinite(camRaw.aspect) ? { aspect: camRaw.aspect } : prev?.camera.aspect ? { aspect: prev.camera.aspect } : {}),
+          ...(typeof camRaw?.near === 'number' && Number.isFinite(camRaw.near) ? { near: camRaw.near } : prev?.camera.near ? { near: prev.camera.near } : {}),
+          ...(typeof camRaw?.far === 'number' && Number.isFinite(camRaw.far) ? { far: camRaw.far } : prev?.camera.far ? { far: prev.camera.far } : {}),
         },
         player: playerRaw
           ? {
@@ -1496,6 +1709,7 @@ const cleanup = async () => {
   designDocsWatcher.close();
   simulationsWatcher.close();
   perfWatcher.close();
+  rebindDataDirWatcher(null);
   if (gameProc) await gameProc.stop();
   process.exit(0);
 };

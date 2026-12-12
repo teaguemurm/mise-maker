@@ -167,7 +167,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
       properties: {
         rel: {
           type: 'string',
-          description: 'Relative capture filename inside docs/captures/ (e.g. playtest_20260101.png). Omit to list all captures.',
+          description: 'Relative capture path inside docs/captures/ (e.g. 2026-12-12_21-45/playtest_20261212.png). Omit to list all captures.',
         },
         annotationId: {
           type: 'string',

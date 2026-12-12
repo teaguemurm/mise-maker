@@ -7,15 +7,20 @@ import type {
   CaptureMeta,
   CaptureReproMeta,
   CaptureReviewEntry,
+  CaptureSessionSummary,
   ReviewLedger,
 } from '../src/shared/types.ts';
 import { callBevyRemote } from './bevyProxy.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import { resolveSafeFile } from './files.ts';
-import { type LedgerStateCache, readLedgerSync, removeCaptureReview } from './ledger.ts';
+import { type LedgerStateCache, readLedgerSync, removeCaptureReview, writeLedgerAtomic } from './ledger.ts';
 
 const IMAGE_EXT_RE = /\.(png|jpg|jpeg|webp)$/i;
 const MAX_CROP_BYTES = 10 * 1024 * 1024; // 10 MB
+const RESERVED_CAPTURE_DIRS = new Set(['_crops', '_archive']);
+const SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/;
+
+const activeSessionByGameDir = new Map<string, string>();
 
 function emptyReview(): CaptureReviewEntry {
   return {
@@ -27,11 +32,93 @@ function emptyReview(): CaptureReviewEntry {
   };
 }
 
+export function formatSessionId(label?: string, now = new Date()): string {
+  const pad = (n: number, len = 2) => String(n).padStart(len, '0');
+  const base = [
+    now.getFullYear(),
+    '-',
+    pad(now.getMonth() + 1),
+    '-',
+    pad(now.getDate()),
+    '_',
+    pad(now.getHours()),
+    '-',
+    pad(now.getMinutes()),
+  ].join('');
+  const cleanLabel = (label || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+  return cleanLabel ? `${base}_${cleanLabel}` : base;
+}
+
+export function validateSessionId(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed || !SESSION_ID_RE.test(trimmed) || RESERVED_CAPTURE_DIRS.has(trimmed) || trimmed.includes('..')) {
+    throw Object.assign(new Error(`Invalid capture session id '${raw}'`), { statusCode: 400 });
+  }
+  return trimmed;
+}
+
+export function formatSessionLabel(sessionId: string): string {
+  // e.g. "2026-12-12_21-45_boss-lighting" -> "2026-12-12 21:45 · boss-lighting"
+  const m = /^(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})(?:_(.+))?$/.exec(sessionId);
+  if (m) {
+    return m[4] ? `${m[1]} ${m[2]}:${m[3]} · ${m[4]}` : `${m[1]} ${m[2]}:${m[3]}`;
+  }
+  return sessionId;
+}
+
+export function startCaptureSession(ctx: ResolvedStudioContext, label?: string): string {
+  let id = formatSessionId(label);
+  const existing = activeSessionByGameDir.get(ctx.gameDir);
+  if (existing === id && !label) {
+    // Same minute — append seconds so each explicit Play / + New Session gets a distinct folder
+    const d = new Date();
+    const sec = String(d.getSeconds()).padStart(2, '0');
+    id = `${id}-${sec}`;
+  }
+  activeSessionByGameDir.set(ctx.gameDir, id);
+  return id;
+}
+
+export function getActiveCaptureSession(ctx: ResolvedStudioContext): string {
+  const existing = activeSessionByGameDir.get(ctx.gameDir);
+  if (existing) return existing;
+  // Reuse newest non-archived session folder if one already exists on disk; otherwise create one
+  if (fs.existsSync(ctx.capturesDir)) {
+    const dirs = fs
+      .readdirSync(ctx.capturesDir, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && !d.name.startsWith('.') && !RESERVED_CAPTURE_DIRS.has(d.name))
+      .map((d) => {
+        try {
+          return { name: d.name, mtimeMs: fs.statSync(path.join(ctx.capturesDir, d.name)).mtimeMs };
+        } catch {
+          return { name: d.name, mtimeMs: 0 };
+        }
+      })
+      .sort((a, b) => b.mtimeMs - a.mtimeMs || b.name.localeCompare(a.name));
+    if (dirs.length > 0) {
+      activeSessionByGameDir.set(ctx.gameDir, dirs[0].name);
+      return dirs[0].name;
+    }
+  }
+  const fresh = formatSessionId();
+  activeSessionByGameDir.set(ctx.gameDir, fresh);
+  return fresh;
+}
+
+export function clearActiveCaptureSession(gameDir: string): void {
+  activeSessionByGameDir.delete(gameDir);
+}
+
 const MAX_REPRO_INLINE_BYTES = 32 * 1024; // 32 KB inline; larger state spills into <stem>.repro.json
 
 function sanitizeReproMeta(
   raw: unknown,
-  capturesDir?: string,
+  targetDir?: string,
   baseName?: string
 ): CaptureReproMeta | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
@@ -59,9 +146,9 @@ function sanitizeReproMeta(
     const serialized = JSON.stringify(obj.state, null, 2);
     if (serialized.length <= MAX_REPRO_INLINE_BYTES) {
       out.state = obj.state as Record<string, unknown>;
-    } else if (capturesDir && baseName) {
+    } else if (targetDir && baseName) {
       const sidecarName = `${baseName}.repro.json`;
-      const sidecarPath = path.join(capturesDir, sidecarName);
+      const sidecarPath = path.join(targetDir, sidecarName);
       const tmpSidecar = `${sidecarPath}.tmp`;
       fs.writeFileSync(tmpSidecar, serialized + '\n', 'utf-8');
       fs.renameSync(tmpSidecar, sidecarPath);
@@ -71,15 +158,15 @@ function sanitizeReproMeta(
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-function readCompanionMeta(capturesDir: string, imageName: string): CaptureMeta | null {
+function readCompanionMeta(sessionDir: string, imageName: string): CaptureMeta | null {
   const stem = imageName.replace(/\.[^.]+$/, '');
-  const metaPath = path.join(capturesDir, `${stem}.meta.json`);
+  const metaPath = path.join(sessionDir, `${stem}.meta.json`);
   if (!fs.existsSync(metaPath)) return null;
   try {
     const raw = JSON.parse(fs.readFileSync(metaPath, 'utf-8')) as Partial<CaptureMeta>;
     const repro = sanitizeReproMeta(raw.repro);
     if (repro?.state_file && !repro.state) {
-      const sidecarPath = path.join(capturesDir, repro.state_file);
+      const sidecarPath = path.join(sessionDir, repro.state_file);
       if (fs.existsSync(sidecarPath)) {
         try {
           const parsedSidecar = JSON.parse(fs.readFileSync(sidecarPath, 'utf-8'));
@@ -111,20 +198,26 @@ function readCompanionMeta(capturesDir: string, imageName: string): CaptureMeta 
   }
 }
 
-export function listRichCaptures(
-  ctx: ResolvedStudioContext,
-  ledger: ReviewLedger
-): CaptureGalleryItem[] {
-  if (!fs.existsSync(ctx.capturesDir)) return [];
-  const entries = fs.readdirSync(ctx.capturesDir, { withFileTypes: true });
-  const items: CaptureGalleryItem[] = [];
-
+function scanSessionFolder(
+  sessionDir: string,
+  sessionId: string,
+  relPrefix: string,
+  archived: boolean,
+  ledger: ReviewLedger,
+  items: CaptureGalleryItem[]
+): void {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(sessionDir, { withFileTypes: true });
+  } catch {
+    return;
+  }
   for (const ent of entries) {
     if (!ent.isFile()) continue;
     if (!IMAGE_EXT_RE.test(ent.name)) continue;
     if (ent.name.startsWith('.')) continue;
 
-    const fullPath = path.join(ctx.capturesDir, ent.name);
+    const fullPath = path.join(sessionDir, ent.name);
     let stat: fs.Stats;
     try {
       stat = fs.statSync(fullPath);
@@ -133,23 +226,151 @@ export function listRichCaptures(
     }
     if (stat.size <= 0) continue;
 
-    const rel = ent.name;
+    const rel = `${relPrefix}/${ent.name}`;
     const review = ledger.capture_reviews?.[rel] || emptyReview();
-    const meta = readCompanionMeta(ctx.capturesDir, ent.name);
+    const meta = readCompanionMeta(sessionDir, ent.name);
 
     items.push({
       rel,
       name: ent.name.replace(/\.[^.]+$/, ''),
+      session: sessionId,
+      archived,
       mtimeMs: stat.mtimeMs,
       sizeBytes: stat.size,
       meta,
       review,
     });
   }
+}
+
+export function listRichCaptures(
+  ctx: ResolvedStudioContext,
+  ledger: ReviewLedger,
+  opts: { includeArchived?: boolean } = {}
+): CaptureGalleryItem[] {
+  if (!fs.existsSync(ctx.capturesDir)) return [];
+  const entries = fs.readdirSync(ctx.capturesDir, { withFileTypes: true });
+  const items: CaptureGalleryItem[] = [];
+
+  for (const ent of entries) {
+    if (!ent.isDirectory()) continue;
+    if (ent.name.startsWith('.') || RESERVED_CAPTURE_DIRS.has(ent.name)) continue;
+    scanSessionFolder(
+      path.join(ctx.capturesDir, ent.name),
+      ent.name,
+      ent.name,
+      false,
+      ledger,
+      items
+    );
+  }
+
+  if (opts.includeArchived) {
+    const archiveDir = path.join(ctx.capturesDir, '_archive');
+    if (fs.existsSync(archiveDir)) {
+      const archivedDirs = fs.readdirSync(archiveDir, { withFileTypes: true });
+      for (const ent of archivedDirs) {
+        if (!ent.isDirectory() || ent.name.startsWith('.')) continue;
+        scanSessionFolder(
+          path.join(archiveDir, ent.name),
+          ent.name,
+          `_archive/${ent.name}`,
+          true,
+          ledger,
+          items
+        );
+      }
+    }
+  }
 
   // Newest captures first for instant playtest review
   items.sort((a, b) => b.mtimeMs - a.mtimeMs || a.rel.localeCompare(b.rel));
   return items;
+}
+
+export function summarizeCaptureSessions(
+  ctx: ResolvedStudioContext,
+  items: CaptureGalleryItem[],
+  opts: { includeArchived?: boolean } = {}
+): CaptureSessionSummary[] {
+  const activeId = activeSessionByGameDir.get(ctx.gameDir) || null;
+  const map = new Map<string, CaptureSessionSummary>();
+
+  for (const item of items) {
+    const key = `${item.archived ? 'arch:' : ''}${item.session}`;
+    const openAnns = (item.review.annotations || []).filter((a) => a.status === 'open').length;
+    const isItemOpen =
+      openAnns > 0 || item.review.status === 'edit' || item.review.status === 'redo';
+    const existing = map.get(key);
+    if (existing) {
+      existing.count += 1;
+      if (isItemOpen) existing.openCount += Math.max(1, openAnns);
+      if (item.mtimeMs > existing.latestMtimeMs) existing.latestMtimeMs = item.mtimeMs;
+    } else {
+      map.set(key, {
+        id: item.session,
+        label: formatSessionLabel(item.session),
+        count: 1,
+        openCount: isItemOpen ? Math.max(1, openAnns) : 0,
+        latestMtimeMs: item.mtimeMs,
+        archived: Boolean(item.archived),
+        active: !item.archived && activeId === item.session,
+      });
+    }
+  }
+
+  // Also include an explicitly started empty active session so the user sees it immediately
+  if (activeId && !map.has(activeId)) {
+    map.set(activeId, {
+      id: activeId,
+      label: formatSessionLabel(activeId),
+      count: 0,
+      openCount: 0,
+      latestMtimeMs: Date.now(),
+      archived: false,
+      active: true,
+    });
+  }
+
+  // Include archived count/sessions on disk even if includeArchived is false? Only when requested.
+  if (opts.includeArchived) {
+    const archiveDir = path.join(ctx.capturesDir, '_archive');
+    if (fs.existsSync(archiveDir)) {
+      for (const ent of fs.readdirSync(archiveDir, { withFileTypes: true })) {
+        if (!ent.isDirectory() || ent.name.startsWith('.')) continue;
+        const key = `arch:${ent.name}`;
+        if (!map.has(key)) {
+          map.set(key, {
+            id: ent.name,
+            label: formatSessionLabel(ent.name),
+            count: 0,
+            openCount: 0,
+            latestMtimeMs: 0,
+            archived: true,
+            active: false,
+          });
+        }
+      }
+    }
+  }
+
+  return Array.from(map.values()).sort((a, b) => {
+    if (a.archived !== b.archived) return a.archived ? 1 : -1;
+    if (a.active !== b.active) return a.active ? -1 : 1;
+    return b.latestMtimeMs - a.latestMtimeMs || b.id.localeCompare(a.id);
+  });
+}
+
+export function countArchivedSessions(ctx: ResolvedStudioContext): number {
+  const archiveDir = path.join(ctx.capturesDir, '_archive');
+  if (!fs.existsSync(archiveDir)) return 0;
+  try {
+    return fs
+      .readdirSync(archiveDir, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && !d.name.startsWith('.')).length;
+  } catch {
+    return 0;
+  }
 }
 
 export function saveCropPng(
@@ -168,7 +389,6 @@ export function saveCropPng(
   if (buf.length === 0 || buf.length > MAX_CROP_BYTES) {
     throw Object.assign(new Error('Crop PNG payload out of bounds'), { statusCode: 400 });
   }
-  // Verify PNG magic header (89 50 4E 47 0D 0A 1A 0A)
   const pngSig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   if (buf.length < 8 || !buf.subarray(0, 8).equals(pngSig)) {
     throw Object.assign(new Error('Invalid PNG signature'), { statusCode: 400 });
@@ -237,6 +457,7 @@ export async function snapLiveCapture(
   opts: {
     pause?: boolean;
     namePrefix?: string;
+    session?: string;
     requestWebCapture?: (params: {
       pause: boolean;
       namePrefix: string;
@@ -269,6 +490,10 @@ export async function snapLiveCapture(
     await callBevyRemote(ctx, 'mise/set_debug', { paused: true });
   }
 
+  const sessionId = opts.session ? validateSessionId(opts.session) : getActiveCaptureSession(ctx);
+  const sessionDir = path.join(ctx.capturesDir, sessionId);
+  fs.mkdirSync(sessionDir, { recursive: true });
+
   const baseName = formatTimestampName(opts.namePrefix || 'playtest');
   const capResp = await callBevyRemote(ctx, 'mise/capture_view', { name: baseName });
   if (!capResp.connected || capResp.error) {
@@ -278,7 +503,18 @@ export async function snapLiveCapture(
   const resultObj = (capResp.result && typeof capResp.result === 'object'
     ? (capResp.result as Record<string, unknown>)
     : {}) as Record<string, unknown>;
-  const rel = typeof resultObj.path === 'string' && resultObj.path ? resultObj.path : `${baseName}.png`;
+  const rawRel = typeof resultObj.path === 'string' && resultObj.path ? resultObj.path : `${baseName}.png`;
+  const rawImgPath = path.join(ctx.capturesDir, rawRel);
+  await waitForFileSettled(rawImgPath, 1800);
+
+  // Move BRP screenshot into the active session folder if it landed in root capturesDir
+  const fileName = path.basename(rawRel);
+  const rel = `${sessionId}/${fileName}`;
+  const finalImgPath = path.join(sessionDir, fileName);
+  if (fs.existsSync(rawImgPath) && path.resolve(rawImgPath) !== path.resolve(finalImgPath)) {
+    fs.renameSync(rawImgPath, finalImgPath);
+  }
+
   const snapshot = snapResp.result as BevySnapshot | undefined;
   const viewport =
     resultObj.viewport && typeof resultObj.viewport === 'object'
@@ -296,15 +532,11 @@ export async function snapLiveCapture(
     entities: snapshot?.entities,
   };
 
-  fs.mkdirSync(ctx.capturesDir, { recursive: true });
-  const stem = rel.replace(/\.[^.]+$/, '');
-  const metaPath = path.join(ctx.capturesDir, `${stem}.meta.json`);
+  const stem = fileName.replace(/\.[^.]+$/, '');
+  const metaPath = path.join(sessionDir, `${stem}.meta.json`);
   const tmpMeta = `${metaPath}.tmp`;
   fs.writeFileSync(tmpMeta, JSON.stringify(meta, null, 2) + '\n', 'utf-8');
   fs.renameSync(tmpMeta, metaPath);
-
-  const imgPath = path.join(ctx.capturesDir, rel);
-  await waitForFileSettled(imgPath, 1800);
 
   return { ok: true, rel, meta };
 }
@@ -312,17 +544,18 @@ export async function snapLiveCapture(
 const MAX_INGEST_BYTES = 15 * 1024 * 1024; // 15 MB
 
 /**
- * Ingests a PNG screenshot + optional metadata from a browser game (e.g. TS + Phaser)
- * over localhost HTTP, writing atomically into <game-dir>/docs/captures/.
+ * Ingests a PNG screenshot + optional metadata from a browser game (e.g. TS + Phaser / Three.js)
+ * over localhost HTTP, writing atomically into <game-dir>/docs/captures/<session>/.
  */
 export function ingestPlaytestCapture(
   ctx: ResolvedStudioContext,
   payload: {
     pngBase64: string;
     namePrefix?: string;
+    session?: string;
     meta?: Partial<CaptureMeta>;
   }
-): { ok: true; rel: string; meta: CaptureMeta | null } {
+): { ok: true; rel: string; session: string; meta: CaptureMeta | null } {
   const rawBase64 = typeof payload.pngBase64 === 'string' ? payload.pngBase64 : '';
   const stripped = rawBase64.replace(/^data:image\/png;base64,/, '').trim();
   if (!stripped) {
@@ -337,10 +570,14 @@ export function ingestPlaytestCapture(
     throw Object.assign(new Error('Invalid PNG signature'), { statusCode: 400 });
   }
 
-  fs.mkdirSync(ctx.capturesDir, { recursive: true });
+  const sessionId = payload.session ? validateSessionId(payload.session) : getActiveCaptureSession(ctx);
+  const sessionDir = path.join(ctx.capturesDir, sessionId);
+  fs.mkdirSync(sessionDir, { recursive: true });
+
   const baseName = formatTimestampName(payload.namePrefix || 'playtest');
-  const rel = `${baseName}.png`;
-  const imgPath = path.join(ctx.capturesDir, rel);
+  const fileName = `${baseName}.png`;
+  const rel = `${sessionId}/${fileName}`;
+  const imgPath = path.join(sessionDir, fileName);
   const tmpImg = `${imgPath}.tmp`;
   fs.writeFileSync(tmpImg, buf);
   fs.renameSync(tmpImg, imgPath);
@@ -348,9 +585,12 @@ export function ingestPlaytestCapture(
   let savedMeta: CaptureMeta | null = null;
   if (payload.meta && typeof payload.meta === 'object') {
     const rawMeta = payload.meta;
-    const repro = sanitizeReproMeta(rawMeta.repro, ctx.capturesDir, baseName);
+    const repro = sanitizeReproMeta(rawMeta.repro, sessionDir, baseName);
     savedMeta = {
-      captured_at: typeof rawMeta.captured_at === 'string' && rawMeta.captured_at ? rawMeta.captured_at : new Date().toISOString(),
+      captured_at:
+        typeof rawMeta.captured_at === 'string' && rawMeta.captured_at
+          ? rawMeta.captured_at
+          : new Date().toISOString(),
       source:
         rawMeta.source === 'hotkey' || rawMeta.source === 'studio' || rawMeta.source === 'batch'
           ? rawMeta.source
@@ -364,13 +604,37 @@ export function ingestPlaytestCapture(
       entities: Array.isArray(rawMeta.entities) ? rawMeta.entities : undefined,
       ...(repro ? { repro } : {}),
     };
-    const metaPath = path.join(ctx.capturesDir, `${baseName}.meta.json`);
+    const metaPath = path.join(sessionDir, `${baseName}.meta.json`);
     const tmpMeta = `${metaPath}.tmp`;
     fs.writeFileSync(tmpMeta, JSON.stringify(savedMeta, null, 2) + '\n', 'utf-8');
     fs.renameSync(tmpMeta, metaPath);
   }
 
-  return { ok: true, rel, meta: savedMeta };
+  return { ok: true, rel, session: sessionId, meta: savedMeta };
+}
+
+function validateCaptureRelForDelete(rel: string): { sessionDirRel: string; fileName: string } {
+  if (!rel || rel.includes('\\') || rel.includes('..') || rel.startsWith('/')) {
+    throw Object.assign(new Error('Invalid capture filename'), { statusCode: 400 });
+  }
+  const parts = rel.split('/');
+  if (parts.length === 2) {
+    const [sessionId, fileName] = parts;
+    validateSessionId(sessionId);
+    if (!fileName || !IMAGE_EXT_RE.test(fileName) || fileName.startsWith('.')) {
+      throw Object.assign(new Error('Invalid capture filename'), { statusCode: 400 });
+    }
+    return { sessionDirRel: sessionId, fileName };
+  }
+  if (parts.length === 3 && parts[0] === '_archive') {
+    const [, sessionId, fileName] = parts;
+    validateSessionId(sessionId);
+    if (!fileName || !IMAGE_EXT_RE.test(fileName) || fileName.startsWith('.')) {
+      throw Object.assign(new Error('Invalid capture filename'), { statusCode: 400 });
+    }
+    return { sessionDirRel: `_archive/${sessionId}`, fileName };
+  }
+  throw Object.assign(new Error('Invalid capture path (expected <session>/<file>.png)'), { statusCode: 400 });
 }
 
 export function deleteCaptureBundle(
@@ -378,10 +642,7 @@ export function deleteCaptureBundle(
   cache: LedgerStateCache,
   rel: string
 ): ReviewLedger {
-  // Ensure rel is a top-level file inside capturesDir (no traversal, not inside _crops/)
-  if (!rel || rel.includes('/') || rel.includes('\\')) {
-    throw Object.assign(new Error('Invalid capture filename'), { statusCode: 400 });
-  }
+  const { sessionDirRel, fileName } = validateCaptureRelForDelete(rel);
   const fullImg = resolveSafeFile(ctx, 'capture', rel);
 
   const ledger = readLedgerSync(ctx.ledgerPath);
@@ -398,9 +659,10 @@ export function deleteCaptureBundle(
     // ignore if already deleted
   }
 
-  const stem = rel.replace(/\.[^.]+$/, '');
+  const sessionDirAbs = path.join(ctx.capturesDir, sessionDirRel);
+  const stem = fileName.replace(/\.[^.]+$/, '');
   for (const suffix of ['.meta.json', '.repro.json']) {
-    const candidate = path.join(ctx.capturesDir, `${stem}${suffix}`);
+    const candidate = path.join(sessionDirAbs, `${stem}${suffix}`);
     if (fs.existsSync(candidate)) {
       try {
         fs.unlinkSync(candidate);
@@ -410,7 +672,68 @@ export function deleteCaptureBundle(
     }
   }
 
+  // Prune empty session folder if no files remain
+  try {
+    if (fs.existsSync(sessionDirAbs) && fs.readdirSync(sessionDirAbs).length === 0) {
+      fs.rmdirSync(sessionDirAbs);
+    }
+  } catch {
+    // ignore
+  }
+
   return removeCaptureReview(ctx, cache, rel);
+}
+
+export function archiveCaptureSession(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  sessionIdRaw: string,
+  archived: boolean
+): ReviewLedger {
+  const sessionId = validateSessionId(sessionIdRaw);
+  const archiveRoot = path.join(ctx.capturesDir, '_archive');
+  const activeDir = path.join(ctx.capturesDir, sessionId);
+  const archivedDir = path.join(archiveRoot, sessionId);
+
+  const srcDir = archived ? activeDir : archivedDir;
+  const dstDir = archived ? archivedDir : activeDir;
+  if (!fs.existsSync(srcDir) || !fs.statSync(srcDir).isDirectory()) {
+    throw Object.assign(new Error(`Capture session not found: ${sessionId}`), { statusCode: 404 });
+  }
+  if (fs.existsSync(dstDir)) {
+    throw Object.assign(new Error(`Target session folder already exists: ${sessionId}`), { statusCode: 409 });
+  }
+
+  fs.mkdirSync(path.dirname(dstDir), { recursive: true });
+  fs.renameSync(srcDir, dstDir);
+
+  if (archived && activeSessionByGameDir.get(ctx.gameDir) === sessionId) {
+    activeSessionByGameDir.delete(ctx.gameDir);
+  }
+
+  // Remap capture_reviews keys in ledger so annotations & verdicts stay attached
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  const fromPrefix = archived ? `${sessionId}/` : `_archive/${sessionId}/`;
+  const toPrefix = archived ? `_archive/${sessionId}/` : `${sessionId}/`;
+  let touched = false;
+  if (ledger.capture_reviews) {
+    const nextReviews: Record<string, CaptureReviewEntry> = {};
+    for (const [k, v] of Object.entries(ledger.capture_reviews)) {
+      if (k.startsWith(fromPrefix)) {
+        nextReviews[`${toPrefix}${k.slice(fromPrefix.length)}`] = v;
+        touched = true;
+      } else {
+        nextReviews[k] = v;
+      }
+    }
+    if (touched) {
+      ledger.capture_reviews = nextReviews;
+      writeLedgerAtomic(ctx.ledgerPath, ledger);
+      cache.ledger = ledger;
+    }
+  }
+
+  return ledger;
 }
 
 export class CaptureWatcher {
@@ -440,44 +763,51 @@ export class CaptureWatcher {
   private startWatch(): void {
     if (!this.ctx) return;
     const capturesDir = this.ctx.capturesDir;
-    try {
-      this.watcher = fs.watch(capturesDir, { persistent: false }, (_event, fileName) => {
-        if (!fileName) return;
-        const name = String(fileName);
-        if (name.startsWith('.') || name.endsWith('.tmp')) return;
-        if (!IMAGE_EXT_RE.test(name) && !name.endsWith('.meta.json')) return;
+    const handleEvent = (_event: string, fileName: string | Buffer | null) => {
+      if (!fileName) return;
+      const relRaw = String(fileName).replace(/\\/g, '/').replace(/^\/+/, '');
+      if (!relRaw || relRaw.startsWith('.') || relRaw.startsWith('_crops/') || relRaw.endsWith('.tmp')) return;
+      if (!relRaw.includes('/')) return; // strictly session-folder captures
+      if (!IMAGE_EXT_RE.test(relRaw) && !relRaw.endsWith('.meta.json')) return;
 
-        const prev = this.debounceTimers.get(name);
-        if (prev) clearTimeout(prev);
+      const prev = this.debounceTimers.get(relRaw);
+      if (prev) clearTimeout(prev);
 
-        const timer = setTimeout(() => {
-          this.debounceTimers.delete(name);
-          const imageRel = name.endsWith('.meta.json')
-            ? `${name.slice(0, -'.meta.json'.length)}.png`
-            : name;
-          const full = path.join(capturesDir, imageRel);
-          const exists = fs.existsSync(full);
-          if (exists) {
-            try {
-              if (fs.statSync(full).size <= 0) return;
-            } catch {
-              return;
-            }
+      const timer = setTimeout(() => {
+        this.debounceTimers.delete(relRaw);
+        const imageRel = relRaw.endsWith('.meta.json')
+          ? `${relRaw.slice(0, -'.meta.json'.length)}.png`
+          : relRaw;
+        const full = path.join(capturesDir, imageRel);
+        const exists = fs.existsSync(full);
+        if (exists) {
+          try {
+            if (fs.statSync(full).size <= 0) return;
+          } catch {
+            return;
           }
-          this.broadcast({
-            type: exists ? 'added_or_updated' : 'removed',
-            rel: imageRel,
-            ts: Date.now(),
-          });
-        }, 180);
+        }
+        this.broadcast({
+          type: exists ? 'added_or_updated' : 'removed',
+          rel: imageRel,
+          ts: Date.now(),
+        });
+      }, 180);
 
-        this.debounceTimers.set(name, timer);
-      });
-    } catch (err) {
-      console.warn(
-        '[sidecar] capture directory watcher unavailable:',
-        err instanceof Error ? err.message : err
-      );
+      this.debounceTimers.set(relRaw, timer);
+    };
+
+    try {
+      this.watcher = fs.watch(capturesDir, { persistent: false, recursive: true }, handleEvent);
+    } catch {
+      try {
+        this.watcher = fs.watch(capturesDir, { persistent: false }, handleEvent);
+      } catch (err) {
+        console.warn(
+          '[sidecar] capture directory watcher unavailable:',
+          err instanceof Error ? err.message : err
+        );
+      }
     }
   }
 

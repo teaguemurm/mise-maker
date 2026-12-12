@@ -4,6 +4,7 @@ import { Disclosure } from '../design/Disclosure.tsx';
 import { SmartFieldControl } from '../design/SmartFieldControl.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { useDataFieldContext } from '../design/useDataFieldContext.ts';
+import { ExternalEditBanner, useExternalFileGuard } from '../design/useExternalFileGuard.tsx';
 import { useHotkeys } from '../design/useHotkeys.ts';
 import { VerdictPanel } from '../design/VerdictPanel.tsx';
 import {
@@ -565,6 +566,12 @@ export const TuningTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyA
     return draftRaw !== doc.rawText;
   }, [doc, viewMode, draftData, draftRaw]);
 
+  const externalGuard = useExternalFileGuard({
+    fileRel: selectedRel || null,
+    isDirty,
+    onReload: () => (selectedRel ? loadDocument(selectedRel) : undefined),
+  });
+
   const rawJsonError = useMemo(() => {
     if (!doc || doc.format !== 'json' || viewMode !== 'raw') return null;
     try {
@@ -986,6 +993,22 @@ export const TuningTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyA
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button
+            type="button"
+            className="ghost"
+            data-testid="tuning-reveal-btn"
+            onClick={() => {
+              void fetch('/api/system/reveal', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ slot: 'data', rel: doc.rel }),
+              }).catch(() => {});
+            }}
+            title={`Reveal ${config.dataDir}/${doc.rel} in Finder / Explorer`}
+            style={{ fontSize: 11, padding: '3px 7px' }}
+          >
+            Reveal ↗
+          </button>
           {doc.mode === 'structured' && (
             <div
               style={{
@@ -1046,6 +1069,8 @@ export const TuningTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyA
           )}
         </div>
       </div>
+
+      <ExternalEditBanner guard={externalGuard} fileLabel={doc.rel} />
 
       {/* Notices */}
       {(doc.warning || saveMsg || saveError || rawJsonError) && (

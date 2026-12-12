@@ -122,9 +122,15 @@ export interface CaptureCameraMeta {
   x?: number;
   y?: number;
   zoom?: number;
+  width?: number;
+  height?: number;
   position?: [number, number, number];
   target?: [number, number, number];
+  rotation?: [number, number, number];
   fov?: number;
+  aspect?: number;
+  near?: number;
+  far?: number;
 }
 
 export interface CapturePlayerMeta {
@@ -183,10 +189,22 @@ export interface CaptureReviewEntry {
 export interface CaptureGalleryItem {
   rel: string;
   name: string;
+  session: string;
+  archived?: boolean;
   mtimeMs: number;
   sizeBytes: number;
   meta: CaptureMeta | null;
   review: CaptureReviewEntry;
+}
+
+export interface CaptureSessionSummary {
+  id: string;
+  label: string;
+  count: number;
+  openCount: number;
+  latestMtimeMs: number;
+  archived: boolean;
+  active: boolean;
 }
 
 export interface CaptureHotkeyConfig {
@@ -499,7 +517,20 @@ export interface BevySnapshot {
   engine?: string;
   transport?: 'brp' | 'sse';
   capabilities?: LiveControlCapability[];
-  camera: { x: number; y: number; zoom: number };
+  camera: {
+    x: number;
+    y: number;
+    zoom: number;
+    width?: number;
+    height?: number;
+    position?: [number, number, number];
+    target?: [number, number, number];
+    rotation?: [number, number, number];
+    fov?: number;
+    aspect?: number;
+    near?: number;
+    far?: number;
+  };
   debug?: MiseDebugState;
   player?: {
     x: number;
@@ -558,6 +589,7 @@ export interface GameProcessStatus {
   startedAt: string | null;
   exitCode: number | null;
   errorCount: number;
+  needsInstall?: boolean;
   logs: GameLogLine[];
 }
 

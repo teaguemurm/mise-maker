@@ -358,12 +358,15 @@ export function listDataFiles(ctx: ResolvedStudioContext, subdir: string): strin
 
 export function listCaptures(ctx: ResolvedStudioContext): Array<{ name: string; rel: string; mtimeMs: number }> {
   if (!fs.existsSync(ctx.capturesDir)) return [];
-  return fs
-    .readdirSync(ctx.capturesDir)
-    .filter((f) => /\.(png|jpg|jpeg|webp)$/i.test(f))
-    .sort()
-    .map((f) => {
-      const st = fs.statSync(path.join(ctx.capturesDir, f));
-      return { name: f.replace(/\.[^.]+$/, ''), rel: f, mtimeMs: st.mtimeMs };
-    });
+  const results: Array<{ name: string; rel: string; mtimeMs: number }> = [];
+  for (const ent of fs.readdirSync(ctx.capturesDir, { withFileTypes: true })) {
+    if (!ent.isDirectory() || ent.name.startsWith('.') || ent.name === '_crops' || ent.name === '_archive') continue;
+    const sessionDir = path.join(ctx.capturesDir, ent.name);
+    for (const f of fs.readdirSync(sessionDir)) {
+      if (!/\.(png|jpg|jpeg|webp)$/i.test(f) || f.startsWith('.')) continue;
+      const st = fs.statSync(path.join(sessionDir, f));
+      results.push({ name: f.replace(/\.[^.]+$/, ''), rel: `${ent.name}/${f}`, mtimeMs: st.mtimeMs });
+    }
+  }
+  return results.sort((a, b) => b.mtimeMs - a.mtimeMs || a.rel.localeCompare(b.rel));
 }

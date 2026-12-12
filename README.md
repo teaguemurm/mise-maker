@@ -2,11 +2,11 @@
 
 A harness-agnostic, AI-extensible **local game studio companion** for agent-native game development. Works seamlessly with **Claude Code**, **Cursor**, **Codex**, **Antigravity**, or any coding agent — with **zero mandatory plugins or Python dependencies** and a **local bundled MCP server** that launches automatically with the web console.
 
-Four flagship stacks are supported out of the box with full playtest capture, live telemetry, World & Scene sync, and tuning parity:
-- **TypeScript + Phaser (Vite)** — 2D web flagship: instant browser hot-reload, JSON tuning, live `\` / `F10` screenshot + metadata capture (`POST /api/captures/ingest`), and live SSE scene sync — needs only Node.js.
-- **TypeScript + Three.js (Vite)** — 3D web flagship: `.glb` assets, 3D **World & Scene** live SSE transform sync, and `\` / `F10` captures (`POST /api/captures/ingest`).
-- **C# + MonoGame** — mature native 2D/3D flagship: stable cross-platform desktop API, fast `dotnet` builds/tests, raw `assets/` + JSON tuning, native `docs/captures/`, and live SSE scene sync.
-- **Rust + Bevy** — systems native 2D/3D flagship: native window, validated JSON/RON tuning via `data_codec`, native `docs/captures/` screenshots, and optional `--capture-views` + `bevy_remote` live RPC.
+Four built-in engine presets are supported out of the box with full playtest capture, live telemetry, World & Scene sync, and tuning parity:
+- **TypeScript + Phaser (Vite)** — 2D web engine: instant browser hot-reload, JSON tuning, live `\` / `F10` screenshot + metadata capture (`POST /api/captures/ingest`), and live SSE scene sync — needs only Node.js.
+- **TypeScript + Three.js (Vite)** — 3D web engine: `.glb` assets, 3D **World & Scene** live SSE transform sync, and `\` / `F10` captures (`POST /api/captures/ingest`).
+- **C# + MonoGame** — mature native 2D/3D engine: stable cross-platform desktop API, fast `dotnet` builds/tests, raw `assets/` + JSON tuning, native `docs/captures/`, and live SSE scene sync.
+- **Rust + Bevy** — systems native 2D/3D engine: native window, validated JSON/RON tuning via `data_codec`, native `docs/captures/` screenshots, and optional `--capture-views` + `bevy_remote` live RPC.
 
 ---
 
@@ -16,7 +16,7 @@ Four flagship stacks are supported out of the box with full playtest capture, li
 
 ### 1. Clone, install, and launch
 ```bash
-git clone <repo-url> mise-maker
+git clone https://github.com/teaguemurm/mise-maker.git
 cd mise-maker
 npm run setup
 npm start
@@ -25,7 +25,7 @@ npm start
 - **Local Sidecar API:** `http://127.0.0.1:4174`
 - **Bundled MCP Server (Streamable HTTP — auto-launched with `npm start`):** `http://127.0.0.1:4174/mcp` *(also available over `stdio` via `npm run mcp` with read-only offline fallback)*
 
-On a fresh checkout with no projects yet, Mise Maker boots cleanly into the **Welcome Launcher**, where you can create/attach a game or immediately explore the **4 Bundled Flagship Stack Demos** (`examples/` — with one-click **↺ Reset Demo** whenever you want to restore defaults):
+On a fresh checkout with no projects yet, Mise Maker boots cleanly into the **Welcome Launcher**, where you can create/attach a game or immediately explore the **4 Bundled Demos** (`examples/` — with one-click **↺ Reset Demo** whenever you want to restore defaults):
 - **Cinder Hop** (`examples/cinder-hop`, *TypeScript + Phaser 3 · 100% Open-Source CC0*) — 2D action-platformer showcasing 2D Sprite Lab, Action & Feel Lab (melee + ranged + movement), direct 2D Tilemap entity editing + Jump Ruler + live SSE sync, Performance snapshots & live probe (`docs/perf/`), staging seeds, and live `\` captures.
 - **Sunstone Keep (3D)** (`examples/sunstone-keep`, *TypeScript + Three.js · 100% Open-Source CC0*) — Playable 3D low-poly courtyard diorama (Kenney Mini Dungeon) showcasing the 3D **World & Scene** editor (`W`/`E`/`R` transform gizmos, basic properties, live real-time SSE sync into the running 3D game window), interactive `.glb` asset inspection, and `\` captures.
 - **Hexbound** (`examples/hexbound`, *C# + MonoGame · 100% Generated*) — Turn-based hex tactics & cards showcasing raw `assets/`/`data/` MonoGame loading (no MGCB lock-in), live SSE unit sync, native `docs/captures/`, `dotnet test`, Balance & Curves outliers, Before/After Simulation diffing + live `▶ Run Sim`, TOML tuning, and an MCP-ready custom tab (`.mise-maker/tabs/deck-curve.tsx` + `_deck-curve.mcp.ts`).
@@ -78,7 +78,7 @@ On a fresh checkout with no projects yet, Mise Maker boots cleanly into the **We
   - **Assets:** Pure-Node 2D, interactive 3D (`.glb`/glTF turntable), and Web Audio triage queue with SHA-256 automatic `re-review`, staging seed promotion, pitch stress-tester, and alpha/tile-seam checks.
   - **Tuning:** Schema-agnostic editor for JSON, RON (via `data_codec`), TOML, and YAML files under `data/`.
   - **World & Scene:** Direct 2D & 3D scene editor for moving, rotating, scaling, duplicating, deleting, and tweaking basic properties of placed objects (with Undo/Redo, non-destructive JSON/RON save, optional live preview sync to the running game window, and spatial review pins).
-  - **Captures:** Live playtest screenshot inbox (`\` silent snap, `F10` pause+snap), drag-to-crop issue annotations, screen-to-world coordinate projection + optional **Repro State** snapshots, and **Before / After Swipe & Side-by-Side Comparison** for verification.
+  - **Captures:** Session-organized playtest screenshot inbox (`docs/captures/<session>/`, `\` silent snap, `F10` pause+snap), drag-to-crop issue annotations, screen-to-world coordinate projection + optional **Repro State** snapshots, session archiving, and **Before / After Swipe & Side-by-Side Comparison** for verification.
   - **Performance:** Frame-time timeline, hitch & phase attribution, live telemetry monitor (`/api/perf/ingest`), static asset/VRAM budgets, process RSS/CPU, and before/after benchmark diffs.
   - **Settings (`,`):** **Agent, MCP & Workspaces** (one-click MCP configs, custom tab prompt builder with 3 `@mise-maker/sdk` recipes), **Assets & Sourcing** (Local Asset Library + compliance policies), and the clearly optional **Python Finishing Add-On** (`uv`).
 - **Human ↔ Agent Review Queue (Always Visible):**
@@ -137,7 +137,7 @@ npm run test:all
 - **[docs/agent/PERFORMANCE.md](docs/agent/PERFORMANCE.md):** Live performance telemetry probe (`/api/perf/ingest`), repeatable benchmark snapshots, and static asset/VRAM budgets.
 - **[docs/agent/ASSET_PIPELINE.md](docs/agent/ASSET_PIPELINE.md):** Bring-Your-Own asset generation pipeline contract & blueprints.
 - **[docs/agent/DESIGN_AUDIT.md](docs/agent/DESIGN_AUDIT.md)**, **[SIMULATIONS.md](docs/agent/SIMULATIONS.md)**, **[ACTION_FEEL.md](docs/agent/ACTION_FEEL.md)**, **[NARRATIVE.md](docs/agent/NARRATIVE.md)**, **[WORLD_GRID.md](docs/agent/WORLD_GRID.md):** Optional lab data contracts.
-- **[docs/agent/STACK_PHASER.md](docs/agent/STACK_PHASER.md)**, **[STACK_THREE.md](docs/agent/STACK_THREE.md)**, **[STACK_MONOGAME.md](docs/agent/STACK_MONOGAME.md)**, & **[STACK_BEVY.md](docs/agent/STACK_BEVY.md):** Flagship stack blueprints.
+- **[docs/agent/STACK_PHASER.md](docs/agent/STACK_PHASER.md)**, **[STACK_THREE.md](docs/agent/STACK_THREE.md)**, **[STACK_MONOGAME.md](docs/agent/STACK_MONOGAME.md)**, & **[STACK_BEVY.md](docs/agent/STACK_BEVY.md):** Engine stack blueprints.
 - **[ARCHITECTURE.md](ARCHITECTURE.md):** System architecture, `studio.config.json` schema, MCP & anti-drift capability registry, and API routes.
 - **[PIPELINE.md](PIPELINE.md):** Universal visual/audio finishing, pack ingest, and `CREDITS.md` tools (`uv` / Python).
 - **[ROADMAP.md](ROADMAP.md):** Planned future capabilities and stabilization discipline.

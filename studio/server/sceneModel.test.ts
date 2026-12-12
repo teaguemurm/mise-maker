@@ -157,4 +157,31 @@ describe('Unified 2D/3D Scene Model & Non-Destructive Path Patching', () => {
     assert.deepEqual(reparsed.objects[1].position, [2, 2.5, -1]);
     assert.equal(reparsed.objects[1].locked, false);
   });
+
+  it('parses top-level camera objects and adds camera objects into objects[] cleanly', () => {
+    const raw = {
+      id: 'cam_scene',
+      name: 'Camera Test',
+      dimension: '3d',
+      camera: { position: [0, 8, 12], target: [0, 1, 0], fov: 48 },
+      objects: [{ id: 'pillar_1', label: 'Pillar', kind: 'architecture', position: [0, 0, 0] }],
+    };
+    const doc = parseSceneDocument('scenes/cam_scene.json', raw)!;
+    assert.equal(doc.objects.length, 2);
+    assert.equal(doc.objects[0].id, '__scene_camera__');
+    assert.equal(doc.objects[0].shape, 'camera');
+    assert.deepEqual(doc.objects[0].position, [0, 8, 12]);
+
+    const { nextDoc, newId } = addSceneObject(raw, doc, {
+      idPrefix: 'camera',
+      label: 'Cutscene Cam',
+      kind: 'camera',
+      shape: 'camera',
+      position: [4, 3, 6],
+      extra: { fov: 35 },
+    });
+    assert.equal(newId, 'camera_1');
+    assert.equal(nextDoc.objects.length, 2);
+    assert.equal(nextDoc.camera.fov, 48);
+  });
 });

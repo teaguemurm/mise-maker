@@ -51,6 +51,7 @@ export class GameProcessManager {
   private url: string | null = null;
   private startedAt: string | null = null;
   private exitCode: number | null = null;
+  private needsInstall = false;
   private nextLogId = 1;
   private logs: GameLogLine[] = [];
   private lastBrowserBaseText: string | null = null;
@@ -183,6 +184,7 @@ export class GameProcessManager {
       startedAt: this.startedAt,
       exitCode: this.exitCode,
       errorCount,
+      needsInstall: this.needsInstall,
       logs: filtered,
     };
   }
@@ -205,13 +207,13 @@ export class GameProcessManager {
     this.lastBrowserRepeatCount = 1;
     this.exitCode = null;
     this.url = null;
+    this.needsInstall = false;
 
-    // Friendly pre-flight guard for web projects before package.json is scaffolded
-    const binName = path.basename(cmd).toLowerCase();
-    if (
-      (binName === 'npm' || binName === 'pnpm' || binName === 'yarn' || binName === 'bun') &&
-      !fs.existsSync(path.join(this.ctx.gameDir, 'package.json'))
-    ) {
+    // Friendly pre-flight guard for web projects before package.json or node_modules is ready
+    const binName = path.basename(cmd).toLowerCase().replace(/\.(cmd|exe|bat)$/i, '');
+    const isJsPkgManager = binName === 'npm' || binName === 'pnpm' || binName === 'yarn' || binName === 'bun';
+    const pkgJsonPath = path.join(this.ctx.gameDir, 'package.json');
+    if (isJsPkgManager && !fs.existsSync(pkgJsonPath)) {
       this.state = 'exited';
       this.exitCode = 1;
       this.startedAt = null;
@@ -221,14 +223,40 @@ export class GameProcessManager {
       );
       return this.getStatus();
     }
+    if (isJsPkgManager && fs.existsSync(pkgJsonPath) && !fs.existsSync(path.join(this.ctx.gameDir, 'node_modules'))) {
+      let hasDeps = false;
+      try {
+        const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf-8')) as {
+          dependencies?: Record<string, unknown>;
+          devDependencies?: Record<string, unknown>;
+        };
+        hasDeps =
+          Object.keys(pkg.dependencies || {}).length > 0 || Object.keys(pkg.devDependencies || {}).length > 0;
+      } catch {
+        hasDeps = false;
+      }
+      if (hasDeps) {
+        this.state = 'exited';
+        this.exitCode = 1;
+        this.startedAt = null;
+        this.needsInstall = true;
+        this.pushLog(
+          'system',
+          `Dependencies are not installed yet (node_modules/ missing in ${this.ctx.gameDir}). Click "Install Dependencies" above or run "${binName} install" in your game folder, then press Play again.`
+        );
+        return this.getStatus();
+      }
+    }
     this.url = null;
     this.startedAt = new Date().toISOString();
     this.state = 'starting';
     this.pushLog('system', `Launching: ${cmd} ${args.join(' ')} (cwd: ${this.ctx.gameDir})`);
 
+    const isWin = process.platform === 'win32';
     const child = spawn(cmd, args, {
       cwd: this.ctx.gameDir,
-      detached: true,
+      detached: !isWin,
+      shell: isWin && (isJsPkgManager || binName === 'npx'),
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env },
     });
@@ -306,25 +334,28 @@ export class GameProcessManager {
       };
       child.once('close', finish);
 
-      try {
-        if (pid) process.kill(-pid, 'SIGTERM');
-        else child.kill('SIGTERM');
-      } catch {
-        try {
-          child.kill('SIGTERM');
-        } catch {
-          // ignore
+      const killTree = (signal: 'SIGTERM' | 'SIGKILL') => {
+        if (process.platform === 'win32' && pid) {
+          spawn('taskkill', ['/pid', String(pid), '/t', '/f'], { stdio: 'ignore' });
+          return;
         }
-      }
-
-      setTimeout(() => {
-        if (!done) {
+        try {
+          if (pid) process.kill(-pid, signal);
+          else child.kill(signal);
+        } catch {
           try {
-            if (pid) process.kill(-pid, 'SIGKILL');
-            else child.kill('SIGKILL');
+            child.kill(signal);
           } catch {
             // ignore
           }
+        }
+      };
+
+      killTree('SIGTERM');
+
+      setTimeout(() => {
+        if (!done) {
+          killTree('SIGKILL');
           finish();
         }
       }, 2000);
@@ -339,5 +370,49 @@ export class GameProcessManager {
   public async restart(): Promise<GameProcessStatus> {
     await this.stop();
     return this.startAndWait();
+  }
+
+  public async installDependencies(): Promise<GameProcessStatus> {
+    const pkgJsonPath = path.join(this.ctx.gameDir, 'package.json');
+    if (!fs.existsSync(pkgJsonPath)) {
+      this.pushLog('stderr', `Cannot install dependencies — no package.json found in ${this.ctx.gameDir}.`);
+      return this.getStatus();
+    }
+    const [cmd] = this.getPlayCommand();
+    const binName = path.basename(cmd).toLowerCase().replace(/\.(cmd|exe|bat)$/i, '');
+    const pkgMgr =
+      binName === 'pnpm' || binName === 'yarn' || binName === 'bun' ? binName : 'npm';
+
+    this.needsInstall = false;
+    this.pushLog('system', `Running: ${pkgMgr} install (cwd: ${this.ctx.gameDir})`);
+    const isWin = process.platform === 'win32';
+
+    await new Promise<void>((resolve) => {
+      const child = spawn(pkgMgr, ['install'], {
+        cwd: this.ctx.gameDir,
+        shell: isWin,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env },
+      });
+      child.stdout?.on('data', (chunk) => this.pushLog('stdout', String(chunk)));
+      child.stderr?.on('data', (chunk) => this.pushLog('stderr', String(chunk)));
+      child.on('error', (err) => {
+        this.pushLog('stderr', `Failed to run ${pkgMgr} install: ${err.message}`);
+        this.needsInstall = true;
+        resolve();
+      });
+      child.on('close', (code) => {
+        if (code === 0) {
+          this.needsInstall = false;
+          this.pushLog('system', `Dependencies installed cleanly (${pkgMgr} install). Click Play to launch.`);
+        } else {
+          this.needsInstall = true;
+          this.pushLog('stderr', `${pkgMgr} install exited with code ${code ?? 'unknown'}.`);
+        }
+        resolve();
+      });
+    });
+
+    return this.getStatus();
   }
 }

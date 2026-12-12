@@ -8,6 +8,7 @@ import { Disclosure } from '../design/Disclosure.tsx';
 import { ObjectPropertyEditor } from '../design/ObjectPropertyEditor.tsx';
 import { PopoverMenu } from '../design/PopoverMenu.tsx';
 import { useDataFieldContext } from '../design/useDataFieldContext.ts';
+import { ExternalEditBanner, useExternalFileGuard } from '../design/useExternalFileGuard.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import type { BevyRemoteApi } from '../design/useBevyRemote.ts';
 import type { ReviewLedgerApi } from '../design/useReviewLedger.ts';
@@ -61,7 +62,83 @@ function assetUrl(relPath: string): string {
     .join('/')}`;
 }
 
+function createCameraFrustumGroup(
+  fovDeg = 50,
+  aspect = 16 / 9,
+  depth = 4.2,
+  colorHex = '#58d1eb',
+  opacity = 0.9
+): THREE.Group {
+  const grp = new THREE.Group();
+  const color = new THREE.Color(colorHex);
+
+  // Camera body + lens barrel facing -Z (standard Three.js camera forward)
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color,
+    emissive: color,
+    emissiveIntensity: 0.25,
+    roughness: 0.4,
+    metalness: 0.2,
+    flatShading: true,
+    transparent: opacity < 1,
+    opacity,
+  });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.32, 0.56), bodyMat);
+  grp.add(body);
+
+  const lens = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.14, 0.18, 0.24, 12),
+    new THREE.MeshStandardMaterial({ color: '#1b2230', roughness: 0.3, metalness: 0.5 })
+  );
+  lens.rotation.x = Math.PI / 2;
+  lens.position.z = -0.36;
+  grp.add(lens);
+
+  // Wireframe perspective frustum cone along -Z
+  const halfH = Math.tan(((Math.max(15, Math.min(120, fovDeg)) * Math.PI) / 180) / 2) * depth;
+  const halfW = halfH * Math.max(0.5, Math.min(3, aspect));
+  const tl = [-halfW, halfH, -depth];
+  const tr = [halfW, halfH, -depth];
+  const br = [halfW, -halfH, -depth];
+  const bl = [-halfW, -halfH, -depth];
+  const apex = [0, 0, -0.25];
+  // Small "up" triangle above the far plane top edge
+  const upL = [-halfW * 0.22, halfH + 0.08, -depth];
+  const upR = [halfW * 0.22, halfH + 0.08, -depth];
+  const upT = [0, halfH + 0.42, -depth];
+
+  const verts = new Float32Array([
+    ...apex, ...tl,
+    ...apex, ...tr,
+    ...apex, ...br,
+    ...apex, ...bl,
+    ...tl, ...tr,
+    ...tr, ...br,
+    ...br, ...bl,
+    ...bl, ...tl,
+    ...upL, ...upR,
+    ...upR, ...upT,
+    ...upT, ...upL,
+  ]);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+  const lines = new THREE.LineSegments(
+    geo,
+    new THREE.LineBasicMaterial({ color, transparent: true, opacity: Math.min(1, opacity) })
+  );
+  grp.add(lines);
+  return grp;
+}
+
 function createProxyMesh(obj: SceneObject): THREE.Object3D {
+  if (obj.shape === 'camera') {
+    const fov = typeof obj.rawObject.fov === 'number' && Number.isFinite(obj.rawObject.fov) ? obj.rawObject.fov : 50;
+    const aspect =
+      typeof obj.rawObject.aspect === 'number' && Number.isFinite(obj.rawObject.aspect)
+        ? obj.rawObject.aspect
+        : 16 / 9;
+    return createCameraFrustumGroup(fov, aspect, 4.2, obj.color || '#58d1eb', 0.92);
+  }
   const grp = new THREE.Group();
   const color = new THREE.Color(obj.color || '#4ecdc4');
   const mat = new THREE.MeshStandardMaterial({
@@ -152,7 +229,10 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
   const [snapOn, setSnapOn] = useState(true);
   const [localSpace, setLocalSpace] = useState(false);
   const [backdrop, setBackdrop] = useState<'dark' | 'slate' | 'light'>('dark');
+  const [showGameCam, setShowGameCam] = useState(true);
+  const [gameCamPreview, setGameCamPreview] = useState(false);
   const [selected, setSelected] = useState<Selection3D>(null);
+  const savedEditorCamRef = useRef<{ pos: [number, number, number]; target: [number, number, number]; fov: number } | null>(null);
   const [search, setSearch] = useState('');
   const [hiddenKinds, setHiddenKinds] = useState<Set<string>>(new Set());
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
@@ -173,6 +253,27 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
   const rawDoc = undo.present;
   const { fieldContext } = useDataFieldContext(fileRel);
   const isDirty = useMemo(() => JSON.stringify(rawDoc) !== JSON.stringify(savedSnapshot), [rawDoc, savedSnapshot]);
+
+  const reloadSceneFromDisk = useCallback(async () => {
+    try {
+      const resp = await fetch(`/api/data/file?path=${encodeURIComponent(fileRel)}`);
+      if (!resp.ok) return;
+      const doc = (await resp.json()) as { data?: unknown };
+      if (doc.data !== undefined) {
+        setUndo(createUndoState(doc.data));
+        setSavedSnapshot(doc.data);
+        onSavedRawDoc(fileRel, doc.data);
+      }
+    } catch {
+      // ignore
+    }
+  }, [fileRel, onSavedRawDoc]);
+
+  const externalGuard = useExternalFileGuard({
+    fileRel,
+    isDirty,
+    onReload: reloadSceneFromDisk,
+  });
 
   const sceneDoc = useMemo<SceneDocument | null>(() => parseSceneDocument(fileRel, rawDoc), [fileRel, rawDoc]);
   const objects = sceneDoc?.objects ?? [];
@@ -215,6 +316,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
     transform: TransformControls;
     objectsRoot: THREE.Group;
     pinsRoot: THREE.Group;
+    liveCamRoot: THREE.Group;
     grid: THREE.GridHelper;
     groupById: Map<string, THREE.Group>;
     glbCache: Map<string, Promise<THREE.Group | null>>;
@@ -373,17 +475,111 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
     [sceneDoc, rawDoc, commitDoc]
   );
 
+  const focusObject = useCallback((obj: SceneObject) => {
+    const t = threeRef.current;
+    if (!t) return;
+    setGameCamPreview(false);
+    const grp = t.groupById.get(obj.id);
+    const box = new THREE.Box3();
+    if (grp) {
+      box.setFromObject(grp);
+    }
+    const center = new THREE.Vector3(obj.position[0], obj.position[1] + 0.5, obj.position[2]);
+    let radius = 2.2;
+    if (!box.isEmpty()) {
+      box.getCenter(center);
+      const sphere = new THREE.Sphere();
+      box.getBoundingSphere(sphere);
+      radius = Math.max(1.4, Math.min(18, sphere.radius));
+    }
+    const dist = Math.max(4, radius * 2.6);
+    t.orbit.target.copy(center);
+    t.camera.position.set(center.x + dist * 0.72, center.y + dist * 0.58, center.z + dist * 0.72);
+    t.orbit.update();
+  }, []);
+
+  // Resolve primary authored or live 3D game camera for previewing
+  const activeGameCameraSpec = useMemo(() => {
+    const selectedCam =
+      selected?.kind === 'object' ? objects.find((o) => o.id === selected.id && o.shape === 'camera') : null;
+    const authoredCam = selectedCam || objects.find((o) => o.shape === 'camera') || null;
+    if (authoredCam) {
+      const targetRaw = authoredCam.rawObject.target;
+      const target =
+        Array.isArray(targetRaw) && targetRaw.length >= 3
+          ? ([Number(targetRaw[0]) || 0, Number(targetRaw[1]) || 0, Number(targetRaw[2]) || 0] as [
+              number,
+              number,
+              number,
+            ])
+          : undefined;
+      return {
+        source: 'scene' as const,
+        id: authoredCam.id,
+        label: authoredCam.label,
+        position: authoredCam.position,
+        rotationDeg: authoredCam.rotationDeg,
+        target,
+        fov:
+          typeof authoredCam.rawObject.fov === 'number' && Number.isFinite(authoredCam.rawObject.fov)
+            ? authoredCam.rawObject.fov
+            : 50,
+      };
+    }
+    const liveCam = bevyApi.connected ? bevyApi.snapshot?.camera : null;
+    if (liveCam?.position && liveCam.position.length >= 3) {
+      return {
+        source: 'live' as const,
+        id: '__live_camera__',
+        label: 'Live Game Camera',
+        position: liveCam.position,
+        rotationDeg: liveCam.rotation || ([0, 0, 0] as [number, number, number]),
+        target: liveCam.target,
+        fov: typeof liveCam.fov === 'number' && Number.isFinite(liveCam.fov) ? liveCam.fov : 50,
+      };
+    }
+    return null;
+  }, [selected, objects, bevyApi.connected, bevyApi.snapshot?.camera]);
+
+  const toggleGameCamPreview = useCallback(() => {
+    const t = threeRef.current;
+    if (!t) return;
+    if (gameCamPreview) {
+      setGameCamPreview(false);
+      if (savedEditorCamRef.current) {
+        const s = savedEditorCamRef.current;
+        t.camera.position.set(s.pos[0], s.pos[1], s.pos[2]);
+        t.camera.fov = s.fov;
+        t.camera.updateProjectionMatrix();
+        t.orbit.target.set(s.target[0], s.target[1], s.target[2]);
+        t.orbit.update();
+        savedEditorCamRef.current = null;
+      }
+      return;
+    }
+    if (!activeGameCameraSpec) return;
+    savedEditorCamRef.current = {
+      pos: [t.camera.position.x, t.camera.position.y, t.camera.position.z],
+      target: [t.orbit.target.x, t.orbit.target.y, t.orbit.target.z],
+      fov: t.camera.fov,
+    };
+    setGameCamPreview(true);
+  }, [gameCamPreview, activeGameCameraSpec]);
+
   const setCameraPreset = useCallback((preset: 'persp' | 'top' | 'front' | 'side' | 'frame') => {
     const t = threeRef.current;
     if (!t) return;
-    const target = new THREE.Vector3(0, 0, 0);
+    if (gameCamPreview) {
+      setGameCamPreview(false);
+      t.camera.fov = savedEditorCamRef.current?.fov || 50;
+      t.camera.updateProjectionMatrix();
+      savedEditorCamRef.current = null;
+    }
     if (preset === 'frame' && selectedObject) {
-      target.set(selectedObject.position[0], selectedObject.position[1] + 0.5, selectedObject.position[2]);
-      t.orbit.target.copy(target);
-      t.camera.position.set(target.x + 5, target.y + 4, target.z + 5);
-      t.orbit.update();
+      focusObject(selectedObject);
       return;
     }
+    const target = new THREE.Vector3(0, 0, 0);
     t.orbit.target.copy(target);
     if (preset === 'top') {
       t.camera.position.set(0, 18, 0.01);
@@ -395,7 +591,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
       t.camera.position.set(10, 9, 12);
     }
     t.orbit.update();
-  }, [selectedObject]);
+  }, [selectedObject, focusObject, gameCamPreview]);
 
   // Keyboard shortcuts (W/E/R/G/L/P/F, Cmd+S, Cmd+Z, Cmd+Shift+Z, Cmd+D)
   useEffect(() => {
@@ -428,8 +624,12 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
       else if (k === 'p') setToolMode('pin');
       else if (k === 'g') setSnapOn((v) => !v);
       else if (k === 'l') setLocalSpace((v) => !v);
+      else if (k === 'c' && activeGameCameraSpec) toggleGameCamPreview();
       else if (k === 'f') setCameraPreset('frame');
-      else if (k === 'escape') setSelected(null);
+      else if (k === 'escape') {
+        if (gameCamPreview) toggleGameCamPreview();
+        else setSelected(null);
+      }
       else if ((k === 'backspace' || k === 'delete') && selectedObject && sceneDoc?.editable) {
         e.preventDefault();
         handleDelete(selectedObject);
@@ -437,7 +637,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleSave, handleDuplicate, handleDelete, selectedObject, sceneDoc, setCameraPreset]);
+  }, [handleSave, handleDuplicate, handleDelete, selectedObject, sceneDoc, setCameraPreset, activeGameCameraSpec, toggleGameCamPreview, gameCamPreview]);
 
   // Initialize Three.js renderer once on mount
   useEffect(() => {
@@ -489,8 +689,10 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
 
     const objectsRoot = new THREE.Group();
     const pinsRoot = new THREE.Group();
+    const liveCamRoot = new THREE.Group();
     scene.add(objectsRoot);
     scene.add(pinsRoot);
+    scene.add(liveCamRoot);
 
     const orbit = new OrbitControls(camera, renderer.domElement);
     orbit.enableDamping = true;
@@ -509,6 +711,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
       transform,
       objectsRoot,
       pinsRoot,
+      liveCamRoot,
       grid,
       groupById: new Map<string, THREE.Group>(),
       glbCache: new Map<string, Promise<THREE.Group | null>>(),
@@ -740,7 +943,8 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
     for (const obj of objects) {
       let grp = t.groupById.get(obj.id);
       const assetKey = obj.assetRel && /\.(glb|gltf)$/i.test(obj.assetRel) ? obj.assetRel : '';
-      const visualSig = `${assetKey}|${obj.shape}|${obj.color}|${(obj.size || []).join(',')}`;
+      const fovSig = obj.shape === 'camera' ? String(obj.rawObject.fov ?? 50) : '';
+      const visualSig = `${assetKey}|${obj.shape}|${obj.color}|${(obj.size || []).join(',')}|${fovSig}`;
 
       if (!grp) {
         grp = new THREE.Group();
@@ -805,20 +1009,102 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
         }
       }
 
-      grp.visible = !hiddenKinds.has(obj.kind) && !hiddenIds.has(obj.id);
+      grp.visible =
+        !hiddenKinds.has(obj.kind) &&
+        !hiddenIds.has(obj.id) &&
+        !(obj.shape === 'camera' && !showGameCam) &&
+        !(gameCamPreview && activeGameCameraSpec?.id === obj.id);
 
       // Update transform unless currently dragging this exact object with gizmo
       if (!t.isDraggingGizmo || t.transform.object !== grp) {
         grp.position.set(obj.position[0], obj.position[1], obj.position[2]);
-        grp.rotation.set(
-          obj.rotationDeg[0] * DEG_TO_RAD,
-          obj.rotationDeg[1] * DEG_TO_RAD,
-          obj.rotationDeg[2] * DEG_TO_RAD
-        );
+        const targetRaw = obj.shape === 'camera' ? obj.rawObject.target : null;
+        if (
+          obj.shape === 'camera' &&
+          Array.isArray(targetRaw) &&
+          targetRaw.length >= 3 &&
+          obj.rotationDeg[0] === 0 &&
+          obj.rotationDeg[1] === 0 &&
+          obj.rotationDeg[2] === 0
+        ) {
+          grp.lookAt(Number(targetRaw[0]) || 0, Number(targetRaw[1]) || 0, Number(targetRaw[2]) || 0);
+          // Three.js Object3D.lookAt points +Z toward target, while camera frustum points -Z
+          grp.rotateY(Math.PI);
+        } else {
+          grp.rotation.set(
+            obj.rotationDeg[0] * DEG_TO_RAD,
+            obj.rotationDeg[1] * DEG_TO_RAD,
+            obj.rotationDeg[2] * DEG_TO_RAD
+          );
+        }
         grp.scale.set(obj.scale[0], obj.scale[1], obj.scale[2]);
       }
     }
-  }, [objects, hiddenKinds, hiddenIds]);
+  }, [objects, hiddenKinds, hiddenIds, showGameCam, gameCamPreview, activeGameCameraSpec?.id]);
+
+  // Sync live running-game 3D camera ghost frustum & Game Camera Preview mode
+  useEffect(() => {
+    const t = threeRef.current;
+    if (!t) return;
+    while (t.liveCamRoot.children.length > 0) {
+      const c = t.liveCamRoot.children[0];
+      t.liveCamRoot.remove(c);
+      disposeObject3D(c);
+    }
+    const liveCam = bevyApi.connected ? bevyApi.snapshot?.camera : null;
+    if (showGameCam && !gameCamPreview && liveCam?.position && liveCam.position.length >= 3) {
+      const ghost = createCameraFrustumGroup(
+        typeof liveCam.fov === 'number' ? liveCam.fov : 50,
+        typeof liveCam.aspect === 'number' ? liveCam.aspect : 16 / 9,
+        4.5,
+        '#3fb950',
+        0.72
+      );
+      ghost.position.set(liveCam.position[0], liveCam.position[1], liveCam.position[2]);
+      if (liveCam.target && liveCam.target.length >= 3) {
+        ghost.lookAt(liveCam.target[0], liveCam.target[1], liveCam.target[2]);
+        ghost.rotateY(Math.PI);
+      } else if (liveCam.rotation && liveCam.rotation.length >= 3) {
+        ghost.rotation.set(
+          liveCam.rotation[0] * DEG_TO_RAD,
+          liveCam.rotation[1] * DEG_TO_RAD,
+          liveCam.rotation[2] * DEG_TO_RAD
+        );
+      }
+      t.liveCamRoot.add(ghost);
+    }
+
+    if (gameCamPreview && activeGameCameraSpec) {
+      t.camera.position.set(
+        activeGameCameraSpec.position[0],
+        activeGameCameraSpec.position[1],
+        activeGameCameraSpec.position[2]
+      );
+      t.camera.fov = activeGameCameraSpec.fov;
+      t.camera.updateProjectionMatrix();
+      if (activeGameCameraSpec.target) {
+        t.orbit.target.set(
+          activeGameCameraSpec.target[0],
+          activeGameCameraSpec.target[1],
+          activeGameCameraSpec.target[2]
+        );
+      } else {
+        const fwd = new THREE.Vector3(0, 0, -6).applyEuler(
+          new THREE.Euler(
+            activeGameCameraSpec.rotationDeg[0] * DEG_TO_RAD,
+            activeGameCameraSpec.rotationDeg[1] * DEG_TO_RAD,
+            activeGameCameraSpec.rotationDeg[2] * DEG_TO_RAD
+          )
+        );
+        t.orbit.target.set(
+          activeGameCameraSpec.position[0] + fwd.x,
+          activeGameCameraSpec.position[1] + fwd.y,
+          activeGameCameraSpec.position[2] + fwd.z
+        );
+      }
+      t.orbit.update();
+    }
+  }, [bevyApi.connected, bevyApi.snapshot?.camera, showGameCam, gameCamPreview, activeGameCameraSpec]);
 
   // Sync 3D spatial pins
   useEffect(() => {
@@ -953,6 +1239,10 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
                 data-testid={`scene-outliner-${obj.id}`}
                 className={isSel ? 'active' : 'ghost'}
                 onClick={() => setSelected({ kind: 'object', id: obj.id })}
+                onDoubleClick={() => {
+                  setSelected({ kind: 'object', id: obj.id });
+                  focusObject(obj);
+                }}
                 onContextMenu={(e) => {
                   setSelected({ kind: 'object', id: obj.id });
                   ctxMenu.openMenu(
@@ -1154,6 +1444,24 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
                 <button
                   type="button"
                   className="ghost"
+                  data-testid="scene3d-add-camera"
+                  style={{ justifyContent: 'flex-start', fontSize: 11.5, padding: '4px 7px' }}
+                  onClick={() =>
+                    handleAddObject({
+                      idPrefix: 'camera',
+                      label: 'Game Camera',
+                      kind: 'camera',
+                      shape: 'camera',
+                      color: '#58d1eb',
+                      extra: { fov: 50, target: [0, 1, 0] },
+                    })
+                  }
+                >
+                  🎥 Camera
+                </button>
+                <button
+                  type="button"
+                  className="ghost"
                   data-testid="scene3d-add-light"
                   style={{ justifyContent: 'flex-start', fontSize: 11.5, padding: '4px 7px' }}
                   onClick={() =>
@@ -1310,6 +1618,28 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
             ))}
             <button
               type="button"
+              data-testid="scene3d-toggle-gamecam"
+              className={showGameCam ? 'active' : 'ghost'}
+              onClick={() => setShowGameCam((v) => !v)}
+              style={{ fontSize: 10.5, padding: '2px 6px' }}
+              title="Toggle Game Camera frustum visibility"
+            >
+              Cam
+            </button>
+            {activeGameCameraSpec && (
+              <button
+                type="button"
+                data-testid="scene3d-gamecam-preview"
+                className={gameCamPreview ? 'primary' : 'ghost'}
+                onClick={toggleGameCamPreview}
+                style={{ fontSize: 10.5, padding: '2px 7px' }}
+                title="Preview viewport through the Game Camera (C)"
+              >
+                {gameCamPreview ? 'Exit Cam (C)' : 'Game Cam (C)'}
+              </button>
+            )}
+            <button
+              type="button"
               className="ghost"
               onClick={() => setBackdrop((b) => (b === 'dark' ? 'slate' : b === 'slate' ? 'light' : 'dark'))}
               style={{ fontSize: 10.5, padding: '2px 6px' }}
@@ -1365,6 +1695,8 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
         </div>
       </div>
 
+      <ExternalEditBanner guard={externalGuard} fileLabel={fileRel} />
+
       {/* Viewport */}
       <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
         {webglError ? (
@@ -1394,6 +1726,53 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
             data-testid="scene3d-canvas-mount"
             style={{ width: '100%', height: '100%', cursor: toolMode === 'pin' ? 'crosshair' : 'grab' }}
           />
+        )}
+
+        {/* Game Camera Preview Viewfinder Overlay */}
+        {gameCamPreview && activeGameCameraSpec && (
+          <div
+            data-testid="scene3d-gamecam-overlay"
+            style={{
+              position: 'absolute',
+              inset: 14,
+              border: '2px solid rgba(88, 209, 235, 0.7)',
+              borderRadius: 6,
+              pointerEvents: 'none',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'flex-start',
+              padding: 8,
+            }}
+          >
+            <span
+              className="mono"
+              style={{
+                fontSize: 10.5,
+                fontWeight: 600,
+                padding: '3px 8px',
+                borderRadius: 4,
+                background: 'rgba(11, 14, 20, 0.85)',
+                color: '#58d1eb',
+                border: '1px solid rgba(88, 209, 235, 0.45)',
+              }}
+            >
+              GAME CAMERA · {activeGameCameraSpec.label} · FOV {Math.round(activeGameCameraSpec.fov)}°
+            </span>
+            <button
+              type="button"
+              onClick={toggleGameCamPreview}
+              style={{
+                pointerEvents: 'auto',
+                fontSize: 11,
+                padding: '3px 8px',
+                background: 'rgba(11, 14, 20, 0.9)',
+                borderColor: 'rgba(88, 209, 235, 0.5)',
+                color: '#58d1eb',
+              }}
+            >
+              Exit Preview (C)
+            </button>
+          </div>
         )}
 
         {/* HUD status overlay */}

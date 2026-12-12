@@ -4,13 +4,16 @@ import { ContextMenu, copyClipboardText, useContextMenu } from '../design/Contex
 import { Disclosure } from '../design/Disclosure.tsx';
 import { Gizmo2D, type GizmoAxis } from '../design/Gizmo2D.tsx';
 import { ObjectPropertyEditor } from '../design/ObjectPropertyEditor.tsx';
+import { PopoverMenu } from '../design/PopoverMenu.tsx';
 import { useDataFieldContext } from '../design/useDataFieldContext.ts';
+import { ExternalEditBanner, useExternalFileGuard } from '../design/useExternalFileGuard.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import type { BevyRemoteApi } from '../design/useBevyRemote.ts';
 import type { ReviewLedgerApi } from '../design/useReviewLedger.ts';
 import { VerdictPanel } from '../design/VerdictPanel.tsx';
 import { broadcastLiveTransform, saveStructuredDataFile } from '../shared/liveSceneSync.ts';
 import {
+  addSceneObject,
   createUndoState,
   deleteSceneObject,
   duplicateSceneObject,
@@ -21,6 +24,7 @@ import {
   pushUndoState,
   redoStep,
   type SceneObject,
+  type SceneProxyShape,
   type UndoState,
   undoStep,
 } from '../shared/sceneModel.ts';
@@ -59,9 +63,12 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
   const [savedSnapshot, setSavedSnapshot] = useState<unknown>(initialRawDoc);
   const [pinMode, setPinMode] = useState(false);
   const [snapOn, setSnapOn] = useState(true);
+  const [showGameCam, setShowGameCam] = useState(true);
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
   const [backdrop, setBackdrop] = useState<StageBackdrop>('dark');
   const [zoom, setZoom] = useState(1);
   const [selected, setSelected] = useState<Selection2D>(null);
+  const pendingUndoBaseRef = useRef<unknown | null>(null);
   const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
@@ -97,6 +104,27 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
   const rawDoc = undo.present;
   const { fieldContext } = useDataFieldContext(fileRel);
   const isDirty = useMemo(() => JSON.stringify(rawDoc) !== JSON.stringify(savedSnapshot), [rawDoc, savedSnapshot]);
+
+  const reloadSceneFromDisk = useCallback(async () => {
+    try {
+      const resp = await fetch(`/api/data/file?path=${encodeURIComponent(fileRel)}`);
+      if (!resp.ok) return;
+      const doc = (await resp.json()) as { data?: unknown };
+      if (doc.data !== undefined) {
+        setUndo(createUndoState(doc.data));
+        setSavedSnapshot(doc.data);
+        onSavedRawDoc(fileRel, doc.data);
+      }
+    } catch {
+      // ignore
+    }
+  }, [fileRel, onSavedRawDoc]);
+
+  const externalGuard = useExternalFileGuard({
+    fileRel,
+    isDirty,
+    onReload: reloadSceneFromDisk,
+  });
   const sceneDoc = useMemo(() => parseSceneDocument(fileRel, rawDoc), [fileRel, rawDoc]);
   const objects = sceneDoc?.objects ?? [];
   const snapStep = Math.max(1, Math.round((sceneDoc?.unitSize ?? 32) / 2));
@@ -190,10 +218,29 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
   }, [sceneDoc, fileRel, rawDoc, codecKind, onSavedRawDoc, bevyApi]);
 
   const applyTransform = useCallback(
-    (obj: SceneObject, patch: { position?: [number, number, number]; rotationDeg?: [number, number, number]; scale?: [number, number, number] }) => {
-      if (!sceneDoc?.editable) return;
+    (
+      obj: SceneObject,
+      patch: { position?: [number, number, number]; rotationDeg?: [number, number, number]; scale?: [number, number, number] },
+      opts?: { commitUndo?: boolean }
+    ) => {
+      if (!sceneDoc?.editable || obj.locked) return;
       const next = patchSceneObjectTransform(rawDoc, obj, patch, '2d', sceneDoc.rotationUnit);
-      commitDoc(next);
+      if (opts?.commitUndo === false) {
+        if (pendingUndoBaseRef.current === null) pendingUndoBaseRef.current = rawDoc;
+        setUndo((prev) => ({ ...prev, present: next }));
+      } else {
+        if (pendingUndoBaseRef.current !== null) {
+          const base = pendingUndoBaseRef.current;
+          pendingUndoBaseRef.current = null;
+          setUndo((prev) => ({
+            past: [...prev.past, base].slice(-50),
+            present: next,
+            future: [],
+          }));
+        } else {
+          commitDoc(next);
+        }
+      }
       broadcastLiveTransform({
         file: fileRel,
         entityId: obj.id,
@@ -205,6 +252,29 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
       });
     },
     [sceneDoc, rawDoc, commitDoc, fileRel, bevyApi.connected]
+  );
+
+  const handleAddObject = useCallback(
+    (spec: {
+      idPrefix: string;
+      label: string;
+      kind: string;
+      asset?: string;
+      shape?: SceneProxyShape;
+      color?: string;
+      extra?: Record<string, unknown>;
+    }) => {
+      if (!sceneDoc?.editable) return;
+      const cx = Math.round((bounds.minX + bounds.maxX) / 2);
+      const cy = Math.round((bounds.minY + bounds.maxY) / 2);
+      const { nextDoc, newId } = addSceneObject(rawDoc, sceneDoc, {
+        ...spec,
+        position: [cx, cy, 0],
+      });
+      commitDoc(nextDoc);
+      setSelected({ kind: 'object', id: newId });
+    },
+    [sceneDoc, rawDoc, bounds.minX, bounds.maxX, bounds.minY, bounds.maxY, commitDoc]
   );
 
   const handlePropertyEdit = useCallback(
@@ -278,7 +348,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
   }, [handleSave, selectedObject, sceneDoc, snapOn, snapStep, applyTransform]);
 
   const startDrag = (e: React.PointerEvent, obj: SceneObject, axis: GizmoAxis = 'xy') => {
-    if (e.button !== 0 || pinMode || !sceneDoc?.editable) return;
+    if (e.button !== 0 || pinMode || !sceneDoc?.editable || obj.locked) return;
     e.stopPropagation();
     setSelected({ kind: 'object', id: obj.id });
     const startWorld = clientToWorld(e.clientX, e.clientY);
@@ -371,16 +441,64 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
             <button
               key={obj.id}
               type="button"
+              data-testid={`scene2d-outliner-${obj.id}`}
               className={selected?.kind === 'object' && selected.id === obj.id ? 'active' : 'ghost'}
               onClick={() => setSelected({ kind: 'object', id: obj.id })}
-              style={{ justifyContent: 'space-between', textAlign: 'left', padding: '5px 8px', fontSize: 11.5 }}
+              style={{ justifyContent: 'space-between', textAlign: 'left', padding: '4px 6px', fontSize: 11.5, gap: 4 }}
             >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, overflow: 'hidden' }}>
-                <span style={{ width: 8, height: 8, borderRadius: '50%', background: obj.color, flexShrink: 0 }} />
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{obj.label}</span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, overflow: 'hidden', flex: 1, minWidth: 0 }}>
+                <span style={{ width: 8, height: 8, borderRadius: '50%', background: obj.color, flexShrink: 0, opacity: hiddenIds.has(obj.id) ? 0.3 : 1 }} />
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: hiddenIds.has(obj.id) ? 0.45 : 1 }}>{obj.label}</span>
               </span>
-              <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-                ({Math.round(obj.position[0])},{Math.round(obj.position[1])})
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
+                <span className="mono" style={{ fontSize: 9.5, color: 'var(--text-muted)' }}>
+                  ({Math.round(obj.position[0])},{Math.round(obj.position[1])})
+                </span>
+                <span
+                  role="button"
+                  tabIndex={-1}
+                  title={hiddenIds.has(obj.id) ? 'Show in 2D viewport' : 'Hide in 2D viewport'}
+                  data-testid={`scene2d-vis-${obj.id}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setHiddenIds((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(obj.id)) next.delete(obj.id);
+                      else next.add(obj.id);
+                      return next;
+                    });
+                  }}
+                  style={{
+                    fontSize: 11,
+                    padding: '0 2px',
+                    opacity: hiddenIds.has(obj.id) ? 1 : 0.45,
+                    color: hiddenIds.has(obj.id) ? 'var(--accent-cyan)' : 'var(--text-muted)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {hiddenIds.has(obj.id) ? '◌' : '◉'}
+                </span>
+                {sceneDoc?.editable && (
+                  <span
+                    role="button"
+                    tabIndex={-1}
+                    title={obj.locked ? 'Unlock transform' : 'Lock transform'}
+                    data-testid={`scene2d-lock-${obj.id}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handlePropertyEdit(obj, 'locked', !obj.locked);
+                    }}
+                    style={{
+                      fontSize: 10,
+                      padding: '0 2px',
+                      opacity: obj.locked ? 1 : 0.4,
+                      color: obj.locked ? 'var(--status-edit)' : 'var(--text-muted)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {obj.locked ? '🔒' : '🔓'}
+                  </span>
+                )}
               </span>
             </button>
           ))}
@@ -421,6 +539,132 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
           >
             {pinMode ? 'Click to Pin…' : '+ Pin (P)'}
           </button>
+          {sceneDoc?.editable && (
+            <PopoverMenu label="+ Add Object" align="left" width={235} title="Add a 2D entity, camera, or sprite to this scene">
+              <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                2D Helpers
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
+                <button
+                  type="button"
+                  className="ghost"
+                  data-testid="scene2d-add-camera"
+                  style={{ justifyContent: 'flex-start', fontSize: 11.5, padding: '4px 7px' }}
+                  onClick={() =>
+                    handleAddObject({
+                      idPrefix: 'camera',
+                      label: 'Game Camera',
+                      kind: 'camera',
+                      shape: 'camera',
+                      color: '#58d1eb',
+                      extra: { width: 960, height: 540, zoom: 1 },
+                    })
+                  }
+                >
+                  🎥 Camera
+                </button>
+                <button
+                  type="button"
+                  className="ghost"
+                  data-testid="scene2d-add-spawn"
+                  style={{ justifyContent: 'flex-start', fontSize: 11.5, padding: '4px 7px' }}
+                  onClick={() =>
+                    handleAddObject({
+                      idPrefix: 'spawn',
+                      label: 'Spawn Point',
+                      kind: 'spawn',
+                      shape: 'spawn',
+                      color: '#3fb950',
+                    })
+                  }
+                >
+                  ⚑ Spawn
+                </button>
+                <button
+                  type="button"
+                  className="ghost"
+                  data-testid="scene2d-add-npc"
+                  style={{ justifyContent: 'flex-start', fontSize: 11.5, padding: '4px 7px' }}
+                  onClick={() =>
+                    handleAddObject({
+                      idPrefix: 'npc',
+                      label: 'NPC / Marker',
+                      kind: 'npc',
+                      shape: 'marker',
+                      color: '#f2c14e',
+                    })
+                  }
+                >
+                  ◆ NPC
+                </button>
+                <button
+                  type="button"
+                  className="ghost"
+                  data-testid="scene2d-add-prop"
+                  style={{ justifyContent: 'flex-start', fontSize: 11.5, padding: '4px 7px' }}
+                  onClick={() =>
+                    handleAddObject({
+                      idPrefix: 'prop',
+                      label: 'Prop',
+                      kind: 'prop',
+                      shape: 'box',
+                      color: '#58d1eb',
+                    })
+                  }
+                >
+                  ▭ Prop
+                </button>
+              </div>
+              {(() => {
+                const sprites = (ledgerApi.items || [])
+                  .filter((it) => it.modality === 'visual' && /\.(png|jpg|jpeg|webp)$/i.test(it.rel))
+                  .slice(0, 12);
+                if (sprites.length === 0) return null;
+                return (
+                  <>
+                    <div
+                      style={{
+                        fontSize: 10.5,
+                        fontWeight: 600,
+                        color: 'var(--text-muted)',
+                        textTransform: 'uppercase',
+                        borderTop: '1px solid var(--border-subtle)',
+                        paddingTop: 6,
+                        marginTop: 2,
+                      }}
+                    >
+                      Project Sprites ({sprites.length})
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, maxHeight: 160, overflowY: 'auto' }}>
+                      {sprites.map((sp) => {
+                        const baseName = sp.rel.replace(/^.*\//, '').replace(/\.[^.]+$/, '');
+                        const label = baseName.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+                        return (
+                          <button
+                            key={sp.rel}
+                            type="button"
+                            className="ghost"
+                            style={{ justifyContent: 'space-between', fontSize: 11, padding: '3px 7px', textAlign: 'left' }}
+                            onClick={() =>
+                              handleAddObject({
+                                idPrefix: baseName,
+                                label,
+                                kind: 'prop',
+                                asset: sp.rel,
+                              })
+                            }
+                          >
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
+                            <span className="mono" style={{ fontSize: 9.5, color: 'var(--text-muted)' }}>png</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                );
+              })()}
+            </PopoverMenu>
+          )}
           <button
             type="button"
             className={snapOn ? 'active' : 'ghost'}
@@ -428,6 +672,16 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
             style={{ fontSize: 11, padding: '3px 7px' }}
           >
             Snap {snapOn ? `${snapStep}px` : 'Off'}
+          </button>
+          <button
+            type="button"
+            data-testid="scene2d-toggle-gamecam"
+            className={showGameCam ? 'active' : 'ghost'}
+            onClick={() => setShowGameCam((v) => !v)}
+            style={{ fontSize: 11, padding: '3px 7px' }}
+            title="Toggle 2D Game Camera viewport frame"
+          >
+            Cam
           </button>
           <span
             style={{
@@ -509,6 +763,8 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
         </div>
       </div>
 
+      <ExternalEditBanner guard={externalGuard} fileLabel={fileRel} />
+
       <div ref={stageWrapRef} style={{ flex: 1, minHeight: 0 }}>
         <CanvasStage
           backdrop={backdrop}
@@ -560,11 +816,21 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
             }}
           >
             {objects.map((obj) => {
+              if (hiddenIds.has(obj.id)) return null;
+              if (obj.shape === 'camera' && !showGameCam) return null;
               const isSel = selected?.kind === 'object' && selected.id === obj.id;
               const px = dragPreview?.id === obj.id ? dragPreview.x : obj.position[0];
               const py = dragPreview?.id === obj.id ? dragPreview.y : obj.position[1];
               const sx = toSvgX(px);
               const sy = toSvgY(py);
+              const camW =
+                obj.shape === 'camera'
+                  ? Math.max(80, Number(obj.rawObject.width ?? 960) / Math.max(0.1, Number(obj.rawObject.zoom ?? 1)))
+                  : 0;
+              const camH =
+                obj.shape === 'camera'
+                  ? Math.max(60, Number(obj.rawObject.height ?? 540) / Math.max(0.1, Number(obj.rawObject.zoom ?? 1)))
+                  : 0;
               return (
                 <g
                   key={obj.id}
@@ -583,9 +849,26 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                       obj.label
                     );
                   }}
-                  style={{ cursor: pinMode ? 'crosshair' : 'grab' }}
+                  style={{ cursor: pinMode ? 'crosshair' : obj.locked ? 'not-allowed' : 'grab' }}
                 >
-                  {viewMode === 'textured' &&
+                  {obj.shape === 'camera' ? (
+                    <>
+                      <rect
+                        x={-camW / 2}
+                        y={-camH / 2}
+                        width={camW}
+                        height={camH}
+                        fill="rgba(88, 209, 235, 0.06)"
+                        stroke={isSel ? '#ffffff' : '#58d1eb'}
+                        strokeWidth={isSel ? 2.2 : 1.6}
+                        strokeDasharray="8 5"
+                        rx={4}
+                      />
+                      <line x1={-10} y1={0} x2={10} y2={0} stroke="#58d1eb" strokeWidth={1.5} />
+                      <line x1={0} y1={-10} x2={0} y2={10} stroke="#58d1eb" strokeWidth={1.5} />
+                      <circle r={5} fill="#58d1eb" stroke="#0a0c10" strokeWidth={1.5} />
+                    </>
+                  ) : viewMode === 'textured' &&
                   obj.assetRel &&
                   /\.(png|jpg|jpeg|webp|gif|svg)$/i.test(obj.assetRel) ? (
                     <>
@@ -619,6 +902,34 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
               );
             })}
 
+            {/* Live Running Game 2D Camera Overlay */}
+            {showGameCam && bevyApi.connected && bevyApi.snapshot?.camera && !bevyApi.snapshot.camera.position && (() => {
+              const lc = bevyApi.snapshot.camera;
+              const zoomVal = Math.max(0.1, Number(lc.zoom || 1));
+              const w = Number(lc.width || 960) / zoomVal;
+              const h = Number(lc.height || 540) / zoomVal;
+              const cx = toSvgX(Number(lc.x || 0));
+              const cy = toSvgY(Number(lc.y || 0));
+              return (
+                <g data-testid="scene2d-live-camera" pointerEvents="none">
+                  <rect
+                    x={cx - w / 2}
+                    y={cy - h / 2}
+                    width={w}
+                    height={h}
+                    fill="rgba(63, 185, 80, 0.05)"
+                    stroke="#3fb950"
+                    strokeWidth={1.6}
+                    strokeDasharray="6 4"
+                    rx={4}
+                  />
+                  <text x={cx - w / 2 + 8} y={cy - h / 2 + 14} fill="#3fb950" fontSize={10} fontWeight={600}>
+                    LIVE CAM · {Math.round(w)}×{Math.round(h)} · {zoomVal.toFixed(1)}×
+                  </text>
+                </g>
+              );
+            })()}
+
             {scenePins.map((pin) => (
               <g
                 key={pin.id}
@@ -639,7 +950,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
               </g>
             ))}
 
-            {!pinMode && sceneDoc?.editable && selectedObject && (() => {
+            {!pinMode && sceneDoc?.editable && selectedObject && !selectedObject.locked && !hiddenIds.has(selectedObject.id) && (() => {
               const px = dragPreview?.id === selectedObject.id ? dragPreview.x : selectedObject.position[0];
               const py = dragPreview?.id === selectedObject.id ? dragPreview.y : selectedObject.position[1];
               return (
@@ -701,9 +1012,15 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
             draftData={rawDoc}
             recordPathPrefix={selectedObject.sourcePath}
             siblingObjects={objects.map((o) => o.rawObject)}
-            onPositionChange={(next) => applyTransform(selectedObject, { position: [next[0] ?? 0, next[1] ?? 0, 0] })}
-            onRotationChange={(next) => applyTransform(selectedObject, { rotationDeg: [0, 0, next[0] ?? 0] })}
-            onScaleChange={(next) => applyTransform(selectedObject, { scale: [next[0] ?? 1, next[1] ?? 1, 1] })}
+            onPositionChange={(next, commit) =>
+              applyTransform(selectedObject, { position: [next[0] ?? 0, next[1] ?? 0, 0] }, { commitUndo: commit !== false })
+            }
+            onRotationChange={(next, commit) =>
+              applyTransform(selectedObject, { rotationDeg: [0, 0, next[0] ?? 0] }, { commitUndo: commit !== false })
+            }
+            onScaleChange={(next, commit) =>
+              applyTransform(selectedObject, { scale: [next[0] ?? 1, next[1] ?? 1, 1] }, { commitUndo: commit !== false })
+            }
             onPropertyChange={(key, val) => handlePropertyEdit(selectedObject, key, val)}
             onDuplicate={() => handleDuplicate(selectedObject)}
             onDelete={() => handleDelete(selectedObject)}

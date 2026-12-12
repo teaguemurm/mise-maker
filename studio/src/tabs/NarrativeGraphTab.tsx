@@ -3,6 +3,7 @@ import type { StageBackdrop } from '../design/CanvasStage.tsx';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { LabEmptyState } from '../design/LabEmptyState.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
+import { ExternalEditBanner, useExternalFileGuard } from '../design/useExternalFileGuard.tsx';
 import { buildLabSetupBundle, copyPromptText } from '../shared/labSetupPrompts.ts';
 import { saveStructuredDataFile } from '../shared/liveSceneSync.ts';
 import {
@@ -272,6 +273,12 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
     return JSON.stringify(draft.rawDoc) !== savedRawJson;
   }, [draft, savedRawJson]);
   isDirtyRef.current = isDirty;
+
+  const externalGuard = useExternalFileGuard({
+    fileRel: activeFile?.rel || null,
+    isDirty,
+    onReload: () => loadFiles({ preserveSelection: true }),
+  });
 
   // Keep Raw Data textarea synced when changes come from Graph / Inspector / Undo / Redo
   useEffect(() => {
@@ -1184,6 +1191,8 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
             </button>
           </div>
         </div>
+
+        <ExternalEditBanner guard={externalGuard} fileLabel={activeFile.rel} />
 
         {/* Main Content Area */}
         {viewMode === 'graph' ? (

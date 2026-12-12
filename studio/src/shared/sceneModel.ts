@@ -16,7 +16,8 @@ export type SceneProxyShape =
   | 'cylinder'
   | 'light'
   | 'spawn'
-  | 'marker';
+  | 'marker'
+  | 'camera';
 
 export interface SceneTransformEncoding {
   posStyle: 'vec3' | 'vec2' | 'xyz-obj' | 'xy-obj' | 'xyz-flat' | 'xy-flat';
@@ -118,6 +119,7 @@ export function setAtPath<T>(root: T, path: JsonPath, value: unknown): T {
 
 function defaultColorForKind(kind: string): string {
   const k = kind.toLowerCase();
+  if (/camera|cam\b/.test(k)) return '#58d1eb';
   if (/light|torch|brazier|lamp|lantern/.test(k)) return '#ff9438';
   if (/enemy|foe|orc|guard|boss|hazard|trap/.test(k)) return '#f85149';
   if (/player|hero|ally|spawn|start|knight/.test(k)) return '#3fb950';
@@ -128,12 +130,13 @@ function defaultColorForKind(kind: string): string {
 
 function defaultShapeForKind(kind: string): SceneProxyShape {
   const k = kind.toLowerCase();
+  if (/camera|cam\b/.test(k)) return 'camera';
   if (/light|torch|brazier|lamp|lantern/.test(k)) return 'light';
   if (/player|hero|spawn|start/.test(k)) return 'spawn';
   if (/enemy|foe|npc|guard|orc|knight|character/.test(k)) return 'capsule';
   if (/pillar|column|barrel|tree|tower/.test(k)) return 'cylinder';
   if (/orb|coin|crystal|sphere/.test(k)) return 'sphere';
-  if (/waypoint|trigger|marker|camera|objective/.test(k)) return 'marker';
+  if (/waypoint|trigger|marker|objective/.test(k)) return 'marker';
   return 'box';
 }
 
@@ -384,6 +387,17 @@ export function parseSceneDocument(fileRel: string, rawData: unknown): SceneDocu
   );
 
   const objects: SceneObject[] = [];
+  if (isPlainObj(rawData.camera) && hasAnyPosition(rawData.camera)) {
+    const camObj = parseSingleObject(rawData.camera, ['camera'], 'camera', 0, dimension, rotationUnit);
+    camObj.id =
+      typeof rawData.camera.id === 'string' && rawData.camera.id.trim()
+        ? rawData.camera.id.trim()
+        : '__scene_camera__';
+    camObj.label = String(rawData.camera.label || rawData.camera.name || 'Game Camera');
+    camObj.kind = 'camera';
+    camObj.shape = 'camera';
+    objects.push(camObj);
+  }
   for (const grp of foundArrays) {
     grp.items.forEach((rawItem, idx) => {
       if (!isPlainObj(rawItem) || !hasAnyPosition(rawItem)) return;
@@ -551,8 +565,11 @@ export function addSceneObject<T>(
   }
 ): { nextDoc: T; newId: string } {
   let parentPath: JsonPath = ['objects'];
-  if (sceneDoc.objects.length > 0) {
-    parentPath = sceneDoc.objects[0].sourcePath.slice(0, -1);
+  const firstArrayObj = sceneDoc.objects.find(
+    (o) => o.sourcePath.length >= 2 && typeof o.sourcePath[o.sourcePath.length - 1] === 'number'
+  );
+  if (firstArrayObj) {
+    parentPath = firstArrayObj.sourcePath.slice(0, -1);
   } else if (Array.isArray(rawDoc)) {
     parentPath = [];
   } else if (isPlainObj(rawDoc)) {

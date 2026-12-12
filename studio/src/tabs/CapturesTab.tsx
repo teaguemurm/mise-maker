@@ -12,6 +12,7 @@ import type {
   CaptureCropRect,
   CaptureGalleryItem,
   CaptureMeta,
+  CaptureSessionSummary,
   ReviewStatus,
 } from '../shared/types.ts';
 import type { StudioTabContext } from './registry.ts';
@@ -51,6 +52,11 @@ const QUICK_TAGS_3D = [
 
 function stripCaptureExt(nameOrRel: string): string {
   return nameOrRel.replace(/\.[^.]+$/, '');
+}
+
+function captureFileUrl(rel: string, cacheBust?: string | number): string {
+  const encoded = rel.split('/').map(encodeURIComponent).join('/');
+  return cacheBust !== undefined ? `/api/files/capture/${encoded}?t=${cacheBust}` : `/api/files/capture/${encoded}`;
 }
 
 type FilterMode = 'all' | 'unreviewed' | 'open' | 'approved';
@@ -182,6 +188,11 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   updateCaptureConfig,
 }) => {
   const [captures, setCaptures] = useState<CaptureGalleryItem[]>([]);
+  const [sessions, setSessions] = useState<CaptureSessionSummary[]>([]);
+  const [activeSession, setActiveSession] = useState<string>('');
+  const [archivedSessionCount, setArchivedSessionCount] = useState<number>(0);
+  const [showArchived, setShowArchived] = useState<boolean>(false);
+  const [collapsedSessions, setCollapsedSessions] = useState<Set<string>>(new Set());
   const ctxMenu = useContextMenu();
   const [loading, setLoading] = useState(true);
   const [selectedRel, setSelectedRel] = useState<string>('');
@@ -252,15 +263,23 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   const fetchCaptures = useCallback(
     async (preferRel?: string, fromLiveEvent = false) => {
       try {
-        const resp = await fetch('/api/captures');
+        const resp = await fetch(`/api/captures${showArchived ? '?includeArchived=1' : ''}`);
         if (!resp.ok) return;
-        const data = (await resp.json()) as { captures: CaptureGalleryItem[] };
+        const data = (await resp.json()) as {
+          captures: CaptureGalleryItem[];
+          sessions?: CaptureSessionSummary[];
+          activeSession?: string;
+          archivedSessionCount?: number;
+        };
         const list = data.captures || [];
         const prevKnown = knownRelsRef.current;
         const brandNew = list.find((c) => !prevKnown.has(c.rel));
         knownRelsRef.current = new Set(list.map((c) => c.rel));
 
         setCaptures(list);
+        setSessions(data.sessions || []);
+        if (typeof data.activeSession === 'string') setActiveSession(data.activeSession);
+        if (typeof data.archivedSessionCount === 'number') setArchivedSessionCount(data.archivedSessionCount);
         setSelectedRel((cur) => {
           if (preferRel && list.some((c) => c.rel === preferRel)) return preferRel;
           if (fromLiveEvent && autoFocusRef.current && brandNew) {
@@ -274,7 +293,47 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         setLoading(false);
       }
     },
-    [showBanner]
+    [showBanner, showArchived]
+  );
+
+  const handleNewSession = useCallback(async () => {
+    try {
+      const resp = await fetch('/api/captures/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as { activeSession?: string };
+        if (data.activeSession) {
+          setActiveSession(data.activeSession);
+          showBanner(`Started session: ${data.activeSession}`);
+        }
+        await fetchCaptures();
+      }
+    } catch {
+      // ignore
+    }
+  }, [fetchCaptures, showBanner]);
+
+  const handleArchiveSession = useCallback(
+    async (sessionId: string, archived: boolean) => {
+      try {
+        const resp = await fetch('/api/captures/session/archive', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session: sessionId, archived }),
+        });
+        if (resp.ok) {
+          showBanner(archived ? `Archived session ${sessionId}` : `Restored session ${sessionId}`);
+          await ledgerApi.refresh();
+          await fetchCaptures();
+        }
+      } catch {
+        // ignore
+      }
+    },
+    [fetchCaptures, ledgerApi, showBanner]
   );
 
   // Initial load + SSE live feed + focus refresh
@@ -854,10 +913,44 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   }, [activeDraftRect, selected?.meta, naturalSize]);
 
   const annotations = selected?.review.annotations || [];
-  const imgUrl = selected
-    ? `/api/files/capture/${encodeURIComponent(selected.rel)}?t=${selected.mtimeMs}`
-    : '';
+  const imgUrl = selected ? captureFileUrl(selected.rel, selected.mtimeMs) : '';
   const isPaused = Boolean(bevyApi.snapshot?.debug?.paused);
+
+  const groupedSessions = useMemo(() => {
+    const byKey = new Map<
+      string,
+      { id: string; label: string; archived: boolean; active: boolean; items: CaptureGalleryItem[] }
+    >();
+    for (const s of sessions) {
+      const key = `${s.archived ? 'arch:' : ''}${s.id}`;
+      byKey.set(key, { id: s.id, label: s.label, archived: s.archived, active: s.active, items: [] });
+    }
+    for (const cap of filteredCaptures) {
+      const key = `${cap.archived ? 'arch:' : ''}${cap.session}`;
+      let grp = byKey.get(key);
+      if (!grp) {
+        grp = {
+          id: cap.session,
+          label: cap.session,
+          archived: Boolean(cap.archived),
+          active: !cap.archived && cap.session === activeSession,
+          items: [],
+        };
+        byKey.set(key, grp);
+      }
+      grp.items.push(cap);
+    }
+    return Array.from(byKey.values()).filter((g) => g.items.length > 0 || (g.active && filterMode === 'all' && !search.trim()));
+  }, [sessions, filteredCaptures, activeSession, filterMode, search]);
+
+  const toggleSessionCollapse = useCallback((key: string) => {
+    setCollapsedSessions((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
 
   // LEFT FILMSTRIP
   const leftPanel = (
@@ -928,15 +1021,38 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
             </button>
           ))}
         </div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+          <button
+            type="button"
+            className="ghost"
+            data-testid="captures-new-session-btn"
+            onClick={() => void handleNewSession()}
+            title="Start a fresh capture session folder inside docs/captures/"
+            style={{ fontSize: 11, padding: '3px 7px' }}
+          >
+            + New Session
+          </button>
+          {(archivedSessionCount > 0 || showArchived) && (
+            <button
+              type="button"
+              className={showArchived ? 'active' : 'ghost'}
+              data-testid="captures-toggle-archived-btn"
+              onClick={() => setShowArchived((v) => !v)}
+              style={{ fontSize: 10.5, padding: '3px 7px' }}
+            >
+              {showArchived ? 'Hide Archived' : `Archived (${archivedSessionCount})`}
+            </button>
+          )}
+        </div>
       </div>
 
-      <div style={{ flex: 1, overflowY: 'auto', padding: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div style={{ flex: 1, overflowY: 'auto', padding: 8, display: 'flex', flexDirection: 'column', gap: 10 }}>
         {loading && (
           <div style={{ padding: 14, color: 'var(--text-muted)', fontSize: 12 }}>
             Loading captures…
           </div>
         )}
-        {!loading && filteredCaptures.length === 0 && (
+        {!loading && groupedSessions.length === 0 && (
           <div style={{ padding: 14, color: 'var(--text-muted)', fontSize: 12, lineHeight: 1.55 }}>
             {mergedCaptures.length === 0 ? (
               <>
@@ -953,175 +1069,271 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
           </div>
         )}
 
-        {filteredCaptures.map((cap) => {
-          const isSel = selected?.rel === cap.rel;
-          const openCount = (cap.review.annotations || []).filter((a) => a.status === 'open').length;
-          const totalAnns = (cap.review.annotations || []).length;
-          const sourceLabel =
-            cap.meta?.source === 'hotkey'
-              ? 'Playtest'
-              : cap.meta?.source === 'studio'
-              ? 'Live Snap'
-              : cap.name.startsWith('playtest_')
-              ? 'Playtest'
-              : 'View';
-
+        {groupedSessions.map((grp) => {
+          const groupKey = `${grp.archived ? 'arch:' : ''}${grp.id}`;
+          const isCollapsed = collapsedSessions.has(groupKey);
+          const groupOpenCount = grp.items.reduce(
+            (acc, c) => acc + (c.review.annotations || []).filter((a) => a.status === 'open').length,
+            0
+          );
           return (
-            <button
-              key={cap.rel}
-              onClick={() => setSelectedRel(cap.rel)}
-              onContextMenu={(e) => {
-                setSelectedRel(cap.rel);
-                ctxMenu.openMenu(
-                  e,
-                  [
-                    {
-                      id: 'approve',
-                      label: 'Approve',
-                      shortcut: 'A',
-                      checked: cap.review.status === 'approved',
-                      onSelect: () => ledgerApi.setCaptureVerdict({ rel: cap.rel, status: 'approved' }),
-                    },
-                    {
-                      id: 'edit',
-                      label: 'Tweak',
-                      shortcut: 'E',
-                      checked: cap.review.status === 'edit',
-                      onSelect: () => ledgerApi.setCaptureVerdict({ rel: cap.rel, status: 'edit' }),
-                    },
-                    {
-                      id: 'redo',
-                      label: 'Replace',
-                      shortcut: 'R',
-                      checked: cap.review.status === 'redo',
-                      onSelect: () => ledgerApi.setCaptureVerdict({ rel: cap.rel, status: 'redo' }),
-                    },
-                    {
-                      id: 'fullscreen',
-                      label: 'Open Fullscreen',
-                      shortcut: 'F',
-                      separatorBefore: true,
-                      onSelect: () => {
-                        setSelectedRel(cap.rel);
-                        setLightboxOpen(true);
-                      },
-                    },
-                    {
-                      id: 'copy-path',
-                      label: 'Copy Capture Path',
-                      onSelect: () => void copyClipboardText(`docs/captures/${cap.rel}`),
-                    },
-                    {
-                      id: 'delete',
-                      label: 'Delete Capture',
-                      confirmLabel: 'Click again to delete',
-                      danger: true,
-                      separatorBefore: true,
-                      onSelect: () => handleDeleteCapture(cap.rel),
-                    },
-                  ],
-                  cap.name
-                );
-              }}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'stretch',
-                gap: 6,
-                padding: 7,
-                textAlign: 'left',
-                borderRadius: 'var(--radius-md)',
-                background: isSel ? 'var(--bg-hover)' : 'var(--bg-elevated)',
-                borderColor: isSel ? 'var(--accent)' : 'var(--border-subtle)',
-              }}
-            >
-              <div
-                style={{
-                  position: 'relative',
-                  width: '100%',
-                  height: 92,
-                  borderRadius: 4,
-                  overflow: 'hidden',
-                  background: '#080a0e',
-                  border: '1px solid var(--border-subtle)',
-                }}
-              >
-                <img
-                  src={`/api/files/capture/${encodeURIComponent(cap.rel)}?t=${cap.mtimeMs}`}
-                  alt={cap.name}
-                  className="pixelated"
-                  loading="lazy"
-                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                />
-                <span
-                  style={{
-                    position: 'absolute',
-                    top: 4,
-                    left: 4,
-                    fontSize: 9,
-                    fontWeight: 600,
-                    padding: '1px 5px',
-                    borderRadius: 3,
-                    background: 'rgba(11, 13, 16, 0.82)',
-                    color: 'var(--text-secondary)',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.04em',
-                  }}
-                >
-                  {sourceLabel}
-                </span>
-                {openCount > 0 && (
-                  <span
-                    style={{
-                      position: 'absolute',
-                      top: 4,
-                      right: 4,
-                      fontSize: 10,
-                      fontWeight: 700,
-                      padding: '1px 6px',
-                      borderRadius: 999,
-                      background: 'var(--accent)',
-                      color: 'var(--accent-ink)',
-                    }}
-                  >
-                    {openCount} crop{openCount === 1 ? '' : 's'}
-                  </span>
-                )}
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                <span
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 600,
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {cap.name}
-                </span>
-                <span className={`pill pill-${cap.review.status}`} style={{ flexShrink: 0 }}>
-                  {cap.review.status}
-                </span>
-              </div>
-
+            <div key={groupKey} data-testid={`capture-session-${grp.id}`} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div
                 style={{
                   display: 'flex',
+                  alignItems: 'center',
                   justifyContent: 'space-between',
-                  fontSize: 10,
-                  color: 'var(--text-muted)',
+                  gap: 6,
+                  padding: '3px 4px',
+                  borderBottom: '1px solid var(--border-subtle)',
                 }}
               >
-                <span>
-                  {cap.meta?.level_id
-                    ? `${cap.meta.level_id}${cap.meta.room_id ? ` / ${cap.meta.room_id}` : ''}`
-                    : `${totalAnns} region${totalAnns === 1 ? '' : 's'}`}
-                </span>
-                <span>{formatTimeAgo(cap.mtimeMs)}</span>
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => toggleSessionCollapse(groupKey)}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    justifyContent: 'flex-start',
+                    padding: '2px 4px',
+                    fontSize: 11,
+                    gap: 5,
+                    color: grp.archived ? 'var(--text-muted)' : 'var(--text-secondary)',
+                  }}
+                >
+                  <span style={{ fontSize: 9 }}>{isCollapsed ? '▸' : '▾'}</span>
+                  {grp.active && (
+                    <span
+                      title="Active capture session"
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: '50%',
+                        background: 'var(--status-approved)',
+                        flexShrink: 0,
+                      }}
+                    />
+                  )}
+                  <span
+                    className="mono"
+                    title={grp.id}
+                    style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}
+                  >
+                    {grp.label}
+                  </span>
+                  <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)', flexShrink: 0 }}>
+                    ({grp.items.length})
+                  </span>
+                  {groupOpenCount > 0 && (
+                    <span
+                      style={{
+                        fontSize: 9.5,
+                        fontWeight: 700,
+                        padding: '0 5px',
+                        borderRadius: 999,
+                        background: 'var(--accent)',
+                        color: 'var(--accent-ink)',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {groupOpenCount}
+                    </span>
+                  )}
+                </button>
+                {grp.items.length > 0 && (
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() => void handleArchiveSession(grp.id, !grp.archived)}
+                    title={grp.archived ? 'Restore session from _archive' : 'Move session into _archive'}
+                    style={{ fontSize: 10, padding: '2px 5px', color: 'var(--text-muted)', flexShrink: 0 }}
+                  >
+                    {grp.archived ? 'Restore' : 'Archive'}
+                  </button>
+                )}
               </div>
-            </button>
+
+              {!isCollapsed && grp.items.length === 0 && (
+                <div style={{ padding: '4px 8px', fontSize: 11, color: 'var(--text-muted)' }}>
+                  Empty session — press <span className="kbd">{formatKeyCodeLabel(config.capture.silentHotkey)}</span> or click Snap Now.
+                </div>
+              )}
+
+              {!isCollapsed &&
+                grp.items.map((cap) => {
+                  const isSel = selected?.rel === cap.rel;
+                  const openCount = (cap.review.annotations || []).filter((a) => a.status === 'open').length;
+                  const totalAnns = (cap.review.annotations || []).length;
+                  const sourceLabel =
+                    cap.meta?.source === 'hotkey'
+                      ? 'Playtest'
+                      : cap.meta?.source === 'studio'
+                      ? 'Live Snap'
+                      : cap.name.startsWith('playtest_')
+                      ? 'Playtest'
+                      : 'View';
+
+                  return (
+                    <button
+                      key={cap.rel}
+                      onClick={() => setSelectedRel(cap.rel)}
+                      onContextMenu={(e) => {
+                        setSelectedRel(cap.rel);
+                        ctxMenu.openMenu(
+                          e,
+                          [
+                            {
+                              id: 'approve',
+                              label: 'Approve',
+                              shortcut: 'A',
+                              checked: cap.review.status === 'approved',
+                              onSelect: () => ledgerApi.setCaptureVerdict({ rel: cap.rel, status: 'approved' }),
+                            },
+                            {
+                              id: 'edit',
+                              label: 'Tweak',
+                              shortcut: 'E',
+                              checked: cap.review.status === 'edit',
+                              onSelect: () => ledgerApi.setCaptureVerdict({ rel: cap.rel, status: 'edit' }),
+                            },
+                            {
+                              id: 'redo',
+                              label: 'Replace',
+                              shortcut: 'R',
+                              checked: cap.review.status === 'redo',
+                              onSelect: () => ledgerApi.setCaptureVerdict({ rel: cap.rel, status: 'redo' }),
+                            },
+                            {
+                              id: 'fullscreen',
+                              label: 'Open Fullscreen',
+                              shortcut: 'F',
+                              separatorBefore: true,
+                              onSelect: () => {
+                                setSelectedRel(cap.rel);
+                                setLightboxOpen(true);
+                              },
+                            },
+                            {
+                              id: 'copy-path',
+                              label: 'Copy Capture Path',
+                              onSelect: () => void copyClipboardText(`docs/captures/${cap.rel}`),
+                            },
+                            {
+                              id: 'delete',
+                              label: 'Delete Capture',
+                              confirmLabel: 'Click again to delete',
+                              danger: true,
+                              separatorBefore: true,
+                              onSelect: () => handleDeleteCapture(cap.rel),
+                            },
+                          ],
+                          cap.name
+                        );
+                      }}
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'stretch',
+                        gap: 6,
+                        padding: 7,
+                        textAlign: 'left',
+                        borderRadius: 'var(--radius-md)',
+                        background: isSel ? 'var(--bg-hover)' : 'var(--bg-elevated)',
+                        borderColor: isSel ? 'var(--accent)' : 'var(--border-subtle)',
+                        opacity: cap.archived ? 0.78 : 1,
+                      }}
+                    >
+                      <div
+                        style={{
+                          position: 'relative',
+                          width: '100%',
+                          height: 92,
+                          borderRadius: 4,
+                          overflow: 'hidden',
+                          background: '#080a0e',
+                          border: '1px solid var(--border-subtle)',
+                        }}
+                      >
+                        <img
+                          src={captureFileUrl(cap.rel, cap.mtimeMs)}
+                          alt={cap.name}
+                          className="pixelated"
+                          loading="lazy"
+                          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                        />
+                        <span
+                          style={{
+                            position: 'absolute',
+                            top: 4,
+                            left: 4,
+                            fontSize: 9,
+                            fontWeight: 600,
+                            padding: '1px 5px',
+                            borderRadius: 3,
+                            background: 'rgba(11, 13, 16, 0.82)',
+                            color: 'var(--text-secondary)',
+                            textTransform: 'uppercase',
+                            letterSpacing: '0.04em',
+                          }}
+                        >
+                          {sourceLabel}
+                        </span>
+                        {openCount > 0 && (
+                          <span
+                            style={{
+                              position: 'absolute',
+                              top: 4,
+                              right: 4,
+                              fontSize: 10,
+                              fontWeight: 700,
+                              padding: '1px 6px',
+                              borderRadius: 999,
+                              background: 'var(--accent)',
+                              color: 'var(--accent-ink)',
+                            }}
+                          >
+                            {openCount} crop{openCount === 1 ? '' : 's'}
+                          </span>
+                        )}
+                      </div>
+
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                        <span
+                          style={{
+                            fontSize: 12,
+                            fontWeight: 600,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {cap.name}
+                        </span>
+                        <span className={`pill pill-${cap.review.status}`} style={{ flexShrink: 0 }}>
+                          {cap.review.status}
+                        </span>
+                      </div>
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          fontSize: 10,
+                          color: 'var(--text-muted)',
+                        }}
+                      >
+                        <span>
+                          {cap.meta?.level_id
+                            ? `${cap.meta.level_id}${cap.meta.room_id ? ` / ${cap.meta.room_id}` : ''}`
+                            : `${totalAnns} region${totalAnns === 1 ? '' : 's'}`}
+                        </span>
+                        <span>{formatTimeAgo(cap.mtimeMs)}</span>
+                      </div>
+                    </button>
+                  );
+                })}
+            </div>
           );
         })}
       </div>

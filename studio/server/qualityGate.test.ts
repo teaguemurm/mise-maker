@@ -262,7 +262,7 @@ test('ingestPlaytestCapture persists inline & sidecar repro snapshots and cleans
       },
     });
     assert.ok(large.meta?.repro?.state_file?.endsWith('.repro.json'));
-    const sidecarPath = path.join(env.ctx.capturesDir, large.meta!.repro!.state_file!);
+    const sidecarPath = path.join(env.ctx.capturesDir, large.session, large.meta!.repro!.state_file!);
     assert.equal(fs.existsSync(sidecarPath), true);
 
     const listed = listRichCaptures(env.ctx, readLedgerSync(env.ctx.ledgerPath));

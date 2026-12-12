@@ -79,7 +79,7 @@ function buildNewProjectAgentsMd(opts: AgentDocsOptions): string {
     '- `docs/review_ledger.json` — unified review queue across assets, tuning, captures, and custom tabs.',
     `- \`${opts.assetsDir}/\` — game assets (replace revised files in place so SHA-256 tracking works).`,
     `- \`${opts.dataDir}/\` — declarative \`${opts.dataFormat.toUpperCase()}\` data edited live in Mise Maker.`,
-    '- `docs/captures/` — playtest screenshots (`*.png`), optional `*.meta.json`, and issue crops (`_crops/*.png`).',
+    '- `docs/captures/<session>/` — playtest screenshots (`*.png`), optional `*.meta.json`, archived sessions (`_archive/`), and issue crops (`_crops/*.png`).',
     '- `.mise-maker/tabs/*.tsx` — per-game custom Mise Maker tabs hot-reloaded by the studio.',
     '- `.mise-maker/data-fields.json` — optional game-aware field bindings (cross-file dropdowns, asset pickers, ranges, enums) for **Tuning** and **World & Scene**.',
   ];
@@ -152,7 +152,7 @@ function buildAttachGuideMd(opts: AgentDocsOptions): string {
     '## Active Paths',
     `- **Assets Directory:** \`${opts.assetsDir}/\``,
     `- **Data / Tuning Directory:** \`${opts.dataDir}/\``,
-    '- **Playtest Captures:** `docs/captures/` (PNG + optional `.meta.json` + `_crops/*.png`)',
+    '- **Playtest Captures:** `docs/captures/<session>/` (session PNGs + optional `.meta.json` + `_crops/*.png`)',
     '- **Unified Review Ledger:** `docs/review_ledger.json`',
     '- **Per-Game Custom Studio Tabs:** `.mise-maker/tabs/*.tsx`',
     '- **Game-Aware Data Field Bindings:** `.mise-maker/data-fields.json`',

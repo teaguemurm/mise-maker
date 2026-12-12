@@ -438,8 +438,64 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ config, ledgerApi, 
   const [refinishAlpha, setRefinishAlpha] = useState(128);
   const [refinishCutout, setRefinishCutout] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [dragOverImport, setDragOverImport] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [importMsg, setImportMsg] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
   const ctxMenu = useContextMenu();
+
+  const uploadFiles = useCallback(
+    async (files: FileList | File[]) => {
+      const list = Array.from(files);
+      if (list.length === 0) return;
+      setImporting(true);
+      setImportMsg(null);
+      let importedCount = 0;
+      let lastKey = '';
+      try {
+        for (const file of list) {
+          const dataBase64 = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => reject(new Error('Failed to read file'));
+            reader.readAsDataURL(file);
+          });
+          const resp = await fetch('/api/assets/upload', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ fileName: file.name, dataBase64 }),
+          });
+          if (resp.ok) {
+            const data = (await resp.json()) as { rel?: string; item?: { key?: string } };
+            importedCount += 1;
+            if (data.item?.key) lastKey = data.item.key;
+          }
+        }
+        await ledgerApi.refresh();
+        if (lastKey) setSelectedKey(lastKey);
+        if (importedCount > 0) {
+          setImportMsg(`Imported ${importedCount} file${importedCount === 1 ? '' : 's'}`);
+          window.setTimeout(() => setImportMsg(null), 2600);
+        }
+      } finally {
+        setImporting(false);
+      }
+    },
+    [ledgerApi]
+  );
+
+  const revealInOs = useCallback(async (rel: string) => {
+    try {
+      await fetch('/api/system/reveal', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slot: 'asset', rel }),
+      });
+    } catch {
+      // ignore
+    }
+  }, []);
 
   useEffect(() => {
     if (pipelineApi.config) {
@@ -531,15 +587,96 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ config, ledgerApi, 
     : '';
 
   const leftPane = (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        height: '100%',
+        position: 'relative',
+        outline: dragOverImport ? '2px dashed var(--accent-cyan)' : undefined,
+        outlineOffset: -3,
+      }}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) {
+          e.preventDefault();
+          setDragOverImport(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragOverImport(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragOverImport(false);
+        if (e.dataTransfer.files?.length) {
+          void uploadFiles(e.dataTransfer.files);
+        }
+      }}
+    >
+      <input
+        ref={importInputRef}
+        type="file"
+        multiple
+        accept=".png,.jpg,.jpeg,.webp,.svg,.glb,.gltf,.wav,.ogg,.mp3,.flac"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          if (e.target.files?.length) {
+            void uploadFiles(e.target.files);
+            e.target.value = '';
+          }
+        }}
+      />
+      {dragOverImport && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 6,
+            zIndex: 20,
+            borderRadius: 'var(--radius-md)',
+            background: 'rgba(13, 17, 23, 0.9)',
+            border: '2px dashed var(--accent-cyan)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+            pointerEvents: 'none',
+            color: 'var(--accent-cyan)',
+            fontSize: 12.5,
+            fontWeight: 600,
+          }}
+        >
+          Drop PNG, GLB, or WAV files
+          <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-secondary)' }}>
+            Imports directly into {config.assetsDir}/
+          </span>
+        </div>
+      )}
       <div style={{ padding: 10, borderBottom: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <input
-          ref={searchRef}
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search assets or tags… (/)"
-        />
+        <div style={{ display: 'flex', gap: 6 }}>
+          <input
+            ref={searchRef}
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search assets or tags… (/)"
+            style={{ flex: 1, minWidth: 0 }}
+          />
+          <button
+            type="button"
+            data-testid="assets-import-btn"
+            className="ghost"
+            disabled={importing}
+            onClick={() => importInputRef.current?.click()}
+            title="Import PNG, GLB, or WAV files (or drag & drop onto this list)"
+            style={{ fontSize: 11, padding: '4px 8px', whiteSpace: 'nowrap', flexShrink: 0 }}
+          >
+            {importing ? 'Importing…' : '+ Import'}
+          </button>
+        </div>
+        {importMsg && (
+          <div style={{ fontSize: 11, color: 'var(--accent-cyan)' }}>{importMsg}</div>
+        )}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span
             className="mono"
@@ -1052,6 +1189,18 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ config, ledgerApi, 
       onChange={(patch) => void ledgerApi.setAssetVerdict({ key: selected.key, ...patch })}
       extra={
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button
+              type="button"
+              data-testid="asset-reveal-btn"
+              className="ghost"
+              onClick={() => void revealInOs(selected.rel)}
+              title={`Reveal ${selected.rel} in Finder / Explorer`}
+              style={{ fontSize: 11, padding: '3px 8px' }}
+            >
+              Reveal in OS ↗
+            </button>
+          </div>
           <Disclosure title="Technical Details">
             <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: 4 }}>
               <div>Path: {selected.key}</div>

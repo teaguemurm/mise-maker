@@ -139,7 +139,7 @@ describe('pure-Node asset scanner, local library indexer & browser capture inges
       });
 
       assert.equal(res.ok, true);
-      assert.match(res.rel, /^phaser_.*\.png$/);
+      assert.match(res.rel, /^[^/]+\/phaser_.*\.png$/);
       assert.ok(fs.existsSync(path.join(ctx.capturesDir, res.rel)));
       const metaPath = path.join(ctx.capturesDir, res.rel.replace(/\.png$/, '.meta.json'));
       assert.ok(fs.existsSync(metaPath));

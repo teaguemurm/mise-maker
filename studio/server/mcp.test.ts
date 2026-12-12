@@ -176,14 +176,16 @@ test('MCP stdio loop, inline capture crop images, performance_inspect, runtime e
     const srcFixture = path.join(TOOL_ROOT, 'examples', 'cinder-hop');
     fs.cpSync(srcFixture, tmpDir, { recursive: true });
 
-    // Seed a capture + crop PNG + open review annotation
+    // Seed a capture inside a session folder + crop PNG + open review annotation
     const capDir = path.join(tmpDir, 'docs', 'captures');
+    const sessionDir = path.join(capDir, '2026-01-01_12-00');
     const cropDir = path.join(capDir, '_crops');
+    fs.mkdirSync(sessionDir, { recursive: true });
     fs.mkdirSync(cropDir, { recursive: true });
-    fs.writeFileSync(path.join(capDir, 'shot_01.png'), Buffer.from(TINY_PNG_BASE64, 'base64'));
+    fs.writeFileSync(path.join(sessionDir, 'shot_01.png'), Buffer.from(TINY_PNG_BASE64, 'base64'));
     fs.writeFileSync(path.join(cropDir, 'cann_1.png'), Buffer.from(TINY_PNG_BASE64, 'base64'));
     fs.writeFileSync(
-      path.join(capDir, 'shot_01.meta.json'),
+      path.join(sessionDir, 'shot_01.meta.json'),
       JSON.stringify({
         captured_at: '2026-01-01T00:00:00.000Z',
         source: 'hotkey',
@@ -201,7 +203,7 @@ test('MCP stdio loop, inline capture crop images, performance_inspect, runtime e
       note: 'Increase coyote time slightly.',
       updated_at: '2026-01-01T00:00:00.000Z',
     };
-    ledger.capture_reviews['shot_01.png'] = {
+    ledger.capture_reviews['2026-01-01_12-00/shot_01.png'] = {
       status: 'edit',
       tags: ['hitbox'],
       note: 'Check spike alignment',
@@ -271,7 +273,7 @@ export default function QuickView() { useGameData('movement.json'); return <div>
       method: 'tools/call',
       params: {
         name: 'review_inspect_capture',
-        arguments: { rel: 'shot_01.png', annotationId: 'cann_1', includeCrops: true, includeFullImage: false },
+        arguments: { rel: '2026-01-01_12-00/shot_01.png', annotationId: 'cann_1', includeCrops: true, includeFullImage: false },
       },
     })) as { result: { content: Array<{ type: string; data?: string; mimeType?: string; text?: string }> } };
     const imgBlock = capResp.result.content.find((b) => b.type === 'image');
@@ -323,14 +325,14 @@ export default function QuickView() { useGameData('movement.json'); return <div>
           section: 'data_reviews',
           key: 'movement.json',
           summary: 'Increased coyote_ms from 90 to 120 and verified jump arc.',
-          verificationCapture: 'shot_01.png',
+          verificationCapture: '2026-01-01_12-00/shot_01.png',
         },
       },
     })) as { result: { content: Array<{ text: string }> } };
     const addrData = JSON.parse(addrResp.result.content[0].text);
     assert.equal(addrData.ok, true);
     assert.equal(addrData.updated.status, 're-review');
-    assert.equal(addrData.updated.agent_fix.verification_capture, 'shot_01.png');
+    assert.equal(addrData.updated.agent_fix.verification_capture, '2026-01-01_12-00/shot_01.png');
 
     // 5. Human-approval guardrail: direct attempt to pass status='approved' throws 403
     assert.throws(

@@ -9,6 +9,7 @@ export interface GameProcessApi {
   stop: () => Promise<void>;
   restart: () => Promise<GameProcessStatus | null>;
   clearLogs: () => Promise<void>;
+  installDependencies: () => Promise<GameProcessStatus | null>;
   refreshChanges: () => Promise<void>;
 }
 
@@ -108,6 +109,21 @@ export function useGameProcess(): GameProcessApi {
     if (resp.ok) setStatus((await resp.json()) as GameProcessStatus);
   }, []);
 
+  const installDependencies = useCallback(async (): Promise<GameProcessStatus | null> => {
+    setBusy(true);
+    try {
+      const resp = await fetch('/api/game/install', { method: 'POST' });
+      if (resp.ok) {
+        const next = (await resp.json()) as GameProcessStatus;
+        setStatus(next);
+        return next;
+      }
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
   return {
     status,
     changes,
@@ -116,6 +132,7 @@ export function useGameProcess(): GameProcessApi {
     stop,
     restart,
     clearLogs,
+    installDependencies,
     refreshChanges,
   };
 }

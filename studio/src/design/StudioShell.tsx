@@ -993,6 +993,16 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                 </span>
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
+                {gameProcApi.status.needsInstall && (
+                  <button
+                    className="primary"
+                    disabled={gameProcApi.busy}
+                    onClick={() => void gameProcApi.installDependencies()}
+                    style={{ padding: '2px 8px', fontSize: 11 }}
+                  >
+                    {gameProcApi.busy ? 'Installing…' : 'Install Dependencies'}
+                  </button>
+                )}
                 <button className="ghost" onClick={() => void gameProcApi.clearLogs()} style={{ padding: '2px 7px', fontSize: 11 }}>
                   Clear
                 </button>
