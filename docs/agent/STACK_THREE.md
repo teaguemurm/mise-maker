@@ -40,8 +40,9 @@
 
 Because browsers cannot write directly to disk, Mise Maker exposes:
 - `POST http://127.0.0.1:4174/api/captures/ingest` — saves playtest PNG + `.meta.json` straight into `docs/captures/`
-- `GET http://127.0.0.1:4174/api/scene/events` — broadcasts live `transform` drag previews and `data_saved` reload events from the 3D **World & Scene** editor
-- *(Optional)* `POST http://127.0.0.1:4174/api/perf/ingest` — streams live frame-time telemetry into **Performance** (`PERFORMANCE.md`)
+- `GET http://127.0.0.1:4174/api/scene/events` — broadcasts live `transform` drag previews, `data_saved` reload events, and `live_command` messages (`mise/set_debug`, `mise/snap_capture`, `mise/refill_vitals`, `mise/reload_data`) from **World & Scene**, **Live Controls**, and **Captures → Snap Now**
+- `POST http://127.0.0.1:4174/api/game/live-state` — heartbeats live engine state (`{ engine: 'three', level_id, paused, show_gizmos, god_mode, capabilities: ['pause', 'debug_overlays', 'god_mode', 'refill_vitals', 'reload_data'], player }`) so Studio's **Live Controls ▾** menu and **Snap Now** activate automatically
+- *(Optional)* `POST http://127.0.0.1:4174/api/perf/ingest` — streams live frame-time telemetry into **Performance** (`PERFORMANCE.md`; pass `project: '<slug>'` so frames stay scoped to your project)
 - *(Optional)* `POST http://127.0.0.1:4174/api/game/logs/ingest` — forwards browser `error`, `unhandledrejection`, and `.glb` load failures into the Studio Console drawer and MCP `game_control({ action: "logs", stream: "browser" })`
 
 Drop this helper into your project (dev-only) and wire it on boot:
@@ -50,7 +51,7 @@ Drop this helper into your project (dev-only) and wire it on boot:
 import type * as THREE from 'three';
 
 export interface MiseSceneEvent {
-  type: 'transform' | 'data_saved';
+  type: 'transform' | 'data_saved' | 'live_command';
   file?: string;
   entityId?: string;
   kind?: string;
@@ -58,6 +59,8 @@ export interface MiseSceneEvent {
   rotation?: [number, number, number];
   scale?: [number, number, number];
   props?: Record<string, unknown>;
+  method?: string;
+  params?: Record<string, unknown>;
 }
 
 export interface MiseBridgeOptions {
@@ -65,9 +68,11 @@ export interface MiseBridgeOptions {
   scene: THREE.Scene;
   camera: THREE.Camera;
   getMeta: () => Record<string, unknown>;
+  getLiveState?: () => Record<string, unknown>;
   onPauseToggle?: (paused: boolean) => void;
   onLiveTransform?: (ev: MiseSceneEvent) => void;
   onDataSaved?: (ev: MiseSceneEvent) => void;
+  onLiveCommand?: (method: string, params: Record<string, unknown>) => void;
 }
 
 const MISE_API = 'http://127.0.0.1:4174';
@@ -110,23 +115,56 @@ export function attachMiseBridge(opts: MiseBridgeOptions): () => void {
   window.addEventListener('keydown', onKeyDown);
 
   let es: EventSource | null = null;
-  if (typeof EventSource !== 'undefined' && (opts.onLiveTransform || opts.onDataSaved)) {
+  let hb: number | null = null;
+  const pushLiveState = () => {
+    if (!opts.getLiveState) return;
+    void fetch(`${MISE_API}/api/game/live-state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ engine: 'three', ...opts.getLiveState() }),
+    }).catch(() => {});
+  };
+  if (typeof EventSource !== 'undefined') {
     es = new EventSource(`${MISE_API}/api/scene/events`);
+    es.onopen = pushLiveState;
     es.onmessage = (raw) => {
       try {
         const msg = JSON.parse(raw.data) as MiseSceneEvent;
         if (msg.type === 'transform') opts.onLiveTransform?.(msg);
         if (msg.type === 'data_saved') opts.onDataSaved?.(msg);
+        if (msg.type === 'live_command' && msg.method) {
+          if (msg.method === 'mise/snap_capture') {
+            void sendCapture(Boolean(msg.params?.pause));
+          } else {
+            opts.onLiveCommand?.(msg.method, msg.params || {});
+          }
+          pushLiveState();
+        }
       } catch {
         // ignore malformed SSE payloads
       }
     };
+    if (opts.getLiveState) {
+      pushLiveState();
+      hb = window.setInterval(pushLiveState, 4000);
+    }
   }
 
   return () => {
     window.removeEventListener('keydown', onKeyDown);
+    if (hb !== null) window.clearInterval(hb);
     es?.close();
   };
+}
+```
+
+### Recommended 3D Capture Metadata (`getMeta()`)
+Return 3D camera & player metadata cleanly (Mise Maker's **Captures** tab detects 3D captures automatically and switches to 3D tags & `Cam3D` chips):
+```ts
+{
+  level_id: 'courtyard',
+  camera: { position: [0, 10.5, 12], fov: 46 },
+  player: { world_pos: [0, 0, 2], hp: 3, max_hp: 3 },
 }
 ```
 
@@ -139,7 +177,7 @@ See `examples/sunstone-keep/src/main.ts` and `examples/sunstone-keep/src/miseBri
 ```json
 {
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 5175",
+    "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit"
   }

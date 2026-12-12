@@ -131,6 +131,9 @@ const designDocsWatcher = new DesignDocsWatcher(ctx);
 const simulationsWatcher = new SimulationsWatcher(ctx);
 const perfWatcher = new PerfWatcher(ctx);
 const livePerfBuffer = new LivePerfBuffer((payload) => perfWatcher.broadcast(payload));
+if (ctx) {
+  livePerfBuffer.setActiveProject(ctx.config.project);
+}
 const cache: LedgerStateCache = {
   ledger: ctx ? readLedgerSync(ctx.ledgerPath) : readLedgerSync(''),
   items: [],
@@ -157,6 +160,54 @@ function broadcastSceneEvent(event: Record<string, unknown>) {
       sceneSseClients.delete(client);
     }
   }
+}
+
+type WebCaptureWaiter = (result: { ok: true; rel: string; meta: CaptureMeta | null }) => void;
+const pendingWebCaptureWaiters: WebCaptureWaiter[] = [];
+
+function notifyWebCaptureIngested(result: { ok: true; rel: string; meta: CaptureMeta | null }) {
+  if (pendingWebCaptureWaiters.length === 0) return;
+  const waiters = pendingWebCaptureWaiters.splice(0, pendingWebCaptureWaiters.length);
+  for (const resolve of waiters) {
+    try {
+      resolve(result);
+    } catch {
+      // ignore waiter errors
+    }
+  }
+}
+
+async function requestWebCaptureViaSse(params: {
+  pause: boolean;
+  namePrefix: string;
+}): Promise<{ ok: boolean; rel?: string; meta?: CaptureMeta | null; error?: string } | null> {
+  if (sceneSseClients.size === 0) return null;
+  return new Promise((resolve) => {
+    let settled = false;
+    const onIngested: WebCaptureWaiter = (ingested) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ ok: true, rel: ingested.rel, meta: ingested.meta });
+    };
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      const idx = pendingWebCaptureWaiters.indexOf(onIngested);
+      if (idx >= 0) pendingWebCaptureWaiters.splice(idx, 1);
+      resolve({
+        ok: false,
+        error:
+          'Timed out waiting for web game to upload capture. Ensure your game handles mise/snap_capture on /api/scene/events or press \\ in the game window.',
+      });
+    }, 4000);
+    pendingWebCaptureWaiters.push(onIngested);
+    broadcastSceneEvent({
+      type: 'live_command',
+      method: 'mise/snap_capture',
+      params: { pause: params.pause, namePrefix: params.namePrefix },
+    });
+  });
 }
 
 interface LiveGameBridgeState {
@@ -266,6 +317,7 @@ const mcpBackend = new InProcessSidecarBackend({
     const activeCtx = requireActiveCtx();
     return dispatchLiveRpcUnified(activeCtx, rpcMethod, params);
   },
+  requestWebCapture: (params) => requestWebCaptureViaSse(params),
   apiPort,
 });
 const mcpServer = createMiseMcpServer(mcpBackend);
@@ -310,6 +362,7 @@ async function switchActiveProject(
     customTabsWatcher.rebind(nextCtx);
     designDocsWatcher.rebind(nextCtx);
     simulationsWatcher.rebind(nextCtx);
+    livePerfBuffer.setActiveProject(nextCtx.config.project);
     livePerfBuffer.clear();
     liveBridgeState = null;
     perfWatcher.rebind(nextCtx);
@@ -362,7 +415,9 @@ async function removeProjectSerialized(
       customTabsWatcher.rebind(null);
       designDocsWatcher.rebind(null);
       simulationsWatcher.rebind(null);
+      livePerfBuffer.setActiveProject(null);
       livePerfBuffer.clear();
+      liveBridgeState = null;
       perfWatcher.rebind(null);
       cache.ledger = readLedgerSync('');
       cache.items = [];
@@ -409,7 +464,9 @@ async function resetDemoSerialized(reqBody: ResetDemoRequest): Promise<ResetDemo
       customTabsWatcher.rebind(nextCtx);
       designDocsWatcher.rebind(nextCtx);
       simulationsWatcher.rebind(nextCtx);
+      livePerfBuffer.setActiveProject(null);
       livePerfBuffer.clear();
+      liveBridgeState = null;
       perfWatcher.rebind(nextCtx);
       cache.ledger = readLedgerSync(nextCtx.ledgerPath);
       cache.items = [];
@@ -962,7 +1019,10 @@ const server = http.createServer(async (req, res) => {
     if (method === 'POST' && pathname === '/api/perf/ingest') {
       applyLocalhostCors(req, res);
       const body = await readJsonBody(req);
-      const result = livePerfBuffer.ingestBatch(body);
+      const result = livePerfBuffer.ingestBatch(body, {
+        expectedProject: activeCtx.config.project,
+        isGameRunning: gameProc?.getStatus().state === 'running',
+      });
       return sendJson(res, 200, { ok: true, ...result });
     }
     if (method === 'POST' && pathname === '/api/perf/live/save') {
@@ -973,7 +1033,9 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, ...saved });
     }
     if (method === 'POST' && pathname === '/api/perf/live/clear') {
+      livePerfBuffer.setActiveProject(null);
       livePerfBuffer.clear();
+      liveBridgeState = null;
       return sendJson(res, 200, { ok: true });
     }
     if (method === 'GET' && pathname === '/api/perf/budgets') {
@@ -1016,6 +1078,7 @@ const server = http.createServer(async (req, res) => {
             : undefined,
       });
       captureWatcher.broadcast({ type: 'added_or_updated', rel: ingested.rel, ts: Date.now() });
+      notifyWebCaptureIngested(ingested);
       return sendJson(res, 200, ingested);
     }
     if (method === 'POST' && pathname === '/api/captures/snap') {
@@ -1023,6 +1086,7 @@ const server = http.createServer(async (req, res) => {
       const result = await snapLiveCapture(activeCtx, {
         pause: Boolean(body.pause),
         namePrefix: typeof body.namePrefix === 'string' ? body.namePrefix : 'playtest',
+        requestWebCapture: (params) => requestWebCaptureViaSse(params),
       });
       if (result.ok && result.rel) {
         captureWatcher.broadcast({ type: 'added_or_updated', rel: result.rel, ts: Date.now() });

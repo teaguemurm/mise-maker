@@ -38,6 +38,21 @@ const QUICK_TAGS = [
   'scale',
 ];
 
+const QUICK_TAGS_3D = [
+  'clipping',
+  'lighting',
+  'scale',
+  'camera-angle',
+  'collider',
+  'material',
+  'ui-overlap',
+  'too dark',
+];
+
+function stripCaptureExt(nameOrRel: string): string {
+  return nameOrRel.replace(/\.[^.]+$/, '');
+}
+
 type FilterMode = 'all' | 'unreviewed' | 'open' | 'approved';
 type StageTool = 'crop' | 'pan';
 type CompareMode = 'off' | 'swipe' | 'side-by-side';
@@ -95,16 +110,26 @@ function projectCropContext(
   meta: CaptureMeta | null,
   naturalSize: { w: number; h: number }
 ): { worldPos: { x: number; y: number } | null; nearbyEntities: string[] } {
-  if (!meta?.camera) return { worldPos: null, nearbyEntities: [] };
+  const cam = meta?.camera;
+  if (
+    !cam ||
+    Array.isArray(cam.position) ||
+    typeof cam.x !== 'number' ||
+    typeof cam.y !== 'number' ||
+    typeof cam.zoom !== 'number'
+  ) {
+    return { worldPos: null, nearbyEntities: [] };
+  }
   const vpW = meta.viewport?.width || naturalSize.w || 1120;
   const vpH = meta.viewport?.height || naturalSize.h || 640;
   const cx = crop.x + crop.w / 2;
   const cy = crop.y + crop.h / 2;
-  const wx = Math.round((meta.camera.x + (cx - 0.5) * vpW * meta.camera.zoom) * 10) / 10;
-  const wy = Math.round((meta.camera.y - (cy - 0.5) * vpH * meta.camera.zoom) * 10) / 10;
+  const wx = Math.round((cam.x + (cx - 0.5) * vpW * cam.zoom) * 10) / 10;
+  const wy = Math.round((cam.y - (cy - 0.5) * vpH * cam.zoom) * 10) / 10;
 
   const nearby: Array<{ label: string; dist: number }> = [];
   for (const ent of meta.entities || []) {
+    if (typeof ent.x !== 'number' || typeof ent.y !== 'number') continue;
     const dx = ent.x - wx;
     const dy = ent.y - wy;
     const dist = Math.hypot(dx, dy);
@@ -187,6 +212,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   const [recordingHotkey, setRecordingHotkey] = useState<'silent' | 'pause' | null>(null);
   const [compareMode, setCompareMode] = useState<CompareMode>('off');
   const [compareAfterRel, setCompareAfterRel] = useState<string>('');
+  const [compareSwapped, setCompareSwapped] = useState(false);
   const [swipePct, setSwipePct] = useState<number>(50);
   const [recapturing, setRecapturing] = useState(false);
   const [reproCopied, setReproCopied] = useState(false);
@@ -389,18 +415,27 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     (targetAfterRel?: string, mode: 'swipe' | 'side-by-side' = 'swipe') => {
       const resolved = targetAfterRel?.trim() || suggestedAfterRel;
       if (resolved) setCompareAfterRel(resolved);
+      const partner = mergedCaptures.find((c) => c.rel === resolved);
+      const shouldSwap = Boolean(selected && partner && selected.mtimeMs > partner.mtimeMs);
+      setCompareSwapped(shouldSwap);
       setCompareMode(mode);
       setSwipePct(50);
     },
-    [suggestedAfterRel]
+    [suggestedAfterRel, mergedCaptures, selected]
   );
 
   const handleRecaptureAndCompare = useCallback(async () => {
     if (!selected) return;
     setRecapturing(true);
     try {
-      if (bevyApi.connected && selected.meta?.camera) {
-        const cam = selected.meta.camera;
+      const cam = selected.meta?.camera;
+      if (
+        bevyApi.connected &&
+        cam &&
+        !Array.isArray(cam.position) &&
+        typeof cam.x === 'number' &&
+        typeof cam.y === 'number'
+      ) {
         await bevyApi.teleportCamera(cam.x, cam.y, cam.zoom);
       }
       const resp = await fetch('/api/captures/snap', {
@@ -1096,22 +1131,23 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   // CENTER INTERACTIVE CROP & ANNOTATE STAGE
   const centerPanel = (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      {/* Slim 38px Contextual Toolbar */}
+      {/* Responsive Contextual Toolbar */}
       <div
         style={{
-          height: 38,
+          minHeight: 38,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 6,
-          padding: '0 8px',
+          flexWrap: 'wrap',
+          gap: '5px 8px',
+          padding: '5px 8px',
           borderBottom: '1px solid var(--border-subtle)',
           background: 'var(--bg-panel)',
           flexShrink: 0,
           minWidth: 0,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 3, minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 4, minWidth: 0 }}>
           {compareMode === 'off' ? (
             <>
               <button
@@ -1193,9 +1229,16 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                   <select
                     data-testid="capture-compare-select"
                     value={effectiveCompareAfterRel}
-                    onChange={(e) => setCompareAfterRel(e.target.value)}
-                    title="Select After capture to compare against"
-                    style={{ fontSize: 11, padding: '2px 6px', maxWidth: 165 }}
+                    onChange={(e) => {
+                      const nextRel = e.target.value;
+                      setCompareAfterRel(nextRel);
+                      const partner = mergedCaptures.find((c) => c.rel === nextRel);
+                      if (selected && partner) {
+                        setCompareSwapped(selected.mtimeMs > partner.mtimeMs);
+                      }
+                    }}
+                    title="Select second capture to compare against"
+                    style={{ fontSize: 11, padding: '2px 6px', maxWidth: 165, textOverflow: 'ellipsis' }}
                   >
                     {mergedCaptures.map((c) => {
                       const isAgentVer =
@@ -1210,6 +1253,16 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                       );
                     })}
                   </select>
+                  <button
+                    type="button"
+                    data-testid="capture-compare-swap"
+                    className="ghost"
+                    onClick={() => setCompareSwapped((v) => !v)}
+                    title="Swap Before and After captures"
+                    style={{ fontSize: 10.5, padding: '2px 7px', whiteSpace: 'nowrap' }}
+                  >
+                    Swap ⇄
+                  </button>
                 </>
               )}
             </>
@@ -1247,20 +1300,24 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
             </button>
           )}
 
-          {bevyApi.connected && selected?.meta?.camera && (
-            <button
-              className="ghost"
-              onClick={() => {
-                const cam = selected.meta!.camera!;
-                void bevyApi.teleportCamera(cam.x, cam.y, cam.zoom);
-                showBanner(`Teleported camera to (${Math.round(cam.x)}, ${Math.round(cam.y)})`);
-              }}
-              title="Move live Bevy camera to where this screenshot was taken"
-              style={{ fontSize: 11, padding: '4px 8px', color: 'var(--accent-cyan)' }}
-            >
-              ⌖ Teleport Camera
-            </button>
-          )}
+          {bevyApi.connected &&
+            selected?.meta?.camera &&
+            !Array.isArray(selected.meta.camera.position) &&
+            typeof selected.meta.camera.x === 'number' &&
+            typeof selected.meta.camera.y === 'number' && (
+              <button
+                className="ghost"
+                onClick={() => {
+                  const cam = selected.meta!.camera!;
+                  void bevyApi.teleportCamera(cam.x!, cam.y!, cam.zoom);
+                  showBanner(`Teleported camera to (${Math.round(cam.x!)}, ${Math.round(cam.y!)})`);
+                }}
+                title="Move live camera to where this screenshot was taken"
+                style={{ fontSize: 11, padding: '4px 8px', color: 'var(--accent-cyan)', whiteSpace: 'nowrap' }}
+              >
+                ⌖ Teleport Camera
+              </button>
+            )}
 
           {statusBanner && (
             <span
@@ -1448,10 +1505,16 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
           </div>
         ) : compareMode !== 'off' && effectiveCompareAfterRel ? (
           (() => {
-            const afterUrl = `/api/files/capture/${effectiveCompareAfterRel
+            const partnerUrl = `/api/files/capture/${effectiveCompareAfterRel
               .split('/')
               .map(encodeURIComponent)
               .join('/')}`;
+            const selectedLabel = stripCaptureExt(selected.name);
+            const partnerLabel = stripCaptureExt(effectiveCompareAfterRel);
+            const beforeUrl = compareSwapped ? partnerUrl : imgUrl;
+            const afterUrl = compareSwapped ? imgUrl : partnerUrl;
+            const beforeLabel = compareSwapped ? partnerLabel : selectedLabel;
+            const afterLabel = compareSwapped ? selectedLabel : partnerLabel;
             if (compareMode === 'side-by-side') {
               return (
                 <div
@@ -1470,11 +1533,11 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                 >
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxWidth: '100%', alignItems: 'center' }}>
                     <span className="pill pill-edit" style={{ fontSize: 10 }}>
-                      BEFORE · {selected.name}
+                      BEFORE · {beforeLabel}
                     </span>
                     <img
-                      src={imgUrl}
-                      alt={`Before: ${selected.name}`}
+                      src={beforeUrl}
+                      alt={`Before: ${beforeLabel}`}
                       className={pixelCrisp ? 'pixelated' : ''}
                       style={{ maxWidth: '100%', maxHeight: '72vh', objectFit: 'contain', borderRadius: 6, border: '1px solid var(--border-strong)' }}
                     />
@@ -1489,11 +1552,11 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                         borderColor: 'rgba(88, 209, 235, 0.45)',
                       }}
                     >
-                      AFTER · {effectiveCompareAfterRel}
+                      AFTER · {afterLabel}
                     </span>
                     <img
                       src={afterUrl}
-                      alt={`After: ${effectiveCompareAfterRel}`}
+                      alt={`After: ${afterLabel}`}
                       className={pixelCrisp ? 'pixelated' : ''}
                       style={{ maxWidth: '100%', maxHeight: '72vh', objectFit: 'contain', borderRadius: 6, border: '1px solid rgba(88, 209, 235, 0.5)' }}
                     />
@@ -1526,8 +1589,8 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                 >
                   {/* Before (left/full base) */}
                   <img
-                    src={imgUrl}
-                    alt={`Before: ${selected.name}`}
+                    src={beforeUrl}
+                    alt={`Before: ${beforeLabel}`}
                     draggable={false}
                     className={pixelCrisp ? 'pixelated' : ''}
                     style={{ display: 'block', width: '100%', height: '100%', objectFit: 'contain' }}
@@ -1535,7 +1598,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                   {/* After (right reveal clipped by swipePct) */}
                   <img
                     src={afterUrl}
-                    alt={`After: ${effectiveCompareAfterRel}`}
+                    alt={`After: ${afterLabel}`}
                     draggable={false}
                     className={pixelCrisp ? 'pixelated' : ''}
                     style={{
@@ -1565,6 +1628,10 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                       position: 'absolute',
                       top: 8,
                       left: 8,
+                      maxWidth: '46%',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
                       fontSize: 10,
                       fontWeight: 700,
                       padding: '2px 7px',
@@ -1574,13 +1641,17 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                       border: '1px solid rgba(210, 153, 34, 0.5)',
                     }}
                   >
-                    BEFORE · {selected.name}
+                    BEFORE · {beforeLabel}
                   </span>
                   <span
                     style={{
                       position: 'absolute',
                       top: 8,
                       right: 8,
+                      maxWidth: '46%',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
                       fontSize: 10,
                       fontWeight: 700,
                       padding: '2px 7px',
@@ -1590,7 +1661,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                       border: '1px solid rgba(88, 209, 235, 0.5)',
                     }}
                   >
-                    AFTER · {effectiveCompareAfterRel}
+                    AFTER · {afterLabel}
                   </span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', maxWidth: 420 }}>
@@ -1891,24 +1962,41 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         {/* Engine Metadata Chips (when .meta.json is present) */}
         {selected.meta && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-            {selected.meta.level_id && (
+            {(selected.meta.level_id || selected.meta.scene) && (
               <span className="pill pill-unreviewed">
-                Level: {selected.meta.level_id}
+                Scene: {selected.meta.level_id || selected.meta.scene}
                 {selected.meta.room_id ? ` / ${selected.meta.room_id}` : ''}
               </span>
             )}
-            {selected.meta.camera && (
+            {selected.meta.camera && Array.isArray(selected.meta.camera.position) ? (
               <span className="pill pill-unreviewed mono">
-                Cam ({Math.round(selected.meta.camera.x)}, {Math.round(selected.meta.camera.y)}) ×
-                {selected.meta.camera.zoom.toFixed(2)}
+                Cam3D ({selected.meta.camera.position.map((n) => Number(n).toFixed(1)).join(', ')})
+                {typeof selected.meta.camera.fov === 'number' ? ` · FOV ${Math.round(selected.meta.camera.fov)}°` : ''}
               </span>
-            )}
-            {selected.meta.player && (
-              <span className="pill pill-unreviewed">
-                HP {Math.round(selected.meta.player.hp)}/{Math.round(selected.meta.player.max_hp)} ·{' '}
-                {selected.meta.player.weapon}
+            ) : selected.meta.camera &&
+              typeof selected.meta.camera.x === 'number' &&
+              typeof selected.meta.camera.y === 'number' ? (
+              <span className="pill pill-unreviewed mono">
+                Cam ({Math.round(selected.meta.camera.x)}, {Math.round(selected.meta.camera.y)})
+                {typeof selected.meta.camera.zoom === 'number' ? ` ×${selected.meta.camera.zoom.toFixed(2)}` : ''}
               </span>
-            )}
+            ) : null}
+            {selected.meta.player &&
+              (typeof selected.meta.player.hp === 'number' || Array.isArray(selected.meta.player.world_pos)) && (
+                <span className="pill pill-unreviewed">
+                  {typeof selected.meta.player.hp === 'number' && typeof selected.meta.player.max_hp === 'number'
+                    ? `HP ${Math.round(selected.meta.player.hp)}/${Math.round(selected.meta.player.max_hp)}`
+                    : ''}
+                  {selected.meta.player.weapon
+                    ? `${typeof selected.meta.player.hp === 'number' ? ' · ' : ''}${selected.meta.player.weapon}`
+                    : ''}
+                  {!selected.meta.player.weapon &&
+                  typeof selected.meta.player.hp !== 'number' &&
+                  Array.isArray(selected.meta.player.world_pos)
+                    ? `Player (${selected.meta.player.world_pos.map((n) => Number(n).toFixed(1)).join(', ')})`
+                    : ''}
+                </span>
+              )}
             {selected.meta.repro && (
               <span
                 data-testid="capture-repro-pill"
@@ -2003,7 +2091,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
           <span className={`pill pill-${selected.review.status}`}>{selected.review.status}</span>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(60px, 1fr))', gap: 4 }}>
           {(
             [
               ['approved', 'Clean', 'A'],
@@ -2300,7 +2388,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
 
                 {/* Quick Tag Chips */}
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                  {QUICK_TAGS.map((tag) => {
+                  {(selected.meta?.camera?.position || selected.meta?.player?.world_pos ? QUICK_TAGS_3D : QUICK_TAGS).map((tag) => {
                     const active = ann.tags.includes(tag);
                     return (
                       <button

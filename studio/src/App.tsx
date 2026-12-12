@@ -5,6 +5,7 @@ import { NewGameModal } from './design/NewGameModal.tsx';
 import { RemoveProjectModal } from './design/RemoveProjectModal.tsx';
 import { ResetDemoModal } from './design/ResetDemoModal.tsx';
 import { StudioShell } from './design/StudioShell.tsx';
+import { TabErrorBoundary } from './design/TabErrorBoundary.tsx';
 import { useBevyRemote } from './design/useBevyRemote.ts';
 import { useCustomTabs } from './design/useCustomTabs.ts';
 import { useGameProcess } from './design/useGameProcess.ts';
@@ -33,6 +34,7 @@ interface StudioWorkspaceProps {
   onboarding: OnboardingApi;
   modalOpen: boolean;
   onSwitchProject: (gameDir: string) => Promise<void>;
+  onReturnToLauncher: () => void;
   onOpenNewGame: () => void;
   onOpenAttachProject: () => void;
   onRequestRemoveProject: (project: ProjectSummary) => void;
@@ -48,6 +50,7 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   onboarding,
   modalOpen,
   onSwitchProject,
+  onReturnToLauncher,
   onOpenNewGame,
   onOpenAttachProject,
   onRequestRemoveProject,
@@ -74,14 +77,10 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   }, [onboarding.markAutoSteps, onboarding.completeWelcomeSetup]);
 
   useEffect(() => {
-    if (
-      gameProcApi.status.state === 'starting' ||
-      gameProcApi.status.state === 'running' ||
-      Boolean(gameProcApi.status.startedAt)
-    ) {
+    if (gameProcApi.status.state === 'running') {
       onboarding.markAutoSteps({ 'play-game': true });
     }
-  }, [gameProcApi.status.state, gameProcApi.status.startedAt, onboarding.markAutoSteps]);
+  }, [gameProcApi.status.state, onboarding.markAutoSteps]);
 
   useEffect(() => {
     if (ledgerApi.loading) return;
@@ -179,6 +178,7 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         mcpStatusApi={mcpStatusApi}
         onboarding={onboarding}
         onSwitchProject={onSwitchProject}
+        onReturnToLauncher={onReturnToLauncher}
         onOpenNewGame={onOpenNewGame}
         onOpenAttachProject={onOpenAttachProject}
         onRequestRemoveProject={onRequestRemoveProject}
@@ -189,36 +189,42 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         lastToast={lastToast}
         onDismissToast={() => setLastToast(null)}
       >
-        <Suspense
-          fallback={
-            <div
-              style={{
-                flex: 1,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--text-muted)',
-                fontSize: 12.5,
-              }}
-            >
-              Loading {activeTab.label}…
-            </div>
-          }
+        <TabErrorBoundary
+          resetKey={`${config.gameDir || config.project}:${activeTab.id}`}
+          tabLabel={activeTab.label}
+          onFallback={() => setActiveTabId('assets')}
         >
-          <ActiveComponent
-            config={config}
-            ledgerApi={ledgerApi}
-            bevyApi={bevyApi}
-            pipelineApi={pipelineApi}
-            customTabsApi={customTabsApi}
-            mcpStatusApi={mcpStatusApi}
-            toolRoot={projectsApi.toolRoot}
-            runAction={runAction}
-            updateCaptureConfig={updateCaptureConfig}
-            updateTabsConfig={updateTabsConfig}
-            onSelectTab={setActiveTabId}
-          />
-        </Suspense>
+          <Suspense
+            fallback={
+              <div
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: 'var(--text-muted)',
+                  fontSize: 12.5,
+                }}
+              >
+                Loading {activeTab.label}…
+              </div>
+            }
+          >
+            <ActiveComponent
+              config={config}
+              ledgerApi={ledgerApi}
+              bevyApi={bevyApi}
+              pipelineApi={pipelineApi}
+              customTabsApi={customTabsApi}
+              mcpStatusApi={mcpStatusApi}
+              toolRoot={projectsApi.toolRoot}
+              runAction={runAction}
+              updateCaptureConfig={updateCaptureConfig}
+              updateTabsConfig={updateTabsConfig}
+              onSelectTab={setActiveTabId}
+            />
+          </Suspense>
+        </TabErrorBoundary>
       </StudioShell>
       <HotkeyHelpModal open={hotkeysOpen} onClose={() => setHotkeysOpen(false)} />
     </>
@@ -233,6 +239,7 @@ export const App: React.FC = () => {
   const [removeTarget, setRemoveTarget] = useState<ProjectSummary | null>(null);
   const [resetDemoTarget, setResetDemoTarget] = useState<ProjectSummary | null>(null);
   const [workspaceResetNonce, setWorkspaceResetNonce] = useState(0);
+  const [launcherOpen, setLauncherOpen] = useState(false);
   const [welcomeWizardStep, setWelcomeWizardStep] = useState<WizardStep>(1);
   const projectsApi = useProjects();
   const mcpStatusApi = useMcpStatus();
@@ -340,10 +347,12 @@ export const App: React.FC = () => {
       const nextCfg = await projectsApi.switchProject(gameDir);
       if (nextCfg) {
         setConfig(nextCfg);
+        // Keep the inline NewGameModal mounted through Step 4 if switching from inside the wizard
+        if (!newGameOpen) setLauncherOpen(false);
         document.title = `${nextCfg.title} — Mise Maker`;
       }
     },
-    [projectsApi]
+    [projectsApi, newGameOpen]
   );
 
   const handleStartGuidedDemo = useCallback(
@@ -357,6 +366,7 @@ export const App: React.FC = () => {
 
   const handleAttachedProject = useCallback((nextCfg: StudioConfig) => {
     setConfig(nextCfg);
+    setLauncherOpen(false);
     document.title = `${nextCfg.title} — Mise Maker`;
   }, []);
 
@@ -405,7 +415,7 @@ export const App: React.FC = () => {
         >
           Loading Mise Maker…
         </div>
-      ) : config ? (
+      ) : config && !launcherOpen ? (
         <StudioWorkspace
           key={workspaceKey}
           config={config}
@@ -414,6 +424,7 @@ export const App: React.FC = () => {
           onboarding={onboarding}
           modalOpen={newGameOpen || attachOpen || Boolean(removeTarget) || Boolean(resetDemoTarget)}
           onSwitchProject={handleSwitchProject}
+          onReturnToLauncher={() => setLauncherOpen(true)}
           onOpenNewGame={handleOpenNewGame}
           onOpenAttachProject={handleOpenAttachProject}
           onRequestRemoveProject={(p) => {
@@ -432,9 +443,12 @@ export const App: React.FC = () => {
           open
           inline
           backLabel={welcomeBackLabel}
-          onClose={() => setNewGameOpen(false)}
+          onClose={() => {
+            setNewGameOpen(false);
+            if (config) setLauncherOpen(false);
+          }}
           projectsApi={projectsApi}
-          activeGameDir={projectsApi.activeGameDir}
+          activeGameDir={config?.gameDir || projectsApi.activeGameDir}
           onSwitchProject={handleSwitchProject}
         />
       ) : attachOpen ? (
@@ -462,7 +476,7 @@ export const App: React.FC = () => {
           onRequestResetDemo={(p) => setResetDemoTarget(p)}
         />
       )}
-      {config && (
+      {config && !launcherOpen && (
         <>
           <NewGameModal
             open={newGameOpen}

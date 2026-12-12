@@ -697,6 +697,13 @@ export const TuningTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyA
     [ledgerApi.ledger.data_reviews]
   );
 
+  const selectedRecordSiblings = useMemo(() => {
+    if (!selectedRecord) return undefined;
+    const arr = getAtPath(draftData, selectedRecord.arrayPath);
+    if (!Array.isArray(arr) || !arr.every((it) => isPlainObject(it))) return undefined;
+    return arr as Array<Record<string, unknown>>;
+  }, [draftData, selectedRecord]);
+
   const handleCopyStarterPrompt = async () => {
     const ext = config.dataFormat === 'ron' ? 'ron' : 'json';
     const prompt = `Externalize key gameplay balance values for ${config.title} (${config.gameDir || config.project}) into clean declarative ${ext.toUpperCase()} files under ${config.dataDir}/ (for example weapons.${ext}, enemies.${ext}, or balance.${ext}) so I can tune numbers and leave balance feedback directly in Mise Maker → Tuning.`;
@@ -922,12 +929,6 @@ export const TuningTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyA
   const selectedRecordBaseline = selectedRecord
     ? getAtPath(doc?.data, [...selectedRecord.arrayPath, selectedRecord.index])
     : null;
-  const selectedRecordSiblings = useMemo(() => {
-    if (!selectedRecord) return undefined;
-    const arr = getAtPath(draftData, selectedRecord.arrayPath);
-    if (!Array.isArray(arr) || !arr.every((it) => isPlainObject(it))) return undefined;
-    return arr as Array<Record<string, unknown>>;
-  }, [draftData, selectedRecord]);
   const normalizedFilter = fieldFilter.trim().toLowerCase();
 
   const centerPane = loadingDoc ? (

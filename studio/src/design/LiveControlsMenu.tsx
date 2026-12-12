@@ -174,6 +174,33 @@ export const LiveControlsMenu: React.FC<LiveControlsMenuProps> = ({
             )}
           </div>
 
+          {bevyApi.connected && (bevyApi.snapshot?.level_id || bevyApi.snapshot?.player) && (
+            <div
+              className="mono"
+              style={{
+                fontSize: 10.5,
+                color: 'var(--text-secondary)',
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: 'var(--radius-sm)',
+                padding: '5px 8px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                gap: 6,
+                flexWrap: 'wrap',
+              }}
+            >
+              {bevyApi.snapshot?.level_id && <span>Scene: {bevyApi.snapshot.level_id}</span>}
+              {bevyApi.snapshot?.player &&
+                typeof bevyApi.snapshot.player.x === 'number' &&
+                typeof bevyApi.snapshot.player.y === 'number' && (
+                  <span style={{ color: 'var(--accent-cyan)' }}>
+                    Pos ({bevyApi.snapshot.player.x.toFixed(1)}, {bevyApi.snapshot.player.y.toFixed(1)})
+                  </span>
+                )}
+            </div>
+          )}
+
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
             {hasCap('pause') && (
               <button

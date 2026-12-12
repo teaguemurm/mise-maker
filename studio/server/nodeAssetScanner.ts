@@ -14,6 +14,7 @@ import type {
 } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import { readLedgerSync, writeLedgerAtomic } from './ledger.ts';
+import { readGltfStats } from './perf.ts';
 
 const VISUAL_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg', '.gif']);
 const AUDIO_EXTS = new Set(['.wav', '.ogg', '.mp3', '.flac', '.m4a']);
@@ -119,6 +120,94 @@ export function readImageDimensions(filePath: string): { width: number; height: 
     }
   }
   return null;
+}
+
+/**
+ * Pure-Node RIFF/WAV header + PCM amplitude scanner.
+ */
+export function readWavMetadata(
+  filePath: string
+): { duration_sec: number; sample_rate: number; channels: number; bits_per_sample: number; peak_db: number } | null {
+  try {
+    const ext = path.extname(filePath).toLowerCase();
+    if (ext !== '.wav') return null;
+    const buf = fs.readFileSync(filePath);
+    if (buf.length < 44) return null;
+    if (buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') {
+      return null;
+    }
+    let offset = 12;
+    let audioFormat = 1;
+    let channels = 0;
+    let sampleRate = 0;
+    let bitsPerSample = 0;
+    let dataOffset = -1;
+    let dataSize = 0;
+
+    while (offset + 8 <= buf.length) {
+      const chunkId = buf.toString('ascii', offset, offset + 4);
+      const chunkSize = buf.readUInt32LE(offset + 4);
+      const bodyStart = offset + 8;
+      if (chunkId === 'fmt ' && bodyStart + 16 <= buf.length) {
+        audioFormat = buf.readUInt16LE(bodyStart);
+        channels = buf.readUInt16LE(bodyStart + 2);
+        sampleRate = buf.readUInt32LE(bodyStart + 4);
+        bitsPerSample = buf.readUInt16LE(bodyStart + 14);
+      } else if (chunkId === 'data') {
+        dataOffset = bodyStart;
+        dataSize = Math.min(chunkSize, buf.length - bodyStart);
+        break;
+      }
+      offset = bodyStart + chunkSize + (chunkSize % 2);
+    }
+
+    if (channels <= 0 || sampleRate <= 0 || bitsPerSample <= 0 || dataOffset < 0 || dataSize <= 0) {
+      return null;
+    }
+
+    const bytesPerSample = Math.max(1, Math.floor(bitsPerSample / 8));
+    const totalSamples = Math.floor(dataSize / bytesPerSample);
+    const durationSec = totalSamples / (sampleRate * channels);
+
+    // Measure peak amplitude (sample stride keeps huge WAVs fast)
+    let peak = 0;
+    const stepSamples = Math.max(1, Math.floor(totalSamples / 200000));
+    if (audioFormat === 1 && bitsPerSample === 16) {
+      for (let i = 0; i < totalSamples; i += stepSamples) {
+        const s = Math.abs(buf.readInt16LE(dataOffset + i * 2)) / 32768;
+        if (s > peak) peak = s;
+      }
+    } else if (audioFormat === 1 && bitsPerSample === 8) {
+      for (let i = 0; i < totalSamples; i += stepSamples) {
+        const s = Math.abs(buf[dataOffset + i] - 128) / 128;
+        if (s > peak) peak = s;
+      }
+    } else if (audioFormat === 1 && bitsPerSample === 24) {
+      for (let i = 0; i < totalSamples; i += stepSamples) {
+        const o = dataOffset + i * 3;
+        let v = buf[o] | (buf[o + 1] << 8) | (buf[o + 2] << 16);
+        if (v & 0x800000) v |= 0xff000000;
+        const s = Math.abs(v) / 8388608;
+        if (s > peak) peak = s;
+      }
+    } else if (audioFormat === 3 && bitsPerSample === 32) {
+      for (let i = 0; i < totalSamples; i += stepSamples) {
+        const s = Math.abs(buf.readFloatLE(dataOffset + i * 4));
+        if (s > peak) peak = s;
+      }
+    }
+
+    const peakDb = peak > 1e-6 ? Number((20 * Math.log10(peak)).toFixed(1)) : -96;
+    return {
+      duration_sec: Number(durationSec.toFixed(3)),
+      sample_rate: sampleRate,
+      channels,
+      bits_per_sample: bitsPerSample,
+      peak_db: peakDb,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function collectFiles(rootDir: string, maxFiles = 5000): string[] {
@@ -258,6 +347,24 @@ export function scanAssetsNode(ctx: ResolvedStudioContext): { ledger: ReviewLedg
         meta.width = dims.width;
         meta.height = dims.height;
       }
+    } else if (modality === 'audio') {
+      const wav = readWavMetadata(fullPath);
+      if (wav) {
+        meta.duration_sec = wav.duration_sec;
+        meta.sample_rate = wav.sample_rate;
+        meta.channels = wav.channels;
+        meta.bits_per_sample = wav.bits_per_sample;
+        meta.peak_db = wav.peak_db;
+      }
+    } else if (modality === 'model') {
+      const stats = readGltfStats(fullPath);
+      if (stats) {
+        meta.triangles = stats.triangleCount;
+        meta.nodes = stats.nodeCount;
+        meta.meshes = stats.meshCount;
+      }
+      const bbCandidate = fullPath.replace(/\.(glb|gltf)$/i, '.bbmodel');
+      meta.has_bbmodel = fs.existsSync(bbCandidate);
     }
 
     const candidates = stagingByStem.get(stem);

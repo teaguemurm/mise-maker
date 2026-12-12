@@ -75,9 +75,14 @@ test.describe('Create New Game & Attach Existing Project Wizards', () => {
       expect(agentsMd).toContain('http://127.0.0.1:4174/mcp');
       expect(agentsMd).toContain('tabMeta.mcp');
 
-      await page.getByRole('button', { name: /Switch Console to Nebula Drift/i }).click();
-      await page.getByRole('button', { name: 'Done' }).click();
+      // Project creation auto-switches Console & MCP to the new game
+      await expect(page.getByRole('button', { name: /Active in Console/i })).toBeVisible({ timeout: 10_000 });
+      await page.getByRole('button', { name: /Open Nebula Drift|Done/i }).click();
       await expect(page.getByTestId('rail-tab-assets')).toBeVisible();
+      // Verify Tuning tab renders empty state cleanly with zero React hooks crash
+      await page.getByTestId('rail-tab-tuning').click();
+      await expect(page.getByText(/No data files found under/i)).toBeVisible();
+      await page.getByTestId('rail-tab-assets').click();
       // New games default cleanly to the 6 Core Workspaces only (no Genre Labs enabled by default)
       await expect(page.getByTestId('rail-tab-tuning')).toBeVisible();
       await expect(page.getByTestId('rail-tab-levels')).toBeVisible();

@@ -260,6 +260,20 @@ export async function readTuningFile(
   };
 }
 
+/**
+ * Format JSON with 2-space indent while keeping short numeric tuples (2–4 numbers,
+ * e.g. 3D position/rotation/scale vectors) compact on a single line for clean git diffs.
+ */
+export function stringifyCompactJson(data: unknown): string {
+  const raw = JSON.stringify(data, null, 2);
+  if (raw === undefined) return 'null\n';
+  const compacted = raw.replace(
+    /\[\n([ \t]+)(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?(?:,\n\1-?\d+(?:\.\d+)?(?:e[+-]?\d+)?){1,3})\n[ \t]*\]/gi,
+    (_match, _indent, nums: string) => `[${nums.replace(/,\n[ \t]+/g, ', ')}]`
+  );
+  return compacted + '\n';
+}
+
 export async function writeTuningFile(
   ctx: ResolvedStudioContext,
   payload: {
@@ -279,7 +293,7 @@ export async function writeTuningFile(
 
   if (payload.mode === 'structured') {
     if (format === 'json') {
-      const jsonText = JSON.stringify(payload.data, null, 2) + '\n';
+      const jsonText = stringifyCompactJson(payload.data);
       const tmp = `${fullPath}.tmp`;
       fs.writeFileSync(tmp, jsonText, 'utf-8');
       fs.renameSync(tmp, fullPath);
@@ -291,7 +305,7 @@ export async function writeTuningFile(
         throw Object.assign(new Error('Missing codecKind for structured RON write'), { statusCode: 400 });
       }
       const binPath = await ensureCodecBinary(ctx);
-      const jsonText = JSON.stringify(payload.data, null, 2) + '\n';
+      const jsonText = stringifyCompactJson(payload.data);
       await new Promise<void>((resolve, reject) => {
         const child = spawn(binPath, ['json2ron', kind, fullPath], { cwd: ctx.gameDir });
         let stderr = '';

@@ -265,7 +265,10 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
       tabId: 'levels',
       sectionLabel: 'World & Scene',
       key: pin.id,
-      title: `Pin in ${pin.room_id} (${pin.category})`,
+      title:
+        typeof pin.z === 'number'
+          ? `3D Pin · ${pin.room_id.startsWith('pt_') ? `(${pin.x}, ${pin.y}, ${pin.z})` : `${pin.room_id} (${pin.x}, ${pin.y}, ${pin.z})`} (${pin.category})`
+          : `Pin in ${pin.room_id} (${pin.category})`,
       status: hasFix ? 're-review' : 'open',
       note: pin.note || '',
       tags: [],

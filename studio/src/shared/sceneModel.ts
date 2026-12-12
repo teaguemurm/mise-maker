@@ -35,6 +35,7 @@ export interface SceneObject {
   assetRel?: string;
   shape: SceneProxyShape;
   size?: [number, number, number];
+  locked?: boolean;
   position: [number, number, number];
   rotationDeg: [number, number, number];
   scale: [number, number, number];
@@ -314,6 +315,7 @@ function parseSingleObject(
     assetRel,
     shape,
     size,
+    locked: raw.locked === true,
     position,
     rotationDeg,
     scale,
@@ -527,6 +529,78 @@ export function extractBasicProperties(
     }
   }
   return out;
+}
+
+/**
+ * Add a brand-new SceneObject into the scene document's primary array with a unique ID.
+ */
+export function addSceneObject<T>(
+  rawDoc: T,
+  sceneDoc: SceneDocument,
+  spec: {
+    idPrefix?: string;
+    label: string;
+    kind: string;
+    asset?: string;
+    shape?: SceneProxyShape;
+    position: [number, number, number];
+    rotation?: [number, number, number];
+    scale?: [number, number, number];
+    color?: string;
+    extra?: Record<string, unknown>;
+  }
+): { nextDoc: T; newId: string } {
+  let parentPath: JsonPath = ['objects'];
+  if (sceneDoc.objects.length > 0) {
+    parentPath = sceneDoc.objects[0].sourcePath.slice(0, -1);
+  } else if (Array.isArray(rawDoc)) {
+    parentPath = [];
+  } else if (isPlainObj(rawDoc)) {
+    for (const candidate of ['objects', 'entities', 'props', 'nodes', 'items']) {
+      if (Array.isArray(rawDoc[candidate])) {
+        parentPath = [candidate];
+        break;
+      }
+    }
+  }
+
+  const existingArr = getAtPath(rawDoc, parentPath);
+  const arr = Array.isArray(existingArr) ? existingArr : [];
+  const existingIds = new Set(
+    arr.map((it) => (isPlainObj(it) && typeof it.id === 'string' ? it.id : '')).filter(Boolean)
+  );
+
+  const prefix =
+    (spec.idPrefix || spec.kind || 'object')
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'object';
+  let counter = 1;
+  let newId = `${prefix}_${counter}`;
+  while (existingIds.has(newId)) {
+    counter += 1;
+    newId = `${prefix}_${counter}`;
+  }
+
+  const pos = spec.position.map((n) => roundClean(n, 2));
+  const rot = (spec.rotation || [0, 0, 0]).map((n) => roundClean(n, 2));
+  const scl = (spec.scale || [1, 1, 1]).map((n) => roundClean(n, 3));
+
+  const record: Record<string, unknown> = {
+    id: newId,
+    label: spec.label,
+    kind: spec.kind,
+    ...(spec.asset ? { asset: spec.asset } : {}),
+    ...(spec.shape ? { shape: spec.shape } : {}),
+    position: sceneDoc.dimension === '3d' ? [pos[0], pos[1], pos[2]] : [pos[0], pos[1]],
+    ...(sceneDoc.dimension === '3d' ? { rotation: [rot[0], rot[1], rot[2]], scale: [scl[0], scl[1], scl[2]] } : {}),
+    color: spec.color || defaultColorForKind(spec.kind),
+    ...(spec.extra || {}),
+  };
+
+  const nextArr = [...arr, record];
+  const nextDoc = parentPath.length === 0 ? (nextArr as unknown as T) : setAtPath(rawDoc, parentPath, nextArr);
+  return { nextDoc, newId };
 }
 
 /**

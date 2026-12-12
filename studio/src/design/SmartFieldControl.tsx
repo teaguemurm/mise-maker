@@ -605,8 +605,8 @@ export const SmartFieldControl: React.FC<SmartFieldControlProps> = ({
             display: 'flex',
             alignItems: 'center',
             gap: 4,
-            flex: hasBounds && !isCompact ? '0 0 96px' : 1,
-            minWidth: 0,
+            flex: hasBounds && !isCompact ? '0 0 auto' : 1,
+            minWidth: hasBounds && !isCompact ? 116 : 0,
           }}
         >
           <input
@@ -622,7 +622,7 @@ export const SmartFieldControl: React.FC<SmartFieldControlProps> = ({
               if (!Number.isNaN(parsed)) onChange(parsed);
             }}
             className="mono"
-            style={{ width: '100%', minWidth: 0, fontSize: inputFontSize, padding: inputPad }}
+            style={{ width: hasBounds && !isCompact ? 76 : '100%', minWidth: 64, fontSize: inputFontSize, padding: inputPad }}
           />
           {descriptor.unit && (
             <span

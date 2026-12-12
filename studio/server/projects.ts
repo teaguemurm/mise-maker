@@ -927,7 +927,7 @@ export function attachExistingProject(
       fs.existsSync(path.join(gameDir, 'target', 'debug', 'data_codec')) ||
       fs.existsSync(path.join(gameDir, 'crates', 'game_data', 'src', 'bin', 'data_codec.rs'));
 
-    const studioObj: Omit<StudioConfig, 'gameDir'> = {
+    const studioObj: Partial<Omit<StudioConfig, 'gameDir'>> = {
       project: slug,
       title: String(rawReq.title || '').trim() || humanizeFolderName(path.basename(gameDir)),
       genre: String(rawReq.genre || 'other').trim() || 'other',
@@ -937,7 +937,7 @@ export function attachExistingProject(
       capturesDir: 'docs/captures',
       ledgerPath: 'docs/review_ledger.json',
       stagingDir: 'assets/_staging',
-      bevyRemoteUrl: 'http://127.0.0.1:15702',
+      ...(rawReq.engine === 'bevy' ? { bevyRemoteUrl: 'http://127.0.0.1:15702' } : {}),
       tabs: normalizeTabsList(rawReq.tabs),
       capture: { ...DEFAULT_CAPTURE_CONFIG },
       dataFormat: rawReq.dataFormat === 'ron' ? 'ron' : 'json',
@@ -1062,22 +1062,35 @@ function buildPipelineConfigFromRequest(req: CreateProjectRequest): PipelineConf
     cfg.visual.style_prefix = 'minimalist geometric game art, high contrast, clean shapes';
   }
 
-  // Tidy finishing tiers for styles that don't use pixel art sprite sheets
+  // Sync target_tiers.*.enabled with sourcing toggles so pipeline.config.json matches the wizard 1:1
   const usesPixelSheets = req.visualStyle === 'pixel-art';
-  cfg.target_tiers.visual = cfg.target_tiers.visual.map((tier) => {
-    if (tier.value === 'pack-spritesheet' && !req.tabs.includes('sprites')) {
-      return { ...tier, enabled: false };
-    }
-    if (tier.value === 'pixelize-cutout' && !usesPixelSheets && req.visualStyle !== 'stylized-2d') {
-      return { ...tier, enabled: false };
-    }
+  const syncTierEnabled = <T extends { enabled: boolean; kind?: string }>(tier: T): T => {
+    if (tier.kind === 'source_local') return { ...tier, enabled: Boolean(cfg.sourcing.allow_local_library) };
+    if (tier.kind === 'source_open') return { ...tier, enabled: Boolean(cfg.sourcing.allow_open_source) };
+    if (tier.kind === 'source_paid') return { ...tier, enabled: Boolean(cfg.sourcing.allow_paid_packs) };
+    if (tier.kind === 'ai_gen') return { ...tier, enabled: Boolean(cfg.sourcing.allow_ai_generation) };
     return tier;
+  };
+  cfg.target_tiers.visual = cfg.target_tiers.visual.map((tier) => {
+    const synced = syncTierEnabled(tier);
+    if (synced.value === 'pack-spritesheet' && !req.tabs.includes('sprites')) {
+      return { ...synced, enabled: false };
+    }
+    if (synced.value === 'pixelize-cutout' && !usesPixelSheets && req.visualStyle !== 'stylized-2d') {
+      return { ...synced, enabled: false };
+    }
+    return synced;
   });
+  cfg.target_tiers.audio = cfg.target_tiers.audio.map(syncTierEnabled);
+  cfg.target_tiers.model = cfg.target_tiers.model.map(syncTierEnabled);
 
   return cfg;
 }
 
-function buildStudioConfigFromRequest(req: CreateProjectRequest, slug: string): Omit<StudioConfig, 'gameDir'> {
+function buildStudioConfigFromRequest(
+  req: CreateProjectRequest,
+  slug: string
+): Omit<StudioConfig, 'gameDir' | 'bevyRemoteUrl'> & { bevyRemoteUrl?: string } {
   const engine = ENGINE_PRESETS[req.engine] || ENGINE_PRESETS.custom;
   const tabs = normalizeTabsList(req.tabs);
 
@@ -1090,7 +1103,7 @@ function buildStudioConfigFromRequest(req: CreateProjectRequest, slug: string): 
 
   const dataFormat: 'ron' | 'json' = req.engine === 'bevy' && req.dataFormat === 'ron' ? 'ron' : 'json';
 
-  const out: Omit<StudioConfig, 'gameDir'> = {
+  const out: Omit<StudioConfig, 'gameDir' | 'bevyRemoteUrl'> & { bevyRemoteUrl?: string } = {
     project: slug,
     title: req.title.trim() || slug,
     genre: resolveGenreSlug(req),
@@ -1100,7 +1113,7 @@ function buildStudioConfigFromRequest(req: CreateProjectRequest, slug: string): 
     capturesDir: 'docs/captures',
     ledgerPath: 'docs/review_ledger.json',
     stagingDir: 'assets/_staging',
-    bevyRemoteUrl: 'http://127.0.0.1:15702',
+    ...(req.engine === 'bevy' ? { bevyRemoteUrl: 'http://127.0.0.1:15702' } : {}),
     tabs,
     capture: { ...DEFAULT_CAPTURE_CONFIG },
     dataFormat,
@@ -1115,6 +1128,343 @@ function buildStudioConfigFromRequest(req: CreateProjectRequest, slug: string): 
   }
 
   return out;
+}
+
+function scaffoldMinimalWebStarter(
+  targetDir: string,
+  req: CreateProjectRequest,
+  slug: string
+): string[] {
+  const created: string[] = [];
+  const writeIfMissing = (rel: string, content: string) => {
+    const full = path.join(targetDir, rel);
+    if (fs.existsSync(full)) return;
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, content, 'utf-8');
+    created.push(rel);
+  };
+
+  const isThree = req.engine === 'three';
+  const pkg = {
+    name: slug,
+    private: true,
+    version: '0.1.0',
+    type: 'module',
+    scripts: {
+      dev: 'vite --host 127.0.0.1',
+      build: 'tsc --noEmit && vite build',
+      typecheck: 'tsc --noEmit',
+    },
+    dependencies: isThree ? { three: '^0.174.0' } : { phaser: '^3.88.2' },
+    devDependencies: {
+      ...(isThree ? { '@types/three': '^0.174.0' } : {}),
+      typescript: '^5.8.2',
+      vite: '^6.2.0',
+    },
+  };
+  writeIfMissing('package.json', JSON.stringify(pkg, null, 2) + '\n');
+
+  writeIfMissing(
+    'tsconfig.json',
+    JSON.stringify(
+      {
+        compilerOptions: {
+          target: 'ES2022',
+          module: 'ESNext',
+          moduleResolution: 'Bundler',
+          strict: true,
+          noEmit: true,
+          lib: ['ES2022', 'DOM', 'DOM.Iterable'],
+          skipLibCheck: true,
+        },
+        include: ['src'],
+      },
+      null,
+      2
+    ) + '\n'
+  );
+
+  writeIfMissing(
+    'vite.config.ts',
+    `import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { defineConfig, type Plugin } from 'vite';
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const MIME: Record<string, string> = {
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
+};
+
+function serveStudioDirsPlugin(): Plugin {
+  return {
+    name: 'mise-maker-static-dirs',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const pathname = (req.url || '/').split('?')[0];
+        if (!pathname.startsWith('/assets/') && !pathname.startsWith('/data/')) return next();
+        const full = path.resolve(ROOT, pathname.replace(/^\\/+/, ''));
+        if (!full.startsWith(ROOT + path.sep) || !fs.existsSync(full) || !fs.statSync(full).isFile()) return next();
+        res.statusCode = 200;
+        res.setHeader('Content-Type', MIME[path.extname(full).toLowerCase()] || 'application/octet-stream');
+        res.setHeader('Cache-Control', 'no-store');
+        fs.createReadStream(full).pipe(res);
+      });
+    },
+  };
+}
+
+export default defineConfig({
+  plugins: [serveStudioDirsPlugin()],
+  server: { host: '127.0.0.1', port: 5175, strictPort: false },
+});
+`
+  );
+
+  writeIfMissing(
+    'index.html',
+    `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>${req.title}</title>
+    <style>html,body,#app{margin:0;width:100%;height:100%;overflow:hidden;background:#0f172a;color:#f8fafc;font-family:system-ui,sans-serif;}</style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
+`
+  );
+
+  writeIfMissing(
+    'src/miseBridge.ts',
+    `export interface MiseSceneEvent {
+  type: 'transform' | 'data_saved' | 'live_command';
+  file?: string;
+  entityId?: string;
+  position?: [number, number, number];
+  rotation?: [number, number, number];
+  scale?: [number, number, number];
+  method?: string;
+  params?: Record<string, unknown>;
+}
+
+const API = 'http://127.0.0.1:4174';
+
+export function attachMiseBridge(opts: {
+  project: string;
+  engine: 'three' | 'phaser';
+  capturePng: () => string;
+  getMeta: () => Record<string, unknown>;
+  getLiveState?: () => Record<string, unknown>;
+  onSceneEvent?: (ev: MiseSceneEvent) => void;
+}) {
+  const sendCapture = async (paused: boolean) => {
+    const pngBase64 = opts.capturePng();
+    await fetch(\`\${API}/api/captures/ingest\`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        pngBase64,
+        namePrefix: opts.project,
+        meta: { captured_at: new Date().toISOString(), source: 'hotkey', paused_on_capture: paused, ...opts.getMeta() },
+      }),
+    }).catch(() => {});
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.repeat) return;
+    if (e.code === 'Backslash') { e.preventDefault(); void sendCapture(false); }
+    if (e.code === 'F10') { e.preventDefault(); void sendCapture(true); }
+  };
+  window.addEventListener('keydown', onKey);
+  const pushState = () => {
+    if (!opts.getLiveState) return;
+    void fetch(\`\${API}/api/game/live-state\`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ engine: opts.engine, ...opts.getLiveState() }),
+    }).catch(() => {});
+  };
+  const es = typeof EventSource !== 'undefined' ? new EventSource(\`\${API}/api/scene/events\`) : null;
+  if (es) {
+    es.onopen = pushState;
+    es.onmessage = (raw) => {
+      try {
+        const msg = JSON.parse(raw.data) as MiseSceneEvent;
+        if (msg.type === 'live_command' && msg.method === 'mise/snap_capture') {
+          void sendCapture(Boolean(msg.params?.pause));
+        }
+        opts.onSceneEvent?.(msg);
+      } catch {}
+    };
+  }
+  const hb = opts.getLiveState ? window.setInterval(pushState, 4000) : null;
+  pushState();
+  return {
+    capture: sendCapture,
+    dispose: () => {
+      window.removeEventListener('keydown', onKey);
+      if (hb !== null) window.clearInterval(hb);
+      es?.close();
+    },
+  };
+}
+`
+  );
+
+  if (isThree) {
+    writeIfMissing(
+      'data/scenes/starter.json',
+      JSON.stringify(
+        {
+          id: 'starter',
+          name: `${req.title} — Starter Scene`,
+          dimension: '3d',
+          unitSize: 1,
+          rotationUnit: 'deg',
+          objects: [
+            { id: 'player_spawn', label: 'Player Start', kind: 'player', shape: 'spawn', position: [0, 0, 2], rotation: [0, 0, 0], scale: [1, 1, 1], color: '#58d1eb' },
+            { id: 'center_block', label: 'Center Block', kind: 'architecture', shape: 'box', position: [0, 0, -2], rotation: [0, 0, 0], scale: [2, 1, 2], color: '#c7b89e' },
+            { id: 'key_light', label: 'Warm Key Light', kind: 'light', shape: 'light', position: [5, 8, 5], color: '#fff1d0', lightIntensity: 2 },
+          ],
+        },
+        null,
+        2
+      ) + '\n'
+    );
+    writeIfMissing(
+      'src/main.ts',
+      `import * as THREE from 'three';
+import { attachMiseBridge } from './miseBridge';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.getElementById('app')!.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#132238');
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(0, 6, 9);
+camera.lookAt(0, 0, 0);
+
+scene.add(new THREE.HemisphereLight('#c7e0ff', '#1e293b', 1)); // @mise-floor
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshStandardMaterial({ color: '#334155' })); // @mise-floor
+floor.rotation.x = -Math.PI / 2;
+scene.add(floor);
+
+const world = new THREE.Group();
+scene.add(world);
+
+async function loadScene() {
+  world.clear();
+  const data = await fetch('/data/scenes/starter.json', { cache: 'no-store' }).then((r) => r.json());
+  for (const o of data.objects || []) {
+    if (o.kind === 'light') {
+      const l = new THREE.PointLight(o.color || '#ffffff', (o.lightIntensity || 2) * 5);
+      l.position.set(o.position[0], o.position[1], o.position[2]);
+      world.add(l);
+      continue;
+    }
+    const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: o.color || '#58d1eb' })); // @mise-decor
+    m.position.set(o.position[0], (o.position[1] || 0) + 0.5, o.position[2]);
+    if (o.scale) m.scale.set(o.scale[0], o.scale[1], o.scale[2]);
+    world.add(m);
+  }
+}
+
+attachMiseBridge({
+  project: '${slug}',
+  engine: 'three',
+  capturePng: () => { renderer.render(scene, camera); return renderer.domElement.toDataURL('image/png'); },
+  getMeta: () => ({ level_id: 'starter', camera: { position: camera.position.toArray(), fov: camera.fov }, viewport: { width: window.innerWidth, height: window.innerHeight } }),
+  getLiveState: () => ({ level_id: 'starter', paused: false, show_gizmos: false, god_mode: false, capabilities: ['pause', 'reload_data'] }),
+  onSceneEvent: (ev) => { if (ev.type === 'data_saved') void loadScene(); },
+});
+
+void loadScene();
+(function loop() { requestAnimationFrame(loop); renderer.render(scene, camera); })();
+`
+    );
+  } else {
+    writeIfMissing(
+      'data/scenes/starter.json',
+      JSON.stringify(
+        {
+          id: 'starter',
+          name: `${req.title} — Starter Scene`,
+          dimension: '2d',
+          unitSize: 32,
+          objects: [
+            { id: 'player_spawn', label: 'Player Start', kind: 'player', position: [240, 240], color: '#58d1eb' },
+          ],
+        },
+        null,
+        2
+      ) + '\n'
+    );
+    if (req.tabs.includes('narrative')) {
+      writeIfMissing(
+        'data/dialogue/intro.json',
+        JSON.stringify(
+          {
+            id: 'intro',
+            title: `${req.title} — Opening Scene`,
+            start: 'opening',
+            nodes: [
+              {
+                id: 'opening',
+                speaker: 'Narrator',
+                text: `Welcome to ${req.title}. Edit this dialogue live in Mise Maker's Narrative Graph.`,
+                choices: [{ text: 'Begin journey', next: 'end_intro' }],
+              },
+              { id: 'end_intro', speaker: 'Narrator', text: 'Your story starts here.', end: true },
+            ],
+          },
+          null,
+          2
+        ) + '\n'
+      );
+    }
+    writeIfMissing(
+      'src/main.ts',
+      `import Phaser from 'phaser';
+import { attachMiseBridge } from './miseBridge';
+
+class StarterScene extends Phaser.Scene {
+  create() {
+    this.add.text(32, 32, '${req.title} — Starter Ready (press \\\\ to capture)', { color: '#f8fafc', fontSize: '18px' });
+  }
+}
+
+const game = new Phaser.Game({
+  type: Phaser.CANVAS,
+  parent: 'app',
+  width: 960,
+  height: 540,
+  backgroundColor: '#132238',
+  scene: [StarterScene],
+});
+
+attachMiseBridge({
+  project: '${slug}',
+  engine: 'phaser',
+  capturePng: () => game.canvas.toDataURL('image/png'),
+  getMeta: () => ({ level_id: 'starter', camera: { x: 480, y: 270, zoom: 1 }, viewport: { width: 960, height: 540 } }),
+  getLiveState: () => ({ level_id: 'starter', paused: false, show_gizmos: false, god_mode: false, capabilities: ['pause', 'reload_data'] }),
+});
+`
+    );
+  }
+
+  return created;
 }
 
 export async function createNewProject(
@@ -1170,6 +1520,11 @@ export async function createNewProject(
   const studioConfigObj = buildStudioConfigFromRequest(req, slug);
   fs.writeFileSync(studioCfgPath, JSON.stringify(studioConfigObj, null, 2) + '\n', 'utf-8');
   createdFiles.push('studio.config.json');
+
+  if (req.scaffoldStarter && (req.engine === 'three' || req.engine === 'phaser')) {
+    const starterCreated = scaffoldMinimalWebStarter(targetDir, req, slug);
+    createdFiles.push(...starterCreated);
+  }
 
   const pipelineCfgPath = path.join(targetDir, 'pipeline.config.json');
   if (!fs.existsSync(pipelineCfgPath)) {

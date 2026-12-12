@@ -234,11 +234,35 @@ async function waitForFileSettled(filePath: string, timeoutMs = 1800): Promise<b
 
 export async function snapLiveCapture(
   ctx: ResolvedStudioContext,
-  opts: { pause?: boolean; namePrefix?: string } = {}
+  opts: {
+    pause?: boolean;
+    namePrefix?: string;
+    requestWebCapture?: (params: {
+      pause: boolean;
+      namePrefix: string;
+    }) => Promise<{ ok: boolean; rel?: string; meta?: CaptureMeta | null; error?: string } | null>;
+  } = {}
 ): Promise<{ ok: boolean; rel?: string; meta?: CaptureMeta; error?: string }> {
+  // 1. Prefer live web/SSE game bridge when connected (Three.js, Phaser, MonoGame SSE, etc.)
+  if (opts.requestWebCapture) {
+    const webRes = await opts.requestWebCapture({
+      pause: Boolean(opts.pause),
+      namePrefix: opts.namePrefix || 'playtest',
+    });
+    if (webRes) {
+      return {
+        ok: webRes.ok,
+        rel: webRes.rel,
+        meta: webRes.meta ?? undefined,
+        error: webRes.error,
+      };
+    }
+  }
+
+  // 2. Fall back to Bevy Remote Protocol (BRP)
   const snapResp = await callBevyRemote(ctx, 'mise/get_snapshot');
   if (!snapResp.connected) {
-    return { ok: false, error: snapResp.error || 'Bevy game is not connected' };
+    return { ok: false, error: snapResp.error || 'Live game bridge is not connected' };
   }
 
   if (opts.pause) {

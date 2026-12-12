@@ -15,6 +15,39 @@ interface SpriteFileRecord {
   data: SpriteSheetDef;
 }
 
+function normalizeSpriteSheetDef(raw: unknown, fallbackPath: string): SpriteSheetDef {
+  const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const id = String(obj.id || fallbackPath.replace(/^.*\/|\.[^.]+$/g, '') || 'sprite');
+  const name = String(obj.name || id);
+  const texture = String(obj.texture || obj.sheet || obj.image || '');
+  const cell_width = Math.max(1, Number(obj.cell_width ?? obj.frame_w ?? obj.frameWidth ?? 32) || 32);
+  const cell_height = Math.max(1, Number(obj.cell_height ?? obj.frame_h ?? obj.frameHeight ?? 32) || 32);
+  const columns = Math.max(1, Number(obj.columns ?? obj.cols ?? 1) || 1);
+  const rows = Math.max(1, Number(obj.rows ?? 1) || 1);
+  const rawAnchor = Array.isArray(obj.foot_anchor) ? obj.foot_anchor : [Math.round(cell_width / 2), cell_height - 2];
+  const foot_anchor: [number, number] = [Number(rawAnchor[0]) || 0, Number(rawAnchor[1]) || 0];
+  const rawClips = Array.isArray(obj.clips) ? obj.clips : Array.isArray(obj.animations) ? obj.animations : [];
+  const clips = rawClips.map((c, idx) => {
+    const rec = (c && typeof c === 'object' ? c : {}) as Record<string, unknown>;
+    const frames = Array.isArray(rec.frames) ? rec.frames.map((n) => Number(n) || 0) : [0];
+    const loopRaw = rec.loop_mode;
+    const loop_mode: 'Loop' | 'Once' | 'PingPong' =
+      loopRaw === 'Once' || loopRaw === 'PingPong' || loopRaw === 'Loop'
+        ? loopRaw
+        : rec.loop === false
+          ? 'Once'
+          : 'Loop';
+    return {
+      name: String(rec.name || rec.id || `clip_${idx + 1}`),
+      fps: Math.max(1, Number(rec.fps) || 8),
+      loop_mode,
+      frames,
+      frame_boxes: Array.isArray(rec.frame_boxes) ? (rec.frame_boxes as SpriteSheetDef['clips'][number]['frame_boxes']) : [],
+    };
+  });
+  return { id, name, texture, cell_width, cell_height, columns, rows, foot_anchor, clips };
+}
+
 export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyApi, toolRoot, onSelectTab }) => {
   const [records, setRecords] = useState<SpriteFileRecord[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -43,11 +76,15 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi
       const resp = await fetch('/api/data/sprites');
       if (!resp.ok) return;
       const json = (await resp.json()) as { sprites?: SpriteFileRecord[]; hint?: string };
-      setRecords(json.sprites || []);
+      const normalized = (json.sprites || []).map((r) => ({
+        path: r.path,
+        data: normalizeSpriteSheetDef(r.data, r.path),
+      }));
+      setRecords(normalized);
       setLoadHint(json.hint);
-      if (json.sprites?.length && !selectedPath) {
-        setSelectedPath(json.sprites[0].path);
-        setSelectedClipName(json.sprites[0].data.clips[0]?.name || '');
+      if (normalized.length && !selectedPath) {
+        setSelectedPath(normalized[0].path);
+        setSelectedClipName(normalized[0].data.clips[0]?.name || '');
       }
     } finally {
       setLoaded(true);
@@ -62,10 +99,13 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi
     () => records.find((r) => r.path === selectedPath) || records[0] || null,
     [records, selectedPath]
   );
-  const sheet = currentRec?.data || null;
+  const sheet = useMemo(
+    () => (currentRec ? normalizeSpriteSheetDef(currentRec.data, currentRec.path) : null),
+    [currentRec]
+  );
 
   const clip = useMemo(() => {
-    if (!sheet) return null;
+    if (!sheet || !Array.isArray(sheet.clips)) return null;
     return sheet.clips.find((c) => c.name === selectedClipName) || sheet.clips[0] || null;
   }, [sheet, selectedClipName]);
 
@@ -81,7 +121,7 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi
   // Load sprite PNG image
   const [imgVersion, setImgVersion] = useState(0);
   useEffect(() => {
-    if (!sheet) return;
+    if (!sheet || !sheet.texture) return;
     const img = new Image();
     img.src = `/api/files/asset/${sheet.texture.split('/').map(encodeURIComponent).join('/')}`;
     img.onload = () => {
@@ -182,7 +222,7 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi
 
     drawAtlasCell(activeAtlasIdx, 1.0);
 
-    const boxMeta = clip.frame_boxes.find((b) => b.frame_index === activeAtlasIdx);
+    const boxMeta = (clip.frame_boxes || []).find((b) => b.frame_index === activeAtlasIdx);
 
     if (showBoxes && boxMeta) {
       if (boxMeta.hurtbox) {
@@ -253,7 +293,7 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi
   };
 
   const activeAtlasIdx = clip ? clip.frames[frameCursor % Math.max(1, clip.frames.length)] ?? 0 : 0;
-  const activeBox = clip?.frame_boxes.find((b) => b.frame_index === activeAtlasIdx) || null;
+  const activeBox = (clip?.frame_boxes || []).find((b) => b.frame_index === activeAtlasIdx) || null;
 
   const leftPane = (
     <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 14 }}>

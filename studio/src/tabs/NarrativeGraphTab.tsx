@@ -727,16 +727,21 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
     nextId: string | null,
     effects?: Record<string, boolean | number | string>
   ) => {
-    if (effects) {
+    const targetNode = nextId ? nodeMap.get(nextId) : undefined;
+    const mergedEffects = {
+      ...(effects || {}),
+      ...(targetNode?.effects || {}),
+    };
+    if (Object.keys(mergedEffects).length > 0) {
       setSimFlags((prev) => {
         const next = { ...prev };
-        for (const [k, v] of Object.entries(effects)) {
+        for (const [k, v] of Object.entries(mergedEffects)) {
           next[k] = Boolean(v);
         }
         return next;
       });
     }
-    if (nextId && nodeMap.has(nextId)) {
+    if (nextId && targetNode) {
       setPlayNodeId(nextId);
       setSelectedNodeId(nextId);
       setPlayTrail((prev) => [...prev, nextId]);
@@ -1511,7 +1516,9 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
                           key={idx}
                           type="button"
                           disabled={!unlocked || !c.next}
-                          onClick={() => handleChoose(c.next, c.effects)}
+                          onClick={() =>
+                            handleChoose(c.next, { ...(playNode.effects || {}), ...(c.effects || {}) })
+                          }
                           style={{
                             justifyContent: 'space-between',
                             textAlign: 'left',

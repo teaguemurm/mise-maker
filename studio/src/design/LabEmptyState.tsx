@@ -10,6 +10,7 @@ export interface LabEmptyStateProps {
   hint?: string;
   wiringPrompt: string;
   promptActions?: SetupPromptAction[];
+  isCore?: boolean;
   onOpenTuning: () => void;
   onOpenSettings: () => void;
 }
@@ -22,6 +23,7 @@ export const LabEmptyState: React.FC<LabEmptyStateProps> = ({
   hint,
   wiringPrompt,
   promptActions,
+  isCore = false,
   onOpenTuning,
   onOpenSettings,
 }) => {
@@ -67,7 +69,9 @@ export const LabEmptyState: React.FC<LabEmptyStateProps> = ({
             <MiseMascot mood="inspect" size={46} title="Mise inspecting unwired lab" />
             <strong style={{ fontSize: 15 }}>{title}</strong>
           </div>
-          <span className="pill pill-unreviewed" style={{ flexShrink: 0 }}>Optional Lab</span>
+          <span className="pill pill-unreviewed" style={{ flexShrink: 0 }}>
+            {isCore ? 'Core Workspace' : 'Optional Lab'}
+          </span>
         </div>
 
         <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
@@ -115,9 +119,11 @@ export const LabEmptyState: React.FC<LabEmptyStateProps> = ({
           <button type="button" onClick={onOpenTuning}>
             Open Tuning Tab
           </button>
-          <button type="button" className="ghost" onClick={onOpenSettings}>
-            Hide in Settings
-          </button>
+          {!isCore && (
+            <button type="button" className="ghost" onClick={onOpenSettings}>
+              Hide in Settings
+            </button>
+          )}
         </div>
       </div>
     </div>

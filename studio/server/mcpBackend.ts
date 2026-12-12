@@ -10,6 +10,7 @@ import {
 import type {
   AssetBudgetReport,
   CaptureGalleryItem,
+  CaptureMeta,
   ChangesSummary,
   CommandResult,
   CustomTabManifest,
@@ -254,6 +255,10 @@ export interface InProcessSidecarHandles {
   broadcastCaptureUpdate: (rel: string) => void;
   broadcastLedgerUpdate?: () => void;
   dispatchLiveRpc?: (method: string, params?: unknown) => Promise<BrpProxyResponse>;
+  requestWebCapture?: (params: {
+    pause: boolean;
+    namePrefix: string;
+  }) => Promise<{ ok: boolean; rel?: string; meta?: CaptureMeta | null; error?: string } | null>;
   apiPort: number;
 }
 
@@ -443,6 +448,7 @@ export class InProcessSidecarBackend implements McpBackend {
     const result = await snapLiveCapture(ctx, {
       pause: Boolean(opts.pause),
       namePrefix: opts.namePrefix || 'verify',
+      requestWebCapture: this.h.requestWebCapture,
     });
     if (result.ok && result.rel) {
       this.h.broadcastCaptureUpdate(result.rel);

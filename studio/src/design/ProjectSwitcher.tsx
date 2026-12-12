@@ -6,6 +6,7 @@ export interface ProjectSwitcherProps {
   config: StudioConfig;
   projectsApi: ProjectsApi;
   onSwitchProject: (gameDir: string) => Promise<void>;
+  onReturnToLauncher?: () => void;
   onOpenNewGame: () => void;
   onOpenAttachProject: () => void;
   onRequestRemoveProject: (project: ProjectSummary) => void;
@@ -13,9 +14,10 @@ export interface ProjectSwitcherProps {
 }
 
 function formatGenreShort(raw: string): string {
+  const UPPER_TOKENS = new Set(['2d', '2.5d', '3d', 'rpg', 'fps', 'rts', 'ui']);
   return raw
     .split('-')
-    .map((w) => (w.toLowerCase() === '2d' || w.toLowerCase() === '3d' ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)))
+    .map((w) => (UPPER_TOKENS.has(w.toLowerCase()) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)))
     .join(' ');
 }
 
@@ -40,6 +42,7 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
   config,
   projectsApi,
   onSwitchProject,
+  onReturnToLauncher,
   onOpenNewGame,
   onOpenAttachProject,
   onRequestRemoveProject,
@@ -386,6 +389,19 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
                 </span>
               )}
             </button>
+            {onReturnToLauncher && (
+              <button
+                className="ghost"
+                data-testid="switcher-welcome-launcher-btn"
+                onClick={() => {
+                  setOpen(false);
+                  onReturnToLauncher();
+                }}
+                style={{ width: '100%', justifyContent: 'center', padding: '4px 8px', fontSize: 11, color: 'var(--text-muted)' }}
+              >
+                ⌂ Welcome Launcher
+              </button>
+            )}
           </div>
         </div>
       )}

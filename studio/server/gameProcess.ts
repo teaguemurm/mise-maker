@@ -1,4 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { GameLogLine, GameProcessStatus } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
 
@@ -197,7 +199,28 @@ export class GameProcessManager {
       return this.getStatus();
     }
     const [cmd, args] = this.getPlayCommand();
+    // Reset stale logs & error badges from prior runs on a fresh launch
+    this.logs = [];
+    this.lastBrowserBaseText = null;
+    this.lastBrowserRepeatCount = 1;
     this.exitCode = null;
+    this.url = null;
+
+    // Friendly pre-flight guard for web projects before package.json is scaffolded
+    const binName = path.basename(cmd).toLowerCase();
+    if (
+      (binName === 'npm' || binName === 'pnpm' || binName === 'yarn' || binName === 'bun') &&
+      !fs.existsSync(path.join(this.ctx.gameDir, 'package.json'))
+    ) {
+      this.state = 'exited';
+      this.exitCode = 1;
+      this.startedAt = null;
+      this.pushLog(
+        'system',
+        `Cannot launch "${[cmd, ...args].join(' ')}" yet — no package.json found in ${this.ctx.gameDir}. Paste the Kickoff Prompt into your coding agent to scaffold the game first (or re-create with "Scaffold minimal runnable starter" enabled).`
+      );
+      return this.getStatus();
+    }
     this.url = null;
     this.startedAt = new Date().toISOString();
     this.state = 'starting';

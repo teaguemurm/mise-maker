@@ -58,6 +58,8 @@ export interface SortableTableProps<T> {
   initialSort?: { key: string; dir: 'asc' | 'desc' };
   selectedKey?: string | null;
   onRowClick?: (row: T) => void;
+  /** Backwards-compatible alias for onRowClick (used in CUSTOM_TABS.md Recipe C) */
+  onSelect?: (row: T) => void;
   emptyText?: string;
   maxHeight?: number | string;
 }
@@ -69,9 +71,11 @@ export function SortableTable<T>({
   initialSort,
   selectedKey,
   onRowClick,
+  onSelect,
   emptyText = 'No rows to display.',
   maxHeight,
 }: SortableTableProps<T>) {
+  const handleRowSelect = onRowClick || onSelect;
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' }>(
     initialSort || { key: columns[0]?.key || '', dir: 'desc' }
   );
@@ -159,9 +163,9 @@ export function SortableTable<T>({
             return (
               <tr
                 key={key}
-                onClick={onRowClick ? () => onRowClick(row) : undefined}
+                onClick={handleRowSelect ? () => handleRowSelect(row) : undefined}
                 style={{
-                  cursor: onRowClick ? 'pointer' : 'default',
+                  cursor: handleRowSelect ? 'pointer' : 'default',
                   background: isSelected
                     ? 'var(--accent-soft)'
                     : idx % 2 === 1

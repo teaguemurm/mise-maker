@@ -268,7 +268,7 @@ export default function CurveAuditTab(ctx: StudioTabContext) {
             rows={cards}
             rowKey={(r) => r.id}
             selectedKey={selected?.id}
-            onSelect={(r) => setSelectedId(r.id)}
+            onRowClick={(r) => setSelectedId(r.id)}
             columns={[
               { key: 'name', label: 'Card', render: (r) => r.name, sortValue: (r) => r.name },
               { key: 'cost', label: 'Cost', align: 'right', render: (r) => r.cost, sortValue: (r) => r.cost },

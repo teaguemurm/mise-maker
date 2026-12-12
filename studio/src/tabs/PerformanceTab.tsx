@@ -1981,6 +1981,50 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                       ))}
                     </div>
                   )}
+                  {(() => {
+                    const latest = liveStatus.recent_frames[liveStatus.recent_frames.length - 1];
+                    const chips: Array<{ label: string; value: string }> = [];
+                    if (latest?.draw_calls !== undefined) {
+                      chips.push({ label: 'Draw Calls', value: String(latest.draw_calls) });
+                    } else if (liveStatus.summary.peak_draw_calls !== undefined) {
+                      chips.push({ label: 'Peak Draw Calls', value: String(liveStatus.summary.peak_draw_calls) });
+                    }
+                    if (latest?.triangles !== undefined) {
+                      chips.push({ label: 'Triangles', value: latest.triangles.toLocaleString() });
+                    }
+                    if (latest?.entities !== undefined) {
+                      chips.push({ label: 'Entities', value: String(latest.entities) });
+                    } else if (liveStatus.summary.peak_entities !== undefined) {
+                      chips.push({ label: 'Peak Entities', value: String(liveStatus.summary.peak_entities) });
+                    }
+                    if (latest?.mem_mb !== undefined) {
+                      chips.push({ label: 'JS Heap', value: `${latest.mem_mb.toFixed(1)} MB` });
+                    }
+                    if (chips.length === 0) return null;
+                    return (
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        {chips.map((c) => (
+                          <div
+                            key={c.label}
+                            className="mono"
+                            style={{
+                              fontSize: 11,
+                              padding: '4px 8px',
+                              borderRadius: 'var(--radius-sm)',
+                              background: 'var(--bg-elevated)',
+                              border: '1px solid var(--border-subtle)',
+                              display: 'flex',
+                              gap: 6,
+                              alignItems: 'center',
+                            }}
+                          >
+                            <span style={{ color: 'var(--text-muted)' }}>{c.label}</span>
+                            <strong style={{ color: 'var(--accent-cyan)' }}>{c.value}</strong>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </>
               ) : (
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.5, padding: '8px 2px' }}>
@@ -2499,32 +2543,34 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-            Click any <strong>timeline frame/hitch</strong>, <strong>phase row</strong>, <strong>zone</strong>, <strong>alert</strong>, or <strong>asset budget item</strong> to inspect details and queue optimization notes into <strong>Copy Review Prompt</strong>.
+            Click any <strong>timeline frame/hitch</strong>, <strong>phase row</strong>, <strong>zone</strong>, <strong>alert</strong>, or <strong>asset budget item</strong> to inspect details and queue optimization notes into <strong>Review Queue / Copy for Agent</strong>.
           </div>
 
-          <div
-            style={{
-              padding: 10,
-              borderRadius: 'var(--radius-sm)',
-              background: 'var(--bg-elevated)',
-              border: '1px solid var(--border-subtle)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 6,
-            }}
-          >
-            <strong style={{ fontSize: 12 }}>Agent Setup Prompts</strong>
-            {setupBundle.actions.map((act) => (
-              <button
-                key={act.id}
-                className={act.primary ? 'primary' : 'ghost'}
-                style={{ fontSize: 11.5, textAlign: 'left', justifyContent: 'flex-start' }}
-                onClick={() => void handleCopySetupAction(act.id, act.prompt)}
-              >
-                {copiedActionId === act.id ? '✓ Copied to Clipboard' : act.label}
-              </button>
-            ))}
-          </div>
+          {runs.length > 0 && (
+            <div
+              style={{
+                padding: 10,
+                borderRadius: 'var(--radius-sm)',
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border-subtle)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+            >
+              <strong style={{ fontSize: 12 }}>Agent Setup Prompts</strong>
+              {setupBundle.actions.map((act) => (
+                <button
+                  key={act.id}
+                  className={act.primary ? 'primary' : 'ghost'}
+                  style={{ fontSize: 11.5, textAlign: 'left', justifyContent: 'flex-start' }}
+                  onClick={() => void handleCopySetupAction(act.id, act.prompt)}
+                >
+                  {copiedActionId === act.id ? '✓ Copied to Clipboard' : act.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

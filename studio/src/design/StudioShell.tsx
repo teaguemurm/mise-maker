@@ -37,6 +37,7 @@ export interface StudioShellProps {
   mcpStatusApi: McpStatusApi;
   onboarding: OnboardingApi;
   onSwitchProject: (gameDir: string) => Promise<void>;
+  onReturnToLauncher?: () => void;
   onOpenNewGame: () => void;
   onOpenAttachProject: () => void;
   onRequestRemoveProject: (project: ProjectSummary) => void;
@@ -203,9 +204,10 @@ function isLikelyWebPlayCmd(cmd?: string[]): boolean {
 const RAIL_STORAGE_KEY = 'mise-maker:rail-collapsed';
 
 function formatGenreLabel(raw: string): string {
+  const UPPER_TOKENS = new Set(['2d', '2.5d', '3d', 'rpg', 'fps', 'rts', 'ui']);
   return raw
     .split('-')
-    .map((w) => (w.toLowerCase() === '2d' || w.toLowerCase() === '3d' ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)))
+    .map((w) => (UPPER_TOKENS.has(w.toLowerCase()) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)))
     .join(' ');
 }
 
@@ -222,6 +224,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   mcpStatusApi,
   onboarding,
   onSwitchProject,
+  onReturnToLauncher,
   onOpenNewGame,
   onOpenAttachProject,
   onRequestRemoveProject,
@@ -390,9 +393,22 @@ export const StudioShell: React.FC<StudioShellProps> = ({
               padding: railCollapsed ? '0 0 8px' : '0 4px 10px',
             }}
           >
-            <div
-              title={`${config.title} — Mise Maker`}
-              style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}
+            <button
+              type="button"
+              className="ghost"
+              data-testid="rail-home-btn"
+              onClick={onReturnToLauncher}
+              title="Return to Welcome Launcher"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                minWidth: 0,
+                padding: '2px 4px',
+                border: 'none',
+                background: 'transparent',
+                cursor: onReturnToLauncher ? 'pointer' : 'default',
+              }}
             >
               <MiseMascot mood={isRunning ? 'live' : 'default'} size={30} />
               {!railCollapsed && (
@@ -402,7 +418,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                   subtitleColor={isRunning ? 'var(--status-redo)' : undefined}
                 />
               )}
-            </div>
+            </button>
             {!railCollapsed && (
               <button
                 className="ghost"
@@ -766,6 +782,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
               config={config}
               projectsApi={projectsApi}
               onSwitchProject={onSwitchProject}
+              onReturnToLauncher={onReturnToLauncher}
               onOpenNewGame={onOpenNewGame}
               onOpenAttachProject={onOpenAttachProject}
               onRequestRemoveProject={onRequestRemoveProject}

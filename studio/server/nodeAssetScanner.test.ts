@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import { ingestPlaytestCapture } from './captures.ts';
 import { loadStudioContextForDir } from './config.ts';
 import { type LedgerStateCache, readLedgerSync, updateAssetVerdict } from './ledger.ts';
-import { scanAssetsNode, scanLocalAssetLibrary } from './nodeAssetScanner.ts';
+import { readWavMetadata, scanAssetsNode, scanLocalAssetLibrary } from './nodeAssetScanner.ts';
 
 function makeMinimalPng(width: number, height: number, extraByte = 0): Buffer {
   // Valid PNG signature + IHDR chunk header carrying width & height
@@ -153,6 +153,70 @@ describe('pure-Node asset scanner, local library indexer & browser capture inges
           }),
         /Invalid PNG signature/
       );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('extracts WAV audio duration/sample-rate/channels/peak_db and GLB triangle/node counts', () => {
+    const dir = makeTempGame();
+    try {
+      // Build a minimal 16-bit mono 44100Hz 0.5s WAV file
+      const sr = 44100;
+      const samples = sr / 2;
+      const wavBuf = Buffer.alloc(44 + samples * 2);
+      wavBuf.write('RIFF', 0);
+      wavBuf.writeUInt32LE(36 + samples * 2, 4);
+      wavBuf.write('WAVEfmt ', 8);
+      wavBuf.writeUInt32LE(16, 16);
+      wavBuf.writeUInt16LE(1, 20);
+      wavBuf.writeUInt16LE(1, 22);
+      wavBuf.writeUInt32LE(sr, 24);
+      wavBuf.writeUInt32LE(sr * 2, 28);
+      wavBuf.writeUInt16LE(2, 32);
+      wavBuf.writeUInt16LE(16, 34);
+      wavBuf.write('data', 36);
+      wavBuf.writeUInt32LE(samples * 2, 40);
+      wavBuf.writeInt16LE(16384, 44); // ~ -6.0 dBFS peak
+      fs.mkdirSync(path.join(dir, 'assets', 'audio'), { recursive: true });
+      const wavPath = path.join(dir, 'assets', 'audio', 'hit.wav');
+      fs.writeFileSync(wavPath, wavBuf);
+
+      const parsedWav = readWavMetadata(wavPath);
+      assert.ok(parsedWav);
+      assert.equal(parsedWav.sample_rate, 44100);
+      assert.equal(parsedWav.channels, 1);
+      assert.ok(Math.abs(parsedWav.duration_sec - 0.5) < 0.01);
+      assert.ok(parsedWav.peak_db > -7 && parsedWav.peak_db < -5);
+
+      // Minimal valid GLB with 2 triangles & 2 nodes
+      const gltfJson = JSON.stringify({
+        asset: { version: '2.0' },
+        nodes: [{ name: 'root' }, { name: 'mesh', mesh: 0 }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 }, mode: 4 }] }],
+        accessors: [{ count: 6 }],
+      });
+      const jsonPad = Buffer.from(gltfJson.padEnd(Math.ceil(gltfJson.length / 4) * 4, ' '), 'utf-8');
+      const glbBuf = Buffer.alloc(20 + jsonPad.length);
+      glbBuf.write('glTF', 0);
+      glbBuf.writeUInt32LE(2, 4);
+      glbBuf.writeUInt32LE(glbBuf.length, 8);
+      glbBuf.writeUInt32LE(jsonPad.length, 12);
+      glbBuf.writeUInt32LE(0x4e4f534a, 16);
+      jsonPad.copy(glbBuf, 20);
+      fs.mkdirSync(path.join(dir, 'assets', 'models'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'assets', 'models', 'relic.glb'), glbBuf);
+
+      const ctx = loadStudioContextForDir(dir);
+      const { items } = scanAssetsNode(ctx);
+      const audioItem = items.find((i) => i.rel === 'audio/hit.wav');
+      const modelItem = items.find((i) => i.rel === 'models/relic.glb');
+      assert.equal(audioItem?.meta?.sample_rate, 44100);
+      assert.equal(audioItem?.meta?.channels, 1);
+      assert.ok(Number(audioItem?.meta?.duration_sec) >= 0.49);
+      assert.equal(modelItem?.meta?.triangles, 2);
+      assert.equal(modelItem?.meta?.nodes, 2);
+      assert.equal(modelItem?.meta?.has_bbmodel, false);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

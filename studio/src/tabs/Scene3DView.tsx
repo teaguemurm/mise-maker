@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
 import { ObjectPropertyEditor } from '../design/ObjectPropertyEditor.tsx';
+import { PopoverMenu } from '../design/PopoverMenu.tsx';
 import { useDataFieldContext } from '../design/useDataFieldContext.ts';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import type { BevyRemoteApi } from '../design/useBevyRemote.ts';
@@ -13,6 +14,7 @@ import type { ReviewLedgerApi } from '../design/useReviewLedger.ts';
 import { VerdictPanel } from '../design/VerdictPanel.tsx';
 import { broadcastLiveTransform, saveStructuredDataFile } from '../shared/liveSceneSync.ts';
 import {
+  addSceneObject,
   createUndoState,
   deleteSceneObject,
   duplicateSceneObject,
@@ -24,6 +26,7 @@ import {
   redoStep,
   type SceneDocument,
   type SceneObject,
+  type SceneProxyShape,
   type UndoState,
   undoStep,
 } from '../shared/sceneModel.ts';
@@ -152,9 +155,11 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
   const [selected, setSelected] = useState<Selection3D>(null);
   const [search, setSearch] = useState('');
   const [hiddenKinds, setHiddenKinds] = useState<Set<string>>(new Set());
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [webglError, setWebglError] = useState<string | null>(null);
+  const pendingUndoBaseRef = useRef<unknown | null>(null);
   const ctxMenu = useContextMenu();
 
   // Reset undo state when switching files
@@ -270,11 +275,20 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
       patch: { position?: [number, number, number]; rotationDeg?: [number, number, number]; scale?: [number, number, number] },
       pushToUndo = true
     ) => {
-      if (!sceneDoc?.editable) return;
+      if (!sceneDoc?.editable || obj.locked) return;
       const next = patchSceneObjectTransform(rawDoc, obj, patch, '3d', sceneDoc.rotationUnit);
       if (pushToUndo) {
-        commitDoc(next);
+        const base = pendingUndoBaseRef.current ?? rawDoc;
+        pendingUndoBaseRef.current = null;
+        if (JSON.stringify(base) !== JSON.stringify(next)) {
+          setUndo((prev) => pushUndoState({ ...prev, present: base }, next));
+        } else {
+          setUndo((prev) => ({ ...prev, present: next }));
+        }
       } else {
+        if (pendingUndoBaseRef.current === null) {
+          pendingUndoBaseRef.current = rawDoc;
+        }
         setUndo((prev) => ({ ...prev, present: next }));
       }
       broadcastLiveTransform(
@@ -290,7 +304,36 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
         { throttleMs: pushToUndo ? 0 : 50 }
       );
     },
-    [sceneDoc, rawDoc, commitDoc, fileRel, bevyApi.connected]
+    [sceneDoc, rawDoc, fileRel, bevyApi.connected]
+  );
+
+  const handleAddObject = useCallback(
+    (spec: {
+      idPrefix: string;
+      label: string;
+      kind: string;
+      asset?: string;
+      shape?: SceneProxyShape;
+      color?: string;
+      extra?: Record<string, unknown>;
+    }) => {
+      if (!sceneDoc?.editable) return;
+      const target = threeRef.current?.orbit.target;
+      const spawnPos: [number, number, number] = [
+        target ? Math.round(target.x * 2) / 2 : 0,
+        spec.kind === 'light' ? 2.5 : 0,
+        target ? Math.round(target.z * 2) / 2 : 0,
+      ];
+      const { nextDoc, newId } = addSceneObject(rawDoc, sceneDoc, {
+        ...spec,
+        position: spawnPos,
+      });
+      commitDoc(nextDoc);
+      setSelected({ kind: 'object', id: newId });
+      setStatusMsg(`Added ${spec.label}`);
+      window.setTimeout(() => setStatusMsg(''), 1800);
+    },
+    [sceneDoc, rawDoc, commitDoc]
   );
 
   const handlePropertyEdit = useCallback(
@@ -576,14 +619,27 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
         }
         if (hitPt) {
           const pinId = `pin_${Date.now().toString(36)}`;
+          // Find nearest scene object for a human-readable 3D pin anchor label
+          let nearestLabel = '';
+          let nearestDist = 4.5;
+          for (const o of latestRef.current.objects) {
+            const d = Math.hypot(o.position[0] - hitPt.x, o.position[2] - hitPt.z);
+            if (d < nearestDist) {
+              nearestDist = d;
+              nearestLabel = o.label;
+            }
+          }
+          const px = Math.round(hitPt.x * 100) / 100;
+          const py = Math.round(hitPt.y * 100) / 100;
+          const pz = Math.round(hitPt.z * 100) / 100;
           const newPin: LevelPin = {
             id: pinId,
             level: curDoc.id,
-            room_id: `pt_${Math.round(hitPt.x)}_${Math.round(hitPt.z)}`,
-            x: Math.round(hitPt.x * 100) / 100,
-            y: Math.round(hitPt.y * 100) / 100,
-            z: Math.round(hitPt.z * 100) / 100,
-            elevation: 0,
+            room_id: nearestLabel ? `near ${nearestLabel}` : `world (${px}, ${py}, ${pz})`,
+            x: px,
+            y: py,
+            z: pz,
+            elevation: py,
             status: 'open',
             category: 'layout',
             note: '',
@@ -705,10 +761,17 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
         const proxy = createProxyMesh(obj);
         grp.add(proxy);
 
-        // Optional point light visualization if lightIntensity is present
-        if (typeof obj.rawObject.lightIntensity === 'number' && obj.rawObject.lightIntensity > 0) {
-          const pl = new THREE.PointLight(obj.color || '#ff9438', obj.rawObject.lightIntensity, 10);
-          pl.position.y = 0.8;
+        // Live 3D light illumination for light objects or explicit lightIntensity
+        const isLightObj = obj.kind === 'light' || obj.shape === 'light';
+        const lightInt =
+          typeof obj.rawObject.lightIntensity === 'number' && obj.rawObject.lightIntensity > 0
+            ? obj.rawObject.lightIntensity
+            : isLightObj
+              ? 2.2
+              : 0;
+        if (lightInt > 0) {
+          const pl = new THREE.PointLight(obj.color || '#ff9438', lightInt * 3, 18, 1.5);
+          pl.position.y = 0.5;
           grp.add(pl);
         }
 
@@ -742,7 +805,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
         }
       }
 
-      grp.visible = !hiddenKinds.has(obj.kind);
+      grp.visible = !hiddenKinds.has(obj.kind) && !hiddenIds.has(obj.id);
 
       // Update transform unless currently dragging this exact object with gizmo
       if (!t.isDraggingGizmo || t.transform.object !== grp) {
@@ -755,7 +818,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
         grp.scale.set(obj.scale[0], obj.scale[1], obj.scale[2]);
       }
     }
-  }, [objects, hiddenKinds]);
+  }, [objects, hiddenKinds, hiddenIds]);
 
   // Sync 3D spatial pins
   useEffect(() => {
@@ -791,7 +854,8 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
     const t = threeRef.current;
     if (!t) return;
 
-    if (toolMode === 'pin' || selected?.kind !== 'object' || !sceneDoc?.editable) {
+    const selObj = selected?.kind === 'object' ? objects.find((o) => o.id === selected.id) : null;
+    if (toolMode === 'pin' || selected?.kind !== 'object' || !sceneDoc?.editable || selObj?.locked || hiddenIds.has(selected.id)) {
       t.transform.detach();
       return;
     }
@@ -807,7 +871,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
     } else {
       t.transform.detach();
     }
-  }, [selected, toolMode, snapOn, localSpace, sceneDoc, objects]);
+  }, [selected, toolMode, snapOn, localSpace, sceneDoc, objects, hiddenIds]);
 
   const leftPane = (
     <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 10, height: '100%' }}>
@@ -919,21 +983,77 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
                     obj.label
                   );
                 }}
-                style={{ justifyContent: 'space-between', textAlign: 'left', padding: '5px 8px', fontSize: 11.5 }}
+                style={{ justifyContent: 'space-between', textAlign: 'left', padding: '4px 6px', fontSize: 11.5, gap: 4 }}
               >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, overflow: 'hidden' }}>
-                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: obj.color, flexShrink: 0 }} />
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{obj.label}</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, overflow: 'hidden', flex: 1, minWidth: 0 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: obj.color, flexShrink: 0, opacity: hiddenIds.has(obj.id) ? 0.3 : 1 }} />
+                  <span
+                    style={{
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                      opacity: hiddenIds.has(obj.id) ? 0.45 : 1,
+                    }}
+                  >
+                    {obj.label}
+                  </span>
                 </span>
-                {rev && (rev.status !== 'unreviewed' || rev.note.trim()) ? (
-                  <span className={`pill pill-${rev.status}`} style={{ fontSize: 9, padding: '0 4px' }}>
-                    {rev.status}
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
+                  {rev && (rev.status !== 'unreviewed' || rev.note.trim()) ? (
+                    <span className={`pill pill-${rev.status}`} style={{ fontSize: 9, padding: '0 4px' }}>
+                      {rev.status}
+                    </span>
+                  ) : (
+                    <span className="mono" style={{ fontSize: 9.5, color: 'var(--text-muted)' }}>
+                      {obj.kind}
+                    </span>
+                  )}
+                  <span
+                    role="button"
+                    tabIndex={-1}
+                    title={hiddenIds.has(obj.id) ? 'Show in 3D viewport' : 'Hide in 3D viewport'}
+                    data-testid={`scene3d-vis-${obj.id}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setHiddenIds((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(obj.id)) next.delete(obj.id);
+                        else next.add(obj.id);
+                        return next;
+                      });
+                    }}
+                    style={{
+                      fontSize: 11,
+                      padding: '0 3px',
+                      opacity: hiddenIds.has(obj.id) ? 1 : 0.45,
+                      color: hiddenIds.has(obj.id) ? 'var(--accent-cyan)' : 'var(--text-muted)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {hiddenIds.has(obj.id) ? '◌' : '◉'}
                   </span>
-                ) : (
-                  <span className="mono" style={{ fontSize: 9.5, color: 'var(--text-muted)' }}>
-                    {obj.kind}
-                  </span>
-                )}
+                  {sceneDoc?.editable && (
+                    <span
+                      role="button"
+                      tabIndex={-1}
+                      title={obj.locked ? 'Unlock transform' : 'Lock transform'}
+                      data-testid={`scene3d-lock-${obj.id}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handlePropertyEdit(obj, 'locked', !obj.locked);
+                      }}
+                      style={{
+                        fontSize: 10,
+                        padding: '0 2px',
+                        opacity: obj.locked ? 1 : 0.4,
+                        color: obj.locked ? 'var(--status-edit)' : 'var(--text-muted)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {obj.locked ? '🔒' : '🔓'}
+                    </span>
+                  )}
+                </span>
               </button>
             );
           })}
@@ -1024,6 +1144,133 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
           >
             {toolMode === 'pin' ? 'Click 3D Point…' : '+ Pin (P)'}
           </button>
+
+          {sceneDoc?.editable && (
+            <PopoverMenu label="+ Add Object" align="left" width={240} title="Add a 3D model, light, or marker to the scene">
+              <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                Primitives &amp; Helpers
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
+                <button
+                  type="button"
+                  className="ghost"
+                  data-testid="scene3d-add-light"
+                  style={{ justifyContent: 'flex-start', fontSize: 11.5, padding: '4px 7px' }}
+                  onClick={() =>
+                    handleAddObject({
+                      idPrefix: 'light',
+                      label: 'Point Light',
+                      kind: 'light',
+                      shape: 'light',
+                      color: '#ffaa44',
+                      extra: { lightIntensity: 2.2 },
+                    })
+                  }
+                >
+                  ☀ Light
+                </button>
+                <button
+                  type="button"
+                  className="ghost"
+                  data-testid="scene3d-add-box"
+                  style={{ justifyContent: 'flex-start', fontSize: 11.5, padding: '4px 7px' }}
+                  onClick={() =>
+                    handleAddObject({
+                      idPrefix: 'prop',
+                      label: 'Block Prop',
+                      kind: 'architecture',
+                      shape: 'box',
+                      color: '#c7b89e',
+                    })
+                  }
+                >
+                  ▭ Block
+                </button>
+                <button
+                  type="button"
+                  className="ghost"
+                  data-testid="scene3d-add-spawn"
+                  style={{ justifyContent: 'flex-start', fontSize: 11.5, padding: '4px 7px' }}
+                  onClick={() =>
+                    handleAddObject({
+                      idPrefix: 'spawn',
+                      label: 'Spawn Point',
+                      kind: 'spawn',
+                      shape: 'spawn',
+                      color: '#58d1eb',
+                    })
+                  }
+                >
+                  ◎ Spawn
+                </button>
+                <button
+                  type="button"
+                  className="ghost"
+                  data-testid="scene3d-add-marker"
+                  style={{ justifyContent: 'flex-start', fontSize: 11.5, padding: '4px 7px' }}
+                  onClick={() =>
+                    handleAddObject({
+                      idPrefix: 'marker',
+                      label: 'Waypoint',
+                      kind: 'marker',
+                      shape: 'marker',
+                      color: '#f4c456',
+                    })
+                  }
+                >
+                  ◇ Marker
+                </button>
+              </div>
+              {(() => {
+                const models = (fieldContext?.assets || []).filter((a) => a.modality === 'model');
+                if (models.length === 0) return null;
+                return (
+                  <>
+                    <div
+                      style={{
+                        fontSize: 10.5,
+                        fontWeight: 600,
+                        color: 'var(--text-muted)',
+                        textTransform: 'uppercase',
+                        borderTop: '1px solid var(--border-subtle)',
+                        paddingTop: 6,
+                      }}
+                    >
+                      3D Models ({models.length})
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 3, maxHeight: 170, overflowY: 'auto' }}>
+                      {models.map((m) => {
+                        const baseName = m.rel.split('/').pop()?.replace(/\.(glb|gltf)$/i, '') || m.rel;
+                        const label = baseName
+                          .replace(/[_-]+/g, ' ')
+                          .replace(/\b\w/g, (c) => c.toUpperCase());
+                        return (
+                          <button
+                            key={m.rel}
+                            type="button"
+                            className="ghost"
+                            data-testid={`scene3d-add-model-${baseName}`}
+                            style={{ justifyContent: 'space-between', fontSize: 11.5, padding: '4px 7px', textAlign: 'left' }}
+                            onClick={() =>
+                              handleAddObject({
+                                idPrefix: baseName,
+                                label,
+                                kind: 'prop',
+                                asset: m.rel,
+                              })
+                            }
+                          >
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
+                            <span className="mono" style={{ fontSize: 9.5, color: 'var(--text-muted)' }}>.glb</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                );
+              })()}
+            </PopoverMenu>
+          )}
 
           <span style={{ width: 1, height: 16, background: 'var(--border-subtle)', margin: '0 2px' }} />
 
@@ -1252,8 +1499,8 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
             title={selectedObject.label}
             subtitle={`${selectedObject.kind} · ${fileRel}`}
             dimension="3d"
-            editable={sceneDoc.editable}
-            readOnlyReason={sceneDoc.readOnlyReason}
+            editable={sceneDoc.editable && !selectedObject.locked}
+            readOnlyReason={selectedObject.locked ? 'Object is locked — click 🔓 in the Outliner to unlock transform.' : sceneDoc.readOnlyReason}
             position={selectedObject.position}
             rotationDeg={selectedObject.rotationDeg}
             scale={selectedObject.scale}
@@ -1263,14 +1510,14 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
             draftData={rawDoc}
             recordPathPrefix={selectedObject.sourcePath}
             siblingObjects={objects.map((o) => o.rawObject)}
-            onPositionChange={(next) =>
-              handleTransformEdit(selectedObject, { position: [next[0] ?? 0, next[1] ?? 0, next[2] ?? 0] })
+            onPositionChange={(next, commit = true) =>
+              handleTransformEdit(selectedObject, { position: [next[0] ?? 0, next[1] ?? 0, next[2] ?? 0] }, commit)
             }
-            onRotationChange={(next) =>
-              handleTransformEdit(selectedObject, { rotationDeg: [next[0] ?? 0, next[1] ?? 0, next[2] ?? 0] })
+            onRotationChange={(next, commit = true) =>
+              handleTransformEdit(selectedObject, { rotationDeg: [next[0] ?? 0, next[1] ?? 0, next[2] ?? 0] }, commit)
             }
-            onScaleChange={(next) =>
-              handleTransformEdit(selectedObject, { scale: [next[0] ?? 1, next[1] ?? 1, next[2] ?? 1] })
+            onScaleChange={(next, commit = true) =>
+              handleTransformEdit(selectedObject, { scale: [next[0] ?? 1, next[1] ?? 1, next[2] ?? 1] }, commit)
             }
             onPropertyChange={(key, val) => handlePropertyEdit(selectedObject, key, val)}
             onDuplicate={() => handleDuplicate(selectedObject)}

@@ -35,11 +35,22 @@ export interface NewGameModalProps {
 
 const STEP_LABELS = ['1. Basics & Stack', '2. Art & Assets', '3. Milestone, Refs & Pitch'];
 
-const OPTIONAL_TABS: Array<{ id: string; label: string; hint: string }> = [
-  { id: 'design', label: 'Design Audit', hint: 'Living GAME_DESIGN.md, editable craft rubric & structured agent design audits (off by default)' },
-  { id: 'sprites', label: '2D Sprite Lab', hint: '2D sprite-sheet slicer, foot anchor & hitboxes (data/sprites/)' },
+const OPTIONAL_TABS: Array<{ id: string; label: string; hint: string; for2DOnly?: boolean }> = [
+  { id: 'design', label: 'Design Audit', hint: 'Living GAME_DESIGN.md, editable craft rubric & structured agent design audits' },
+  { id: 'narrative', label: 'Narrative Graph', hint: 'Branching dialogue/quest flow graph, static linter & playthrough simulator (data/dialogue/)' },
+  { id: 'sprites', label: '2D Sprite Lab', hint: '2D sprite-sheet slicer, foot anchor & hitboxes (data/sprites/)', for2DOnly: true },
   { id: 'combat', label: 'Action & Feel Lab', hint: '60fps melee/ranged timing, movement feel & hitstop scrubber (data/combat/)' },
+  { id: 'balance', label: 'Balance & Curves', hint: 'Power-vs-cost scatter plots & outlier inspection across data tables' },
+  { id: 'simulations', label: 'Simulations', hint: 'Monte Carlo balance runs, win-rate diffs & live ▶ Run Sim' },
 ];
+
+function inferDefaultGenre(engine: NewGameEngine, tabs: string[]): string {
+  if (tabs.includes('narrative') && engine !== 'three') return '2d-narrative';
+  if (engine === 'three') return '3d-action-rpg';
+  if (engine === 'phaser') return '2d-game';
+  if (engine === 'monogame' || engine === 'bevy') return '2.5d-rpg';
+  return 'custom';
+}
 
 const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
 
@@ -148,15 +159,21 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
 
   const selectEngine = (engine: NewGameEngine) => {
     const preset = ENGINE_PRESETS[engine];
-    setForm((prev) => ({
-      ...prev,
-      engine,
-      dataFormat: engine === 'bevy' ? prev.dataFormat : preset.defaultDataFormat,
-      visualStyle:
-        !visualStyleTouched && preset.defaultVisualStyle ? preset.defaultVisualStyle : prev.visualStyle,
-      enableCaptureViews: engine === 'bevy',
-      enableBevyRemote: engine === 'bevy' ? prev.enableBevyRemote : false,
-    }));
+    setForm((prev) => {
+      // Remove 2D-only sprite lab automatically if switching to Three.js 3D
+      const nextTabs = engine === 'three' ? prev.tabs.filter((t) => t !== 'sprites') : prev.tabs;
+      return {
+        ...prev,
+        engine,
+        tabs: nextTabs,
+        genre: inferDefaultGenre(engine, nextTabs),
+        dataFormat: engine === 'bevy' ? prev.dataFormat : preset.defaultDataFormat,
+        visualStyle:
+          !visualStyleTouched && preset.defaultVisualStyle ? preset.defaultVisualStyle : prev.visualStyle,
+        enableCaptureViews: engine === 'bevy',
+        enableBevyRemote: engine === 'bevy' ? prev.enableBevyRemote : false,
+      };
+    });
   };
 
   const toggleOptionalTab = (tabId: string) => {
@@ -165,7 +182,12 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
       if (next.has(tabId)) next.delete(tabId);
       else next.add(tabId);
       for (const coreTab of CORE_DEFAULT_TABS) next.add(coreTab);
-      return { ...prev, tabs: Array.from(next) };
+      const nextTabs = Array.from(next);
+      return {
+        ...prev,
+        tabs: nextTabs,
+        genre: inferDefaultGenre(prev.engine, nextTabs),
+      };
     });
   };
 
@@ -328,6 +350,12 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
       setCreated(res);
       setPromptDraft(res.kickoffPrompt);
       setStep(4);
+      // Automatically switch the active Studio console & MCP server to the newly created project
+      try {
+        await onSwitchProject(res.project.gameDir);
+      } catch {
+        // user can still click Switch manually if auto-switch fails
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -753,7 +781,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                       Leave unchecked to start clean — you can toggle these anytime in Settings or let your agent author tailored tabs in <span className="mono">.mise-maker/tabs/*.tsx</span>.
                     </span>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, alignItems: 'center' }}>
-                      {OPTIONAL_TABS.map((t) => {
+                  {OPTIONAL_TABS.filter((t) => !(t.for2DOnly && form.engine === 'three')).map((t) => {
                         const checked = form.tabs.includes(t.id);
                         return (
                           <button
@@ -908,22 +936,38 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12, fontWeight: 600 }}>
                   Default Visual Sourcing Priority
-                  <select
-                    value={form.defaultVisualTier}
-                    onChange={(e) => setForm((prev) => ({ ...prev, defaultVisualTier: e.target.value }))}
-                    disabled={availableVisualTiers.length === 0}
-                    style={{ fontWeight: 400, fontSize: 12 }}
-                  >
-                    {availableVisualTiers.length === 0 ? (
-                      <option value="">Procedural / Code-drawn only</option>
-                    ) : (
-                      availableVisualTiers.map((t) => (
-                        <option key={t.value} value={t.value}>
-                          {t.label}
-                        </option>
-                      ))
-                    )}
-                  </select>
+                  {availableVisualTiers.length === 1 ? (
+                    <div
+                      style={{
+                        padding: '6px 10px',
+                        borderRadius: 'var(--radius-sm)',
+                        background: 'var(--bg-elevated)',
+                        border: '1px solid var(--border-subtle)',
+                        fontSize: 12,
+                        fontWeight: 400,
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      {availableVisualTiers[0].label}
+                    </div>
+                  ) : (
+                    <select
+                      value={form.defaultVisualTier}
+                      onChange={(e) => setForm((prev) => ({ ...prev, defaultVisualTier: e.target.value }))}
+                      disabled={availableVisualTiers.length === 0}
+                      style={{ fontWeight: 400, fontSize: 12 }}
+                    >
+                      {availableVisualTiers.length === 0 ? (
+                        <option value="">Procedural / Code-drawn only</option>
+                      ) : (
+                        availableVisualTiers.map((t) => (
+                          <option key={t.value} value={t.value}>
+                            {t.label}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  )}
                 </label>
 
                 <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12, fontWeight: 600 }}>
@@ -1116,6 +1160,23 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                       </div>
                     </span>
                   </label>
+
+                  {(form.engine === 'three' || form.engine === 'phaser') && (
+                    <label style={{ display: 'flex', alignItems: 'flex-start', gap: 7, fontSize: 12, cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        data-testid="new-game-scaffold-starter"
+                        checked={Boolean(form.scaffoldStarter)}
+                        onChange={(e) => setForm((prev) => ({ ...prev, scaffoldStarter: e.target.checked }))}
+                      />
+                      <span>
+                        <strong>Scaffold minimal runnable starter</strong>
+                        <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                          Writes minimal <span className="mono">package.json</span>, Vite config, bridge &amp; starter scene.
+                        </div>
+                      </span>
+                    </label>
+                  )}
 
                   {form.engine === 'bevy' && (
                     <>
@@ -1503,11 +1564,24 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
               </button>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <button type="button" className="primary" onClick={() => void handleCopyPrompt()}>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={async () => {
+                    await handleCopyPrompt();
+                    if (!isAlreadyActive) await handleSwitchToCreated();
+                  }}
+                >
                   {copiedPrompt ? 'Copied Kickoff Prompt ✓' : 'Copy Kickoff Prompt'}
                 </button>
-                <button type="button" onClick={onClose}>
-                  Done
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!isAlreadyActive) await handleSwitchToCreated();
+                    onClose();
+                  }}
+                >
+                  {isAlreadyActive ? `Open ${created?.project.title || 'Project'}` : 'Done'}
                 </button>
               </div>
             </>

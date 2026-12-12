@@ -118,15 +118,39 @@ export interface CaptureReproMeta {
   state?: Record<string, unknown>;
 }
 
+export interface CaptureCameraMeta {
+  x?: number;
+  y?: number;
+  zoom?: number;
+  position?: [number, number, number];
+  target?: [number, number, number];
+  fov?: number;
+}
+
+export interface CapturePlayerMeta {
+  x?: number;
+  y?: number;
+  elevation?: number;
+  hp?: number;
+  max_hp?: number;
+  stamina?: number;
+  max_stamina?: number;
+  state?: string;
+  weapon?: string;
+  world_pos?: [number, number, number];
+  [key: string]: unknown;
+}
+
 export interface CaptureMeta {
   captured_at: string;
   source: 'hotkey' | 'studio' | 'batch' | 'unknown';
   paused_on_capture?: boolean;
   level_id?: string;
   room_id?: string;
-  camera?: { x: number; y: number; zoom: number };
+  scene?: string;
+  camera?: CaptureCameraMeta;
   viewport?: { width: number; height: number };
-  player?: BevySnapshot['player'];
+  player?: CapturePlayerMeta;
   entities?: BevySnapshot['entities'];
   repro?: CaptureReproMeta;
 }
@@ -908,6 +932,7 @@ export interface CreateProjectRequest {
   enableCaptureHotkey: boolean;
   enableCaptureViews: boolean;
   enableBevyRemote: boolean;
+  scaffoldStarter?: boolean;
   initGit: boolean;
   pitch: string;
   referenceLinks?: ReferenceLinkItem[];

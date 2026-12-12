@@ -19,7 +19,8 @@ const AudioPlayerStage: React.FC<{
   onSelectWinner: (candRel: string) => void;
   onPromoteSeed: (candRel: string, targetRel: string) => Promise<CommandResult>;
   onCandidateContextMenu?: (e: React.MouseEvent, candRel: string, candLabel: string) => void;
-}> = ({ item, onSelectWinner, onPromoteSeed, onCandidateContextMenu }) => {
+  onDecodedAudioMeta?: (meta: { duration_sec: number; sample_rate: number; channels: number; peak_db: number }) => void;
+}> = ({ item, onSelectWinner, onPromoteSeed, onCandidateContextMenu, onDecodedAudioMeta }) => {
   const candidates = item.candidates && item.candidates.length > 0 ? item.candidates : null;
   const [activeCandIdx, setActiveCandIdx] = useState(0);
   const activeSlot = candidates ? candidates[activeCandIdx]?.slot || 'staging' : item.slot;
@@ -31,6 +32,13 @@ const AudioPlayerStage: React.FC<{
 
   const [waveform, setWaveform] = useState<number[]>([]);
   const [duration, setDuration] = useState<number>(Number(item.meta?.duration_sec || 0));
+  const [decodedMeta, setDecodedMeta] = useState<{
+    duration_sec?: number;
+    sample_rate?: number;
+    channels?: number;
+    peak_db?: number;
+  }>({});
+  const [volume, setVolume] = useState<number>(1);
   const [playing, setPlaying] = useState(false);
   const [loop, setLoop] = useState(false);
   const [pitch, setPitch] = useState(1.0);
@@ -40,6 +48,7 @@ const AudioPlayerStage: React.FC<{
   const audioCtxRef = useRef<AudioContext | null>(null);
   const bufferRef = useRef<AudioBuffer | null>(null);
   const sourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const gainNodeRef = useRef<GainNode | null>(null);
   const startedAtRef = useRef<number>(0);
   const offsetRef = useRef<number>(0);
   const rafRef = useRef<number>(0);
@@ -99,6 +108,15 @@ const AudioPlayerStage: React.FC<{
             peaks.push(peak);
           }
           setWaveform(peaks.map((p) => Math.max(0.03, p / maxPeak)));
+          const peakDb = maxPeak > 1e-6 ? Number((20 * Math.log10(maxPeak)).toFixed(1)) : -96;
+          const nextMeta = {
+            duration_sec: Number(decoded.duration.toFixed(3)),
+            sample_rate: decoded.sampleRate,
+            channels: decoded.numberOfChannels,
+            peak_db: peakDb,
+          };
+          setDecodedMeta(nextMeta);
+          onDecodedAudioMeta?.(nextMeta);
         }
       })
       .catch(() => {});
@@ -125,7 +143,11 @@ const AudioPlayerStage: React.FC<{
       src.buffer = buf;
       src.loop = loop;
       src.playbackRate.value = pitch;
-      src.connect(audioCtxRef.current.destination);
+      const gain = audioCtxRef.current.createGain();
+      gain.gain.value = volume;
+      gainNodeRef.current = gain;
+      src.connect(gain);
+      gain.connect(audioCtxRef.current.destination);
       const clamped = Math.max(0, Math.min(buf.duration - 0.005, offsetSec));
       offsetRef.current = clamped;
       startedAtRef.current = audioCtxRef.current.currentTime;
@@ -166,7 +188,10 @@ const AudioPlayerStage: React.FC<{
       sourceRef.current.playbackRate.value = pitch;
       sourceRef.current.loop = loop;
     }
-  }, [pitch, loop]);
+    if (gainNodeRef.current) {
+      gainNodeRef.current.gain.value = volume;
+    }
+  }, [pitch, loop, volume]);
 
   useHotkeys({
     ' ': togglePlay,
@@ -226,8 +251,9 @@ const AudioPlayerStage: React.FC<{
         <div>
           <strong style={{ fontSize: 15 }}>{item.key}</strong>
           <div className="mono" style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 2 }}>
-            {duration.toFixed(2)}s • {String(item.meta?.sample_rate ?? '—')} Hz •{' '}
-            {String(item.meta?.channels ?? '—')}ch • Peak {String(item.meta?.peak_db ?? '—')} dB
+            {duration.toFixed(2)}s • {String(item.meta?.sample_rate ?? decodedMeta.sample_rate ?? '—')} Hz •{' '}
+            {String(item.meta?.channels ?? decodedMeta.channels ?? '—')}ch • Peak{' '}
+            {String(item.meta?.peak_db ?? decodedMeta.peak_db ?? '—')} dB
           </div>
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
@@ -354,14 +380,54 @@ const AudioPlayerStage: React.FC<{
         </div>
       </div>
 
-      <audio controls src={fileUrl} style={{ width: '100%', opacity: 0.75 }} />
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 12,
+          padding: '8px 12px',
+          background: 'var(--bg-panel)',
+          border: '1px solid var(--border-subtle)',
+          borderRadius: 'var(--radius-md)',
+        }}
+      >
+        <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+          Audition Volume
+        </span>
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.02}
+          value={volume}
+          onChange={(e) => setVolume(Number(e.target.value))}
+          style={{ flex: 1, accentColor: 'var(--accent)' }}
+        />
+        <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)', minWidth: 38, textAlign: 'right' }}>
+          {Math.round(volume * 100)}%
+        </span>
+        <a
+          href={fileUrl}
+          download={item.key.split('/').pop()}
+          className="mono"
+          style={{ fontSize: 11, color: 'var(--accent-cyan)', textDecoration: 'none', whiteSpace: 'nowrap' }}
+        >
+          Download
+        </a>
+      </div>
     </div>
   );
 };
 
-export const AssetReviewTab: React.FC<StudioTabContext> = ({ ledgerApi, pipelineApi, runAction }) => {
+export const AssetReviewTab: React.FC<StudioTabContext> = ({ config, ledgerApi, pipelineApi, runAction }) => {
   const [search, setSearch] = useState('');
   const [modalityFilter, setModalityFilter] = useState<'all' | 'visual' | 'audio' | 'model'>('all');
+  const [decodedAudioByKey, setDecodedAudioByKey] = useState<
+    Record<string, { duration_sec: number; sample_rate: number; channels: number; peak_db: number }>
+  >({});
+  const [liveModelStatsByKey, setLiveModelStatsByKey] = useState<
+    Record<string, { triangles: number; nodes: number }>
+  >({});
   const [statusFilter, setStatusFilter] = useState<'all' | 'queue' | 'unreviewed' | 'approved'>('all');
   const [selectedKey, setSelectedKey] = useState<string>('');
   const [backdrop, setBackdrop] = useState<StageBackdrop>('checker');
@@ -670,8 +736,10 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ ledgerApi, pipeline
           );
         })}
         {filtered.length === 0 && (
-          <div style={{ padding: 20, color: 'var(--text-muted)', textAlign: 'center' }}>
-            No assets match filters.
+          <div style={{ padding: 20, color: 'var(--text-muted)', textAlign: 'center', fontSize: 12 }}>
+            {ledgerApi.items.length === 0
+              ? `No assets in ${config.assetsDir}/ yet.`
+              : 'No assets match filters.'}
           </div>
         )}
       </div>
@@ -679,10 +747,47 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ ledgerApi, pipeline
   );
 
   const centerPane = !selected ? (
-    <div style={{ padding: 32, color: 'var(--text-muted)' }}>Select an asset to review.</div>
+    ledgerApi.items.length === 0 ? (
+      <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+        <div
+          style={{
+            maxWidth: 500,
+            width: '100%',
+            background: 'var(--bg-panel)',
+            border: '1px solid var(--border-subtle)',
+            borderRadius: 'var(--radius-lg)',
+            padding: '22px 24px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <strong style={{ fontSize: 15 }}>Asset Review Queue</strong>
+            <span className="pill pill-unreviewed">{config.assetsDir}/</span>
+          </div>
+          <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+            No playable visual, 3D, or audio files found in <span className="mono">{config.assetsDir}/</span> yet.
+            Add <span className="mono">.png</span> textures/sprites, <span className="mono">.glb</span> models, or{' '}
+            <span className="mono">.wav/.ogg</span> SFX (or ask your coding agent to generate/source them) to review,
+            audition, and track SHA-256 revisions here.
+          </p>
+          <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+            <button type="button" className="primary" onClick={() => void runAction('rescan')}>
+              Rescan {config.assetsDir}/
+            </button>
+          </div>
+        </div>
+      </div>
+    ) : (
+      <div style={{ padding: 32, color: 'var(--text-muted)' }}>Select an asset to review.</div>
+    )
   ) : selected.modality === 'audio' ? (
     <AudioPlayerStage
       item={selected}
+      onDecodedAudioMeta={(meta) =>
+        setDecodedAudioByKey((prev) => ({ ...prev, [selected.key]: meta }))
+      }
       onSelectWinner={(candRel) => void ledgerApi.setAssetVerdict({ key: selected.key, winner_candidate: candRel })}
       onPromoteSeed={(candRel, targetRel) => runAction('promote-seed', { candidateRel: candRel, targetRel })}
       onCandidateContextMenu={(e, candRel, candLabel) =>
@@ -720,8 +825,9 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ ledgerApi, pipeline
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
         <strong style={{ fontSize: 15 }}>{selected.key}</strong>
         <div className="mono" style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
-          Triangles: {String(selected.meta?.triangles ?? '—')} • Nodes: {String(selected.meta?.nodes ?? '—')} •{' '}
-          .bbmodel source: {selected.meta?.has_bbmodel ? 'Present' : 'Missing'}
+          Triangles: {String(selected.meta?.triangles ?? liveModelStatsByKey[selected.key]?.triangles ?? '—')} • Nodes:{' '}
+          {String(selected.meta?.nodes ?? liveModelStatsByKey[selected.key]?.nodes ?? '—')}
+          {selected.meta?.has_bbmodel ? ' • .bbmodel source: Present' : ''}
         </div>
       </div>
       <React.Suspense
@@ -737,6 +843,7 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ ledgerApi, pipeline
             .map(encodeURIComponent)
             .join('/')}?t=${encodeURIComponent(selected.sha256 || '')}`}
           label={selected.rel}
+          onStats={(st) => setLiveModelStatsByKey((prev) => ({ ...prev, [selected.key]: st }))}
         />
       </React.Suspense>
       {((selected.meta?.textures as string[]) || []).length > 0 && (
@@ -773,6 +880,26 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ ledgerApi, pipeline
               >
                 2×2 Tile
               </button>
+              <div style={{ display: 'inline-flex', gap: 2, border: '1px solid var(--border-subtle)', borderRadius: 6, padding: 1 }}>
+                {(
+                  [
+                    ['checker', 'Checker'],
+                    ['dark', 'Dark'],
+                    ['light', 'Light'],
+                  ] as const
+                ).map(([bgKey, bgLabel]) => (
+                  <button
+                    key={bgKey}
+                    type="button"
+                    className={backdrop === bgKey ? 'active' : 'ghost'}
+                    onClick={() => setBackdrop(bgKey)}
+                    style={{ padding: '2px 6px', fontSize: 11 }}
+                    title={`Inspect transparency on ${bgLabel.toLowerCase()} backdrop`}
+                  >
+                    {bgLabel}
+                  </button>
+                ))}
+              </div>
               <button
                 className="ghost"
                 onClick={() => setLightboxOpen(true)}
@@ -909,7 +1036,9 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ ledgerApi, pipeline
         selected.modality === 'visual'
           ? `${selected.meta?.width ?? '?'} × ${selected.meta?.height ?? '?'} px`
           : selected.modality === 'audio'
-          ? `${Number(selected.meta?.duration_sec || 0).toFixed(2)}s audio`
+          ? `${Number(selected.meta?.duration_sec ?? decodedAudioByKey[selected.key]?.duration_sec ?? 0).toFixed(2)}s audio`
+          : selected.meta?.triangles !== undefined || liveModelStatsByKey[selected.key]?.triangles !== undefined
+          ? `3D Model · ${selected.meta?.triangles ?? liveModelStatsByKey[selected.key]?.triangles} tris`
           : '3D Model'
       }
       modality={selected.modality}

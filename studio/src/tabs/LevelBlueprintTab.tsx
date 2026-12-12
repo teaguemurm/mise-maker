@@ -1106,6 +1106,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
         hint={loadHint}
         wiringPrompt={setupBundle.primaryPrompt}
         promptActions={setupBundle.actions}
+        isCore
         onOpenTuning={() => onSelectTab('tuning')}
         onOpenSettings={() => onSelectTab('pipeline')}
       />

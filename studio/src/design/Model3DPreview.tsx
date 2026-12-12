@@ -6,9 +6,10 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 export interface Model3DPreviewProps {
   url: string;
   label?: string;
+  onStats?: (stats: { triangles: number; nodes: number }) => void;
 }
 
-export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, label }) => {
+export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, label, onStats }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [wireframe, setWireframe] = useState(false);
   const [turntable, setTurntable] = useState(true);
@@ -85,6 +86,20 @@ export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, label }) =>
         // Center XZ and rest bottom on Y = 0
         obj.position.set(-center.x, -box.min.y, -center.z);
         modelRoot.add(obj);
+
+        let triCount = 0;
+        let nodeCount = 0;
+        obj.traverse((child) => {
+          nodeCount += 1;
+          const m = child as THREE.Mesh;
+          if (m.isMesh && m.geometry) {
+            const idx = m.geometry.getIndex();
+            const pos = m.geometry.getAttribute('position');
+            if (idx) triCount += Math.floor(idx.count / 3);
+            else if (pos) triCount += Math.floor(pos.count / 3);
+          }
+        });
+        onStats?.({ triangles: triCount, nodes: nodeCount });
 
         const maxDim = Math.max(size.x, size.y, size.z, 0.5);
         const dist = maxDim * 2.1;

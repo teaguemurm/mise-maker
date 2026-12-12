@@ -1,7 +1,80 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import type { DataFieldContextPayload, DataFieldPath } from '../shared/dataFields.ts';
 import { Disclosure } from './Disclosure.tsx';
 import { SmartFieldControl } from './SmartFieldControl.tsx';
+
+/**
+ * Numeric input that tracks a local draft string while editing so multi-digit
+ * typing previews smoothly without polluting Undo on every keystroke, and commits
+ * a single Undo step on blur/Enter.
+ */
+const NumericDraftInput: React.FC<{
+  value: number;
+  step: number;
+  min?: number;
+  disabled?: boolean;
+  testId?: string;
+  onChangeValue: (val: number, commit: boolean) => void;
+}> = ({ value, step, min, disabled, testId, onChangeValue }) => {
+  const safeVal = Number.isFinite(value) ? value : 0;
+  const [draft, setDraft] = useState<string>(String(safeVal));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(String(safeVal));
+    }
+  }, [safeVal, focused]);
+
+  const commitDraft = (raw: string) => {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed)) {
+      const clamped = min !== undefined ? Math.max(min, parsed) : parsed;
+      onChangeValue(clamped, true);
+      setDraft(String(clamped));
+    } else {
+      setDraft(String(safeVal));
+    }
+  };
+
+  return (
+    <input
+      type="number"
+      step={step}
+      min={min}
+      disabled={disabled}
+      data-testid={testId}
+      value={focused ? draft : safeVal}
+      onFocus={() => {
+        setFocused(true);
+        setDraft(String(safeVal));
+      }}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setDraft(raw);
+        const parsed = Number(raw);
+        if (raw.trim() !== '' && Number.isFinite(parsed)) {
+          const clamped = min !== undefined ? Math.max(min, parsed) : parsed;
+          onChangeValue(clamped, false);
+        }
+      }}
+      onBlur={(e) => {
+        setFocused(false);
+        commitDraft(e.target.value);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.currentTarget.blur();
+        } else if (e.key === 'Escape') {
+          setDraft(String(safeVal));
+          setFocused(false);
+          e.currentTarget.blur();
+        }
+      }}
+      style={{ width: '100%', minWidth: 0, padding: '3px 5px', fontSize: 11.5 }}
+    />
+  );
+};
 
 export interface ObjectPropertyEditorProps {
   title: string;
@@ -31,9 +104,9 @@ export interface ObjectPropertyEditorProps {
   siblingObjects?: Array<Record<string, unknown>>;
   /** Position step for numeric inputs */
   positionStep?: number;
-  onPositionChange?: (next: number[]) => void;
-  onRotationChange?: (next: number[]) => void;
-  onScaleChange?: (next: number[]) => void;
+  onPositionChange?: (next: number[], commit?: boolean) => void;
+  onRotationChange?: (next: number[], commit?: boolean) => void;
+  onScaleChange?: (next: number[], commit?: boolean) => void;
   onRectSizeChange?: (next: { width: number; height: number }) => void;
   onPropertyChange?: (key: string, value: unknown) => void;
   onDuplicate?: () => void;
@@ -170,21 +243,17 @@ export const ObjectPropertyEditor: React.FC<ObjectPropertyEditorProps> = ({
                 >
                   {lbl}
                 </span>
-                <input
-                  type="number"
+                <NumericDraftInput
+                  value={position[idx]}
                   step={positionStep}
                   disabled={!editable || !onPositionChange}
-                  data-testid={`transform-pos-${lbl.toLowerCase()}`}
-                  value={Number.isFinite(position[idx]) ? position[idx] : 0}
-                  onChange={(e) => {
+                  testId={`transform-pos-${lbl.toLowerCase()}`}
+                  onChangeValue={(val, commit) => {
                     if (!onPositionChange) return;
-                    const val = Number(e.target.value);
-                    if (!Number.isFinite(val)) return;
                     const next = [...position];
                     next[idx] = val;
-                    onPositionChange(next);
+                    onPositionChange(next, commit);
                   }}
-                  style={{ width: '100%', minWidth: 0, padding: '3px 5px', fontSize: 11.5 }}
                 />
               </label>
             ))}
@@ -248,21 +317,17 @@ export const ObjectPropertyEditor: React.FC<ObjectPropertyEditorProps> = ({
                   >
                     {lbl}
                   </span>
-                  <input
-                    type="number"
+                  <NumericDraftInput
+                    value={rotationDeg[idx]}
                     step={5}
                     disabled={!editable || !onRotationChange}
-                    data-testid={`transform-rot-${lbl.toLowerCase()}`}
-                    value={Number.isFinite(rotationDeg[idx]) ? rotationDeg[idx] : 0}
-                    onChange={(e) => {
+                    testId={`transform-rot-${lbl.toLowerCase()}`}
+                    onChangeValue={(val, commit) => {
                       if (!onRotationChange) return;
-                      const val = Number(e.target.value);
-                      if (!Number.isFinite(val)) return;
                       const next = [...rotationDeg];
                       next[idx] = val;
-                      onRotationChange(next);
+                      onRotationChange(next, commit);
                     }}
-                    style={{ width: '100%', minWidth: 0, padding: '3px 5px', fontSize: 11.5 }}
                   />
                 </label>
               ))}
@@ -288,21 +353,17 @@ export const ObjectPropertyEditor: React.FC<ObjectPropertyEditorProps> = ({
                   >
                     {lbl}
                   </span>
-                  <input
-                    type="number"
+                  <NumericDraftInput
+                    value={Number.isFinite(scale[idx]) ? scale[idx] : 1}
                     step={0.1}
                     disabled={!editable || !onScaleChange}
-                    data-testid={`transform-scale-${lbl.toLowerCase()}`}
-                    value={Number.isFinite(scale[idx]) ? scale[idx] : 1}
-                    onChange={(e) => {
+                    testId={`transform-scale-${lbl.toLowerCase()}`}
+                    onChangeValue={(val, commit) => {
                       if (!onScaleChange) return;
-                      const val = Number(e.target.value);
-                      if (!Number.isFinite(val)) return;
                       const next = [...scale];
                       next[idx] = val;
-                      onScaleChange(next);
+                      onScaleChange(next, commit);
                     }}
-                    style={{ width: '100%', minWidth: 0, padding: '3px 5px', fontSize: 11.5 }}
                   />
                 </label>
               ))}

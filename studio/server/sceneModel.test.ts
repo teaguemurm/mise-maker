@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  addSceneObject,
   createUndoState,
   deleteSceneObject,
   duplicateSceneObject,
@@ -128,5 +129,32 @@ describe('Unified 2D/3D Scene Model & Non-Destructive Path Patching', () => {
     assert.equal(u.present.objects.length, 1);
     u = redoStep(u);
     assert.equal(u.present.objects.length, 2);
+  });
+
+  it('adds new 3D objects with unique IDs and parses locked flag cleanly', () => {
+    const raw = {
+      id: 'sky_courtyard',
+      name: 'Sky Courtyard',
+      dimension: '3d',
+      objects: [
+        { id: 'light_1', label: 'Sun Key', kind: 'light', shape: 'light', position: [0, 5, 0], locked: true },
+      ],
+    };
+    const doc = parseSceneDocument('scenes/sky_courtyard.json', raw)!;
+    assert.equal(doc.objects[0].locked, true);
+
+    const { nextDoc, newId } = addSceneObject(raw, doc, {
+      idPrefix: 'light',
+      label: 'Point Light',
+      kind: 'light',
+      shape: 'light',
+      position: [2, 2.5, -1],
+      extra: { lightIntensity: 2.2 },
+    });
+    assert.equal(newId, 'light_2');
+    assert.equal(nextDoc.objects.length, 2);
+    const reparsed = parseSceneDocument('scenes/sky_courtyard.json', nextDoc)!;
+    assert.deepEqual(reparsed.objects[1].position, [2, 2.5, -1]);
+    assert.equal(reparsed.objects[1].locked, false);
   });
 });

@@ -841,4 +841,38 @@ describe('projects server module', () => {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it('omits bevyRemoteUrl for non-Bevy stacks, syncs pipeline target_tiers, and scaffolds optional starter', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-starter-test-'));
+    try {
+      const req = createDefaultProjectRequest(root, '');
+      req.title = 'Sunspire Starter';
+      req.engine = 'three';
+      req.sourcing.allow_paid_packs = false;
+      req.sourcing.allow_ai_generation = false;
+      req.sourcing.allow_local_library = false;
+      req.scaffoldStarter = true;
+      req.initGit = false;
+
+      const created = await createNewProject(req, { skipRegistryWrite: true });
+      const rawStudio = JSON.parse(
+        fs.readFileSync(path.join(created.project.gameDir, 'studio.config.json'), 'utf-8')
+      ) as Record<string, unknown>;
+      assert.equal('bevyRemoteUrl' in rawStudio, false);
+
+      const rawPipe = JSON.parse(
+        fs.readFileSync(path.join(created.project.gameDir, 'pipeline.config.json'), 'utf-8')
+      ) as { target_tiers: { model: Array<{ value: string; enabled: boolean }> } };
+      assert.equal(rawPipe.target_tiers.model.find((t) => t.value === 'ai-3d')?.enabled, false);
+      assert.equal(rawPipe.target_tiers.model.find((t) => t.value === 'tier0-paid')?.enabled, false);
+      assert.equal(rawPipe.target_tiers.model.find((t) => t.value === 'tier0-opensource')?.enabled, true);
+
+      assert.ok(fs.existsSync(path.join(created.project.gameDir, 'package.json')));
+      assert.ok(fs.existsSync(path.join(created.project.gameDir, 'vite.config.ts')));
+      assert.ok(fs.existsSync(path.join(created.project.gameDir, 'src', 'miseBridge.ts')));
+      assert.ok(fs.existsSync(path.join(created.project.gameDir, 'data', 'scenes', 'starter.json')));
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

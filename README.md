@@ -90,7 +90,7 @@ On a fresh checkout with no projects yet, Mise Maker boots cleanly into the **We
 ---
 
 ## Repository Boundary
-- **`mise-maker` (this repo):** 100% Node.js web studio UI (`studio/`), local API sidecar + bundled MCP server (`studio/server/`), single-source capability registry (`studio/src/shared/capabilities.ts`), harness-agnostic agent guides (`docs/agent/`), strictly optional Python finishing add-on (`addons/python-finishing/`), and three tiny zero-dependency demo/test micro-games (`examples/`).
+- **`mise-maker` (this repo):** 100% Node.js web studio UI (`studio/`), local API sidecar + bundled MCP server (`studio/server/`), single-source capability registry (`studio/src/shared/capabilities.ts`), harness-agnostic agent guides (`docs/agent/`), strictly optional Python finishing add-on (`addons/python-finishing/`), and four tiny zero-dependency demo/test micro-games (`examples/`).
 - **Any Game Repo (`<game-dir>/`):** Pure game code, declarative `data/`, `assets/`, `studio.config.json`, `pipeline.config.json`, `AGENTS.md` / `CLAUDE.md`, `docs/GAME_DESIGN.md`, `docs/review_ledger.json`, `docs/captures/`, `docs/perf/`, `docs/simulations/`, and per-game custom tabs in `.mise-maker/tabs/*.tsx`.
 
 ---

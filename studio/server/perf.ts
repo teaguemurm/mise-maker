@@ -369,6 +369,7 @@ export class PerfWatcher {
 
 export class LivePerfBuffer {
   private frames: PerfFrameSample[] = [];
+  private activeProject: string | null = null;
   private lastIngestAt: string | null = null;
   private engine: string | undefined;
   private scene: string | undefined;
@@ -381,6 +382,18 @@ export class LivePerfBuffer {
     this.onNotify = onNotify;
   }
 
+  setActiveProject(project: string | null): void {
+    const next = project ? project.trim() : null;
+    if (next !== this.activeProject) {
+      this.activeProject = next;
+      this.clear();
+    }
+  }
+
+  getActiveProject(): string | null {
+    return this.activeProject;
+  }
+
   clear(): void {
     this.frames = [];
     this.lastIngestAt = null;
@@ -391,12 +404,53 @@ export class LivePerfBuffer {
     this.onNotify?.({ type: 'live', frame_count: 0, ts: Date.now() });
   }
 
-  ingestBatch(body: Record<string, unknown>): { accepted: number; total_buffered: number } {
-    if (typeof body.engine === 'string' && body.engine.trim()) {
-      this.engine = body.engine.trim().slice(0, 64);
+  ingestBatch(
+    body: Record<string, unknown>,
+    opts?: { expectedProject?: string | null; isGameRunning?: boolean }
+  ): { accepted: number; total_buffered: number; ignored?: boolean; reason?: string } {
+    const expectedProject = opts?.expectedProject !== undefined ? opts.expectedProject : this.activeProject;
+    const incomingProject = typeof body.project === 'string' && body.project.trim() ? body.project.trim() : null;
+    if (expectedProject && incomingProject && incomingProject !== expectedProject) {
+      return {
+        accepted: 0,
+        total_buffered: this.frames.length,
+        ignored: true,
+        reason: 'project_mismatch',
+      };
     }
-    if (typeof body.scene === 'string' && body.scene.trim()) {
-      this.scene = body.scene.trim().slice(0, 80);
+
+    const incomingEngine = typeof body.engine === 'string' && body.engine.trim() ? body.engine.trim().slice(0, 64) : undefined;
+    const incomingScene = typeof body.scene === 'string' && body.scene.trim() ? body.scene.trim().slice(0, 80) : undefined;
+
+    // Guard against stray background demo tabs (e.g. sunstone_keep / cinder_hop) posting when another project is active
+    if (expectedProject && !incomingProject && !opts?.isGameRunning && incomingScene) {
+      const normalizedScene = incomingScene.toLowerCase().replace(/_/g, '-');
+      const normalizedProj = expectedProject.toLowerCase().replace(/_/g, '-');
+      const KNOWN_DEMO_SCENES = new Set(['sunstone-keep', 'cinder-hop', 'hexbound', 'lantern-ward']);
+      if (KNOWN_DEMO_SCENES.has(normalizedScene) && normalizedScene !== normalizedProj) {
+        return {
+          accepted: 0,
+          total_buffered: this.frames.length,
+          ignored: true,
+          reason: 'foreign_demo_scene',
+        };
+      }
+    }
+
+    // If a new engine or scene starts streaming into an existing buffer, drop stale frames from the prior stream
+    if (
+      this.frames.length > 0 &&
+      ((incomingEngine && this.engine && incomingEngine !== this.engine) ||
+        (incomingScene && this.scene && incomingScene !== this.scene))
+    ) {
+      this.frames = [];
+    }
+
+    if (incomingEngine) {
+      this.engine = incomingEngine;
+    }
+    if (incomingScene) {
+      this.scene = incomingScene;
     }
     if (typeof body.target_fps === 'number' && Number.isFinite(body.target_fps) && body.target_fps > 0) {
       this.targetFps = Math.round(body.target_fps);
@@ -528,12 +582,14 @@ function isPowerOfTwo(n: number): boolean {
 
 interface GltfGeometryStats {
   meshCount: number;
+  nodeCount: number;
   triangleCount: number;
   embeddedImages: number;
 }
 
 function parseGltfJsonStats(gltf: Record<string, unknown>): GltfGeometryStats {
   const meshes = Array.isArray(gltf.meshes) ? (gltf.meshes as Array<Record<string, unknown>>) : [];
+  const nodes = Array.isArray(gltf.nodes) ? gltf.nodes : [];
   const accessors = Array.isArray(gltf.accessors) ? (gltf.accessors as Array<Record<string, unknown>>) : [];
   const images = Array.isArray(gltf.images) ? gltf.images : [];
 
@@ -559,6 +615,7 @@ function parseGltfJsonStats(gltf: Record<string, unknown>): GltfGeometryStats {
   }
   return {
     meshCount: meshes.length,
+    nodeCount: nodes.length,
     triangleCount: triangles,
     embeddedImages: images.length,
   };

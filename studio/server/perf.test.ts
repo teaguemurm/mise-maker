@@ -279,4 +279,52 @@ describe('perf server module: snapshots, live buffer, asset budgets & ledger', (
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('scopes LivePerfBuffer to activeProject and clears stale frames on scene/engine switch', () => {
+    const live = new LivePerfBuffer();
+    live.setActiveProject('my-3d-game');
+
+    // Reject foreign project batch
+    const foreign = live.ingestBatch({
+      project: 'other-game',
+      engine: 'phaser',
+      scene: 'stage_01',
+      frames: [{ t_ms: 0, frame_ms: 8.5 }],
+    });
+    assert.equal(foreign.accepted, 0);
+    assert.equal(foreign.ignored, true);
+
+    // Reject stray bundled demo tab when game isn't running
+    const strayDemo = live.ingestBatch(
+      { engine: 'three', scene: 'sunstone_keep', frames: [{ t_ms: 0, frame_ms: 8.3 }] },
+      { expectedProject: 'my-3d-game', isGameRunning: false }
+    );
+    assert.equal(strayDemo.accepted, 0);
+    assert.equal(strayDemo.ignored, true);
+
+    // Accept active project frames
+    const ok1 = live.ingestBatch({
+      project: 'my-3d-game',
+      engine: 'three',
+      scene: 'courtyard',
+      frames: [{ t_ms: 0, frame_ms: 9.1 }, { t_ms: 16, frame_ms: 9.4 }],
+    });
+    assert.equal(ok1.accepted, 2);
+    assert.equal(ok1.total_buffered, 2);
+
+    // Switching scenes automatically resets stale frames from prior scene
+    const ok2 = live.ingestBatch({
+      project: 'my-3d-game',
+      engine: 'three',
+      scene: 'boss_arena',
+      frames: [{ t_ms: 0, frame_ms: 11.2 }],
+    });
+    assert.equal(ok2.accepted, 1);
+    assert.equal(ok2.total_buffered, 1);
+    assert.equal(live.getLiveStatus().scene, 'boss_arena');
+
+    // Switching projects clears buffer automatically
+    live.setActiveProject('narrative-game');
+    assert.equal(live.getLiveStatus().frame_count, 0);
+  });
 });

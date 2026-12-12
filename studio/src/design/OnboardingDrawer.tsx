@@ -50,18 +50,18 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
         aria-label="Mise Maker Quickstart Prompt"
         style={{
           position: 'fixed',
-          right: 14,
-          bottom: 38,
+          right: 12,
+          bottom: 34,
           zIndex: 60,
           display: 'inline-flex',
           alignItems: 'center',
-          gap: 8,
-          padding: '6px 10px',
+          gap: 6,
+          padding: '4px 8px',
           borderRadius: 999,
           background: 'var(--bg-panel)',
           border: '1px solid var(--accent-cyan-border)',
           boxShadow: 'var(--shadow-popover)',
-          maxWidth: 'calc(100vw - 28px)',
+          maxWidth: 'calc(100vw - 24px)',
         }}
       >
         <MiseMascot mood="inspect" size={20} />
