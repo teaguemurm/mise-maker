@@ -59,6 +59,7 @@ test.describe('Welcome Launcher & 3-Demo Full Tab Smoke Sweep', () => {
     await expect(page.getByTestId('welcome-demo-cinder-hop')).toBeVisible();
     await expect(page.getByTestId('welcome-demo-stack-cinder-hop')).toHaveText('TS + Phaser');
     await expect(page.getByTestId('cinder-hop-quick-tour')).toBeVisible();
+    await expect(page.getByTestId('welcome-demo-cinder-hop').getByTestId('cinder-hop-quick-tour')).toHaveCount(0);
     await expect(page.getByTestId('welcome-demo-hexbound')).toBeVisible();
     await expect(page.getByTestId('welcome-demo-stack-hexbound')).toHaveText('C# + MonoGame');
     await expect(page.getByTestId('welcome-demo-lantern-ward')).toBeVisible();

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Disclosure } from './Disclosure.tsx';
 import { ModalShell } from './ModalShell.tsx';
 import { ENGINE_PRESETS, GENRE_PRESETS } from '../shared/projectPresets.ts';
@@ -20,6 +20,7 @@ export interface AttachProjectModalProps {
   onAttached: (config: StudioConfig) => void;
   inline?: boolean;
   backLabel?: string;
+  initialPath?: string;
 }
 
 export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
@@ -30,6 +31,7 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
   onAttached,
   inline = false,
   backLabel = '← Back',
+  initialPath,
 }) => {
   const [pathInput, setPathInput] = useState('');
   const [inspecting, setInspecting] = useState(false);
@@ -59,9 +61,42 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
   const [promptDraft, setPromptDraft] = useState('');
   const [copiedPrompt, setCopiedPrompt] = useState(false);
 
+  const runInspect = useCallback(
+    async (targetPath: string) => {
+      const trimmed = targetPath.trim();
+      if (!trimmed) return;
+      setPathInput(trimmed);
+      setInspecting(true);
+      setError(null);
+      try {
+        const res = await projectsApi.inspectProject(trimmed);
+        setInspected(res);
+        setTitle(res.detectedTitle);
+        setGenre(res.detectedGenre);
+        setEngine(res.detectedEngine);
+        setDataFormat(res.detectedDataFormat);
+        setAssetsDir(res.detectedAssetsDir);
+        setDataDir(res.detectedDataDir);
+        setPlayCmdText(res.detectedPlayCmd.join(' '));
+        setSelectedLabs(
+          res.hasStudioConfig
+            ? res.detectedTabs.filter((t) => OPTIONAL_LAB_TABS.some((l) => l.id === t))
+            : []
+        );
+        setCreatePipelineConfig(!res.hasPipelineConfig);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+        setInspected(null);
+      } finally {
+        setInspecting(false);
+      }
+    },
+    [projectsApi]
+  );
+
   useEffect(() => {
     if (!open) return;
-    setPathInput('');
+    setPathInput(initialPath?.trim() || '');
     setInspecting(false);
     setPickingFolder(false);
     setPickingLibrary(false);
@@ -73,41 +108,14 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
     setAttachedResult(null);
     setPromptDraft('');
     setCopiedPrompt(false);
-  }, [open, projectsApi.defaultLocalLibraryPath]);
+    if (initialPath?.trim()) {
+      void runInspect(initialPath.trim());
+    }
+  }, [open, initialPath, projectsApi.defaultLocalLibraryPath, runInspect]);
 
   useHotkeys({ Escape: onClose }, open);
 
   if (!open) return null;
-
-  const runInspect = async (targetPath: string) => {
-    const trimmed = targetPath.trim();
-    if (!trimmed) return;
-    setPathInput(trimmed);
-    setInspecting(true);
-    setError(null);
-    try {
-      const res = await projectsApi.inspectProject(trimmed);
-      setInspected(res);
-      setTitle(res.detectedTitle);
-      setGenre(res.detectedGenre);
-      setEngine(res.detectedEngine);
-      setDataFormat(res.detectedDataFormat);
-      setAssetsDir(res.detectedAssetsDir);
-      setDataDir(res.detectedDataDir);
-      setPlayCmdText(res.detectedPlayCmd.join(' '));
-      setSelectedLabs(
-        res.hasStudioConfig
-          ? res.detectedTabs.filter((t) => OPTIONAL_LAB_TABS.some((l) => l.id === t))
-          : []
-      );
-      setCreatePipelineConfig(!res.hasPipelineConfig);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setInspected(null);
-    } finally {
-      setInspecting(false);
-    }
-  };
 
   const handleBrowseFolder = async () => {
     setPickingFolder(true);

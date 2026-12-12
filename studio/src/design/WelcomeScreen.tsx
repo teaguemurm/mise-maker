@@ -15,7 +15,7 @@ export interface WelcomeScreenProps {
   wizardStep: WizardStep;
   onWizardStepChange: (step: WizardStep) => void;
   onOpenNewGame: () => void;
-  onOpenAttachProject: () => void;
+  onOpenAttachProject: (initialPath?: string) => void;
   onSwitchProject: (gameDir: string) => Promise<void>;
   onStartGuidedDemo: (project: ProjectSummary) => Promise<void>;
   onRequestRemoveProject: (project: ProjectSummary) => void;
@@ -45,6 +45,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 }) => {
   const userProjects = projectsApi.projects.filter((p) => !p.isExample);
   const bundledDemos = projectsApi.projects.filter((p) => p.isExample);
+  const tourDemo = bundledDemos.find((p) => p.project === 'cinder-hop') || bundledDemos[0] || null;
   const { isLight, toggleTheme } = useTheme();
 
   if (!onboarding.state.welcomeSetupCompleted) {
@@ -59,7 +60,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         onStartGuidedDemo={onStartGuidedDemo}
         onSwitchProject={onSwitchProject}
         onOpenNewGame={onOpenNewGame}
-        onOpenAttachProject={onOpenAttachProject}
+        onOpenAttachProject={() => onOpenAttachProject()}
       />
     );
   }
@@ -174,7 +175,6 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
                 <strong style={{ fontSize: 15, color: 'var(--accent-text)' }}>+ Create New Game</strong>
-                <span className="pill pill-approved" style={{ fontSize: 10.5 }}>4 Flagship Stacks</span>
               </div>
               <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
                 Scaffold <span className="mono">studio.config.json</span>, <span className="mono">AGENTS.md</span>,{' '}
@@ -185,7 +185,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 
             <button
               type="button"
-              onClick={onOpenAttachProject}
+              onClick={() => onOpenAttachProject()}
               style={{
                 flexDirection: 'column',
                 alignItems: 'flex-start',
@@ -208,6 +208,51 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               </span>
             </button>
           </div>
+
+          {projectsApi.unattachedSiblings.length > 0 && (
+            <div
+              data-testid="welcome-detected-nearby"
+              style={{
+                padding: '10px 14px',
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border-subtle)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 7,
+              }}
+            >
+              <strong style={{ fontSize: 11, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                Detected Nearby — Click to Attach
+              </strong>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {projectsApi.unattachedSiblings.map((sib) => (
+                  <button
+                    key={sib.gameDir}
+                    type="button"
+                    className="ghost mono"
+                    onClick={() => onOpenAttachProject(sib.gameDir)}
+                    title={`Attach ${sib.gameDir}`}
+                    style={{
+                      fontSize: 11,
+                      padding: '4px 9px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-panel)',
+                      border: '1px solid var(--border-subtle)',
+                      color: 'var(--text-secondary)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                    }}
+                  >
+                    <span style={{ color: 'var(--text-primary)' }}>{sib.name}</span>
+                    <span style={{ color: 'var(--text-muted)' }}>({sib.detectedEngine})</span>
+                    <span style={{ color: 'var(--accent-cyan)' }}>→</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
         {userProjects.length > 0 && (
           <div
@@ -290,6 +335,47 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           </div>
         )}
 
+        {tourDemo && (
+          <div
+            data-testid="cinder-hop-quick-tour"
+            style={{
+              padding: '12px 16px',
+              borderRadius: 'var(--radius-md)',
+              background: 'var(--accent-cyan-soft)',
+              border: '1px solid var(--accent-cyan-border)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+              <strong style={{ fontSize: 13, color: 'var(--accent-cyan)' }}>
+                60-Second Tour
+              </strong>
+              <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                Launch a quick interactive walkthrough in {tourDemo.title}.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void onStartGuidedDemo(tourDemo)}
+              style={{
+                fontSize: 12,
+                padding: '6px 12px',
+                borderColor: 'var(--accent-cyan-border)',
+                color: 'var(--accent-cyan)',
+                background: 'var(--bg-panel)',
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
+              }}
+            >
+              Start Tour →
+            </button>
+          </div>
+        )}
+
         {bundledDemos.length > 0 && (
           <div
             style={{
@@ -304,13 +390,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
               <strong style={{ fontSize: 12, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                Bundled Flagship Stack Demos
+                Bundled Demos
               </strong>
-              <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                Phaser · Three.js · C# + MonoGame · Rust + Bevy
-              </span>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(215px, 1fr))', gap: 8 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 8 }}>
               {bundledDemos.map((p) => {
                 const stackLabel = formatStackBadge(p.demo?.stack);
                 return (
@@ -384,31 +467,6 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                         <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
                           {p.demo?.tagline || p.genre}
                         </span>
-                        {p.project === 'cinder-hop' && (
-                          <div
-                            data-testid="cinder-hop-quick-tour"
-                            style={{
-                              marginTop: 4,
-                              padding: '6px 8px',
-                              borderRadius: 5,
-                              background: 'var(--accent-cyan-soft)',
-                              border: '1px solid var(--accent-cyan-border)',
-                              fontSize: 10.5,
-                              color: 'var(--text-secondary)',
-                              lineHeight: 1.45,
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: 2,
-                            }}
-                          >
-                            <strong style={{ fontSize: 10.5, color: 'var(--accent-cyan)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                              60-Second Tour
-                            </strong>
-                            <span>1. Hit <strong>▶ Play</strong> in the top bar</span>
-                            <span>2. Press <span className="kbd">\</span> in-game to snap a capture</span>
-                            <span>3. Open <strong>Captures</strong> &amp; drag-crop an issue</span>
-                          </div>
-                        )}
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
                         <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
@@ -443,42 +501,6 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   </div>
                 );
               })}
-            </div>
-          </div>
-        )}
-
-        {projectsApi.unattachedSiblings.length > 0 && (
-          <div
-            style={{
-              padding: 14,
-              borderRadius: 'var(--radius-md)',
-              background: 'var(--bg-panel)',
-              border: '1px solid var(--border-subtle)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
-            }}
-          >
-            <strong style={{ fontSize: 12, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Detected Folders Nearby (Click Attach Above)
-            </strong>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {projectsApi.unattachedSiblings.map((sib) => (
-                <span
-                  key={sib.gameDir}
-                  className="mono"
-                  style={{
-                    fontSize: 11,
-                    padding: '4px 8px',
-                    borderRadius: 'var(--radius-sm)',
-                    background: 'var(--bg-elevated)',
-                    border: '1px solid var(--border-subtle)',
-                    color: 'var(--text-secondary)',
-                  }}
-                >
-                  {sib.name} ({sib.detectedEngine})
-                </span>
-              ))}
             </div>
           </div>
         )}

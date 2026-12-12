@@ -236,6 +236,7 @@ export const App: React.FC = () => {
   const [bootLoaded, setBootLoaded] = useState(false);
   const [newGameOpen, setNewGameOpen] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
+  const [attachInitialPath, setAttachInitialPath] = useState<string | undefined>(undefined);
   const [removeTarget, setRemoveTarget] = useState<ProjectSummary | null>(null);
   const [resetDemoTarget, setResetDemoTarget] = useState<ProjectSummary | null>(null);
   const [workspaceResetNonce, setWorkspaceResetNonce] = useState(0);
@@ -390,11 +391,15 @@ export const App: React.FC = () => {
     setNewGameOpen(true);
   }, [onboarding]);
 
-  const handleOpenAttachProject = useCallback(() => {
-    onboarding.closeDrawer();
-    setNewGameOpen(false);
-    setAttachOpen(true);
-  }, [onboarding]);
+  const handleOpenAttachProject = useCallback(
+    (initialPath?: string) => {
+      onboarding.closeDrawer();
+      setNewGameOpen(false);
+      setAttachInitialPath(typeof initialPath === 'string' ? initialPath : undefined);
+      setAttachOpen(true);
+    },
+    [onboarding]
+  );
 
   const workspaceKey = config ? `${config.gameDir || config.project}::${workspaceResetNonce}` : 'launcher';
   const welcomeBackLabel = onboarding.state.welcomeSetupCompleted ? '← Dashboard' : '← Back to Setup';
@@ -456,7 +461,11 @@ export const App: React.FC = () => {
           open
           inline
           backLabel={welcomeBackLabel}
-          onClose={() => setAttachOpen(false)}
+          initialPath={attachInitialPath}
+          onClose={() => {
+            setAttachOpen(false);
+            setAttachInitialPath(undefined);
+          }}
           projectsApi={projectsApi}
           onSwitchProject={handleSwitchProject}
           onAttached={handleAttachedProject}
@@ -487,7 +496,11 @@ export const App: React.FC = () => {
           />
           <AttachProjectModal
             open={attachOpen}
-            onClose={() => setAttachOpen(false)}
+            initialPath={attachInitialPath}
+            onClose={() => {
+              setAttachOpen(false);
+              setAttachInitialPath(undefined);
+            }}
             projectsApi={projectsApi}
             onSwitchProject={handleSwitchProject}
             onAttached={handleAttachedProject}

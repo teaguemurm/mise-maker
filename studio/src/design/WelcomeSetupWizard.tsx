@@ -595,7 +595,7 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
                 </div>
               )}
 
-              {/* Other Flagship Demos (Compact) */}
+              {/* Other Bundled Demos (Compact) */}
               {otherDemos.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <span style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)', fontWeight: 600 }}>

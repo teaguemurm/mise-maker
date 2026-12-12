@@ -429,7 +429,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
             <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
               {step === 4
                 ? 'Baseline configs & AGENTS.md / CLAUDE.md are ready — copy this prompt into Claude Code, Cursor, Codex, or Antigravity.'
-                : 'Configure your folder, flagship stack, asset sourcing, and references; get a harness-agnostic kickoff prompt.'}
+                : 'Configure your folder, engine, asset sourcing, and references; get a harness-agnostic kickoff prompt.'}
             </span>
           </div>
           <button
@@ -606,7 +606,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                 <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
                   <label style={{ fontSize: 12, fontWeight: 600 }}>Engine / Tech Stack</label>
                   <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                    Flagship stacks include capture bridge, live sync &amp; blueprint guides
+                    Built-in presets include capture bridge, live sync &amp; stack guides
                   </span>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
