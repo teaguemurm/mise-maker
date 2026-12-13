@@ -100,7 +100,8 @@ export const SmartFieldControl: React.FC<SmartFieldControlProps> = ({
 
   const isCompact = density === 'compact';
   const inputFontSize = isCompact ? 11.5 : 12;
-  const inputPad = isCompact ? '3px 6px' : '4px 7px';
+  const inputPad = isCompact ? '4px 8px' : '6px 8px';
+  const selectPad = isCompact ? '4px 26px 4px 8px' : '6px 28px 6px 8px';
   const isReadOnly = disabled || Boolean(descriptor.readOnly);
 
   // 1. Boolean
@@ -316,7 +317,7 @@ export const SmartFieldControl: React.FC<SmartFieldControlProps> = ({
                 flex: 1,
                 minWidth: 0,
                 fontSize: isCompact ? 11 : 11.5,
-                padding: inputPad,
+                padding: selectPad,
                 borderColor: isMissing ? 'var(--status-redo)' : undefined,
               }}
             >
@@ -397,7 +398,7 @@ export const SmartFieldControl: React.FC<SmartFieldControlProps> = ({
             width: '100%',
             minWidth: 0,
             fontSize: inputFontSize,
-            padding: inputPad,
+            padding: selectPad,
             borderColor: isBrokenRef ? 'var(--status-redo)' : undefined,
           }}
         >
@@ -525,7 +526,7 @@ export const SmartFieldControl: React.FC<SmartFieldControlProps> = ({
                 onChange={(e) => {
                   if (e.target.value) addTag(e.target.value);
                 }}
-                style={{ flex: 1, fontSize: 11.5, padding: '3px 6px' }}
+                style={{ flex: 1, fontSize: 11.5, padding: selectPad }}
               >
                 <option value="">+ Add…</option>
                 {available.map((opt) => (

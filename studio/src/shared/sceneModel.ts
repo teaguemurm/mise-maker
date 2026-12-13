@@ -32,6 +32,7 @@ export interface SceneObject {
   id: string;
   label: string;
   kind: string;
+  group?: string;
   color: string;
   assetRel?: string;
   spriteFrame?: number;
@@ -337,10 +338,13 @@ function parseSingleObject(
   }
   const tiledTexture = raw.tiled === true || raw.textureMode === 'tile';
 
+  const groupName = typeof raw.group === 'string' && raw.group.trim() ? raw.group.trim() : undefined;
+
   return {
     id,
     label,
     kind,
+    ...(groupName ? { group: groupName } : {}),
     color,
     assetRel,
     ...(spriteFrame !== undefined ? { spriteFrame } : {}),
@@ -574,6 +578,12 @@ export function patchSceneObjectProperty<T>(
 ): T {
   const existing = getAtPath(rawDoc, obj.sourcePath);
   if (!isPlainObj(existing)) return rawDoc;
+  if (value === undefined) {
+    if (!(propKey in existing)) return rawDoc;
+    const nextObj = { ...existing };
+    delete nextObj[propKey];
+    return setAtPath(rawDoc, obj.sourcePath, nextObj);
+  }
   return setAtPath(rawDoc, [...obj.sourcePath, propKey], value);
 }
 
@@ -741,6 +751,317 @@ export function deleteSceneObject<T>(rawDoc: T, obj: SceneObject): T {
   if (!Array.isArray(parent) || typeof idx !== 'number') return rawDoc;
   const nextArr = [...parent.slice(0, idx), ...parent.slice(idx + 1)];
   return setAtPath(rawDoc, parentPath, nextArr);
+}
+
+export interface SceneObjectGroup {
+  key: string;
+  label: string;
+  isCustomGroup: boolean;
+  items: SceneObject[];
+}
+
+const CANONICAL_KIND_ORDER = [
+  'camera',
+  'player',
+  'spawn',
+  'npc',
+  'boss',
+  'enemy',
+  'architecture',
+  'building',
+  'portal',
+  'interactable',
+  'pickup',
+  'chest',
+  'light',
+  'prop',
+];
+
+function formatKindLabel(raw: string): string {
+  return raw.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/**
+ * Group scene objects for both 2D and 3D outliners.
+ * Objects with an explicit `group` field appear in named custom groups;
+ * remaining objects group by their `kind` in canonical editor order.
+ */
+export function groupSceneObjects(objects: SceneObject[]): SceneObjectGroup[] {
+  const customMap = new Map<string, SceneObject[]>();
+  const kindMap = new Map<string, SceneObject[]>();
+
+  for (const obj of objects) {
+    if (obj.group && obj.group.trim()) {
+      const g = obj.group.trim();
+      const list = customMap.get(g) || [];
+      list.push(obj);
+      customMap.set(g, list);
+    } else {
+      const k = (obj.kind || 'prop').toLowerCase();
+      const list = kindMap.get(k) || [];
+      list.push(obj);
+      kindMap.set(k, list);
+    }
+  }
+
+  const customGroups: SceneObjectGroup[] = Array.from(customMap.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([name, items]) => ({
+      key: `group:${name}`,
+      label: name,
+      isCustomGroup: true,
+      items,
+    }));
+
+  const kindGroups: SceneObjectGroup[] = Array.from(kindMap.entries())
+    .sort((a, b) => {
+      const ia = CANONICAL_KIND_ORDER.indexOf(a[0]);
+      const ib = CANONICAL_KIND_ORDER.indexOf(b[0]);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || a[0].localeCompare(b[0]);
+    })
+    .map(([kind, items]) => ({
+      key: `kind:${kind}`,
+      label: formatKindLabel(kind),
+      isCustomGroup: false,
+      items,
+    }));
+
+  return [...customGroups, ...kindGroups];
+}
+
+/**
+ * List sorted unique custom group names currently present in the scene.
+ */
+export function listCustomGroups(objects: SceneObject[]): string[] {
+  const set = new Set<string>();
+  for (const obj of objects) {
+    if (obj.group && obj.group.trim()) set.add(obj.group.trim());
+  }
+  return Array.from(set).sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * Atomically patch transforms across multiple unlocked SceneObjects in one immutable pass.
+ */
+export function patchSceneObjectsTransform<T>(
+  rawDoc: T,
+  objects: SceneObject[],
+  getPatch: (obj: SceneObject) => TransformPatch | null,
+  dimension: SceneDimension = '3d',
+  docRotationUnit: 'deg' | 'rad' = 'deg'
+): T {
+  let nextDoc = rawDoc;
+  for (const obj of objects) {
+    if (obj.locked) continue;
+    const patch = getPatch(obj);
+    if (!patch) continue;
+    nextDoc = patchSceneObjectTransform(nextDoc, obj, patch, dimension, docRotationUnit);
+  }
+  return nextDoc;
+}
+
+/**
+ * Atomically patch a single property across multiple SceneObjects in one immutable pass.
+ * Pass `value = undefined` to remove the key from each object cleanly.
+ */
+export function patchSceneObjectsProperty<T>(
+  rawDoc: T,
+  objects: SceneObject[],
+  propKey: string,
+  value: unknown
+): T {
+  let nextDoc = rawDoc;
+  for (const obj of objects) {
+    nextDoc = patchSceneObjectProperty(nextDoc, obj, propKey, value);
+  }
+  return nextDoc;
+}
+
+/**
+ * Atomically duplicate multiple SceneObjects in one immutable pass.
+ * Inserts in descending index order per parent array so earlier indices never shift.
+ */
+export function duplicateSceneObjects<T>(
+  rawDoc: T,
+  objects: SceneObject[],
+  offset: [number, number, number] = [1, 0, 1],
+  dimension: SceneDimension = '3d',
+  docRotationUnit: 'deg' | 'rad' = 'deg'
+): { nextDoc: T; newIds: string[] } {
+  const byParent = new Map<string, { parentPath: JsonPath; items: Array<{ obj: SceneObject; idx: number }> }>();
+  for (const obj of objects) {
+    if (obj.sourcePath.length === 0) continue;
+    const idx = obj.sourcePath[obj.sourcePath.length - 1];
+    if (typeof idx !== 'number') continue;
+    const parentPath = obj.sourcePath.slice(0, -1);
+    const key = JSON.stringify(parentPath);
+    const bucket = byParent.get(key) || { parentPath, items: [] };
+    bucket.items.push({ obj, idx });
+    byParent.set(key, bucket);
+  }
+
+  let nextDoc = rawDoc;
+  const newIdsByOrigOrder = new Map<string, string>();
+
+  for (const { parentPath, items } of byParent.values()) {
+    const parent = getAtPath(nextDoc, parentPath);
+    if (!Array.isArray(parent)) continue;
+
+    const existingIds = new Set(
+      parent.map((it) => (isPlainObj(it) && typeof it.id === 'string' ? it.id : '')).filter(Boolean)
+    );
+    // Deduplicate indices & sort descending so splice insertions never shift unprocessed indices
+    const seenIdx = new Set<number>();
+    const sorted = items
+      .filter((it) => {
+        if (seenIdx.has(it.idx) || it.idx < 0 || it.idx >= parent.length) return false;
+        seenIdx.add(it.idx);
+        return true;
+      })
+      .sort((a, b) => b.idx - a.idx);
+
+    for (const { obj, idx } of sorted) {
+      const curParent = getAtPath(nextDoc, parentPath);
+      if (!Array.isArray(curParent) || idx >= curParent.length) continue;
+
+      const baseId = obj.id.replace(/_\d+$/, '');
+      let counter = 2;
+      let newId = `${baseId}_${counter}`;
+      while (existingIds.has(newId)) {
+        counter += 1;
+        newId = `${baseId}_${counter}`;
+      }
+      existingIds.add(newId);
+
+      const cloned = structuredClone(curParent[idx]) as Record<string, unknown>;
+      if (typeof cloned.id === 'string' || 'id' in cloned) cloned.id = newId;
+      if (typeof cloned.label === 'string') cloned.label = `${cloned.label} (${counter})`;
+      else if (typeof cloned.name === 'string') cloned.name = `${cloned.name} (${counter})`;
+
+      const nextArr = [...curParent.slice(0, idx + 1), cloned, ...curParent.slice(idx + 1)];
+      nextDoc = setAtPath(nextDoc, parentPath, nextArr);
+      const insertedObj: SceneObject = {
+        ...obj,
+        id: newId,
+        sourcePath: [...parentPath, idx + 1],
+      };
+      nextDoc = patchSceneObjectTransform(
+        nextDoc,
+        insertedObj,
+        {
+          position: [
+            obj.position[0] + offset[0],
+            obj.position[1] + offset[1],
+            obj.position[2] + offset[2],
+          ],
+        },
+        dimension,
+        docRotationUnit
+      );
+      newIdsByOrigOrder.set(obj.id, newId);
+    }
+  }
+
+  const newIds = objects
+    .map((o) => newIdsByOrigOrder.get(o.id))
+    .filter((id): id is string => Boolean(id));
+
+  return { nextDoc, newIds };
+}
+
+/**
+ * Atomically delete multiple SceneObjects in one immutable pass.
+ * Splices in descending index order per parent array so indices never shift.
+ */
+export function deleteSceneObjects<T>(rawDoc: T, objects: SceneObject[]): T {
+  const byParent = new Map<string, { parentPath: JsonPath; indices: Set<number> }>();
+  for (const obj of objects) {
+    if (obj.sourcePath.length === 0) continue;
+    const idx = obj.sourcePath[obj.sourcePath.length - 1];
+    if (typeof idx !== 'number') continue;
+    const parentPath = obj.sourcePath.slice(0, -1);
+    const key = JSON.stringify(parentPath);
+    const bucket = byParent.get(key) || { parentPath, indices: new Set<number>() };
+    bucket.indices.add(idx);
+    byParent.set(key, bucket);
+  }
+
+  let nextDoc = rawDoc;
+  for (const { parentPath, indices } of byParent.values()) {
+    const parent = getAtPath(nextDoc, parentPath);
+    if (!Array.isArray(parent)) continue;
+    const nextArr = parent.filter((_, i) => !indices.has(i));
+    nextDoc = setAtPath(nextDoc, parentPath, nextArr);
+  }
+  return nextDoc;
+}
+
+/**
+ * Align unlocked selected SceneObjects along a single axis (0=X, 1=Y, 2=Z).
+ */
+export function alignSceneObjects<T>(
+  rawDoc: T,
+  objects: SceneObject[],
+  axis: 0 | 1 | 2,
+  mode: 'min' | 'center' | 'max',
+  dimension: SceneDimension = '3d',
+  docRotationUnit: 'deg' | 'rad' = 'deg'
+): T {
+  const unlocked = objects.filter((o) => !o.locked);
+  if (unlocked.length < 2) return rawDoc;
+
+  const vals = unlocked.map((o) => o.position[axis]);
+  const minVal = Math.min(...vals);
+  const maxVal = Math.max(...vals);
+  const target = mode === 'min' ? minVal : mode === 'max' ? maxVal : roundClean((minVal + maxVal) / 2, 3);
+
+  return patchSceneObjectsTransform(
+    rawDoc,
+    unlocked,
+    (obj) => {
+      const nextPos: [number, number, number] = [...obj.position];
+      nextPos[axis] = target;
+      return { position: nextPos };
+    },
+    dimension,
+    docRotationUnit
+  );
+}
+
+/**
+ * Evenly distribute 3+ unlocked SceneObjects along a single axis (0=X, 1=Y, 2=Z).
+ */
+export function distributeSceneObjects<T>(
+  rawDoc: T,
+  objects: SceneObject[],
+  axis: 0 | 1 | 2,
+  dimension: SceneDimension = '3d',
+  docRotationUnit: 'deg' | 'rad' = 'deg'
+): T {
+  const unlocked = objects.filter((o) => !o.locked);
+  if (unlocked.length < 3) return rawDoc;
+
+  const sorted = [...unlocked].sort((a, b) => a.position[axis] - b.position[axis]);
+  const first = sorted[0].position[axis];
+  const last = sorted[sorted.length - 1].position[axis];
+  const step = (last - first) / (sorted.length - 1);
+
+  const targetById = new Map<string, number>();
+  sorted.forEach((obj, i) => {
+    targetById.set(obj.id, roundClean(first + step * i, 3));
+  });
+
+  return patchSceneObjectsTransform(
+    rawDoc,
+    sorted,
+    (obj) => {
+      const nextPos: [number, number, number] = [...obj.position];
+      nextPos[axis] = targetById.get(obj.id) ?? obj.position[axis];
+      return { position: nextPos };
+    },
+    dimension,
+    docRotationUnit
+  );
 }
 
 /**

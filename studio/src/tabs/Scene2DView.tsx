@@ -3,6 +3,7 @@ import { CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
 import { Gizmo2D, type GizmoAxis } from '../design/Gizmo2D.tsx';
+import { GroupAssignModal, MultiSelectionPanel } from '../design/MultiSelectionPanel.tsx';
 import { ObjectPropertyEditor } from '../design/ObjectPropertyEditor.tsx';
 import { PopoverMenu } from '../design/PopoverMenu.tsx';
 import { useDataFieldContext } from '../design/useDataFieldContext.ts';
@@ -14,16 +15,25 @@ import { VerdictPanel } from '../design/VerdictPanel.tsx';
 import { broadcastLiveTransform, saveStructuredDataFile } from '../shared/liveSceneSync.ts';
 import {
   addSceneObject,
+  alignSceneObjects,
   createUndoState,
   deleteSceneObject,
+  deleteSceneObjects,
+  distributeSceneObjects,
   duplicateSceneObject,
+  duplicateSceneObjects,
   extractBasicProperties,
+  groupSceneObjects,
+  listCustomGroups,
   parseSceneDocument,
   patchSceneObjectProperty,
+  patchSceneObjectsProperty,
+  patchSceneObjectsTransform,
   patchSceneObjectTransform,
   pushUndoState,
   redoStep,
   type SceneObject,
+  type SceneObjectGroup,
   type SceneProxyShape,
   type UndoState,
   undoStep,
@@ -43,8 +53,6 @@ export interface Scene2DViewProps {
   onCopySetupPrompt: () => void;
   copiedPrompt: boolean;
 }
-
-type Selection2D = { kind: 'object'; id: string } | { kind: 'pin'; id: string } | null;
 
 export const Scene2DView: React.FC<Scene2DViewProps> = ({
   fileRel,
@@ -71,12 +79,17 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
   const [backdrop, setBackdrop] = useState<StageBackdrop>('dark');
   const [zoom, setZoom] = useState(1);
-  const [selected, setSelected] = useState<Selection2D>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectionAnchorId, setSelectionAnchorId] = useState<string | null>(null);
+  const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
+  const [groupModalOpen, setGroupModalOpen] = useState(false);
+  const [groupModalTargets, setGroupModalTargets] = useState<SceneObject[]>([]);
   const pendingUndoBaseRef = useRef<unknown | null>(null);
   const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
-  const [dragPreview, setDragPreview] = useState<{ id: string; axis: GizmoAxis; x: number; y: number } | null>(null);
+  const [dragPreview, setDragPreview] = useState<{ ids: Set<string>; axis: GizmoAxis; dx: number; dy: number } | null>(null);
+  const [marquee, setMarquee] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
   const [viewMode, setViewMode] = useState<'textured' | 'blueprint'>(() => {
     try {
       const saved = window.localStorage.getItem('mise-maker:2d-view-mode');
@@ -101,8 +114,11 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
   useEffect(() => {
     setUndo(createUndoState(initialRawDoc));
     setSavedSnapshot(initialRawDoc);
-    setSelected(null);
+    setSelectedIds([]);
+    setSelectionAnchorId(null);
+    setSelectedPinId(null);
     setDragPreview(null);
+    setMarquee(null);
   }, [fileRel, initialRawDoc]);
 
   const rawDoc = undo.present;
@@ -261,15 +277,40 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
     [ledgerApi.ledger.level_pins, sceneDoc]
   );
 
-  const selectedObject = useMemo(
-    () => (selected?.kind === 'object' ? objects.find((o) => o.id === selected.id) || null : null),
-    [selected, objects]
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const selectedObjects = useMemo(
+    () => objects.filter((o) => selectedIdSet.has(o.id)),
+    [objects, selectedIdSet]
   );
+  const selectedObject = selectedObjects.length === 1 ? selectedObjects[0] : null;
+  const primarySelectedId = selectedIds.length > 0 ? selectedIds[selectedIds.length - 1] : null;
+  const existingGroups = useMemo(() => listCustomGroups(objects), [objects]);
 
   const selectedPin = useMemo(
-    () => (selected?.kind === 'pin' ? scenePins.find((p) => p.id === selected.id) || null : null),
-    [selected, scenePins]
+    () => (selectedPinId ? scenePins.find((p) => p.id === selectedPinId) || null : null),
+    [selectedPinId, scenePins]
   );
+
+  const selectSingle = useCallback((id: string) => {
+    setSelectedPinId(null);
+    setSelectedIds([id]);
+    setSelectionAnchorId(id);
+  }, []);
+
+  const clearSelection = useCallback(() => {
+    setSelectedIds([]);
+    setSelectionAnchorId(null);
+    setSelectedPinId(null);
+  }, []);
+
+  const toggleSelectionId = useCallback((id: string) => {
+    setSelectedPinId(null);
+    setSelectedIds((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      return [...prev, id];
+    });
+    setSelectionAnchorId(id);
+  }, []);
 
   const commitDoc = useCallback((nextDoc: unknown) => {
     setUndo((prev) => pushUndoState(prev, nextDoc));
@@ -338,18 +379,20 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
       shape?: SceneProxyShape;
       color?: string;
       extra?: Record<string, unknown>;
+      position?: [number, number];
     }) => {
       if (!sceneDoc?.editable) return;
-      const cx = Math.round((bounds.minX + bounds.maxX) / 2);
-      const cy = Math.round((bounds.minY + bounds.maxY) / 2);
+      const cx = spec.position ? Math.round(spec.position[0]) : Math.round((bounds.minX + bounds.maxX) / 2);
+      const cy = spec.position ? Math.round(spec.position[1]) : Math.round((bounds.minY + bounds.maxY) / 2);
+      const { position: _ignoredPos, ...restSpec } = spec;
       const { nextDoc, newId } = addSceneObject(rawDoc, sceneDoc, {
-        ...spec,
+        ...restSpec,
         position: [cx, cy, 0],
       });
       commitDoc(nextDoc);
-      setSelected({ kind: 'object', id: newId });
+      selectSingle(newId);
     },
-    [sceneDoc, rawDoc, bounds.minX, bounds.maxX, bounds.minY, bounds.maxY, commitDoc]
+    [sceneDoc, rawDoc, bounds.minX, bounds.maxX, bounds.minY, bounds.maxY, commitDoc, selectSingle]
   );
 
   const handlePropertyEdit = useCallback(
@@ -367,26 +410,187 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
     [sceneDoc, rawDoc, commitDoc, fileRel, bevyApi.connected]
   );
 
+  const handleBatchPropertyEdit = useCallback(
+    (targets: SceneObject[], key: string, value: unknown) => {
+      if (!sceneDoc?.editable || targets.length === 0) return;
+      commitDoc(patchSceneObjectsProperty(rawDoc, targets, key, value));
+      for (const obj of targets) {
+        broadcastLiveTransform({
+          file: fileRel,
+          entityId: obj.id,
+          kind: obj.kind,
+          props: { [key]: value },
+          forwardToBevy: bevyApi.connected,
+        });
+      }
+    },
+    [sceneDoc, rawDoc, commitDoc, fileRel, bevyApi.connected]
+  );
+
+  const handleBatchOffset = useCallback(
+    (targets: SceneObject[], delta: [number, number, number]) => {
+      if (!sceneDoc?.editable || targets.length === 0) return;
+      const unlocked = targets.filter((o) => !o.locked);
+      if (unlocked.length === 0) return;
+      const next = patchSceneObjectsTransform(
+        rawDoc,
+        unlocked,
+        (o) => ({ position: [o.position[0] + delta[0], o.position[1] + delta[1], 0] }),
+        '2d',
+        sceneDoc.rotationUnit
+      );
+      commitDoc(next);
+      for (const obj of unlocked) {
+        broadcastLiveTransform({
+          file: fileRel,
+          entityId: obj.id,
+          kind: obj.kind,
+          position: [obj.position[0] + delta[0], obj.position[1] + delta[1]],
+          forwardToBevy: bevyApi.connected,
+        });
+      }
+    },
+    [sceneDoc, rawDoc, commitDoc, fileRel, bevyApi.connected]
+  );
+
+  const handleBatchAlign = useCallback(
+    (targets: SceneObject[], axis: 0 | 1 | 2, mode: 'min' | 'center' | 'max') => {
+      if (!sceneDoc?.editable || targets.length < 2) return;
+      commitDoc(alignSceneObjects(rawDoc, targets, axis, mode, '2d', sceneDoc.rotationUnit));
+    },
+    [sceneDoc, rawDoc, commitDoc]
+  );
+
+  const handleBatchDistribute = useCallback(
+    (targets: SceneObject[], axis: 0 | 1 | 2) => {
+      if (!sceneDoc?.editable || targets.length < 3) return;
+      commitDoc(distributeSceneObjects(rawDoc, targets, axis, '2d', sceneDoc.rotationUnit));
+    },
+    [sceneDoc, rawDoc, commitDoc]
+  );
+
   const handleDuplicate = useCallback(
     (obj: SceneObject) => {
       if (!sceneDoc?.editable) return;
       const { nextDoc, newId } = duplicateSceneObject(rawDoc, obj, [snapStep, snapStep, 0], '2d', sceneDoc.rotationUnit);
       commitDoc(nextDoc);
-      setSelected({ kind: 'object', id: newId });
+      selectSingle(newId);
     },
-    [sceneDoc, rawDoc, commitDoc, snapStep]
+    [sceneDoc, rawDoc, commitDoc, snapStep, selectSingle]
+  );
+
+  const handleBatchDuplicate = useCallback(
+    (targets: SceneObject[]) => {
+      if (!sceneDoc?.editable || targets.length === 0) return;
+      if (targets.length === 1) {
+        handleDuplicate(targets[0]);
+        return;
+      }
+      const { nextDoc, newIds } = duplicateSceneObjects(
+        rawDoc,
+        targets,
+        [snapStep, snapStep, 0],
+        '2d',
+        sceneDoc.rotationUnit
+      );
+      commitDoc(nextDoc);
+      setSelectedPinId(null);
+      setSelectedIds(newIds);
+      setSelectionAnchorId(newIds[newIds.length - 1] || null);
+    },
+    [sceneDoc, rawDoc, commitDoc, snapStep, handleDuplicate]
   );
 
   const handleDelete = useCallback(
     (obj: SceneObject) => {
       if (!sceneDoc?.editable) return;
       commitDoc(deleteSceneObject(rawDoc, obj));
-      setSelected(null);
+      clearSelection();
     },
-    [sceneDoc, rawDoc, commitDoc]
+    [sceneDoc, rawDoc, commitDoc, clearSelection]
   );
 
-  // Keyboard nudge & undo/save
+  const handleBatchDelete = useCallback(
+    (targets: SceneObject[]) => {
+      if (!sceneDoc?.editable || targets.length === 0) return;
+      if (targets.length === 1) {
+        handleDelete(targets[0]);
+        return;
+      }
+      commitDoc(deleteSceneObjects(rawDoc, targets));
+      clearSelection();
+    },
+    [sceneDoc, rawDoc, commitDoc, handleDelete, clearSelection]
+  );
+
+  const handleBatchToggleHide = useCallback((targets: SceneObject[], hide: boolean) => {
+    setHiddenIds((prev) => {
+      const next = new Set(prev);
+      for (const o of targets) {
+        if (hide) next.add(o.id);
+        else next.delete(o.id);
+      }
+      return next;
+    });
+  }, []);
+
+  const openGroupAssignFor = useCallback((targets: SceneObject[]) => {
+    if (targets.length === 0) return;
+    setGroupModalTargets(targets);
+    setGroupModalOpen(true);
+  }, []);
+
+  const dropPinAt = useCallback(
+    async (worldX: number, worldY: number) => {
+      if (!sceneDoc) return;
+      const pinId = `pin_${Date.now().toString(36)}`;
+      const pin: LevelPin = {
+        id: pinId,
+        level: sceneDoc.id,
+        room_id: `pt_${Math.round(worldX)}_${Math.round(worldY)}`,
+        x: Math.round(worldX),
+        y: Math.round(worldY),
+        elevation: 0,
+        status: 'open',
+        category: 'layout',
+        note: '',
+        updated_at: new Date().toISOString(),
+      };
+      await ledgerApi.saveLevelPin(pin);
+      setSelectedIds([]);
+      setSelectionAnchorId(null);
+      setSelectedPinId(pinId);
+      setPinMode(false);
+    },
+    [sceneDoc, ledgerApi]
+  );
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return objects.filter(
+      (o) =>
+        !q ||
+        o.id.toLowerCase().includes(q) ||
+        o.label.toLowerCase().includes(q) ||
+        o.kind.toLowerCase().includes(q) ||
+        (o.group && o.group.toLowerCase().includes(q))
+    );
+  }, [objects, search]);
+
+  const groupedOutliner = useMemo(() => groupSceneObjects(filtered), [filtered]);
+
+  const visibleOutlinerIds = useMemo(() => {
+    if (!groupByKind || search.trim()) return filtered.map((o) => o.id);
+    const ids: string[] = [];
+    for (const grp of groupedOutliner) {
+      if (!collapsedKinds.has(grp.key)) {
+        for (const item of grp.items) ids.push(item.id);
+      }
+    }
+    return ids;
+  }, [groupByKind, search, filtered, groupedOutliner, collapsedKinds]);
+
+  // Keyboard nudge, select-all, duplicate, delete, undo/save
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -402,65 +606,125 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
         setUndo((prev) => (e.shiftKey ? redoStep(prev) : undoStep(prev)));
         return;
       }
-      if (inInput || !selectedObject || !sceneDoc?.editable) return;
+      if (inInput) return;
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        const allIds = filtered.filter((o) => !hiddenIds.has(o.id)).map((o) => o.id);
+        setSelectedPinId(null);
+        setSelectedIds(allIds);
+        setSelectionAnchorId(allIds[allIds.length - 1] || null);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd' && selectedObjects.length > 0 && sceneDoc?.editable) {
+        e.preventDefault();
+        handleBatchDuplicate(selectedObjects);
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (pinMode) setPinMode(false);
+        else clearSelection();
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedObjects.length > 0 && sceneDoc?.editable) {
+        e.preventDefault();
+        handleBatchDelete(selectedObjects);
+        return;
+      }
+      if (selectedObjects.length === 0 || !sceneDoc?.editable) return;
       const step = e.shiftKey ? 1 : snapOn ? snapStep : 4;
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        applyTransform(selectedObject, { position: [selectedObject.position[0] - step, selectedObject.position[1], 0] });
+        handleBatchOffset(selectedObjects, [-step, 0, 0]);
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        applyTransform(selectedObject, { position: [selectedObject.position[0] + step, selectedObject.position[1], 0] });
+        handleBatchOffset(selectedObjects, [step, 0, 0]);
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
-        applyTransform(selectedObject, { position: [selectedObject.position[0], selectedObject.position[1] - step, 0] });
+        handleBatchOffset(selectedObjects, [0, -step, 0]);
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
-        applyTransform(selectedObject, { position: [selectedObject.position[0], selectedObject.position[1] + step, 0] });
+        handleBatchOffset(selectedObjects, [0, step, 0]);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleSave, selectedObject, sceneDoc, snapOn, snapStep, applyTransform]);
+  }, [
+    handleSave,
+    selectedObjects,
+    sceneDoc,
+    snapOn,
+    snapStep,
+    filtered,
+    hiddenIds,
+    pinMode,
+    clearSelection,
+    handleBatchDuplicate,
+    handleBatchDelete,
+    handleBatchOffset,
+  ]);
 
-  const startDrag = (e: React.PointerEvent, obj: SceneObject, axis: GizmoAxis = 'xy') => {
-    if (e.button !== 0 || pinMode || !sceneDoc?.editable || obj.locked) return;
+  const startDrag = (e: React.PointerEvent, obj: SceneObject, axis: GizmoAxis = 'xy', forceGroup?: SceneObject[]) => {
+    if (e.button !== 0 || pinMode) return;
     e.stopPropagation();
-    setSelected({ kind: 'object', id: obj.id });
+
+    // Shift/Cmd/Ctrl+Click on an object toggles multi-selection instead of dragging
+    if (!forceGroup && axis === 'xy' && (e.shiftKey || e.metaKey || e.ctrlKey)) {
+      toggleSelectionId(obj.id);
+      return;
+    }
+
+    let dragTargets: SceneObject[];
+    if (forceGroup && forceGroup.length > 0) {
+      dragTargets = forceGroup.filter((o) => !o.locked);
+    } else if (selectedIdSet.has(obj.id) && selectedObjects.length > 1) {
+      dragTargets = selectedObjects.filter((o) => !o.locked);
+    } else {
+      selectSingle(obj.id);
+      dragTargets = obj.locked ? [] : [obj];
+    }
+
+    if (!sceneDoc?.editable || dragTargets.length === 0) return;
+
+    const dragIdSet = new Set(dragTargets.map((o) => o.id));
     const startWorld = clientToWorld(e.clientX, e.clientY);
-    const origX = obj.position[0];
-    const origY = obj.position[1];
-    let latestX = origX;
-    let latestY = origY;
+    const anchorOrigX = obj.position[0];
+    const anchorOrigY = obj.position[1];
+    let latestDx = 0;
+    let latestDy = 0;
     let moved = false;
-    setDragPreview({ id: obj.id, axis, x: origX, y: origY });
+    setDragPreview({ ids: dragIdSet, axis, dx: 0, dy: 0 });
 
     const onMove = (ev: PointerEvent) => {
       const cur = clientToWorld(ev.clientX, ev.clientY);
       const useSnap = ev.shiftKey ? !snapOn : snapOn;
-      let nx = axis === 'y' ? origX : origX + (cur.x - startWorld.x);
-      let ny = axis === 'x' ? origY : origY + (cur.y - startWorld.y);
+      let rawDx = axis === 'y' ? 0 : cur.x - startWorld.x;
+      let rawDy = axis === 'x' ? 0 : cur.y - startWorld.y;
       if (useSnap) {
-        if (axis !== 'y') nx = Math.round(nx / snapStep) * snapStep;
-        if (axis !== 'x') ny = Math.round(ny / snapStep) * snapStep;
+        if (axis !== 'y') rawDx = Math.round((anchorOrigX + rawDx) / snapStep) * snapStep - anchorOrigX;
+        if (axis !== 'x') rawDy = Math.round((anchorOrigY + rawDy) / snapStep) * snapStep - anchorOrigY;
       } else {
-        nx = Math.round(nx);
-        ny = Math.round(ny);
+        rawDx = Math.round(rawDx);
+        rawDy = Math.round(rawDy);
       }
-      if (nx !== latestX || ny !== latestY) {
+      if (rawDx !== latestDx || rawDy !== latestDy) {
         moved = true;
-        latestX = nx;
-        latestY = ny;
-        setDragPreview({ id: obj.id, axis, x: nx, y: ny });
-        broadcastLiveTransform(
-          {
-            file: fileRel,
-            entityId: obj.id,
-            kind: obj.kind,
-            position: [nx, ny],
-            forwardToBevy: bevyApi.connected,
-          },
-          { throttleMs: 50 }
-        );
+        latestDx = rawDx;
+        latestDy = rawDy;
+        setDragPreview({ ids: dragIdSet, axis, dx: rawDx, dy: rawDy });
+        if (dragTargets.length === 1) {
+          const single = dragTargets[0];
+          broadcastLiveTransform(
+            {
+              file: fileRel,
+              entityId: single.id,
+              kind: single.kind,
+              position: [single.position[0] + rawDx, single.position[1] + rawDy],
+              forwardToBevy: bevyApi.connected,
+            },
+            { throttleMs: 50 }
+          );
+        }
       }
     };
 
@@ -469,7 +733,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
       window.removeEventListener('pointerup', onUp);
       setDragPreview(null);
       if (moved) {
-        applyTransform(obj, { position: [latestX, latestY, 0] });
+        handleBatchOffset(dragTargets, [latestDx, latestDy, 0]);
       }
     };
 
@@ -477,12 +741,360 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
     window.addEventListener('pointerup', onUp);
   };
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return objects.filter(
-      (o) => !q || o.id.toLowerCase().includes(q) || o.label.toLowerCase().includes(q) || o.kind.toLowerCase().includes(q)
-    );
-  }, [objects, search]);
+  const startMarquee = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.button !== 0 || pinMode || !e.shiftKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const startPt = clientToWorld(e.clientX, e.clientY);
+    let curPt = startPt;
+    setMarquee({ x1: startPt.x, y1: startPt.y, x2: startPt.x, y2: startPt.y });
+
+    const onMove = (ev: PointerEvent) => {
+      curPt = clientToWorld(ev.clientX, ev.clientY);
+      setMarquee({ x1: startPt.x, y1: startPt.y, x2: curPt.x, y2: curPt.y });
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setMarquee(null);
+      const minX = Math.min(startPt.x, curPt.x);
+      const maxX = Math.max(startPt.x, curPt.x);
+      const minY = Math.min(startPt.y, curPt.y);
+      const maxY = Math.max(startPt.y, curPt.y);
+      if (Math.hypot(maxX - minX, maxY - minY) < 4) return;
+      const hits = objects
+        .filter((o) => {
+          if (hiddenIds.has(o.id)) return false;
+          if (o.shape === 'camera' && !showGameCam) return false;
+          return o.position[0] >= minX && o.position[0] <= maxX && o.position[1] >= minY && o.position[1] <= maxY;
+        })
+        .map((o) => o.id);
+      setSelectedPinId(null);
+      if (ev.metaKey || ev.ctrlKey) {
+        setSelectedIds((prev) => Array.from(new Set([...prev, ...hits])));
+      } else {
+        setSelectedIds(hits);
+      }
+      setSelectionAnchorId(hits[hits.length - 1] || null);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const openObjectContextMenu = useCallback(
+    (e: React.MouseEvent, obj: SceneObject) => {
+      e.stopPropagation();
+      const inCurrentMulti = selectedIdSet.has(obj.id) && selectedObjects.length > 1;
+      const targets = inCurrentMulti ? selectedObjects : [obj];
+      if (!inCurrentMulti) {
+        selectSingle(obj.id);
+      }
+      const isMulti = targets.length > 1;
+      const allHidden = targets.every((t) => hiddenIds.has(t.id));
+      const allLocked = targets.every((t) => t.locked);
+      const anyGrouped = targets.some((t) => Boolean(t.group));
+      const countLabel = isMulti ? `${targets.length} Objects` : 'Object';
+
+      ctxMenu.openMenu(
+        e,
+        [
+          {
+            id: 'dup',
+            label: isMulti ? `Duplicate ${targets.length} Objects` : 'Duplicate',
+            shortcut: '⌘D',
+            disabled: !sceneDoc?.editable,
+            onSelect: () => handleBatchDuplicate(targets),
+          },
+          {
+            id: 'add-group',
+            label: 'Add to Group…',
+            disabled: !sceneDoc?.editable,
+            separatorBefore: true,
+            onSelect: () => openGroupAssignFor(targets),
+          },
+          ...existingGroups
+            .filter((g) => !targets.every((t) => t.group === g))
+            .slice(0, 4)
+            .map((g) => ({
+              id: `move-group-${g}`,
+              label: `Move to "${g}"`,
+              disabled: !sceneDoc?.editable,
+              onSelect: () => handleBatchPropertyEdit(targets, 'group', g),
+            })),
+          ...(anyGrouped
+            ? [
+                {
+                  id: 'remove-group',
+                  label: 'Remove from Group',
+                  disabled: !sceneDoc?.editable,
+                  onSelect: () => handleBatchPropertyEdit(targets, 'group', undefined),
+                },
+              ]
+            : []),
+          {
+            id: 'vis',
+            label: allHidden ? `Show ${countLabel}` : `Hide ${countLabel}`,
+            separatorBefore: true,
+            onSelect: () => handleBatchToggleHide(targets, !allHidden),
+          },
+          {
+            id: 'lock',
+            label: allLocked ? `Unlock ${countLabel}` : `Lock ${countLabel}`,
+            disabled: !sceneDoc?.editable,
+            onSelect: () => handleBatchPropertyEdit(targets, 'locked', !allLocked),
+          },
+          ...(!isMulti
+            ? [
+                {
+                  id: 'select-same-kind',
+                  label: `Select All "${obj.kind}"`,
+                  separatorBefore: true,
+                  onSelect: () => {
+                    const sameIds = objects.filter((o) => o.kind === obj.kind && !hiddenIds.has(o.id)).map((o) => o.id);
+                    setSelectedPinId(null);
+                    setSelectedIds(sameIds);
+                    setSelectionAnchorId(sameIds[sameIds.length - 1] || null);
+                  },
+                },
+              ]
+            : [
+                {
+                  id: 'align-x',
+                  label: 'Align Center X',
+                  separatorBefore: true,
+                  disabled: !sceneDoc?.editable,
+                  onSelect: () => handleBatchAlign(targets, 0, 'center'),
+                },
+                {
+                  id: 'align-y',
+                  label: 'Align Middle Y',
+                  disabled: !sceneDoc?.editable,
+                  onSelect: () => handleBatchAlign(targets, 1, 'center'),
+                },
+              ]),
+          {
+            id: 'copy-id',
+            label: isMulti ? `Copy ${targets.length} Object IDs` : 'Copy Object ID',
+            separatorBefore: true,
+            onSelect: () => void copyClipboardText(targets.map((t) => t.id).join('\n')),
+          },
+          ...(!isMulti
+            ? [
+                {
+                  id: 'copy-pos',
+                  label: `Copy Position (${Math.round(obj.position[0])}, ${Math.round(obj.position[1])})`,
+                  onSelect: () => void copyClipboardText(`${Math.round(obj.position[0])}, ${Math.round(obj.position[1])}`),
+                },
+              ]
+            : []),
+          {
+            id: 'del',
+            label: isMulti ? `Delete ${targets.length} Objects` : 'Delete Object',
+            danger: true,
+            disabled: !sceneDoc?.editable,
+            separatorBefore: true,
+            onSelect: () => handleBatchDelete(targets),
+          },
+        ],
+        isMulti ? `${targets.length} Objects Selected` : obj.label
+      );
+    },
+    [
+      selectedIdSet,
+      selectedObjects,
+      selectSingle,
+      hiddenIds,
+      ctxMenu,
+      sceneDoc?.editable,
+      existingGroups,
+      objects,
+      handleBatchDuplicate,
+      openGroupAssignFor,
+      handleBatchPropertyEdit,
+      handleBatchToggleHide,
+      handleBatchAlign,
+      handleBatchDelete,
+    ]
+  );
+
+  const openGroupContextMenu = useCallback(
+    (e: React.MouseEvent, grp: SceneObjectGroup) => {
+      e.stopPropagation();
+      const allHidden = grp.items.every((o) => hiddenIds.has(o.id));
+      ctxMenu.openMenu(
+        e,
+        [
+          {
+            id: 'select-group',
+            label: `Select All in "${grp.label}" (${grp.items.length})`,
+            onSelect: () => {
+              const ids = grp.items.map((o) => o.id);
+              setSelectedPinId(null);
+              setSelectedIds(ids);
+              setSelectionAnchorId(ids[ids.length - 1] || null);
+            },
+          },
+          {
+            id: 'toggle-hide-group',
+            label: allHidden ? `Show "${grp.label}"` : `Hide "${grp.label}"`,
+            onSelect: () => handleBatchToggleHide(grp.items, !allHidden),
+          },
+          ...(grp.isCustomGroup
+            ? [
+                {
+                  id: 'ungroup',
+                  label: `Ungroup "${grp.label}"`,
+                  disabled: !sceneDoc?.editable,
+                  separatorBefore: true,
+                  onSelect: () => handleBatchPropertyEdit(grp.items, 'group', undefined),
+                },
+              ]
+            : []),
+          {
+            id: 'expand-all',
+            label: 'Expand All Groups',
+            separatorBefore: true,
+            onSelect: () => setCollapsedKinds(new Set()),
+          },
+          {
+            id: 'collapse-all',
+            label: 'Collapse All Groups',
+            onSelect: () => setCollapsedKinds(new Set(groupedOutliner.map((g) => g.key))),
+          },
+        ],
+        `${grp.label} (${grp.items.length})`
+      );
+    },
+    [hiddenIds, ctxMenu, sceneDoc?.editable, handleBatchToggleHide, handleBatchPropertyEdit, groupedOutliner]
+  );
+
+  const openCanvasContextMenu = useCallback(
+    (e: React.MouseEvent<SVGSVGElement>) => {
+      const pt = clientToWorld(e.clientX, e.clientY);
+      const wx = snapOn ? Math.round(pt.x / snapStep) * snapStep : Math.round(pt.x);
+      const wy = snapOn ? Math.round(pt.y / snapStep) * snapStep : Math.round(pt.y);
+      ctxMenu.openMenu(
+        e,
+        [
+          {
+            id: 'add-prop',
+            label: 'Add Prop Here',
+            disabled: !sceneDoc?.editable,
+            onSelect: () => handleAddObject({ idPrefix: 'prop', label: 'New Prop', kind: 'prop', shape: 'box', position: [wx, wy] }),
+          },
+          {
+            id: 'add-npc',
+            label: 'Add NPC Here',
+            disabled: !sceneDoc?.editable,
+            onSelect: () => handleAddObject({ idPrefix: 'npc', label: 'New NPC', kind: 'npc', shape: 'capsule', color: '#f4c430', position: [wx, wy] }),
+          },
+          {
+            id: 'add-light',
+            label: 'Add Light Here',
+            disabled: !sceneDoc?.editable,
+            onSelect: () => handleAddObject({ idPrefix: 'light', label: 'Light', kind: 'light', shape: 'light', color: '#ff9438', position: [wx, wy] }),
+          },
+          {
+            id: 'add-pin',
+            label: 'Drop Spatial Pin Here',
+            separatorBefore: true,
+            onSelect: () => void dropPinAt(wx, wy),
+          },
+          {
+            id: 'select-all',
+            label: 'Select All Objects',
+            shortcut: '⌘A',
+            separatorBefore: true,
+            onSelect: () => {
+              const allIds = filtered.filter((o) => !hiddenIds.has(o.id)).map((o) => o.id);
+              setSelectedPinId(null);
+              setSelectedIds(allIds);
+              setSelectionAnchorId(allIds[allIds.length - 1] || null);
+            },
+          },
+          ...(hiddenIds.size > 0
+            ? [
+                {
+                  id: 'show-all',
+                  label: `Show All Hidden (${hiddenIds.size})`,
+                  onSelect: () => setHiddenIds(new Set()),
+                },
+              ]
+            : []),
+          {
+            id: 'fit-view',
+            label: 'Fit View',
+            separatorBefore: true,
+            onSelect: fitToViewport,
+          },
+        ],
+        `2D Canvas (${wx}, ${wy})`
+      );
+    },
+    [snapOn, snapStep, ctxMenu, sceneDoc?.editable, handleAddObject, dropPinAt, filtered, hiddenIds, fitToViewport]
+  );
+
+  const openPinContextMenu = useCallback(
+    (e: React.MouseEvent, pin: LevelPin) => {
+      e.stopPropagation();
+      setSelectedIds([]);
+      setSelectedPinId(pin.id);
+      ctxMenu.openMenu(
+        e,
+        [
+          {
+            id: 'toggle-pin',
+            label: pin.status === 'open' ? 'Mark Pin Resolved' : 'Reopen Pin',
+            onSelect: () =>
+              void ledgerApi.saveLevelPin({
+                ...pin,
+                status: pin.status === 'open' ? 'resolved' : 'open',
+              }),
+          },
+          {
+            id: 'del-pin',
+            label: 'Delete Pin',
+            danger: true,
+            separatorBefore: true,
+            onSelect: () => {
+              void ledgerApi.removeLevelPin(pin.id);
+              setSelectedPinId(null);
+            },
+          },
+        ],
+        `Pin (${pin.x}, ${pin.y})`
+      );
+    },
+    [ctxMenu, ledgerApi]
+  );
+
+  const handleOutlinerClick = useCallback(
+    (e: React.MouseEvent, objId: string) => {
+      if (e.shiftKey && selectionAnchorId) {
+        const a = visibleOutlinerIds.indexOf(selectionAnchorId);
+        const b = visibleOutlinerIds.indexOf(objId);
+        if (a !== -1 && b !== -1) {
+          const [lo, hi] = a <= b ? [a, b] : [b, a];
+          const range = visibleOutlinerIds.slice(lo, hi + 1);
+          setSelectedPinId(null);
+          if (e.metaKey || e.ctrlKey) {
+            setSelectedIds((prev) => Array.from(new Set([...prev, ...range])));
+          } else {
+            setSelectedIds(range);
+          }
+          return;
+        }
+      }
+      if (e.metaKey || e.ctrlKey) {
+        toggleSelectionId(objId);
+        return;
+      }
+      selectSingle(objId);
+    },
+    [selectionAnchorId, visibleOutlinerIds, toggleSelectionId, selectSingle]
+  );
 
   const leftPane = (
     <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 10, height: '100%' }}>
@@ -525,119 +1137,115 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
         <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Filter objects…" />
         <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
           {(() => {
-            const renderRow = (obj: SceneObject) => (
-              <button
-                key={obj.id}
-                type="button"
-                data-testid={`scene2d-outliner-${obj.id}`}
-                className={selected?.kind === 'object' && selected.id === obj.id ? 'active' : 'ghost'}
-                onClick={() => setSelected({ kind: 'object', id: obj.id })}
-                onMouseEnter={() => setHoveredObjId(obj.id)}
-                onMouseLeave={() => setHoveredObjId((prev) => (prev === obj.id ? null : prev))}
-                title={`${obj.label} (${obj.kind}) @ (${Math.round(obj.position[0])}, ${Math.round(obj.position[1])})`}
-                style={{ justifyContent: 'space-between', textAlign: 'left', padding: '4px 6px', fontSize: 11.5, gap: 4 }}
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, overflow: 'hidden', flex: 1, minWidth: 0 }}>
-                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: obj.color, flexShrink: 0, opacity: hiddenIds.has(obj.id) ? 0.3 : 1 }} />
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: hiddenIds.has(obj.id) ? 0.45 : 1 }}>{obj.label}</span>
-                </span>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
-                  <span className="mono" style={{ fontSize: 9.5, color: 'var(--text-muted)' }}>
-                    ({Math.round(obj.position[0])},{Math.round(obj.position[1])})
+            const renderRow = (obj: SceneObject) => {
+              const isSel = selectedIdSet.has(obj.id);
+              return (
+                <button
+                  key={obj.id}
+                  type="button"
+                  data-testid={`scene2d-outliner-${obj.id}`}
+                  className={isSel ? 'active' : 'ghost'}
+                  onClick={(e) => handleOutlinerClick(e, obj.id)}
+                  onContextMenu={(e) => openObjectContextMenu(e, obj)}
+                  onMouseEnter={() => setHoveredObjId(obj.id)}
+                  onMouseLeave={() => setHoveredObjId((prev) => (prev === obj.id ? null : prev))}
+                  title={`${obj.label} (${obj.kind}) @ (${Math.round(obj.position[0])}, ${Math.round(obj.position[1])}) — Click to select, Shift/Cmd+Click to multi-select, Right-click for actions`}
+                  style={{ justifyContent: 'space-between', textAlign: 'left', padding: '4px 6px', fontSize: 11.5, gap: 4 }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, overflow: 'hidden', flex: 1, minWidth: 0 }}>
+                    <span style={{ width: 8, height: 8, borderRadius: '50%', background: obj.color, flexShrink: 0, opacity: hiddenIds.has(obj.id) ? 0.3 : 1 }} />
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: hiddenIds.has(obj.id) ? 0.45 : 1 }}>{obj.label}</span>
                   </span>
-                  <span
-                    role="button"
-                    tabIndex={-1}
-                    title={hiddenIds.has(obj.id) ? 'Show in 2D viewport' : 'Hide in 2D viewport'}
-                    data-testid={`scene2d-vis-${obj.id}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setHiddenIds((prev) => {
-                        const next = new Set(prev);
-                        if (next.has(obj.id)) next.delete(obj.id);
-                        else next.add(obj.id);
-                        return next;
-                      });
-                    }}
-                    style={{
-                      fontSize: 11,
-                      padding: '0 2px',
-                      opacity: hiddenIds.has(obj.id) ? 1 : 0.45,
-                      color: hiddenIds.has(obj.id) ? 'var(--accent-text)' : 'var(--text-muted)',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {hiddenIds.has(obj.id) ? '◌' : '◉'}
-                  </span>
-                  {sceneDoc?.editable && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
+                    <span className="mono" style={{ fontSize: 9.5, color: 'var(--text-muted)' }}>
+                      ({Math.round(obj.position[0])},{Math.round(obj.position[1])})
+                    </span>
                     <span
                       role="button"
                       tabIndex={-1}
-                      title={obj.locked ? 'Unlock transform' : 'Lock transform'}
-                      data-testid={`scene2d-lock-${obj.id}`}
+                      title={hiddenIds.has(obj.id) ? 'Show in 2D viewport' : 'Hide in 2D viewport'}
+                      data-testid={`scene2d-vis-${obj.id}`}
                       onClick={(e) => {
                         e.stopPropagation();
-                        handlePropertyEdit(obj, 'locked', !obj.locked);
+                        setHiddenIds((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(obj.id)) next.delete(obj.id);
+                          else next.add(obj.id);
+                          return next;
+                        });
                       }}
                       style={{
-                        fontSize: 10,
+                        fontSize: 11,
                         padding: '0 2px',
-                        opacity: obj.locked ? 1 : 0.4,
-                        color: obj.locked ? 'var(--status-edit)' : 'var(--text-muted)',
+                        opacity: hiddenIds.has(obj.id) ? 1 : 0.45,
+                        color: hiddenIds.has(obj.id) ? 'var(--accent-text)' : 'var(--text-muted)',
                         cursor: 'pointer',
                       }}
                     >
-                      {obj.locked ? '🔒' : '🔓'}
+                      {hiddenIds.has(obj.id) ? '◌' : '◉'}
                     </span>
-                  )}
-                </span>
-              </button>
-            );
+                    {sceneDoc?.editable && (
+                      <span
+                        role="button"
+                        tabIndex={-1}
+                        title={obj.locked ? 'Unlock transform' : 'Lock transform'}
+                        data-testid={`scene2d-lock-${obj.id}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handlePropertyEdit(obj, 'locked', !obj.locked);
+                        }}
+                        style={{
+                          fontSize: 10,
+                          padding: '0 2px',
+                          opacity: obj.locked ? 1 : 0.4,
+                          color: obj.locked ? 'var(--status-edit)' : 'var(--text-muted)',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {obj.locked ? '🔒' : '🔓'}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              );
+            };
 
-            if (!groupByKind || search.trim() || filtered.length < 8) {
+            if (!groupByKind || search.trim()) {
               return filtered.map(renderRow);
             }
-            const byKind = new Map<string, SceneObject[]>();
-            for (const obj of filtered) {
-              const k = (obj.kind || 'prop').toLowerCase();
-              const list = byKind.get(k) || [];
-              list.push(obj);
-              byKind.set(k, list);
-            }
-            const order = ['camera', 'player', 'spawn', 'npc', 'boss', 'enemy', 'building', 'portal', 'interactable', 'pickup', 'chest', 'light', 'prop'];
-            const sortedKinds = Array.from(byKind.entries()).sort((a, b) => {
-              const ia = order.indexOf(a[0]);
-              const ib = order.indexOf(b[0]);
-              return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || a[0].localeCompare(b[0]);
-            });
-            return sortedKinds.map(([kind, items]) => {
-              const collapsed = collapsedKinds.has(kind);
-              const label = kind.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+            return groupedOutliner.map((grp) => {
+              const collapsed = collapsedKinds.has(grp.key);
               return (
-                <div key={kind} style={{ display: 'flex', flexDirection: 'column', gap: 1, marginBottom: 4 }}>
+                <div key={grp.key} style={{ display: 'flex', flexDirection: 'column', gap: 1, marginBottom: 4 }}>
                   <button
                     type="button"
                     className="ghost"
+                    data-testid={`scene2d-group-${grp.key}`}
                     onClick={() =>
                       setCollapsedKinds((prev) => {
                         const next = new Set(prev);
-                        if (next.has(kind)) next.delete(kind);
-                        else next.add(kind);
+                        if (next.has(grp.key)) next.delete(grp.key);
+                        else next.add(grp.key);
                         return next;
                       })
                     }
+                    onContextMenu={(e) => openGroupContextMenu(e, grp)}
+                    title={`Click to ${collapsed ? 'expand' : 'collapse'} · Right-click for group actions`}
                     style={{
                       justifyContent: 'space-between',
                       padding: '4px 6px',
                       fontSize: 11.5,
                       fontWeight: 600,
-                      color: 'var(--text-tertiary)',
+                      color: grp.isCustomGroup ? 'var(--accent-text)' : 'var(--text-tertiary)',
                     }}
                   >
-                    <span>{collapsed ? '▸' : '▾'} {label}</span>
-                    <span className="mono">{items.length}</span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, minWidth: 0, overflow: 'hidden' }}>
+                      <span>{collapsed ? '▸' : '▾'}</span>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{grp.label}</span>
+                    </span>
+                    <span className="mono">{grp.items.length}</span>
                   </button>
-                  {!collapsed && items.map(renderRow)}
+                  {!collapsed && grp.items.map(renderRow)}
                 </div>
               );
             });
@@ -933,28 +1541,21 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
         >
           <svg
             ref={svgRef}
+            data-testid="scene2d-svg"
             width={svgWidth}
             height={svgHeight}
             viewBox={`0 0 ${bounds.w} ${bounds.h}`}
+            onPointerDown={startMarquee}
+            onContextMenu={openCanvasContextMenu}
             onClick={async (e) => {
-              if (!pinMode || !sceneDoc) return;
-              const pt = clientToWorld(e.clientX, e.clientY);
-              const pinId = `pin_${Date.now().toString(36)}`;
-              const pin: LevelPin = {
-                id: pinId,
-                level: sceneDoc.id,
-                room_id: `pt_${Math.round(pt.x)}_${Math.round(pt.y)}`,
-                x: Math.round(pt.x),
-                y: Math.round(pt.y),
-                elevation: 0,
-                status: 'open',
-                category: 'layout',
-                note: '',
-                updated_at: new Date().toISOString(),
-              };
-              await ledgerApi.saveLevelPin(pin);
-              setSelected({ kind: 'pin', id: pinId });
-              setPinMode(false);
+              if (pinMode && sceneDoc) {
+                const pt = clientToWorld(e.clientX, e.clientY);
+                await dropPinAt(pt.x, pt.y);
+                return;
+              }
+              if (e.target === svgRef.current && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
+                clearSelection();
+              }
             }}
             style={{
               background: '#0b0e14',
@@ -1068,9 +1669,11 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
             {renderOrderedObjects.map((obj) => {
               if (hiddenIds.has(obj.id)) return null;
               if (obj.shape === 'camera' && !showGameCam) return null;
-              const isSel = selected?.kind === 'object' && selected.id === obj.id;
-              const px = dragPreview?.id === obj.id ? dragPreview.x : obj.position[0];
-              const py = dragPreview?.id === obj.id ? dragPreview.y : obj.position[1];
+              const isSel = selectedIdSet.has(obj.id);
+              const isPrimarySel = obj.id === primarySelectedId;
+              const isDraggingThis = Boolean(dragPreview?.ids.has(obj.id));
+              const px = isDraggingThis && dragPreview ? obj.position[0] + dragPreview.dx : obj.position[0];
+              const py = isDraggingThis && dragPreview ? obj.position[1] + dragPreview.dy : obj.position[1];
               const sx = toSvgX(px);
               const sy = toSvgY(py);
               const kindLower = obj.kind.toLowerCase();
@@ -1094,25 +1697,28 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
               return (
                 <g
                   key={obj.id}
+                  data-testid={`scene2d-obj-${obj.id}`}
                   transform={`translate(${sx}, ${sy}) rotate(${obj.rotationDeg[2] || 0})`}
                   onPointerDown={(e) => startDrag(e, obj)}
-                  onContextMenu={(e) => {
-                    e.stopPropagation();
-                    setSelected({ kind: 'object', id: obj.id });
-                    ctxMenu.openMenu(
-                      e,
-                      [
-                        { id: 'dup', label: 'Duplicate', onSelect: () => handleDuplicate(obj) },
-                        { id: 'copy', label: 'Copy ID', onSelect: () => void copyClipboardText(obj.id) },
-                        { id: 'del', label: 'Delete', danger: true, separatorBefore: true, onSelect: () => handleDelete(obj) },
-                      ],
-                      obj.label
-                    );
-                  }}
+                  onContextMenu={(e) => openObjectContextMenu(e, obj)}
                   onMouseEnter={() => setHoveredObjId(obj.id)}
                   onMouseLeave={() => setHoveredObjId((prev) => (prev === obj.id ? null : prev))}
                   style={{ cursor: pinMode ? 'crosshair' : obj.locked ? 'not-allowed' : 'grab' }}
                 >
+                  {isSel && !isPrimarySel && obj.shape !== 'camera' && (
+                    <rect
+                      x={-Math.max(16, sw / 2) - 5}
+                      y={-Math.max(16, sh / 2) - 5}
+                      width={Math.max(32, sw) + 10}
+                      height={Math.max(32, sh) + 10}
+                      fill="none"
+                      stroke="var(--accent)"
+                      strokeWidth={1.8}
+                      strokeDasharray="4 3"
+                      rx={5}
+                      pointerEvents="none"
+                    />
+                  )}
                   {obj.shape === 'camera' ? (
                     <>
                       <rect
@@ -1417,8 +2023,10 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                 key={pin.id}
                 onClick={(e) => {
                   e.stopPropagation();
-                  setSelected({ kind: 'pin', id: pin.id });
+                  setSelectedIds([]);
+                  setSelectedPinId(pin.id);
                 }}
+                onContextMenu={(e) => openPinContextMenu(e, pin)}
                 style={{ cursor: 'pointer' }}
               >
                 <circle
@@ -1432,18 +2040,47 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
               </g>
             ))}
 
-            {!pinMode && sceneDoc?.editable && selectedObject && !selectedObject.locked && !hiddenIds.has(selectedObject.id) && (() => {
-              const px = dragPreview?.id === selectedObject.id ? dragPreview.x : selectedObject.position[0];
-              const py = dragPreview?.id === selectedObject.id ? dragPreview.y : selectedObject.position[1];
+            {/* Shift+Drag Marquee Selection Rectangle */}
+            {marquee && (
+              <rect
+                data-testid="scene2d-marquee"
+                x={toSvgX(Math.min(marquee.x1, marquee.x2))}
+                y={toSvgY(Math.min(marquee.y1, marquee.y2))}
+                width={Math.abs(marquee.x2 - marquee.x1)}
+                height={Math.abs(marquee.y2 - marquee.y1)}
+                fill="var(--accent-soft)"
+                stroke="var(--accent)"
+                strokeWidth={1.5}
+                strokeDasharray="6 4"
+                pointerEvents="none"
+              />
+            )}
+
+            {/* Gizmo2D mounted on single selected object OR centroid of multi-selection */}
+            {!pinMode && sceneDoc?.editable && (() => {
+              const movable = selectedObjects.filter((o) => !o.locked && !hiddenIds.has(o.id));
+              if (movable.length === 0) return null;
+              const avgX = movable.reduce((s, o) => s + o.position[0], 0) / movable.length;
+              const avgY = movable.reduce((s, o) => s + o.position[1], 0) / movable.length;
+              const activeDrag = dragPreview && movable.some((o) => dragPreview.ids.has(o.id)) ? dragPreview : null;
+              const gx = activeDrag ? avgX + activeDrag.dx : avgX;
+              const gy = activeDrag ? avgY + activeDrag.dy : avgY;
+              const anchorObj = movable[movable.length - 1];
               return (
                 <Gizmo2D
-                  x={toSvgX(px)}
-                  y={toSvgY(py)}
+                  x={toSvgX(gx)}
+                  y={toSvgY(gy)}
                   yUp={false}
                   size={44}
-                  activeAxis={dragPreview?.id === selectedObject.id ? dragPreview.axis : null}
-                  coordLabel={dragPreview?.id === selectedObject.id ? `x:${Math.round(px)} y:${Math.round(py)}` : undefined}
-                  onAxisPointerDown={(e, axis) => startDrag(e, selectedObject, axis)}
+                  activeAxis={activeDrag ? activeDrag.axis : null}
+                  coordLabel={
+                    activeDrag
+                      ? movable.length > 1
+                        ? `Δx:${Math.round(activeDrag.dx)} Δy:${Math.round(activeDrag.dy)}`
+                        : `x:${Math.round(gx)} y:${Math.round(gy)}`
+                      : undefined
+                  }
+                  onAxisPointerDown={(e, axis) => startDrag(e, anchorObj, axis, movable)}
                 />
               );
             })()}
@@ -1464,10 +2101,33 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
             onChange={(e) => void ledgerApi.saveLevelPin({ ...selectedPin, note: e.target.value })}
             placeholder="Notes for agent…"
           />
-          <button type="button" className="ghost" onClick={() => { void ledgerApi.removeLevelPin(selectedPin.id); setSelected(null); }}>
+          <button type="button" className="ghost" onClick={() => { void ledgerApi.removeLevelPin(selectedPin.id); setSelectedPinId(null); }}>
             Delete Pin
           </button>
         </div>
+      );
+    }
+    if (selectedObjects.length > 1 && sceneDoc) {
+      return (
+        <MultiSelectionPanel
+          dimension="2d"
+          editable={sceneDoc.editable}
+          objects={selectedObjects}
+          existingGroups={existingGroups}
+          hiddenIds={hiddenIds}
+          onClearSelection={clearSelection}
+          onSoloSelect={selectSingle}
+          onRemoveFromSelection={(id) => setSelectedIds((prev) => prev.filter((x) => x !== id))}
+          onBatchOffset={(delta) => handleBatchOffset(selectedObjects, delta)}
+          onAlign={(axis, mode) => handleBatchAlign(selectedObjects, axis, mode)}
+          onDistribute={(axis) => handleBatchDistribute(selectedObjects, axis)}
+          onBatchDuplicate={() => handleBatchDuplicate(selectedObjects)}
+          onBatchDelete={() => handleBatchDelete(selectedObjects)}
+          onBatchToggleHide={(hide) => handleBatchToggleHide(selectedObjects, hide)}
+          onBatchToggleLock={(lock) => handleBatchPropertyEdit(selectedObjects, 'locked', lock)}
+          onBatchSetGroup={(groupName) => handleBatchPropertyEdit(selectedObjects, 'group', groupName)}
+          onBatchSetProperty={(key, value) => handleBatchPropertyEdit(selectedObjects, key, value)}
+        />
       );
     }
     if (selectedObject && sceneDoc) {
@@ -1529,8 +2189,8 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
             {copiedPrompt ? 'Copied!' : 'Setup Prompt'}
           </button>
         </div>
-        <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-muted)' }}>
-          Drag any object directly on the canvas or nudge with arrow keys. Save writes straight back to{' '}
+        <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+          Drag objects on the canvas, <strong>Shift+Drag</strong> to box-select, <strong>Shift/Cmd+Click</strong> in the list to multi-select, or right-click anywhere for actions. Save writes straight back to{' '}
           <span className="mono">{fileRel}</span>.
         </p>
       </div>
@@ -1541,6 +2201,13 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
     <>
       <SplitInspector left={leftPane} center={centerPane} right={rightPane} leftWidth={265} rightWidth={320} />
       <ContextMenu {...ctxMenu.menuProps} />
+      <GroupAssignModal
+        open={groupModalOpen}
+        count={groupModalTargets.length}
+        existingGroups={existingGroups}
+        onAssign={(groupName) => handleBatchPropertyEdit(groupModalTargets, 'group', groupName)}
+        onClose={() => setGroupModalOpen(false)}
+      />
     </>
   );
 };

@@ -202,12 +202,137 @@ test.describe('Direct 2D & 3D World & Scene Editing (Zero-LLM Tweaks)', () => {
       // Reload & confirm persistence on disk
       const disk = JSON.parse(
         fs.readFileSync(path.join(temp.gameDir, 'data/scenes/courtyard.json'), 'utf-8')
-      ) as { objects: Array<{ id: string; position: number[]; rotation: number[]; locked?: boolean; loot?: string }> };
+      ) as { objects: Array<{ id: string; position: number[]; rotation: number[]; locked?: boolean; loot?: string; group?: string }> };
       const chest = disk.objects.find((o) => o.id === 'relic_chest');
       expect(chest?.position[0]).toBe(1.5);
       expect(chest?.rotation[1]).toBe(45);
       expect(chest?.locked).toBe(true);
       expect(chest?.loot).toBe('Sunstone Signet');
+
+      // 3. Verify 3D Outliner Grouped / Flat toggle + multi-select + Add to Group + multi-select context menu
+      await expect(page.getByTestId('scene3d-toggle-group')).toHaveText('Grouped');
+      await expect(page.getByTestId('scene3d-group-kind:pickup')).toBeVisible();
+      await page.getByTestId('scene3d-group-kind:pickup').click();
+      await expect(page.getByTestId('scene-outliner-relic_chest')).toHaveCount(0);
+      await page.getByTestId('scene3d-group-kind:pickup').click();
+      await expect(page.getByTestId('scene-outliner-relic_chest')).toBeVisible();
+
+      // Multi-select two coins with Meta/Control+Click -> MultiSelectionPanel + Add to Group via context menu
+      await page.getByTestId('scene-outliner-gold_coin_1').click();
+      await page.getByTestId('scene-outliner-gold_coin_2').click({ modifiers: ['ControlOrMeta'] });
+      await expect(page.getByTestId('multi-select-panel')).toBeVisible();
+      await expect(page.getByTestId('multi-select-panel')).toContainText('2 objects selected');
+
+      await page.getByTestId('scene-outliner-gold_coin_2').click({ button: 'right' });
+      await expect(page.getByRole('menu')).toBeVisible();
+      await expect(page.getByRole('menuitem', { name: /Duplicate 2 Objects/i })).toBeVisible();
+      await expect(page.getByRole('menuitem', { name: /Delete 2 Objects/i })).toBeVisible();
+      await page.getByRole('menuitem', { name: /Add to Group/i }).click();
+      await expect(page.getByTestId('group-assign-modal')).toBeVisible();
+      await page.getByTestId('group-assign-input').fill('Treasure Cluster');
+      await page.getByTestId('group-assign-confirm-btn').click();
+      await expect(page.getByTestId('scene3d-group-group:Treasure Cluster')).toBeVisible();
+
+      // Save grouped 3D objects & confirm `group` persisted on disk
+      await page.getByTestId('scene-save-btn').click();
+      await expect(page.getByTestId('scene-save-btn')).toHaveText('Saved');
+      const diskGrouped = JSON.parse(
+        fs.readFileSync(path.join(temp.gameDir, 'data/scenes/courtyard.json'), 'utf-8')
+      ) as { objects: Array<{ id: string; group?: string }> };
+      expect(diskGrouped.objects.find((o) => o.id === 'gold_coin_1')?.group).toBe('Treasure Cluster');
+      expect(diskGrouped.objects.find((o) => o.id === 'gold_coin_2')?.group).toBe('Treasure Cluster');
+
+      // 4. Non-dragged right-click on 3D canvas opens viewport context menu
+      const canvasBox = await page.locator('canvas').first().boundingBox();
+      expect(canvasBox).not.toBeNull();
+      if (canvasBox) {
+        await page.mouse.click(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + canvasBox.height * 0.5, {
+          button: 'right',
+        });
+        await expect(page.getByRole('menu')).toBeVisible();
+        await page.keyboard.press('Escape');
+      }
+
+      watcher.assertClean();
+    } finally {
+      temp.cleanup();
+    }
+  });
+
+  test('supports 2D outliner/canvas right-click context menus, Shift/Ctrl multi-select, grouping & batch ops in Ashenvale Chronicles', async ({
+    page,
+  }) => {
+    const watcher = attachErrorWatchers(page);
+    const temp = cloneExampleToTemp('ashenvale-chronicles');
+    try {
+      await switchSidecarProject(temp.gameDir);
+      await page.goto('/');
+      await page.getByTestId('rail-tab-levels').click();
+
+      // Outliner items visible under grouped kind sections
+      await expect(page.getByTestId('scene2d-toggle-group')).toHaveText('Grouped');
+      await expect(page.getByTestId('scene2d-outliner-npc_mayor_rowan')).toBeVisible({ timeout: 10_000 });
+
+      // 1. Outliner single-item right-click context menu
+      await page.getByTestId('scene2d-outliner-npc_mayor_rowan').click({ button: 'right' });
+      await expect(page.getByRole('menu')).toBeVisible();
+      await expect(page.getByRole('menuitem', { name: /Add to Group/i })).toBeVisible();
+      await expect(page.getByRole('menuitem', { name: /Duplicate/i })).toBeVisible();
+      await page.keyboard.press('Escape');
+
+      // 2. Shift+Click range multi-select in outliner -> MultiSelectionPanel + multi-select context menu
+      await page.getByTestId('scene2d-outliner-npc_mayor_rowan').click();
+      await page.getByTestId('scene2d-outliner-npc_blacksmith_orin').click({ modifiers: ['Shift'] });
+      await expect(page.getByTestId('multi-select-panel')).toBeVisible();
+      await expect(page.getByTestId('multi-select-panel')).toContainText('3 objects selected');
+
+      // Right-click on selected outliner item preserves multi-selection & opens batch context menu
+      await page.getByTestId('scene2d-outliner-npc_mayor_rowan').click({ button: 'right' });
+      await expect(page.getByRole('menuitem', { name: /Duplicate 3 Objects/i })).toBeVisible();
+      await expect(page.getByRole('menuitem', { name: /Delete 3 Objects/i })).toBeVisible();
+      await page.getByRole('menuitem', { name: /Add to Group/i }).click();
+      await page.getByTestId('group-assign-input').fill('Town Council');
+      await page.getByTestId('group-assign-confirm-btn').click();
+      await expect(page.getByTestId('scene2d-group-group:Town Council')).toBeVisible();
+
+      // 3. Batch duplicate 3 objects -> 6 total in group -> Undo reverts atomically
+      const origCountText = await page.getByTestId('scene2d-group-group:Town Council').textContent();
+      expect(origCountText).toContain('3');
+      await page.getByTestId('multi-dup-btn').click();
+      await expect(page.getByTestId('scene2d-group-group:Town Council')).toContainText('6');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect(page.getByTestId('scene2d-group-group:Town Council')).toContainText('3');
+
+      // 4. Shift + Left-Drag marquee selection box on 2D canvas selects multiple objects
+      await page.keyboard.press('Escape');
+      const svgBox = await page.getByTestId('scene2d-svg').boundingBox();
+      expect(svgBox).not.toBeNull();
+      if (svgBox) {
+        await page.keyboard.down('Shift');
+        await page.mouse.move(svgBox.x + svgBox.width * 0.15, svgBox.y + svgBox.height * 0.15);
+        await page.mouse.down({ button: 'left' });
+        await page.mouse.move(svgBox.x + svgBox.width * 0.85, svgBox.y + svgBox.height * 0.85, { steps: 6 });
+        await expect(page.getByTestId('scene2d-marquee')).toBeVisible();
+        await page.mouse.up({ button: 'left' });
+        await page.keyboard.up('Shift');
+        await expect(page.getByTestId('multi-select-panel')).toBeVisible();
+
+        // 5. Empty 2D canvas right-click -> Add Prop Here
+        await page.mouse.click(svgBox.x + svgBox.width * 0.5, svgBox.y + svgBox.height * 0.85, {
+          button: 'right',
+        });
+        await expect(page.getByRole('menu')).toBeVisible();
+        await page.getByRole('menuitem', { name: /Add Prop Here/i }).click();
+      }
+      await expect(page.getByTestId('object-property-editor')).toBeVisible();
+
+      // Save & confirm custom group persisted cleanly on disk
+      await page.getByTestId('scene-save-btn').click();
+      await expect(page.getByTestId('scene-save-btn')).toHaveText('Saved');
+      const disk = JSON.parse(
+        fs.readFileSync(path.join(temp.gameDir, 'data/scenes/ashenvale_town.json'), 'utf-8')
+      ) as { objects: Array<{ id: string; group?: string }> };
+      expect(disk.objects.find((o) => o.id === 'npc_mayor_rowan')?.group).toBe('Town Council');
 
       watcher.assertClean();
     } finally {

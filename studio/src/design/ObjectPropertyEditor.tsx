@@ -71,7 +71,7 @@ const NumericDraftInput: React.FC<{
           e.currentTarget.blur();
         }
       }}
-      style={{ width: '100%', minWidth: 0, padding: '3px 5px', fontSize: 11.5 }}
+      style={{ width: '100%', minWidth: 0, padding: '4px 6px', fontSize: 11.5 }}
     />
   );
 };
@@ -153,10 +153,10 @@ export const ObjectPropertyEditor: React.FC<ObjectPropertyEditorProps> = ({
     <div
       data-testid="object-property-editor"
       style={{
-        padding: 12,
+        padding: 16,
         display: 'flex',
         flexDirection: 'column',
-        gap: 10,
+        gap: 12,
         borderBottom: '1px solid var(--border-subtle)',
       }}
     >
@@ -221,8 +221,8 @@ export const ObjectPropertyEditor: React.FC<ObjectPropertyEditorProps> = ({
       )}
 
       {/* Transform Section */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-        <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div className="section-heading">
           Transform
         </div>
 
@@ -378,13 +378,13 @@ export const ObjectPropertyEditor: React.FC<ObjectPropertyEditorProps> = ({
           style={{
             display: 'flex',
             flexDirection: 'column',
-            gap: 6,
+            gap: 8,
             borderTop: '1px solid var(--border-subtle)',
-            paddingTop: 8,
+            paddingTop: 12,
           }}
         >
-          <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)' }}>
-            Basic Properties
+          <div className="section-heading">
+            Basic properties
           </div>
           {basicProps.map(({ key, value }) => {
             const propPath: DataFieldPath = recordPathPrefix ? [...recordPathPrefix, key] : [key];
@@ -396,7 +396,14 @@ export const ObjectPropertyEditor: React.FC<ObjectPropertyEditorProps> = ({
               return (
                 <label
                   key={key}
-                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5 }}
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '96px minmax(0, 1fr)',
+                    alignItems: 'center',
+                    gap: 8,
+                    fontSize: 12,
+                    minHeight: 26,
+                  }}
                 >
                   <span style={{ color: 'var(--text-secondary)' }}>{humanizeKey(key)}</span>
                   <SmartFieldControl
@@ -426,10 +433,10 @@ export const ObjectPropertyEditor: React.FC<ObjectPropertyEditorProps> = ({
                   key={key}
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: isTagArray || isLongText ? '1fr' : '105px minmax(0, 1fr)',
+                    gridTemplateColumns: isTagArray || isLongText ? '1fr' : '96px minmax(0, 1fr)',
                     alignItems: isTagArray || isLongText ? 'stretch' : 'center',
-                    gap: isTagArray || isLongText ? 4 : 6,
-                    fontSize: 11.5,
+                    gap: isTagArray || isLongText ? 4 : 8,
+                    fontSize: 12,
                   }}
                 >
                   <span
