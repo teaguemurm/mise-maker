@@ -295,7 +295,14 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                             >
                               {item.title}
                             </span>
-                            <span className="pill pill-re-review" style={{ flexShrink: 0 }}>Ready to verify</span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                              {item.optionCount && item.optionCount > 0 && (
+                                <span className="badge-neutral num">
+                                  {item.optionCount} option{item.optionCount === 1 ? '' : 's'}
+                                </span>
+                              )}
+                              <span className="pill pill-re-review">Ready to verify</span>
+                            </div>
                           </div>
 
                           {item.note && (

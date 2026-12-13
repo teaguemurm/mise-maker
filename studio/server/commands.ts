@@ -3,8 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CommandResult } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
-import { resolveSafeFile } from './files.ts';
-import { type LedgerStateCache, recordLastVerify, rescanAssets } from './ledger.ts';
+import { type LedgerStateCache, promoteAssetOption, recordLastVerify, rescanAssets } from './ledger.ts';
 import { rebuildCreditsMarkdown } from './pipeline.ts';
 import { auditProjectParity, formatParityReport } from './sceneParity.ts';
 
@@ -163,22 +162,29 @@ export async function runAllowlistedCommand(
     if (!candidateRel || !targetRel) {
       throw Object.assign(new Error('Missing candidateRel or targetRel'), { statusCode: 400 });
     }
-    const candPath = resolveSafeFile(ctx, 'staging', candidateRel);
-    const targetPath = path.resolve(ctx.assetsDir, targetRel);
-    const realAssets = fs.realpathSync(ctx.assetsDir);
-    if (!targetPath.startsWith(realAssets + path.sep)) {
-      throw Object.assign(new Error('Target path escapes assets directory'), { statusCode: 403 });
-    }
-    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-    fs.copyFileSync(candPath, targetPath);
-    await rescanAssets(ctx, cache);
+    // Always keep approve: false on allowlisted studio action so MCP agents can never self-approve.
+    const res = await promoteAssetOption(ctx, cache, {
+      candidateRel,
+      targetRel,
+      approve: false,
+      cleanupUnchosen: Boolean(params.cleanupUnchosen),
+    });
+    const cleanSuffix =
+      res.cleanedFiles.length > 0
+        ? ` (cleaned ${res.cleanedFiles.length} staged file${res.cleanedFiles.length === 1 ? '' : 's'})`
+        : '';
     return {
       action,
       ok: true,
       exitCode: 0,
-      stdout: `Promoted ${candidateRel} → ${targetRel}`,
+      stdout: `Promoted ${res.candidateRel} → ${res.targetRel}${cleanSuffix}`,
       stderr: '',
       durationMs: Date.now() - t0,
+      extra: {
+        key: res.key,
+        cleanedFiles: res.cleanedFiles,
+        provenanceUpdated: res.provenanceUpdated,
+      },
     };
   }
 

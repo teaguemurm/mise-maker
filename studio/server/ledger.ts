@@ -8,18 +8,23 @@ import {
 import type {
   AgentFixMetadata,
   AssetItem,
+  AssetProposal,
+  AssetProposalOption,
   CaptureAnnotation,
   CaptureCropRect,
   CaptureReviewEntry,
   LastVerifyStatus,
   LevelPin,
+  ProvenanceEntry,
   ReviewLedger,
   ReviewStatus,
   SimpleReviewEntry,
   SystemCapabilities,
 } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
-import { scanAssetsNode } from './nodeAssetScanner.ts';
+import { resolveSafeFile } from './files.ts';
+import { classifyModality, scanAssetsNode } from './nodeAssetScanner.ts';
+import { upsertAssetProvenance } from './pipeline.ts';
 
 const VALID_CUSTOM_TAB_RE = /^[a-z0-9][a-z0-9-_]{0,48}$/;
 
@@ -251,6 +256,9 @@ export function updateAssetVerdict(
     prev.status = payload.status;
     if (payload.status !== 're-review') {
       delete prev.agent_fix;
+    }
+    if (payload.status === 'approved') {
+      delete prev.proposal;
     }
   }
   if (payload.tags !== undefined) prev.tags = Array.from(new Set(payload.tags.map((t) => t.trim()).filter(Boolean))).sort();
@@ -669,6 +677,7 @@ export interface OpenReviewQueueResult {
       target_tier?: string;
       winner_candidate?: string | null;
       agent_fix?: AgentFixMetadata;
+      proposal_options?: Array<{ index: number; candidateRel: string; label: string }>;
     }>;
     capture_reviews?: Array<{
       rel: string;
@@ -754,6 +763,16 @@ export function buildOpenReviewQueue(
       (status === 're-review' && includeReReview) ||
       (note && status !== 'approved' && status !== 'deferred' && status !== 're-review')
     ) {
+      const rawProposal = raw?.proposal as { options?: Array<{ candidateRel?: string; label?: string }> } | undefined;
+      const proposalOptions = Array.isArray(rawProposal?.options)
+        ? rawProposal.options
+            .filter((o) => typeof o?.candidateRel === 'string' && o.candidateRel.trim())
+            .map((o, idx) => ({
+              index: idx + 1,
+              candidateRel: String(o.candidateRel),
+              label: String(o.label || o.candidateRel),
+            }))
+        : undefined;
       openAssets.push({
         key,
         status,
@@ -764,6 +783,7 @@ export function buildOpenReviewQueue(
         winner_candidate:
           typeof raw?.winner_candidate === 'string' ? raw.winner_candidate : null,
         agent_fix: raw?.agent_fix as AgentFixMetadata | undefined,
+        ...(proposalOptions && proposalOptions.length > 0 ? { proposal_options: proposalOptions } : {}),
       });
     }
   }
@@ -1059,4 +1079,335 @@ export function markLedgerItemAddressed(
     updated.verification_capture_warning = `Capture '${cleanVerificationCapture}' was not found on disk under ${ctx.config.capturesDir}; verify the filename.`;
   }
   return { ledger: saved, updated };
+}
+
+export interface ProposeAssetOptionsPayload {
+  targetRel: string;
+  summary: string;
+  options: Array<{
+    candidateRel: string;
+    label?: string;
+    note?: string;
+    source?: string;
+    provenance?: Partial<ProvenanceEntry>;
+  }>;
+}
+
+function normalizeAssetTargetRel(raw: string): string {
+  const cleaned = String(raw || '')
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\/+/, '')
+    .replace(/^assets\//, '');
+  if (
+    !cleaned ||
+    cleaned.includes('\0') ||
+    cleaned.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')
+  ) {
+    throw Object.assign(new Error(`Invalid targetRel path: '${raw}'`), { statusCode: 400 });
+  }
+  return cleaned;
+}
+
+/**
+ * Registers 1–12 staged candidate options for an existing or brand-new canonical asset slot.
+ * Transitions open/new items to `re-review` and NEVER sets `approved` (Human Quality Gate).
+ */
+export async function proposeAssetOptions(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  payload: ProposeAssetOptionsPayload
+): Promise<{
+  ledger: ReviewLedger;
+  item: AssetItem | null;
+  key: string;
+  targetRel: string;
+  isNewAsset: boolean;
+  optionCount: number;
+  proposal: AssetProposal;
+}> {
+  if (!ctx.stagingDir) {
+    throw Object.assign(new Error('Staging directory (stagingDir) is not configured in studio.config.json'), {
+      statusCode: 400,
+    });
+  }
+  const targetRel = normalizeAssetTargetRel(payload.targetRel);
+  const summary = String(payload.summary || '').trim();
+  if (!summary) {
+    throw Object.assign(new Error('Missing proposal summary'), { statusCode: 400 });
+  }
+  if (!Array.isArray(payload.options) || payload.options.length === 0) {
+    throw Object.assign(new Error('Provide at least 1 option in options[]'), { statusCode: 400 });
+  }
+  if (payload.options.length > 12) {
+    throw Object.assign(new Error('At most 12 options can be proposed at once'), { statusCode: 400 });
+  }
+
+  const normalizedOptions: AssetProposalOption[] = [];
+  const seenRels = new Set<string>();
+  let inferredModality = classifyModality(path.extname(targetRel).toLowerCase());
+
+  for (const rawOpt of payload.options) {
+    const candidateRel = String(rawOpt?.candidateRel || '')
+      .trim()
+      .replace(/\\/g, '/')
+      .replace(/^\/+/, '')
+      .replace(/^assets\/_staging\//, '');
+    if (!candidateRel) {
+      throw Object.assign(new Error('Each option must specify a non-empty candidateRel'), { statusCode: 400 });
+    }
+    if (seenRels.has(candidateRel)) continue;
+
+    // Validate candidate exists strictly inside assets/_staging/
+    const resolvedCand = resolveSafeFile(ctx, 'staging', candidateRel);
+    const candModality = classifyModality(path.extname(resolvedCand).toLowerCase());
+    if (!candModality) {
+      throw Object.assign(
+        new Error(`Unsupported asset extension for staged candidate '${candidateRel}'`),
+        { statusCode: 400 }
+      );
+    }
+    if (!inferredModality) inferredModality = candModality;
+    seenRels.add(candidateRel);
+
+    const label =
+      typeof rawOpt.label === 'string' && rawOpt.label.trim()
+        ? rawOpt.label.trim()
+        : path.basename(candidateRel, path.extname(candidateRel));
+    const note = typeof rawOpt.note === 'string' && rawOpt.note.trim() ? rawOpt.note.trim() : undefined;
+    const source = typeof rawOpt.source === 'string' && rawOpt.source.trim() ? rawOpt.source.trim() : undefined;
+
+    let provenance: ProvenanceEntry | undefined;
+    if (rawOpt.provenance && typeof rawOpt.provenance === 'object') {
+      const p = rawOpt.provenance;
+      provenance = {
+        source_type: String(p.source_type || 'other'),
+        license: String(p.license || 'Unspecified'),
+        author: String(p.author || 'Unknown'),
+        pack_name: String(p.pack_name || ''),
+        source_url: String(p.source_url || ''),
+        attribution_required: Boolean(p.attribution_required),
+        ...(p.finish_mode ? { finish_mode: String(p.finish_mode) } : {}),
+      };
+    }
+
+    normalizedOptions.push({
+      candidateRel,
+      label,
+      ...(note ? { note } : {}),
+      ...(source ? { source } : {}),
+      ...(provenance ? { provenance } : {}),
+    });
+  }
+
+  if (normalizedOptions.length === 0) {
+    throw Object.assign(new Error('No valid options remained after validation'), { statusCode: 400 });
+  }
+
+  const now = new Date().toISOString();
+  const key = `assets/${targetRel}`;
+  const canonicalPath = path.resolve(ctx.assetsDir, targetRel);
+  const isNewAsset = !fs.existsSync(canonicalPath);
+
+  const proposal: AssetProposal = {
+    summary,
+    proposed_at: now,
+    options: normalizedOptions,
+  };
+  const agentFix: AgentFixMetadata = {
+    summary,
+    addressed_at: now,
+  };
+
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  const prev = (ledger.assets[key] || {
+    sha256: '',
+    modality: inferredModality || 'visual',
+    status: 're-review',
+    tags: [],
+    note: '',
+    target_tier: '',
+    winner_candidate: null,
+    previous_notes: [],
+  }) as Record<string, unknown>;
+
+  const prevStatus = String(prev.status || 'unreviewed');
+  const prevNote = typeof prev.note === 'string' ? prev.note : '';
+  const prevTags = Array.isArray(prev.tags) ? (prev.tags as string[]) : [];
+  const prevNotes = Array.isArray(prev.previous_notes)
+    ? ([...(prev.previous_notes as Array<Record<string, unknown>>)])
+    : [];
+
+  // Archive prior agent-directed critique when transitioning edit/redo -> re-review
+  if ((prevStatus === 'edit' || prevStatus === 'redo') && (prevNote.trim() || prevTags.length > 0)) {
+    prevNotes.push({
+      status: prevStatus,
+      tags: [...prevTags],
+      note: prevNote,
+      target_tier: typeof prev.target_tier === 'string' ? prev.target_tier : '',
+      updated_at: typeof prev.updated_at === 'string' ? prev.updated_at : now,
+    });
+    prev.note = '';
+  }
+
+  prev.modality = prev.modality || inferredModality || 'visual';
+  prev.status = 're-review';
+  prev.proposal = proposal;
+  prev.agent_fix = agentFix;
+  prev.previous_notes = prevNotes;
+  prev.updated_at = now;
+  ledger.assets[key] = prev;
+
+  writeLedgerAtomic(ctx.ledgerPath, ledger);
+  const scanned = await rescanAssets(ctx, cache);
+  const item = scanned.items.find((i) => i.key === key) || null;
+  return {
+    ledger: scanned.ledger,
+    item,
+    key,
+    targetRel,
+    isNewAsset,
+    optionCount: normalizedOptions.length,
+    proposal,
+  };
+}
+
+export interface PromoteAssetOptionPayload {
+  key?: string;
+  candidateRel: string;
+  targetRel: string;
+  /** Human-only studio UI option; agents calling promote-seed always pass false. */
+  approve?: boolean;
+  /** Remove staged candidate files belonging to this asset after promoting. */
+  cleanupUnchosen?: boolean;
+}
+
+/**
+ * Promotes a winning staged candidate from `assets/_staging/` into canonical `assets/`,
+ * optionally merges option provenance into `assets/provenance.json`, cleans up staging copies,
+ * clears the active proposal, and rescans assets.
+ */
+export async function promoteAssetOption(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  payload: PromoteAssetOptionPayload
+): Promise<{
+  ledger: ReviewLedger;
+  items: AssetItem[];
+  key: string;
+  targetRel: string;
+  candidateRel: string;
+  approved: boolean;
+  cleanedFiles: string[];
+  provenanceUpdated: boolean;
+}> {
+  const candidateRel = String(payload.candidateRel || '')
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\/+/, '')
+    .replace(/^assets\/_staging\//, '');
+  if (!candidateRel) {
+    throw Object.assign(new Error('Missing candidateRel'), { statusCode: 400 });
+  }
+  const targetRel = normalizeAssetTargetRel(payload.targetRel);
+  const candPath = resolveSafeFile(ctx, 'staging', candidateRel);
+
+  fs.mkdirSync(ctx.assetsDir, { recursive: true });
+  const realAssets = fs.realpathSync(ctx.assetsDir);
+  const targetPath = path.resolve(realAssets, targetRel);
+  if (targetPath !== realAssets && !targetPath.startsWith(realAssets + path.sep)) {
+    throw Object.assign(new Error('Target path escapes assets directory'), { statusCode: 403 });
+  }
+
+  const key = payload.key?.trim() || `assets/${targetRel}`;
+  const preLedger = readLedgerSync(ctx.ledgerPath);
+  const prevEntry = preLedger.assets[key] as Record<string, unknown> | undefined;
+  const prevProposal = prevEntry?.proposal as AssetProposal | undefined;
+
+  // Collect candidate rels for optional cleanup and find matching option provenance
+  const existingItem = cache.items.find((i) => i.key === key || i.rel === targetRel);
+  const cleanupRels = new Set<string>([candidateRel]);
+  let matchedProvenance: ProvenanceEntry | undefined;
+
+  if (prevProposal?.options) {
+    for (const opt of prevProposal.options) {
+      cleanupRels.add(opt.candidateRel);
+      if (opt.candidateRel === candidateRel && opt.provenance) {
+        matchedProvenance = opt.provenance;
+      }
+    }
+  }
+  if (existingItem?.candidates) {
+    for (const cand of existingItem.candidates) {
+      cleanupRels.add(cand.rel);
+      if (cand.rel === candidateRel && !matchedProvenance && cand.provenance) {
+        matchedProvenance = cand.provenance;
+      }
+    }
+  }
+
+  // Copy winning candidate to canonical assets/
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+  fs.copyFileSync(candPath, targetPath);
+
+  let provenanceUpdated = false;
+  if (matchedProvenance) {
+    upsertAssetProvenance(ctx, targetRel, matchedProvenance);
+    provenanceUpdated = true;
+  }
+
+  // Optional staging cleanup (strictly inside assets/_staging/)
+  const cleanedFiles: string[] = [];
+  if (payload.cleanupUnchosen && ctx.stagingDir) {
+    for (const relToClean of cleanupRels) {
+      try {
+        const safePath = resolveSafeFile(ctx, 'staging', relToClean);
+        fs.unlinkSync(safePath);
+        cleanedFiles.push(relToClean);
+      } catch {
+        // Ignore already-deleted or invalid staging entries
+      }
+    }
+  }
+
+  // Update ledger before rescan so rescan picks up the new SHA-256 and target status cleanly
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  const now = new Date().toISOString();
+  const modality = classifyModality(path.extname(targetRel).toLowerCase()) || 'visual';
+  const entry = (ledger.assets[key] || {
+    sha256: '',
+    modality,
+    status: 're-review',
+    tags: [],
+    note: '',
+    target_tier: '',
+    winner_candidate: null,
+    previous_notes: [],
+  }) as Record<string, unknown>;
+
+  delete entry.proposal;
+  entry.winner_candidate = null;
+  if (payload.approve) {
+    entry.status = 'approved';
+    delete entry.agent_fix;
+  } else {
+    entry.status = 're-review';
+  }
+  // Clear old sha256 so scanAssetsNode writes the promoted file's fresh digest without re-flipping approved -> re-review
+  entry.sha256 = '';
+  entry.updated_at = now;
+  ledger.assets[key] = entry;
+  writeLedgerAtomic(ctx.ledgerPath, ledger);
+
+  const scanned = await rescanAssets(ctx, cache);
+  return {
+    ledger: scanned.ledger,
+    items: scanned.items,
+    key,
+    targetRel,
+    candidateRel,
+    approved: Boolean(payload.approve),
+    cleanedFiles,
+    provenanceUpdated,
+  };
 }

@@ -29,11 +29,28 @@ export interface PreviousNote {
   updated_at: string;
 }
 
+export interface AssetProposalOption {
+  candidateRel: string;
+  label: string;
+  note?: string;
+  source?: string;
+  provenance?: ProvenanceEntry;
+}
+
+export interface AssetProposal {
+  summary: string;
+  proposed_at: string;
+  options: AssetProposalOption[];
+}
+
 export interface StagingCandidate {
   key: string;
   slot: string;
   rel: string;
   label: string;
+  note?: string;
+  source?: string;
+  provenance?: ProvenanceEntry;
   meta: Record<string, unknown>;
 }
 
@@ -58,6 +75,9 @@ export interface AssetItem {
   raw_rel: string | null;
   meta: Record<string, unknown>;
   candidates?: StagingCandidate[];
+  proposal?: AssetProposal | null;
+  /** True when an agent proposed options for a canonical path that does not yet exist in assets/. */
+  is_new_proposal?: boolean;
 }
 
 export interface AgentFixMetadata {

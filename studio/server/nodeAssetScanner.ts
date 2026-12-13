@@ -5,14 +5,18 @@ import path from 'node:path';
 import type {
   AssetItem,
   AssetModality,
+  AssetProposal,
+  AssetProposalOption,
   LocalLibraryAssetEntry,
   LocalLibraryInventory,
   PreviousNote,
+  ProvenanceEntry,
   ReviewLedger,
   ReviewStatus,
   StagingCandidate,
 } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
+import { resolveSafeFile } from './files.ts';
 import { readLedgerSync, writeLedgerAtomic } from './ledger.ts';
 import { readGltfStats } from './perf.ts';
 
@@ -251,25 +255,139 @@ function collectFiles(rootDir: string, maxFiles = 5000): string[] {
   return results;
 }
 
+export function readAssetFileMeta(fullPath: string, modality: AssetModality): Record<string, unknown> {
+  const ext = path.extname(fullPath).toLowerCase();
+  const stat = fs.statSync(fullPath);
+  const meta: Record<string, unknown> = {
+    size_bytes: stat.size,
+    ext: ext.slice(1),
+    scanner: 'node-builtin',
+  };
+  if (modality === 'visual') {
+    const dims = readImageDimensions(fullPath);
+    if (dims) {
+      meta.width = dims.width;
+      meta.height = dims.height;
+    }
+  } else if (modality === 'audio') {
+    const wav = readWavMetadata(fullPath);
+    if (wav) {
+      meta.duration_sec = wav.duration_sec;
+      meta.sample_rate = wav.sample_rate;
+      meta.channels = wav.channels;
+      meta.bits_per_sample = wav.bits_per_sample;
+      meta.peak_db = wav.peak_db;
+    }
+  } else if (modality === 'model') {
+    const stats = readGltfStats(fullPath);
+    if (stats) {
+      meta.triangles = stats.triangleCount;
+      meta.nodes = stats.nodeCount;
+      meta.meshes = stats.meshCount;
+    }
+    const bbCandidate = fullPath.replace(/\.(glb|gltf)$/i, '.bbmodel');
+    meta.has_bbmodel = fs.existsSync(bbCandidate);
+  }
+  return meta;
+}
+
+function parseAssetProposal(raw: unknown): AssetProposal | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (!Array.isArray(obj.options) || obj.options.length === 0) return null;
+  const options: AssetProposalOption[] = [];
+  for (const entry of obj.options) {
+    if (!entry || typeof entry !== 'object') continue;
+    const o = entry as Record<string, unknown>;
+    const candidateRel = typeof o.candidateRel === 'string' ? o.candidateRel.trim() : '';
+    if (!candidateRel) continue;
+    const label =
+      typeof o.label === 'string' && o.label.trim()
+        ? o.label.trim()
+        : path.basename(candidateRel, path.extname(candidateRel));
+    options.push({
+      candidateRel,
+      label,
+      ...(typeof o.note === 'string' && o.note.trim() ? { note: o.note.trim() } : {}),
+      ...(typeof o.source === 'string' && o.source.trim() ? { source: o.source.trim() } : {}),
+      ...(o.provenance && typeof o.provenance === 'object'
+        ? { provenance: o.provenance as ProvenanceEntry }
+        : {}),
+    });
+  }
+  if (options.length === 0) return null;
+  return {
+    summary: typeof obj.summary === 'string' ? obj.summary : '',
+    proposed_at: typeof obj.proposed_at === 'string' ? obj.proposed_at : '',
+    options,
+  };
+}
+
+function resolveProposalCandidates(
+  ctx: ResolvedStudioContext,
+  proposal: AssetProposal | null,
+  stemCandidates?: StagingCandidate[]
+): StagingCandidate[] {
+  const merged: StagingCandidate[] = [];
+  const seen = new Set<string>();
+
+  if (proposal) {
+    for (const opt of proposal.options) {
+      const cleanRel = opt.candidateRel.replace(/\\/g, '/').replace(/^\/+/, '');
+      if (!cleanRel || seen.has(cleanRel)) continue;
+      let fullPath: string;
+      try {
+        fullPath = resolveSafeFile(ctx, 'staging', cleanRel);
+      } catch {
+        continue;
+      }
+      const ext = path.extname(fullPath).toLowerCase();
+      const mod = classifyModality(ext);
+      if (!mod) continue;
+      seen.add(cleanRel);
+      merged.push({
+        key: `staging:${cleanRel}`,
+        slot: 'staging',
+        rel: cleanRel,
+        label: opt.label,
+        ...(opt.note ? { note: opt.note } : {}),
+        ...(opt.source ? { source: opt.source } : {}),
+        ...(opt.provenance ? { provenance: opt.provenance } : {}),
+        meta: readAssetFileMeta(fullPath, mod),
+      });
+    }
+  }
+
+  if (stemCandidates) {
+    for (const cand of stemCandidates) {
+      if (seen.has(cand.rel)) continue;
+      seen.add(cand.rel);
+      merged.push(cand);
+    }
+  }
+
+  return merged;
+}
+
 function scanStagingCandidates(stagingDir: string | null): Map<string, StagingCandidate[]> {
   const byStem = new Map<string, StagingCandidate[]>();
   if (!stagingDir || !fs.existsSync(stagingDir)) return byStem;
   const files = collectFiles(stagingDir, 1000);
   for (const full of files) {
     const ext = path.extname(full).toLowerCase();
-    if (!classifyModality(ext)) continue;
+    const modality = classifyModality(ext);
+    if (!modality) continue;
     const rel = path.relative(stagingDir, full).replace(/\\/g, '/');
     const base = path.basename(full, ext);
     // Group candidates like `sword_v1`, `sword_seed1`, `sword__c1` under base stem `sword`
     const stem = base.replace(/(_seed\d+|_c\d+|_v\d+|_\d+)$/i, '') || base;
-    const stat = fs.statSync(full);
     const list = byStem.get(stem) || [];
     list.push({
       key: `staging:${rel}`,
       slot: 'staging',
       rel,
       label: base,
-      meta: { size_bytes: stat.size },
+      meta: readAssetFileMeta(full, modality),
     });
     byStem.set(stem, list);
   }
@@ -280,6 +398,7 @@ function scanStagingCandidates(stagingDir: string | null): Map<string, StagingCa
  * Pure-Node fallback asset scanner matching tools/asset_review.py scan-json semantics:
  * - Walks ctx.assetsDir for visual/audio/model assets
  * - Computes SHA-256 and preserves verdicts / flips changed files to `re-review` with `previous_notes`
+ * - Merges structured agent proposals (including brand-new proposal-only slots) with staging candidates
  * - Persists docs/review_ledger.json atomically
  */
 export function scanAssetsNode(ctx: ResolvedStudioContext): { ledger: ReviewLedger; items: AssetItem[] } {
@@ -288,6 +407,7 @@ export function scanAssetsNode(ctx: ResolvedStudioContext): { ledger: ReviewLedg
   const files = collectFiles(ctx.assetsDir);
   const stagingByStem = scanStagingCandidates(ctx.stagingDir);
   const items: AssetItem[] = [];
+  const seenKeys = new Set<string>();
   let ledgerDirty = false;
 
   for (const fullPath of files) {
@@ -297,7 +417,7 @@ export function scanAssetsNode(ctx: ResolvedStudioContext): { ledger: ReviewLedg
 
     const rel = path.relative(ctx.assetsDir, fullPath).replace(/\\/g, '/');
     const key = `assets/${rel}`;
-    const stat = fs.statSync(fullPath);
+    seenKeys.add(key);
     const digest = sha256File(fullPath);
 
     const relParts = rel.split('/');
@@ -314,6 +434,9 @@ export function scanAssetsNode(ctx: ResolvedStudioContext): { ledger: ReviewLedg
     const previousNotes: PreviousNote[] = Array.isArray(prevRaw?.previous_notes)
       ? ([...(prevRaw.previous_notes as PreviousNote[])])
       : [];
+    const proposal = parseAssetProposal(prevRaw?.proposal);
+    const agentFix =
+      prevRaw?.agent_fix && typeof prevRaw.agent_fix === 'object' ? prevRaw.agent_fix : undefined;
     let updatedAt = typeof prevRaw?.updated_at === 'string' ? prevRaw.updated_at : now;
 
     const prevSha = typeof prevRaw?.sha256 === 'string' ? prevRaw.sha256 : '';
@@ -347,41 +470,13 @@ export function scanAssetsNode(ctx: ResolvedStudioContext): { ledger: ReviewLedg
       target_tier: targetTier,
       winner_candidate: winnerCandidate,
       previous_notes: previousNotes,
+      ...(agentFix ? { agent_fix: agentFix } : {}),
+      ...(proposal ? { proposal } : {}),
       updated_at: updatedAt,
     };
 
-    const meta: Record<string, unknown> = {
-      size_bytes: stat.size,
-      ext: ext.slice(1),
-      scanner: 'node-builtin',
-    };
-    if (modality === 'visual') {
-      const dims = readImageDimensions(fullPath);
-      if (dims) {
-        meta.width = dims.width;
-        meta.height = dims.height;
-      }
-    } else if (modality === 'audio') {
-      const wav = readWavMetadata(fullPath);
-      if (wav) {
-        meta.duration_sec = wav.duration_sec;
-        meta.sample_rate = wav.sample_rate;
-        meta.channels = wav.channels;
-        meta.bits_per_sample = wav.bits_per_sample;
-        meta.peak_db = wav.peak_db;
-      }
-    } else if (modality === 'model') {
-      const stats = readGltfStats(fullPath);
-      if (stats) {
-        meta.triangles = stats.triangleCount;
-        meta.nodes = stats.nodeCount;
-        meta.meshes = stats.meshCount;
-      }
-      const bbCandidate = fullPath.replace(/\.(glb|gltf)$/i, '.bbmodel');
-      meta.has_bbmodel = fs.existsSync(bbCandidate);
-    }
-
-    const candidates = stagingByStem.get(stem);
+    const meta = readAssetFileMeta(fullPath, modality);
+    const candidates = resolveProposalCandidates(ctx, proposal, stagingByStem.get(stem));
     items.push({
       key,
       rel,
@@ -402,9 +497,68 @@ export function scanAssetsNode(ctx: ResolvedStudioContext): { ledger: ReviewLedg
       warnings: [],
       raw_rel: null,
       meta,
-      ...(candidates && candidates.length > 0 ? { candidates } : {}),
+      ...(proposal ? { proposal } : {}),
+      ...(candidates.length > 0 ? { candidates } : {}),
     });
   }
+
+  // Emit brand-new proposal-only slots whose canonical target file does not yet exist under assets/
+  for (const [key, rawEntry] of Object.entries(ledger.assets || {})) {
+    if (seenKeys.has(key)) continue;
+    const prevRaw = rawEntry as Record<string, unknown> | undefined;
+    const proposal = parseAssetProposal(prevRaw?.proposal);
+    if (!proposal) continue;
+
+    const candidates = resolveProposalCandidates(ctx, proposal);
+    if (candidates.length === 0) continue;
+
+    const rel = key.replace(/^assets\//, '');
+    const extFromRel = path.extname(rel).toLowerCase();
+    const firstCandExt = path.extname(candidates[0].rel).toLowerCase();
+    const modality: AssetModality =
+      classifyModality(extFromRel) ||
+      classifyModality(firstCandExt) ||
+      ((prevRaw?.modality as AssetModality) || 'visual');
+    const relParts = rel.split('/');
+    const category = relParts.length > 1 ? relParts[0] : modality;
+    const status: ReviewStatus = (prevRaw?.status as ReviewStatus) || 're-review';
+    const tags = Array.isArray(prevRaw?.tags) ? (prevRaw.tags as string[]) : [];
+    const note = typeof prevRaw?.note === 'string' ? prevRaw.note : '';
+    const targetTier = typeof prevRaw?.target_tier === 'string' ? prevRaw.target_tier : '';
+    const winnerCandidate =
+      typeof prevRaw?.winner_candidate === 'string' ? prevRaw.winner_candidate : null;
+    const previousNotes: PreviousNote[] = Array.isArray(prevRaw?.previous_notes)
+      ? ([...(prevRaw.previous_notes as PreviousNote[])])
+      : [];
+    const updatedAt = typeof prevRaw?.updated_at === 'string' ? prevRaw.updated_at : now;
+
+    items.push({
+      key,
+      rel,
+      slot: 'staging',
+      modality,
+      category,
+      status,
+      tags,
+      note,
+      target_tier: targetTier,
+      winner_candidate: winnerCandidate,
+      previous_notes: previousNotes,
+      updated_at: updatedAt,
+      sha256: '',
+      git_changed: false,
+      ref_count: 0,
+      refs: [],
+      warnings: [],
+      raw_rel: null,
+      meta: { ...(candidates[0].meta || {}) },
+      proposal,
+      candidates,
+      is_new_proposal: true,
+    });
+  }
+
+  items.sort((a, b) => a.key.localeCompare(b.key));
 
   const savedLedger =
     ledgerDirty || !fs.existsSync(ctx.ledgerPath)

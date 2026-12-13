@@ -86,6 +86,7 @@ export const MCP_TOOL_NAMES = [
   'review_get_queue',
   'review_inspect_capture',
   'review_mark_addressed',
+  'asset_propose_options',
   'game_control',
   'capture_snap',
   'game_live_rpc',
@@ -350,6 +351,89 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         verifyResult = { ok: vr.ok, exitCode: vr.exitCode, summary };
       }
       return jsonText({ ok: true, ...res, ...(verifyResult ? { verify: verifyResult } : {}) });
+    },
+  });
+
+  // 5b. asset_propose_options
+  server.registerTool({
+    name: 'asset_propose_options',
+    description:
+      'Propose 1–12 staged candidate options (previously written under `assets/_staging/`) for an existing asset replacement or a brand-new asset slot. Transitions the asset to `re-review` so the human can compare options side-by-side in the Assets workspace and pick a winner. Agents can NEVER self-approve.',
+    inputSchema: {
+      type: 'object',
+      required: ['targetRel', 'summary', 'options'],
+      properties: {
+        targetRel: {
+          type: 'string',
+          description:
+            'Canonical target path relative to `assets/` (e.g. `sprites/hero_knight.png`, `sfx/sword_clash.wav`, `models/torch.glb`). Works for both existing assets and brand-new asset slots not yet on disk.',
+        },
+        summary: {
+          type: 'string',
+          description: 'Concise overview of what differs across the proposed options.',
+        },
+        options: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 12,
+          description: 'Staged candidate options inside `assets/_staging/` to present to the user.',
+          items: {
+            type: 'object',
+            required: ['candidateRel'],
+            properties: {
+              candidateRel: {
+                type: 'string',
+                description: 'Relative file path inside `assets/_staging/` (must already exist on disk).',
+              },
+              label: {
+                type: 'string',
+                description: 'Short human-readable option title (e.g. "Crimson Cloak").',
+              },
+              note: {
+                type: 'string',
+                description: 'Brief rationale explaining what makes this option distinct.',
+              },
+              source: {
+                type: 'string',
+                description: 'Optional compact source/seed label (e.g. "AI Fast · seed 4012" or "CC0 Kenney").',
+              },
+              provenance: {
+                type: 'object',
+                description:
+                  'Optional provenance entry automatically merged into `assets/provenance.json` when the user picks this option.',
+                properties: {
+                  source_type: { type: 'string' },
+                  license: { type: 'string' },
+                  author: { type: 'string' },
+                  pack_name: { type: 'string' },
+                  source_url: { type: 'string' },
+                  attribution_required: { type: 'boolean' },
+                  finish_mode: { type: 'string' },
+                },
+              },
+            },
+            additionalProperties: false,
+          },
+        },
+      },
+      additionalProperties: false,
+    },
+    handler: async (args) => {
+      const options = Array.isArray(args.options)
+        ? (args.options as Array<{
+            candidateRel: string;
+            label?: string;
+            note?: string;
+            source?: string;
+            provenance?: Record<string, unknown>;
+          }>)
+        : [];
+      const res = await backend.proposeAssetOptions({
+        targetRel: String(args.targetRel || ''),
+        summary: String(args.summary || ''),
+        options,
+      });
+      return jsonText({ ok: true, ...res });
     },
   });
 
@@ -944,7 +1028,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
                 `2. Call \`review_get_queue({ section: "${section}" })\` and read every open item carefully. Remember Feedback-for-Agent semantics: translate critiques into concrete code, data, or positive asset specifications.`,
                 '3. For any open `capture_reviews`, call `review_inspect_capture` so you visually inspect the cropped PNGs and world/camera/entity metadata.',
                 '4. For any `custom_reviews`, call `custom_tabs_inspect` on that tab to read its `tabMeta.mcp.llmGuidance`, linked `dataFiles`, and any `_<tabId>.mcp.ts` computed summary.',
-                '5. Before sourcing/generating assets, call `pipeline_get_rules` and strictly obey `pipeline.config.json`.',
+                '5. Before sourcing/generating assets, call `pipeline_get_rules` and strictly obey `pipeline.config.json`. When pitching multiple art/SFX/3D takes (for replacements or brand-new assets), stage candidate files under `assets/_staging/` and call `asset_propose_options` so the human can compare and pick a winner in Mise Maker.',
                 '6. Apply fixes inside the game repo (using `game_data` for RON/JSON validation where appropriate).',
                 '7. Verify with `run_studio_action({ action: "linter" })` (and `rescan`, `simulate`, `benchmark`, or `capture_snap` where relevant).',
                 '8. Call `review_mark_addressed` on each fixed item with a concise `summary` (and optional `verificationCapture`). Never attempt to approve human verdicts.',

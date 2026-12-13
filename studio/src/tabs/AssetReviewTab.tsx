@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AssetOptionsStage } from '../design/AssetOptionsStage.tsx';
 import { BACKDROP_ORDER, CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
@@ -8,7 +9,7 @@ import { SplitInspector } from '../design/SplitInspector.tsx';
 import { useHotkeys } from '../design/useHotkeys.ts';
 import { VerdictPanel } from '../design/VerdictPanel.tsx';
 import { formatReviewStatus } from '../shared/reviewLabels.ts';
-import type { AssetItem, CommandResult, ReviewStatus } from '../shared/types.ts';
+import type { AssetItem, ReviewStatus, StagingCandidate } from '../shared/types.ts';
 import type { StudioTabContext } from './registry.ts';
 
 const Model3DPreview = React.lazy(() =>
@@ -17,15 +18,13 @@ const Model3DPreview = React.lazy(() =>
 
 const AudioPlayerStage: React.FC<{
   item: AssetItem;
-  onSelectWinner: (candRel: string) => void;
-  onPromoteSeed: (candRel: string, targetRel: string) => Promise<CommandResult>;
-  onCandidateContextMenu?: (e: React.MouseEvent, candRel: string, candLabel: string) => void;
+  overrideSlot?: string;
+  overrideRel?: string;
+  overrideTitle?: string;
   onDecodedAudioMeta?: (meta: { duration_sec: number; sample_rate: number; channels: number; peak_db: number }) => void;
-}> = ({ item, onSelectWinner, onPromoteSeed, onCandidateContextMenu, onDecodedAudioMeta }) => {
-  const candidates = item.candidates && item.candidates.length > 0 ? item.candidates : null;
-  const [activeCandIdx, setActiveCandIdx] = useState(0);
-  const activeSlot = candidates ? candidates[activeCandIdx]?.slot || 'staging' : item.slot;
-  const activeRel = candidates ? candidates[activeCandIdx]?.rel || item.rel : item.rel;
+}> = ({ item, overrideSlot, overrideRel, overrideTitle, onDecodedAudioMeta }) => {
+  const activeSlot = overrideSlot || item.slot;
+  const activeRel = overrideRel || item.rel;
   const fileUrl = `/api/files/${encodeURIComponent(activeSlot)}/${activeRel
     .split('/')
     .map(encodeURIComponent)
@@ -44,7 +43,6 @@ const AudioPlayerStage: React.FC<{
   const [loop, setLoop] = useState(false);
   const [pitch, setPitch] = useState(1.0);
   const [progress, setProgress] = useState(0);
-  const [promoting, setPromoting] = useState(false);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
   const bufferRef = useRef<AudioBuffer | null>(null);
@@ -68,10 +66,6 @@ const AudioPlayerStage: React.FC<{
     cancelAnimationFrame(rafRef.current);
     setPlaying(false);
   }, []);
-
-  useEffect(() => {
-    setActiveCandIdx(0);
-  }, [item.key]);
 
   // Decode AudioBuffer in-browser via Web Audio API for waveform peaks + pitch-shifted stress testing
   useEffect(() => {
@@ -199,20 +193,21 @@ const AudioPlayerStage: React.FC<{
     l: () => setLoop((v) => !v),
   });
 
-  // Render waveform canvas
+  // Render waveform canvas (warm neutral stone + Canary Gold played bars — zero cyan)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+    const isLight = document.documentElement.getAttribute('data-theme') === 'light';
     const w = canvas.width;
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = '#0c0f15';
+    ctx.fillStyle = isLight ? '#e5ddd0' : '#100f0e';
     ctx.fillRect(0, 0, w, h);
 
     // Center baseline
-    ctx.strokeStyle = '#252c39';
+    ctx.strokeStyle = isLight ? 'rgba(23,22,20,0.12)' : 'rgba(244,239,230,0.08)';
     ctx.beginPath();
     ctx.moveTo(0, h / 2);
     ctx.lineTo(w, h / 2);
@@ -221,17 +216,19 @@ const AudioPlayerStage: React.FC<{
     const peaks = waveform.length > 0 ? waveform : new Array(120).fill(0.05);
     const barW = w / peaks.length;
     const playX = progress * w;
+    const playedColor = isLight ? '#e6ac14' : '#f4c430';
+    const unplayedColor = isLight ? '#9e9588' : '#5e5952';
 
     for (let i = 0; i < peaks.length; i++) {
       const amp = Math.max(0.03, Math.min(1, Number(peaks[i]) || 0));
       const bh = amp * (h * 0.84);
       const x = i * barW;
-      ctx.fillStyle = x <= playX ? '#f4c430' : '#4ecdc4';
+      ctx.fillStyle = x <= playX ? playedColor : unplayedColor;
       ctx.fillRect(x, (h - bh) / 2, Math.max(1.5, barW - 1), bh);
     }
 
     // Playhead
-    ctx.strokeStyle = '#ffffff';
+    ctx.strokeStyle = isLight ? '#171614' : '#f4efe6';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(playX, 0);
@@ -250,11 +247,11 @@ const AudioPlayerStage: React.FC<{
     <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 16, height: '100%', overflow: 'auto' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
         <div>
-          <strong style={{ fontSize: 15 }}>{item.key}</strong>
+          <strong style={{ fontSize: 15 }}>{overrideTitle || item.key}</strong>
           <div className="mono" style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 2 }}>
-            {duration.toFixed(2)}s • {String(item.meta?.sample_rate ?? decodedMeta.sample_rate ?? '—')} Hz •{' '}
-            {String(item.meta?.channels ?? decodedMeta.channels ?? '—')}ch • Peak{' '}
-            {String(item.meta?.peak_db ?? decodedMeta.peak_db ?? '—')} dB
+            {duration.toFixed(2)}s • {String(decodedMeta.sample_rate ?? item.meta?.sample_rate ?? '—')} Hz •{' '}
+            {String(decodedMeta.channels ?? item.meta?.channels ?? '—')}ch • Peak{' '}
+            {String(decodedMeta.peak_db ?? item.meta?.peak_db ?? '—')} dB
           </div>
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
@@ -267,65 +264,13 @@ const AudioPlayerStage: React.FC<{
         </div>
       </div>
 
-      {/* Multi-Seed Staging Candidate Selector */}
-      {candidates && (
-        <div
-          style={{
-            padding: 10,
-            background: 'var(--bg-panel)',
-            border: '1px solid var(--border-subtle)',
-            borderRadius: 'var(--radius-md)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 10,
-            flexWrap: 'wrap',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <span className="section-heading">
-              Multi-seed candidates
-            </span>
-            {candidates.map((c, idx) => (
-              <button
-                key={c.key}
-                className={idx === activeCandIdx ? 'active' : ''}
-                onClick={() => {
-                  setActiveCandIdx(idx);
-                  onSelectWinner(c.rel);
-                }}
-                onContextMenu={(e) => onCandidateContextMenu?.(e, c.rel, c.label)}
-              >
-                {c.label} {item.winner_candidate === c.rel ? '★' : ''}
-              </button>
-            ))}
-          </div>
-          <button
-            disabled={promoting}
-            onClick={async () => {
-              const cand = candidates[activeCandIdx];
-              if (!cand) return;
-              setPromoting(true);
-              try {
-                const targetRel = `audio/${cand.rel.replace(/_c\d+(?=\.[^.]+$)/i, '')}`;
-                await onPromoteSeed(cand.rel, targetRel);
-              } finally {
-                setPromoting(false);
-              }
-            }}
-          >
-            {promoting ? 'Promoting…' : 'Promote Selected Audio Seed'}
-          </button>
-        </div>
-      )}
-
       {/* Interactive Scrubbing Waveform */}
       <div
         style={{
           border: '1px solid var(--border-strong)',
           borderRadius: 'var(--radius-md)',
           overflow: 'hidden',
-          background: '#0c0f15',
+          background: 'var(--bg-input)',
         }}
       >
         <canvas
@@ -434,13 +379,21 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
   const [liveModelStatsByKey, setLiveModelStatsByKey] = useState<
     Record<string, { triangles: number; nodes: number }>
   >({});
-  const [statusFilter, setStatusFilter] = useState<'all' | 're-review' | 'agent' | 'unreviewed' | 'approved'>('all');
+  const [statusFilter, setStatusFilter] = useState<
+    'all' | 'options' | 're-review' | 'agent' | 'unreviewed' | 'approved'
+  >('all');
   const [selectedKey, setSelectedKey] = useState<string>('');
+  const [optionsViewMode, setOptionsViewMode] = useState<'grid' | 'focus'>('grid');
+  const [activeOptionIdx, setActiveOptionIdx] = useState<number>(0);
+  const [cleanupUnchosen, setCleanupUnchosen] = useState<boolean>(true);
+  const [promoting, setPromoting] = useState<boolean>(false);
+  const [promoteFeedback, setPromoteFeedback] = useState<{ kind: 'approved' | 'edit'; text: string } | null>(null);
   const [backdrop, setBackdrop] = useState<StageBackdrop>('checker');
   const [zoom, setZoom] = useState(4);
   const [tilePreview, setTilePreview] = useState(false);
   const [showRaw, setShowRaw] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [lightboxOverride, setLightboxOverride] = useState<{ url: string; title: string } | null>(null);
   const [dragOverImport, setDragOverImport] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importMsg, setImportMsg] = useState<string | null>(null);
@@ -520,6 +473,7 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
     const q = search.trim().toLowerCase();
     return ledgerApi.items.filter((it) => {
       if (modalityFilter !== 'all' && it.modality !== modalityFilter) return false;
+      if (statusFilter === 'options' && !(it.candidates && it.candidates.length > 0)) return false;
       if (statusFilter === 're-review' && it.status !== 're-review') return false;
       if (statusFilter === 'agent' && it.status !== 'redo' && it.status !== 'edit') return false;
       if (statusFilter === 'unreviewed' && it.status !== 'unreviewed') return false;
@@ -530,17 +484,19 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
   }, [ledgerApi.items, modalityFilter, statusFilter, search]);
 
   const statusCounts = useMemo(() => {
+    let options = 0;
     let reReview = 0;
     let agent = 0;
     let unreviewed = 0;
     let approved = 0;
     for (const it of ledgerApi.items) {
+      if (it.candidates && it.candidates.length > 0) options += 1;
       if (it.status === 're-review') reReview += 1;
       else if (it.status === 'edit' || it.status === 'redo') agent += 1;
       else if (it.status === 'unreviewed') unreviewed += 1;
       else if (it.status === 'approved') approved += 1;
     }
-    return { reReview, agent, unreviewed, approved };
+    return { options, reReview, agent, unreviewed, approved };
   }, [ledgerApi.items]);
 
   useEffect(() => {
@@ -562,6 +518,9 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
 
   useEffect(() => {
     setShowRaw(false);
+    setOptionsViewMode('grid');
+    setActiveOptionIdx(0);
+    setLightboxOverride(null);
     const w = Number(selected?.meta?.width || 0);
     if (w >= 160) setZoom(2);
     else if (w > 0) setZoom(4);
@@ -600,6 +559,74 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
     [selected, ledgerApi, focusNotes]
   );
 
+  const selectedCandidates = selected?.candidates && selected.candidates.length > 0 ? selected.candidates : null;
+  const clampedOptionIdx =
+    selectedCandidates
+      ? activeOptionIdx === -1 && !selected?.is_new_proposal
+        ? -1
+        : Math.max(0, Math.min(selectedCandidates.length - 1, activeOptionIdx < 0 ? 0 : activeOptionIdx))
+      : -1;
+  const activeCandidate =
+    selectedCandidates && clampedOptionIdx >= 0 ? selectedCandidates[clampedOptionIdx] : null;
+
+  const handlePromoteOption = useCallback(
+    async (cand: StagingCandidate, approve: boolean) => {
+      if (!selected) return;
+      setPromoting(true);
+      setPromoteFeedback(null);
+      try {
+        const res = await ledgerApi.promoteAssetOption({
+          key: selected.key,
+          candidateRel: cand.rel,
+          targetRel: selected.rel,
+          approve,
+          cleanupUnchosen,
+        });
+        if (res.provenanceUpdated) {
+          void pipelineApi.refresh();
+        }
+        const cleanedSuffix =
+          res.cleanedFiles.length > 0
+            ? ` · cleaned ${res.cleanedFiles.length} staged file${res.cleanedFiles.length === 1 ? '' : 's'}`
+            : '';
+        setPromoteFeedback({
+          kind: 'approved',
+          text: `Promoted "${cand.label}" to ${selected.rel}${approve ? ' and approved' : ''}${cleanedSuffix}.`,
+        });
+        window.setTimeout(() => setPromoteFeedback(null), 4500);
+      } catch (err) {
+        setPromoteFeedback({
+          kind: 'edit',
+          text: err instanceof Error ? err.message : 'Failed to promote option',
+        });
+      } finally {
+        setPromoting(false);
+      }
+    },
+    [selected, ledgerApi, pipelineApi, cleanupUnchosen]
+  );
+
+  const handleRequestAnotherRound = useCallback(() => {
+    if (!selected) return;
+    void ledgerApi.setAssetVerdict({ key: selected.key, status: 'redo' });
+    setPromoteFeedback({
+      kind: 'edit',
+      text: `Marked ${selected.rel} as Replace — add comparative notes for the next round.`,
+    });
+    focusNotes();
+  }, [selected, ledgerApi, focusNotes]);
+
+  const selectOptionNumber = useCallback(
+    (oneBased: number) => {
+      if (!selectedCandidates) return;
+      const idx = oneBased - 1;
+      if (idx >= 0 && idx < selectedCandidates.length) {
+        setActiveOptionIdx(idx);
+      }
+    },
+    [selectedCandidates]
+  );
+
   useHotkeys(
     {
       j: () => stepSelection(1),
@@ -611,8 +638,28 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
       r: () => quickVerdict('redo', true),
       d: () => quickVerdict('deferred'),
       n: () => focusNotes(),
+      g: () => {
+        if (selectedCandidates) {
+          setOptionsViewMode((m) => (m === 'grid' ? 'focus' : 'grid'));
+        }
+      },
+      '0': () => {
+        if (selectedCandidates && !selected?.is_new_proposal) setActiveOptionIdx(-1);
+      },
+      '1': () => selectOptionNumber(1),
+      '2': () => selectOptionNumber(2),
+      '3': () => selectOptionNumber(3),
+      '4': () => selectOptionNumber(4),
+      '5': () => selectOptionNumber(5),
+      '6': () => selectOptionNumber(6),
+      '7': () => selectOptionNumber(7),
+      '8': () => selectOptionNumber(8),
+      '9': () => selectOptionNumber(9),
       f: () => {
-        if (selected?.modality === 'visual') setLightboxOpen((v) => !v);
+        if (selected?.modality === 'visual') {
+          setLightboxOverride(null);
+          setLightboxOpen((v) => !v);
+        }
       },
       t: () => setTilePreview((v) => !v),
       c: () => {
@@ -630,7 +677,7 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
       )
         .split('/')
         .map(encodeURIComponent)
-        .join('/')}`
+        .join('/')}${selected.sha256 ? `?t=${encodeURIComponent(selected.sha256)}` : ''}`
     : '';
 
   const leftPane = (
@@ -755,6 +802,7 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
             {(
               [
                 ['all', 'All', ledgerApi.items.length],
+                ['options', 'Options', statusCounts.options],
                 ['re-review', 'To Verify', statusCounts.reReview],
                 ['agent', 'For Agent', statusCounts.agent],
                 ['unreviewed', 'New', statusCounts.unreviewed],
@@ -864,10 +912,17 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
             >
               {it.modality === 'visual' ? (
                 <img
-                  src={`/api/files/${encodeURIComponent(it.slot)}/${it.rel
-                    .split('/')
-                    .map(encodeURIComponent)
-                    .join('/')}`}
+                  src={
+                    it.is_new_proposal && it.candidates?.[0]
+                      ? `/api/files/${encodeURIComponent(it.candidates[0].slot)}/${it.candidates[0].rel
+                          .split('/')
+                          .map(encodeURIComponent)
+                          .join('/')}`
+                      : `/api/files/${encodeURIComponent(it.slot)}/${it.rel
+                          .split('/')
+                          .map(encodeURIComponent)
+                          .join('/')}${it.sha256 ? `?t=${encodeURIComponent(it.sha256)}` : ''}`
+                  }
                   alt=""
                   className="pixelated backdrop-checker"
                   style={{ width: 28, height: 28, objectFit: 'contain', borderRadius: 3, flexShrink: 0 }}
@@ -894,10 +949,24 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
                 <div style={{ fontSize: 12, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {it.key}
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
-                  <span className={`pill pill-${it.status}`} style={{ fontSize: 10, padding: '1px 6px' }}>
-                    {formatReviewStatus(it.status)}
-                  </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2, flexWrap: 'wrap' }}>
+                  {it.candidates && it.candidates.length > 0 && it.status !== 'approved' && it.status !== 'redo' ? (
+                    <>
+                      <span
+                        className="badge-neutral num"
+                        style={{ fontSize: 10, padding: '1px 6px', color: 'var(--text-primary)' }}
+                      >
+                        {it.candidates.length} option{it.candidates.length === 1 ? '' : 's'}
+                      </span>
+                      {it.is_new_proposal && (
+                        <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>New</span>
+                      )}
+                    </>
+                  ) : (
+                    <span className={`pill pill-${it.status}`} style={{ fontSize: 10, padding: '1px 6px' }}>
+                      {formatReviewStatus(it.status)}
+                    </span>
+                  )}
                   {it.ref_count > 0 && (
                     <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
                       {it.ref_count} refs
@@ -928,15 +997,56 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
         }}
       >
         <span><span className="kbd">↑↓</span> Nav</span>
-        <span><span className="kbd">A</span> Approve</span>
-        <span><span className="kbd">E</span> Edit+Note</span>
-        <span><span className="kbd">R</span> Replace</span>
-        <span><span className="kbd">N</span> Note</span>
+        {selectedCandidates ? (
+          <>
+            <span><span className="kbd">1–{Math.min(9, selectedCandidates.length)}</span> Option</span>
+            {!selected?.is_new_proposal && <span><span className="kbd">0</span> Current</span>}
+            <span><span className="kbd">G</span> Grid/Focus</span>
+          </>
+        ) : (
+          <>
+            <span><span className="kbd">A</span> Approve</span>
+            <span><span className="kbd">E</span> Edit+Note</span>
+            <span><span className="kbd">R</span> Replace</span>
+            <span><span className="kbd">N</span> Note</span>
+          </>
+        )}
       </div>
     </div>
   );
 
-  const centerPane = !selected ? (
+  const promoteFeedbackBanner = promoteFeedback ? (
+    <div
+      data-testid="asset-promote-feedback"
+      style={{
+        padding: '8px 14px',
+        fontSize: 12,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 8,
+        flexShrink: 0,
+        background:
+          promoteFeedback.kind === 'approved' ? 'var(--status-approved-soft)' : 'var(--accent-soft)',
+        borderBottom: `1px solid ${
+          promoteFeedback.kind === 'approved' ? 'var(--status-approved-border)' : 'var(--accent-border)'
+        }`,
+        color: promoteFeedback.kind === 'approved' ? 'var(--status-approved)' : 'var(--accent-text)',
+      }}
+    >
+      <span>{promoteFeedback.text}</span>
+      <button
+        type="button"
+        className="ghost"
+        onClick={() => setPromoteFeedback(null)}
+        style={{ padding: '2px 6px', fontSize: 11 }}
+      >
+        Dismiss
+      </button>
+    </div>
+  ) : null;
+
+  const centerStage = !selected ? (
     ledgerApi.items.length === 0 ? (
       <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
         <div
@@ -972,42 +1082,75 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
     ) : (
       <div style={{ padding: 32, color: 'var(--text-muted)' }}>Select an asset to review.</div>
     )
-  ) : selected.modality === 'audio' ? (
-    <AudioPlayerStage
+  ) : selectedCandidates ? (
+    <AssetOptionsStage
       item={selected}
-      onDecodedAudioMeta={(meta) =>
-        setDecodedAudioByKey((prev) => ({ ...prev, [selected.key]: meta }))
-      }
-      onSelectWinner={(candRel) => void ledgerApi.setAssetVerdict({ key: selected.key, winner_candidate: candRel })}
-      onPromoteSeed={(candRel, targetRel) => runAction('promote-seed', { candidateRel: candRel, targetRel })}
-      onCandidateContextMenu={(e, candRel, candLabel) =>
+      candidates={selectedCandidates}
+      viewMode={optionsViewMode}
+      onViewModeChange={setOptionsViewMode}
+      activeIndex={clampedOptionIdx}
+      onSelectIndex={(idx) => setActiveOptionIdx(idx)}
+      backdrop={backdrop}
+      onBackdropChange={setBackdrop}
+      zoom={zoom}
+      onZoomChange={setZoom}
+      tilePreview={tilePreview}
+      onToggleTilePreview={() => setTilePreview((v) => !v)}
+      onOpenLightbox={(url, title) => {
+        setLightboxOverride({ url, title });
+        setLightboxOpen(true);
+      }}
+      promoting={promoting}
+      onPromoteOption={(cand, approve) => void handlePromoteOption(cand, approve)}
+      onCandidateContextMenu={(e, cand) =>
         ctxMenu.openMenu(
           e,
           [
             {
-              id: 'select-winner',
-              label: 'Mark as Winner ★',
-              checked: selected.winner_candidate === candRel,
-              onSelect: () => ledgerApi.setAssetVerdict({ key: selected.key, winner_candidate: candRel }),
+              id: 'promote-approve',
+              label: 'Use Option & Approve',
+              onSelect: () => void handlePromoteOption(cand, true),
             },
             {
-              id: 'promote',
-              label: 'Promote to Canonical Audio',
+              id: 'promote-keep',
+              label: 'Promote (Keep in Review)',
+              onSelect: () => void handlePromoteOption(cand, false),
+            },
+            {
+              id: 'select-winner',
+              label: 'Mark as Winner ★',
+              checked: selected.winner_candidate === cand.rel,
               separatorBefore: true,
-              onSelect: async () => {
-                const targetRel = `audio/${candRel.replace(/(_seed\d+|_c\d+)(?=\.[^.]+$)/i, '')}`;
-                await runAction('promote-seed', { candidateRel: candRel, targetRel });
-              },
+              onSelect: () => ledgerApi.setAssetVerdict({ key: selected.key, winner_candidate: cand.rel }),
             },
             {
               id: 'copy-cand',
               label: 'Copy Staging Path',
               separatorBefore: true,
-              onSelect: () => void copyClipboardText(`assets/_staging/${candRel}`),
+              onSelect: () => void copyClipboardText(`assets/_staging/${cand.rel}`),
             },
           ],
-          candLabel
+          cand.label
         )
+      }
+      renderAudioFocus={(slot, rel, label) => (
+        <AudioPlayerStage
+          item={selected}
+          overrideSlot={slot}
+          overrideRel={rel}
+          overrideTitle={label}
+          onDecodedAudioMeta={(meta) =>
+            setDecodedAudioByKey((prev) => ({ ...prev, [selected.key]: meta }))
+          }
+        />
+      )}
+      onModelStats={(st) => setLiveModelStatsByKey((prev) => ({ ...prev, [selected.key]: st }))}
+    />
+  ) : selected.modality === 'audio' ? (
+    <AudioPlayerStage
+      item={selected}
+      onDecodedAudioMeta={(meta) =>
+        setDecodedAudioByKey((prev) => ({ ...prev, [selected.key]: meta }))
       }
     />
   ) : selected.modality === 'model' ? (
@@ -1170,7 +1313,112 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
     </div>
   );
 
+  const centerPane = (
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+      {promoteFeedbackBanner}
+      <div style={{ flex: 1, minHeight: 0 }}>{centerStage}</div>
+    </div>
+  );
+
   const selectedProv = selected ? pipelineApi.provenance.assets[selected.rel] : undefined;
+
+  const proposedTimeLabel = selected?.proposal?.proposed_at
+    ? new Date(selected.proposal.proposed_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : null;
+
+  const proposalPanel =
+    selected && selectedCandidates ? (
+      <div
+        data-testid="asset-proposal-panel"
+        style={{
+          padding: 12,
+          borderRadius: 'var(--radius-md)',
+          background: 'var(--bg-elevated)',
+          border: '1px solid var(--border-subtle)',
+          boxShadow: 'var(--shadow-card)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <span className="section-heading" style={{ color: 'var(--text-primary)' }}>
+            Proposed options ({selectedCandidates.length})
+          </span>
+          {proposedTimeLabel && (
+            <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+              {proposedTimeLabel}
+            </span>
+          )}
+        </div>
+        <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+          {selected.proposal?.summary ||
+            `Found ${selectedCandidates.length} staged candidate${selectedCandidates.length === 1 ? '' : 's'} in assets/_staging/. Compare them on stage and pick one to promote.`}
+        </p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {activeCandidate ? (
+            <>
+              <button
+                type="button"
+                data-testid="proposal-use-approve-btn"
+                className="btn-approve"
+                disabled={promoting}
+                onClick={() => void handlePromoteOption(activeCandidate, true)}
+                style={{ width: '100%', justifyContent: 'center', padding: '7px 10px', fontSize: 12 }}
+              >
+                {promoting ? 'Promoting…' : `Use Option ${clampedOptionIdx + 1} & Approve`}
+              </button>
+              <button
+                type="button"
+                data-testid="proposal-promote-review-btn"
+                disabled={promoting}
+                onClick={() => void handlePromoteOption(activeCandidate, false)}
+                style={{ width: '100%', justifyContent: 'center', padding: '6px 10px', fontSize: 11.5 }}
+              >
+                Promote Option {clampedOptionIdx + 1} (Keep in Review)
+              </button>
+            </>
+          ) : (
+            <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>
+              Select an option (1–{selectedCandidates.length}) to promote it, or keep the current file.
+            </div>
+          )}
+          <button
+            type="button"
+            data-testid="proposal-request-another-round-btn"
+            className="ghost"
+            onClick={handleRequestAnotherRound}
+            style={{
+              width: '100%',
+              justifyContent: 'center',
+              padding: '5px 8px',
+              fontSize: 11.5,
+              color: 'var(--accent-text)',
+            }}
+          >
+            None of these — Request another round
+          </button>
+        </div>
+        <label
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            fontSize: 11.5,
+            color: 'var(--text-tertiary)',
+            cursor: 'pointer',
+          }}
+        >
+          <input
+            type="checkbox"
+            data-testid="proposal-cleanup-checkbox"
+            checked={cleanupUnchosen}
+            onChange={(e) => setCleanupUnchosen(e.target.checked)}
+          />
+          Clean up staging copies after promote
+        </label>
+      </div>
+    ) : null;
 
   const rightPane = selected ? (
     <VerdictPanel
@@ -1192,27 +1440,37 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
       tierOptionsOverride={pipelineApi.getTargetTiers(selected.modality)}
       previousNotes={selected.previous_notes}
       agentFix={(ledgerApi.ledger.assets?.[selected.key]?.agent_fix as import('../shared/types.ts').AgentFixMetadata | undefined)}
+      hideAgentFixBanner={Boolean(selectedCandidates)}
+      topSlot={proposalPanel}
+      notePlaceholder={
+        selectedCandidates
+          ? 'Want a hybrid? Reference Option 1, Option 2, etc. in your note.'
+          : undefined
+      }
       noteInputRef={noteInputRef}
       onNoteSubmitAndAdvance={() => stepSelection(1)}
       onChange={(patch) => void ledgerApi.setAssetVerdict({ key: selected.key, ...patch })}
       extra={
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <button
-              type="button"
-              data-testid="asset-reveal-btn"
-              className="ghost"
-              onClick={() => void revealInOs(selected.rel)}
-              title={`Reveal ${selected.rel} in Finder / Explorer`}
-              style={{ fontSize: 11, padding: '3px 8px' }}
-            >
-              Reveal in OS ↗
-            </button>
-          </div>
+          {!selected.is_new_proposal && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                data-testid="asset-reveal-btn"
+                className="ghost"
+                onClick={() => void revealInOs(selected.rel)}
+                title={`Reveal ${selected.rel} in Finder / Explorer`}
+                style={{ fontSize: 11, padding: '3px 8px' }}
+              >
+                Reveal in OS ↗
+              </button>
+            </div>
+          )}
           <Disclosure title="Technical Details">
             <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <div>Path: {selected.key}</div>
-              <div>Hash: {selected.sha256.slice(0, 12)}</div>
+              <div>Target: {selected.key}</div>
+              {selected.sha256 && <div>Hash: {selected.sha256.slice(0, 12)}</div>}
+              {activeCandidate && <div>Staged: assets/_staging/{activeCandidate.rel}</div>}
               {selectedProv && (
                 <div>
                   Source: {selectedProv.pack_name || selectedProv.source_type} ({selectedProv.license}) · Author: {selectedProv.author}
@@ -1244,13 +1502,16 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
       <SplitInspector left={leftPane} center={centerPane} right={rightPane} />
       <Lightbox
         open={lightboxOpen}
-        title={selected?.key || ''}
-        imageUrl={assetImageUrl}
+        title={lightboxOverride?.title || selected?.key || ''}
+        imageUrl={lightboxOverride?.url || assetImageUrl}
         tilePreview={tilePreview}
         onToggleTilePreview={() => setTilePreview((v) => !v)}
         backdrop={backdrop}
         onBackdropChange={setBackdrop}
-        onClose={() => setLightboxOpen(false)}
+        onClose={() => {
+          setLightboxOpen(false);
+          setLightboxOverride(null);
+        }}
       />
       <ContextMenu {...ctxMenu.menuProps} />
     </>

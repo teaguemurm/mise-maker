@@ -49,6 +49,21 @@ export interface ReviewLedgerApi {
     target_tier?: string;
     winner_candidate?: string | null;
   }) => Promise<void>;
+  promoteAssetOption: (payload: {
+    key?: string;
+    candidateRel: string;
+    targetRel: string;
+    approve?: boolean;
+    cleanupUnchosen?: boolean;
+  }) => Promise<{
+    ok: boolean;
+    key: string;
+    targetRel: string;
+    candidateRel: string;
+    approved: boolean;
+    cleanedFiles: string[];
+    provenanceUpdated: boolean;
+  }>;
   setAnimationVerdict: (payload: {
     key: string;
     status?: ReviewStatus;
@@ -833,6 +848,49 @@ export function useReviewLedger(): ReviewLedgerApi {
     ]
   );
 
+  const promoteAssetOption = useCallback(
+    async (payload: {
+      key?: string;
+      candidateRel: string;
+      targetRel: string;
+      approve?: boolean;
+      cleanupUnchosen?: boolean;
+    }) => {
+      const resp = await fetch('/api/assets/promote-option', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!resp.ok) {
+        const text = await resp.text();
+        throw new Error(text || `Promote failed (${resp.status})`);
+      }
+      const data = (await resp.json()) as {
+        ok: boolean;
+        key: string;
+        targetRel: string;
+        candidateRel: string;
+        approved: boolean;
+        cleanedFiles: string[];
+        provenanceUpdated: boolean;
+        ledger?: ReviewLedger;
+        items?: AssetItem[];
+      };
+      if (data.ledger) setLedger(data.ledger);
+      if (data.items) setItems(data.items);
+      return {
+        ok: Boolean(data.ok),
+        key: data.key,
+        targetRel: data.targetRel,
+        candidateRel: data.candidateRel,
+        approved: Boolean(data.approved),
+        cleanedFiles: data.cleanedFiles || [],
+        provenanceUpdated: Boolean(data.provenanceUpdated),
+      };
+    },
+    []
+  );
+
   const inbox = useMemo(() => buildInboxBuckets(ledger, items), [ledger, items]);
 
   const getTabBadgeBreakdown = useCallback(
@@ -864,6 +922,7 @@ export function useReviewLedger(): ReviewLedgerApi {
     refresh,
     rescan,
     setAssetVerdict,
+    promoteAssetOption,
     setAnimationVerdict,
     setCombatVerdict,
     setDataVerdict,

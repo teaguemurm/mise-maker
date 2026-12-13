@@ -73,10 +73,11 @@ When you set up a generator for a project, update `pipeline.config.json` → `ta
 ## 4. Review Gate, Staging & Revision Contract
 
 1. **In-Place Replacement:** Always overwrite the canonical path under `assets/` when revising an asset (never append `_v2` / `_final`). Mise Maker hashes every file with SHA-256 and automatically transitions modified `redo` / `edit` items to **`re-review`** while preserving `previous_notes`.
-2. **Multi-Candidate Staging (`assets/_staging/`):** When generating multiple audio or image takes for A/B auditioning, save candidates as:
-   - `assets/_staging/<canonical_stem>_c1.<ext>`
-   - `assets/_staging/<canonical_stem>_c2.<ext>`
-   Mise Maker groups `_c1`/`_c2` side-by-side inside the **Asset Review Gate** so the user can pick a winner and promote it with one click.
+2. **Multi-Option Proposals (`assets/_staging/` + MCP `asset_propose_options`):** When pitching multiple visual, 3D, or audio takes for A/B/C selection (either replacing an existing asset or proposing a **brand-new** asset slot not yet in `assets/`):
+   - Stage candidate files under `assets/_staging/` (e.g. `assets/_staging/sprites/hero_c1.png`, `assets/_staging/sprites/hero_c2.png`).
+   - Call MCP **`asset_propose_options`** with `targetRel` (canonical path relative to `assets/`), `summary`, and `options: [{ candidateRel, label, note?, source?, provenance? }]`.
+   - Mise Maker presents all options side-by-side in the **Assets** Contact Sheet Grid & Focus view (`Compare Grid` / `Focus`, `Compare Current`, `1`–`9` hotkeys). When the user picks a winner, Mise Maker promotes it into canonical `assets/<targetRel>`, merges optional `provenance` into `assets/provenance.json`, cleans up staging copies when enabled, and marks it approved.
+   - Without MCP, saving files as `assets/_staging/<canonical_stem>_c1.<ext>` / `_c2.<ext>` / `_seed1.<ext>` continues to auto-group under matching canonical assets.
 3. **Preserve Raw Originals (Recommended):** Keep high-res un-pixelized PNGs or un-mastered WAVs in a gitignored cache (e.g. `~/.cache/mise-maker-assets/raw/<project>/` or `<game-dir>/.cache/raw/`) so **Re-Finish / Cutout** and audio re-EQ never suffer generational loss.
 4. **Feedback-for-Agent Semantics:** Never paste raw user review notes (e.g. *"too noisy, remove the glow"*) verbatim into generative prompts—translate critiques into positive physical descriptions, style references, or finishing parameter adjustments.
 

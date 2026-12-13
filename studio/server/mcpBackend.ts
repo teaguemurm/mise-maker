@@ -53,6 +53,8 @@ import {
   type MarkAddressedPayload,
   markLedgerItemAddressed,
   type OpenReviewQueueResult,
+  type ProposeAssetOptionsPayload,
+  proposeAssetOptions,
   readLedgerSync,
 } from './ledger.ts';
 import {
@@ -120,6 +122,13 @@ export interface McpBackend {
   listCaptures(): Promise<CaptureGalleryItem[]>;
   readCapturePngBase64(kind: 'full' | 'crop', rel: string): Promise<{ base64: string; absPath: string } | null>;
   markAddressed(payload: MarkAddressedPayload): Promise<{ updated: Record<string, unknown> }>;
+  proposeAssetOptions(payload: ProposeAssetOptionsPayload): Promise<{
+    key: string;
+    targetRel: string;
+    isNewAsset: boolean;
+    optionCount: number;
+    proposal: unknown;
+  }>;
   gameControl(
     action: 'start' | 'stop' | 'restart' | 'status' | 'logs',
     since?: number,
@@ -409,6 +418,19 @@ export class InProcessSidecarBackend implements McpBackend {
     const { updated } = markLedgerItemAddressed(ctx, this.h.getCache(), payload);
     this.h.broadcastLedgerUpdate?.();
     return { updated };
+  }
+
+  async proposeAssetOptions(payload: ProposeAssetOptionsPayload) {
+    const ctx = this.requireCtx();
+    const out = await proposeAssetOptions(ctx, this.h.getCache(), payload);
+    this.h.broadcastLedgerUpdate?.();
+    return {
+      key: out.key,
+      targetRel: out.targetRel,
+      isNewAsset: out.isNewAsset,
+      optionCount: out.optionCount,
+      proposal: out.proposal,
+    };
   }
 
   async gameControl(
@@ -868,6 +890,36 @@ export class HttpProxyMcpBackend implements McpBackend {
     };
     const { updated } = markLedgerItemAddressed(ctx, cache, payload);
     return { updated };
+  }
+
+  async proposeAssetOptions(payload: ProposeAssetOptionsPayload) {
+    if (await this.ensureProjectSynced()) {
+      const res = await this.fetchSidecar<{
+        key: string;
+        targetRel: string;
+        isNewAsset: boolean;
+        optionCount: number;
+        proposal: unknown;
+      }>('/api/assets/propose-options', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      if (res.online) return res.data;
+    }
+    const ctx = this.getOfflineCtx();
+    const cache: LedgerStateCache = {
+      ledger: readLedgerSync(ctx.ledgerPath),
+      items: [],
+      waveformCache: new Map(),
+    };
+    const out = await proposeAssetOptions(ctx, cache, payload);
+    return {
+      key: out.key,
+      targetRel: out.targetRel,
+      isNewAsset: out.isNewAsset,
+      optionCount: out.optionCount,
+      proposal: out.proposal,
+    };
   }
 
   async gameControl(

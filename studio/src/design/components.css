@@ -486,6 +486,64 @@ button.seg-btn[data-active='true'] {
   box-shadow: var(--shadow-card);
 }
 
+/* =========================================================================
+ * Asset Options Contact Sheet & Focus Filmstrip (Direction A)
+ * ========================================================================= */
+.options-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+
+.option-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  cursor: pointer;
+  transition:
+    border-color 120ms var(--ease-out),
+    background 120ms var(--ease-out);
+}
+
+.option-card:hover {
+  border-color: var(--border-strong);
+}
+
+.option-card[data-selected='true'] {
+  background: var(--bg-elevated);
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 1px var(--accent-border);
+}
+
+button.option-filmstrip-btn {
+  text-align: left;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  width: 100%;
+}
+
+button.option-filmstrip-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+button.option-filmstrip-btn[data-selected='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
 @media (max-width: 900px) {
   .home-scroll {
     padding: 20px 20px 32px;

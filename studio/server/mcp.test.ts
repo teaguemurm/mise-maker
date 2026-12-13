@@ -552,3 +552,101 @@ test('McpProtocolServer tracks live connection status, clientInfo, tool calls, a
   });
   assert.equal(afterStdio.lastToolCall?.name, 'review_get_queue');
 });
+
+test('MCP asset_propose_options stages options for existing & new assets and exposes proposal_options in review_get_queue', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-mcp-options-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'assets', 'sprites'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'assets', '_staging', 'sprites'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'docs', 'captures'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'studio.config.json'),
+      JSON.stringify({
+        project: 'mcp-options-test',
+        title: 'MCP Options Test',
+        genre: '2d-action',
+        assetsDir: 'assets',
+        dataDir: 'data',
+        capturesDir: 'docs/captures',
+        ledgerPath: 'docs/review_ledger.json',
+        stagingDir: 'assets/_staging',
+        tabs: ['assets', 'tuning'],
+        dataFormat: 'json',
+      }),
+      'utf-8'
+    );
+    const tinyPng = Buffer.from(TINY_PNG_BASE64, 'base64');
+    fs.writeFileSync(path.join(dir, 'assets', 'sprites', 'hero.png'), tinyPng);
+    fs.writeFileSync(path.join(dir, 'assets', '_staging', 'sprites', 'hero_opt1.png'), tinyPng);
+    fs.writeFileSync(path.join(dir, 'assets', '_staging', 'sprites', 'hero_opt2.png'), tinyPng);
+
+    const { server: mcp, cache } = makeInProcessMcp(dir);
+
+    // Propose 2 options via MCP tool
+    const resp = (await mcp.handleMessage(
+      {
+        jsonrpc: '2.0',
+        id: 10,
+        method: 'tools/call',
+        params: {
+          name: 'asset_propose_options',
+          arguments: {
+            targetRel: 'sprites/hero.png',
+            summary: 'Two lighting passes for hero sprite',
+            options: [
+              { candidateRel: 'sprites/hero_opt1.png', label: 'Warm Torchlight', note: 'Warmer gold trim' },
+              { candidateRel: 'sprites/hero_opt2.png', label: 'Moonlit Slate', note: 'Cooler silhouette' },
+            ],
+          },
+        },
+      },
+      'http'
+    )) as { result: { content: Array<{ text: string }> } };
+
+    const parsed = JSON.parse(resp.result.content[0].text);
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.optionCount, 2);
+    assert.equal(parsed.key, 'assets/sprites/hero.png');
+
+    // Ledger item must be re-review (never approved)
+    const ledgerAfter = readLedgerSync(path.join(dir, 'docs', 'review_ledger.json'));
+    assert.equal(ledgerAfter.assets['assets/sprites/hero.png']?.status, 're-review');
+
+    // Simulate human clicking "None of these — Request another round" (redo + comparative note)
+    ledgerAfter.assets['assets/sprites/hero.png'].status = 'redo';
+    ledgerAfter.assets['assets/sprites/hero.png'].note = 'Combine Option 1 trim with Option 2 silhouette';
+    writeLedgerAtomic(path.join(dir, 'docs', 'review_ledger.json'), ledgerAfter);
+    cache.ledger = readLedgerSync(path.join(dir, 'docs', 'review_ledger.json'));
+
+    // review_get_queue must expose proposal_options so the agent understands "Option 1" / "Option 2"
+    const queueResp = (await mcp.handleMessage(
+      {
+        jsonrpc: '2.0',
+        id: 11,
+        method: 'tools/call',
+        params: { name: 'review_get_queue', arguments: { section: 'assets' } },
+      },
+      'http'
+    )) as { result: { content: Array<{ text: string }> } };
+    const queue = JSON.parse(queueResp.result.content[0].text);
+    assert.equal(queue.sections.assets.length, 1);
+    assert.equal(queue.sections.assets[0].proposal_options.length, 2);
+    assert.equal(queue.sections.assets[0].proposal_options[0].label, 'Warm Torchlight');
+
+    // Offline HttpProxyMcpBackend fallback also supports proposeAssetOptions for a brand-new asset slot
+    const offlineBackend = new HttpProxyMcpBackend({
+      apiUrl: 'http://127.0.0.1:1',
+      gameDir: dir,
+    });
+    const offlineOut = await offlineBackend.proposeAssetOptions({
+      targetRel: 'sprites/boss_new.png',
+      summary: 'New boss sprite options',
+      options: [{ candidateRel: 'sprites/hero_opt1.png', label: 'Boss Take 1' }],
+    });
+    assert.equal(offlineOut.isNewAsset, true);
+    assert.equal(offlineOut.optionCount, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

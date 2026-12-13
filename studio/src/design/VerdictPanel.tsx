@@ -69,6 +69,12 @@ export interface VerdictPanelProps {
   showTargetTier?: boolean;
   previousNotes?: PreviousNote[];
   agentFix?: AgentFixMetadata;
+  /** Suppress the default AgentFixBanner (e.g., when a custom proposal panel renders in topSlot). */
+  hideAgentFixBanner?: boolean;
+  /** Optional panel rendered above verdict buttons (e.g., Agent-Proposed Options controls). */
+  topSlot?: React.ReactNode;
+  /** Optional custom placeholder for the Notes for Agent textarea. */
+  notePlaceholder?: string;
   noteInputRef?: React.RefObject<HTMLTextAreaElement | null>;
   /** Automatically move keyboard focus into Notes for Agent when clicking one of these verdicts (default: edit, redo). */
   focusNoteOnVerdict?: ReviewStatus[];
@@ -97,6 +103,9 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
   showTargetTier = true,
   previousNotes = [],
   agentFix,
+  hideAgentFixBanner = false,
+  topSlot,
+  notePlaceholder,
   noteInputRef,
   focusNoteOnVerdict = ['edit', 'redo'],
   onNoteSubmitAndAdvance,
@@ -169,13 +178,17 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
         )}
       </div>
 
-      <AgentFixBanner
-        status={status}
-        agentFix={agentFix}
-        compact
-        onApprove={() => onChange({ status: 'approved' })}
-        onReopen={() => onChange({ status: 'edit' })}
-      />
+      {!hideAgentFixBanner && (
+        <AgentFixBanner
+          status={status}
+          agentFix={agentFix}
+          compact
+          onApprove={() => onChange({ status: 'approved' })}
+          onReopen={() => onChange({ status: 'edit' })}
+        />
+      )}
+
+      {topSlot}
 
       {/* Verdict Buttons */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
@@ -276,7 +289,9 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
               onNoteSubmitAndAdvance();
             }
           }}
-          placeholder="Describe what to change or how it should feel. Auto-saved to your Agent Queue."
+          placeholder={
+            notePlaceholder || 'Describe what to change or how it should feel. Auto-saved to your Agent Queue.'
+          }
           style={{ resize: 'vertical', lineHeight: 1.45 }}
         />
       </label>

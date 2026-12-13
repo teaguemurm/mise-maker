@@ -44,6 +44,8 @@ export interface InboxItem {
   pin?: LevelPin;
   /** For custom_reviews */
   customTabId?: string;
+  /** Number of staged agent-proposed options waiting on an asset */
+  optionCount?: number;
 }
 
 export interface TabBadgeBreakdown {
@@ -127,6 +129,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
     const raw = ledger.assets?.[it.key] as Record<string, unknown> | undefined;
     const agentFix = asAgentFix(raw?.agent_fix);
     const status = (it.status || (raw?.status as ReviewStatus) || 'unreviewed') as ReviewStatus;
+    const optionCount = it.candidates && it.candidates.length > 0 ? it.candidates.length : undefined;
     if (status === 're-review') {
       push({
         uid: `assets:${it.key}`,
@@ -140,6 +143,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
         note: it.note || '',
         tags: it.tags || [],
         agentFix,
+        ...(optionCount ? { optionCount } : {}),
       });
     } else if (status === 'edit' || status === 'redo') {
       push({
@@ -153,6 +157,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
         status,
         note: it.note || '',
         tags: it.tags || [],
+        ...(optionCount ? { optionCount } : {}),
       });
     }
   }

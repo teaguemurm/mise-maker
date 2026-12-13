@@ -5,8 +5,15 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { ingestPlaytestCapture } from './captures.ts';
 import { loadStudioContextForDir } from './config.ts';
-import { type LedgerStateCache, readLedgerSync, updateAssetVerdict } from './ledger.ts';
-import { readWavMetadata, scanAssetsNode, scanLocalAssetLibrary } from './nodeAssetScanner.ts';
+import {
+  type LedgerStateCache,
+  promoteAssetOption,
+  proposeAssetOptions,
+  readLedgerSync,
+  updateAssetVerdict,
+} from './ledger.ts';
+import { readAssetFileMeta, readWavMetadata, scanAssetsNode, scanLocalAssetLibrary } from './nodeAssetScanner.ts';
+import { readProvenancePayload } from './pipeline.ts';
 
 function makeMinimalPng(width: number, height: number, extraByte = 0): Buffer {
   // Valid PNG signature + IHDR chunk header carrying width & height
@@ -253,6 +260,151 @@ describe('pure-Node asset scanner, local library indexer & browser capture inges
       assert.equal(items.find((i) => i.rel.endsWith('pillar.obj'))?.modality, 'model');
       assert.equal(items.some((i) => i.rel.endsWith('.meta')), false, 'Unity .meta files must be ignored');
       assert.equal(items.some((i) => i.rel.includes('Library/')), false, 'Unity Library/ dir must be ignored');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('proposes multiple options (existing & brand-new), promotes winner with provenance & staging cleanup, and rejects traversal', async () => {
+    const dir = makeTempGame();
+    try {
+      const heroPath = path.join(dir, 'assets', 'sprites', 'hero.png');
+      fs.writeFileSync(heroPath, makeMinimalPng(32, 32, 1));
+      fs.mkdirSync(path.join(dir, 'assets', '_staging', 'sprites'), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'assets', '_staging', 'items'), { recursive: true });
+
+      const opt1Buf = makeMinimalPng(64, 64, 11);
+      const opt2Buf = makeMinimalPng(64, 64, 22);
+      const relic1Buf = makeMinimalPng(48, 48, 33);
+      const relic2Buf = makeMinimalPng(48, 48, 44);
+      fs.writeFileSync(path.join(dir, 'assets', '_staging', 'sprites', 'hero_c1.png'), opt1Buf);
+      fs.writeFileSync(path.join(dir, 'assets', '_staging', 'sprites', 'hero_c2.png'), opt2Buf);
+      fs.writeFileSync(path.join(dir, 'assets', '_staging', 'items', 'relic_a.png'), relic1Buf);
+      fs.writeFileSync(path.join(dir, 'assets', '_staging', 'items', 'relic_b.png'), relic2Buf);
+
+      const ctx = loadStudioContextForDir(dir);
+      const initial = scanAssetsNode(ctx);
+      const cache: LedgerStateCache = {
+        ledger: initial.ledger,
+        items: initial.items,
+        waveformCache: new Map(),
+      };
+
+      // Staging metadata helper reads PNG dimensions
+      const stagedMeta = readAssetFileMeta(
+        path.join(dir, 'assets', '_staging', 'sprites', 'hero_c1.png'),
+        'visual'
+      );
+      assert.equal(stagedMeta.width, 64);
+      assert.equal(stagedMeta.height, 64);
+
+      // 1. Propose 2 options replacing existing hero.png
+      const heroProp = await proposeAssetOptions(ctx, cache, {
+        targetRel: 'sprites/hero.png',
+        summary: 'Two stronger silhouettes for dark tiles',
+        options: [
+          {
+            candidateRel: 'sprites/hero_c1.png',
+            label: 'Crimson Cloak',
+            note: 'Warm cloak separation',
+            source: 'AI Fast · seed 1',
+            provenance: {
+              source_type: 'ai_generated',
+              license: 'Generated-In-House',
+              author: 'Studio',
+              pack_name: 'Hero Pass',
+              source_url: '',
+              attribution_required: false,
+            },
+          },
+          {
+            candidateRel: 'sprites/hero_c2.png',
+            label: 'Bronze Guard',
+            note: 'Earthy armor tone',
+            source: 'CC0 kitbash',
+          },
+        ],
+      });
+      assert.equal(heroProp.isNewAsset, false);
+      assert.equal(heroProp.optionCount, 2);
+      assert.equal(heroProp.item?.status, 're-review');
+      assert.equal(heroProp.item?.candidates?.length, 2);
+      assert.equal(heroProp.item?.candidates?.[0].label, 'Crimson Cloak');
+      assert.equal(heroProp.item?.candidates?.[0].meta.width, 64);
+
+      // 2. Propose 2 options for a brand-new asset slot not yet in assets/
+      const relicProp = await proposeAssetOptions(ctx, cache, {
+        targetRel: 'items/sunstone_relic.png',
+        summary: 'New relic icon directions',
+        options: [
+          { candidateRel: 'items/relic_a.png', label: 'Amber Crystal' },
+          { candidateRel: 'items/relic_b.png', label: 'Solar Medallion' },
+        ],
+      });
+      assert.equal(relicProp.isNewAsset, true);
+      assert.equal(relicProp.item?.is_new_proposal, true);
+      assert.equal(relicProp.item?.candidates?.length, 2);
+      assert.equal(relicProp.item?.status, 're-review');
+
+      // 3. Promote Option 1 for hero.png with approve + cleanup + provenance merge
+      const promotedHero = await promoteAssetOption(ctx, cache, {
+        key: 'assets/sprites/hero.png',
+        candidateRel: 'sprites/hero_c1.png',
+        targetRel: 'sprites/hero.png',
+        approve: true,
+        cleanupUnchosen: true,
+      });
+      assert.equal(promotedHero.approved, true);
+      assert.equal(promotedHero.provenanceUpdated, true);
+      assert.equal(promotedHero.cleanedFiles.length, 2);
+      assert.deepEqual(fs.readFileSync(heroPath), opt1Buf);
+      assert.equal(fs.existsSync(path.join(dir, 'assets', '_staging', 'sprites', 'hero_c1.png')), false);
+      assert.equal(fs.existsSync(path.join(dir, 'assets', '_staging', 'sprites', 'hero_c2.png')), false);
+
+      const heroAfter = promotedHero.items.find((i) => i.key === 'assets/sprites/hero.png');
+      assert.equal(heroAfter?.status, 'approved');
+      assert.equal(heroAfter?.candidates, undefined);
+      assert.equal(heroAfter?.meta.width, 64);
+
+      const prov = readProvenancePayload(ctx);
+      assert.equal(prov.assets['sprites/hero.png']?.pack_name, 'Hero Pass');
+      assert.match(prov.creditsMarkdown, /Hero Pass/);
+
+      // 4. Promote Option 2 for brand-new relic slot (keep in review)
+      const promotedRelic = await promoteAssetOption(ctx, cache, {
+        key: 'assets/items/sunstone_relic.png',
+        candidateRel: 'items/relic_b.png',
+        targetRel: 'items/sunstone_relic.png',
+        approve: false,
+        cleanupUnchosen: true,
+      });
+      assert.equal(promotedRelic.approved, false);
+      const relicDisk = path.join(dir, 'assets', 'items', 'sunstone_relic.png');
+      assert.equal(fs.existsSync(relicDisk), true);
+      assert.deepEqual(fs.readFileSync(relicDisk), relic2Buf);
+      const relicAfter = promotedRelic.items.find((i) => i.key === 'assets/items/sunstone_relic.png');
+      assert.equal(relicAfter?.is_new_proposal, undefined);
+      assert.equal(relicAfter?.status, 're-review');
+
+      // 5. Path traversal is strictly rejected
+      await assert.rejects(
+        () =>
+          proposeAssetOptions(ctx, cache, {
+            targetRel: '../escape.png',
+            summary: 'bad',
+            options: [{ candidateRel: 'items/relic_a.png', label: 'bad' }],
+          }),
+        /Invalid targetRel/
+      );
+      await assert.rejects(
+        () =>
+          proposeAssetOptions(ctx, cache, {
+            targetRel: 'sprites/hero.png',
+            summary: 'bad cand',
+            options: [{ candidateRel: '../../studio.config.json', label: 'bad' }],
+          }),
+        /traversal|not found|denied/i
+      );
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

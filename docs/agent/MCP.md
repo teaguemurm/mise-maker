@@ -71,7 +71,7 @@ For clients that prefer `stdio` (`command` + `args`), point at `studio/server/mc
 
 ---
 
-## 3. Tool Reference (14 Focused Tools)
+## 3. Tool Reference (15 Focused Tools)
 
 | Group | Tool | Purpose |
 |---|---|---|
@@ -80,6 +80,7 @@ For clients that prefer `stdio` (`command` + `args`), point at `studio/server/mc
 | **Review** | `review_get_queue` | Open Agent Queue items from `docs/review_ledger.json` (excludes `re-review` by default and reports `awaiting_human_verification`; pass `include_re_review: true` if needed). |
 | **Review** | `review_inspect_capture` | Capture `.meta.json` + inline PNG `image` blocks for crop cutouts and full frames. |
 | **Review** | `review_mark_addressed` | Attach `agent_fix` summary + optional verification capture and move `edit`/`redo` → `re-review` (never `approved`). |
+| **Review** | `asset_propose_options` | Stage 1–12 candidate options in `assets/_staging/` (with labels, notes, sources, optional provenance) for an existing or brand-new asset slot and transition to `re-review` for human selection. |
 | **Runtime** | `game_control` | `start \| stop \| restart \| status \| logs` on the managed game process (supports `level` & `stream` filters, including `stream="browser"` for forwarded web-game runtime/asset errors). |
 | **Runtime** | `capture_snap` | Live verification screenshot (optional target `camera` pose) returned inline as PNG. |
 | **Runtime** | `game_live_rpc` | Scoped proxy for `mise/*` and `bevy/query\|get\|list` live runtime RPCs. |

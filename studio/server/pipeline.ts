@@ -280,3 +280,61 @@ export function rebuildCreditsMarkdown(ctx: ResolvedStudioContext): {
   fs.renameSync(tmp, creditsPath);
   return { creditsPath, assetCount: entries.length, markdown };
 }
+
+/**
+ * Atomically records or updates an asset's provenance entry in `assets/provenance.json`
+ * and regenerates `assets/CREDITS.md` when `sourcing.auto_generate_credits` is enabled.
+ */
+export function upsertAssetProvenance(
+  ctx: ResolvedStudioContext,
+  rel: string,
+  entry: Partial<ProvenanceEntry>
+): { provPath: string; entry: ProvenanceEntry; rebuiltCredits: boolean } {
+  const cleanRel = rel.replace(/^assets\//, '').replace(/^\/+/, '').replace(/\\/g, '/');
+  fs.mkdirSync(ctx.assetsDir, { recursive: true });
+  const provPath = path.join(ctx.assetsDir, 'provenance.json');
+
+  let doc: { version?: number; assets: Record<string, ProvenanceEntry> } = { version: 1, assets: {} };
+  if (fs.existsSync(provPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(provPath, 'utf-8')) as {
+        version?: number;
+        assets?: Record<string, ProvenanceEntry>;
+      };
+      doc = {
+        version: parsed.version ?? 1,
+        assets: parsed.assets && typeof parsed.assets === 'object' ? { ...parsed.assets } : {},
+      };
+    } catch {
+      doc = { version: 1, assets: {} };
+    }
+  }
+
+  const prev = doc.assets[cleanRel];
+  const merged: ProvenanceEntry = {
+    source_type: String(entry.source_type ?? prev?.source_type ?? 'other'),
+    license: String(entry.license ?? prev?.license ?? 'Unspecified'),
+    author: String(entry.author ?? prev?.author ?? 'Unknown'),
+    pack_name: String(entry.pack_name ?? prev?.pack_name ?? ''),
+    source_url: String(entry.source_url ?? prev?.source_url ?? ''),
+    attribution_required: Boolean(entry.attribution_required ?? prev?.attribution_required ?? false),
+    ...(entry.finish_mode ?? prev?.finish_mode ? { finish_mode: String(entry.finish_mode ?? prev?.finish_mode) } : {}),
+    ingested_at: entry.ingested_at || new Date().toISOString(),
+  };
+
+  doc.assets[cleanRel] = merged;
+  const sortedAssets: Record<string, ProvenanceEntry> = {};
+  for (const k of Object.keys(doc.assets).sort((a, b) => a.localeCompare(b))) {
+    sortedAssets[k] = doc.assets[k];
+  }
+  const tmp = `${provPath}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ version: doc.version ?? 1, assets: sortedAssets }, null, 2) + '\n', 'utf-8');
+  fs.renameSync(tmp, provPath);
+
+  const pipe = readPipelinePayload(ctx);
+  const autoCredits = pipe.config.sourcing?.auto_generate_credits !== false;
+  if (autoCredits) {
+    rebuildCreditsMarkdown(ctx);
+  }
+  return { provPath, entry: merged, rebuiltCredits: autoCredits };
+}

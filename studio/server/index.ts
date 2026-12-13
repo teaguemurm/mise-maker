@@ -123,6 +123,10 @@ import {
   getSystemCapabilities,
   getWaveform,
   type LedgerStateCache,
+  type PromoteAssetOptionPayload,
+  type ProposeAssetOptionsPayload,
+  promoteAssetOption,
+  proposeAssetOptions,
   type MarkAddressedPayload,
   markLedgerItemAddressed,
   readLedgerSync,
@@ -1433,6 +1437,70 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, rel, item });
     }
 
+    if (method === 'POST' && pathname === '/api/assets/propose-options') {
+      const body = (await readJsonBody(req)) as unknown as ProposeAssetOptionsPayload;
+      const out = await proposeAssetOptions(activeCtx, cache, body);
+      const stats = mcpServer.getConnectionStats(`http://127.0.0.1:${apiPort}/mcp`);
+      activityStore.record(activeCtx.gameDir, {
+        kind: 'agent_fix',
+        actor: {
+          kind: 'agent',
+          name: stats.lastClient?.name || 'MCP Agent',
+          ...(stats.lastClient?.transport ? { transport: stats.lastClient.transport } : {}),
+        },
+        title: `Proposed ${out.optionCount} option${out.optionCount === 1 ? '' : 's'} for ${out.targetRel}`,
+        detail: out.proposal.summary,
+        tabId: 'assets',
+        targetKey: out.key,
+        status: 're-review',
+        meta: {
+          toolName: 'asset_propose_options',
+          optionCount: String(out.optionCount),
+          isNewAsset: String(out.isNewAsset),
+        },
+      });
+      broadcastLedgerUpdate('asset_options_proposed');
+      return sendJson(res, 200, {
+        ok: true,
+        key: out.key,
+        targetRel: out.targetRel,
+        isNewAsset: out.isNewAsset,
+        optionCount: out.optionCount,
+        proposal: out.proposal,
+        item: out.item,
+      });
+    }
+
+    if (method === 'POST' && pathname === '/api/assets/promote-option') {
+      const body = (await readJsonBody(req)) as unknown as PromoteAssetOptionPayload;
+      const out = await promoteAssetOption(activeCtx, cache, body);
+      activityStore.record(activeCtx.gameDir, {
+        kind: 'mcp_tool',
+        actor: { kind: 'human', name: 'Studio User' },
+        title: out.approved
+          ? `Picked & approved ${out.targetRel}`
+          : `Promoted staging option to ${out.targetRel}`,
+        detail: `Promoted ${out.candidateRel}${
+          out.cleanedFiles.length > 0 ? ` · cleaned ${out.cleanedFiles.length} staged files` : ''
+        }`,
+        tabId: 'assets',
+        targetKey: out.key,
+        status: out.approved ? 'ok' : 're-review',
+      });
+      broadcastLedgerUpdate('asset_option_promoted');
+      return sendJson(res, 200, {
+        ok: true,
+        key: out.key,
+        targetRel: out.targetRel,
+        candidateRel: out.candidateRel,
+        approved: out.approved,
+        cleanedFiles: out.cleanedFiles,
+        provenanceUpdated: out.provenanceUpdated,
+        ledger: out.ledger,
+        items: out.items,
+      });
+    }
+
     // Playtest Captures Gallery, Live Watcher (SSE), Sessions, Snap, Ingest & Crop Export
     if (method === 'GET' && pathname === '/api/captures') {
       cache.ledger = readLedgerSync(activeCtx.ledgerPath);
@@ -2078,8 +2146,8 @@ const server = http.createServer(async (req, res) => {
         act,
         (body.params as Record<string, unknown>) || {}
       );
-      if (act === 'verify' || act === 'linter') {
-        broadcastLedgerUpdate('verify');
+      if (act === 'verify' || act === 'linter' || act === 'promote-seed') {
+        broadcastLedgerUpdate(act === 'promote-seed' ? 'promote_seed' : 'verify');
       }
       if (
         act === 'verify' ||

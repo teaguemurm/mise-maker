@@ -15,7 +15,7 @@ Mise Maker treats `capabilities.ts` as its canonical registry shared across the 
 | ID | Label | Shortcut | Data / Schema Hint | Agent Contract | Description |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `home` | **Home** | `0` | — | [`docs/agent/WORKFLOW.md`](../../docs/agent/WORKFLOW.md) | Project dailies feed, Human Quality Gate overview, recent agent activity, and changed files mapped to workspaces. |
-| `assets` | **Assets** | `1` | — | [`docs/agent/ASSET_PIPELINE.md`](../../docs/agent/ASSET_PIPELINE.md) | Visual 2D, 3D glTF/GLB/FBX, and audio review queue with multi-seed staging & provenance tracking. |
+| `assets` | **Assets** | `1` | — | [`docs/agent/ASSET_PIPELINE.md`](../../docs/agent/ASSET_PIPELINE.md) | Visual 2D, 3D glTF/GLB/FBX, and audio review queue with agent-proposed multi-option comparison, staging promotion & provenance tracking. |
 | `tuning` | **Tuning** | `2` | `data/**/*.{json,ron,toml,yaml}` | — | Schema-agnostic inspector & editor for all JSON, RON, TOML, and YAML files under data/. |
 | `levels` | **World & Scene** | `3` | `data/{scenes,levels,maps,boards}/*.{json,ron,tmj,ldtk}` | [`docs/agent/WORLD_GRID.md`](../../docs/agent/WORLD_GRID.md) | Direct 2D & 3D scene editor for object placement, rotation, scale, basic properties, live game sync, and spatial review pins. |
 | `captures` | **Captures** | `6` | — | [`docs/agent/WORKFLOW.md`](../../docs/agent/WORKFLOW.md) | Live playtest screenshot inbox with drag-to-crop annotations and world-coordinate projection. |
@@ -73,7 +73,7 @@ Mise Maker never executes arbitrary shell strings from the browser or MCP. Only 
 | `linter` | **Run Linter / Tests** | — | Run the project commands.linter test/typecheck command configured in studio.config.json. |
 | `capture-views` | **Capture Views** | — | Run commands.captureViews to render batch screenshots into docs/captures/. |
 | `rebuild-credits` | **Rebuild CREDITS.md** | — | Regenerate assets/CREDITS.md from assets/provenance.json (pure Node.js). |
-| `promote-seed` | **Promote Staging Seed** | `candidateRel`: Relative path inside assets/_staging/<br>`targetRel`: Target relative path inside assets/ | Promote a winning candidate from assets/_staging/ into canonical assets/. |
+| `promote-seed` | **Promote Staging Seed** | `candidateRel`: Relative path inside assets/_staging/<br>`targetRel`: Target relative path inside assets/<br>`cleanupUnchosen`: Optional boolean — clean up other staged options for this asset (default false) | Promote a winning candidate from assets/_staging/ into canonical assets/. |
 | `simulate` | **Run Simulation** | `label`: Short run label (e.g. after_nerf)<br>`seeds`: Seed count (1..10000, default 25)<br>`suite`: Suite filter (default all) | Run commands.simulate Monte Carlo harness and write a snapshot to docs/simulations/. |
 | `benchmark` | **Run Performance Benchmark** | `label`: Short benchmark label (e.g. after_spatial_hash)<br>`durationS`: Duration in seconds (1..300, default 10) | Run commands.benchmark stress harness and write a snapshot to docs/perf/. |
 

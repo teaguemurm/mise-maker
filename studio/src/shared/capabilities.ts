@@ -80,6 +80,7 @@ export const ALLOWLISTED_STUDIO_ACTIONS: readonly StudioActionMeta[] = [
     paramsHint: {
       candidateRel: 'Relative path inside assets/_staging/',
       targetRel: 'Target relative path inside assets/',
+      cleanupUnchosen: 'Optional boolean — clean up other staged options for this asset (default false)',
     },
   },
   {
@@ -147,7 +148,7 @@ export const BUILTIN_TABS_META: readonly BuiltinTabMeta[] = [
     id: 'assets',
     label: 'Assets',
     tier: 'core',
-    description: 'Visual 2D, 3D glTF/GLB/FBX, and audio review queue with multi-seed staging & provenance tracking.',
+    description: 'Visual 2D, 3D glTF/GLB/FBX, and audio review queue with agent-proposed multi-option comparison, staging promotion & provenance tracking.',
     contractDoc: 'docs/agent/ASSET_PIPELINE.md',
   },
   {
