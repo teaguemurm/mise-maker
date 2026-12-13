@@ -1,6 +1,4 @@
-import React, { useMemo, useState } from 'react';
-import { copyPromptText } from '../shared/labSetupPrompts.ts';
-import { buildMcpSnippets } from '../shared/mcpSnippets.ts';
+import React from 'react';
 import type { NewGameEngine, ProjectSummary } from '../shared/types.ts';
 import { MiseMascot } from './MiseMascot.tsx';
 import { MiseWordmark } from './MiseWordmark.tsx';
@@ -10,7 +8,7 @@ import { useTheme } from './useTheme.ts';
 
 export const MISE_TAGLINE = "Add the director's touch to your agents";
 
-export type WizardStep = 1 | 2 | 3;
+export type WizardStep = 1 | 2;
 
 export interface WelcomeSetupWizardProps {
   onboarding: OnboardingApi;
@@ -25,12 +23,9 @@ export interface WelcomeSetupWizardProps {
   onOpenAttachProject: () => void;
 }
 
-type McpTabId = 'claude' | 'http-json' | 'codex' | 'ask-agent' | 'stdio';
-
 const WIZARD_STEPS: Array<{ num: WizardStep; label: string }> = [
   { num: 1, label: 'How it works' },
-  { num: 2, label: 'Connect agent' },
-  { num: 3, label: 'Pick a project' },
+  { num: 2, label: 'Pick a project' },
 ];
 
 const LOOP_NODES = [
@@ -41,7 +36,7 @@ const LOOP_NODES = [
     topBar: undefined as string | undefined,
     titleColor: 'var(--text-primary)',
     roleColor: 'var(--text-tertiary)',
-    detail: 'Plain git-tracked assets, JSON data, and review ledger. Works with Phaser, Three.js, MonoGame, Bevy, or custom stacks.',
+    detail: 'Plain git-tracked assets, data, and review ledger. Works with Unity, Phaser, Three.js, MonoGame, Bevy, Godot, or custom stacks.',
     footer: 'data/  assets/  docs/review_ledger.json',
     footerMono: true,
     footerColor: 'var(--text-tertiary)',
@@ -65,7 +60,7 @@ const LOOP_NODES = [
     topBar: 'var(--accent-cyan)',
     titleColor: 'var(--accent-cyan)',
     roleColor: 'var(--accent-cyan)',
-    detail: 'Reads cropped captures and notes, edits code, and marks fixes ready for your sign-off. Agents never self-approve.',
+    detail: 'Connects when you create or attach a project. Reads cropped captures and notes, edits code, and marks fixes ready for your sign-off.',
     footer: 'Local MCP (/mcp) or Copy for Agent',
     footerMono: true,
     footerColor: 'var(--accent-cyan)',
@@ -77,13 +72,12 @@ function formatStackShort(stack?: NewGameEngine): string | null {
   if (stack === 'three') return 'TS + Three.js';
   if (stack === 'monogame') return 'C# + MonoGame';
   if (stack === 'bevy') return 'Rust + Bevy';
+  if (stack === 'unity') return 'Unity (C#)';
   return null;
 }
 
 export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
   onboarding,
-  mcpStatusApi,
-  toolRoot,
   bundledDemos,
   step,
   onStepChange,
@@ -92,69 +86,10 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
   onOpenNewGame,
   onOpenAttachProject,
 }) => {
-  const [mcpTab, setMcpTab] = useState<McpTabId>('claude');
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const { isLight, toggleTheme } = useTheme();
-
-  const snippets = useMemo(
-    () =>
-      buildMcpSnippets({
-        endpoint: mcpStatusApi.status?.endpoint,
-        toolRoot,
-      }),
-    [mcpStatusApi.status?.endpoint, toolRoot]
-  );
 
   const cinderHopDemo = bundledDemos.find((p) => p.project === 'cinder-hop');
   const otherDemos = bundledDemos.filter((p) => p.project !== 'cinder-hop');
-
-  const mcpConnected = Boolean(mcpStatusApi.status?.connected);
-  const clientLabel = mcpStatusApi.status?.lastClient?.name
-    ? `${mcpStatusApi.status.lastClient.name}${
-        mcpStatusApi.status.lastClient.version ? ` v${mcpStatusApi.status.lastClient.version}` : ''
-      }`
-    : null;
-
-  const activeSnippet = useMemo(() => {
-    switch (mcpTab) {
-      case 'claude':
-        return {
-          label: 'Run in your terminal:',
-          code: snippets.claudeHttpCmd,
-          copyLabel: 'Copy Command',
-        };
-      case 'http-json':
-        return {
-          label: 'Add to your Cursor or Antigravity MCP config:',
-          code: snippets.httpJsonConfig,
-          copyLabel: 'Copy JSON',
-        };
-      case 'codex':
-        return {
-          label: 'Add to ~/.codex/config.toml:',
-          code: snippets.codexTomlConfig,
-          copyLabel: 'Copy TOML',
-        };
-      case 'ask-agent':
-        return {
-          label: 'Or paste this message to your coding agent:',
-          code: snippets.askAgentPrompt,
-          copyLabel: 'Copy Message',
-        };
-      case 'stdio':
-        return {
-          label: 'Offline stdio fallback (works even when Studio is closed):',
-          code: snippets.stdioJsonConfig,
-          copyLabel: 'Copy Stdio JSON',
-        };
-    }
-  }, [mcpTab, snippets]);
-
-  const handleCopy = async (key: string, text: string) => {
-    await copyPromptText(text);
-    setCopiedKey(key);
-    window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1800);
-  };
 
   return (
     <div data-testid="welcome-screen" className="launcher-desk">
@@ -188,11 +123,7 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 16, minWidth: 0 }}>
-              <MiseMascot
-                mood={mcpConnected && step === 2 ? 'approve' : 'default'}
-                size={48}
-                title="Mise — Mise Maker Director Mouse"
-              />
+              <MiseMascot mood="default" size={48} title="Mise — Mise Maker Director Mouse" />
               <div style={{ minWidth: 0 }}>
                 <MiseWordmark variant="hero" subtitle={MISE_TAGLINE} />
                 <h1
@@ -241,11 +172,11 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
             </div>
           </header>
 
-          {/* Stepper Bar (Canary Gold active step — never cyan) */}
+          {/* 2-Step Stepper Bar (Canary Gold active step — never cyan) */}
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+              gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
               gap: 8,
             }}
           >
@@ -315,7 +246,7 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
               gap: 24,
             }}
           >
-            {/* STEP 1: HOW IT WORKS (Unnumbered horizontal 3-node studio loop) */}
+            {/* STEP 1: HOW IT WORKS */}
             {step === 1 && (
               <div data-testid="wizard-step-1" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -333,7 +264,8 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
                   <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55, maxWidth: '64ch' }}>
                     Run Mise Maker alongside <strong>Claude Code</strong>, <strong>Cursor</strong>,{' '}
                     <strong>Codex</strong>, or <strong>Antigravity</strong> to inspect assets, tweak scenes directly,
-                    and turn playtest captures into structured fixes.
+                    and turn playtest captures into structured fixes. Agent MCP setup happens naturally when you create
+                    or attach a project.
                   </p>
                 </div>
 
@@ -379,180 +311,9 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
               </div>
             )}
 
-            {/* STEP 2: CONNECT AGENT (OPTIONAL — Blueprint Teal properly reserved for MCP) */}
+            {/* STEP 2: PICK A PROJECT */}
             {step === 2 && (
-              <div data-testid="wizard-step-2" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-                    <h2
-                      style={{
-                        margin: 0,
-                        fontSize: 'var(--text-lg)',
-                        fontWeight: 600,
-                        letterSpacing: '-0.02em',
-                        color: 'var(--text-primary)',
-                      }}
-                    >
-                      Connect your coding agent
-                    </h2>
-                    <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
-                      Optional — you can also copy prompts later
-                    </span>
-                  </div>
-                  <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                    A local MCP server runs alongside Mise Maker so your agent can inspect cropped captures, edit data,
-                    and mark fixes ready for your sign-off.
-                  </p>
-                </div>
-
-                {/* Live Connection Status Bar */}
-                <div
-                  data-testid="wizard-mcp-status-bar"
-                  style={{
-                    padding: '10px 14px',
-                    borderRadius: 'var(--radius-md)',
-                    background: mcpConnected ? 'var(--status-approved-soft)' : 'var(--accent-cyan-soft)',
-                    border: `1px solid ${mcpConnected ? 'var(--status-approved-border)' : 'var(--accent-cyan-border)'}`,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span
-                      style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: '50%',
-                        background: mcpConnected ? 'var(--status-approved)' : 'var(--accent-cyan)',
-                      }}
-                    />
-                    <strong
-                      data-testid="mcp-live-status-pill"
-                      style={{
-                        fontSize: 12.5,
-                        color: mcpConnected ? 'var(--status-approved)' : 'var(--accent-cyan)',
-                      }}
-                    >
-                      {mcpConnected
-                        ? clientLabel
-                          ? `Agent Connected (${clientLabel})`
-                          : 'Agent Connected'
-                        : 'Local MCP ready — waiting for agent'}
-                    </strong>
-                  </div>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    <span className="mono" style={{ fontSize: 11.5, color: 'var(--accent-cyan)' }}>
-                      {snippets.endpoint}
-                    </span>
-                    <button
-                      type="button"
-                      className="ghost icon-btn"
-                      onClick={() => void mcpStatusApi.refresh()}
-                      title="Refresh live MCP connection status"
-                      style={{ fontSize: 12 }}
-                    >
-                      ↻
-                    </button>
-                  </div>
-                </div>
-
-                {/* Tabbed Single-Snippet Picker */}
-                <div
-                  style={{
-                    padding: 16,
-                    borderRadius: 'var(--radius-md)',
-                    background: 'var(--bg-elevated)',
-                    boxShadow: 'var(--shadow-card)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 12,
-                  }}
-                >
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {(
-                      [
-                        ['claude', 'Claude Code'],
-                        ['http-json', 'Cursor / Antigravity'],
-                        ['codex', 'Codex'],
-                        ['ask-agent', 'Ask Agent'],
-                        ['stdio', 'Stdio (Offline)'],
-                      ] as Array<[McpTabId, string]>
-                    ).map(([id, label]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        data-testid={`wizard-mcp-tab-${id}`}
-                        className={mcpTab === id ? 'active' : 'ghost'}
-                        onClick={() => setMcpTab(id)}
-                        style={{
-                          fontSize: 12,
-                          padding: '5px 10px',
-                          border:
-                            mcpTab === id
-                              ? '1px solid var(--accent-border)'
-                              : '1px solid var(--border-subtle)',
-                        }}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-
-                  <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{activeSnippet.label}</span>
-                  <pre
-                    data-testid="wizard-mcp-code"
-                    className="mono"
-                    style={{
-                      margin: 0,
-                      padding: '10px 12px',
-                      borderRadius: 'var(--radius-sm)',
-                      background: 'var(--bg-input)',
-                      border: '1px solid var(--border-subtle)',
-                      fontSize: 12,
-                      color: 'var(--text-primary)',
-                      whiteSpace: 'pre-wrap',
-                      wordBreak: 'break-word',
-                      lineHeight: 1.5,
-                    }}
-                  >
-                    {activeSnippet.code}
-                  </pre>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      data-testid="wizard-mcp-copy-btn"
-                      className="primary"
-                      onClick={() => void handleCopy(`tab-${mcpTab}`, activeSnippet.code)}
-                      style={{ fontSize: 12, padding: '6px 12px' }}
-                    >
-                      {copiedKey === `tab-${mcpTab}` ? 'Copied ✓' : activeSnippet.copyLabel}
-                    </button>
-                    {mcpTab !== 'ask-agent' && (
-                      <button
-                        type="button"
-                        className="ghost"
-                        onClick={() => void handleCopy('smoke', snippets.smokeTestPrompt)}
-                        style={{
-                          fontSize: 12,
-                          padding: '6px 10px',
-                          borderColor: 'var(--accent-cyan-border)',
-                          color: 'var(--accent-cyan)',
-                        }}
-                      >
-                        {copiedKey === 'smoke' ? 'Test prompt copied ✓' : 'Copy Test Prompt'}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* STEP 3: PICK A PROJECT */}
-            {step === 3 && (
-              <div data-testid="wizard-step-3" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+              <div data-testid="wizard-step-2" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <h2
                     style={{
@@ -566,7 +327,7 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
                     Choose where to start
                   </h2>
                   <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                    Take a 2-minute guided tour in a resettable demo, or jump straight into your own repository.
+                    Take a 2-minute guided tour in a resettable demo, or jump straight into your own repository (including Unity, Phaser, Three.js, MonoGame, Bevy, or Godot).
                   </p>
                 </div>
 
@@ -702,14 +463,14 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
                     type="button"
                     data-testid="wizard-back-btn"
                     className="ghost"
-                    onClick={() => onStepChange(step > 1 ? ((step - 1) as WizardStep) : step)}
+                    onClick={() => onStepChange(1)}
                     style={{ fontSize: 12.5, padding: '6px 12px' }}
                   >
                     Back
                   </button>
                 ) : (
                   <span className="num" style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
-                    Step 1 of 3
+                    Step 1 of 2
                   </span>
                 )}
               </div>
@@ -723,34 +484,10 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
                     onClick={() => onStepChange(2)}
                     style={{ fontSize: 12.5, padding: '8px 16px' }}
                   >
-                    Next: Connect Agent
+                    Next: Pick a Project
                   </button>
                 )}
                 {step === 2 && (
-                  <>
-                    {!mcpConnected && (
-                      <button
-                        type="button"
-                        data-testid="wizard-skip-mcp-btn"
-                        className="ghost"
-                        onClick={() => onStepChange(3)}
-                        style={{ fontSize: 12, padding: '6px 12px', color: 'var(--text-tertiary)' }}
-                      >
-                        Skip for now
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      data-testid="wizard-next-btn"
-                      className="primary"
-                      onClick={() => onStepChange(3)}
-                      style={{ fontSize: 12.5, padding: '8px 16px' }}
-                    >
-                      {mcpConnected ? 'Continue: Pick a Project' : 'Next: Pick a Project'}
-                    </button>
-                  </>
-                )}
-                {step === 3 && (
                   <button
                     type="button"
                     data-testid="wizard-open-dashboard-btn"

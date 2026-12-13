@@ -18,9 +18,23 @@ import { readGltfStats } from './perf.ts';
 
 const VISUAL_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg', '.gif']);
 const AUDIO_EXTS = new Set(['.wav', '.ogg', '.mp3', '.flac', '.m4a']);
-const MODEL_EXTS = new Set(['.glb', '.gltf']);
+const MODEL_EXTS = new Set(['.glb', '.gltf', '.fbx', '.obj']);
 const LICENSE_FILE_RE = /^(license|licence|readme|credits|attribution)(\.(txt|md))?$/i;
-const SKIP_DIRS = new Set(['.git', 'node_modules', 'target', '_staging', '.godot', 'dist', '__pycache__']);
+const SKIP_DIRS = new Set([
+  '.git',
+  'node_modules',
+  'target',
+  '_staging',
+  '.godot',
+  'dist',
+  '__pycache__',
+  'Library',
+  'Temp',
+  'Logs',
+  'UserSettings',
+  'Builds',
+  'Obj',
+]);
 
 export function classifyModality(ext: string): AssetModality | null {
   const lower = ext.toLowerCase();

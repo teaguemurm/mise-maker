@@ -174,7 +174,10 @@ test('MCP stdio loop, inline capture crop images, performance_inspect, runtime e
   try {
     // Copy cinder-hop fixture into temp dir so we can mutate ledger & tabs safely
     const srcFixture = path.join(TOOL_ROOT, 'examples', 'cinder-hop');
-    fs.cpSync(srcFixture, tmpDir, { recursive: true });
+    fs.cpSync(srcFixture, tmpDir, {
+      recursive: true,
+      filter: (src) => !src.includes(`${path.sep}node_modules`) && !src.includes(`${path.sep}dist`),
+    });
 
     // Seed a capture inside a session folder + crop PNG + open review annotation
     const capDir = path.join(tmpDir, 'docs', 'captures');
@@ -333,6 +336,37 @@ export default function QuickView() { useGameData('movement.json'); return <div>
     assert.equal(addrData.ok, true);
     assert.equal(addrData.updated.status, 're-review');
     assert.equal(addrData.updated.agent_fix.verification_capture, '2026-01-01_12-00/shot_01.png');
+
+    // 4b. review_get_queue excludes re-review by default and reports awaiting_human_verification
+    const queueDefaultResp = (await sendRpc({
+      jsonrpc: '2.0',
+      id: 15,
+      method: 'tools/call',
+      params: { name: 'review_get_queue', arguments: { section: 'data_reviews' } },
+    })) as { result: { content: Array<{ text: string }> } };
+    const queueDefault = JSON.parse(queueDefaultResp.result.content[0].text);
+    assert.equal(
+      (queueDefault.sections?.data_reviews?.['movement.json'] ?? null),
+      null,
+      're-review item must be excluded from default Agent Queue'
+    );
+    assert.ok(
+      (queueDefault.awaiting_human_verification?.total ?? 0) >= 1,
+      'awaiting_human_verification should count re-review items'
+    );
+
+    const queueWithReReviewResp = (await sendRpc({
+      jsonrpc: '2.0',
+      id: 16,
+      method: 'tools/call',
+      params: { name: 'review_get_queue', arguments: { section: 'data_reviews', include_re_review: true } },
+    })) as { result: { content: Array<{ text: string }> } };
+    const queueWithReReview = JSON.parse(queueWithReReviewResp.result.content[0].text);
+    assert.equal(
+      queueWithReReview.sections?.data_reviews?.['movement.json']?.status,
+      're-review',
+      'include_re_review: true should include re-review items'
+    );
 
     // 5. Human-approval guardrail: direct attempt to pass status='approved' throws 403
     assert.throws(

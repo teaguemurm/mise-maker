@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import type { TabBadgeBreakdown } from '../shared/reviewQueue.ts';
 import type { CommandResult, ProjectSummary, StudioConfig } from '../shared/types.ts';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { LiveControlsMenu } from './LiveControlsMenu.tsx';
@@ -20,6 +21,7 @@ export interface TabSummary {
   label: string;
   shortcut: string;
   badgeCount: number;
+  badgeBreakdown?: TabBadgeBreakdown;
   isSettings?: boolean;
   tier?: 'core' | 'lab' | 'custom';
 }
@@ -301,6 +303,31 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   const gState = gameProcApi.status.state;
   const isRunning = gState === 'running' || gState === 'starting';
   const gameUrl = gameProcApi.status.url || null;
+  const preflight = gameProcApi.status.preflight;
+  const isEditorManaged = preflight?.status === 'editor-managed';
+  const [copiedSetupCmd, setCopiedSetupCmd] = useState(false);
+
+  const handleRunSetup = async () => {
+    if (!preflight?.setupCmd?.length) return;
+    if (preflight.setupMode === 'runtime-install') {
+      const ok = window.confirm(
+        `Run "${preflight.setupCmd.join(' ')}" to install ${preflight.runtimeLabel}?\n\nYou can also cancel and run it manually in your terminal.`
+      );
+      if (!ok) return;
+    }
+    setBottomPanel('logs');
+    await gameProcApi.runSetup(preflight.setupMode);
+  };
+
+  const handleCopySetupCmd = async (cmdText: string) => {
+    try {
+      await navigator.clipboard.writeText(cmdText);
+      setCopiedSetupCmd(true);
+      window.setTimeout(() => setCopiedSetupCmd(false), 1600);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   useEffect(() => {
     if (gameUrl && pendingPopupRef.current && !pendingPopupRef.current.closed) {
@@ -454,6 +481,18 @@ export const StudioShell: React.FC<StudioShellProps> = ({
 
           {primaryTabs.map((tab) => {
             const active = tab.id === activeTabId;
+            const bd = tab.badgeBreakdown || { reVerify: 0, forAgent: tab.badgeCount, total: tab.badgeCount };
+            const hasVerify = bd.reVerify > 0;
+            const hasAgent = bd.forAgent > 0;
+            const badgeTooltipParts: string[] = [];
+            if (hasVerify) badgeTooltipParts.push(`${bd.reVerify} ready for your sign-off`);
+            if (hasAgent) badgeTooltipParts.push(`${bd.forAgent} queued for agent`);
+            const tabTitle = [
+              tab.shortcut ? `${tab.label} (${tab.shortcut})` : tab.label,
+              badgeTooltipParts.length > 0 ? badgeTooltipParts.join(' · ') : null,
+            ]
+              .filter(Boolean)
+              .join(' — ');
             return (
               <React.Fragment key={tab.id}>
               <button
@@ -503,7 +542,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                     tab.label
                   )
                 }
-                title={tab.shortcut ? `${tab.label} (${tab.shortcut})` : tab.label}
+                title={tabTitle}
                 className="rail-tab"
                 data-active={active ? 'true' : 'false'}
                 data-collapsed={railCollapsed ? 'true' : 'false'}
@@ -537,9 +576,10 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                 </span>
 
                 {railCollapsed ? (
-                  tab.badgeCount > 0 && (
+                  bd.total > 0 && (
                     <span
                       className="num"
+                      title={badgeTooltipParts.join(' · ')}
                       style={{
                         position: 'absolute',
                         top: 4,
@@ -548,37 +588,62 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                         height: 14,
                         padding: '0 3px',
                         borderRadius: 999,
-                        background: 'var(--accent)',
-                        color: 'var(--accent-ink)',
+                        background: 'var(--bg-elevated)',
+                        border: `1px solid ${hasVerify ? 'var(--accent-cyan-border)' : 'var(--border-strong)'}`,
+                        color: 'var(--text-primary)',
                         fontSize: 9.5,
-                        fontWeight: 700,
+                        fontWeight: 600,
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
                       }}
                     >
-                      {tab.badgeCount}
+                      {bd.total}
                     </span>
                   )
-                ) : tab.badgeCount > 0 ? (
+                ) : bd.total > 0 ? (
                   <span
-                    className="num"
+                    className="badge-neutral num"
+                    data-testid={`rail-badge-${tab.id}`}
+                    title={badgeTooltipParts.join(' · ')}
                     style={{
-                      minWidth: 18,
-                      height: 16,
-                      padding: '0 5px',
-                      borderRadius: 999,
-                      background: 'var(--accent)',
-                      color: 'var(--accent-ink)',
-                      fontSize: 10.5,
-                      fontWeight: 700,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
+                      padding: '1px 7px',
+                      fontSize: 11,
+                      gap: 5,
                       flexShrink: 0,
                     }}
                   >
-                    {tab.badgeCount}
+                    {hasVerify && (
+                      <span
+                        style={{
+                          width: 6,
+                          height: 6,
+                          borderRadius: '50%',
+                          background: 'var(--accent-cyan)',
+                          flexShrink: 0,
+                        }}
+                      />
+                    )}
+                    {hasVerify && (
+                      <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{bd.reVerify}</span>
+                    )}
+                    {hasVerify && hasAgent && <span style={{ color: 'var(--text-muted)' }}>·</span>}
+                    {hasAgent && !hasVerify && (
+                      <span
+                        style={{
+                          width: 6,
+                          height: 6,
+                          borderRadius: '50%',
+                          background: 'var(--accent)',
+                          flexShrink: 0,
+                        }}
+                      />
+                    )}
+                    {hasAgent && (
+                      <span style={{ color: hasVerify ? 'var(--text-tertiary)' : 'var(--text-secondary)' }}>
+                        {bd.forAgent}
+                      </span>
+                    )}
                   </span>
                 ) : tab.shortcut ? (
                   <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)', flexShrink: 0 }}>
@@ -826,14 +891,27 @@ export const StudioShell: React.FC<StudioShellProps> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-            {/* Primary Play / Stop Control */}
-            {!isRunning ? (
+            {/* Primary Play / Stop / Editor-Managed Control */}
+            {isEditorManaged ? (
+              <span
+                data-testid="topbar-editor-managed-badge"
+                className="badge-neutral"
+                title={preflight?.detail || 'Launch this game directly from its engine editor'}
+                style={{ height: 28, padding: '0 10px', fontSize: 12 }}
+              >
+                {preflight?.runtimeLabel || 'Editor Play'}
+              </span>
+            ) : !isRunning ? (
               <button
                 data-testid="topbar-play-btn"
                 className="primary"
                 disabled={gameProcApi.busy}
                 onClick={() => void handlePlay()}
-                title="Launch playable game"
+                title={
+                  preflight?.status === 'missing-runtime' || preflight?.status === 'missing-deps'
+                    ? preflight.title
+                    : 'Launch playable game'
+                }
                 style={{ padding: '4px 12px', fontSize: 12.5, height: 28 }}
               >
                 <span style={{ display: 'inline-block', transform: 'translateX(1px)', fontSize: 10 }}>▶</span>
@@ -925,7 +1003,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
               onPlay={() => void handlePlay()}
             />
 
-            {/* Review Queue Button (Two-Bucket: Agent Queue vs. Ready for Your Re-Verify) */}
+            {/* Review Queue Button (Quiet neutral chrome with tiny semantic count chips) */}
             <button
               data-testid="topbar-review-queue-btn"
               onClick={() => {
@@ -934,37 +1012,48 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                 setInboxOpen(true);
               }}
               style={{
-                padding: '5px 11px',
+                padding: '4px 10px',
+                height: 28,
                 fontSize: 12,
                 gap: 6,
-                borderColor: reVerifyCount > 0 ? 'var(--accent-cyan-border)' : undefined,
               }}
-              title="Open Human <-> Agent Review Queue & Re-Verify Inbox"
+              title="Open Review Queue — Your Review (sign-off) & Agent Queue"
             >
               <span>Review Queue</span>
               {reVerifyCount > 0 && (
                 <span
                   data-testid="reverify-badge"
-                  className="pill"
-                  style={{
-                    padding: '1px 6px',
-                    fontSize: 10.5,
-                    background: 'var(--accent-cyan-soft)',
-                    color: 'var(--accent-cyan)',
-                    borderColor: 'var(--accent-cyan-border)',
-                    fontWeight: 700,
-                  }}
+                  className="badge-neutral num"
+                  title={`${reVerifyCount} ready for your sign-off`}
+                  style={{ padding: '1px 6px', fontSize: 10.5, gap: 4 }}
                 >
-                  {reVerifyCount} re-verify
+                  <span
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: '50%',
+                      background: 'var(--accent-cyan)',
+                    }}
+                  />
+                  <span>{reVerifyCount} to verify</span>
                 </span>
               )}
               {agentQueueCount > 0 && (
                 <span
                   data-testid="agent-queue-badge"
-                  className="pill pill-edit"
-                  style={{ padding: '1px 6px', fontSize: 10.5 }}
+                  className="badge-neutral num"
+                  title={`${agentQueueCount} queued for your coding agent`}
+                  style={{ padding: '1px 6px', fontSize: 10.5, gap: 4 }}
                 >
-                  {agentQueueCount} for agent
+                  <span
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: '50%',
+                      background: 'var(--accent)',
+                    }}
+                  />
+                  <span>{agentQueueCount} for agent</span>
                 </span>
               )}
               {totalQueueCount === 0 && (
@@ -1010,14 +1099,14 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                 </span>
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
-                {gameProcApi.status.needsInstall && (
+                {(gameProcApi.status.needsInstall || preflight?.status === 'missing-deps') && preflight?.setupCmd && (
                   <button
                     className="primary"
                     disabled={gameProcApi.busy}
-                    onClick={() => void gameProcApi.installDependencies()}
+                    onClick={() => void handleRunSetup()}
                     style={{ padding: '2px 8px', fontSize: 11 }}
                   >
-                    {gameProcApi.busy ? 'Installing…' : 'Install Dependencies'}
+                    {gameProcApi.busy ? 'Running Setup…' : preflight.setupLabel || 'Install Dependencies'}
                   </button>
                 )}
                 <button className="ghost" onClick={() => void gameProcApi.clearLogs()} style={{ padding: '2px 7px', fontSize: 11 }}>
@@ -1028,6 +1117,92 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                 </button>
               </div>
             </div>
+            {preflight && (preflight.status === 'missing-runtime' || preflight.status === 'missing-deps') && (
+              <div
+                data-testid="game-preflight-banner"
+                style={{
+                  padding: '8px 12px',
+                  background: 'var(--bg-elevated)',
+                  borderBottom: '1px solid var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  flexWrap: 'wrap',
+                  fontSize: 11.5,
+                  flexShrink: 0,
+                }}
+              >
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, flex: 1 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <strong style={{ color: 'var(--text-primary)' }}>{preflight.title}</strong>
+                    <span className="badge-neutral" style={{ fontSize: 10.5 }}>
+                      All Studio tabs still work
+                    </span>
+                  </div>
+                  <span style={{ color: 'var(--text-secondary)' }}>{preflight.detail}</span>
+                  {preflight.installHintCmd && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+                      <code
+                        className="mono"
+                        style={{
+                          padding: '2px 7px',
+                          borderRadius: 'var(--radius-xs)',
+                          background: 'var(--bg-input)',
+                          border: '1px solid var(--border-subtle)',
+                          fontSize: 11,
+                          color: 'var(--text-primary)',
+                        }}
+                      >
+                        {preflight.installHintCmd}
+                      </code>
+                      <button
+                        type="button"
+                        className="ghost"
+                        onClick={() => void handleCopySetupCmd(preflight.installHintCmd!)}
+                        style={{ padding: '2px 7px', fontSize: 11 }}
+                      >
+                        {copiedSetupCmd ? 'Copied ✓' : 'Copy'}
+                      </button>
+                      {preflight.docsUrl && (
+                        <a
+                          href={preflight.docsUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ fontSize: 11, color: 'var(--text-secondary)', textDecoration: 'underline' }}
+                        >
+                          Download ↗
+                        </a>
+                      )}
+                    </div>
+                  )}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                  {preflight.setupCmd && (
+                    <button
+                      type="button"
+                      data-testid="preflight-run-setup-btn"
+                      className="primary"
+                      disabled={gameProcApi.busy}
+                      onClick={() => void handleRunSetup()}
+                      style={{ padding: '4px 10px', fontSize: 11.5 }}
+                    >
+                      {gameProcApi.busy ? 'Running…' : preflight.setupLabel || 'Run Setup Command'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="ghost"
+                    disabled={gameProcApi.busy}
+                    onClick={() => void gameProcApi.refreshPreflight()}
+                    style={{ padding: '4px 8px', fontSize: 11.5, border: '1px solid var(--border-subtle)' }}
+                  >
+                    Re-check
+                  </button>
+                </div>
+              </div>
+            )}
             <div
               className="mono"
               style={{ flex: 1, overflowY: 'auto', padding: '6px 12px', fontSize: 11, lineHeight: 1.45 }}
@@ -1315,11 +1490,12 @@ export const StudioShell: React.FC<StudioShellProps> = ({
         onOpenHotkeys={onOpenHotkeys}
       />
 
-      {/* Slide-Over Review Queue Inbox */}
+      {/* Slide-Over Review Queue Inbox (Side-by-Side Split) */}
       <ReviewInboxDrawer
         open={inboxOpen}
         onClose={() => setInboxOpen(false)}
         ledgerApi={ledgerApi}
+        mcpStatusApi={mcpStatusApi}
         onJumpToTab={onSelectTab}
         onRunAction={onRunAction}
         runningAction={runningAction}

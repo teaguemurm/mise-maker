@@ -45,9 +45,7 @@ test.describe('Tuning Data Editor & Review Ledger Persistence', () => {
       expect(diskText).toContain(String(nextVal));
 
       // Leave a Tuning Verdict note -> verify it appears in MCP review_get_queue
-      const feedbackBox = page.getByPlaceholder(
-        'Describe what to change or how it should feel. Auto-saved to your Review Queue.'
-      );
+      const feedbackBox = page.getByTestId('verdict-notes-textarea');
       await expect(feedbackBox).toBeVisible();
       await page.getByRole('button', { name: /^Edit/i }).first().click();
       await feedbackBox.fill('Make air acceleration snappier during wall jumps.');
@@ -134,6 +132,16 @@ test.describe('Tuning Data Editor & Review Ledger Persistence', () => {
       const drawer = page.getByTestId('review-inbox-drawer');
       await expect(drawer).toBeVisible();
       await expect(drawer.locator('svg[data-mise-mood="inspect"]').first()).toBeVisible();
+      await page.keyboard.press('Escape');
+
+      // 3. Assets tab keyboard-only flow: pressing E focuses Notes for Agent immediately, Esc blurs
+      await page.getByTestId('rail-tab-assets').click();
+      const notesArea = page.getByTestId('verdict-notes-textarea');
+      await expect(notesArea).toBeVisible();
+      await page.keyboard.press('e');
+      await expect(notesArea).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(notesArea).not.toBeFocused();
 
       watcher.assertClean();
     } finally {

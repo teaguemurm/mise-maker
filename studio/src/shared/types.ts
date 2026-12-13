@@ -264,6 +264,7 @@ export interface StudioConfig {
   };
   commands?: {
     play?: string[];
+    setup?: string[];
     verify?: string[];
     linter?: string[];
     captureViews?: string[];
@@ -581,6 +582,38 @@ export interface GameLogLine {
   text: string;
 }
 
+export interface ToolchainCheck {
+  installed: boolean;
+  version: string | null;
+  majorVersion: number | null;
+}
+
+export interface ToolchainReport {
+  platform: string;
+  node: ToolchainCheck;
+  dotnet: ToolchainCheck;
+  cargo: ToolchainCheck;
+  godot: ToolchainCheck;
+  hasWinget: boolean;
+  hasBrew: boolean;
+}
+
+export interface ProjectPreflightResult {
+  status: 'ready' | 'missing-deps' | 'missing-runtime' | 'editor-managed';
+  runtimeLabel: string;
+  requiredVersion?: string;
+  installedVersion?: string | null;
+  title: string;
+  detail: string;
+  docsUrl?: string;
+  /** Copyable OS-aware install command shown to the user */
+  installHintCmd?: string;
+  /** Safe allowlisted setup command that Studio can execute on explicit user opt-in */
+  setupCmd?: string[];
+  setupMode?: 'deps' | 'runtime-install' | 'custom-setup';
+  setupLabel?: string;
+}
+
 export interface GameProcessStatus {
   state: 'stopped' | 'starting' | 'running' | 'exited';
   pid: number | null;
@@ -590,6 +623,7 @@ export interface GameProcessStatus {
   exitCode: number | null;
   errorCount: number;
   needsInstall?: boolean;
+  preflight?: ProjectPreflightResult;
   logs: GameLogLine[];
 }
 
@@ -770,6 +804,7 @@ export interface InspectProjectResponse {
   detectedTitle: string;
   detectedSlug: string;
   detectedEngine: NewGameEngine;
+  detectedEngineVersion?: string;
   detectedGenre: string;
   detectedDataFormat: 'ron' | 'json';
   detectedAssetsDir: string;
@@ -871,10 +906,9 @@ export interface CustomTabManifest {
 
 export interface SystemCapabilities {
   nodeVersion: string;
-  hasUv: boolean;
   hasFfmpeg: boolean;
   hasGit: boolean;
-  scannerMode: 'python-uv' | 'node-builtin';
+  scannerMode: 'node-builtin';
 }
 
 export interface LocalLibraryAssetEntry {
@@ -916,7 +950,7 @@ export interface TuningFileDocument {
   warning?: string;
 }
 
-export type NewGameEngine = 'phaser' | 'three' | 'monogame' | 'bevy' | 'web' | 'godot' | 'custom';
+export type NewGameEngine = 'phaser' | 'three' | 'monogame' | 'bevy' | 'unity' | 'web' | 'godot' | 'custom';
 export type NewGameVisualStyle = 'pixel-art' | 'stylized-2d' | 'lowpoly-3d' | 'minimal-procedural' | 'other';
 export type NewGameAudioScope = 'full' | 'sfx-only' | 'minimal' | 'other';
 export type NewGameMilestone = 'greybox-first' | 'vertical-slice' | 'other';

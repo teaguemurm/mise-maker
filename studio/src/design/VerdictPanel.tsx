@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { formatReviewStatus } from '../shared/reviewLabels.ts';
 import type { AgentFixMetadata, AssetModality, PreviousNote, ReviewStatus } from '../shared/types.ts';
 import { AgentFixBanner } from './AgentFixBanner.tsx';
@@ -69,6 +69,11 @@ export interface VerdictPanelProps {
   showTargetTier?: boolean;
   previousNotes?: PreviousNote[];
   agentFix?: AgentFixMetadata;
+  noteInputRef?: React.RefObject<HTMLTextAreaElement | null>;
+  /** Automatically move keyboard focus into Notes for Agent when clicking one of these verdicts (default: edit, redo). */
+  focusNoteOnVerdict?: ReviewStatus[];
+  /** Invoked on Cmd/Ctrl+Enter inside the Notes for Agent textarea so keyboard triage can advance cleanly. */
+  onNoteSubmitAndAdvance?: () => void;
   onChange: (patch: {
     status?: ReviewStatus;
     tags?: string[];
@@ -92,9 +97,28 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
   showTargetTier = true,
   previousNotes = [],
   agentFix,
+  noteInputRef,
+  focusNoteOnVerdict = ['edit', 'redo'],
+  onNoteSubmitAndAdvance,
   onChange,
   extra,
 }) => {
+  const internalNoteRef = useRef<HTMLTextAreaElement | null>(null);
+  const resolvedNoteRef = noteInputRef || internalNoteRef;
+
+  const focusNotes = () => {
+    window.requestAnimationFrame(() => {
+      const ta = resolvedNoteRef.current;
+      if (!ta) return;
+      ta.focus();
+      const end = ta.value.length;
+      try {
+        ta.setSelectionRange(end, end);
+      } catch {
+        // ignore selection range issues
+      }
+    });
+  };
   const tags = Array.isArray(rawTags) ? rawTags : [];
   const tierOptions =
     tierOptionsOverride ||
@@ -168,7 +192,12 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
             className="verdict-btn"
             data-verdict={val}
             data-selected={status === val ? 'true' : 'false'}
-            onClick={() => onChange({ status: val })}
+            onClick={() => {
+              onChange({ status: val });
+              if (focusNoteOnVerdict.includes(val)) {
+                focusNotes();
+              }
+            }}
           >
             <span>{label}</span>
             <span className="kbd">{key}</span>
@@ -223,14 +252,31 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
 
       {/* Direction Notes */}
       <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-        <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 500 }}>
-          Notes for Agent
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+          <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 500 }}>
+            Notes for Agent
+          </span>
+          <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+            <span className="kbd">Esc</span> exit{onNoteSubmitAndAdvance ? <> · <span className="kbd">⌘↵</span> next</> : null}
+          </span>
+        </div>
         <textarea
+          ref={resolvedNoteRef}
+          data-testid="verdict-notes-textarea"
           rows={4}
           value={note}
           onChange={(e) => onChange({ note: e.target.value })}
-          placeholder="Describe what to change or how it should feel. Auto-saved to your Review Queue."
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.currentTarget.blur();
+            } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && onNoteSubmitAndAdvance) {
+              e.preventDefault();
+              e.currentTarget.blur();
+              onNoteSubmitAndAdvance();
+            }
+          }}
+          placeholder="Describe what to change or how it should feel. Auto-saved to your Agent Queue."
           style={{ resize: 'vertical', lineHeight: 1.45 }}
         />
       </label>

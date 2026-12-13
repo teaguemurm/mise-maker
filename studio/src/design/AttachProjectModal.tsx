@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Disclosure } from './Disclosure.tsx';
+import { McpConnectPanel } from './McpConnectPanel.tsx';
 import { ModalShell } from './ModalShell.tsx';
 import { ENGINE_PRESETS, GENRE_PRESETS } from '../shared/projectPresets.ts';
 import type {
@@ -10,12 +11,15 @@ import type {
 } from '../shared/types.ts';
 import { OPTIONAL_LAB_TABS } from '../tabs/registry.ts';
 import { useHotkeys } from './useHotkeys.ts';
+import type { McpStatusApi } from './useMcpStatus.ts';
 import type { ProjectsApi } from './useProjects.ts';
 
 export interface AttachProjectModalProps {
   open: boolean;
   onClose: () => void;
   projectsApi: ProjectsApi;
+  mcpStatusApi?: McpStatusApi;
+  toolRoot?: string;
   onSwitchProject: (gameDir: string) => Promise<void>;
   onAttached: (config: StudioConfig) => void;
   inline?: boolean;
@@ -27,6 +31,8 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
   open,
   onClose,
   projectsApi,
+  mcpStatusApi,
+  toolRoot,
   onSwitchProject,
   onAttached,
   inline = false,
@@ -285,10 +291,22 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
                 </div>
               </div>
 
+              {mcpStatusApi && (
+                <McpConnectPanel
+                  status={mcpStatusApi.status}
+                  toolRoot={toolRoot || projectsApi.toolRoot}
+                  gameDir={attachedResult.config.gameDir}
+                  variant="compact"
+                  title="1. Connect Your Coding Agent (Local MCP)"
+                  onRefreshStatus={mcpStatusApi.refresh}
+                  dataTestId="attach-handoff-mcp-panel"
+                />
+              )}
+
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                   <label style={{ fontSize: 12, fontWeight: 600 }}>
-                    Integration Prompt for Your Coding Agent
+                    {mcpStatusApi ? '2. Integration Prompt for Your Coding Agent' : 'Integration Prompt for Your Coding Agent'}
                   </label>
                   <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                     Paste into Claude Code, Cursor, Codex, or Antigravity
@@ -482,12 +500,18 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                <strong style={{ fontSize: 13 }}>Detected Project Setup</strong>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <strong style={{ fontSize: 13 }}>Detected Project Setup</strong>
+                  {inspected.detectedEngineVersion && (
+                    <span className="badge-neutral">{inspected.detectedEngineVersion}</span>
+                  )}
+                </div>
                 <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>
                   Found {inspected.counts.assetFiles} asset{inspected.counts.assetFiles === 1 ? '' : 's'}, {inspected.counts.dataFiles} data file{inspected.counts.dataFiles === 1 ? '' : 's'}
                 </span>
               </div>
 
+              {/* Essential Inputs Only — Agent discovers & fills in the rest */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5, color: 'var(--text-secondary)' }}>
                   Project Title
@@ -507,7 +531,8 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
                       const next = e.target.value as NewGameEngine;
                       setEngine(next);
                       const presetCmd = ENGINE_PRESETS[next].playCmd;
-                      if (presetCmd) setPlayCmdText(presetCmd.join(' '));
+                      setPlayCmdText(presetCmd ? presetCmd.join(' ') : '');
+                      if (next !== 'bevy' && dataFormat === 'ron') setDataFormat('json');
                     }}
                     style={{ fontSize: 12 }}
                   >
@@ -518,146 +543,173 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
                     ))}
                   </select>
                 </label>
-
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  Genre
-                  <select value={genre} onChange={(e) => setGenre(e.target.value)} style={{ fontSize: 12 }}>
-                    {GENRE_PRESETS.map((g) => (
-                      <option key={g.id} value={g.genre}>
-                        {g.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  Primary Data Format
-                  <select
-                    value={dataFormat}
-                    onChange={(e) => setDataFormat(e.target.value === 'ron' ? 'ron' : 'json')}
-                    style={{ fontSize: 12 }}
-                  >
-                    <option value="json">JSON</option>
-                    <option value="ron">RON {inspected.hasDataCodec ? '(data_codec detected)' : '(raw / optional codec)'}</option>
-                  </select>
-                </label>
-
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  Assets Directory (relative)
-                  <input
-                    type="text"
-                    className="mono"
-                    value={assetsDir}
-                    onChange={(e) => setAssetsDir(e.target.value)}
-                    style={{ fontSize: 11.5 }}
-                  />
-                </label>
-
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  Data Directory (relative)
-                  <input
-                    type="text"
-                    className="mono"
-                    value={dataDir}
-                    onChange={(e) => setDataDir(e.target.value)}
-                    style={{ fontSize: 11.5 }}
-                  />
-                </label>
               </div>
 
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                Play Command (optional — used by the ▶ Play button)
-                <input
-                  type="text"
-                  className="mono"
-                  placeholder="e.g. cargo run, npm run dev, godot --path ."
-                  value={playCmdText}
-                  onChange={(e) => setPlayCmdText(e.target.value)}
-                  style={{ fontSize: 11.5 }}
-                />
-              </label>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  Core workspaces always on: <strong>Assets</strong>, <strong>Tuning</strong>, <strong>Captures</strong>, <strong>Performance</strong>, and <strong>Settings</strong>
-                </span>
-                <Disclosure
-                  title={`Optional Starter Labs${selectedLabs.length > 0 ? ` (${selectedLabs.length} selected)` : ''}`}
-                  defaultOpen={false}
+              {engine === 'unity' && (
+                <div
+                  style={{
+                    padding: '9px 11px',
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'var(--bg-panel)',
+                    border: '1px solid var(--border-subtle)',
+                    fontSize: 11.5,
+                    color: 'var(--text-secondary)',
+                    lineHeight: 1.45,
+                  }}
                 >
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4 }}>
-                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      Optional examples — leave unchecked to start clean and add custom tabs in <span className="mono">.mise-maker/tabs/*.tsx</span> as needed.
-                    </span>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
-                      {OPTIONAL_LAB_TABS.map((lab) => {
-                        const on = selectedLabs.includes(lab.id);
-                        return (
-                          <button
-                            key={lab.id}
-                            type="button"
-                            title={lab.description}
-                            onClick={() => toggleLab(lab.id)}
-                            style={{
-                              fontSize: 11.5,
-                              padding: '4px 9px',
-                              background: on ? 'var(--accent-soft)' : 'var(--bg-panel)',
-                              borderColor: on ? 'var(--accent-border)' : 'var(--border-subtle)',
-                              color: on ? 'var(--accent-text)' : 'var(--text-secondary)',
-                              fontWeight: on ? 600 : 400,
-                            }}
+                  <strong style={{ color: 'var(--text-primary)' }}>Unity Editor workflow:</strong> Play Mode runs directly
+                  inside Unity. Your agent will refine <span className="mono">studio.config.json</span> and wire{' '}
+                  <span className="mono">MiseBridge.cs</span> using <span className="mono">STACK_UNITY.md</span> while
+                  preserving all <span className="mono">.meta</span> GUIDs.
+                </div>
+              )}
+
+              <div
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--surface-tint)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                <Disclosure title="Advanced / Override Paths (optional — your agent fills these in)" defaultOpen={false}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 10 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                        Assets Directory (relative)
+                        <input
+                          type="text"
+                          className="mono"
+                          value={assetsDir}
+                          onChange={(e) => setAssetsDir(e.target.value)}
+                          style={{ fontSize: 11.5 }}
+                        />
+                      </label>
+
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                        Data Directory (relative)
+                        <input
+                          type="text"
+                          className="mono"
+                          value={dataDir}
+                          onChange={(e) => setDataDir(e.target.value)}
+                          style={{ fontSize: 11.5 }}
+                        />
+                      </label>
+
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                        Genre (optional)
+                        <select value={genre} onChange={(e) => setGenre(e.target.value)} style={{ fontSize: 12 }}>
+                          {GENRE_PRESETS.map((g) => (
+                            <option key={g.id} value={g.genre}>
+                              {g.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      {(engine === 'bevy' || inspected.hasDataCodec) && (
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                          Primary Data Format
+                          <select
+                            value={dataFormat}
+                            onChange={(e) => setDataFormat(e.target.value === 'ron' ? 'ron' : 'json')}
+                            style={{ fontSize: 12 }}
                           >
-                            {on ? '✓ ' : '+ '}
-                            {lab.label}
-                          </button>
-                        );
-                      })}
+                            <option value="json">JSON</option>
+                            <option value="ron">RON {inspected.hasDataCodec ? '(data_codec detected)' : '(raw / optional codec)'}</option>
+                          </select>
+                        </label>
+                      )}
                     </div>
+
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                      Play Command (optional — leave blank for Unity Editor or manual launch)
+                      <input
+                        type="text"
+                        className="mono"
+                        placeholder="e.g. npm run dev, dotnet run, cargo run, godot --path ."
+                        value={playCmdText}
+                        onChange={(e) => setPlayCmdText(e.target.value)}
+                        style={{ fontSize: 11.5 }}
+                      />
+                    </label>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        Optional Starter Labs (leave unchecked to start clean and add custom tabs in{' '}
+                        <span className="mono">.mise-maker/tabs/*.tsx</span>):
+                      </span>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
+                        {OPTIONAL_LAB_TABS.map((lab) => {
+                          const on = selectedLabs.includes(lab.id);
+                          return (
+                            <button
+                              key={lab.id}
+                              type="button"
+                              title={lab.description}
+                              onClick={() => toggleLab(lab.id)}
+                              style={{
+                                fontSize: 11.5,
+                                padding: '4px 9px',
+                                background: on ? 'var(--accent-soft)' : 'var(--bg-panel)',
+                                borderColor: on ? 'var(--accent-border)' : 'var(--border-subtle)',
+                                color: on ? 'var(--accent-text)' : 'var(--text-secondary)',
+                                fontWeight: on ? 600 : 400,
+                              }}
+                            >
+                              {on ? '✓ ' : '+ '}
+                              {lab.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <label htmlFor="attach-local-library" style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                        Local Asset Library Folder (optional — pre-scanned into docs/local_asset_inventory.json)
+                      </label>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <input
+                          id="attach-local-library"
+                          type="text"
+                          className="mono"
+                          placeholder="e.g. ~/GameAssets (leave blank to skip)"
+                          value={localLibraryPath}
+                          onChange={(e) => setLocalLibraryPath(e.target.value)}
+                          style={{ flex: 1, fontSize: 11.5 }}
+                        />
+                        <button
+                          type="button"
+                          className="ghost"
+                          disabled={pickingLibrary}
+                          onClick={() => void handleBrowseLibrary()}
+                          style={{
+                            padding: '5px 10px',
+                            fontSize: 11.5,
+                            border: '1px solid var(--border-subtle)',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {pickingLibrary ? 'Choosing…' : 'Browse…'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {!inspected.hasPipelineConfig && (
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: 'var(--text-secondary)', cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={createPipelineConfig}
+                          onChange={(e) => setCreatePipelineConfig(e.target.checked)}
+                        />
+                        <span>Also initialize default <span className="mono">pipeline.config.json</span></span>
+                      </label>
+                    )}
                   </div>
                 </Disclosure>
               </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <label htmlFor="attach-local-library" style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  Local Asset Library Folder (optional — pre-scanned into docs/local_asset_inventory.json)
-                </label>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <input
-                    id="attach-local-library"
-                    type="text"
-                    className="mono"
-                    placeholder="e.g. ~/GameAssets (leave blank to skip)"
-                    value={localLibraryPath}
-                    onChange={(e) => setLocalLibraryPath(e.target.value)}
-                    style={{ flex: 1, fontSize: 11.5 }}
-                  />
-                  <button
-                    type="button"
-                    className="ghost"
-                    disabled={pickingLibrary}
-                    onClick={() => void handleBrowseLibrary()}
-                    style={{
-                      padding: '5px 10px',
-                      fontSize: 11.5,
-                      border: '1px solid var(--border-subtle)',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {pickingLibrary ? 'Choosing…' : 'Browse…'}
-                  </button>
-                </div>
-              </div>
-
-              {!inspected.hasPipelineConfig && (
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: 'var(--text-secondary)', cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={createPipelineConfig}
-                    onChange={(e) => setCreatePipelineConfig(e.target.checked)}
-                  />
-                  <span>Also initialize default <span className="mono">pipeline.config.json</span> (for asset sourcing &amp; finishing settings)</span>
-                </label>
-              )}
 
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: 'var(--text-secondary)', cursor: 'pointer' }}>
                 <input
@@ -666,8 +718,8 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
                   onChange={(e) => setWriteAgentDocs(e.target.checked)}
                 />
                 <span>
-                  Write harness-agnostic agent docs (<span className="mono">docs/MISE_MAKER.md</span>,{' '}
-                  <span className="mono">.mise-maker/README.md</span>, and non-destructive{' '}
+                  Write non-destructive agent docs (<span className="mono">docs/MISE_MAKER.md</span>,{' '}
+                  <span className="mono">.mise-maker/README.md</span>, and guarded{' '}
                   <span className="mono">AGENTS.md</span>/<span className="mono">CLAUDE.md</span> pointer)
                 </span>
               </label>
@@ -676,14 +728,15 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
                 style={{
                   padding: '8px 10px',
                   borderRadius: 'var(--radius-sm)',
-                  background: 'rgba(88, 166, 255, 0.08)',
-                  border: '1px solid rgba(88, 166, 255, 0.25)',
+                  background: 'var(--bg-panel)',
+                  border: '1px solid var(--border-subtle)',
                   fontSize: 11.5,
                   color: 'var(--text-secondary)',
                 }}
               >
-                <strong>Non-destructive:</strong> Existing configs and <span className="mono">CLAUDE.md</span> /{' '}
-                <span className="mono">AGENTS.md</span> content are never overwritten—only a small guarded pointer block is appended if opted in.
+                <strong style={{ color: 'var(--text-primary)' }}>Non-destructive:</strong> Existing configs and{' '}
+                <span className="mono">CLAUDE.md</span> / <span className="mono">AGENTS.md</span> content are never
+                overwritten — your agent fills in project-specific paths and commands via the Integration Prompt.
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>

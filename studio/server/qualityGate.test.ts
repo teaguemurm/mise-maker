@@ -87,7 +87,7 @@ test('GENRE_PRESETS default every new game to the 6 Core Workspaces (including W
 
 test('FLAGSHIP_ENGINE_IDS cover Web 2D/3D and Native stacks with bestFor hints and existing stack docs', () => {
   const toolRoot = path.resolve(import.meta.dirname, '..', '..');
-  assert.deepEqual(FLAGSHIP_ENGINE_IDS, ['phaser', 'three', 'monogame', 'bevy', 'custom']);
+  assert.deepEqual(FLAGSHIP_ENGINE_IDS, ['phaser', 'three', 'monogame', 'bevy', 'unity', 'custom']);
   for (const id of FLAGSHIP_ENGINE_IDS) {
     const preset = ENGINE_PRESETS[id];
     assert.ok(preset, `Missing ENGINE_PRESETS entry for ${id}`);

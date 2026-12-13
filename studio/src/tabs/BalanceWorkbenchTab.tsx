@@ -224,9 +224,10 @@ export const BalanceWorkbenchTab: React.FC<StudioTabContext> = ({
     const nums = activeCol.numericFields;
     const costLike = nums.find((f) => /cost|price|mana|gold|tier|level|wave|floor/i.test(f));
     const powerLike = nums.find((f) => f !== costLike && /damage|power|hp|dps|value|attack|score|speed/i.test(f));
+    const orderedLike = costLike ? /tier|level|wave|floor|stage|rank/i.test(costLike) : false;
     setXField(costLike || '_index');
     setYField(powerLike || nums[0] || '');
-    setConnectLine(!costLike);
+    setConnectLine(orderedLike);
     setCatField(activeCol.categoryFields[0] || '');
   }, [activeCol?.key]);
 
@@ -568,8 +569,29 @@ export const BalanceWorkbenchTab: React.FC<StudioTabContext> = ({
         </div>
         <ScatterPlot
           points={scatterPoints}
-          xLabel={xField === '_index' ? 'Index' : humanize(xField)}
+          title={`${ratioDivisor ? `${humanize(yField)} / ${humanize(ratioDivisor)}` : humanize(yField)} vs. ${xField === '_index' ? 'Record Order' : humanize(xField)}`}
+          subtitle={
+            xField === '_index'
+              ? 'Each dot is one record in order. Dashed line marks the collection mean — click any dot to inspect or nudge stats.'
+              : 'Dots higher than peers at the same X value deliver stronger output per unit. Dashed line marks the mean.'
+          }
+          xLabel={xField === '_index' ? 'Record Order' : humanize(xField)}
           yLabel={ratioDivisor ? `${humanize(yField)} / ${humanize(ratioDivisor)}` : humanize(yField)}
+          refY={
+            scatterPoints.length > 0
+              ? scatterPoints.reduce((acc, p) => acc + p.y, 0) / scatterPoints.length
+              : undefined
+          }
+          refYLabel={
+            scatterPoints.length > 0
+              ? `Mean: ${(scatterPoints.reduce((acc, p) => acc + p.y, 0) / scatterPoints.length).toFixed(1)}`
+              : undefined
+          }
+          quadrantLabels={
+            xField !== '_index'
+              ? { topLeft: '↑ Stronger for lower X', bottomRight: '↓ Lower output for higher X' }
+              : undefined
+          }
           connectLine={connectLine}
           selectedId={String(selectedRecIdx)}
           labelMode={labelMode}

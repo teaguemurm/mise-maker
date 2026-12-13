@@ -1,5 +1,5 @@
-import React from 'react';
-import type { NewGameEngine, ProjectSummary } from '../shared/types.ts';
+import React, { useEffect, useState } from 'react';
+import type { NewGameEngine, ProjectSummary, ToolchainReport } from '../shared/types.ts';
 import { MiseMascot } from './MiseMascot.tsx';
 import { MiseWordmark } from './MiseWordmark.tsx';
 import type { McpStatusApi } from './useMcpStatus.ts';
@@ -27,6 +27,7 @@ function formatStackBadge(stack?: NewGameEngine): string | null {
   if (stack === 'three') return 'TS + Three.js';
   if (stack === 'monogame') return 'C# + MonoGame';
   if (stack === 'bevy') return 'Rust + Bevy';
+  if (stack === 'unity') return 'Unity (C#)';
   return null;
 }
 
@@ -47,6 +48,28 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   const bundledDemos = projectsApi.projects.filter((p) => p.isExample);
   const tourDemo = bundledDemos.find((p) => p.project === 'cinder-hop') || bundledDemos[0] || null;
   const { isLight, toggleTheme } = useTheme();
+  const [toolchains, setToolchains] = useState<ToolchainReport | null>(null);
+
+  useEffect(() => {
+    fetch('/api/system/toolchains')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((rep: ToolchainReport | null) => {
+        if (rep) setToolchains(rep);
+      })
+      .catch(() => {});
+  }, []);
+
+  const getDemoReadiness = (stack?: NewGameEngine): { label: string; ready: boolean } | null => {
+    if (!toolchains || !stack) return null;
+    if (stack === 'monogame') {
+      const ok = toolchains.dotnet.installed && (toolchains.dotnet.majorVersion === null || toolchains.dotnet.majorVersion >= 8);
+      return ok ? null : { label: 'Needs .NET 8 SDK', ready: false };
+    }
+    if (stack === 'bevy') {
+      return toolchains.cargo.installed ? null : { label: 'Needs Rust', ready: false };
+    }
+    return null;
+  };
 
   if (!onboarding.state.welcomeSetupCompleted) {
     return (
@@ -118,7 +141,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   onWizardStepChange(1);
                   onboarding.reopenWelcomeSetup();
                 }}
-                title="Reopen the 3-step first-launch setup guide"
+                title="Reopen the 2-step first-launch setup guide"
                 style={{
                   fontSize: 12,
                   padding: '6px 12px',
@@ -376,6 +399,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   <div style={{ borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column' }}>
                     {orderedDemos.map((p) => {
                       const stackLabel = formatStackBadge(p.demo?.stack);
+                      const readiness = getDemoReadiness(p.demo?.stack);
                       const isShowcase = p.project === 'ashenvale-chronicles';
                       return (
                         <div key={p.gameDir} className="demo-row-wrap">
@@ -394,6 +418,23 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                                     className="badge-neutral"
                                   >
                                     {stackLabel}
+                                  </span>
+                                )}
+                                {readiness && !readiness.ready && (
+                                  <span
+                                    className="badge-neutral"
+                                    title="All Studio tabs work without this runtime; install it to click Play."
+                                    style={{ fontSize: 10.5, gap: 4 }}
+                                  >
+                                    <span
+                                      style={{
+                                        width: 6,
+                                        height: 6,
+                                        borderRadius: '50%',
+                                        background: 'var(--accent)',
+                                      }}
+                                    />
+                                    {readiness.label}
                                   </span>
                                 )}
                                 {isShowcase && <span className="pill pill-edit">Full showcase</span>}

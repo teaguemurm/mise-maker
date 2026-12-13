@@ -10,6 +10,8 @@ export interface GameProcessApi {
   restart: () => Promise<GameProcessStatus | null>;
   clearLogs: () => Promise<void>;
   installDependencies: () => Promise<GameProcessStatus | null>;
+  runSetup: (mode?: 'deps' | 'runtime-install' | 'custom-setup') => Promise<GameProcessStatus | null>;
+  refreshPreflight: () => Promise<void>;
   refreshChanges: () => Promise<void>;
 }
 
@@ -124,6 +126,37 @@ export function useGameProcess(): GameProcessApi {
     }
   }, []);
 
+  const runSetup = useCallback(
+    async (mode?: 'deps' | 'runtime-install' | 'custom-setup'): Promise<GameProcessStatus | null> => {
+      setBusy(true);
+      try {
+        const resp = await fetch('/api/game/setup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode }),
+        });
+        if (resp.ok) {
+          const next = (await resp.json()) as GameProcessStatus;
+          setStatus(next);
+          return next;
+        }
+        return null;
+      } finally {
+        setBusy(false);
+      }
+    },
+    []
+  );
+
+  const refreshPreflight = useCallback(async () => {
+    try {
+      await fetch('/api/game/preflight?refresh=1');
+      await pollStatus();
+    } catch {
+      // ignore
+    }
+  }, [pollStatus]);
+
   return {
     status,
     changes,
@@ -133,6 +166,8 @@ export function useGameProcess(): GameProcessApi {
     restart,
     clearLogs,
     installDependencies,
+    runSetup,
+    refreshPreflight,
     refreshChanges,
   };
 }

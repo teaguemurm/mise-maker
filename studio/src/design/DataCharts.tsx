@@ -213,10 +213,25 @@ export interface ScatterPlotProps {
   points: ScatterPoint[];
   xLabel: string;
   yLabel: string;
+  /** Optional plain-English chart heading */
+  title?: string;
+  /** Optional 1-line explanation of what this plot shows and how to read good vs. bad */
+  subtitle?: string;
   xFormat?: (v: number) => string;
   yFormat?: (v: number) => string;
   refX?: number;
   refY?: number;
+  /** Plain-English label rendered next to refX dashed line */
+  refXLabel?: string;
+  /** Plain-English label rendered next to refY dashed line */
+  refYLabel?: string;
+  /** Subtle corner orientation hints (e.g. { topLeft: '↑ High value', bottomRight: '↓ Weak for cost' }) */
+  quadrantLabels?: {
+    topLeft?: string;
+    topRight?: string;
+    bottomLeft?: string;
+    bottomRight?: string;
+  };
   connectLine?: boolean;
   selectedId?: string | null;
   onSelect?: (point: ScatterPoint) => void;
@@ -253,10 +268,15 @@ export const ScatterPlot: React.FC<ScatterPlotProps> = ({
   points,
   xLabel,
   yLabel,
+  title,
+  subtitle,
   xFormat = (v) => (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2)),
   yFormat = (v) => (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2)),
   refX,
   refY,
+  refXLabel,
+  refYLabel,
+  quadrantLabels,
   connectLine = false,
   selectedId,
   onSelect,
@@ -400,6 +420,16 @@ export const ScatterPlot: React.FC<ScatterPlotProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {(title || subtitle) && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          {title && <strong style={{ fontSize: 13, color: 'var(--text-primary)' }}>{title}</strong>}
+          {subtitle && (
+            <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+              {subtitle}
+            </span>
+          )}
+        </div>
+      )}
       <div
         style={{
           position: 'relative',
@@ -448,26 +478,90 @@ export const ScatterPlot: React.FC<ScatterPlotProps> = ({
             );
           })}
 
-          {/* Reference lines */}
+          {/* Subtle quadrant orientation hints */}
+          {quadrantLabels?.topLeft && (
+            <text x={padL + 6} y={padT + 12} fill="var(--text-tertiary)" fontSize={10}>
+              {quadrantLabels.topLeft}
+            </text>
+          )}
+          {quadrantLabels?.topRight && (
+            <text x={width - padR - 6} y={padT + 12} textAnchor="end" fill="var(--text-tertiary)" fontSize={10}>
+              {quadrantLabels.topRight}
+            </text>
+          )}
+          {quadrantLabels?.bottomLeft && (
+            <text x={padL + 6} y={height - padB - 6} fill="var(--text-tertiary)" fontSize={10}>
+              {quadrantLabels.bottomLeft}
+            </text>
+          )}
+          {quadrantLabels?.bottomRight && (
+            <text x={width - padR - 6} y={height - padB - 6} textAnchor="end" fill="var(--text-tertiary)" fontSize={10}>
+              {quadrantLabels.bottomRight}
+            </text>
+          )}
+
+          {/* Reference lines (warm neutral/gold — cyan stays reserved for MCP/3D Z) */}
           {refY !== undefined && Number.isFinite(refY) && (
-            <line
-              x1={padL}
-              y1={sy(refY)}
-              x2={width - padR}
-              y2={sy(refY)}
-              stroke="var(--accent-cyan-border)"
-              strokeDasharray="4 4"
-            />
+            <g>
+              <line
+                x1={padL}
+                y1={sy(refY)}
+                x2={width - padR}
+                y2={sy(refY)}
+                stroke="var(--accent-border)"
+                strokeWidth={1.25}
+                strokeDasharray="4 4"
+              />
+              {refYLabel && (
+                <text
+                  x={width - padR - 4}
+                  y={Math.max(padT + 10, sy(refY) - 4)}
+                  textAnchor="end"
+                  fill="var(--text-secondary)"
+                  fontSize={10}
+                  fontWeight={600}
+                  style={{
+                    paintOrder: 'stroke',
+                    stroke: 'var(--bg-input)',
+                    strokeWidth: 3,
+                    strokeLinejoin: 'round',
+                  }}
+                >
+                  {refYLabel}
+                </text>
+              )}
+            </g>
           )}
           {refX !== undefined && Number.isFinite(refX) && (
-            <line
-              x1={sx(refX)}
-              y1={padT}
-              x2={sx(refX)}
-              y2={height - padB}
-              stroke="var(--accent-cyan-border)"
-              strokeDasharray="4 4"
-            />
+            <g>
+              <line
+                x1={sx(refX)}
+                y1={padT}
+                x2={sx(refX)}
+                y2={height - padB}
+                stroke="var(--border-strong)"
+                strokeWidth={1.25}
+                strokeDasharray="4 4"
+              />
+              {refXLabel && (
+                <text
+                  x={Math.min(width - padR - 4, sx(refX) + 5)}
+                  y={padT + 11}
+                  textAnchor="start"
+                  fill="var(--text-secondary)"
+                  fontSize={10}
+                  fontWeight={600}
+                  style={{
+                    paintOrder: 'stroke',
+                    stroke: 'var(--bg-input)',
+                    strokeWidth: 3,
+                    strokeLinejoin: 'round',
+                  }}
+                >
+                  {refXLabel}
+                </text>
+              )}
+            </g>
           )}
 
           {/* Optional progression curve line */}
@@ -609,6 +703,13 @@ export interface HeatmapGridProps {
   formatValue?: (v: number) => string;
   selectedCell?: { row: string; col: string } | null;
   onSelectCell?: (row: string, col: string, cell: HeatmapCellData) => void;
+  /** Plain-English label for the row axis (replaces generic "Row vs Col") */
+  rowAxisLabel?: string;
+  /** Plain-English label for the column axis */
+  colAxisLabel?: string;
+  /** Show an explicit color scale legend below the matrix (default: true) */
+  showLegend?: boolean;
+  legendLabels?: [string, string, string];
 }
 
 function heatmapBg(v: number): string {
@@ -630,6 +731,10 @@ export const HeatmapGrid: React.FC<HeatmapGridProps> = ({
   formatValue = (v) => `${Math.round(v * 100)}%`,
   selectedCell,
   onSelectCell,
+  rowAxisLabel,
+  colAxisLabel,
+  showLegend = true,
+  legendLabels = ['0% Row loses', '50% Even', '100% Row wins'],
 }) => {
   if (rows.length === 0 || cols.length === 0) {
     return (
@@ -639,7 +744,15 @@ export const HeatmapGrid: React.FC<HeatmapGridProps> = ({
     );
   }
 
+  const cornerHeader =
+    rowAxisLabel && colAxisLabel
+      ? `${rowAxisLabel} ↓ vs ${colAxisLabel} →`
+      : rowAxisLabel
+        ? `${rowAxisLabel} ↓`
+        : 'Row ↓ vs Col →';
+
   return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
     <div
       style={{
         overflowX: 'auto',
@@ -655,12 +768,13 @@ export const HeatmapGrid: React.FC<HeatmapGridProps> = ({
               style={{
                 padding: '6px 8px',
                 textAlign: 'left',
-                color: 'var(--text-muted)',
+                color: 'var(--text-tertiary)',
                 background: 'var(--bg-elevated)',
                 borderBottom: '1px solid var(--border-subtle)',
+                whiteSpace: 'nowrap',
               }}
             >
-              Row vs Col
+              {cornerHeader}
             </th>
             {cols.map((c) => (
               <th
@@ -741,6 +855,34 @@ export const HeatmapGrid: React.FC<HeatmapGridProps> = ({
         </tbody>
       </table>
     </div>
+    {showLegend && (
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+          flexWrap: 'wrap',
+          fontSize: 10.5,
+          color: 'var(--text-tertiary)',
+          padding: '0 2px',
+        }}
+      >
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+          <span style={{ width: 10, height: 10, borderRadius: 2, background: 'rgba(248, 81, 73, 0.36)', display: 'inline-block' }} />
+          {legendLabels[0]}
+        </span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+          <span style={{ width: 10, height: 10, borderRadius: 2, background: 'var(--surface-tint)', border: '1px solid var(--border-subtle)', display: 'inline-block' }} />
+          {legendLabels[1]}
+        </span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+          <span style={{ width: 10, height: 10, borderRadius: 2, background: 'rgba(63, 185, 80, 0.36)', display: 'inline-block' }} />
+          {legendLabels[2]}
+        </span>
+      </div>
+    )}
+    </div>
   );
 };
 
@@ -750,15 +892,29 @@ export interface HistogramChartProps {
   unit?: string;
   height?: number;
   color?: string;
+  title?: string;
+  subtitle?: string;
+  xLabel?: string;
+  yLabel?: string;
+  /** Optional vertical reference threshold (e.g. 16.6 for 60 FPS frame budget) */
+  targetValue?: number;
+  targetLabel?: string;
 }
 
 export const HistogramChart: React.FC<HistogramChartProps> = ({
   values,
   bins = 12,
   unit = '',
-  height = 140,
-  color = 'var(--accent-cyan)',
+  height = 148,
+  color = 'var(--accent)',
+  title,
+  subtitle,
+  xLabel,
+  yLabel = 'Count',
+  targetValue,
+  targetLabel,
 }) => {
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const finite = useMemo(() => values.filter((v) => Number.isFinite(v)), [values]);
 
   const stats = useMemo(() => {
@@ -787,19 +943,47 @@ export const HistogramChart: React.FC<HistogramChartProps> = ({
     );
   }
 
-  const width = 420;
-  const padB = 22;
-  const padT = 8;
+  const width = 440;
+  const padL = 34;
+  const padR = 10;
+  const padB = xLabel ? 32 : 22;
+  const padT = 14;
+  const plotW = width - padL - padR;
   const plotH = height - padB - padT;
-  const barW = (width - 16) / stats.counts.length;
+  const barW = plotW / stats.counts.length;
+
+  const targetX =
+    targetValue !== undefined && Number.isFinite(targetValue) && targetValue >= stats.min && targetValue <= stats.max
+      ? padL + ((targetValue - stats.min) / stats.span) * plotW
+      : null;
+
+  const hoveredBin =
+    hoveredIdx !== null && hoveredIdx >= 0 && hoveredIdx < stats.counts.length
+      ? {
+          count: stats.counts[hoveredIdx],
+          lo: stats.min + (hoveredIdx / stats.counts.length) * stats.span,
+          hi: stats.min + ((hoveredIdx + 1) / stats.counts.length) * stats.span,
+        }
+      : null;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-      <div className="mono" style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', gap: 12 }}>
+      {(title || subtitle) && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          {title && <strong style={{ fontSize: 12.5, color: 'var(--text-primary)' }}>{title}</strong>}
+          {subtitle && <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{subtitle}</span>}
+        </div>
+      )}
+      <div className="mono" style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
         <span>n={finite.length}</span>
         <span>mean {stats.mean.toFixed(1)}{unit}</span>
         <span>median {stats.median.toFixed(1)}{unit}</span>
         <span>range {stats.min.toFixed(1)}–{stats.max.toFixed(1)}{unit}</span>
+        {hoveredBin && (
+          <span style={{ color: 'var(--text-primary)', marginLeft: 'auto' }}>
+            {hoveredBin.lo.toFixed(1)}–{hoveredBin.hi.toFixed(1)}{unit}: {hoveredBin.count} {yLabel.toLowerCase()}
+          </span>
+        )}
       </div>
       <div
         style={{
@@ -810,14 +994,37 @@ export const HistogramChart: React.FC<HistogramChartProps> = ({
         }}
       >
         <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height, display: 'block' }}>
+          {/* Y axis max / zero labels */}
+          <text x={padL - 5} y={padT + 8} textAnchor="end" fill="var(--text-muted)" fontSize={9.5} fontFamily="var(--font-mono)">
+            {stats.maxCount}
+          </text>
+          <text x={padL - 5} y={padT + plotH} textAnchor="end" fill="var(--text-muted)" fontSize={9.5} fontFamily="var(--font-mono)">
+            0
+          </text>
+          <text
+            x={10}
+            y={padT + plotH / 2}
+            textAnchor="middle"
+            fill="var(--text-muted)"
+            fontSize={9.5}
+            transform={`rotate(-90 10 ${padT + plotH / 2})`}
+          >
+            {yLabel}
+          </text>
+
           {stats.counts.map((c, idx) => {
             const h = (c / stats.maxCount) * plotH;
-            const x = 8 + idx * barW;
+            const x = padL + idx * barW;
             const y = padT + (plotH - h);
             const lo = stats.min + (idx / stats.counts.length) * stats.span;
             const hi = stats.min + ((idx + 1) / stats.counts.length) * stats.span;
+            const isHov = hoveredIdx === idx;
             return (
-              <g key={idx}>
+              <g
+                key={idx}
+                onMouseEnter={() => setHoveredIdx(idx)}
+                onMouseLeave={() => setHoveredIdx((prev) => (prev === idx ? null : prev))}
+              >
                 <rect
                   x={x + 1}
                   y={y}
@@ -825,19 +1032,46 @@ export const HistogramChart: React.FC<HistogramChartProps> = ({
                   height={Math.max(1, h)}
                   rx={2}
                   fill={color}
-                  fillOpacity={0.78}
+                  fillOpacity={isHov ? 1 : 0.78}
                 >
-                  <title>{`${lo.toFixed(1)}–${hi.toFixed(1)}${unit}: ${c} samples`}</title>
+                  <title>{`${lo.toFixed(1)}–${hi.toFixed(1)}${unit}: ${c} ${yLabel.toLowerCase()}`}</title>
                 </rect>
               </g>
             );
           })}
-          <text x={8} y={height - 5} fill="var(--text-tertiary)" fontSize={10} fontFamily="var(--font-mono)">
+
+          {targetX !== null && (
+            <g>
+              <line
+                x1={targetX}
+                y1={padT}
+                x2={targetX}
+                y2={padT + plotH}
+                stroke="var(--status-redo)"
+                strokeWidth={1.25}
+                strokeDasharray="4 3"
+              />
+              {targetLabel && (
+                <text
+                  x={targetX > width - 90 ? targetX - 4 : targetX + 4}
+                  y={padT + 9}
+                  textAnchor={targetX > width - 90 ? 'end' : 'start'}
+                  fill="var(--status-redo)"
+                  fontSize={9.5}
+                  fontWeight={600}
+                >
+                  {targetLabel}
+                </text>
+              )}
+            </g>
+          )}
+
+          <text x={padL} y={padT + plotH + 12} fill="var(--text-tertiary)" fontSize={10} fontFamily="var(--font-mono)">
             {stats.min.toFixed(1)}{unit}
           </text>
           <text
-            x={width / 2}
-            y={height - 5}
+            x={padL + plotW / 2}
+            y={padT + plotH + 12}
             textAnchor="middle"
             fill="var(--text-tertiary)"
             fontSize={10}
@@ -846,8 +1080,8 @@ export const HistogramChart: React.FC<HistogramChartProps> = ({
             {((stats.min + stats.max) / 2).toFixed(1)}{unit}
           </text>
           <text
-            x={width - 8}
-            y={height - 5}
+            x={width - padR}
+            y={padT + plotH + 12}
             textAnchor="end"
             fill="var(--text-tertiary)"
             fontSize={10}
@@ -855,6 +1089,17 @@ export const HistogramChart: React.FC<HistogramChartProps> = ({
           >
             {stats.max.toFixed(1)}{unit}
           </text>
+          {xLabel && (
+            <text
+              x={padL + plotW / 2}
+              y={height - 4}
+              textAnchor="middle"
+              fill="var(--text-tertiary)"
+              fontSize={10}
+            >
+              {xLabel}
+            </text>
+          )}
         </svg>
       </div>
     </div>

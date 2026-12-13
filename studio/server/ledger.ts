@@ -36,12 +36,10 @@ function commandExists(cmd: string): boolean {
 
 export function getSystemCapabilities(forceRefresh = false): SystemCapabilities {
   if (cachedCapabilities && !forceRefresh) return cachedCapabilities;
-  const hasUv = commandExists('uv');
   const hasFfmpeg = commandExists('ffmpeg');
   const hasGit = commandExists('git');
   cachedCapabilities = {
     nodeVersion: process.version,
-    hasUv,
     hasFfmpeg,
     hasGit,
     scannerMode: 'node-builtin',
@@ -634,9 +632,13 @@ export function updateCustomSectionVerdict(
   return saved;
 }
 
-function isActionableSimpleEntry(entry: SimpleReviewEntry | undefined): boolean {
+function isActionableSimpleEntry(
+  entry: SimpleReviewEntry | undefined,
+  includeReReview = false
+): boolean {
   if (!entry) return false;
-  if (entry.status === 'edit' || entry.status === 'redo' || entry.status === 're-review') return true;
+  if (entry.status === 're-review') return includeReReview;
+  if (entry.status === 'edit' || entry.status === 'redo') return true;
   if (entry.note && entry.note.trim().length > 0 && entry.status !== 'approved' && entry.status !== 'deferred') {
     return true;
   }
@@ -648,6 +650,10 @@ export interface OpenReviewQueueResult {
   updatedAt: string;
   totalOpenCount: number;
   counts: Record<string, number>;
+  awaiting_human_verification: {
+    total: number;
+    counts: Record<string, number>;
+  };
   sections: {
     assets?: Array<{
       key: string;
@@ -677,8 +683,10 @@ export interface OpenReviewQueueResult {
 
 export function buildOpenReviewQueue(
   ledger: ReviewLedger,
-  sectionFilter = 'all'
+  sectionFilter = 'all',
+  opts: { includeReReview?: boolean } = {}
 ): OpenReviewQueueResult {
+  const includeReReview = Boolean(opts.includeReReview);
   const filter = (sectionFilter || 'all').trim().toLowerCase();
   const aliasMap: Record<string, string> = {
     all: 'all',
@@ -721,18 +729,25 @@ export function buildOpenReviewQueue(
 
   const sections: OpenReviewQueueResult['sections'] = {};
   const counts: Record<string, number> = {};
+  const humanVerifyCounts: Record<string, number> = {};
   let totalOpenCount = 0;
+  let totalHumanVerifyCount = 0;
 
   // Assets
   const openAssets: NonNullable<OpenReviewQueueResult['sections']['assets']> = [];
+  let humanVerifyAssets = 0;
   for (const [key, raw] of Object.entries(ledger.assets || {})) {
     const status = String(raw?.status || 'unreviewed');
     const note = String(raw?.note || '').trim();
+    if (status === 're-review') {
+      humanVerifyAssets += 1;
+      if (!includeReReview) continue;
+    }
     if (
       status === 'edit' ||
       status === 'redo' ||
-      status === 're-review' ||
-      (note && status !== 'approved' && status !== 'deferred')
+      (status === 're-review' && includeReReview) ||
+      (note && status !== 'approved' && status !== 'deferred' && status !== 're-review')
     ) {
       openAssets.push({
         key,
@@ -748,20 +763,26 @@ export function buildOpenReviewQueue(
     }
   }
   counts.assets = openAssets.length;
+  humanVerifyCounts.assets = humanVerifyAssets;
   totalOpenCount += openAssets.length;
+  totalHumanVerifyCount += humanVerifyAssets;
   if (want('assets') && openAssets.length > 0) sections.assets = openAssets;
 
   // Simple sections (including perf_reviews)
   for (const sec of LEDGER_SIMPLE_SECTIONS) {
     const openMap: Record<string, SimpleReviewEntry> = {};
+    let secHumanVerify = 0;
     for (const [key, entry] of Object.entries(ledger[sec] || {})) {
-      if (isActionableSimpleEntry(entry)) {
+      if (entry?.status === 're-review') secHumanVerify += 1;
+      if (isActionableSimpleEntry(entry, includeReReview)) {
         openMap[key] = entry;
       }
     }
     const n = Object.keys(openMap).length;
     counts[sec] = n;
+    humanVerifyCounts[sec] = secHumanVerify;
     totalOpenCount += n;
+    totalHumanVerifyCount += secHumanVerify;
     if (want(sec) && n > 0) {
       sections[sec] = openMap;
     }
@@ -770,33 +791,48 @@ export function buildOpenReviewQueue(
   // Capture reviews
   const openCaptures: NonNullable<OpenReviewQueueResult['sections']['capture_reviews']> = [];
   let captureIssueCount = 0;
+  let humanVerifyCaptures = 0;
   for (const [rel, entry] of Object.entries(ledger.capture_reviews || {})) {
-    const openAnnotations = (entry.annotations || []).filter((a) => a.status === 'open');
+    const allOpenAnns = (entry.annotations || []).filter((a) => a.status === 'open');
+    const fixedAnns = allOpenAnns.filter((a) => Boolean(a.agent_fix?.summary));
+    const actionableAnns = includeReReview ? allOpenAnns : allOpenAnns.filter((a) => !a.agent_fix?.summary);
+    humanVerifyCaptures += fixedAnns.length;
+
+    const topIsReReview = entry.status === 're-review';
+    if (topIsReReview && allOpenAnns.length === 0) {
+      humanVerifyCaptures += 1;
+    }
     const topOpen =
       entry.status === 'edit' ||
       entry.status === 'redo' ||
-      entry.status === 're-review' ||
-      (Boolean(entry.note?.trim()) && entry.status !== 'approved' && entry.status !== 'deferred');
-    if (openAnnotations.length > 0 || topOpen) {
-      captureIssueCount += Math.max(1, openAnnotations.length);
+      (topIsReReview && includeReReview) ||
+      (Boolean(entry.note?.trim()) && entry.status !== 'approved' && entry.status !== 'deferred' && !topIsReReview);
+    if (actionableAnns.length > 0 || topOpen) {
+      captureIssueCount += Math.max(1, actionableAnns.length);
       openCaptures.push({
         rel,
         status: entry.status,
         tags: entry.tags || [],
         note: entry.note || '',
         agent_fix: entry.agent_fix,
-        open_annotations: openAnnotations,
+        open_annotations: actionableAnns,
       });
     }
   }
   counts.capture_reviews = captureIssueCount;
+  humanVerifyCounts.capture_reviews = humanVerifyCaptures;
   totalOpenCount += captureIssueCount;
+  totalHumanVerifyCount += humanVerifyCaptures;
   if (want('capture_reviews') && openCaptures.length > 0) sections.capture_reviews = openCaptures;
 
   // Level pins & general level notes
-  const openPins = (ledger.level_pins || []).filter((p) => p.status === 'open');
+  const allOpenPins = (ledger.level_pins || []).filter((p) => p.status === 'open');
+  const humanVerifyPins = allOpenPins.filter((p) => Boolean(p.agent_fix?.summary)).length;
+  const openPins = includeReReview ? allOpenPins : allOpenPins.filter((p) => !p.agent_fix?.summary);
   counts.level_pins = openPins.length;
+  humanVerifyCounts.level_pins = humanVerifyPins;
   totalOpenCount += openPins.length;
+  totalHumanVerifyCount += humanVerifyPins;
   if (want('level_pins') && openPins.length > 0) sections.level_pins = openPins;
 
   const nonEmptyLevelNotes: Record<string, string> = {};
@@ -812,10 +848,12 @@ export function buildOpenReviewQueue(
   // Custom tab reviews
   const openCustom: Record<string, Record<string, SimpleReviewEntry>> = {};
   let customCount = 0;
+  let humanVerifyCustom = 0;
   for (const [tabId, entries] of Object.entries(ledger.custom_reviews || {})) {
     const tabOpen: Record<string, SimpleReviewEntry> = {};
     for (const [key, entry] of Object.entries(entries || {})) {
-      if (isActionableSimpleEntry(entry)) {
+      if (entry?.status === 're-review') humanVerifyCustom += 1;
+      if (isActionableSimpleEntry(entry, includeReReview)) {
         tabOpen[key] = entry;
         customCount++;
       }
@@ -823,7 +861,9 @@ export function buildOpenReviewQueue(
     if (Object.keys(tabOpen).length > 0) openCustom[tabId] = tabOpen;
   }
   counts.custom_reviews = customCount;
+  humanVerifyCounts.custom_reviews = humanVerifyCustom;
   totalOpenCount += customCount;
+  totalHumanVerifyCount += humanVerifyCustom;
   if (want('custom_reviews') && customCount > 0) sections.custom_reviews = openCustom;
 
   // General & tool feedback
@@ -844,10 +884,14 @@ export function buildOpenReviewQueue(
 
   return {
     feedbackSemantics:
-      'All notes are Feedback for Agent (engineering/art direction for you). Never paste raw negative critique verbatim into generative prompts—translate into positive specifications, targeted asset replacements, or code/data fixes. Agents must never self-approve human verdicts.',
+      'All notes are Feedback for Agent (engineering/art direction for you). Only items awaiting agent action are included in sections by default; items already fixed and awaiting human sign-off are reported separately under awaiting_human_verification. Never paste raw negative critique verbatim into generative prompts—translate into positive specifications, targeted asset replacements, or code/data fixes. Agents must never self-approve human verdicts.',
     updatedAt: ledger.updated_at,
     totalOpenCount,
     counts,
+    awaiting_human_verification: {
+      total: totalHumanVerifyCount,
+      counts: humanVerifyCounts,
+    },
     sections,
   };
 }

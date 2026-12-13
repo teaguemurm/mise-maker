@@ -736,10 +736,15 @@ export const SimulationsTab: React.FC<StudioTabContext> = ({
                     group: e.group || 'Default',
                     detail: `Cost: ${e.cost ?? '—'} · n=${e.samples ?? '—'}`,
                   }))}
-                xLabel="Efficiency"
-                yLabel="Win Rate"
+                xLabel="Efficiency (Output / Cost)"
+                yLabel="Win Rate (%)"
                 yFormat={(v) => `${Math.round(v * 100)}%`}
                 refY={0.5}
+                refYLabel="50% balanced"
+                quadrantLabels={{
+                  topRight: '↑ Overperforming for cost',
+                  bottomLeft: '↓ Underperforming',
+                }}
                 selectedId={
                   selectedTarget?.key.includes('::entity::')
                     ? selectedTarget.key.split('::entity::')[1]
@@ -791,6 +796,9 @@ export const SimulationsTab: React.FC<StudioTabContext> = ({
                 cols={activeMatrix.cols}
                 rowLabels={activeMatrix.labels}
                 colLabels={activeMatrix.labels}
+                rowAxisLabel="Row unit"
+                colAxisLabel="Col opponent"
+                legendLabels={['0% Row loses', '50% Even matchup', '100% Row wins']}
                 cells={activeMatrix.cells}
                 selectedCell={selectedCell}
                 onSelectCell={(row, col, cell) => {
@@ -924,7 +932,12 @@ export const SimulationsTab: React.FC<StudioTabContext> = ({
                 }}
               >
                 <strong style={{ fontSize: 13, display: 'block', marginBottom: 6 }}>{dist.title}</strong>
-                <HistogramChart values={dist.values} unit={dist.unit || ''} />
+                <HistogramChart
+                  values={dist.values}
+                  unit={dist.unit || ''}
+                  xLabel={dist.unit ? `${dist.title} (${dist.unit})` : dist.title}
+                  yLabel="Runs"
+                />
               </div>
             ))}
 

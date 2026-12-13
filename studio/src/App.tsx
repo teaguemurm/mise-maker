@@ -116,7 +116,7 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         });
         const res = (await resp.json()) as CommandResult;
         setLastToast(res);
-        if (action === 'rescan' || action === 'promote-seed' || action === 'ingest-pack') {
+        if (action === 'rescan' || action === 'promote-seed' || action === 'rebuild-credits') {
           await ledgerApi.refresh();
         }
         return res;
@@ -174,6 +174,7 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           label: t.label,
           shortcut: t.shortcut,
           badgeCount: t.badgeCount(ledgerApi),
+          badgeBreakdown: ledgerApi.getTabBadgeBreakdown(t.id),
           isSettings: t.isSettings,
           tier: t.tier,
         }))}
@@ -470,6 +471,8 @@ export const App: React.FC = () => {
             if (config) setLauncherOpen(false);
           }}
           projectsApi={projectsApi}
+          mcpStatusApi={mcpStatusApi}
+          toolRoot={projectsApi.toolRoot}
           activeGameDir={config?.gameDir || projectsApi.activeGameDir}
           onSwitchProject={handleSwitchProject}
         />
@@ -484,6 +487,8 @@ export const App: React.FC = () => {
             setAttachInitialPath(undefined);
           }}
           projectsApi={projectsApi}
+          mcpStatusApi={mcpStatusApi}
+          toolRoot={projectsApi.toolRoot}
           onSwitchProject={handleSwitchProject}
           onAttached={handleAttachedProject}
         />
@@ -508,6 +513,8 @@ export const App: React.FC = () => {
             open={newGameOpen}
             onClose={() => setNewGameOpen(false)}
             projectsApi={projectsApi}
+            mcpStatusApi={mcpStatusApi}
+            toolRoot={projectsApi.toolRoot}
             activeGameDir={config.gameDir || projectsApi.activeGameDir}
             onSwitchProject={handleSwitchProject}
           />
@@ -519,6 +526,8 @@ export const App: React.FC = () => {
               setAttachInitialPath(undefined);
             }}
             projectsApi={projectsApi}
+            mcpStatusApi={mcpStatusApi}
+            toolRoot={projectsApi.toolRoot}
             onSwitchProject={handleSwitchProject}
             onAttached={handleAttachedProject}
           />

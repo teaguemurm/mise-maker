@@ -139,7 +139,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   // 3. review_get_queue
   server.registerTool({
     name: 'review_get_queue',
-    description: `Read all open/actionable human review items from docs/review_ledger.json (sections: ${LEDGER_ALL_SECTIONS.join(', ')}). Notes are Feedback for Agent—translate critiques into concrete code/data/asset specifications rather than pasting negative prose into generation prompts.`,
+    description: `Read open items waiting on the coding agent from docs/review_ledger.json (sections: ${LEDGER_ALL_SECTIONS.join(', ')}). Excludes items already marked ready for human sign-off (re-review) by default, reporting those counts separately under awaiting_human_verification. Notes are Feedback for Agent—translate critiques into concrete code/data/asset specifications rather than pasting negative prose into generation prompts.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -148,12 +148,18 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
           description:
             'Optional section filter: all | assets | captures | tuning | design | simulations | narrative | perf | sprites | combat | levels | custom | general (or any raw ledger section key). Default: all.',
         },
+        include_re_review: {
+          type: 'boolean',
+          description:
+            'When true, also include items already addressed by an agent and waiting on human verification (re-review). Default: false.',
+        },
       },
       additionalProperties: false,
     },
     handler: async (args) => {
       const section = typeof args.section === 'string' && args.section.trim() ? args.section.trim() : 'all';
-      return jsonText(await backend.getOpenReviewQueue(section));
+      const includeReReview = args.include_re_review === true;
+      return jsonText(await backend.getOpenReviewQueue(section, { includeReReview }));
     },
   });
 

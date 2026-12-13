@@ -258,7 +258,7 @@ describe('bundled demo & test games (examples/)', () => {
       const mods = new Set(items.map((i) => i.modality));
       assert.ok(mods.has('visual') && mods.has('audio') && mods.has('model'), 'Lantern Ward should exercise visual, audio, and 3D model modalities');
 
-      // Also verify full rescanAssets() (python-uv when available) normalizes .glb to modality 'model' & preserves narrative/design/perf reviews
+      // Also verify full rescanAssets() normalizes .glb to modality 'model' & preserves narrative/design/perf reviews
       const scanCache = { ledger, items, waveformCache: new Map() };
       updateSectionVerdict(ctx, scanCache, 'perf_reviews', {
         key: 'lantern::budget::test',
@@ -359,6 +359,32 @@ describe('bundled demo & test games (examples/)', () => {
 
       assert.ok(fs.existsSync(path.join(dir, 'src', 'main.ts')));
       assert.ok(fs.existsSync(path.join(dir, 'src', 'miseBridge.ts')));
+
+      // Verify Sunstone Keep stair ramp height (yaw-aware 0 -> 0.9m) and side/back solid colliders
+      const THREE = await import('three');
+      const { CourtyardCollisionWorld } = await import('../../examples/sunstone-keep/src/collision.ts');
+      const collisionWorld = new CourtyardCollisionWorld();
+      const stairMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 0.9, 1));
+      stairMesh.position.y = 0.45; // local bounds [-0.5..0.5, 0..0.9, -0.5..0.5]
+      const stairRoot = new THREE.Group();
+      stairRoot.add(stairMesh);
+      stairRoot.position.set(0, 0, 4);
+      stairRoot.rotation.set(0, Math.PI, 0); // rotated 180° like entry_stairs: low end at -Z (z=2.9), high end at +Z (z=5.1)
+      stairRoot.scale.set(2.2, 1.0, 2.2);
+      collisionWorld.upsertFromObject('entry_stairs', stairRoot, {
+        asset: 'models/stairs.glb',
+        kind: 'prop',
+      });
+      const lowY = collisionWorld.sampleGroundY(0, 3.0);
+      const midY = collisionWorld.sampleGroundY(0, 4.0);
+      const highY = collisionWorld.sampleGroundY(0, 5.0);
+      assert.ok(lowY < 0.15, `Expected low end of stairs near 0m, got ${lowY}`);
+      assert.ok(midY > 0.35 && midY < 0.55, `Expected midpoint of stairs near 0.45m, got ${midY}`);
+      assert.ok(highY > 0.78 && highY <= 0.91, `Expected top of stairs near 0.9m, got ${highY}`);
+      // Side cheek wall blocks walking laterally through the upper stair flank
+      const sideAttempt = collisionWorld.resolveCircleMovement(1.05, 4.4, 0.35);
+      assert.equal(sideAttempt.hit, true, 'Expected side stair cheek collider to block lateral entry');
+      assert.ok(sideAttempt.x > 1.15, `Expected side stair collider to push player out, got x=${sideAttempt.x}`);
 
       // Verify smart data-fields schema across Sunstone Keep
       const df = loadDataFieldsConfig(ctx);

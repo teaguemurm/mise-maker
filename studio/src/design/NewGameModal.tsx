@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Disclosure } from './Disclosure.tsx';
+import { McpConnectPanel } from './McpConnectPanel.tsx';
 import { ModalShell } from './ModalShell.tsx';
 import {
   AUDIO_DEFAULT_TIERS,
@@ -21,12 +22,15 @@ import type {
   ReferenceLinkItem,
 } from '../shared/types.ts';
 import { useHotkeys } from './useHotkeys.ts';
+import type { McpStatusApi } from './useMcpStatus.ts';
 import type { ProjectsApi } from './useProjects.ts';
 
 export interface NewGameModalProps {
   open: boolean;
   onClose: () => void;
   projectsApi: ProjectsApi;
+  mcpStatusApi?: McpStatusApi;
+  toolRoot?: string;
   activeGameDir: string;
   onSwitchProject: (gameDir: string) => Promise<void>;
   inline?: boolean;
@@ -67,6 +71,8 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
   open,
   onClose,
   projectsApi,
+  mcpStatusApi,
+  toolRoot,
   activeGameDir,
   onSwitchProject,
   inline = false,
@@ -1468,10 +1474,22 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                 </div>
               </div>
 
+              {mcpStatusApi && (
+                <McpConnectPanel
+                  status={mcpStatusApi.status}
+                  toolRoot={toolRoot || projectsApi.toolRoot}
+                  gameDir={created.project.gameDir}
+                  variant="compact"
+                  title="1. Connect Your Coding Agent (Local MCP)"
+                  onRefreshStatus={mcpStatusApi.refresh}
+                  dataTestId="new-game-handoff-mcp-panel"
+                />
+              )}
+
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <label style={{ fontSize: 12, fontWeight: 600 }}>
-                    Kickoff Prompt for Your Coding Agent
+                    {mcpStatusApi ? '2. Kickoff Prompt for Your Coding Agent' : 'Kickoff Prompt for Your Coding Agent'}
                   </label>
                   <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                     {form.pitch.trim()

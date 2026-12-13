@@ -46,9 +46,16 @@ export interface InboxItem {
   customTabId?: string;
 }
 
+export interface TabBadgeBreakdown {
+  reVerify: number;
+  forAgent: number;
+  total: number;
+}
+
 export interface InboxSummary {
   reVerify: InboxItem[];
   forAgent: InboxItem[];
+  byTab: Record<string, TabBadgeBreakdown>;
   counts: {
     reVerify: number;
     forAgent: number;
@@ -277,9 +284,21 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
     });
   }
 
+  const byTab: Record<string, TabBadgeBreakdown> = {};
+  const bumpTab = (tabId: string, bucket: InboxBucket) => {
+    const cur = byTab[tabId] || { reVerify: 0, forAgent: 0, total: 0 };
+    if (bucket === 're-verify') cur.reVerify += 1;
+    else cur.forAgent += 1;
+    cur.total += 1;
+    byTab[tabId] = cur;
+  };
+  for (const it of reVerify) bumpTab(it.tabId, 're-verify');
+  for (const it of forAgent) bumpTab(it.tabId, 'agent');
+
   return {
     reVerify,
     forAgent,
+    byTab,
     counts: {
       reVerify: reVerify.length,
       forAgent: forAgent.length,

@@ -1,6 +1,6 @@
 # Mise Maker — Bring-Your-Own Asset Pipeline Contract
 
-Mise Maker ships **universal finishing, pack-ingest, and review tools** (`pixelize.py`, `pack_spritesheet.py`, `gen_audio.py`, `ingest_pack.py`) and leaves **asset generation providers** completely up to each game repo.
+Mise Maker ships a **100% Node.js Asset Review Gate, provenance/credits builder, and multi-candidate staging loop**, and leaves **asset generation and finishing scripts** completely up to each game repo.
 
 Any coding agent can use this contract to scaffold a custom, project-local asset pipeline inside `<game-dir>/scripts/` wired cleanly to `<game-dir>/pipeline.config.json` and the **Asset Review Gate**.
 
@@ -8,8 +8,8 @@ Any coding agent can use this contract to scaffold a custom, project-local asset
 
 ## 1. Where Custom Pipeline Code Lives
 
-- **Game Repo (`<game-dir>/scripts/`):** Put provider-specific generators here (e.g., `scripts/gen_image.mjs`, `scripts/gen_sfx.py`, `scripts/asset_pipeline.py`) plus `.env.example` documenting required API keys or local endpoints. **Never commit secrets** (ensure `.env` is gitignored).
-- **Mise Maker (`mise-maker/addons/python-finishing/`):** Optional `uv`/Python post-processing scripts you can invoke from your own generators so every asset—whether hand-drawn, CC0, purchased, or AI-generated—shares the same palette, sprite grid, loudness, and provenance format.
+- **Game Repo (`<game-dir>/scripts/`):** Put provider-specific generators and any project-specific post-processing scripts here (e.g., `scripts/gen_image.mjs`, `scripts/gen_sfx.mjs`, `scripts/finish_sprites.mjs`) plus `.env.example` documenting required API keys or local endpoints. **Never commit secrets** (ensure `.env` is gitignored).
+- **Mise Maker (Built-In Node Sidecar):** Handles SHA-256 asset scanning, `assets/_staging/` winner promotion (`promote-seed`), local library indexing, and pure-Node `assets/CREDITS.md` generation (`rebuild-credits`).
 
 ---
 
@@ -62,54 +62,11 @@ When you set up a generator for a project, update `pipeline.config.json` → `ta
 
 ---
 
-## 3. Optional Finishing Layer (`mise-maker/addons/python-finishing/`)
+## 3. Provenance, Credits & Project-Local Finishing
 
-Pipe raw outputs from **any** upstream source through these optional `uv`/Python tools (or call equivalents in your project's own runtime):
-
-### Pixelization, Palette Lock & Matte Cutout (`pixelize.py`)
-```bash
-uv run <mise-maker>/addons/python-finishing/pixelize.py \
-  --input /tmp/raw_hero.png \
-  --output assets/textures/hero.png \
-  --size 64 --colors 16 --dither none \
-  --alpha-threshold 128 --auto-cutout-bg \
-  --palette assets/palettes/master.png
-```
-
-### Foot-Anchored Sprite Sheet Packing (`pack_spritesheet.py`)
-```bash
-uv run <mise-maker>/addons/python-finishing/pack_spritesheet.py \
-  --input /tmp/raw_walk_frames.png \
-  --output assets/sprites/hero_walk.png \
-  --cell-w 48 --cell-h 48 --cols 4 --foot-margin 2 --target-height 36 \
-  --auto-cutout-bg
-```
-
-### Local Audio Mastering, Seamless Looping & Staging Promotion (`gen_audio.py`)
-Requires `ffmpeg` on `PATH` and `uv`:
-```bash
-# Finish a one-shot SFX or seamless music loop using presets from pipeline.config.json
-STUDIO_GAME_DIR=. uv run <mise-maker>/addons/python-finishing/gen_audio.py finish \
-  --input /tmp/raw_slash.wav \
-  --output assets/audio/sword_slash.ogg \
-  --preset whoosh_light
-
-# Promote a winning multi-seed candidate from assets/_staging/ into assets/audio/
-STUDIO_GAME_DIR=. uv run <mise-maker>/addons/python-finishing/gen_audio.py promote \
-  --candidate assets/_staging/sword_slash_c2.ogg \
-  --output assets/audio/sword_slash.ogg
-```
-
-### Pack Ingest, Provenance & Auto-`CREDITS.md` (`ingest_pack.py`)
-```bash
-uv run <mise-maker>/addons/python-finishing/ingest_pack.py \
-  --game-dir . \
-  --source ~/Downloads/kenney_pack.zip \
-  --target-subdir textures \
-  --finish pixelize \
-  --source-type cc0 --license CC0-1.0 --author "Kenney" --pack-name "Tiny Dungeon"
-```
-Also runnable directly from **Settings → Python Finishing Add-On → Import Packs & Credits**.
+- **Provenance & Pure-Node `CREDITS.md`:** Record external pack attributions in `<game-dir>/assets/provenance.json` (`source_type`, `license`, `author`, `pack_name`, `source_url`) and regenerate `<game-dir>/assets/CREDITS.md` via **Settings → Assets & Sourcing → Rebuild CREDITS.md** or MCP `run_studio_action("rebuild-credits")`.
+- **Multi-Candidate Promotion:** Promote winning `_c1`/`_c2` takes from `assets/_staging/` into canonical `assets/` via the **Asset Review Gate** UI or MCP `run_studio_action("promote-seed")`.
+- **Project-Local Finishing (`<game-dir>/scripts/`):** If your game needs pixelization, sprite-sheet packing, palette quantization, or `ffmpeg` LUFS mastering, keep a small script in `<game-dir>/scripts/` (using `sharp`, `canvas`, `ffmpeg`, ImageMagick, or whatever fits the project's toolchain) that reads `<game-dir>/pipeline.config.json`.
 
 ---
 
@@ -132,14 +89,14 @@ Choose the blueprint that matches the developer's machine and budget, then scaff
 ### Blueprint A — Cloud API Generators (Zero Local GPU Needed)
 - **Best for:** Fast setup on any laptop using API keys (`OPENAI_API_KEY`, `GEMINI_API_KEY`, `FAL_KEY`, `REPLICATE_API_TOKEN`, `ELEVENLABS_API_KEY`, `MESHY_API_KEY`, etc.).
 - **Scaffold:**
-  - `<game-dir>/scripts/gen_asset.mjs` (or `.py`): reads `pipeline.config.json` for `style_prefix`, `style_suffix`, `palette`, and `audio.presets`; calls the chosen API; writes raw output to `.cache/raw/`; pipes through `pixelize.py` / `pack_spritesheet.py` / `gen_audio.py finish` into `assets/` (or `assets/_staging/` for multi-seed audio).
+  - `<game-dir>/scripts/gen_asset.mjs`: reads `pipeline.config.json` for `style_prefix`, `style_suffix`, `palette`, and `audio.presets`; calls the chosen API; writes raw output to `.cache/raw/`; runs any project-local resize/audio finishing into `assets/` (or `assets/_staging/` for multi-seed audio).
   - `<game-dir>/.env.example`: documents required environment variables without secrets.
   - Register the real provider labels in `pipeline.config.json` → `target_tiers`.
 
 ### Blueprint B — Local GPU / Apple Silicon (Offline, Zero Per-Asset Cost)
 - **Best for:** Developers running local servers or CLIs such as **ComfyUI** (`http://127.0.0.1:8188`), **mflux** (Apple Silicon), **Automatic1111 / Forge**, or local audio generators.
 - **Scaffold:**
-  - `<game-dir>/scripts/gen_local.py` (or `.mjs`): checks that the local server/CLI is reachable (with a clear setup hint if not), submits prompts merged with `pipeline.config.json` (`style_prefix`, `style_suffix`, optional `loras`), saves raw outputs, and runs `pixelize.py` / `pack_spritesheet.py` / `gen_audio.py finish`.
+  - `<game-dir>/scripts/gen_local.mjs` (or `.py`): checks that the local server/CLI is reachable (with a clear setup hint if not), submits prompts merged with `pipeline.config.json` (`style_prefix`, `style_suffix`, optional `loras`), saves raw outputs, and runs any project-local post-processing into `assets/`.
   - Optionally store reusable ComfyUI workflow JSON templates under `<game-dir>/scripts/workflows/`.
 
 ### Blueprint C — Zero-AI Packs & Procedural Assets
@@ -147,10 +104,10 @@ Choose the blueprint that matches the developer's machine and budget, then scaff
 - **Scaffold:**
   - Set `sourcing.allow_ai_generation: false` in `pipeline.config.json`.
   - Point `sourcing.local_library_path` at any local pack folder and scan into `docs/local_asset_inventory.json`.
-  - Use `ingest_pack.py` (or **Settings → Import Packs & Credits**) to pull assets with unified palette/pixelize/DSP finishing and automatic `assets/CREDITS.md` tracking.
+  - Copy or unpack chosen assets into `assets/`, record entries in `assets/provenance.json`, and run **Rebuild CREDITS.md** from **Settings → Assets & Sourcing** (or MCP `run_studio_action("rebuild-credits")`).
   - Optionally add `<game-dir>/scripts/build_procedural_assets.mjs` for deterministic SVG/canvas sprite sheets or synthesized SFX.
 
 ### Blueprint D — Custom Cloud GPU / Batch Worker
 - **Best for:** Batch texture sets, LoRA training, or heavy 3D/audio generation on Modal, RunPod, Hugging Face Endpoints, or a personal cloud notebook.
 - **Scaffold:**
-  - `<game-dir>/scripts/remote_assets.py`: packages a JSON job manifest from `pipeline.config.json`, submits to the user's cloud worker, downloads raw renders to `.cache/raw/`, stages multi-seed candidates in `assets/_staging/`, and runs local finishing (`pixelize.py` / `gen_audio.py`) before review.
+  - `<game-dir>/scripts/remote_assets.mjs` (or `.py`): packages a JSON job manifest from `pipeline.config.json`, submits to the user's cloud worker, downloads raw renders to `.cache/raw/`, stages multi-seed candidates in `assets/_staging/`, and writes finished assets into `assets/` before review.

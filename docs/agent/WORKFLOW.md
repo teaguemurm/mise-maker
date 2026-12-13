@@ -6,7 +6,7 @@ This document defines the harness-agnostic contract between **any coding agent**
 
 ## 1. Two-Repo Boundary
 
-- **Tool Repo (`mise-maker/`):** Reusable 100%-Node web studio UI (`studio/`), local API sidecar + MCP server (`http://127.0.0.1:4174`), strictly optional Python finishing add-on (`addons/python-finishing/`), and these agent guides (`docs/agent/`). Contains **no** game-specific code or assets.
+- **Tool Repo (`mise-maker/`):** Reusable 100%-Node web studio UI (`studio/`), local API sidecar + MCP server (`http://127.0.0.1:4174`), and these agent guides (`docs/agent/`). Contains **no** game-specific code or assets.
 - **Game Repo (`<game-dir>/`):** Pure game code, declarative data files (`data/`), game assets (`assets/`), `studio.config.json`, `pipeline.config.json`, `docs/GAME_DESIGN.md`, `docs/review_ledger.json`, `docs/captures/`, and game-specific custom studio tabs under `.mise-maker/tabs/`.
 
 Keep all edits for a game inside `<game-dir>/`. Do not modify `mise-maker/` core files to add game-specific UI—create custom tabs in `<game-dir>/.mise-maker/tabs/*.tsx` instead (see `CUSTOM_TABS.md`).

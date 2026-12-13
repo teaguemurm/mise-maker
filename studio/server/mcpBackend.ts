@@ -116,7 +116,7 @@ export interface McpBackend {
   getCapabilities(): Promise<CapabilitiesPayload>;
   listProjects(): Promise<ProjectsListPayload>;
   switchProject(gameDir: string): Promise<{ config: StudioConfig; projects: ProjectsListPayload }>;
-  getOpenReviewQueue(section?: string): Promise<OpenReviewQueueResult>;
+  getOpenReviewQueue(section?: string, opts?: { includeReReview?: boolean }): Promise<OpenReviewQueueResult>;
   listCaptures(): Promise<CaptureGalleryItem[]>;
   readCapturePngBase64(kind: 'full' | 'crop', rel: string): Promise<{ base64: string; absPath: string } | null>;
   markAddressed(payload: MarkAddressedPayload): Promise<{ updated: Record<string, unknown> }>;
@@ -371,11 +371,11 @@ export class InProcessSidecarBackend implements McpBackend {
     return this.h.switchProject(gameDir);
   }
 
-  async getOpenReviewQueue(section = 'all'): Promise<OpenReviewQueueResult> {
+  async getOpenReviewQueue(section = 'all', opts: { includeReReview?: boolean } = {}): Promise<OpenReviewQueueResult> {
     const ctx = this.requireCtx();
     const ledger = readLedgerSync(ctx.ledgerPath);
     this.h.getCache().ledger = ledger;
-    return buildOpenReviewQueue(ledger, section);
+    return buildOpenReviewQueue(ledger, section, opts);
   }
 
   async listCaptures(): Promise<CaptureGalleryItem[]> {
@@ -798,15 +798,16 @@ export class HttpProxyMcpBackend implements McpBackend {
     return { config: ctx.config, projects: discoverProjects(ctx.gameDir) };
   }
 
-  async getOpenReviewQueue(section = 'all'): Promise<OpenReviewQueueResult> {
+  async getOpenReviewQueue(section = 'all', opts: { includeReReview?: boolean } = {}): Promise<OpenReviewQueueResult> {
     if (await this.ensureProjectSynced()) {
+      const inc = opts.includeReReview ? '&includeReReview=1' : '';
       const res = await this.fetchSidecar<OpenReviewQueueResult>(
-        `/api/ledger/open-queue?section=${encodeURIComponent(section)}`
+        `/api/ledger/open-queue?section=${encodeURIComponent(section)}${inc}`
       );
       if (res.online) return res.data;
     }
     const ctx = this.getOfflineCtx();
-    return buildOpenReviewQueue(readLedgerSync(ctx.ledgerPath), section);
+    return buildOpenReviewQueue(readLedgerSync(ctx.ledgerPath), section, opts);
   }
 
   async listCaptures(): Promise<CaptureGalleryItem[]> {

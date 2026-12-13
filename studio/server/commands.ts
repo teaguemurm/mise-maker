@@ -5,7 +5,7 @@ import type { CommandResult } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import { resolveSafeFile } from './files.ts';
 import { type LedgerStateCache, recordLastVerify, rescanAssets } from './ledger.ts';
-import { readPipelinePayload } from './pipeline.ts';
+import { rebuildCreditsMarkdown } from './pipeline.ts';
 import { auditProjectParity, formatParityReport } from './sceneParity.ts';
 
 function runSpawn(
@@ -144,126 +144,17 @@ export async function runAllowlistedCommand(
     return { action, ok: r.exitCode === 0, ...r };
   }
 
-  if (action === 'refinish-preview') {
-    const pipePix = readPipelinePayload(ctx).config.visual.pixelize;
-    const pipePalette = readPipelinePayload(ctx).config.visual.palette;
-    const rel = String(params.assetRel || '');
-    const rawRel = String(params.rawRel || '');
-    const alphaThreshold = Number(params.alphaThreshold ?? pipePix.alpha_threshold ?? 128);
-    const autoCutout = Boolean(params.autoCutoutBg ?? pipePix.auto_cutout_bg ?? false);
-    const size = Number(params.size ?? pipePix.size ?? 64);
-    const colors = Number(params.colors ?? pipePix.colors ?? 16);
-    const dither = String(params.dither ?? pipePix.dither ?? 'none');
-    const applyInPlace = Boolean(params.applyInPlace ?? false);
-
-    const srcFile = rawRel
-      ? resolveSafeFile(ctx, 'raw', rawRel)
-      : resolveSafeFile(ctx, 'asset', rel);
-    const previewName = `${path.basename(rel || srcFile, path.extname(rel || srcFile))}_preview.png`;
-    const outPath = applyInPlace
-      ? resolveSafeFile(ctx, 'asset', rel)
-      : path.join(ctx.previewDir, previewName);
-
-    const pixelizeScript = path.join(ctx.toolRoot, 'addons', 'python-finishing', 'pixelize.py');
-    const args = [
-      'run',
-      pixelizeScript,
-      '--input',
-      srcFile,
-      '--output',
-      outPath,
-      '--size',
-      String(Math.max(8, Math.min(512, Math.round(size)))),
-      '--colors',
-      String(Math.max(2, Math.min(256, Math.round(colors)))),
-      '--dither',
-      ['none', 'floyd', 'bayer'].includes(dither) ? dither : 'none',
-      '--alpha-threshold',
-      String(Math.max(0, Math.min(255, Math.round(alphaThreshold)))),
-    ];
-    if (autoCutout) args.push('--auto-cutout-bg');
-    if (pipePalette) {
-      const palPath = path.isAbsolute(pipePalette) ? pipePalette : path.resolve(ctx.gameDir, pipePalette);
-      if (fs.existsSync(palPath)) args.push('--palette', palPath);
-    }
-
-    const r = await runSpawn('uv', args, ctx.gameDir);
-    if (r.exitCode === 0 && applyInPlace) {
-      await rescanAssets(ctx, cache);
-    }
+  if (action === 'rebuild-credits') {
+    const res = rebuildCreditsMarkdown(ctx);
     return {
       action,
-      ok: r.exitCode === 0,
-      ...r,
-      extra: {
-        previewUrl: applyInPlace
-          ? `/api/files/asset/${encodeURIComponent(rel)}?t=${Date.now()}`
-          : `/api/files/preview/${encodeURIComponent(previewName)}?t=${Date.now()}`,
-        applied: applyInPlace,
-      },
+      ok: true,
+      exitCode: 0,
+      stdout: `Rebuilt assets/CREDITS.md (${res.assetCount} tracked asset${res.assetCount === 1 ? '' : 's'})`,
+      stderr: '',
+      durationMs: Date.now() - t0,
+      extra: { assetCount: res.assetCount },
     };
-  }
-
-  if (action === 'ingest-pack') {
-    const sourcePath = String(params.source || '').trim();
-    if (!sourcePath) {
-      throw Object.assign(new Error('Missing local source path (.zip, folder, or file)'), { statusCode: 400 });
-    }
-    const targetSubdir = String(params.targetSubdir || 'textures').replace(/^\/+/, '');
-    const finish = String(params.finish || 'none');
-    const audioPreset = String(params.audioPreset || 'impact_dry');
-    const glob = String(params.glob || '*');
-    const sourceType = String(params.sourceType || 'cc0');
-    const license = String(params.license || 'CC0-1.0');
-    const author = String(params.author || 'Unknown');
-    const packName = String(params.packName || '');
-    const sourceUrl = String(params.sourceUrl || '');
-    const attributionRequired = Boolean(params.attributionRequired ?? false);
-
-    const ingestScript = path.join(ctx.toolRoot, 'addons', 'python-finishing', 'ingest_pack.py');
-    const args = [
-      'run',
-      ingestScript,
-      '--game-dir',
-      ctx.gameDir,
-      '--source',
-      sourcePath,
-      '--target-subdir',
-      targetSubdir,
-      '--finish',
-      ['none', 'pixelize', 'pack-spritesheet', 'audio-dsp'].includes(finish) ? finish : 'none',
-      '--audio-preset',
-      audioPreset,
-      '--glob',
-      glob,
-      '--source-type',
-      sourceType,
-      '--license',
-      license,
-      '--author',
-      author,
-      '--pack-name',
-      packName,
-      '--source-url',
-      sourceUrl,
-    ];
-    if (attributionRequired) args.push('--attribution-required');
-
-    const r = await runSpawn('uv', args, ctx.gameDir, { STUDIO_GAME_DIR: ctx.gameDir });
-    if (r.exitCode === 0) {
-      await rescanAssets(ctx, cache);
-    }
-    return { action, ok: r.exitCode === 0, ...r };
-  }
-
-  if (action === 'rebuild-credits') {
-    const ingestScript = path.join(ctx.toolRoot, 'addons', 'python-finishing', 'ingest_pack.py');
-    const r = await runSpawn(
-      'uv',
-      ['run', ingestScript, '--game-dir', ctx.gameDir, '--source', ctx.assetsDir, '--rebuild-credits-only'],
-      ctx.gameDir
-    );
-    return { action, ok: r.exitCode === 0, ...r };
   }
 
   if (action === 'promote-seed') {
@@ -278,52 +169,17 @@ export async function runAllowlistedCommand(
     if (!targetPath.startsWith(realAssets + path.sep)) {
       throw Object.assign(new Error('Target path escapes assets directory'), { statusCode: 403 });
     }
-    const genAudioScript = path.join(ctx.toolRoot, 'addons', 'python-finishing', 'gen_audio.py');
-    const ext = path.extname(candPath).toLowerCase();
-    const isAudio = ['.wav', '.ogg', '.mp3', '.flac', '.m4a'].includes(ext);
-    if (!isAudio || !fs.existsSync(genAudioScript)) {
-      fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-      fs.copyFileSync(candPath, targetPath);
-      await rescanAssets(ctx, cache);
-      return {
-        action,
-        ok: true,
-        exitCode: 0,
-        stdout: `Promoted ${candidateRel} → ${targetRel}`,
-        stderr: '',
-        durationMs: Date.now() - t0,
-      };
-    }
-    const args = [
-      'run',
-      genAudioScript,
-      'promote',
-      '--candidate',
-      candPath,
-      '--output',
-      targetPath,
-    ];
-    const r = await runSpawn('uv', args, ctx.gameDir, {
-      STUDIO_GAME_DIR: ctx.gameDir,
-      STUDIO_PROJECT: ctx.config.project,
-      STUDIO_LEVEL: ctx.config.defaultLevel,
-    });
-    if (r.exitCode !== 0) {
-      // Fallback to direct pure-Node promotion when optional uv/ffmpeg audio mastering isn't installed
-      fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-      fs.copyFileSync(candPath, targetPath);
-      await rescanAssets(ctx, cache);
-      return {
-        action,
-        ok: true,
-        exitCode: 0,
-        stdout: `Promoted ${candidateRel} → ${targetRel} (pure-Node copy; optional uv audio mastering unavailable)`,
-        stderr: '',
-        durationMs: Date.now() - t0,
-      };
-    }
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+    fs.copyFileSync(candPath, targetPath);
     await rescanAssets(ctx, cache);
-    return { action, ok: true, ...r };
+    return {
+      action,
+      ok: true,
+      exitCode: 0,
+      stdout: `Promoted ${candidateRel} → ${targetRel}`,
+      stderr: '',
+      durationMs: Date.now() - t0,
+    };
   }
 
   if (action === 'simulate') {

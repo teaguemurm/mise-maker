@@ -434,21 +434,20 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
   const [liveModelStatsByKey, setLiveModelStatsByKey] = useState<
     Record<string, { triangles: number; nodes: number }>
   >({});
-  const [statusFilter, setStatusFilter] = useState<'all' | 'queue' | 'unreviewed' | 'approved'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 're-review' | 'agent' | 'unreviewed' | 'approved'>('all');
   const [selectedKey, setSelectedKey] = useState<string>('');
   const [backdrop, setBackdrop] = useState<StageBackdrop>('checker');
   const [zoom, setZoom] = useState(4);
   const [tilePreview, setTilePreview] = useState(false);
   const [showRaw, setShowRaw] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
-  const [refinishAlpha, setRefinishAlpha] = useState(128);
-  const [refinishCutout, setRefinishCutout] = useState(false);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [dragOverImport, setDragOverImport] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importMsg, setImportMsg] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const noteInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const ctxMenu = useContextMenu();
 
   useEffect(() => {
@@ -517,24 +516,32 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
     }
   }, []);
 
-  useEffect(() => {
-    if (pipelineApi.config) {
-      setRefinishAlpha(pipelineApi.config.visual.pixelize.alpha_threshold);
-      setRefinishCutout(pipelineApi.config.visual.pixelize.auto_cutout_bg);
-    }
-  }, [pipelineApi.config?.visual.pixelize.alpha_threshold, pipelineApi.config?.visual.pixelize.auto_cutout_bg]);
-
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return ledgerApi.items.filter((it) => {
       if (modalityFilter !== 'all' && it.modality !== modalityFilter) return false;
-      if (statusFilter === 'queue' && !['redo', 'edit', 're-review'].includes(it.status)) return false;
+      if (statusFilter === 're-review' && it.status !== 're-review') return false;
+      if (statusFilter === 'agent' && it.status !== 'redo' && it.status !== 'edit') return false;
       if (statusFilter === 'unreviewed' && it.status !== 'unreviewed') return false;
       if (statusFilter === 'approved' && it.status !== 'approved') return false;
       if (q && !it.key.toLowerCase().includes(q) && !it.tags.join(' ').toLowerCase().includes(q)) return false;
       return true;
     });
   }, [ledgerApi.items, modalityFilter, statusFilter, search]);
+
+  const statusCounts = useMemo(() => {
+    let reReview = 0;
+    let agent = 0;
+    let unreviewed = 0;
+    let approved = 0;
+    for (const it of ledgerApi.items) {
+      if (it.status === 're-review') reReview += 1;
+      else if (it.status === 'edit' || it.status === 'redo') agent += 1;
+      else if (it.status === 'unreviewed') unreviewed += 1;
+      else if (it.status === 'approved') approved += 1;
+    }
+    return { reReview, agent, unreviewed, approved };
+  }, [ledgerApi.items]);
 
   useEffect(() => {
     if (filtered.length > 0 && !filtered.some((i) => i.key === selectedKey)) {
@@ -548,12 +555,31 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
   );
 
   useEffect(() => {
-    setPreviewUrl(null);
+    if (selected?.key) {
+      rowRefs.current.get(selected.key)?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [selected?.key]);
+
+  useEffect(() => {
     setShowRaw(false);
     const w = Number(selected?.meta?.width || 0);
     if (w >= 160) setZoom(2);
     else if (w > 0) setZoom(4);
   }, [selected?.key, selected?.meta?.width]);
+
+  const focusNotes = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      const ta = noteInputRef.current;
+      if (!ta) return;
+      ta.focus();
+      const end = ta.value.length;
+      try {
+        ta.setSelectionRange(end, end);
+      } catch {
+        // ignore selection range errors
+      }
+    });
+  }, []);
 
   const stepSelection = useCallback(
     (delta: number) => {
@@ -566,11 +592,12 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
   );
 
   const quickVerdict = useCallback(
-    (status: ReviewStatus) => {
+    (status: ReviewStatus, shouldFocusNotes = false) => {
       if (!selected) return;
       void ledgerApi.setAssetVerdict({ key: selected.key, status });
+      if (shouldFocusNotes) focusNotes();
     },
-    [selected, ledgerApi]
+    [selected, ledgerApi, focusNotes]
   );
 
   useHotkeys(
@@ -580,9 +607,10 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
       k: () => stepSelection(-1),
       ArrowUp: () => stepSelection(-1),
       a: () => quickVerdict('approved'),
-      e: () => quickVerdict('edit'),
-      r: () => quickVerdict('redo'),
+      e: () => quickVerdict('edit', true),
+      r: () => quickVerdict('redo', true),
       d: () => quickVerdict('deferred'),
+      n: () => focusNotes(),
       f: () => {
         if (selected?.modality === 'visual') setLightboxOpen((v) => !v);
       },
@@ -597,8 +625,7 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
   );
 
   const assetImageUrl = selected
-    ? previewUrl ||
-      `/api/files/${encodeURIComponent(showRaw && selected.raw_rel ? 'raw' : selected.slot)}/${(
+    ? `/api/files/${encodeURIComponent(showRaw && selected.raw_rel ? 'raw' : selected.slot)}/${(
         (showRaw && selected.raw_rel ? selected.raw_rel : selected.rel) || ''
       )
         .split('/')
@@ -727,19 +754,22 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }} role="group" aria-label="Filter by review status">
             {(
               [
-                ['all', 'All'],
-                ['queue', 'Queue'],
-                ['unreviewed', 'New'],
-                ['approved', 'Approved'],
+                ['all', 'All', ledgerApi.items.length],
+                ['re-review', 'To Verify', statusCounts.reReview],
+                ['agent', 'For Agent', statusCounts.agent],
+                ['unreviewed', 'New', statusCounts.unreviewed],
+                ['approved', 'Approved', statusCounts.approved],
               ] as const
-            ).map(([val, label]) => (
+            ).map(([val, label, count]) => (
               <button
                 key={val}
+                data-testid={`assets-filter-${val}`}
                 className={statusFilter === val ? 'active' : ''}
                 onClick={() => setStatusFilter(val)}
                 style={{ padding: '2px 7px', fontSize: 11 }}
               >
                 {label}
+                {val !== 'all' && count > 0 ? ` (${count})` : ''}
               </button>
             ))}
           </div>
@@ -752,6 +782,10 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
           return (
             <div
               key={it.key}
+              ref={(el) => {
+                if (el) rowRefs.current.set(it.key, el);
+                else rowRefs.current.delete(it.key);
+              }}
               onClick={() => setSelectedKey(it.key)}
               onContextMenu={(e) => {
                 setSelectedKey(it.key);
@@ -849,7 +883,7 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
                     alignItems: 'center',
                     justifyContent: 'center',
                     fontSize: 12,
-                    color: 'var(--accent-cyan)',
+                    color: 'var(--text-tertiary)',
                     flexShrink: 0,
                   }}
                 >
@@ -881,6 +915,23 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
               : 'No assets match filters.'}
           </div>
         )}
+      </div>
+      <div
+        style={{
+          padding: '6px 10px',
+          borderTop: '1px solid var(--border-subtle)',
+          fontSize: 10.5,
+          color: 'var(--text-muted)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: '4px 8px',
+        }}
+      >
+        <span><span className="kbd">↑↓</span> Nav</span>
+        <span><span className="kbd">A</span> Approve</span>
+        <span><span className="kbd">E</span> Edit+Note</span>
+        <span><span className="kbd">R</span> Replace</span>
+        <span><span className="kbd">N</span> Note</span>
       </div>
     </div>
   );
@@ -969,22 +1020,44 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
           {selected.meta?.has_bbmodel ? ' • .bbmodel source: Present' : ''}
         </div>
       </div>
-      <React.Suspense
-        fallback={
-          <div style={{ height: 340, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
-            Loading 3D viewer…
+      {/\.(glb|gltf)$/i.test(selected.rel) ? (
+        <React.Suspense
+          fallback={
+            <div style={{ height: 340, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+              Loading 3D viewer…
+            </div>
+          }
+        >
+          <Model3DPreview
+            url={`/api/files/${encodeURIComponent(selected.slot)}/${selected.rel
+              .split('/')
+              .map(encodeURIComponent)
+              .join('/')}?t=${encodeURIComponent(selected.sha256 || '')}`}
+            label={selected.rel}
+            onStats={(st) => setLiveModelStatsByKey((prev) => ({ ...prev, [selected.key]: st }))}
+          />
+        </React.Suspense>
+      ) : (
+        <div
+          style={{
+            padding: 20,
+            borderRadius: 'var(--radius-md)',
+            background: 'var(--bg-panel)',
+            border: '1px solid var(--border-subtle)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}
+        >
+          <strong style={{ fontSize: 13 }}>3D Model Asset ({selected.rel.split('.').pop()?.toUpperCase() || '3D'})</strong>
+          <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+            Interactive in-browser 3D orbit preview supports <span className="mono">.glb</span> and{' '}
+            <span className="mono">.gltf</span> meshes. <span className="mono">.fbx</span> and{' '}
+            <span className="mono">.obj</span> models (common in Unity projects) are tracked here for review verdicts,
+            SHA-256 change detection, and <span className="mono">CREDITS.md</span> provenance.
           </div>
-        }
-      >
-        <Model3DPreview
-          url={`/api/files/${encodeURIComponent(selected.slot)}/${selected.rel
-            .split('/')
-            .map(encodeURIComponent)
-            .join('/')}?t=${encodeURIComponent(selected.sha256 || '')}`}
-          label={selected.rel}
-          onStats={(st) => setLiveModelStatsByKey((prev) => ({ ...prev, [selected.key]: st }))}
-        />
-      </React.Suspense>
+        </div>
+      )}
       {((selected.meta?.textures as string[]) || []).length > 0 && (
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           {((selected.meta?.textures as string[]) || []).map((texRel) => (
@@ -1056,98 +1129,28 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
                   {showRaw ? 'Original' : 'Compare Original'}
                 </button>
               )}
-              {previewUrl && (
-                <button className="ghost" onClick={() => setPreviewUrl(null)} style={{ padding: '4px 8px', fontSize: 12 }}>
-                  Clear Preview
-                </button>
-              )}
             </>
           }
           toolbarExtra={
-            <PopoverMenu label="Finishing" active={Boolean(previewUrl)} align="right" width={240}>
-              <div style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 500 }}>
-                Pixel &amp; Transparency Preview
+            <PopoverMenu label="Slot Preview" align="right" width={200}>
+              <div className="section-heading" style={{ marginBottom: 6 }}>
+                UI slot preview
               </div>
-              <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11 }}>
-                <span>Alpha Cutoff</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={255}
-                  value={refinishAlpha}
-                  onChange={(e) => setRefinishAlpha(Number(e.target.value))}
-                  style={{ width: 68, padding: '3px 6px' }}
-                />
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                <input
-                  type="checkbox"
-                  checked={refinishCutout}
-                  onChange={(e) => setRefinishCutout(e.target.checked)}
-                />
-                Remove matte background
-              </label>
               <div style={{ display: 'flex', gap: 6 }}>
-                <button
-                  style={{ flex: 1, justifyContent: 'center', fontSize: 11 }}
-                  onClick={async () => {
-                    const res = await runAction('refinish-preview', {
-                      assetRel: selected.rel,
-                      rawRel: selected.raw_rel || '',
-                      alphaThreshold: refinishAlpha,
-                      autoCutoutBg: refinishCutout,
-                      size: Number(selected.meta?.width || 64),
-                      applyInPlace: false,
-                    });
-                    const url = res.extra?.previewUrl;
-                    if (res.ok && typeof url === 'string') setPreviewUrl(url);
-                  }}
-                >
-                  Preview
-                </button>
-                {previewUrl && (
-                  <button
-                    className="primary"
-                    style={{ flex: 1, justifyContent: 'center', fontSize: 11 }}
-                    onClick={async () => {
-                      const res = await runAction('refinish-preview', {
-                        assetRel: selected.rel,
-                        rawRel: selected.raw_rel || '',
-                        alphaThreshold: refinishAlpha,
-                        autoCutoutBg: refinishCutout,
-                        size: Number(selected.meta?.width || 64),
-                        applyInPlace: true,
-                      });
-                      if (res.ok) {
-                        setPreviewUrl(null);
-                        await ledgerApi.refresh();
-                      }
+                {['#12151c', '#26201c', '#3c2b20'].map((bg) => (
+                  <div
+                    key={bg}
+                    style={{
+                      background: bg,
+                      border: '1px solid var(--border-strong)',
+                      borderRadius: 5,
+                      padding: 5,
+                      display: 'inline-flex',
                     }}
                   >
-                    Apply
-                  </button>
-                )}
-              </div>
-              <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 8 }}>
-                <div className="section-heading" style={{ marginBottom: 6 }}>
-                  UI slot preview
-                </div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  {['#12151c', '#26201c', '#3c2b20'].map((bg) => (
-                    <div
-                      key={bg}
-                      style={{
-                        background: bg,
-                        border: '1px solid var(--border-strong)',
-                        borderRadius: 5,
-                        padding: 5,
-                        display: 'inline-flex',
-                      }}
-                    >
-                      <img src={assetImageUrl} alt="" className="pixelated" style={{ width: 22, height: 22, objectFit: 'contain' }} />
-                    </div>
-                  ))}
-                </div>
+                    <img src={assetImageUrl} alt="" className="pixelated" style={{ width: 22, height: 22, objectFit: 'contain' }} />
+                  </div>
+                ))}
               </div>
             </PopoverMenu>
           }
@@ -1188,6 +1191,8 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
       tierOptionsOverride={pipelineApi.getTargetTiers(selected.modality)}
       previousNotes={selected.previous_notes}
       agentFix={(ledgerApi.ledger.assets?.[selected.key]?.agent_fix as import('../shared/types.ts').AgentFixMetadata | undefined)}
+      noteInputRef={noteInputRef}
+      onNoteSubmitAndAdvance={() => stepSelection(1)}
       onChange={(patch) => void ledgerApi.setAssetVerdict({ key: selected.key, ...patch })}
       extra={
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

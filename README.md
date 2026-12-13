@@ -80,9 +80,9 @@ On a fresh checkout with no projects yet, Mise Maker boots cleanly into the **We
   - **World & Scene:** Direct 2D & 3D scene editor for moving, rotating, scaling, duplicating, deleting, and tweaking basic properties of placed objects (with Undo/Redo, non-destructive JSON/RON save, optional live preview sync to the running game window, and spatial review pins).
   - **Captures:** Session-organized playtest screenshot inbox (`docs/captures/<session>/`, `\` silent snap, `F10` pause+snap), drag-to-crop issue annotations, screen-to-world coordinate projection + optional **Repro State** snapshots, session archiving, and **Before / After Swipe & Side-by-Side Comparison** for verification.
   - **Performance:** Frame-time timeline, hitch & phase attribution, live telemetry monitor (`/api/perf/ingest`), static asset/VRAM budgets, process RSS/CPU, and before/after benchmark diffs.
-  - **Settings (`,`):** **Agent, MCP & Workspaces** (one-click MCP configs, custom tab prompt builder with 3 `@mise-maker/sdk` recipes), **Assets & Sourcing** (Local Asset Library + compliance policies), and the clearly optional **Python Finishing Add-On** (`uv`).
+  - **Settings (`,`):** **Agent, MCP & Workspaces** (one-click MCP configs, custom tab prompt builder with 3 `@mise-maker/sdk` recipes) and **Assets & Sourcing** (Local Asset Library, compliance policies, and pure-Node `assets/CREDITS.md` builder).
 - **Human ↔ Agent Review Queue (Always Visible):**
-  - Persistent two-bucket handoff badge (**Open for Agent** vs. **Ready for Your Re-Verify**) backed by `docs/review_ledger.json`, live SSE updates, `agent_fix` + `verification_capture` previews, project smoke-check status (`commands.verify`), and one-click **Approve / Re-open** — agents can never self-approve.
+  - Single drawer split into two side-by-side columns (**Your Review** for `re-review` sign-off vs. **Agent Queue** for open `edit`/`redo` items) backed by `docs/review_ledger.json`, live SSE updates, `agent_fix` + `verification_capture` previews, project smoke-check status (`commands.verify`), and one-click **Approve / Send back** — agents can never self-approve.
 - **Unlimited Per-Game Custom Tabs (`.mise-maker/tabs/*.tsx`):** Game-specific tools built by your agent using 3 starter `@mise-maker/sdk` recipes and automatically exposed via MCP (`mise-maker://custom-tabs/<id>`).
 - **Optional Starter Labs (Lazy-Loaded Examples, Off by Default):**
   - Toggleable reference examples (**Design Audit**, **Balance & Curves**, **Simulations**, **Narrative Graph**, **2D Sprite Lab**, **Action & Feel Lab**) tucked inside Settings for inspiration or quick prototyping.
@@ -90,7 +90,7 @@ On a fresh checkout with no projects yet, Mise Maker boots cleanly into the **We
 ---
 
 ## Repository Boundary
-- **`mise-maker` (this repo):** 100% Node.js web studio UI (`studio/`), local API sidecar + bundled MCP server (`studio/server/`), single-source capability registry (`studio/src/shared/capabilities.ts`), harness-agnostic agent guides (`docs/agent/`), strictly optional Python finishing add-on (`addons/python-finishing/`), and four tiny zero-dependency demo/test micro-games (`examples/`).
+- **`mise-maker` (this repo):** 100% Node.js web studio UI (`studio/`), local API sidecar + bundled MCP server (`studio/server/`), single-source capability registry (`studio/src/shared/capabilities.ts`), harness-agnostic agent guides (`docs/agent/`, including `STACK_UNITY.md`), and five demo/test micro-games (`examples/`).
 - **Any Game Repo (`<game-dir>/`):** Pure game code, declarative `data/`, `assets/`, `studio.config.json`, `pipeline.config.json`, `AGENTS.md` / `CLAUDE.md`, `docs/GAME_DESIGN.md`, `docs/review_ledger.json`, `docs/captures/`, `docs/perf/`, `docs/simulations/`, and per-game custom tabs in `.mise-maker/tabs/*.tsx`.
 
 ---

@@ -12,16 +12,14 @@ import {
   type AssetPipelineRecipeId,
 } from '../shared/labSetupPrompts.ts';
 import { slugifyProjectName } from '../shared/projectPresets.ts';
-import type { AudioPresetConfig, SystemCapabilities, TierOptionConfig } from '../shared/types.ts';
+import type { SystemCapabilities, TierOptionConfig } from '../shared/types.ts';
 import { CORE_TABS, OPTIONAL_LAB_TABS, type StudioTabContext } from './registry.ts';
 
-type PipelineSection = 'workspace' | 'sourcing' | 'finishing';
-type FinishingSubTab = 'visual' | 'audio' | 'ingest';
+type PipelineSection = 'workspace' | 'sourcing';
 
-const SECTIONS: Array<{ id: PipelineSection; label: string; optionalBadge?: string }> = [
+const SECTIONS: Array<{ id: PipelineSection; label: string }> = [
   { id: 'workspace', label: 'Studio & Agent' },
   { id: 'sourcing', label: 'Assets & Sourcing' },
-  { id: 'finishing', label: 'Python Add-On', optionalBadge: 'Optional' },
 ];
 
 export const PipelineTab: React.FC<StudioTabContext> = ({
@@ -36,10 +34,9 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
 }) => {
   const [section, setSection] = useState<PipelineSection>('workspace');
   const { theme, setTheme } = useTheme();
-  const [finishingSubTab, setFinishingSubTab] = useState<FinishingSubTab>('visual');
   const [saveMsg, setSaveMsg] = useState('');
   const [tabsBusy, setTabsBusy] = useState(false);
-  const [newPresetName, setNewPresetName] = useState('');
+  const [rebuildingCredits, setRebuildingCredits] = useState(false);
   const [capabilities, setCapabilities] = useState<SystemCapabilities | null>(null);
   const [customTabName, setCustomTabName] = useState('');
   const [customTabPurpose, setCustomTabPurpose] = useState('');
@@ -68,20 +65,6 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
       })
       .catch(() => {});
   }, []);
-
-  // Pack Ingest Form state
-  const [sourcePath, setSourcePath] = useState('');
-  const [targetSubdir, setTargetSubdir] = useState('textures');
-  const [finishMode, setFinishMode] = useState<'none' | 'pixelize' | 'pack-spritesheet' | 'audio-dsp'>('none');
-  const [audioPreset, setAudioPreset] = useState('impact_dry');
-  const [globPattern, setGlobPattern] = useState('*');
-  const [sourceType, setSourceType] = useState<'cc0' | 'cc_by' | 'commercial' | 'hand_authored'>('cc0');
-  const [licenseName, setLicenseName] = useState('CC0-1.0');
-  const [authorName, setAuthorName] = useState('');
-  const [packName, setPackName] = useState('');
-  const [sourceUrl, setSourceUrl] = useState('');
-  const [attrRequired, setAttrRequired] = useState(false);
-  const [ingesting, setIngesting] = useState(false);
 
   const cfg = pipelineApi.config;
 
@@ -248,39 +231,23 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
     }
   };
 
-  const handleIngest = async () => {
-    if (!sourcePath.trim()) {
-      setSaveMsg('Enter a local path to a .zip archive, folder, or media file.');
-      return;
-    }
-    setIngesting(true);
+  const handleRebuildCredits = async () => {
+    setRebuildingCredits(true);
     setSaveMsg('');
     try {
-      const res = await runAction('ingest-pack', {
-        source: sourcePath.trim(),
-        targetSubdir,
-        finish: finishMode,
-        audioPreset,
-        glob: globPattern || '*',
-        sourceType,
-        license: licenseName,
-        author: authorName || 'Unknown',
-        packName,
-        sourceUrl,
-        attributionRequired: attrRequired,
-      });
+      const res = await runAction('rebuild-credits');
       if (res.ok) {
         await pipelineApi.refreshProvenance();
-        setSaveMsg('Ingested pack & updated Asset Review Gate + CREDITS.md');
+        setSaveMsg('Rebuilt assets/CREDITS.md');
       } else {
-        setSaveMsg(`Ingest failed: ${res.stderr || 'see toast'}`);
+        setSaveMsg(`Failed to rebuild CREDITS.md: ${res.stderr || 'unknown error'}`);
       }
     } finally {
-      setIngesting(false);
+      setRebuildingCredits(false);
     }
   };
 
-  const isPipelineSection = section === 'sourcing' || section === 'finishing';
+  const isPipelineSection = section === 'sourcing';
   const enabledLabsCount = OPTIONAL_LAB_TABS.filter((l) => (config.tabs || []).includes(l.id)).length;
 
   const pipelineSaveBar = (
@@ -341,11 +308,6 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
             }}
           >
             <span>{sec.label}</span>
-            {sec.optionalBadge && (
-              <span className="mono" style={{ fontSize: 9.5, color: 'var(--text-muted)', fontWeight: 400 }}>
-                {capabilities && !capabilities.hasUv ? 'no uv' : sec.optionalBadge}
-              </span>
-            )}
           </button>
         );
       })}
@@ -774,7 +736,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
                     Node <span className="mono">{capabilities.nodeVersion}</span> · Scanner:{' '}
                     <span className="mono">{capabilities.scannerMode}</span> ·{' '}
                     <span className="mono">
-                      git:{capabilities.hasGit ? 'ok' : 'no'} · uv:{capabilities.hasUv ? 'ok' : 'no'} · ffmpeg:
+                      git:{capabilities.hasGit ? 'ok' : 'no'} · ffmpeg:
                       {capabilities.hasFfmpeg ? 'ok' : 'no'}
                     </span>
                   </div>
@@ -1100,821 +1062,33 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
               );
             })}
           </section>
-        </>
-      )}
 
-      {/* SECTION 2: OPTIONAL PYTHON FINISHING ADD-ON */}
-      {section === 'finishing' && (
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 12,
-            paddingBottom: 14,
-            borderBottom: '1px solid var(--border-subtle)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600, letterSpacing: '-0.01em' }}>
-                  Python Finishing Add-On
-                </h2>
-                {capabilities && (
-                  <span className={`pill ${capabilities.hasUv ? 'pill-approved' : 'pill-edit'}`}>
-                    {capabilities.hasUv ? 'uv detected' : 'uv not installed'}
-                  </span>
-                )}
+          {/* Provenance & CREDITS.md (Pure Node.js) */}
+          <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+              <div>
+                <strong style={{ fontSize: 13 }}>Provenance &amp; CREDITS.md</strong>
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                  Generated from <span className="mono">assets/provenance.json</span> ({Object.keys(pipelineApi.provenance.assets).length} tracked assets)
+                </div>
               </div>
-              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>
-                Optional local <span className="mono">uv</span> / <span className="mono">ffmpeg</span> tools in{' '}
-                <span className="mono">addons/python-finishing/</span> — not required to run Mise Maker.
-              </div>
-            </div>
-            {pipelineSaveBar}
-          </div>
-          <div style={{ display: 'flex', gap: 6 }}>
-            {(
-              [
-                { id: 'visual', label: 'Visual Style & Packing' },
-                { id: 'audio', label: 'Audio Mastering' },
-                { id: 'ingest', label: 'Import Packs & Credits' },
-              ] as const
-            ).map((sub) => (
               <button
-                key={sub.id}
                 type="button"
-                className={finishingSubTab === sub.id ? 'active' : 'ghost'}
-                onClick={() => setFinishingSubTab(sub.id)}
+                disabled={rebuildingCredits}
+                onClick={() => void handleRebuildCredits()}
                 style={{ fontSize: 11.5, padding: '4px 10px' }}
               >
-                {sub.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* SUB-SECTION: VISUAL PIPELINE */}
-      {section === 'finishing' && finishingSubTab === 'visual' && (
-        <>
-          <div>
-            <strong style={{ fontSize: 15 }}>Visual Generation, Pixelization &amp; Foot-Anchor Packing</strong>
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-              Changes saved here are read automatically by <code>pixelize.py</code> previews, <code>ingest_pack.py</code>, <code>pack_spritesheet.py</code>, and any custom generator scripts wired to <code>pipeline.config.json</code>.
-            </div>
-          </div>
-
-          <div
-            style={{
-              padding: 12,
-              background: 'var(--bg-panel)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-md)',
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-              gap: 10,
-            }}
-          >
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
-              Default Visual Tier
-              <select
-                value={cfg.visual.default_tier}
-                onChange={(e) =>
-                  pipelineApi.setConfig((d) => ({ ...d, visual: { ...d.visual, default_tier: e.target.value } }))
-                }
-              >
-                {pipelineApi.getTargetTiers('visual').map((t) => (
-                  <option key={t.value} value={t.value}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
-              Generator / Model (Optional)
-              <input
-                type="text"
-                value={cfg.visual.local_model}
-                placeholder="e.g. gpt-image-1, flux, comfyui-workflow"
-                onChange={(e) =>
-                  pipelineApi.setConfig((d) => ({ ...d, visual: { ...d.visual, local_model: e.target.value } }))
-                }
-              />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
-              Gen Size (px)
-              <input
-                type="number"
-                value={cfg.visual.gen_size}
-                onChange={(e) =>
-                  pipelineApi.setConfig((d) => ({ ...d, visual: { ...d.visual, gen_size: Number(e.target.value) } }))
-                }
-              />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
-              Steps
-              <input
-                type="number"
-                value={cfg.visual.steps}
-                onChange={(e) =>
-                  pipelineApi.setConfig((d) => ({ ...d, visual: { ...d.visual, steps: Number(e.target.value) } }))
-                }
-              />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, gridColumn: '1 / -1' }}>
-              Master Palette Path (optional, e.g. assets/palettes/master.png)
-              <input
-                type="text"
-                list="available-palettes-list"
-                value={cfg.visual.palette}
-                onChange={(e) =>
-                  pipelineApi.setConfig((d) => ({ ...d, visual: { ...d.visual, palette: e.target.value } }))
-                }
-                placeholder="Leave blank for adaptive color quantization"
-              />
-              <datalist id="available-palettes-list">
-                {pipelineApi.availablePalettes.map((p) => (
-                  <option key={p} value={p} />
-                ))}
-              </datalist>
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, gridColumn: '1 / -1' }}>
-              Style Prompt Prefix
-              <input
-                type="text"
-                value={cfg.visual.style_prefix}
-                onChange={(e) =>
-                  pipelineApi.setConfig((d) => ({ ...d, visual: { ...d.visual, style_prefix: e.target.value } }))
-                }
-              />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, gridColumn: '1 / -1' }}>
-              Style Prompt Suffix
-              <input
-                type="text"
-                value={cfg.visual.style_suffix}
-                onChange={(e) =>
-                  pipelineApi.setConfig((d) => ({ ...d, visual: { ...d.visual, style_suffix: e.target.value } }))
-                }
-              />
-            </label>
-          </div>
-
-          {/* Stackable LoRAs */}
-          <div
-            style={{
-              padding: 12,
-              background: 'var(--bg-panel)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-md)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <strong style={{ fontSize: 12 }}>Stackable LoRAs ({cfg.visual.loras.length})</strong>
-              <button
-                onClick={() =>
-                  pipelineApi.setConfig((d) => {
-                    d.visual.loras.push({
-                      name: pipelineApi.availableLoras[0] || '',
-                      scale: 0.75,
-                      trigger: '',
-                      enabled: true,
-                    });
-                    return d;
-                  })
-                }
-              >
-                + Add LoRA
+                {rebuildingCredits ? 'Rebuilding…' : 'Rebuild CREDITS.md'}
               </button>
             </div>
-            <datalist id="available-loras-list">
-              {pipelineApi.availableLoras.map((l) => (
-                <option key={l} value={l} />
-              ))}
-            </datalist>
-            {cfg.visual.loras.map((lora, idx) => (
-              <div
-                key={idx}
-                style={{ display: 'grid', gridTemplateColumns: '24px 1fr 80px 140px auto', gap: 6, alignItems: 'center' }}
-              >
-                <input
-                  type="checkbox"
-                  checked={lora.enabled}
-                  onChange={(e) =>
-                    pipelineApi.setConfig((d) => {
-                      d.visual.loras[idx].enabled = e.target.checked;
-                      return d;
-                    })
-                  }
-                />
-                <input
-                  type="text"
-                  list="available-loras-list"
-                  value={lora.name}
-                  placeholder="LoRA filename or path"
-                  onChange={(e) =>
-                    pipelineApi.setConfig((d) => {
-                      d.visual.loras[idx].name = e.target.value;
-                      return d;
-                    })
-                  }
-                />
-                <input
-                  type="number"
-                  step={0.05}
-                  min={0}
-                  max={2}
-                  value={lora.scale}
-                  onChange={(e) =>
-                    pipelineApi.setConfig((d) => {
-                      d.visual.loras[idx].scale = Number(e.target.value);
-                      return d;
-                    })
-                  }
-                />
-                <input
-                  type="text"
-                  value={lora.trigger}
-                  placeholder="trigger word"
-                  onChange={(e) =>
-                    pipelineApi.setConfig((d) => {
-                      d.visual.loras[idx].trigger = e.target.value;
-                      return d;
-                    })
-                  }
-                />
-                <button
-                  onClick={() =>
-                    pipelineApi.setConfig((d) => {
-                      d.visual.loras.splice(idx, 1);
-                      return d;
-                    })
-                  }
-                >
-                  ✕
-                </button>
-              </div>
-            ))}
-          </div>
-
-          {/* Pixelize & Foot-Anchor Sprite Packer Defaults */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            <div
-              style={{
-                padding: 12,
-                background: 'var(--bg-panel)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: 'var(--radius-md)',
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: 8,
-              }}
-            >
-              <strong style={{ gridColumn: '1 / -1', fontSize: 12 }}>pixelize.py Finishing Defaults</strong>
-              <label style={{ fontSize: 11 }}>
-                Size (px)
-                <input
-                  type="number"
-                  value={cfg.visual.pixelize.size}
-                  onChange={(e) =>
-                    pipelineApi.setConfig((d) => ({
-                      ...d,
-                      visual: { ...d.visual, pixelize: { ...d.visual.pixelize, size: Number(e.target.value) } },
-                    }))
-                  }
-                  style={{ width: '100%', marginTop: 2 }}
-                />
-              </label>
-              <label style={{ fontSize: 11 }}>
-                Colors
-                <input
-                  type="number"
-                  value={cfg.visual.pixelize.colors}
-                  onChange={(e) =>
-                    pipelineApi.setConfig((d) => ({
-                      ...d,
-                      visual: { ...d.visual, pixelize: { ...d.visual.pixelize, colors: Number(e.target.value) } },
-                    }))
-                  }
-                  style={{ width: '100%', marginTop: 2 }}
-                />
-              </label>
-              <label style={{ fontSize: 11 }}>
-                Alpha Threshold
-                <input
-                  type="number"
-                  min={0}
-                  max={255}
-                  value={cfg.visual.pixelize.alpha_threshold}
-                  onChange={(e) =>
-                    pipelineApi.setConfig((d) => ({
-                      ...d,
-                      visual: {
-                        ...d.visual,
-                        pixelize: { ...d.visual.pixelize, alpha_threshold: Number(e.target.value) },
-                      },
-                    }))
-                  }
-                  style={{ width: '100%', marginTop: 2 }}
-                />
-              </label>
-              <label style={{ fontSize: 11 }}>
-                Dither
-                <select
-                  value={cfg.visual.pixelize.dither}
-                  onChange={(e) =>
-                    pipelineApi.setConfig((d) => ({
-                      ...d,
-                      visual: {
-                        ...d.visual,
-                        pixelize: { ...d.visual.pixelize, dither: e.target.value as 'none' | 'floyd' | 'bayer' },
-                      },
-                    }))
-                  }
-                  style={{ width: '100%', marginTop: 2 }}
-                >
-                  <option value="none">none</option>
-                  <option value="floyd">floyd</option>
-                  <option value="bayer">bayer</option>
-                </select>
-              </label>
-              <label style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                <input
-                  type="checkbox"
-                  checked={cfg.visual.pixelize.auto_cutout_bg}
-                  onChange={(e) =>
-                    pipelineApi.setConfig((d) => ({
-                      ...d,
-                      visual: { ...d.visual, pixelize: { ...d.visual.pixelize, auto_cutout_bg: e.target.checked } },
-                    }))
-                  }
-                />
-                Auto-Cutout Matte Background
-              </label>
-            </div>
-
-            <div
-              style={{
-                padding: 12,
-                background: 'var(--bg-panel)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: 'var(--radius-md)',
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: 8,
-              }}
-            >
-              <strong style={{ gridColumn: '1 / -1', fontSize: 12 }}>pack_spritesheet.py Foot-Anchor Defaults</strong>
-              {(
-                [
-                  ['cell_w', 'Cell Width'],
-                  ['cell_h', 'Cell Height'],
-                  ['cols', 'Columns'],
-                  ['foot_margin', 'Foot Margin (px)'],
-                  ['target_height', 'Target Height'],
-                  ['alpha_threshold', 'Alpha Cutoff'],
-                ] as const
-              ).map(([field, label]) => (
-                <label key={field} style={{ fontSize: 11 }}>
-                  {label}
-                  <input
-                    type="number"
-                    value={cfg.visual.sprite_packer[field]}
-                    onChange={(e) =>
-                      pipelineApi.setConfig((d) => ({
-                        ...d,
-                        visual: {
-                          ...d.visual,
-                          sprite_packer: { ...d.visual.sprite_packer, [field]: Number(e.target.value) },
-                        },
-                      }))
-                    }
-                    style={{ width: '100%', marginTop: 2 }}
-                  />
-                </label>
-              ))}
-            </div>
-          </div>
-        </>
-      )}
-
-      {/* SUB-SECTION: AUDIO & DSP PRESETS */}
-      {section === 'finishing' && finishingSubTab === 'audio' && (
-        <>
-          <div>
-            <strong style={{ fontSize: 15 }}>Audio Generation &amp; Local ffmpeg DSP Mastering Presets</strong>
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-              Every preset below overrides <code>addons/python-finishing/gen_audio.py finish --preset &lt;name&gt;</code> live.
-            </div>
-          </div>
-
-          <div
-            style={{
-              padding: 12,
-              background: 'var(--bg-panel)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-md)',
-              display: 'grid',
-              gridTemplateColumns: '220px 120px 1fr',
-              gap: 10,
-            }}
-          >
-            <label style={{ fontSize: 11 }}>
-              Default Audio Tier
-              <select
-                value={cfg.audio.default_tier}
-                onChange={(e) =>
-                  pipelineApi.setConfig((d) => ({ ...d, audio: { ...d.audio, default_tier: e.target.value } }))
-                }
-                style={{ width: '100%', marginTop: 3 }}
-              >
-                {pipelineApi.getTargetTiers('audio').map((t) => (
-                  <option key={t.value} value={t.value}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label style={{ fontSize: 11 }}>
-              Multi-Seed Count
-              <input
-                type="number"
-                min={1}
-                max={6}
-                value={cfg.audio.candidates}
-                onChange={(e) =>
-                  pipelineApi.setConfig((d) => ({ ...d, audio: { ...d.audio, candidates: Number(e.target.value) } }))
-                }
-                style={{ width: '100%', marginTop: 3 }}
-              />
-            </label>
-            <label style={{ fontSize: 11 }}>
-              Dry-Foley Prompt Suffix
-              <input
-                type="text"
-                value={cfg.audio.foley_suffix}
-                onChange={(e) =>
-                  pipelineApi.setConfig((d) => ({ ...d, audio: { ...d.audio, foley_suffix: e.target.value } }))
-                }
-                style={{ width: '100%', marginTop: 3 }}
-              />
-            </label>
-          </div>
-
-          {/* Editable DSP Presets Table */}
-          <div
-            style={{
-              padding: 12,
-              background: 'var(--bg-panel)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-md)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <strong style={{ fontSize: 12 }}>DSP Mastering Presets</strong>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <input
-                  type="text"
-                  value={newPresetName}
-                  onChange={(e) => setNewPresetName(e.target.value)}
-                  placeholder="new_preset_name"
-                  style={{ width: 150 }}
-                />
-                <button
-                  onClick={() => {
-                    const name = newPresetName.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
-                    if (!name) return;
-                    pipelineApi.setConfig((d) => ({
-                      ...d,
-                      audio: {
-                        ...d.audio,
-                        presets: {
-                          ...d.audio.presets,
-                          [name]: {
-                            mode: 'sfx',
-                            max_duration: 0.35,
-                            target_lufs: -14.0,
-                            highpass_hz: 60,
-                            lowpass_hz: 8000,
-                            fade_out_sec: 0.06,
-                          },
-                        },
-                      },
-                    }));
-                    setNewPresetName('');
-                  }}
-                >
-                  + Add Preset
-                </button>
-              </div>
-            </div>
-
-            <div
-              className="mono"
-              style={{
-                display: 'grid',
-                gridTemplateColumns: '125px 65px 80px 80px 85px 85px 75px 32px',
-                gap: 6,
-                fontSize: 10,
-                color: 'var(--text-muted)',
-              }}
-            >
-              <span>Preset</span>
-              <span>Mode</span>
-              <span>Max Sec</span>
-              <span>LUFS</span>
-              <span>HP (Hz)</span>
-              <span>LP (Hz)</span>
-              <span>Fade Out</span>
-              <span />
-            </div>
-
-            {Object.entries(cfg.audio.presets).map(([name, p]: [string, AudioPresetConfig]) => (
-              <div
-                key={name}
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '125px 65px 80px 80px 85px 85px 75px 32px',
-                  gap: 6,
-                  alignItems: 'center',
-                }}
-              >
-                <span className="mono" style={{ fontSize: 11, fontWeight: 600 }}>
-                  {name}
-                </span>
-                <select
-                  value={p.mode}
-                  onChange={(e) =>
-                    pipelineApi.setConfig((d) => {
-                      d.audio.presets[name].mode = e.target.value as 'sfx' | 'music';
-                      return d;
-                    })
-                  }
-                  style={{ padding: '4px 4px', fontSize: 11 }}
-                >
-                  <option value="sfx">sfx</option>
-                  <option value="music">music</option>
-                </select>
-                <input
-                  type="number"
-                  step={0.05}
-                  value={p.max_duration ?? ''}
-                  placeholder="none"
-                  onChange={(e) =>
-                    pipelineApi.setConfig((d) => {
-                      d.audio.presets[name].max_duration = e.target.value === '' ? null : Number(e.target.value);
-                      return d;
-                    })
-                  }
-                />
-                <input
-                  type="number"
-                  step={0.5}
-                  value={p.target_lufs}
-                  onChange={(e) =>
-                    pipelineApi.setConfig((d) => {
-                      d.audio.presets[name].target_lufs = Number(e.target.value);
-                      return d;
-                    })
-                  }
-                />
-                <input
-                  type="number"
-                  step={10}
-                  value={p.highpass_hz}
-                  onChange={(e) =>
-                    pipelineApi.setConfig((d) => {
-                      d.audio.presets[name].highpass_hz = Number(e.target.value);
-                      return d;
-                    })
-                  }
-                />
-                <input
-                  type="number"
-                  step={100}
-                  value={p.lowpass_hz ?? ''}
-                  placeholder="none"
-                  onChange={(e) =>
-                    pipelineApi.setConfig((d) => {
-                      d.audio.presets[name].lowpass_hz = e.target.value === '' ? null : Number(e.target.value);
-                      return d;
-                    })
-                  }
-                />
-                <input
-                  type="number"
-                  step={0.01}
-                  value={p.fade_out_sec}
-                  onChange={(e) =>
-                    pipelineApi.setConfig((d) => {
-                      d.audio.presets[name].fade_out_sec = Number(e.target.value);
-                      return d;
-                    })
-                  }
-                />
-                <button
-                  onClick={() =>
-                    pipelineApi.setConfig((d) => {
-                      delete d.audio.presets[name];
-                      return d;
-                    })
-                  }
-                  title="Remove preset"
-                >
-                  ✕
-                </button>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-
-      {/* SUB-SECTION: INGEST PACK & CREDITS */}
-      {section === 'finishing' && finishingSubTab === 'ingest' && (
-        <>
-          <div>
-            <strong style={{ fontSize: 15 }}>Ingest Existing Asset Pack (.zip / Folder / File)</strong>
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-              Import open-source, CC0, purchased itch.io/store packs, or hand-authored art with optional palette/pixelize/packer/DSP finishing, provenance logging, and automatic <code>assets/CREDITS.md</code> generation.
-            </div>
-          </div>
-
-          <div
-            style={{
-              padding: 12,
-              background: 'var(--bg-panel)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-md)',
-              display: 'grid',
-              gridTemplateColumns: '1fr 1fr',
-              gap: 10,
-            }}
-          >
-            <label style={{ gridColumn: '1 / -1', fontSize: 11 }}>
-              Local Source Path (.zip archive, directory, or single file)
-              <input
-                type="text"
-                value={sourcePath}
-                onChange={(e) => setSourcePath(e.target.value)}
-                placeholder="/Users/you/Downloads/kenney_tiny_dungeon.zip"
-                style={{ width: '100%', marginTop: 3 }}
-              />
-            </label>
-            <label style={{ fontSize: 11 }}>
-              Target Folder under assets/
-              <input
-                type="text"
-                value={targetSubdir}
-                onChange={(e) => setTargetSubdir(e.target.value)}
-                placeholder="textures, sprites, audio, ui"
-                style={{ width: '100%', marginTop: 3 }}
-              />
-            </label>
-            <label style={{ fontSize: 11 }}>
-              Filename Glob Filter
-              <input
-                type="text"
-                value={globPattern}
-                onChange={(e) => setGlobPattern(e.target.value)}
-                placeholder="* or *.png or *sword*"
-                style={{ width: '100%', marginTop: 3 }}
-              />
-            </label>
-            <label style={{ fontSize: 11 }}>
-              Finishing Step (uses live Pipeline Config)
-              <select
-                value={finishMode}
-                onChange={(e) =>
-                  setFinishMode(e.target.value as 'none' | 'pixelize' | 'pack-spritesheet' | 'audio-dsp')
-                }
-                style={{ width: '100%', marginTop: 3 }}
-              >
-                <option value="none">Copy as-is (no re-encoding)</option>
-                <option value="pixelize">pixelize.py (palette / downscale / alpha)</option>
-                <option value="pack-spritesheet">pack_spritesheet.py (foot-anchor grid)</option>
-                <option value="audio-dsp">gen_audio.py (ffmpeg DSP + .ogg)</option>
-              </select>
-            </label>
-            <label style={{ fontSize: 11 }}>
-              Audio DSP Preset (for audio-dsp)
-              <select
-                value={audioPreset}
-                onChange={(e) => setAudioPreset(e.target.value)}
-                style={{ width: '100%', marginTop: 3 }}
-              >
-                {Object.keys(cfg.audio.presets).map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label style={{ fontSize: 11 }}>
-              Source Type
-              <select
-                value={sourceType}
-                onChange={(e) =>
-                  setSourceType(e.target.value as 'cc0' | 'cc_by' | 'commercial' | 'hand_authored')
-                }
-                style={{ width: '100%', marginTop: 3 }}
-              >
-                <option value="cc0">Open-Source / CC0</option>
-                <option value="cc_by">Open-Source / CC-BY (Attribution)</option>
-                <option value="commercial">Purchased Commercial Pack</option>
-                <option value="hand_authored">Hand-Authored / Original</option>
-              </select>
-            </label>
-            <label style={{ fontSize: 11 }}>
-              License
-              <input
-                type="text"
-                value={licenseName}
-                onChange={(e) => setLicenseName(e.target.value)}
-                placeholder="CC0-1.0, CC-BY-4.0, Commercial (itch.io)"
-                style={{ width: '100%', marginTop: 3 }}
-              />
-            </label>
-            <label style={{ fontSize: 11 }}>
-              Author / Studio
-              <input
-                type="text"
-                value={authorName}
-                onChange={(e) => setAuthorName(e.target.value)}
-                placeholder="Kenney, Szadi art, Sonniss…"
-                style={{ width: '100%', marginTop: 3 }}
-              />
-            </label>
-            <label style={{ fontSize: 11 }}>
-              Pack Name
-              <input
-                type="text"
-                value={packName}
-                onChange={(e) => setPackName(e.target.value)}
-                placeholder="Tiny Dungeon Pack"
-                style={{ width: '100%', marginTop: 3 }}
-              />
-            </label>
-            <label style={{ gridColumn: '1 / -1', fontSize: 11 }}>
-              Source URL (optional)
-              <input
-                type="text"
-                value={sourceUrl}
-                onChange={(e) => setSourceUrl(e.target.value)}
-                placeholder="https://kenney.nl/assets/..."
-                style={{ width: '100%', marginTop: 3 }}
-              />
-            </label>
-            <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                <input
-                  type="checkbox"
-                  checked={attrRequired}
-                  onChange={(e) => setAttrRequired(e.target.checked)}
-                />
-                Attribution Required in CREDITS.md
-              </label>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button
-                  onClick={async () => {
-                    const res = await runAction('rebuild-credits');
-                    if (res.ok) await pipelineApi.refreshProvenance();
-                  }}
-                >
-                  Rebuild CREDITS.md
-                </button>
-                <button className="primary" disabled={ingesting} onClick={() => void handleIngest()}>
-                  {ingesting ? 'Ingesting…' : 'Ingest Pack → Review Gate'}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Live CREDITS.md Preview */}
-          <div
-            style={{
-              padding: 12,
-              background: 'var(--bg-panel)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-md)',
-            }}
-          >
-            <strong style={{ fontSize: 12 }}>
-              assets/CREDITS.md ({Object.keys(pipelineApi.provenance.assets).length} tracked assets)
-            </strong>
             <pre
               className="mono"
               style={{
-                margin: '8px 0 0',
+                margin: 0,
                 padding: 10,
                 background: 'var(--bg-input)',
-                borderRadius: 5,
+                border: '1px solid var(--border-subtle)',
+                borderRadius: 'var(--radius-sm)',
                 fontSize: 11,
                 maxHeight: 220,
                 overflow: 'auto',
@@ -1924,7 +1098,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
             >
               {pipelineApi.provenance.creditsMarkdown}
             </pre>
-          </div>
+          </section>
         </>
       )}
       </div>

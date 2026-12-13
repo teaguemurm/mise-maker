@@ -69,38 +69,9 @@ export const ALLOWLISTED_STUDIO_ACTIONS: readonly StudioActionMeta[] = [
     description: 'Run commands.captureViews to render batch screenshots into docs/captures/.',
   },
   {
-    id: 'refinish-preview',
-    label: 'Refinish Visual Preview',
-    description: 'Run pixelize.py preview or in-place refinish on a visual asset (requires uv).',
-    paramsHint: {
-      assetRel: 'Relative path under assets/',
-      rawRel: 'Optional raw source relative path',
-      size: 'Target pixel size (8..512)',
-      colors: 'Palette color count (2..256)',
-      dither: 'none | floyd | bayer',
-      alphaThreshold: 'Alpha cutoff (0..255)',
-      autoCutoutBg: 'boolean',
-      applyInPlace: 'boolean',
-    },
-  },
-  {
-    id: 'ingest-pack',
-    label: 'Ingest Asset Pack',
-    description: 'Import an external/local asset pack via addons/python-finishing/ingest_pack.py and update provenance.json + CREDITS.md.',
-    paramsHint: {
-      source: 'Local path to .zip, folder, or file',
-      targetSubdir: 'Subfolder under assets/ (default textures)',
-      finish: 'none | pixelize | pack-spritesheet | audio-dsp',
-      sourceType: 'cc0 | paid | local | generated | hand',
-      license: 'SPDX or license label',
-      author: 'Author or studio name',
-      packName: 'Pack name',
-    },
-  },
-  {
     id: 'rebuild-credits',
     label: 'Rebuild CREDITS.md',
-    description: 'Regenerate assets/CREDITS.md from assets/provenance.json.',
+    description: 'Regenerate assets/CREDITS.md from assets/provenance.json (pure Node.js).',
   },
   {
     id: 'promote-seed',
@@ -176,7 +147,7 @@ export const BUILTIN_TABS_META: readonly BuiltinTabMeta[] = [
     id: 'assets',
     label: 'Assets',
     tier: 'core',
-    description: 'Visual 2D, 3D glTF/GLB, and audio review queue with staging & finishing tools.',
+    description: 'Visual 2D, 3D glTF/GLB/FBX, and audio review queue with multi-seed staging & provenance tracking.',
     contractDoc: 'docs/agent/ASSET_PIPELINE.md',
   },
   {
@@ -259,7 +230,7 @@ export const BUILTIN_TABS_META: readonly BuiltinTabMeta[] = [
     id: 'pipeline',
     label: 'Settings',
     tier: 'core',
-    description: 'Workspace modules, MCP agent setup, asset sourcing channels, visual/audio finishing presets & pack ingest.',
+    description: 'Workspace modules, MCP agent setup, custom tabs, asset sourcing channels & CREDITS.md provenance.',
     contractDoc: 'docs/agent/ASSET_PIPELINE.md',
   },
 ] as const;

@@ -1,8 +1,9 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { GameLogLine, GameProcessStatus } from '../src/shared/types.ts';
+import type { GameLogLine, GameProcessStatus, ProjectPreflightResult } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
+import { checkProjectPreflight } from './toolchains.ts';
 
 const MAX_LOG_LINES = 500;
 
@@ -62,9 +63,14 @@ export class GameProcessManager {
     this.ctx = ctx;
   }
 
-  private getPlayCommand(): [string, string[]] {
-    const cmdArr = this.ctx.config.commands?.play || ['cargo', 'run', '-p', 'game_app'];
+  private getPlayCommand(): [string, string[]] | null {
+    const cmdArr = this.ctx.config.commands?.play;
+    if (!cmdArr || cmdArr.length === 0) return null;
     return [cmdArr[0], cmdArr.slice(1)];
+  }
+
+  public getPreflight(forceRefresh = false): ProjectPreflightResult {
+    return checkProjectPreflight(this.ctx, { forceRefresh });
   }
 
   private notifyReadyWaiters(): void {
@@ -167,7 +173,8 @@ export class GameProcessManager {
     sinceId = 0,
     filters?: { level?: GameLogLine['level']; stream?: GameLogLine['stream'] }
   ): GameProcessStatus {
-    const [cmd, args] = this.getPlayCommand();
+    const play = this.getPlayCommand();
+    const preflight = this.getPreflight(false);
     let filtered = sinceId > 0 ? this.logs.filter((l) => l.id > sinceId) : this.logs;
     if (filters?.level) {
       filtered = filtered.filter((l) => l.level === filters.level);
@@ -179,12 +186,14 @@ export class GameProcessManager {
     return {
       state: this.state,
       pid: this.child?.pid ?? null,
-      command: [cmd, ...args].join(' '),
+      command: play ? [play[0], ...play[1]].join(' ') : '',
       url: this.url,
       startedAt: this.startedAt,
       exitCode: this.exitCode,
       errorCount,
-      needsInstall: this.needsInstall,
+      needsInstall:
+        this.needsInstall || (preflight.status === 'missing-deps' && Boolean(preflight.setupCmd?.length)),
+      preflight,
       logs: filtered,
     };
   }
@@ -200,7 +209,7 @@ export class GameProcessManager {
     if (this.child && this.child.exitCode === null && !this.child.killed) {
       return this.getStatus();
     }
-    const [cmd, args] = this.getPlayCommand();
+    const play = this.getPlayCommand();
     // Reset stale logs & error badges from prior runs on a fresh launch
     this.logs = [];
     this.lastBrowserBaseText = null;
@@ -208,6 +217,28 @@ export class GameProcessManager {
     this.exitCode = null;
     this.url = null;
     this.needsInstall = false;
+
+    const preflight = this.getPreflight(false);
+    if (!play || preflight.status === 'editor-managed') {
+      this.state = 'stopped';
+      this.exitCode = null;
+      this.startedAt = null;
+      this.pushLog('system', `${preflight.title}. ${preflight.detail}`);
+      return this.getStatus();
+    }
+
+    if (preflight.status === 'missing-runtime') {
+      this.state = 'exited';
+      this.exitCode = 1;
+      this.startedAt = null;
+      this.pushLog(
+        'stderr',
+        `${preflight.title}. ${preflight.detail}${preflight.installHintCmd ? ` Suggested install: ${preflight.installHintCmd}` : ''}`
+      );
+      return this.getStatus();
+    }
+
+    const [cmd, args] = play;
 
     // Friendly pre-flight guard for web projects before package.json or node_modules is ready
     const binName = path.basename(cmd).toLowerCase().replace(/\.(cmd|exe|bat)$/i, '');
@@ -242,7 +273,7 @@ export class GameProcessManager {
         this.needsInstall = true;
         this.pushLog(
           'system',
-          `Dependencies are not installed yet (node_modules/ missing in ${this.ctx.gameDir}). Click "Install Dependencies" above or run "${binName} install" in your game folder, then press Play again.`
+          `Dependencies are not installed yet (node_modules/ missing in ${this.ctx.gameDir}). Click "Run Setup Command" above or run "${binName} install" in your game folder, then press Play again.`
         );
         return this.getStatus();
       }
@@ -372,14 +403,72 @@ export class GameProcessManager {
     return this.startAndWait();
   }
 
+  public async runSetup(mode?: 'deps' | 'runtime-install' | 'custom-setup'): Promise<GameProcessStatus> {
+    const preflight = this.getPreflight(true);
+    const setupCmd =
+      mode === 'custom-setup' && this.ctx.config.commands?.setup?.length
+        ? this.ctx.config.commands.setup
+        : preflight.setupCmd;
+
+    if (!setupCmd || setupCmd.length === 0) {
+      this.pushLog(
+        'stderr',
+        preflight.installHintCmd
+          ? `Automatic setup is unavailable on this platform. Run in your terminal: ${preflight.installHintCmd}`
+          : 'No setup command is configured or needed for this project.'
+      );
+      return this.getStatus();
+    }
+
+    const [cmd, ...args] = setupCmd;
+    const binName = path.basename(cmd).toLowerCase().replace(/\.(cmd|exe|bat)$/i, '');
+    const isJsPkg = binName === 'npm' || binName === 'pnpm' || binName === 'yarn' || binName === 'bun';
+    this.needsInstall = false;
+    this.pushLog('system', `Running setup: ${setupCmd.join(' ')} (cwd: ${this.ctx.gameDir})`);
+    const isWin = process.platform === 'win32';
+
+    await new Promise<void>((resolve) => {
+      const child = spawn(cmd, args, {
+        cwd: this.ctx.gameDir,
+        shell: isWin && isJsPkg,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env },
+      });
+      child.stdout?.on('data', (chunk) => this.pushLog('stdout', String(chunk)));
+      child.stderr?.on('data', (chunk) => this.pushLog('stderr', String(chunk)));
+      child.on('error', (err) => {
+        this.pushLog('stderr', `Failed to run "${setupCmd.join(' ')}": ${err.message}`);
+        this.needsInstall = true;
+        resolve();
+      });
+      child.on('close', (code) => {
+        if (code === 0) {
+          this.needsInstall = false;
+          this.pushLog('system', `Setup completed cleanly (${setupCmd.join(' ')}). Click Play to launch.`);
+        } else {
+          this.needsInstall = true;
+          this.pushLog('stderr', `Setup command exited with code ${code ?? 'unknown'}.`);
+        }
+        resolve();
+      });
+    });
+
+    this.getPreflight(true);
+    return this.getStatus();
+  }
+
   public async installDependencies(): Promise<GameProcessStatus> {
+    const preflight = this.getPreflight(true);
+    if (preflight.setupCmd && preflight.setupCmd.length > 0 && preflight.setupMode !== 'runtime-install') {
+      return this.runSetup(preflight.setupMode);
+    }
     const pkgJsonPath = path.join(this.ctx.gameDir, 'package.json');
     if (!fs.existsSync(pkgJsonPath)) {
       this.pushLog('stderr', `Cannot install dependencies — no package.json found in ${this.ctx.gameDir}.`);
       return this.getStatus();
     }
-    const [cmd] = this.getPlayCommand();
-    const binName = path.basename(cmd).toLowerCase().replace(/\.(cmd|exe|bat)$/i, '');
+    const play = this.getPlayCommand();
+    const binName = play ? path.basename(play[0]).toLowerCase().replace(/\.(cmd|exe|bat)$/i, '') : 'npm';
     const pkgMgr =
       binName === 'pnpm' || binName === 'yarn' || binName === 'bun' ? binName : 'npm';
 
@@ -413,6 +502,7 @@ export class GameProcessManager {
       });
     });
 
+    this.getPreflight(true);
     return this.getStatus();
   }
 }

@@ -258,11 +258,16 @@ export default function CurveAuditTab(ctx: StudioTabContext) {
       center={
         <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 14, overflow: 'auto' }}>
           <ScatterPlot
+            title="Card Power vs. Cost"
+            subtitle="Dots above the average line deal more power per cost than peers. Click any point to leave balance notes."
             points={cards.map((c) => ({ id: c.id, label: c.name, x: c.cost, y: c.power }))}
-            xLabel="Cost"
-            yLabel="Power"
+            xLabel="Cost (energy)"
+            yLabel="Power (dmg)"
+            refY={cards.length ? cards.reduce((sum, c) => sum + c.power, 0) / cards.length : undefined}
+            refYLabel="Mean power"
+            quadrantLabels={{ topLeft: '↑ High value for cost', bottomRight: '↓ Weak for cost' }}
             selectedId={selected?.id}
-            onSelect={(id) => setSelectedId(id)}
+            onSelect={(pt) => setSelectedId(pt.id)}
           />
           <SortableTable
             rows={cards}
@@ -277,7 +282,12 @@ export default function CurveAuditTab(ctx: StudioTabContext) {
                 key: 'delta',
                 label: 'vs Mean',
                 align: 'right',
-                render: (r) => <DeltaBadge delta={r.power / Math.max(1, r.cost) - meanEff} precision={2} />,
+                render: (r) => (
+                  <DeltaBadge
+                    delta={r.power / Math.max(1, r.cost) - meanEff}
+                    format={(v) => `${v.toFixed(2)}/cost`}
+                  />
+                ),
                 sortValue: (r) => r.power / Math.max(1, r.cost) - meanEff,
               },
             ]}
@@ -305,7 +315,18 @@ export default function CurveAuditTab(ctx: StudioTabContext) {
 
 ---
 
-## 4. MCP Discoverability & Evaluation (`tabMeta.mcp` + `_<id>.mcp.ts`)
+## 4. Chart Readability Rules (Mandatory for Any Data Visualization)
+
+Never render an unexplained chart where the developer has to guess what the axes or lines mean:
+1. **Always include `title` + 1-line `subtitle`:** State *what question the chart answers* and *how to read good vs. bad* (e.g., `"Dots above the dashed average line outperform their mana cost"`).
+2. **Always include units on axes** (`ms`, `gold`, `DPS`, `%`, `runs`) and **label every reference/threshold line** (`refXLabel`, `refYLabel`, or `targetLabel`).
+3. **Never connect unordered points:** Only pass `connectLine={true}` on `ScatterPlot` when the X-axis is an ordered sequence (time, level, wave, floor, turn).
+4. **Label matrix direction:** On `HeatmapGrid`, always set `rowAxisLabel`, `colAxisLabel`, and `legendLabels` so it is unmistakable whether a cell means `"Row beats Col"` or vice versa.
+5. **Prefer a `SortableTable` + `DeltaBadge`** unless you are genuinely comparing two correlated numeric axes.
+
+---
+
+## 5. MCP Discoverability & Evaluation (`tabMeta.mcp` + `_<id>.mcp.ts`)
 
 Mise Maker automatically exposes every custom tab to connected LLMs via its bundled MCP server (`mise-maker://custom-tabs/<id>`, `mise_status`, and `custom_tabs_inspect`). Whenever you create or update a custom tab, make it **MCP-ready**:
 

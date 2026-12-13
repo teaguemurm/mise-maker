@@ -1835,9 +1835,13 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                       </div>
                       <ScatterPlot
                         points={scatterPoints}
+                        title={`Frame Time vs. ${activeCorrelations.find((c) => c.metric === selectedMetric)?.label || selectedMetric}`}
+                        subtitle="Dots above the budget line represent hitch frames. Strong upward slope indicates this metric drives frame cost."
                         xLabel={activeCorrelations.find((c) => c.metric === selectedMetric)?.label || selectedMetric}
                         yLabel="Frame Time (ms)"
                         refY={activeSummary.budget_ms}
+                        refYLabel={`${activeSummary.budget_ms.toFixed(1)}ms budget`}
+                        quadrantLabels={{ topRight: '↑ High load + over budget' }}
                         yFormat={(v) => `${v.toFixed(1)}ms`}
                         height={240}
                         onSelect={(pt) => {
@@ -1860,7 +1864,11 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                       values={(activeRun.frames || []).map((f) => f.frame_ms)}
                       bins={16}
                       unit="ms"
-                      height={150}
+                      xLabel="Frame Time (ms)"
+                      yLabel="Frames"
+                      targetValue={activeSummary.budget_ms}
+                      targetLabel={`${activeSummary.budget_ms.toFixed(1)}ms budget`}
+                      height={156}
                       color="var(--accent)"
                     />
                   </div>

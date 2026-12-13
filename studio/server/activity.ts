@@ -282,7 +282,7 @@ export function buildMcpToolActivityInput(params: {
       benchmark: 'Ran performance benchmark',
       rescan: 'Rescanned project assets',
       'capture-views': 'Captured batch screenshots',
-      'ingest-pack': 'Ingested asset pack',
+      'rebuild-credits': 'Rebuilt assets/CREDITS.md',
       'promote-seed': 'Promoted staging asset',
     };
     const actionTabs: Record<string, string> = {
@@ -292,7 +292,7 @@ export function buildMcpToolActivityInput(params: {
       benchmark: 'performance',
       rescan: 'assets',
       'capture-views': 'captures',
-      'ingest-pack': 'assets',
+      'rebuild-credits': 'assets',
       'promote-seed': 'assets',
     };
     return {

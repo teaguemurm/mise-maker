@@ -9,6 +9,7 @@ import {
   sectionToTabId,
 } from './activity.ts';
 import { callBevyRemote } from './bevyProxy.ts';
+import { probeToolchains } from './toolchains.ts';
 import {
   archiveCaptureSession,
   CaptureWatcher,
@@ -732,7 +733,12 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (method === 'GET' && pathname === '/api/system/capabilities') {
-      return sendJson(res, 200, getSystemCapabilities());
+      const force = url.searchParams.get('refresh') === '1';
+      return sendJson(res, 200, getSystemCapabilities(force));
+    }
+    if (method === 'GET' && pathname === '/api/system/toolchains') {
+      const force = url.searchParams.get('refresh') === '1';
+      return sendJson(res, 200, probeToolchains(force));
     }
     if (method === 'POST' && pathname === '/api/system/pick-directory') {
       const body = await readJsonBody(req);
@@ -949,8 +955,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (method === 'GET' && pathname === '/api/ledger/open-queue') {
       const section = url.searchParams.get('section') || 'all';
+      const includeReReview = url.searchParams.get('includeReReview') === '1' || url.searchParams.get('includeReReview') === 'true';
       cache.ledger = readLedgerSync(activeCtx.ledgerPath);
-      return sendJson(res, 200, buildOpenReviewQueue(cache.ledger, section));
+      return sendJson(res, 200, buildOpenReviewQueue(cache.ledger, section, { includeReReview }));
     }
     if (method === 'POST' && pathname === '/api/ledger/agent-addressed') {
       const body = (await readJsonBody(req)) as unknown as MarkAddressedPayload;
@@ -1443,6 +1450,14 @@ const server = http.createServer(async (req, res) => {
     if (method === 'POST' && pathname === '/api/game/clear-logs') {
       return sendJson(res, 200, gameProc!.clearLogs());
     }
+    if (method === 'GET' && pathname === '/api/game/preflight') {
+      const force = url.searchParams.get('refresh') === '1';
+      return sendJson(res, 200, gameProc!.getPreflight(force));
+    }
+    if (method === 'POST' && pathname === '/api/game/setup') {
+      const body = (await readJsonBody(req)) as { mode?: 'deps' | 'runtime-install' | 'custom-setup' };
+      return sendJson(res, 200, await gameProc!.runSetup(body.mode));
+    }
     if (method === 'POST' && pathname === '/api/game/install') {
       return sendJson(res, 200, await gameProc!.installDependencies());
     }
@@ -1851,7 +1866,7 @@ const server = http.createServer(async (req, res) => {
         act === 'linter' ||
         act === 'simulate' ||
         act === 'benchmark' ||
-        act === 'ingest-pack' ||
+        act === 'rebuild-credits' ||
         act === 'promote-seed' ||
         act === 'capture-views'
       ) {
@@ -1862,7 +1877,7 @@ const server = http.createServer(async (req, res) => {
           linter: result.ok ? 'Project checks passed' : 'Project checks failed',
           simulate: result.ok ? 'Simulation run finished' : 'Simulation run failed',
           benchmark: result.ok ? 'Performance benchmark finished' : 'Performance benchmark failed',
-          'ingest-pack': result.ok ? 'Ingested asset pack' : 'Asset pack ingest failed',
+          'rebuild-credits': result.ok ? 'Rebuilt assets/CREDITS.md' : 'CREDITS.md rebuild failed',
           'promote-seed': result.ok ? 'Promoted staging candidate' : 'Promote staging failed',
           'capture-views': result.ok ? 'Captured batch screenshots' : 'Batch screenshot capture failed',
         };
@@ -1871,7 +1886,7 @@ const server = http.createServer(async (req, res) => {
           'parity-audit': 'levels',
           simulate: 'simulations',
           benchmark: 'performance',
-          'ingest-pack': 'assets',
+          'rebuild-credits': 'assets',
           'promote-seed': 'assets',
           'capture-views': 'captures',
         };

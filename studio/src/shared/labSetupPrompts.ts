@@ -365,21 +365,21 @@ export function buildAssetPipelineSetupPrompt(opts: BuildAssetPipelinePromptOpti
     'cloud-api': [
       '- Follow **Blueprint A (Cloud API Generators)** in the contract doc.',
       '- Scaffold a lightweight project-local generator script under `scripts/` (matching this repo\'s language/runtime) plus `.env.example` for API keys (never commit `.env`).',
-      '- Pipe raw generated images/audio through Mise Maker finishing tools (`pixelize.py`, `pack_spritesheet.py`, `gen_audio.py finish`) when enabled so style, palette, and LUFS loudness stay cohesive.',
+      '- Normalize generated images/audio in your project script (consistent palette, sprite dimensions, LUFS loudness) and output reviewable files directly into `' + assetsDir + '/` (or `' + assetsDir + '/_staging/` for multi-seed selection).',
     ],
     'local-gpu': [
       '- Follow **Blueprint B (Local GPU / Apple Silicon)** in the contract doc.',
       '- Detect or verify the local server/CLI (e.g. ComfyUI, mflux, SD WebUI) and print a clear install/launch hint if unreachable.',
-      '- Scaffold `scripts/` to read style prompts, optional LoRAs, and pixelize/DSP presets from `pipeline.config.json`, preserve raw renders in a gitignored cache, and output finished files into `' + assetsDir + '/`.',
+      '- Scaffold `scripts/` to read style prompts and settings from `pipeline.config.json`, preserve raw renders in a gitignored cache, and output finished files into `' + assetsDir + '/`.',
     ],
     'packs-procedural': [
       '- Follow **Blueprint C (Zero-AI Packs & Procedural Assets)** in the contract doc.',
       '- Keep `sourcing.allow_ai_generation` set to `false` in `pipeline.config.json`.',
-      '- Wire up local pack ingestion (`ingest_pack.py` -> `assets/provenance.json` + `assets/CREDITS.md`) and/or a deterministic procedural asset build script under `scripts/` using the finishing settings in `pipeline.config.json`.',
+      '- Track imported pack licenses in `assets/provenance.json` (run `rebuild-credits` to regenerate `assets/CREDITS.md`) and/or add a deterministic procedural asset script under `scripts/`.',
     ],
     'custom-worker': [
       '- Follow **Blueprint D (Custom Cloud GPU / Batch Worker)** in the contract doc.',
-      '- Scaffold `scripts/` to package job manifests from `pipeline.config.json`, invoke the remote worker, download raw renders to a gitignored cache, stage multi-seed candidates into `' + assetsDir + '/_staging/`, and run local finishing before review.',
+      '- Scaffold `scripts/` to package job manifests from `pipeline.config.json`, invoke the remote worker, download raw renders to a gitignored cache, and stage multi-seed candidates into `' + assetsDir + '/_staging/` for review.',
     ],
   };
 

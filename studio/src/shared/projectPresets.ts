@@ -147,6 +147,17 @@ export const ENGINE_PRESETS: Record<NewGameEngine, EnginePreset> = {
     captureViewsCmd: ['cargo', 'run', '--', '--capture-views'],
     gitignoreLines: ['/target/', 'Cargo.lock', '**/*.rs.bk'],
   },
+  unity: {
+    id: 'unity',
+    label: 'Unity (C#)',
+    subtitle: 'Unity Editor + C# — drop-in MiseBridge.cs captures, console logs, perf & ScriptableObject/JSON tabs.',
+    bestFor: 'Commercial 2D/3D Unity projects running in Unity Editor or standalone builds',
+    category: 'native',
+    stackDoc: 'STACK_UNITY.md',
+    defaultVisualStyle: 'lowpoly-3d',
+    defaultDataFormat: 'json',
+    gitignoreLines: ['Library/', 'Temp/', 'Obj/', 'Build/', 'Builds/', 'Logs/', 'UserSettings/', '*.csproj', '*.sln'],
+  },
   web: {
     id: 'web',
     label: 'Web (TypeScript)',
@@ -182,7 +193,7 @@ export const ENGINE_PRESETS: Record<NewGameEngine, EnginePreset> = {
   },
 };
 
-export const FLAGSHIP_ENGINE_IDS: NewGameEngine[] = ['phaser', 'three', 'monogame', 'bevy', 'custom'];
+export const FLAGSHIP_ENGINE_IDS: NewGameEngine[] = ['phaser', 'three', 'monogame', 'bevy', 'unity', 'custom'];
 
 export function getStackGuideFilename(engine: NewGameEngine): string | null {
   return ENGINE_PRESETS[engine]?.stackDoc ?? null;
@@ -510,8 +521,11 @@ export function buildKickoffPrompt(
     '',
     '## First Milestone & Onboarding Plan',
     `- **Goal:** ${milestoneDisplay}`,
+    '- **Step 0 (Connect & Verify Mise Maker MCP):** Connect to the local Mise Maker MCP server (`http://127.0.0.1:4174/mcp`, or offline `stdio` via `npm run mcp`) and call `mise_status` to confirm you are pointing at this project. If the MCP server is not registered in your client yet, pause and give me the exact one-line config/command to add it before continuing.',
     '- **Step 1 (Design Doc & Plan):** Create a concise living `docs/GAME_DESIGN.md` covering the core loop, player controls, camera/readability rules, and immediate Milestone 1 scope.',
-    `- **Step 2 (Playable Build):** Wire the project so the configured play command (${engine.playCmd ? `\`${engine.playCmd.join(' ')}\`` : 'in `studio.config.json`'}) launches cleanly from the Mise Maker **▶ Play** button.`
+    req.engine === 'unity'
+      ? '- **Step 2 (Unity Project & Editor Workflow):** Confirm the Unity project opens cleanly in the Unity Editor (Play Mode runs inside Unity Editor; optional standalone build command can be added to `studio.config.json` later) and ensure `.meta` files & `Library/` stay clean per `STACK_UNITY.md`.'
+      : `- **Step 2 (Playable Build):** Wire the project so the configured play command (${engine.playCmd ? `\`${engine.playCmd.join(' ')}\`` : 'in `studio.config.json`'}) launches cleanly from the Mise Maker **▶ Play** button.`
   );
 
   if (req.enableCaptureHotkey) {
@@ -530,6 +544,10 @@ export function buildKickoffPrompt(
     } else if (req.engine === 'monogame') {
       lines.push(
         '- **Step 3 (Playtest Screenshots & Live Scene Sync):** Support `\\` (silent) and `F10` (pause+snap) saving PNG frames (+ optional `.meta.json`) directly into `docs/captures/`, and optionally subscribe to `GET http://127.0.0.1:4174/api/scene/events` for live **World & Scene** sync (see `STACK_MONOGAME.md`).'
+      );
+    } else if (req.engine === 'unity') {
+      lines.push(
+        '- **Step 3 (Unity MiseBridge.cs):** Drop in `Assets/MiseMaker/MiseBridge.cs` from `STACK_UNITY.md` so pressing `\\` / `F10` in Unity Play Mode POSTs PNG + scene/camera/player metadata to `http://127.0.0.1:4174/api/captures/ingest`, streams frame timings to `/api/perf/ingest`, and forwards Unity Console errors to Studio.'
       );
     } else {
       lines.push(
@@ -553,8 +571,11 @@ export function buildKickoffPrompt(
   }
 
   lines.push(
-    '- **Step 4 (Tailored Studio Custom Tabs & MCP Discoverability):** As part of your initial plan, propose **1–2 game-specific custom Mise Maker tabs** (to live in `.mise-maker/tabs/*.tsx` using `@mise-maker/sdk`, see `CUSTOM_TABS.md` and `MCP.md`) that will give us the highest leverage for balancing or authoring this game (e.g. Deck/Item Balancer, Wave Designer, Dialogue Inspector, Physics/Feel Tuner). When creating them, always populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `llmGuidance`)—and optionally `_<slug>.mcp.ts` (`summarize(ctx)`)—then verify via `custom_tabs_inspect` so Mise Maker MCP offers them cleanly to future sessions.',
-    '- **Verification:** Run tests/typecheck and verify the game starts cleanly before inviting me to playtest.'
+    '- **Step 4 (Tailored Studio Custom Tabs & MCP Discoverability):** As part of your initial plan, propose **1–2 game-specific custom Mise Maker tabs** (to live in `.mise-maker/tabs/*.tsx` using `@mise-maker/sdk`, see `CUSTOM_TABS.md` and `MCP.md`) that will give us the highest leverage for balancing or authoring this game (e.g. Deck/Item Balancer, Wave Designer, Dialogue Inspector, Physics/Feel Tuner). When creating them, always populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `llmGuidance`)—and optionally `_<slug>.mcp.ts` (`summarize(ctx)`)—and ensure every chart has a clear title, 1-line takeaway subtitle, units, and labeled reference lines.',
+    '- **Step 5 (Playtest Connection & Verify All Tabs):** Before inviting me to playtest, run an explicit end-to-end check and report a concise pass/fail table covering:',
+    '  1. **MCP Connection:** `mise_status` confirms active project & zero config errors.',
+    '  2. **Build & Play:** Tests/typecheck pass (`run_studio_action({ action: "verify" })` when configured) and the game launches cleanly with `errorCount === 0`.',
+    '  3. **Live Bridge & Tabs:** **Assets** discovers real files, **Tuning** loads `data/` (`game_data`), **World & Scene** / **Captures** / **Performance** respond cleanly, and any custom tab passes `custom_tabs_inspect` with zero compile/runtime errors and `mcpReadiness.ready === true`.'
   );
 
   return lines.join('\n').trim() + '\n';
@@ -584,14 +605,14 @@ export function buildAttachIntegrationPrompt(
   const lines: string[] = [
     `# Mise Maker Integration: ${req.title || inspected.detectedTitle}`,
     '',
-    'I just attached **Mise Maker** to this existing game repository. Please inspect the codebase first and propose a lightweight, non-invasive integration plan before modifying core gameplay architecture.',
+    'I just attached **Mise Maker** to this existing game repository with minimal defaults. Please connect to the Mise Maker MCP server, inspect the real codebase layout, complete `studio.config.json`, and propose a lightweight, non-invasive integration plan before modifying core gameplay architecture.',
     '',
     '## Current Repo Snapshot',
     `- **Game Directory:** \`${paths.gameDir}\``,
-    `- **Detected Engine / Stack:** ${engine.label} (\`${req.engine}\`)`,
-    `- **Assets Directory:** \`${req.assetsDir}/\` (${inspected.counts.assetFiles} files detected)`,
-    `- **Data / Tuning Directory:** \`${req.dataDir}/\` (${inspected.counts.dataFiles} files detected, format: \`${req.dataFormat}\`)`,
-    `- **Configured Play Command:** \`${playCmdStr}\``,
+    `- **Detected Engine / Stack:** ${engine.label} (\`${req.engine}\`)${inspected.detectedEngineVersion ? ` · ${inspected.detectedEngineVersion}` : ''}`,
+    `- **Initial Assets Directory:** \`${req.assetsDir}/\` (${inspected.counts.assetFiles} media files detected — adjust in \`studio.config.json\` if your real art/audio folder is elsewhere)`,
+    `- **Initial Data Directory:** \`${req.dataDir}/\` (${inspected.counts.dataFiles} data files detected — adjust in \`studio.config.json\` to match how this project stores tuning/config files)`,
+    `- **Configured Play Command:** ${req.engine === 'unity' && (!req.playCmd || req.playCmd.length === 0) ? 'Unity Editor Play Mode (optional standalone build command in `studio.config.json`)' : `\`${playCmdStr}\``}`,
     `- **Files Added/Updated:** ${paths.createdFiles.length ? paths.createdFiles.map((f) => `\`${f}\``).join(', ') : 'none (existing config kept)'}`,
     '',
     '## Read First',
@@ -616,8 +637,9 @@ export function buildAttachIntegrationPrompt(
   lines.push(
     '',
     '## Requested Onboarding Plan (Tiered)',
-    '1. **Tier 0 Check (Zero Code Changes):** Confirm `studio.config.json` paths (`assetsDir`, `dataDir`, `commands.play`, `commands.linter`) match how this project actually builds and runs. Fix any mismatches in `studio.config.json`.',
-    `2. **Tier 1 Bindings (Playtest Captures):** Propose and wire a minimal \`\\\` (silent) and \`F10\` (pause+snap) capture hotkey:${
+    '0. **Connect & Verify Mise Maker MCP:** Confirm you can reach the local Mise Maker MCP server (`http://127.0.0.1:4174/mcp`, or offline `stdio` via `npm run mcp`) by calling `mise_status`. If MCP is not registered in your agent client yet, give me the exact one-line config/command to connect it before proceeding.',
+    '1. **Tier 0 Config Completion (Zero Game Code Changes):** Inspect the actual repository structure and fill in / correct `studio.config.json` (`assetsDir`, `dataDir`, `dataFormat`, `commands.play`, `commands.linter`, `commands.setup`, `tabs`) so every Studio tab points at this repo\'s real folders and build/test commands (never force a rigid folder layout onto an existing game).',
+    `2. **Tier 1 Bindings (Playtest Captures & Telemetry):** Propose and wire a minimal \`\\\` (silent) and \`F10\` (pause+snap) capture hotkey:${
       req.engine === 'phaser'
         ? ' snapshot the canvas and `POST` `{ pngBase64, meta }` to `http://127.0.0.1:4174/api/captures/ingest` (see `STACK_PHASER.md`).'
         : req.engine === 'three'
@@ -626,11 +648,14 @@ export function buildAttachIntegrationPrompt(
             ? ' snapshot the canvas and `POST` `{ pngBase64, meta }` to `http://127.0.0.1:4174/api/captures/ingest`.'
             : req.engine === 'monogame'
               ? ' write `docs/captures/playtest_<timestamp>.png` and optional companion `.meta.json` directly on disk (see `STACK_MONOGAME.md`).'
-              : ' write `docs/captures/playtest_<timestamp>.png` and optional companion `.meta.json` directly on disk.'
+              : req.engine === 'unity'
+                ? ' add `Assets/MiseMaker/MiseBridge.cs` (`ScreenCapture.CaptureScreenshotAsTexture` + `UnityWebRequest` → `http://127.0.0.1:4174/api/captures/ingest`, plus console error & frame-time forwarding — see `STACK_UNITY.md`). Preserve all `.meta` files.'
+                : ' write `docs/captures/playtest_<timestamp>.png` and optional companion `.meta.json` directly on disk.'
     }`,
-    '3. **Tier 2 Studio Mutation (Custom Tabs & MCP Discoverability):** After inspecting the game\'s mechanics and data files, propose **1–2 bespoke custom tabs** (`.mise-maker/tabs/*.tsx` using `@mise-maker/sdk`) that would make iterating on this specific game dramatically faster (e.g., level/wave/card/economy/physics inspector). Whenever authoring a custom tab, populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `llmGuidance`) and optionally `_<slug>.mcp.ts` (`summarize(ctx)`), and verify via MCP `custom_tabs_inspect` so future sessions automatically discover it.',
+    '3. **Tier 2 Studio Mutation (Custom Tabs & MCP Discoverability):** After inspecting the game\'s mechanics and data files, propose **1–2 bespoke custom tabs** (`.mise-maker/tabs/*.tsx` using `@mise-maker/sdk`) tailored to this specific game. Populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `llmGuidance`), ensure every chart includes a clear title, 1-line takeaway subtitle, units, and labeled reference lines, and verify via `custom_tabs_inspect`.',
+    '4. **Playtest Connection & Verify Tabs:** Once Tier 0–1 are wired, verify `mise_status`, confirm Assets/Tuning/Captures/Performance (and any custom tabs) populate cleanly, and share a short pass/fail check before we playtest.',
     '',
-    'Start by inspecting the repo and replying with your concise integration plan (Tiers 0–2) and which custom tabs you recommend.'
+    'Start by calling `mise_status` (or guiding me to connect MCP), inspecting the repo, and replying with your concise integration plan (Tiers 0–2) and recommended custom tabs.'
   );
 
   return lines.join('\n').trim() + '\n';

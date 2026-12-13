@@ -1268,6 +1268,8 @@ function animate(now: number): void {
     const orcResolved = collisionWorld.resolveCircleMovement(desiredX, desiredZ, ORC_RADIUS);
     orcGroup.position.x = orcResolved.x;
     orcGroup.position.z = orcResolved.z;
+    const orcGroundY = collisionWorld.sampleGroundY(orcGroup.position.x, orcGroup.position.z);
+    orcGroup.position.y += (orcGroundY - orcGroup.position.y) * Math.min(1, dt * 15);
 
     sentryAggroRing.visible = true;
     sentryAggroRing.position.set(orcGroup.position.x, 0.03, orcGroup.position.z);

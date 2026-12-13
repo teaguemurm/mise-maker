@@ -875,4 +875,65 @@ describe('projects server module', () => {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it('auto-detects Unity repos (version + productName) and embeds MCP + Playtest Tab Verification in onboarding prompts', async () => {
+    const root = makeTempDir('mise-unity-attach-');
+    const unityDir = path.join(root, 'starlight-unity');
+    const regPath = path.join(root, 'projects.json');
+    try {
+      fs.mkdirSync(path.join(unityDir, 'ProjectSettings'), { recursive: true });
+      fs.mkdirSync(path.join(unityDir, 'Assets', 'StreamingAssets'), { recursive: true });
+      fs.mkdirSync(path.join(unityDir, 'Packages'), { recursive: true });
+      fs.writeFileSync(
+        path.join(unityDir, 'ProjectSettings', 'ProjectVersion.txt'),
+        'm_EditorVersion: 6000.0.28f1\nm_EditorVersionWithRevision: 6000.0.28f1 (deadbeef)\n',
+        'utf-8'
+      );
+      fs.writeFileSync(
+        path.join(unityDir, 'ProjectSettings', 'ProjectSettings.asset'),
+        '%YAML 1.1\nPlayerSettings:\n  productName: Starlight Siege\n',
+        'utf-8'
+      );
+      fs.writeFileSync(path.join(unityDir, 'Packages', 'manifest.json'), '{"dependencies":{}}\n', 'utf-8');
+
+      const inspected = inspectExistingProject(unityDir);
+      assert.equal(inspected.detectedEngine, 'unity');
+      assert.equal(inspected.detectedEngineVersion, 'Unity 6000.0.28f1');
+      assert.equal(inspected.detectedTitle, 'Starlight Siege');
+      assert.equal(inspected.detectedAssetsDir, 'Assets');
+      assert.equal(inspected.detectedDataDir, 'Assets/StreamingAssets');
+
+      const attached = attachExistingProject(
+        {
+          gameDir: unityDir,
+          title: inspected.detectedTitle,
+          engine: 'unity',
+          genre: 'other',
+          dataFormat: 'json',
+          assetsDir: 'Assets',
+          dataDir: 'Assets/StreamingAssets',
+          tabs: ['assets', 'tuning', 'levels', 'captures', 'performance', 'pipeline'],
+          writeAgentDocs: true,
+        },
+        { skipRegistryWrite: true, registryPath: regPath }
+      );
+      assert.match(attached.integrationPrompt, /Connect & Verify Mise Maker MCP/i);
+      assert.match(attached.integrationPrompt, /Playtest Connection & Verify Tabs/i);
+      assert.match(attached.integrationPrompt, /STACK_UNITY\.md/);
+      assert.match(attached.integrationPrompt, /MiseBridge\.cs/);
+
+      const req = createDefaultProjectRequest(root);
+      req.title = 'Nova Unity';
+      req.slug = 'nova-unity';
+      req.parentDir = root;
+      req.engine = 'unity';
+      req.initGit = false;
+      const created = await createNewProject(req, { skipRegistryWrite: true, registryPath: regPath });
+      assert.match(created.kickoffPrompt, /Connect & Verify Mise Maker MCP/i);
+      assert.match(created.kickoffPrompt, /Playtest Connection & Verify All Tabs/i);
+      assert.match(created.kickoffPrompt, /STACK_UNITY\.md/);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { buildInboxBuckets, type InboxItem, type InboxSummary } from '../shared/reviewQueue.ts';
+import {
+  buildInboxBuckets,
+  type InboxItem,
+  type InboxSummary,
+  type TabBadgeBreakdown,
+} from '../shared/reviewQueue.ts';
 import type {
   AssetItem,
   CaptureAnnotation,
@@ -97,6 +102,7 @@ export interface ReviewLedgerApi {
     }
   ) => Promise<void>;
   getCustomTabBadgeCount: (tabId: string) => number;
+  getTabBadgeBreakdown: (tabId: string) => TabBadgeBreakdown;
   setLevelEntityVerdict: (payload: {
     key: string;
     status?: ReviewStatus;
@@ -829,36 +835,26 @@ export function useReviewLedger(): ReviewLedgerApi {
 
   const inbox = useMemo(() => buildInboxBuckets(ledger, items), [ledger, items]);
 
-  const badges = useMemo(() => {
-    const assets = items.filter(
-      (i) => i.status === 'redo' || i.status === 'edit' || i.status === 're-review'
-    ).length;
-    const isSimpleOpen = (v: { status: ReviewStatus; note?: string }) =>
-      v.status === 'redo' || v.status === 'edit' || v.status === 're-review';
-    const isSimpleOpenOrNote = (v: { status: ReviewStatus; note?: string }) =>
-      isSimpleOpen(v) || (v.status !== 'approved' && v.status !== 'deferred' && Boolean(v.note?.trim()));
+  const getTabBadgeBreakdown = useCallback(
+    (tabId: string): TabBadgeBreakdown => inbox.byTab[tabId] || { reVerify: 0, forAgent: 0, total: 0 },
+    [inbox.byTab]
+  );
 
-    const sprites = Object.values(ledger.animation_reviews || {}).filter(isSimpleOpen).length;
-    const openPins = (ledger.level_pins || []).filter((p) => p.status === 'open').length;
-    const entityQueued = Object.values(ledger.level_entity_reviews || {}).filter(isSimpleOpen).length;
-    const levels = openPins + entityQueued;
-    const combat = Object.values(ledger.combat_reviews || {}).filter(isSimpleOpen).length;
-    const tuning = Object.values(ledger.data_reviews || {}).filter(isSimpleOpen).length;
-    const design = Object.values(ledger.design_reviews || {}).filter(isSimpleOpen).length;
-    const simulations = Object.values(ledger.simulation_reviews || {}).filter(isSimpleOpenOrNote).length;
-    const narrative = Object.values(ledger.narrative_reviews || {}).filter(isSimpleOpenOrNote).length;
-    const performance = Object.values(ledger.perf_reviews || {}).filter(isSimpleOpenOrNote).length;
-    let captures = 0;
-    for (const rev of Object.values(ledger.capture_reviews || {})) {
-      const openAnns = (rev.annotations || []).filter((a) => a.status === 'open').length;
-      if (openAnns > 0) {
-        captures += openAnns;
-      } else if (rev.status === 'redo' || rev.status === 'edit' || rev.status === 're-review') {
-        captures += 1;
-      }
-    }
-    return { assets, tuning, design, simulations, narrative, sprites, levels, combat, captures, performance };
-  }, [items, ledger]);
+  const badges = useMemo(
+    () => ({
+      assets: inbox.byTab.assets?.total ?? 0,
+      tuning: inbox.byTab.tuning?.total ?? 0,
+      design: inbox.byTab.design?.total ?? 0,
+      simulations: inbox.byTab.simulations?.total ?? 0,
+      narrative: inbox.byTab.narrative?.total ?? 0,
+      sprites: inbox.byTab.sprites?.total ?? 0,
+      levels: inbox.byTab.levels?.total ?? 0,
+      combat: inbox.byTab.combat?.total ?? 0,
+      captures: inbox.byTab.captures?.total ?? 0,
+      performance: inbox.byTab.performance?.total ?? 0,
+    }),
+    [inbox.byTab]
+  );
 
   return {
     ledger,
@@ -878,6 +874,7 @@ export function useReviewLedger(): ReviewLedgerApi {
     setPerfVerdict,
     setCustomVerdict,
     getCustomTabBadgeCount,
+    getTabBadgeBreakdown,
     setLevelEntityVerdict,
     setLevelGeneralFeedback,
     setGeneralFeedback,

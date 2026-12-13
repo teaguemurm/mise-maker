@@ -221,4 +221,40 @@ describe('pure-Node asset scanner, local library indexer & browser capture inges
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('ignores Unity Library/.meta artifacts and classifies .fbx and .obj files as 3D models', () => {
+    const dir = makeTempGame();
+    try {
+      fs.mkdirSync(path.join(dir, 'Assets', 'Models'), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'Assets', 'Library'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'Assets', 'Models', 'crate.fbx'), Buffer.from('Kaydara FBX Binary'));
+      fs.writeFileSync(path.join(dir, 'Assets', 'Models', 'crate.fbx.meta'), 'fileFormatVersion: 2\nguid: abc123\n');
+      fs.writeFileSync(path.join(dir, 'Assets', 'Models', 'pillar.obj'), 'v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n');
+      fs.writeFileSync(path.join(dir, 'Assets', 'Library', 'cached.png'), makeMinimalPng(32, 32));
+      fs.writeFileSync(
+        path.join(dir, 'studio.config.json'),
+        JSON.stringify({
+          project: 'unity-scan-test',
+          title: 'Unity Scan Test',
+          genre: '3d-action',
+          assetsDir: 'Assets',
+          dataDir: 'Assets/StreamingAssets',
+          capturesDir: 'docs/captures',
+          ledgerPath: 'docs/review_ledger.json',
+          tabs: ['assets', 'tuning', 'levels', 'captures', 'performance', 'pipeline'],
+          dataFormat: 'json',
+        }),
+        'utf-8'
+      );
+
+      const ctx = loadStudioContextForDir(dir);
+      const { items } = scanAssetsNode(ctx);
+      assert.equal(items.find((i) => i.rel.endsWith('crate.fbx'))?.modality, 'model');
+      assert.equal(items.find((i) => i.rel.endsWith('pillar.obj'))?.modality, 'model');
+      assert.equal(items.some((i) => i.rel.endsWith('.meta')), false, 'Unity .meta files must be ignored');
+      assert.equal(items.some((i) => i.rel.includes('Library/')), false, 'Unity Library/ dir must be ignored');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

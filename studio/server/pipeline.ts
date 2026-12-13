@@ -201,3 +201,82 @@ export function readProvenancePayload(ctx: ResolvedStudioContext): ProvenancePay
     : '_No assets/CREDITS.md generated yet._';
   return { assets, creditsMarkdown };
 }
+
+/**
+ * Pure-Node generator for `assets/CREDITS.md` from `assets/provenance.json`.
+ */
+export function rebuildCreditsMarkdown(ctx: ResolvedStudioContext): {
+  creditsPath: string;
+  assetCount: number;
+  markdown: string;
+} {
+  const { assets } = readProvenancePayload(ctx);
+  const entries = Object.entries(assets).sort(([a], [b]) => a.localeCompare(b));
+  const lines: string[] = [
+    `# ${ctx.config.title || ctx.config.project} — Asset Credits & Provenance`,
+    '',
+    '_Generated automatically from `assets/provenance.json` by Mise Maker._',
+    '',
+  ];
+
+  if (entries.length === 0) {
+    lines.push('_No external or tracked asset provenance entries recorded yet._', '');
+  } else {
+    const groups = new Map<
+      string,
+      {
+        pack: string;
+        author: string;
+        license: string;
+        sourceType: string;
+        sourceUrl: string;
+        attributionRequired: boolean;
+        files: string[];
+      }
+    >();
+
+    for (const [rel, entry] of entries) {
+      const pack = (entry.pack_name || '').trim() || 'Individual Assets';
+      const author = (entry.author || '').trim() || 'Unknown';
+      const license = (entry.license || '').trim() || 'Unspecified';
+      const sourceType = (entry.source_type || '').trim() || 'other';
+      const sourceUrl = (entry.source_url || '').trim();
+      const key = `${pack}||${author}||${license}||${sourceUrl}`;
+      const existing = groups.get(key) || {
+        pack,
+        author,
+        license,
+        sourceType,
+        sourceUrl,
+        attributionRequired: Boolean(entry.attribution_required),
+        files: [],
+      };
+      existing.attributionRequired = existing.attributionRequired || Boolean(entry.attribution_required);
+      existing.files.push(rel);
+      groups.set(key, existing);
+    }
+
+    const sortedGroups = Array.from(groups.values()).sort((a, b) => a.pack.localeCompare(b.pack));
+    for (const g of sortedGroups) {
+      const title = g.sourceUrl ? `[${g.pack}](${g.sourceUrl})` : g.pack;
+      lines.push(`## ${title}`);
+      lines.push(
+        `- **Author:** ${g.author} · **License:** \`${g.license}\` · **Source:** \`${g.sourceType}\`${
+          g.attributionRequired ? ' · **Attribution required**' : ''
+        }`
+      );
+      for (const file of g.files.sort()) {
+        lines.push(`  - \`${file}\``);
+      }
+      lines.push('');
+    }
+  }
+
+  const markdown = lines.join('\n').trimEnd() + '\n';
+  fs.mkdirSync(ctx.assetsDir, { recursive: true });
+  const creditsPath = path.join(ctx.assetsDir, 'CREDITS.md');
+  const tmp = `${creditsPath}.tmp`;
+  fs.writeFileSync(tmp, markdown, 'utf-8');
+  fs.renameSync(tmp, creditsPath);
+  return { creditsPath, assetCount: entries.length, markdown };
+}

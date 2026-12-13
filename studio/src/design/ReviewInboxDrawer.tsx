@@ -1,22 +1,22 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { formatReviewStatus } from '../shared/reviewLabels.ts';
 import type { InboxItem } from '../shared/reviewQueue.ts';
 import type { CommandResult } from '../shared/types.ts';
 import { Disclosure } from './Disclosure.tsx';
 import { MiseMascot } from './MiseMascot.tsx';
 import { useHotkeys } from './useHotkeys.ts';
+import type { McpStatusApi } from './useMcpStatus.ts';
 import type { ReviewLedgerApi } from './useReviewLedger.ts';
 
 export interface ReviewInboxDrawerProps {
   open: boolean;
   onClose: () => void;
   ledgerApi: ReviewLedgerApi;
+  mcpStatusApi?: McpStatusApi;
   onJumpToTab: (tabId: string) => void;
   onRunAction?: (action: string, params?: Record<string, unknown>) => Promise<CommandResult>;
   runningAction?: string | null;
 }
-
-type DrawerView = 're-verify' | 'agent';
 
 function groupBySection(items: InboxItem[]): Array<{ tabId: string; label: string; items: InboxItem[] }> {
   const map = new Map<string, { tabId: string; label: string; items: InboxItem[] }>();
@@ -33,6 +33,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
   open,
   onClose,
   ledgerApi,
+  mcpStatusApi,
   onJumpToTab,
   onRunAction,
   runningAction,
@@ -40,13 +41,6 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
   const [copied, setCopied] = useState(false);
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const { ledger, inbox } = ledgerApi;
-  const [view, setView] = useState<DrawerView>(inbox.counts.reVerify > 0 ? 're-verify' : 'agent');
-
-  useEffect(() => {
-    if (!open) return;
-    if (inbox.counts.reVerify > 0) setView('re-verify');
-    else setView('agent');
-  }, [open, inbox.counts.reVerify]);
 
   useHotkeys({ Escape: onClose }, open);
   if (!open) return null;
@@ -88,6 +82,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
   const lastVerify = ledger.last_verify;
   const reVerifyGroups = groupBySection(inbox.reVerify);
   const agentGroups = groupBySection(inbox.forAgent);
+  const mcpConnected = Boolean(mcpStatusApi?.status?.connected);
 
   return (
     <div
@@ -109,22 +104,24 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
         className="drawer-surface"
         onClick={(e) => e.stopPropagation()}
         style={{
-          width: 464,
-          maxWidth: '94vw',
+          width: 780,
+          maxWidth: '96vw',
           height: '100%',
           display: 'flex',
           flexDirection: 'column',
         }}
       >
-        {/* Header */}
+        {/* Drawer Header */}
         <div
           style={{
-            padding: '16px 16px',
+            padding: '14px 16px',
             borderBottom: '1px solid var(--border-subtle)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: 8,
+            gap: 12,
+            flexWrap: 'wrap',
+            flexShrink: 0,
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
@@ -133,135 +130,103 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
               <strong style={{ fontSize: 14 }}>Review Queue</strong>
               <div className="num" style={{ fontSize: 11.5, color: 'var(--text-tertiary)', marginTop: 2 }}>
                 {inbox.counts.total === 0
-                  ? 'All caught up — no open items or fixes waiting'
-                  : `${inbox.counts.reVerify} ready to verify, ${inbox.counts.forAgent} open for agent`}
+                  ? 'All caught up — no items waiting on you or your agent'
+                  : `${inbox.counts.reVerify} waiting for your sign-off · ${inbox.counts.forAgent} queued for agent`}
               </div>
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
-            <button className="primary" onClick={() => void handleCopy()}>
-              {copied ? 'Copied' : 'Copy for Agent'}
-            </button>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+            {onRunAction && (
+              <div
+                data-testid="inbox-smoke-bar"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  paddingRight: 8,
+                  borderRight: '1px solid var(--border-subtle)',
+                }}
+              >
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Smoke check:</span>
+                {lastVerify ? (
+                  <span
+                    className={`pill ${lastVerify.ok ? 'pill-approved' : 'pill-redo'}`}
+                    title={lastVerify.summary || lastVerify.command}
+                  >
+                    {lastVerify.ok ? 'Passed' : `Failed (exit ${lastVerify.exit_code})`}
+                  </span>
+                ) : (
+                  <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>Not run</span>
+                )}
+                <button
+                  type="button"
+                  className="ghost"
+                  disabled={runningAction !== null}
+                  onClick={async () => {
+                    await onRunAction('verify');
+                    await ledgerApi.refresh();
+                  }}
+                  style={{ fontSize: 11, padding: '3px 8px' }}
+                  title="Run project commands.verify (falls back to commands.linter)"
+                >
+                  {runningAction === 'verify' ? 'Running…' : '▶ Run Smoke Check'}
+                </button>
+              </div>
+            )}
             <button className="ghost icon-btn" onClick={onClose} title="Close (Esc)" aria-label="Close Review Queue">
               ✕
             </button>
           </div>
         </div>
 
-        {/* Smoke Check Status Bar */}
-        {onRunAction && (
-          <div
-            data-testid="inbox-smoke-bar"
-            style={{
-              padding: '8px 16px',
-              borderBottom: '1px solid var(--border-subtle)',
-              background: 'var(--bg-base)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-            }}
+        {/* Side-by-Side Two-Column Split: Left = Your Review | Right = Agent Queue */}
+        <div className="review-split-columns">
+          {/* LEFT COLUMN: YOUR REVIEW (Human Sign-Off Only) */}
+          <section
+            data-testid="inbox-col-reverify"
+            aria-label="Your Review — Ready to Sign Off"
+            className="review-split-col"
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-              <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>Smoke Check:</span>
-              {lastVerify ? (
-                <span
-                  className={`pill ${lastVerify.ok ? 'pill-approved' : 'pill-redo'}`}
-                  title={lastVerify.summary || lastVerify.command}
-                >
-                  {lastVerify.ok ? 'Passed' : `Failed (exit ${lastVerify.exit_code})`}
-                </span>
-              ) : (
-                <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>
-                  Not run yet
-                </span>
-              )}
-              {lastVerify?.ran_at && (
-                <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-                  {new Date(lastVerify.ran_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                </span>
-              )}
-            </div>
-            <button
-              type="button"
-              className="ghost"
-              disabled={runningAction !== null}
-              onClick={async () => {
-                await onRunAction('verify');
-                await ledgerApi.refresh();
-              }}
-              style={{ fontSize: 11, padding: '3px 8px', flexShrink: 0 }}
-              title="Run project commands.verify (falls back to commands.linter)"
-            >
-              {runningAction === 'verify' ? 'Running…' : '▶ Run Smoke Check'}
-            </button>
-          </div>
-        )}
-
-        {/* Two-Bucket Switcher */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: 6,
-            padding: '10px 16px',
-            borderBottom: '1px solid var(--border-subtle)',
-          }}
-        >
-          <button
-            type="button"
-            data-testid="inbox-tab-reverify"
-            className={view === 're-verify' ? 'active' : 'ghost'}
-            onClick={() => setView('re-verify')}
-            style={{
-              justifyContent: 'center',
-              gap: 6,
-              padding: '7px 10px',
-              fontSize: 12,
-              borderColor:
-                view === 're-verify' && inbox.counts.reVerify > 0 ? 'var(--accent-cyan-border)' : undefined,
-            }}
-          >
-            <span>Ready to Re-Verify</span>
-            <span
-              className="pill"
+            <div
               style={{
-                padding: '1px 6px',
-                fontSize: 10.5,
-                background: inbox.counts.reVerify > 0 ? 'var(--accent-cyan-soft)' : 'var(--bg-elevated)',
-                color: inbox.counts.reVerify > 0 ? 'var(--accent-cyan)' : 'var(--text-muted)',
+                padding: '10px 16px',
+                borderBottom: '1px solid var(--border-subtle)',
+                background: 'var(--bg-app)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                flexShrink: 0,
               }}
             >
-              {inbox.counts.reVerify}
-            </span>
-          </button>
-          <button
-            type="button"
-            data-testid="inbox-tab-agent"
-            className={view === 'agent' ? 'active' : 'ghost'}
-            onClick={() => setView('agent')}
-            style={{
-              justifyContent: 'center',
-              gap: 6,
-              padding: '7px 10px',
-              fontSize: 12,
-            }}
-          >
-            <span>Open for Agent</span>
-            <span className={`pill ${inbox.counts.forAgent > 0 ? 'pill-edit' : ''}`} style={{ padding: '1px 6px', fontSize: 10 }}>
-              {inbox.counts.forAgent}
-            </span>
-          </button>
-        </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                <span
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: '50%',
+                    background: 'var(--accent-cyan)',
+                    flexShrink: 0,
+                  }}
+                />
+                <strong style={{ fontSize: 12.5, color: 'var(--text-primary)' }}>Your Review</strong>
+                <span
+                  data-testid="inbox-count-reverify"
+                  className={inbox.counts.reVerify > 0 ? 'pill pill-re-review' : 'badge-neutral'}
+                  style={{ padding: '1px 7px', fontSize: 11 }}
+                >
+                  {inbox.counts.reVerify}
+                </span>
+              </div>
+              <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>Ready to sign off</span>
+            </div>
 
-        {/* Scrollable Content */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {view === 're-verify' && (
-            <>
+            <div style={{ flex: 1, overflowY: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
               {inbox.reVerify.length === 0 ? (
                 <div
                   style={{
-                    padding: '20px 16px',
+                    padding: '16px 14px',
                     borderRadius: 'var(--radius-md)',
                     background: 'var(--bg-app)',
                     border: '1px dashed var(--border-strong)',
@@ -269,52 +234,28 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                     color: 'var(--text-secondary)',
                     lineHeight: 1.5,
                     display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: 16,
+                    flexDirection: 'column',
+                    gap: 8,
                   }}
                 >
-                  <MiseMascot mood="wrap" size={56} title="Mise enjoying an espresso break" />
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <strong style={{ color: 'var(--text-primary)', fontSize: 13 }}>No fixes waiting for sign-off</strong>
-                    <div style={{ color: 'var(--text-secondary)' }}>
-                      When your coding agent marks an item fixed or updates an approved file on disk, it lands here for your final approval.
-                    </div>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onJumpToTab('captures');
-                          onClose();
-                        }}
-                        style={{ fontSize: 12, padding: '5px 10px' }}
-                      >
-                        Open Captures
-                      </button>
-                      <button
-                        type="button"
-                        className="ghost"
-                        onClick={() => {
-                          onJumpToTab('assets');
-                          onClose();
-                        }}
-                        style={{ fontSize: 12, padding: '5px 10px' }}
-                      >
-                        Browse Assets
-                      </button>
-                    </div>
+                  <strong style={{ color: 'var(--text-primary)', fontSize: 12.5 }}>
+                    No fixes waiting for sign-off
+                  </strong>
+                  <div style={{ color: 'var(--text-tertiary)' }}>
+                    When your coding agent marks an item fixed or updates an approved file on disk, it appears here for your final approval.
                   </div>
                 </div>
               ) : (
                 reVerifyGroups.map((group) => (
                   <div key={`${group.tabId}:${group.label}`} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span className="section-heading num" style={{ color: 'var(--accent-cyan)' }}>
+                      <span className="section-heading num">
                         {group.label} ({group.items.length})
                       </span>
                       <button
                         type="button"
                         className="ghost"
-                        style={{ fontSize: 11.5, padding: '4px 8px' }}
+                        style={{ fontSize: 11, padding: '2px 7px' }}
                         onClick={() => {
                           onJumpToTab(group.tabId);
                           onClose();
@@ -333,7 +274,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                             padding: 12,
                             background: 'var(--bg-elevated)',
                             borderRadius: 'var(--radius-md)',
-                            border: '1px solid var(--accent-cyan-border)',
+                            boxShadow: 'var(--shadow-card)',
                             display: 'flex',
                             flexDirection: 'column',
                             gap: 8,
@@ -343,9 +284,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                             <span className="mono" style={{ fontSize: 12, fontWeight: 600, overflowWrap: 'anywhere' }}>
                               {item.title}
                             </span>
-                            <span className="pill pill-re-review">
-                              Ready to verify
-                            </span>
+                            <span className="pill pill-re-review">Ready to verify</span>
                           </div>
 
                           {item.note && (
@@ -358,20 +297,18 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                             <div
                               style={{
                                 fontSize: 12,
-                                color: 'var(--text-primary)',
-                                background: 'var(--accent-cyan-soft)',
+                                color: 'var(--text-secondary)',
                                 borderLeft: '2px solid var(--accent-cyan)',
-                                padding: '6px 8px',
-                                borderRadius: 'var(--radius-xs)',
+                                padding: '2px 0 2px 10px',
                                 lineHeight: 1.45,
                               }}
                             >
-                              <strong style={{ color: 'var(--accent-cyan)', fontSize: 11 }}>Agent fix: </strong>
+                              <strong style={{ color: 'var(--text-primary)', fontSize: 11.5 }}>Agent fix: </strong>
                               {item.agentFix.summary}
                             </div>
                           ) : (
                             <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                              Asset file updated on disk — check the changes before approving.
+                              File changed on disk — check the update before approving.
                             </div>
                           )}
 
@@ -387,7 +324,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                                 border: '1px solid var(--border-subtle)',
                               }}
                             >
-                              <div className="img-frame" style={{ width: 48, height: 30, flexShrink: 0 }}>
+                              <div className="img-frame" style={{ width: 44, height: 28, flexShrink: 0 }}>
                                 <img
                                   src={`/api/files/capture/${item.agentFix.verification_capture.split('/').map(encodeURIComponent).join('/')}`}
                                   alt={item.agentFix.verification_capture}
@@ -401,7 +338,16 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                                 />
                               </div>
                               <div style={{ flex: 1, minWidth: 0 }}>
-                                <div className="mono" style={{ fontSize: 10.5, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                <div
+                                  className="mono"
+                                  style={{
+                                    fontSize: 10.5,
+                                    color: 'var(--text-secondary)',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
                                   {item.agentFix.verification_capture}
                                 </div>
                                 <div style={{ fontSize: 10.5, color: 'var(--text-tertiary)' }}>
@@ -411,7 +357,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                               <button
                                 type="button"
                                 className="ghost"
-                                style={{ fontSize: 11, padding: '4px 8px', color: 'var(--accent-cyan)' }}
+                                style={{ fontSize: 11, padding: '3px 7px' }}
                                 onClick={() => {
                                   onJumpToTab('captures');
                                   onClose();
@@ -440,9 +386,9 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                               className="ghost"
                               disabled={busy}
                               onClick={() => void handleReopen(item)}
-                              style={{ fontSize: 11.5, padding: '4px 8px', color: 'var(--accent-text)' }}
+                              style={{ fontSize: 11.5, padding: '4px 8px' }}
                             >
-                              Re-open
+                              Send back
                             </button>
                             <button
                               type="button"
@@ -460,15 +406,87 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                   </div>
                 ))
               )}
-            </>
-          )}
+            </div>
+          </section>
 
-          {view === 'agent' && (
-            <>
+          {/* RIGHT COLUMN: AGENT QUEUE (Waiting on Coding Agent) */}
+          <section
+            data-testid="inbox-col-agent"
+            aria-label="Agent Queue — Waiting on Agent"
+            className="review-split-col"
+          >
+            <div
+              style={{
+                padding: '10px 16px',
+                borderBottom: '1px solid var(--border-subtle)',
+                background: 'var(--bg-app)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                flexWrap: 'wrap',
+                flexShrink: 0,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                <span
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: '50%',
+                    background: 'var(--accent)',
+                    flexShrink: 0,
+                  }}
+                />
+                <strong style={{ fontSize: 12.5, color: 'var(--text-primary)' }}>Agent Queue</strong>
+                <span
+                  data-testid="inbox-count-agent"
+                  className={inbox.counts.forAgent > 0 ? 'pill pill-edit' : 'badge-neutral'}
+                  style={{ padding: '1px 7px', fontSize: 11 }}
+                >
+                  {inbox.counts.forAgent}
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                {mcpStatusApi && (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      fontSize: 11,
+                      color: 'var(--text-tertiary)',
+                    }}
+                    title={mcpConnected ? 'Agent connected via local MCP' : 'MCP ready — or copy prompt below'}
+                  >
+                    <span
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: '50%',
+                        background: mcpConnected ? 'var(--status-approved)' : 'var(--status-idle-dot)',
+                      }}
+                    />
+                    {mcpConnected ? 'MCP live' : 'MCP idle'}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  data-testid="inbox-copy-for-agent-btn"
+                  className="primary"
+                  onClick={() => void handleCopy()}
+                  style={{ padding: '4px 10px', fontSize: 11.5 }}
+                >
+                  {copied ? 'Copied ✓' : 'Copy for Agent'}
+                </button>
+              </div>
+            </div>
+
+            <div style={{ flex: 1, overflowY: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
               {inbox.forAgent.length === 0 ? (
                 <div
                   style={{
-                    padding: '20px 16px',
+                    padding: '16px 14px',
                     borderRadius: 'var(--radius-md)',
                     background: 'var(--bg-app)',
                     border: '1px dashed var(--border-strong)',
@@ -476,45 +494,44 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                     color: 'var(--text-secondary)',
                     lineHeight: 1.5,
                     display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: 16,
+                    flexDirection: 'column',
+                    gap: 8,
                   }}
                 >
-                  <MiseMascot mood="wrap" size={56} title="Mise enjoying an espresso break" />
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <strong style={{ color: 'var(--text-primary)', fontSize: 13 }}>No open items for your agent</strong>
-                    <div style={{ color: 'var(--text-secondary)' }}>
-                      Crop a playtest issue in <strong>Captures</strong>, flag an asset to edit or replace, or leave a note
-                      in <strong>Tuning</strong> or <strong>Performance</strong> to add work to this queue.
-                    </div>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onJumpToTab('captures');
-                          onClose();
-                        }}
-                        style={{ fontSize: 12, padding: '5px 10px' }}
-                      >
-                        Open Captures
-                      </button>
-                      <button
-                        type="button"
-                        className="ghost"
-                        onClick={() => {
-                          onJumpToTab('assets');
-                          onClose();
-                        }}
-                        style={{ fontSize: 12, padding: '5px 10px' }}
-                      >
-                        Browse Assets
-                      </button>
-                    </div>
+                  <strong style={{ color: 'var(--text-primary)', fontSize: 12.5 }}>
+                    No items waiting on your agent
+                  </strong>
+                  <div style={{ color: 'var(--text-tertiary)' }}>
+                    Crop an issue in <strong>Captures</strong>, flag an asset to edit or replace, or leave a note in{' '}
+                    <strong>Tuning</strong> or <strong>Performance</strong> to queue work here.
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onJumpToTab('captures');
+                        onClose();
+                      }}
+                      style={{ fontSize: 11.5, padding: '4px 9px' }}
+                    >
+                      Open Captures
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost"
+                      onClick={() => {
+                        onJumpToTab('assets');
+                        onClose();
+                      }}
+                      style={{ fontSize: 11.5, padding: '4px 9px' }}
+                    >
+                      Browse Assets
+                    </button>
                   </div>
                 </div>
               ) : (
                 agentGroups.map((group) => (
-                  <div key={`${group.tabId}:${group.label}`} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div key={`${group.tabId}:${group.label}`} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <span className="section-heading num">
                         {group.label} ({group.items.length})
@@ -522,7 +539,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                       <button
                         type="button"
                         className="ghost"
-                        style={{ fontSize: 11.5, padding: '4px 8px' }}
+                        style={{ fontSize: 11, padding: '2px 7px' }}
                         onClick={() => {
                           onJumpToTab(group.tabId);
                           onClose();
@@ -535,10 +552,10 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                       <div
                         key={item.uid}
                         style={{
-                          padding: '8px 12px',
+                          padding: '9px 12px',
                           background: 'var(--bg-elevated)',
                           borderRadius: 'var(--radius-sm)',
-                          border: '1px solid var(--border-subtle)',
+                          boxShadow: 'var(--shadow-card)',
                         }}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -550,7 +567,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                           </span>
                         </div>
                         {item.note && (
-                          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 4 }}>
+                          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 4, lineHeight: 1.45 }}>
                             {item.note}
                           </div>
                         )}
@@ -559,25 +576,29 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                   </div>
                 ))
               )}
-            </>
-          )}
+            </div>
+          </section>
+        </div>
 
-          {/* General Notes & Studio UI Feedback cleanly tucked below */}
-          <div
-            style={{
-              borderTop: '1px solid var(--border-subtle)',
-              paddingTop: 12,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
-            }}
-          >
+        {/* Quiet Footer Notes */}
+        <div
+          style={{
+            borderTop: '1px solid var(--border-subtle)',
+            padding: '10px 16px',
+            background: 'var(--bg-app)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+            flexShrink: 0,
+          }}
+        >
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
             <Disclosure
               title={`General Game Notes${ledger.general_feedback?.trim() ? ' (active)' : ''}`}
               defaultOpen={Boolean(ledger.general_feedback?.trim())}
             >
               <textarea
-                rows={3}
+                rows={2}
                 value={ledger.general_feedback || ''}
                 onChange={(e) => void ledgerApi.setGeneralFeedback(e.target.value)}
                 placeholder="High-level playtest thoughts, feel, pacing, or ideas across the whole game…"

@@ -11,7 +11,7 @@ test.describe('Welcome Launcher & 3-Demo Full Tab Smoke Sweep', () => {
   }) => {
     const watcher = attachErrorWatchers(page);
 
-    // 1. Fresh sidecar boots in launcher mode -> calm 3-step Welcome Setup Wizard
+    // 1. Fresh sidecar boots in launcher mode -> calm 2-step Welcome Setup Wizard (no premature pre-project MCP step)
     await page.goto('/');
     await expect(page.getByTestId('welcome-screen')).toBeVisible();
     await expect(page.getByTestId('welcome-setup-wizard')).toBeVisible();
@@ -28,23 +28,18 @@ test.describe('Welcome Launcher & 3-Demo Full Tab Smoke Sweep', () => {
     await page.getByTestId('welcome-theme-toggle').click();
     await expect(page.locator('html')).not.toHaveAttribute('data-theme', 'light');
 
-    // Walk through Step 1 -> Step 2 (tabbed MCP snippets including Ask Agent) -> Step 3 (Pick a Project)
+    // Walk through Step 1 -> Step 2 (Pick a Project)
     await page.getByTestId('wizard-next-btn').click();
     await expect(page.getByTestId('wizard-step-2')).toBeVisible();
-    await expect(page.getByTestId('wizard-mcp-code')).toContainText('claude mcp add');
-    await page.getByTestId('wizard-mcp-tab-ask-agent').click();
-    await expect(page.getByTestId('wizard-mcp-code')).toContainText('Connect to the local Mise Maker MCP server');
-    await page.getByTestId('wizard-next-btn').click();
-    await expect(page.getByTestId('wizard-step-3')).toBeVisible();
     await expect(page.getByTestId('welcome-start-guided-btn')).toBeVisible();
 
-    // Opening Create New Game from Step 3 swaps cleanly in-place (no card-on-card modal), and Esc returns to Step 3
+    // Opening Create New Game from Step 2 swaps cleanly in-place (no card-on-card modal), and Esc returns to Step 2
     await page.getByTestId('wizard-new-game-btn').click();
     await expect(page.getByTestId('new-game-modal')).toBeVisible();
     await expect(page.getByTestId('welcome-setup-wizard')).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.keyboard.press('Escape');
-    await expect(page.getByTestId('wizard-step-3')).toBeVisible();
+    await expect(page.getByTestId('wizard-step-2')).toBeVisible();
 
     // Skip to Dashboard persists across reload, and Setup Guide reopens the wizard
     await page.getByTestId('welcome-skip-to-dashboard-btn').click();
@@ -119,6 +114,7 @@ test.describe('Welcome Launcher & 3-Demo Full Tab Smoke Sweep', () => {
     await page.keyboard.press(',');
     await expect(page.getByText('Connect Your Agent (Local Bundled MCP)')).toBeVisible();
     await expect(page.getByTestId('settings-theme-card')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Python Add-On/i })).toHaveCount(0);
 
     // Verify workspace rail theme toggle switches to Poster Light and back cleanly
     await page.getByTestId('theme-toggle-btn').click();

@@ -37,12 +37,13 @@ test.describe('Create New Game & Attach Existing Project Wizards', () => {
       }
 
       await expect(page.getByText('Start a New Game Project')).toBeVisible();
-      // Stack-first Step 1: no Genre grid, 4 flagship stacks + Custom with Best for hints, and World & Scene in Core Workspaces
+      // Stack-first Step 1: no Genre grid, 5 flagship stacks (including Unity) + Custom with Best for hints
       await expect(page.getByText('Genre & Perspective')).toHaveCount(0);
       await expect(page.getByRole('button', { name: /TypeScript \+ Phaser/i })).toBeVisible();
       await expect(page.getByRole('button', { name: /TypeScript \+ Three\.js/i })).toBeVisible();
       await expect(page.getByRole('button', { name: /C# \+ MonoGame/i })).toBeVisible();
       await expect(page.getByRole('button', { name: /Rust \+ Bevy/i })).toBeVisible();
+      await expect(page.getByRole('button', { name: /Unity \(C#\)/i })).toBeVisible();
       await expect(page.getByRole('button', { name: /Other \/ Custom Stack/i })).toBeVisible();
       await expect(page.getByText(/Best for:/).first()).toBeVisible();
       await expect(page.locator('strong', { hasText: 'World & Scene' })).toBeVisible();
@@ -80,6 +81,7 @@ test.describe('Create New Game & Attach Existing Project Wizards', () => {
       await page.getByRole('button', { name: 'Create Project & Generate Prompt' }).click();
 
       await expect(page.getByText('Created: Nebula Drift')).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByTestId('new-game-handoff-mcp-panel')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Copy Kickoff Prompt' })).toBeVisible();
 
       // Verify scaffolded files on disk include MCP + tabMeta.mcp rules
@@ -126,6 +128,7 @@ test.describe('Create New Game & Attach Existing Project Wizards', () => {
       await expect(page.getByRole('button', { name: 'Copy Integration Prompt' })).toBeVisible({
         timeout: 10_000,
       });
+      await expect(page.getByTestId('attach-handoff-mcp-panel')).toBeVisible();
 
       // Verify non-destructive CLAUDE.md preservation + docs/MISE_MAKER.md MCP guidance
       const claudeAfter = fs.readFileSync(path.join(existingDir, 'CLAUDE.md'), 'utf-8');

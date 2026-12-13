@@ -518,7 +518,31 @@ function hasMonoGameCsproj(dirPath: string): boolean {
   return inspectDir(dirPath, 0);
 }
 
+function isUnityProjectDir(dirPath: string): boolean {
+  if (fs.existsSync(path.join(dirPath, 'ProjectSettings', 'ProjectVersion.txt'))) return true;
+  if (
+    fs.existsSync(path.join(dirPath, 'Assets')) &&
+    fs.existsSync(path.join(dirPath, 'Packages', 'manifest.json'))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function readUnityEditorVersion(dirPath: string): string | undefined {
+  try {
+    const versionFile = path.join(dirPath, 'ProjectSettings', 'ProjectVersion.txt');
+    if (!fs.existsSync(versionFile)) return undefined;
+    const text = fs.readFileSync(versionFile, 'utf-8');
+    const m = text.match(/^m_EditorVersion:\s*(.+)$/m);
+    return m?.[1]?.trim() ? `Unity ${m[1].trim()}` : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function detectEngineForDir(dirPath: string): NewGameEngine {
+  if (isUnityProjectDir(dirPath)) return 'unity';
   if (fs.existsSync(path.join(dirPath, 'Cargo.toml'))) return 'bevy';
   if (fs.existsSync(path.join(dirPath, 'project.godot'))) return 'godot';
   if (hasMonoGameCsproj(dirPath)) return 'monogame';
@@ -553,6 +577,17 @@ function humanizeFolderName(name: string): string {
 
 function detectTitleForDir(dirPath: string): string {
   const folderName = path.basename(dirPath);
+  try {
+    const unitySettings = path.join(dirPath, 'ProjectSettings', 'ProjectSettings.asset');
+    if (fs.existsSync(unitySettings)) {
+      const text = fs.readFileSync(unitySettings, 'utf-8');
+      const m = text.match(/^\s*productName:\s*(.+)$/m);
+      const raw = m?.[1]?.trim().replace(/^["']|["']$/g, '');
+      if (raw && raw.length > 0 && raw !== 'New Unity Project') return raw;
+    }
+  } catch {
+    // ignore
+  }
   try {
     const godotPath = path.join(dirPath, 'project.godot');
     if (fs.existsSync(godotPath)) {
@@ -590,7 +625,22 @@ function countFilesBounded(dirPath: string, exts?: Set<string>, limit = 250): { 
   let count = 0;
   let hasRon = false;
   if (!fs.existsSync(dirPath)) return { count, hasRon };
-  const skip = new Set(['.git', 'node_modules', 'target', '_staging', '.godot', 'dist', 'bin', 'obj']);
+  const skip = new Set([
+    '.git',
+    'node_modules',
+    'target',
+    '_staging',
+    '.godot',
+    'dist',
+    'bin',
+    'obj',
+    'Obj',
+    'Library',
+    'Temp',
+    'Logs',
+    'UserSettings',
+    'Builds',
+  ]);
 
   const walk = (cur: string, depth: number) => {
     if (depth > 5 || count >= limit) return;
@@ -618,6 +668,7 @@ function countFilesBounded(dirPath: string, exts?: Set<string>, limit = 250): { 
 }
 
 function isLikelyGameFolder(dirPath: string): boolean {
+  if (isUnityProjectDir(dirPath)) return true;
   const markers = ['Cargo.toml', 'package.json', 'project.godot', 'assets', 'data'];
   if (markers.some((m) => fs.existsSync(path.join(dirPath, m)))) return true;
   try {
@@ -762,11 +813,15 @@ export function inspectExistingProject(
   const hasStudioConfig = fs.existsSync(path.join(gameDir, 'studio.config.json'));
   const hasPipelineConfig = fs.existsSync(path.join(gameDir, 'pipeline.config.json'));
   const detectedEngine = detectEngineForDir(gameDir);
+  const detectedEngineVersion = detectedEngine === 'unity' ? readUnityEditorVersion(gameDir) : undefined;
 
-  const assetExts = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg', '.glb', '.gltf', '.ogg', '.wav', '.mp3', '.flac', '.m4a']);
+  const assetExts = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg', '.glb', '.gltf', '.fbx', '.obj', '.ogg', '.wav', '.mp3', '.flac', '.m4a']);
   const dataExts = new Set(['.json', '.ron', '.toml', '.yaml', '.yml']);
 
-  const assetsCandidates = ['assets', 'public/assets', 'static/assets', 'res', 'public', 'resources', 'src/assets'];
+  const assetsCandidates =
+    detectedEngine === 'unity'
+      ? ['Assets/Art', 'Assets/Audio', 'Assets', 'assets']
+      : ['assets', 'Assets', 'public/assets', 'static/assets', 'res', 'public', 'resources', 'src/assets'];
   const existingAssetDirs = assetsCandidates.filter((rel) => {
     const full = path.join(gameDir, rel);
     return fs.existsSync(full) && fs.statSync(full).isDirectory();
@@ -774,19 +829,22 @@ export function inspectExistingProject(
   const detectedAssetsDir =
     existingAssetDirs.find((rel) => countFilesBounded(path.join(gameDir, rel), assetExts, 1).count > 0) ||
     existingAssetDirs[0] ||
-    'assets';
+    (detectedEngine === 'unity' ? 'Assets' : 'assets');
 
-  const dataCandidates = [
-    'data',
-    'config',
-    'assets/data',
-    'src/data',
-    'src/config',
-    'src/game/config',
-    'src/game/data',
-    'game/config',
-    'game/data',
-  ];
+  const dataCandidates =
+    detectedEngine === 'unity'
+      ? ['Assets/StreamingAssets', 'Assets/Resources', 'Assets/Data', 'data', 'config']
+      : [
+          'data',
+          'config',
+          'assets/data',
+          'src/data',
+          'src/config',
+          'src/game/config',
+          'src/game/data',
+          'game/config',
+          'game/data',
+        ];
   const existingDataDirs = dataCandidates.filter((rel) => {
     const full = path.join(gameDir, rel);
     return fs.existsSync(full) && fs.statSync(full).isDirectory();
@@ -861,6 +919,7 @@ export function inspectExistingProject(
     detectedTitle,
     detectedSlug,
     detectedEngine,
+    ...(detectedEngineVersion ? { detectedEngineVersion } : {}),
     detectedGenre,
     detectedDataFormat,
     detectedAssetsDir,

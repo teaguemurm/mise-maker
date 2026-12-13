@@ -17,6 +17,8 @@ export interface WalkableRamp {
   cz: number;
   hx: number;
   hz: number;
+  /** Y rotation in radians; local +Z is low entry, local -Z is high top */
+  yaw: number;
   minY: number;
   maxY: number;
 }
@@ -121,17 +123,38 @@ export class CourtyardCollisionWorld {
     const worldCx = group.position.x + offX * cos + offZ * sin;
     const worldCz = group.position.z - offX * sin + offZ * cos;
 
-    // Walkable stairs ramp instead of blocking wall
+    // Walkable stairs ramp with yaw-aware slope + solid side cheeks & back stop so actors never clip sideways
     if (asset.includes('stairs.glb') || id.includes('stairs')) {
+      const rampHx = Math.max(0.45, size.x * 0.5);
+      const rampHz = Math.max(0.45, size.z * 0.5);
       this.ramps.set(id, {
         id,
         cx: worldCx,
         cz: worldCz,
-        hx: Math.max(0.5, size.x * 0.48),
-        hz: Math.max(0.5, size.z * 0.48),
+        hx: rampHx,
+        hz: rampHz,
+        yaw,
         minY: 0,
-        maxY: Math.min(0.65, size.y * 0.55),
+        maxY: Math.max(0.45, size.y),
       });
+
+      // Local-to-world helper matching Three.js Y-rotation convention
+      const toWorld = (lx: number, lz: number) => ({
+        x: worldCx + lx * cos + lz * sin,
+        z: worldCz - lx * sin + lz * cos,
+      });
+      const cheekThickness = 0.14;
+      const cheekHalfDepth = rampHz * 0.72;
+      const cheekLocalZ = -rampHz * 0.28; // covers raised upper ~72% of stair sides, leaving low front open
+      const leftPos = toWorld(-rampHx + cheekThickness * 0.4, cheekLocalZ);
+      const rightPos = toWorld(rampHx - cheekThickness * 0.4, cheekLocalZ);
+      const backPos = toWorld(0, -rampHz + cheekThickness * 0.4);
+
+      this.colliders.set(id, [
+        { id: `${id}_cheek_l`, cx: leftPos.x, cz: leftPos.z, hx: cheekThickness, hz: cheekHalfDepth, yaw, solid: true },
+        { id: `${id}_cheek_r`, cx: rightPos.x, cz: rightPos.z, hx: cheekThickness, hz: cheekHalfDepth, yaw, solid: true },
+        { id: `${id}_back`, cx: backPos.x, cz: backPos.z, hx: rampHx, hz: cheekThickness, yaw, solid: true },
+      ]);
       return;
     }
 
@@ -229,9 +252,15 @@ export class CourtyardCollisionWorld {
 
   public sampleGroundY(x: number, z: number): number {
     for (const ramp of this.ramps.values()) {
-      if (Math.abs(x - ramp.cx) <= ramp.hx && Math.abs(z - ramp.cz) <= ramp.hz) {
-        // Stairs ascend slightly toward the outer south edge
-        const t = Math.max(0, Math.min(1, (z - (ramp.cz - ramp.hz)) / Math.max(0.01, ramp.hz * 2)));
+      const dx = x - ramp.cx;
+      const dz = z - ramp.cz;
+      const cos = Math.cos(ramp.yaw);
+      const sin = Math.sin(ramp.yaw);
+      const lx = dx * cos - dz * sin;
+      const lz = dx * sin + dz * cos;
+      if (Math.abs(lx) <= ramp.hx && Math.abs(lz) <= ramp.hz) {
+        // Local +hz is low stair entrance (minY), local -hz is raised top step (maxY)
+        const t = Math.max(0, Math.min(1, (ramp.hz - lz) / Math.max(0.01, ramp.hz * 2)));
         return ramp.minY + (ramp.maxY - ramp.minY) * t;
       }
     }
