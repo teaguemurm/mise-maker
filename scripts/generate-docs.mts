@@ -215,7 +215,7 @@ export async function generateMcpReferenceDoc(): Promise<string> {
 
   const server = createMiseMcpServer(stubBackend);
 
-  const callRpc = async <T>(method: string): Promise<T> => {
+  async function callRpc<T>(method: string): Promise<T> {
     const res = await server.handleMessage(
       { jsonrpc: '2.0', id: 1, method, params: {} },
       'stdio'
@@ -224,7 +224,7 @@ export async function generateMcpReferenceDoc(): Promise<string> {
       throw new Error(`Failed to introspect MCP ${method}: ${JSON.stringify(res?.error)}`);
     }
     return res.result as T;
-  };
+  }
 
   const { tools } = await callRpc<{ tools: IntrospectedTool[] }>('tools/list');
   const { resources } = await callRpc<{ resources: IntrospectedResource[] }>('resources/list');

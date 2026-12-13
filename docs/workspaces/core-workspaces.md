@@ -36,7 +36,7 @@ Pure-Node triage queue for **2D visuals**, **3D models**, and **audio** inside `
 
 Schema-agnostic structured inspector and editor for all declarative files under `data/`:
 - **Multi-Format Support:** Reads and writes **JSON**, **TOML**, **YAML**, and **RON** (via the game's validated Rust `data_codec` binary so RON syntax and `serde` types stay 100% valid).
-- **Smart Field Widgets (`dataFields`):** Projects can configure field metadata in `studio.config.json` (`dataFields`) or `data/.mise-fields.json` (see `docs/agent/DATA_FIELDS.md`) to upgrade raw JSON fields into rich editors:
+- **Smart Field Widgets (`dataFields`):** Projects can configure field metadata in `studio.config.json` (`dataFields`) or `.mise-maker/data-fields.json` (which takes precedence; see [`docs/agent/DATA_FIELDS.md`](../../docs/agent/DATA_FIELDS.md)) to upgrade raw JSON fields into rich editors:
   - `color` pickers, `asset` pickers (filtered by modality/prefix/extension), cross-file `ref` dropdowns (including `$self` lookups), `enum` & `tags` selectors, bounded `range` sliders with units, `vec` editors, and `readOnly` guards.
 - **External Change Awareness:** Detects when your coding agent edits a `data/` file on disk and surfaces a cyan **External File Changed** reload banner instead of silently clobbering edits.
 - **Per-File Review Verdicts:** Attach `edit`/`redo` notes directly to `data_reviews` in `docs/review_ledger.json`.

@@ -28,7 +28,7 @@ Both the **Tuning** UI and MCP `game_data` use this exact same path, guaranteein
 
 Raw JSON editors struggle when a field holds an asset path (`"sprites/hero.png"`), a cross-file foreign key (`"enemy_goblin"`), or a bounded percentage. Mise Maker solves this without locking you into a rigid schema via **Data Field Rules**:
 
-- Rules are defined in `studio.config.json` (`dataFields`) or `<game-dir>/data/.mise-fields.json` mapping **file globs** (e.g., `"scenes/*.json"`) + **field path patterns** (e.g., `"objects[*].loot"`) to typed widgets.
+- Rules are defined in `studio.config.json` (`dataFields`) and/or `<game-dir>/.mise-maker/data-fields.json` (disk file takes precedence), mapping **file globs** (e.g., `"scenes/*.json"`) + **field path patterns** (e.g., `"objects[*].loot"`) to typed widgets.
 - Supported widgets: `color`, `asset`, `ref`, `enum`, `tags`, `range`, `vec`, `text`, `multiline`, `number`, `boolean`.
 - `GET /api/data/field-context` resolves live option lists for `asset` pickers (filtering `assets/` by `modality`, `prefix`, or `extensions`) and `ref` dropdowns (reading cross-file arrays or `"$self"` records, applying optional `filter` predicates, and mapping `valueKey`, `labelKey`, and `detailKey`).
 
