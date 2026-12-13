@@ -436,11 +436,16 @@ export const App: React.FC = () => {
     [onboarding, handleSwitchProject]
   );
 
-  const handleAttachedProject = useCallback((nextCfg: StudioConfig) => {
-    setConfig(nextCfg);
-    setLauncherOpen(false);
-    document.title = `${nextCfg.title} — Mise Maker`;
-  }, []);
+  const handleAttachedProject = useCallback(
+    (nextCfg: StudioConfig) => {
+      // Keep the inline AttachProjectModal mounted while it shows the post-attach Integration Prompt
+      if (attachOpen && !config) setLauncherOpen(true);
+      else if (!attachOpen) setLauncherOpen(false);
+      setConfig(nextCfg);
+      document.title = `${nextCfg.title} — Mise Maker`;
+    },
+    [attachOpen, config]
+  );
 
   const handleRemovedProject = useCallback((res: RemoveProjectResponse) => {
     if (res.wasActive) {
@@ -538,6 +543,7 @@ export const App: React.FC = () => {
           onClose={() => {
             setAttachOpen(false);
             setAttachInitialPath(undefined);
+            if (config) setLauncherOpen(false);
           }}
           projectsApi={projectsApi}
           mcpStatusApi={mcpStatusApi}

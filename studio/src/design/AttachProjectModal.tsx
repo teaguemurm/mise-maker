@@ -102,9 +102,16 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
 
   const runInspectRef = React.useRef(runInspect);
   runInspectRef.current = runInspect;
+  const prevOpenRef = React.useRef(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      prevOpenRef.current = false;
+      return;
+    }
+    // Only reset/re-inspect on open transition (or initialPath change before attaching) so attaching never clears attachedResult
+    if (prevOpenRef.current) return;
+    prevOpenRef.current = true;
     setPathInput(initialPath?.trim() || '');
     setInspecting(false);
     setPickingFolder(false);

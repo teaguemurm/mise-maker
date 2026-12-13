@@ -814,16 +814,45 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                   <div
                     className="img-frame"
                     style={{
+                      position: 'relative',
                       width: '100%',
                       height: 132,
                       background: 'var(--bg-input)',
+                      overflow: 'hidden',
                     }}
                   >
-                    <img
-                      src={latestCapture.url}
-                      alt={latestCapture.rel}
-                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                    />
+                    {/\.(mp4|webm|mov)$/i.test(latestCapture.rel) ? (
+                      <>
+                        <video
+                          src={latestCapture.url}
+                          muted
+                          preload="metadata"
+                          playsInline
+                          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', pointerEvents: 'none' }}
+                        />
+                        <span
+                          style={{
+                            position: 'absolute',
+                            top: 6,
+                            left: 6,
+                            fontSize: 9.5,
+                            fontWeight: 600,
+                            padding: '1px 6px',
+                            borderRadius: 4,
+                            background: 'rgba(20, 19, 18, 0.88)',
+                            color: '#f4efe6',
+                          }}
+                        >
+                          ▶ VIDEO
+                        </span>
+                      </>
+                    ) : (
+                      <img
+                        src={latestCapture.url}
+                        alt={latestCapture.rel}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                      />
+                    )}
                   </div>
                   <div
                     style={{

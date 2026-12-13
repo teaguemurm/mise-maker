@@ -822,7 +822,7 @@ export function inspectExistingProject(
 
   const assetsCandidates =
     detectedEngine === 'unity'
-      ? ['Assets/Art', 'Assets/Audio', 'Assets', 'assets']
+      ? ['Assets', 'Assets/Art', 'Assets/Audio', 'assets']
       : ['assets', 'Assets', 'public/assets', 'static/assets', 'res', 'public', 'resources', 'src/assets'];
   const existingAssetDirs = assetsCandidates.filter((rel) => {
     const full = path.join(gameDir, rel);
