@@ -15,6 +15,7 @@ import type {
   AttachProjectRequest,
   CreateProjectRequest,
   CreateProjectResponse,
+  ImportedGddSummary,
   InspectProjectResponse,
   NewGameEngine,
   PipelineConfig,
@@ -1713,6 +1714,74 @@ attachMiseBridge({
   return created;
 }
 
+const MAX_GDD_FILE_BYTES = 20 * 1024 * 1024;
+const MARKDOWN_GDD_EXTS = new Set(['.md', '.markdown', '.txt']);
+
+function importGddIntoProject(
+  targetDir: string,
+  req: CreateProjectRequest
+): ImportedGddSummary | null {
+  let originalName = '';
+  let buf: Buffer | null = null;
+
+  if (req.gddUpload && typeof req.gddUpload.name === 'string' && typeof req.gddUpload.dataBase64 === 'string') {
+    originalName = path.basename(req.gddUpload.name).trim();
+    const stripped = req.gddUpload.dataBase64.replace(/^data:[^;]+;base64,/, '').trim();
+    const decoded = Buffer.from(stripped, 'base64');
+    if (decoded.length === 0) {
+      throw Object.assign(new Error('Uploaded GDD file is empty.'), { statusCode: 400 });
+    }
+    if (decoded.length > MAX_GDD_FILE_BYTES) {
+      throw Object.assign(new Error('Uploaded GDD file exceeds the 20 MB size limit.'), { statusCode: 400 });
+    }
+    buf = decoded;
+  } else if (typeof req.gddSourcePath === 'string' && req.gddSourcePath.trim()) {
+    const resolved = resolveUserPath(req.gddSourcePath.trim());
+    if (!fs.existsSync(resolved)) {
+      throw Object.assign(new Error(`GDD file not found: ${resolved}`), { statusCode: 400 });
+    }
+    const stat = fs.statSync(resolved);
+    if (!stat.isFile()) {
+      throw Object.assign(new Error(`GDD path must point to a file, not a folder: ${resolved}`), { statusCode: 400 });
+    }
+    if (stat.size === 0) {
+      throw Object.assign(new Error(`GDD file is empty: ${resolved}`), { statusCode: 400 });
+    }
+    if (stat.size > MAX_GDD_FILE_BYTES) {
+      throw Object.assign(new Error(`GDD file exceeds the 20 MB size limit: ${resolved}`), { statusCode: 400 });
+    }
+    originalName = path.basename(resolved);
+    buf = fs.readFileSync(resolved);
+  }
+
+  if (!buf || !originalName) return null;
+
+  const ext = path.extname(originalName).toLowerCase();
+  const isMarkdownLike = MARKDOWN_GDD_EXTS.has(ext);
+  let rel: string;
+  let destPath: string;
+
+  if (isMarkdownLike) {
+    rel = 'docs/GAME_DESIGN.md';
+    destPath = path.join(targetDir, 'docs', 'GAME_DESIGN.md');
+    fs.mkdirSync(path.dirname(destPath), { recursive: true });
+  } else {
+    const safeName =
+      originalName.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^\.+/, '') || `game_design${ext || '.bin'}`;
+    rel = `docs/gdd/${safeName}`;
+    destPath = path.join(targetDir, 'docs', 'gdd', safeName);
+    fs.mkdirSync(path.dirname(destPath), { recursive: true });
+  }
+
+  fs.writeFileSync(destPath, buf);
+  return {
+    rel,
+    originalName,
+    kind: isMarkdownLike ? 'markdown' : 'document',
+    sizeBytes: buf.length,
+  };
+}
+
 export async function createNewProject(
   rawReq: CreateProjectRequest,
   opts: ProjectServiceOptions = {}
@@ -1859,6 +1928,12 @@ export async function createNewProject(
     createdFiles.push('docs/REFERENCES.md');
   }
 
+  // Copy optional Game Design Doc (GDD) directly into the new project (self-contained, no live link)
+  const importedGdd = importGddIntoProject(targetDir, req);
+  if (importedGdd) {
+    createdFiles.push(importedGdd.rel);
+  }
+
   // Copy starter assets from optional folders and/or .zips directly into <targetDir>/<assetsDir>/ (never a live external link)
   const seedSourcePath = (req.assetSourcePath || req.sourcing.local_library_path || '').trim();
   const importedAssets = importStarterAssetsIntoProject({
@@ -1911,6 +1986,7 @@ export async function createNewProject(
     toolRoot,
     savedReferenceFiles,
     importedAssets,
+    importedGdd,
   });
 
   const project: ProjectSummary = {
@@ -1932,5 +2008,6 @@ export async function createNewProject(
     gitInitialized,
     kickoffPrompt,
     importedAssets,
+    importedGdd,
   };
 }

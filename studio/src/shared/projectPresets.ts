@@ -1,6 +1,7 @@
 import type {
   AttachProjectRequest,
   CreateProjectRequest,
+  ImportedGddSummary,
   ImportedStarterAssetsSummary,
   InspectProjectResponse,
   NewGameAudioScope,
@@ -366,6 +367,7 @@ export function createDefaultProjectRequest(
     enableBevyRemote: false,
     initGit: true,
     pitch: '',
+    gddSourcePath: '',
     referenceLinks: [],
     referenceFiles: [],
   };
@@ -397,6 +399,7 @@ export function buildKickoffPrompt(
     savedReferenceFiles?: Array<{ rel: string; note?: string }>;
     localInventoryCreated?: boolean;
     importedAssets?: ImportedStarterAssetsSummary | null;
+    importedGdd?: ImportedGddSummary | null;
   }
 ): string {
   const engine = ENGINE_PRESETS[req.engine] || ENGINE_PRESETS.custom;
@@ -476,6 +479,7 @@ export function buildKickoffPrompt(
   if (effectiveTabs.includes('narrative')) activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/NARRATIVE.md\``);
   if (effectiveTabs.includes('design')) activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/DESIGN_AUDIT.md\``);
 
+  const importedGdd = paths.importedGdd ?? null;
   const pitchBlock = req.pitch.trim()
     ? req.pitch.trim()
     : '[DESCRIBE YOUR GAME HERE — core loop, player fantasy, controls, mood/vibe, and any inspirations]';
@@ -486,10 +490,27 @@ export function buildKickoffPrompt(
   const lines: string[] = [
     `# New Game Kickoff: ${req.title.trim() || req.slug}`,
     '',
-    '## My Game Idea',
-    pitchBlock,
-    '',
   ];
+
+  if (importedGdd) {
+    lines.push(
+      '## Game Design Document (Source of Truth)',
+      `- **Provided GDD:** \`${importedGdd.rel}\` (copied into this repository from \`${importedGdd.originalName}\`). Read this document first before proposing architecture, mechanics, or Milestone 1 scope.`,
+      ...(importedGdd.kind === 'document'
+        ? [
+            `- Treat \`${importedGdd.rel}\` as the authoritative design specification, and maintain a concise agent-readable working summary in \`docs/GAME_DESIGN.md\` without contradicting the source GDD.`,
+          ]
+        : [
+            `- Treat \`${importedGdd.rel}\` as the authoritative design specification. Do **NOT** overwrite, simplify away, or diverge from its mechanics or scope without asking me first.`,
+          ]),
+      ''
+    );
+    if (req.pitch.trim()) {
+      lines.push('## Additional Focus & Milestone Notes', req.pitch.trim(), '');
+    }
+  } else {
+    lines.push('## My Game Idea', pitchBlock, '');
+  }
 
   const validLinks = (req.referenceLinks || []).filter((r) => r.urlOrTitle.trim().length > 0);
   const savedFiles = paths.savedReferenceFiles || [];
@@ -588,7 +609,11 @@ export function buildKickoffPrompt(
     '## First Milestone & Onboarding Plan',
     `- **Goal:** ${milestoneDisplay}`,
     '- **Step 0 (Connect & Verify Mise Maker MCP):** Connect to the local Mise Maker MCP server (`http://127.0.0.1:4174/mcp`, or offline `stdio` via `npm run mcp`) and call `mise_status` to confirm you are pointing at this project. If the MCP server is not registered in your client yet, pause and give me the exact one-line config/command to add it before continuing.',
-    '- **Step 1 (Design Doc & Plan):** Create a concise living `docs/GAME_DESIGN.md` covering the core loop, player controls, camera/readability rules, and immediate Milestone 1 scope.',
+    importedGdd
+      ? importedGdd.kind === 'markdown'
+        ? `- **Step 1 (Review GDD & Milestone 1 Plan):** Read \`${importedGdd.rel}\` as the source of truth for this game. Propose a concise Milestone 1 implementation plan derived from it, flag any open design questions${strictProvidedOnly ? ', and cross-check every required visual/audio asset against `docs/imported_assets.json` before building' : ''}.`
+        : `- **Step 1 (Review GDD & Milestone 1 Plan):** Read \`${importedGdd.rel}\` as the source of truth for this game, distill a concise working summary into \`docs/GAME_DESIGN.md\` without contradicting the source doc, and propose a Milestone 1 plan${strictProvidedOnly ? ' (including flagging any missing assets against `docs/imported_assets.json` before building)' : ''}.`
+      : '- **Step 1 (Design Doc & Plan):** Create a concise living `docs/GAME_DESIGN.md` covering the core loop, player controls, camera/readability rules, and immediate Milestone 1 scope.',
     req.engine === 'unity'
       ? '- **Step 2 (Unity Project & Editor Workflow):** Confirm the Unity project opens cleanly in the Unity Editor (Play Mode runs inside Unity Editor; optional standalone build command can be added to `studio.config.json` later) and ensure `.meta` files & `Library/` stay clean per `STACK_UNITY.md`.'
       : `- **Step 2 (Playable Build):** Wire the project so the configured play command (${engine.playCmd ? `\`${engine.playCmd.join(' ')}\`` : 'in `studio.config.json`'}) launches cleanly from the Mise Maker **▶ Play** button.`

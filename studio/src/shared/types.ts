@@ -1006,6 +1006,19 @@ export interface AssetZipUpload {
   dataBase64: string;
 }
 
+export interface GddFileUpload {
+  name: string;
+  mimeType?: string;
+  dataBase64: string;
+}
+
+export interface ImportedGddSummary {
+  rel: string;
+  originalName: string;
+  kind: 'markdown' | 'document';
+  sizeBytes: number;
+}
+
 export interface ImportedStarterAssetsSummary {
   sourceKind: 'folder' | 'zip' | 'mixed';
   sourceLabel: string;
@@ -1067,6 +1080,10 @@ export interface CreateProjectRequest {
   scaffoldStarter?: boolean;
   initGit: boolean;
   pitch: string;
+  /** Optional local file path to an existing GDD (.md, .txt, .pdf, .docx) copied into the new project. */
+  gddSourcePath?: string;
+  /** Optional browser-uploaded or dragged GDD file copied into the new project. */
+  gddUpload?: GddFileUpload;
   referenceLinks?: ReferenceLinkItem[];
   referenceFiles?: ReferenceFileAttachment[];
 }
@@ -1079,6 +1096,7 @@ export interface CreateProjectResponse {
   gitInitialized: boolean;
   kickoffPrompt: string;
   importedAssets?: ImportedStarterAssetsSummary | null;
+  importedGdd?: ImportedGddSummary | null;
 }
 
 // Optional Game Design Self-Analysis Suite (docs/GAME_DESIGN.md, design_rubric.json, design_audit.json)

@@ -38,7 +38,7 @@ export interface NewGameModalProps {
   backLabel?: string;
 }
 
-const STEP_LABELS = ['1. Basics & Stack', '2. Art & Assets', '3. Milestone, Refs & Pitch'];
+const STEP_LABELS = ['1. Basics & Stack', '2. Art & Assets', '3. Milestone, GDD & Refs'];
 
 const OPTIONAL_TABS: Array<{ id: string; label: string; hint: string; for2DOnly?: boolean }> = [
   { id: 'design', label: 'Design Audit', hint: 'Living GAME_DESIGN.md, editable craft rubric & structured agent design audits' },
@@ -58,6 +58,7 @@ function inferDefaultGenre(engine: NewGameEngine, tabs: string[]): string {
 }
 
 const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
+const MAX_GDD_UPLOAD_BYTES = 20 * 1024 * 1024;
 const MAX_ASSET_ZIP_UPLOAD_BYTES = 100 * 1024 * 1024;
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -96,11 +97,13 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedPath, setCopiedPath] = useState(false);
   const [switchingToNew, setSwitchingToNew] = useState(false);
-  const [pickingDirTarget, setPickingDirTarget] = useState<'parent' | 'folder' | 'zip' | null>(null);
+  const [pickingDirTarget, setPickingDirTarget] = useState<'parent' | 'folder' | 'zip' | 'gdd' | null>(null);
   const [assetPathDraft, setAssetPathDraft] = useState('');
   const [zipDragOver, setZipDragOver] = useState(false);
+  const [gddDragOver, setGddDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const zipInputRef = useRef<HTMLInputElement | null>(null);
+  const gddInputRef = useRef<HTMLInputElement | null>(null);
   const bodyScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -131,6 +134,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
     setPickingDirTarget(null);
     setAssetPathDraft('');
     setZipDragOver(false);
+    setGddDragOver(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -437,6 +441,54 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
     if (zipInputRef.current) zipInputRef.current.value = '';
   };
 
+  const handleGddFileSelected = async (file: File | null) => {
+    if (!file) return;
+    setError(null);
+    if (file.size > MAX_GDD_UPLOAD_BYTES) {
+      setError(`GDD "${file.name}" exceeds the 20 MB limit.`);
+      return;
+    }
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      setForm((prev) => ({
+        ...prev,
+        gddSourcePath: '',
+        gddUpload: {
+          name: file.name,
+          mimeType: file.type || 'application/octet-stream',
+          dataBase64: dataUrl,
+        },
+      }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleChooseGddFile = async () => {
+    setPickingDirTarget('gdd');
+    setError(null);
+    try {
+      const picked = await projectsApi.pickFile({
+        prompt: 'Select Game Design Doc (GDD) to Copy Into Project',
+        extensions: ['md', 'markdown', 'txt', 'pdf', 'docx'],
+        defaultPath: form.gddSourcePath?.trim() || projectsApi.defaultParentDir || undefined,
+      });
+      if (picked) {
+        setForm((prev) => ({ ...prev, gddSourcePath: picked, gddUpload: undefined }));
+      }
+    } catch {
+      // Fallback to browser file input when native OS file picker isn't available
+      gddInputRef.current?.click();
+    } finally {
+      setPickingDirTarget(null);
+    }
+  };
+
+  const handleClearGdd = () => {
+    setForm((prev) => ({ ...prev, gddSourcePath: '', gddUpload: undefined }));
+    if (gddInputRef.current) gddInputRef.current.value = '';
+  };
+
   const handleCreate = async () => {
     setError(null);
     if (!form.title.trim()) {
@@ -472,6 +524,8 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
         assetZipUpload: undefined,
         assetZipUploads: (form.assetZipUploads || []).length > 0 ? form.assetZipUploads : undefined,
         styleExplicitlyChosen: visualStyleTouched,
+        gddSourcePath: form.gddSourcePath?.trim() || undefined,
+        gddUpload: form.gddUpload || undefined,
         referenceLinks: pendingLinks,
       };
       const res = await projectsApi.createProject(payload);
@@ -1813,21 +1867,206 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                 )}
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
-                  <label style={{ fontSize: 12, fontWeight: 600 }}>Your Game Idea (Optional)</label>
-                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                    Leave blank to get a placeholder section in the prompt
-                  </span>
-                </div>
-                <textarea
-                  rows={4}
-                  placeholder="Describe the core loop, player fantasy, controls, mood/references, or leave this blank and fill it in when pasting the prompt into your coding agent…"
-                  value={form.pitch}
-                  onChange={(e) => setForm((prev) => ({ ...prev, pitch: e.target.value }))}
-                  style={{ width: '100%', resize: 'vertical', lineHeight: 1.45 }}
-                />
-              </div>
+              {/* Game Design Document (GDD) Upload / Copy */}
+              {(() => {
+                const gddPathTrimmed = (form.gddSourcePath || '').trim();
+                const hasGdd = Boolean(form.gddUpload || gddPathTrimmed);
+                const gddDisplayName =
+                  form.gddUpload?.name ||
+                  gddPathTrimmed.split(/[/\\]/).filter(Boolean).pop() ||
+                  '';
+                const gddLower = gddDisplayName.toLowerCase();
+                const isMarkdownGdd =
+                  gddLower.endsWith('.md') ||
+                  gddLower.endsWith('.markdown') ||
+                  gddLower.endsWith('.txt');
+                const gddDestLabel = hasGdd
+                  ? isMarkdownGdd
+                    ? 'docs/GAME_DESIGN.md'
+                    : `docs/gdd/${gddDisplayName}`
+                  : 'docs/GAME_DESIGN.md';
+
+                return (
+                  <>
+                    <div
+                      onDragOver={(e) => {
+                        if (e.dataTransfer.types.includes('Files')) {
+                          e.preventDefault();
+                          setGddDragOver(true);
+                        }
+                      }}
+                      onDragLeave={(e) => {
+                        if (e.currentTarget === e.target) setGddDragOver(false);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setGddDragOver(false);
+                        const dropped = e.dataTransfer.files?.[0];
+                        if (dropped) void handleGddFileSelected(dropped);
+                      }}
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                        padding: 12,
+                        borderRadius: 'var(--radius-md)',
+                        background: gddDragOver ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                        border: gddDragOver
+                          ? '1.5px dashed var(--accent)'
+                          : hasGdd
+                            ? '1px solid var(--accent-border)'
+                            : '1px solid var(--border-subtle)',
+                      }}
+                    >
+                      <input
+                        ref={gddInputRef}
+                        type="file"
+                        accept=".md,.markdown,.txt,.pdf,.docx,.rtf,.odt"
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          const picked = e.target.files?.[0] || null;
+                          if (picked) void handleGddFileSelected(picked);
+                          e.target.value = '';
+                        }}
+                      />
+                      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                        <label htmlFor="new-game-gdd-path" style={{ fontSize: 12, fontWeight: 600 }}>
+                          Game Design Doc (GDD) (Optional)
+                        </label>
+                        <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                          Copied to <span className="mono">{gddDestLabel}</span> · used as source of truth
+                        </span>
+                      </div>
+
+                      {form.gddUpload ? (
+                        <div
+                          data-testid="new-game-gdd-attached"
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            padding: '6px 9px',
+                            borderRadius: 'var(--radius-sm)',
+                            background: 'var(--bg-panel)',
+                            border: '1px solid var(--border-subtle)',
+                            fontSize: 11.5,
+                          }}
+                        >
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
+                            <span className="badge-neutral" style={{ fontSize: 9.5, padding: '1px 5px', flexShrink: 0 }}>
+                              {isMarkdownGdd ? 'MD' : 'DOC'}
+                            </span>
+                            <span
+                              className="mono"
+                              style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-primary)' }}
+                              title={form.gddUpload.name}
+                            >
+                              {form.gddUpload.name}
+                            </span>
+                          </span>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                            <button
+                              type="button"
+                              className="ghost"
+                              data-testid="new-game-upload-gdd-btn"
+                              disabled={pickingDirTarget !== null}
+                              onClick={() => void handleChooseGddFile()}
+                              style={{ padding: '2px 7px', fontSize: 11 }}
+                            >
+                              Replace…
+                            </button>
+                            <button
+                              type="button"
+                              className="ghost"
+                              data-testid="new-game-clear-gdd-btn"
+                              onClick={handleClearGdd}
+                              aria-label="Remove GDD"
+                              style={{ padding: '2px 6px', fontSize: 11 }}
+                            >
+                              ×
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <input
+                            id="new-game-gdd-path"
+                            data-testid="new-game-gdd-path-input"
+                            type="text"
+                            className="mono"
+                            placeholder="Drop a GDD (.md, .txt, .pdf, .docx) here, or paste its file path"
+                            value={form.gddSourcePath || ''}
+                            onChange={(e) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                gddSourcePath: e.target.value,
+                                gddUpload: undefined,
+                              }))
+                            }
+                            style={{ flex: 1, minWidth: 180, fontSize: 11.5, padding: '6px 9px' }}
+                          />
+                          {gddPathTrimmed && (
+                            <button
+                              type="button"
+                              className="ghost"
+                              data-testid="new-game-clear-gdd-btn"
+                              onClick={handleClearGdd}
+                              aria-label="Clear GDD path"
+                              style={{
+                                padding: '6px 8px',
+                                fontSize: 11.5,
+                                border: '1px solid var(--border-subtle)',
+                              }}
+                            >
+                              ×
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="ghost"
+                            data-testid="new-game-upload-gdd-btn"
+                            disabled={pickingDirTarget !== null}
+                            onClick={() => void handleChooseGddFile()}
+                            style={{
+                              padding: '6px 10px',
+                              fontSize: 11.5,
+                              border: '1px solid var(--border-subtle)',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {pickingDirTarget === 'gdd' ? 'Choosing…' : 'Upload GDD…'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+                        <label style={{ fontSize: 12, fontWeight: 600 }}>
+                          {hasGdd ? 'Additional Focus & Milestone Notes (Optional)' : 'Your Game Idea (Optional)'}
+                        </label>
+                        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                          {hasGdd
+                            ? 'Your GDD is already linked as the source of truth'
+                            : 'Leave blank to get a placeholder section in the prompt'}
+                        </span>
+                      </div>
+                      <textarea
+                        rows={hasGdd ? 3 : 4}
+                        placeholder={
+                          hasGdd
+                            ? 'Optional scope focus or overrides for Milestone 1 (e.g. "Start with the core combat room only", "Defer crafting until Milestone 2")…'
+                            : 'Describe the core loop, player fantasy, controls, mood/references, or leave this blank and fill it in when pasting the prompt into your coding agent…'
+                        }
+                        value={form.pitch}
+                        onChange={(e) => setForm((prev) => ({ ...prev, pitch: e.target.value }))}
+                        style={{ width: '100%', resize: 'vertical', lineHeight: 1.45 }}
+                      />
+                    </div>
+                  </>
+                );
+              })()}
             </>
           )}
 
@@ -1866,6 +2105,12 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                   {created.createdFiles.length > 12 ? ` (+${created.createdFiles.length - 12} more)` : ''}
                   {created.gitInitialized ? ' · git initialized' : ''}
                 </div>
+                {created.importedGdd && (
+                  <div style={{ fontSize: 11.5, color: 'var(--status-approved)', fontWeight: 500 }}>
+                    Copied GDD <span className="mono">{created.importedGdd.originalName}</span> to{' '}
+                    <span className="mono">{created.importedGdd.rel}</span> (referenced as source of truth in Kickoff Prompt).
+                  </div>
+                )}
                 {created.importedAssets && created.importedAssets.copiedCount > 0 && (
                   <div style={{ fontSize: 11.5, color: 'var(--status-approved)', fontWeight: 500 }}>
                     Copied {created.importedAssets.copiedCount} starter asset{created.importedAssets.copiedCount === 1 ? '' : 's'} from{' '}
@@ -1894,7 +2139,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                     {mcpStatusApi ? '2. Kickoff Prompt for Your Coding Agent' : 'Kickoff Prompt for Your Coding Agent'}
                   </label>
                   <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                    {form.pitch.trim()
+                    {form.pitch.trim() || created.importedGdd
                       ? 'Ready to copy — or tweak directly below'
                       : 'Add your game description under “My Game Idea”, then copy'}
                   </span>

@@ -960,4 +960,94 @@ describe('projects server module', () => {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it('copies a Markdown GDD to docs/GAME_DESIGN.md, references it as source of truth, and keeps Design Audit off by default', async () => {
+    const root = makeTempDir('dc-gdd-md-test-');
+    const regPath = path.join(root, 'projects.json');
+    const sourceGdd = path.join(root, 'my_original_gdd.md');
+    const gddText = '# Relic Runners — GDD\n\n## Core Loop\nSprint, grapple, steal the relic, escape.\n';
+    fs.writeFileSync(sourceGdd, gddText, 'utf-8');
+
+    const packDir = path.join(root, 'starter-pack');
+    fs.mkdirSync(packDir, { recursive: true });
+    fs.writeFileSync(path.join(packDir, 'runner.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+
+    try {
+      const req = createDefaultProjectRequest(root);
+      req.title = 'Relic Runners';
+      req.slug = 'relic-runners';
+      req.initGit = false;
+      req.gddSourcePath = sourceGdd;
+      req.assetSourcePaths = [packDir];
+      req.strictProvidedAssetsOnly = true;
+      req.pitch = 'Focus on the grappling hook room first.';
+
+      const res = await createNewProject(req, { skipRegistryWrite: true, registryPath: regPath });
+
+      assert.ok(res.importedGdd);
+      assert.equal(res.importedGdd?.rel, 'docs/GAME_DESIGN.md');
+      assert.equal(res.importedGdd?.kind, 'markdown');
+      assert.equal(res.importedGdd?.originalName, 'my_original_gdd.md');
+      assert.ok(res.createdFiles.includes('docs/GAME_DESIGN.md'));
+      assert.equal(res.config.tabs.includes('design'), false, 'Design Audit tab must remain off by default');
+
+      // Deleting original GDD proves the copy is self-contained
+      fs.rmSync(sourceGdd);
+      assert.equal(
+        fs.readFileSync(path.join(res.project.gameDir, 'docs', 'GAME_DESIGN.md'), 'utf-8'),
+        gddText
+      );
+
+      assert.match(res.kickoffPrompt, /## Game Design Document \(Source of Truth\)/);
+      assert.match(res.kickoffPrompt, /`docs\/GAME_DESIGN\.md`/);
+      assert.match(res.kickoffPrompt, /## Additional Focus & Milestone Notes/);
+      assert.match(res.kickoffPrompt, /Focus on the grappling hook room first\./);
+      assert.match(res.kickoffPrompt, /Step 1 \(Review GDD & Milestone 1 Plan\)/);
+      assert.match(res.kickoffPrompt, /docs\/imported_assets\.json/);
+      assert.equal(res.kickoffPrompt.includes('[DESCRIBE YOUR GAME HERE'), false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('copies an uploaded PDF GDD to docs/gdd/<name> and references it cleanly without a pitch placeholder', async () => {
+    const root = makeTempDir('dc-gdd-pdf-test-');
+    const regPath = path.join(root, 'projects.json');
+    const fakePdf = Buffer.from('%PDF-1.4\n% Fake GDD PDF payload\n');
+
+    try {
+      const req = createDefaultProjectRequest(root);
+      req.title = 'Clockwork Spire';
+      req.slug = 'clockwork-spire';
+      req.initGit = false;
+      req.pitch = '';
+      req.gddUpload = {
+        name: 'Clockwork Spire GDD v2.pdf',
+        mimeType: 'application/pdf',
+        dataBase64: `data:application/pdf;base64,${fakePdf.toString('base64')}`,
+      };
+
+      const res = await createNewProject(req, { skipRegistryWrite: true, registryPath: regPath });
+
+      assert.ok(res.importedGdd);
+      assert.equal(res.importedGdd?.rel, 'docs/gdd/Clockwork_Spire_GDD_v2.pdf');
+      assert.equal(res.importedGdd?.kind, 'document');
+      assert.equal(res.importedGdd?.originalName, 'Clockwork Spire GDD v2.pdf');
+      assert.ok(res.createdFiles.includes('docs/gdd/Clockwork_Spire_GDD_v2.pdf'));
+      assert.equal(res.config.tabs.includes('design'), false);
+
+      const savedBuf = fs.readFileSync(
+        path.join(res.project.gameDir, 'docs', 'gdd', 'Clockwork_Spire_GDD_v2.pdf')
+      );
+      assert.deepEqual(savedBuf, fakePdf);
+
+      assert.match(res.kickoffPrompt, /## Game Design Document \(Source of Truth\)/);
+      assert.match(res.kickoffPrompt, /`docs\/gdd\/Clockwork_Spire_GDD_v2\.pdf`/);
+      assert.match(res.kickoffPrompt, /working summary in `docs\/GAME_DESIGN\.md`/);
+      assert.equal(res.kickoffPrompt.includes('[DESCRIBE YOUR GAME HERE'), false);
+      assert.equal(res.kickoffPrompt.includes('## Additional Focus & Milestone Notes'), false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
