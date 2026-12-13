@@ -75,6 +75,27 @@ button.rail-tab[data-active='true']:hover:not(:disabled) {
   border-color: var(--border-strong);
 }
 
+.rail-tab-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.rail-tab-kbd {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  line-height: 1.35;
+  flex-shrink: 0;
+}
+
+button.rail-tab:hover .rail-tab-kbd,
+button.rail-tab:focus-visible .rail-tab-kbd {
+  display: inline-flex;
+}
+
 /* Semantic Action Buttons */
 button.btn-approve {
   background: var(--status-approved);

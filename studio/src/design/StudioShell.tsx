@@ -627,55 +627,62 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                       {bd.total}
                     </span>
                   )
-                ) : bd.total > 0 ? (
-                  <span
-                    className="badge-neutral num"
-                    data-testid={`rail-badge-${tab.id}`}
-                    title={badgeTooltipParts.join(' · ')}
-                    style={{
-                      padding: '1px 7px',
-                      fontSize: 11,
-                      gap: 5,
-                      flexShrink: 0,
-                    }}
-                  >
-                    {hasVerify && (
-                      <span
-                        style={{
-                          width: 6,
-                          height: 6,
-                          borderRadius: '50%',
-                          background: 'var(--accent-cyan)',
-                          flexShrink: 0,
-                        }}
-                      />
-                    )}
-                    {hasVerify && (
-                      <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{bd.reVerify}</span>
-                    )}
-                    {hasVerify && hasAgent && <span style={{ color: 'var(--text-muted)' }}>·</span>}
-                    {hasAgent && !hasVerify && (
-                      <span
-                        style={{
-                          width: 6,
-                          height: 6,
-                          borderRadius: '50%',
-                          background: 'var(--accent)',
-                          flexShrink: 0,
-                        }}
-                      />
-                    )}
-                    {hasAgent && (
-                      <span style={{ color: hasVerify ? 'var(--text-tertiary)' : 'var(--text-secondary)' }}>
-                        {bd.forAgent}
-                      </span>
-                    )}
-                  </span>
-                ) : tab.shortcut ? (
-                  <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)', flexShrink: 0 }}>
-                    {tab.shortcut}
-                  </span>
-                ) : null}
+                ) : (
+                  (tab.shortcut || bd.total > 0) && (
+                    <span className="rail-tab-meta">
+                      {tab.shortcut && (
+                        <span className="kbd rail-tab-kbd" aria-hidden="true">
+                          {tab.shortcut}
+                        </span>
+                      )}
+                      {bd.total > 0 && (
+                        <span
+                          className="badge-neutral num"
+                          data-testid={`rail-badge-${tab.id}`}
+                          title={badgeTooltipParts.join(' · ')}
+                          style={{
+                            padding: '1px 7px',
+                            fontSize: 11,
+                            gap: 5,
+                            flexShrink: 0,
+                          }}
+                        >
+                          {hasVerify && (
+                            <span
+                              style={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: '50%',
+                                background: 'var(--accent-cyan)',
+                                flexShrink: 0,
+                              }}
+                            />
+                          )}
+                          {hasVerify && (
+                            <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{bd.reVerify}</span>
+                          )}
+                          {hasVerify && hasAgent && <span style={{ color: 'var(--text-muted)' }}>·</span>}
+                          {hasAgent && !hasVerify && (
+                            <span
+                              style={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: '50%',
+                                background: 'var(--accent)',
+                                flexShrink: 0,
+                              }}
+                            />
+                          )}
+                          {hasAgent && (
+                            <span style={{ color: hasVerify ? 'var(--text-tertiary)' : 'var(--text-secondary)' }}>
+                              {bd.forAgent}
+                            </span>
+                          )}
+                        </span>
+                      )}
+                    </span>
+                  )
+                )}
               </button>
               {tab.id === 'home' && (
                 <div
@@ -721,8 +728,8 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                   </span>
                 )}
               </span>
-              {!railCollapsed && (
-                <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+              {!railCollapsed && settingsTab.shortcut && (
+                <span className="kbd rail-tab-kbd" aria-hidden="true">
                   {settingsTab.shortcut}
                 </span>
               )}
