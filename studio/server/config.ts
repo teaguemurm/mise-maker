@@ -241,10 +241,20 @@ export function loadStudioContextForDir(gameDirInput: string, apiPort = 4174): R
   }
   const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as Partial<StudioConfig>;
 
+  const inferredEngine =
+    parsed.engine ||
+    (fs.existsSync(path.join(gameDir, 'ProjectSettings', 'ProjectVersion.txt')) ||
+    (fs.existsSync(path.join(gameDir, 'Assets')) && fs.existsSync(path.join(gameDir, 'Packages', 'manifest.json')))
+      ? 'unity'
+      : fs.existsSync(path.join(gameDir, 'project.godot'))
+        ? 'godot'
+        : undefined);
+
   const config: StudioConfig = {
     project: parsed.project || path.basename(gameDir),
     title: parsed.title || parsed.project || path.basename(gameDir),
     genre: parsed.genre || '2d-action-roguelike',
+    ...(inferredEngine ? { engine: inferredEngine } : {}),
     defaultLevel: parsed.defaultLevel || 'default',
     assetsDir: parsed.assetsDir || 'assets',
     dataDir: parsed.dataDir || 'data',

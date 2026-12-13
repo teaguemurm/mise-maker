@@ -60,6 +60,7 @@ function captureFileUrl(rel: string, cacheBust?: string | number): string {
 }
 
 type FilterMode = 'all' | 'unreviewed' | 'open' | 'approved';
+type MediaFilterMode = 'all' | 'image' | 'video';
 type StageTool = 'crop' | 'pan';
 type CompareMode = 'off' | 'swipe' | 'side-by-side';
 type DragAction =
@@ -111,8 +112,54 @@ function formatTimeAgo(ms: number): string {
   return new Date(ms).toLocaleDateString();
 }
 
+function formatTimecode(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return '00:00.00';
+  const mins = Math.floor(sec / 60);
+  const rem = sec - mins * 60;
+  const whole = Math.floor(rem);
+  const hundredths = Math.floor((rem - whole) * 100);
+  return `${String(mins).padStart(2, '0')}:${String(whole).padStart(2, '0')}.${String(hundredths).padStart(2, '0')}`;
+}
+
 function is3DCameraMeta(cam: CaptureMeta['camera'] | null | undefined): boolean {
-  return Boolean(cam && Array.isArray(cam.position) && cam.position.length >= 3);
+  if (!cam) return false;
+  if (Array.isArray(cam.position) && cam.position.length >= 3) return true;
+  return typeof cam.x === 'number' && typeof cam.y === 'number' && typeof cam.z === 'number';
+}
+
+function extract3DCameraPos(cam: CaptureMeta['camera'] | null | undefined): [number, number, number] | null {
+  if (!cam) return null;
+  if (Array.isArray(cam.position) && cam.position.length >= 3) {
+    return [Number(cam.position[0]), Number(cam.position[1]), Number(cam.position[2])];
+  }
+  if (typeof cam.x === 'number' && typeof cam.y === 'number' && typeof cam.z === 'number') {
+    return [cam.x, cam.y, cam.z];
+  }
+  return null;
+}
+
+function extractPlayerPosLabel(player: CaptureMeta['player'] | null | undefined): string | null {
+  if (!player) return null;
+  if (Array.isArray(player.world_pos) && player.world_pos.length >= 3) {
+    return `(${player.world_pos.map((n) => Number(n).toFixed(1)).join(', ')})`;
+  }
+  if (typeof player.x === 'number' && typeof player.y === 'number') {
+    if (typeof player.z === 'number') {
+      return `(${player.x.toFixed(1)}, ${player.y.toFixed(1)}, ${player.z.toFixed(1)})`;
+    }
+    return `(${Math.round(player.x)}, ${Math.round(player.y)})`;
+  }
+  return null;
+}
+
+function formatMetaExtraValue(val: unknown): string {
+  if (val === null || val === undefined) return '—';
+  if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') return String(val);
+  try {
+    return JSON.stringify(val);
+  } catch {
+    return String(val);
+  }
 }
 
 function extract2DCameraMeta(
@@ -161,29 +208,32 @@ function projectCropContext(
 }
 
 function renderCropToPngBase64(
-  img: HTMLImageElement | null,
+  source: HTMLImageElement | HTMLVideoElement | null,
   crop: CaptureCropRect
 ): string | undefined {
-  if (!img || !img.complete || img.naturalWidth <= 0 || img.naturalHeight <= 0) {
-    return undefined;
+  if (!source) return undefined;
+  let srcW = 0;
+  let srcH = 0;
+  if (source instanceof HTMLVideoElement) {
+    if (source.readyState < 2 || source.videoWidth <= 0 || source.videoHeight <= 0) return undefined;
+    srcW = source.videoWidth;
+    srcH = source.videoHeight;
+  } else {
+    if (!source.complete || source.naturalWidth <= 0 || source.naturalHeight <= 0) return undefined;
+    srcW = source.naturalWidth;
+    srcH = source.naturalHeight;
   }
-  const sx = Math.max(0, Math.floor(crop.x * img.naturalWidth));
-  const sy = Math.max(0, Math.floor(crop.y * img.naturalHeight));
-  const sw = Math.max(
-    2,
-    Math.min(img.naturalWidth - sx, Math.round(crop.w * img.naturalWidth))
-  );
-  const sh = Math.max(
-    2,
-    Math.min(img.naturalHeight - sy, Math.round(crop.h * img.naturalHeight))
-  );
+  const sx = Math.max(0, Math.floor(crop.x * srcW));
+  const sy = Math.max(0, Math.floor(crop.y * srcH));
+  const sw = Math.max(2, Math.min(srcW - sx, Math.round(crop.w * srcW)));
+  const sh = Math.max(2, Math.min(srcH - sy, Math.round(crop.h * srcH)));
   const canvas = document.createElement('canvas');
   canvas.width = sw;
   canvas.height = sh;
   const ctx2d = canvas.getContext('2d');
   if (!ctx2d) return undefined;
   ctx2d.imageSmoothingEnabled = false;
-  ctx2d.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+  ctx2d.drawImage(source, sx, sy, sw, sh, 0, 0, sw, sh);
   try {
     return canvas.toDataURL('image/png');
   } catch {
@@ -208,6 +258,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   const [loading, setLoading] = useState(true);
   const [selectedRel, setSelectedRel] = useState<string>('');
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
+  const [mediaFilter, setMediaFilter] = useState<MediaFilterMode>('all');
   const [search, setSearch] = useState('');
 
   useEffect(() => {
@@ -249,15 +300,24 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   const [swipePct, setSwipePct] = useState<number>(50);
   const [recapturing, setRecapturing] = useState(false);
   const [reproCopied, setReproCopied] = useState(false);
+  const [metaCopied, setMetaCopied] = useState(false);
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [dragOverMedia, setDragOverMedia] = useState(false);
+  const [videoPlaying, setVideoPlaying] = useState(false);
+  const [videoTime, setVideoTime] = useState(0);
+  const [videoDuration, setVideoDuration] = useState(0);
+  const [videoRate, setVideoRate] = useState(1);
 
   // Local editable drafts for smooth typing
   const [wholeNoteDraft, setWholeNoteDraft] = useState('');
   const [annNoteDrafts, setAnnNoteDrafts] = useState<Record<string, string>>({});
 
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const imgFrameRef = useRef<HTMLDivElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const annInputRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const annNoteDraftsRef = useRef<Record<string, string>>({});
   const noteSaveTimersRef = useRef<Record<string, number>>({});
@@ -418,6 +478,8 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   const filteredCaptures = useMemo(() => {
     const q = search.trim().toLowerCase();
     return mergedCaptures.filter((c) => {
+      const kind = c.mediaType === 'video' ? 'video' : 'image';
+      if (mediaFilter !== 'all' && kind !== mediaFilter) return false;
       const openAnns = (c.review.annotations || []).filter((a) => a.status === 'open').length;
       if (filterMode === 'unreviewed' && c.review.status !== 'unreviewed') return false;
       if (
@@ -434,6 +496,8 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
       const hay = [
         c.rel,
         c.name,
+        c.meta?.engine || '',
+        c.meta?.scene || '',
         c.meta?.level_id || '',
         c.meta?.room_id || '',
         c.review.note || '',
@@ -443,7 +507,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [mergedCaptures, filterMode, search]);
+  }, [mergedCaptures, filterMode, mediaFilter, search]);
 
   const selected = useMemo(
     () =>
@@ -454,7 +518,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     [filteredCaptures, mergedCaptures, selectedRel]
   );
 
-  // Sync note drafts when switching screenshots
+  // Sync note drafts & video state when switching captures
   useEffect(() => {
     setSelectedAnnId(null);
     setConfirmDeleteRel(null);
@@ -462,6 +526,11 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     setFitMode(true);
     setCompareMode('off');
     setSwipePct(50);
+    setVideoPlaying(false);
+    setVideoTime(0);
+    setVideoDuration(0);
+    setVideoRate(1);
+    setNaturalSize({ w: 0, h: 0 });
     setWholeNoteDraft(selected?.review.note || '');
     const map: Record<string, string> = {};
     for (const a of selected?.review.annotations || []) {
@@ -469,6 +538,79 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     }
     setAnnNoteDrafts(map);
   }, [selected?.rel]);
+
+  const isSelectedVideo = selected?.mediaType === 'video';
+
+  const seekVideoTo = useCallback((tSec: number, pauseAfter = true) => {
+    const v = videoRef.current;
+    if (!v) return;
+    const clamped = Math.max(0, Math.min(v.duration || tSec, tSec));
+    v.currentTime = clamped;
+    setVideoTime(clamped);
+    if (pauseAfter && !v.paused) {
+      v.pause();
+      setVideoPlaying(false);
+    }
+  }, []);
+
+  const toggleVideoPlay = useCallback(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (v.paused) {
+      void v.play().catch(() => {});
+    } else {
+      v.pause();
+    }
+  }, []);
+
+  const stepVideoFrames = useCallback(
+    (deltaFrames: number) => {
+      const v = videoRef.current;
+      if (!v) return;
+      const fps = selected?.meta?.fps && selected.meta.fps > 0 ? selected.meta.fps : 30;
+      seekVideoTo(v.currentTime + deltaFrames / fps, true);
+    },
+    [selected?.meta?.fps, seekVideoTo]
+  );
+
+  const handleImportMediaFiles = useCallback(
+    async (fileList: FileList | File[]) => {
+      const files = Array.from(fileList);
+      if (files.length === 0) return;
+      setUploadingMedia(true);
+      let lastRel = '';
+      let importedCount = 0;
+      try {
+        for (const file of files) {
+          const buf = await file.arrayBuffer();
+          const resp = await fetch('/api/captures/ingest-media', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/octet-stream',
+              'X-Mise-Filename': file.name,
+              ...(activeSession ? { 'X-Mise-Session': activeSession } : {}),
+            },
+            body: buf,
+          });
+          if (resp.ok) {
+            const data = (await resp.json()) as { rel?: string };
+            if (data.rel) lastRel = data.rel;
+            importedCount += 1;
+          } else {
+            const err = (await resp.json().catch(() => ({}))) as { error?: string };
+            showBanner(err.error || `Failed to import ${file.name}`);
+          }
+        }
+        if (importedCount > 0) {
+          showBanner(`Imported ${importedCount} capture${importedCount === 1 ? '' : 's'}`);
+          await fetchCaptures(lastRel || undefined);
+        }
+      } finally {
+        setUploadingMedia(false);
+      }
+    },
+    [activeSession, fetchCaptures, showBanner]
+  );
 
   const suggestedAfterRel = useMemo(() => {
     if (!selected) return '';
@@ -631,7 +773,12 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
       if (isEditing) return;
 
       if (e.code === 'Space' && !e.repeat) {
-        setSpaceDown(true);
+        if (isSelectedVideo) {
+          e.preventDefault();
+          toggleVideoPlay();
+        } else {
+          setSpaceDown(true);
+        }
       }
 
       if (!e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -663,6 +810,8 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     bevyApi.connected,
     handleSnap,
     showBanner,
+    isSelectedVideo,
+    toggleVideoPlay,
   ]);
 
   const stepSelection = useCallback(
@@ -696,7 +845,13 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
       x: () => setTool('crop'),
       h: () => setTool('pan'),
       f: () => {
-        if (selected) setLightboxOpen((v) => !v);
+        if (selected && !isSelectedVideo) setLightboxOpen((v) => !v);
+      },
+      ',': () => {
+        if (isSelectedVideo) stepVideoFrames(-1);
+      },
+      '.': () => {
+        if (isSelectedVideo) stepVideoFrames(1);
       },
       '/': () => searchRef.current?.focus(),
     },
@@ -720,7 +875,13 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
       crop: CaptureCropRect,
       existingAnn?: CaptureAnnotation
     ) => {
-      const cropPngBase64 = renderCropToPngBase64(imgRef.current, crop);
+      const mediaSource = selected?.mediaType === 'video' ? videoRef.current : imgRef.current;
+      const cropPngBase64 = renderCropToPngBase64(mediaSource, crop);
+      const timestampSec =
+        selected?.mediaType === 'video'
+          ? existingAnn?.timestamp_sec ??
+            (videoRef.current ? Math.round(videoRef.current.currentTime * 100) / 100 : undefined)
+          : existingAnn?.timestamp_sec;
       const { worldPos, nearbyEntities } = projectCropContext(
         crop,
         selected?.meta || null,
@@ -732,11 +893,13 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
           ? {
               ...existingAnn,
               crop,
+              ...(typeof timestampSec === 'number' ? { timestamp_sec: timestampSec } : {}),
               world_pos: worldPos,
               nearby_entities: nearbyEntities,
             }
           : {
               crop,
+              ...(typeof timestampSec === 'number' ? { timestamp_sec: timestampSec } : {}),
               category: 'visual',
               tags: [],
               note: '',
@@ -757,7 +920,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         }
       }
     },
-    [ledgerApi, selected?.meta, naturalSize]
+    [ledgerApi, selected?.meta, selected?.mediaType, naturalSize]
   );
 
   // Stage pointer handlers (Pan & Draw/Move/Resize Crop)
@@ -776,6 +939,10 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     if (e.button !== 0 || !selected) return;
     const pt = getNormCoords(e.clientX, e.clientY);
     if (!pt) return;
+    if (selected.mediaType === 'video' && videoRef.current && !videoRef.current.paused) {
+      videoRef.current.pause();
+      setVideoPlaying(false);
+    }
     e.preventDefault();
     setDragAction({ kind: 'new', startX: pt.x, startY: pt.y, curX: pt.x, curY: pt.y });
   };
@@ -968,9 +1135,54 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     });
   }, []);
 
+  const videoCount = useMemo(
+    () => mergedCaptures.filter((c) => c.mediaType === 'video').length,
+    [mergedCaptures]
+  );
+
   // LEFT FILMSTRIP
   const leftPanel = (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        height: '100%',
+        position: 'relative',
+        outline: dragOverMedia ? '2px dashed var(--accent)' : 'none',
+        outlineOffset: -3,
+      }}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) {
+          e.preventDefault();
+          setDragOverMedia(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setDragOverMedia(false);
+        }
+      }}
+      onDrop={(e) => {
+        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          e.preventDefault();
+          setDragOverMedia(false);
+          void handleImportMediaFiles(e.dataTransfer.files);
+        }
+      }}
+    >
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept=".png,.jpg,.jpeg,.webp,.mp4,.webm,.mov,image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            void handleImportMediaFiles(e.target.files);
+            e.target.value = '';
+          }
+        }}
+      />
       <div
         style={{
           padding: 10,
@@ -988,7 +1200,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
             title={
               bevyApi.connected
                 ? `Capture live frame (${formatKeyCodeLabel(config.capture.silentHotkey)})`
-                : 'Press Play in top bar to capture live frames'
+                : 'Press Play in top bar (or Unity Play Mode with MiseBridge.cs) to capture live frames'
             }
             style={{ flex: 1, justifyContent: 'center', fontSize: 12 }}
           >
@@ -1037,17 +1249,54 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
             </button>
           ))}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-          <button
-            type="button"
-            className="ghost"
-            data-testid="captures-new-session-btn"
-            onClick={() => void handleNewSession()}
-            title="Start a fresh capture session folder inside docs/captures/"
-            style={{ fontSize: 11, padding: '3px 7px' }}
-          >
-            + New Session
-          </button>
+
+        {videoCount > 0 && (
+          <div style={{ display: 'flex', gap: 4 }}>
+            {(
+              [
+                ['all', 'All Media'],
+                ['image', `Images (${mergedCaptures.length - videoCount})`],
+                ['video', `Videos (${videoCount})`],
+              ] as Array<[MediaFilterMode, string]>
+            ).map(([mMode, mLabel]) => (
+              <button
+                key={mMode}
+                type="button"
+                data-testid={`captures-media-filter-${mMode}`}
+                className={mediaFilter === mMode ? 'active' : 'ghost'}
+                onClick={() => setMediaFilter(mMode)}
+                style={{ flex: 1, justifyContent: 'center', padding: '2px 4px', fontSize: 10.5 }}
+              >
+                {mLabel}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <button
+              type="button"
+              className="ghost"
+              data-testid="captures-import-media-btn"
+              disabled={uploadingMedia}
+              onClick={() => fileInputRef.current?.click()}
+              title="Import screenshot (.png/.jpg/.webp) or playtest video clip (.mp4/.webm/.mov)"
+              style={{ fontSize: 11, padding: '3px 7px' }}
+            >
+              {uploadingMedia ? 'Importing…' : '+ Import Media'}
+            </button>
+            <button
+              type="button"
+              className="ghost"
+              data-testid="captures-new-session-btn"
+              onClick={() => void handleNewSession()}
+              title="Start a fresh capture session folder inside docs/captures/"
+              style={{ fontSize: 11, padding: '3px 7px' }}
+            >
+              + Session
+            </button>
+          </div>
           {(archivedSessionCount > 0 || showArchived) && (
             <button
               type="button"
@@ -1271,13 +1520,50 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                           border: '1px solid var(--border-subtle)',
                         }}
                       >
-                        <img
-                          src={captureFileUrl(cap.rel, cap.mtimeMs)}
-                          alt={cap.name}
-                          className="pixelated"
-                          loading="lazy"
-                          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                        />
+                        {cap.mediaType === 'video' ? (
+                          <div
+                            style={{
+                              width: '100%',
+                              height: '100%',
+                              position: 'relative',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              background: '#171615',
+                            }}
+                          >
+                            <video
+                              src={captureFileUrl(cap.rel, cap.mtimeMs)}
+                              muted
+                              preload="metadata"
+                              playsInline
+                              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', pointerEvents: 'none' }}
+                            />
+                            <span
+                              style={{
+                                position: 'absolute',
+                                bottom: 4,
+                                right: 4,
+                                fontSize: 9.5,
+                                fontWeight: 700,
+                                padding: '1px 6px',
+                                borderRadius: 4,
+                                background: 'rgba(20, 19, 18, 0.88)',
+                                color: '#efeae2',
+                              }}
+                            >
+                              ▶ VIDEO{typeof cap.meta?.duration_sec === 'number' ? ` · ${formatTimecode(cap.meta.duration_sec).slice(0, 5)}` : ''}
+                            </span>
+                          </div>
+                        ) : (
+                          <img
+                            src={captureFileUrl(cap.rel, cap.mtimeMs)}
+                            alt={cap.name}
+                            className="pixelated"
+                            loading="lazy"
+                            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                          />
+                        )}
                         <span
                           style={{
                             position: 'absolute',
@@ -1411,7 +1697,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
             Crisp
           </button>
 
-          {selected && (mergedCaptures.length > 1 || Boolean(suggestedAfterRel)) && (
+          {selected && !isSelectedVideo && (mergedCaptures.length > 1 || Boolean(suggestedAfterRel)) && (
             <>
               <span style={{ width: 1, height: 15, background: 'var(--border-subtle)', margin: '0 2px', flexShrink: 0 }} />
               <button
@@ -1908,35 +2194,65 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
             );
           })()
         ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, maxWidth: '100%', maxHeight: '100%' }}>
           <div
             ref={imgFrameRef}
-            data-testid="capture-stage-img"
+            data-testid={isSelectedVideo ? 'capture-stage-video' : 'capture-stage-img'}
             style={{
               position: 'relative',
               transform: `translate(${pan.x}px, ${pan.y}px)`,
-              width: naturalSize.w ? Math.round(naturalSize.w * effectiveScale) : 'auto',
-              height: naturalSize.h ? Math.round(naturalSize.h * effectiveScale) : 'auto',
+              width: naturalSize.w ? Math.round(naturalSize.w * effectiveScale) : isSelectedVideo ? Math.min(720, stageSize.w - 40) : 'auto',
+              height: naturalSize.h ? Math.round(naturalSize.h * effectiveScale) : isSelectedVideo ? Math.min(405, stageSize.h - 110) : 'auto',
               boxShadow: 'var(--shadow-popover)',
               flexShrink: 0,
+              background: isSelectedVideo ? '#0e0d0c' : undefined,
             }}
           >
-            <img
-              ref={imgRef}
-              src={imgUrl}
-              alt={selected.name}
-              draggable={false}
-              className={pixelCrisp ? 'pixelated' : ''}
-              onLoad={(e) => {
-                const el = e.currentTarget;
-                setNaturalSize({ w: el.naturalWidth, h: el.naturalHeight });
-              }}
-              style={{
-                display: 'block',
-                width: '100%',
-                height: '100%',
-                pointerEvents: 'none',
-              }}
-            />
+            {isSelectedVideo ? (
+              <video
+                ref={videoRef}
+                key={selected.rel}
+                src={imgUrl}
+                preload="metadata"
+                playsInline
+                onLoadedMetadata={(e) => {
+                  const el = e.currentTarget;
+                  if (el.videoWidth > 0 && el.videoHeight > 0) {
+                    setNaturalSize({ w: el.videoWidth, h: el.videoHeight });
+                  }
+                  if (Number.isFinite(el.duration)) setVideoDuration(el.duration);
+                  el.playbackRate = videoRate;
+                }}
+                onTimeUpdate={(e) => setVideoTime(e.currentTarget.currentTime)}
+                onPlay={() => setVideoPlaying(true)}
+                onPause={() => setVideoPlaying(false)}
+                onEnded={() => setVideoPlaying(false)}
+                style={{
+                  display: 'block',
+                  width: '100%',
+                  height: '100%',
+                  pointerEvents: 'none',
+                }}
+              />
+            ) : (
+              <img
+                ref={imgRef}
+                src={imgUrl}
+                alt={selected.name}
+                draggable={false}
+                className={pixelCrisp ? 'pixelated' : ''}
+                onLoad={(e) => {
+                  const el = e.currentTarget;
+                  setNaturalSize({ w: el.naturalWidth, h: el.naturalHeight });
+                }}
+                style={{
+                  display: 'block',
+                  width: '100%',
+                  height: '100%',
+                  pointerEvents: 'none',
+                }}
+              />
+            )}
 
             {/* Existing Crop Boxes Overlay */}
             {showBoxes &&
@@ -2005,7 +2321,9 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                         pointerEvents: 'none',
                       }}
                     >
-                      {ann.label} {ann.category}
+                      {ann.label}
+                      {typeof ann.timestamp_sec === 'number' ? ` · ${formatTimecode(ann.timestamp_sec)}` : ''}{' '}
+                      {ann.category}
                     </span>
 
                     {/* 4 Corner Resize Handles when selected */}
@@ -2104,10 +2422,144 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
               </>
             )}
           </div>
+
+          {/* Video Transport, Frame Stepper & Annotated Scrubber */}
+          {isSelectedVideo && (
+            <div
+              data-testid="capture-video-transport"
+              onMouseDown={(e) => e.stopPropagation()}
+              style={{
+                width: '100%',
+                maxWidth: 740,
+                padding: '9px 12px',
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border-subtle)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                zIndex: 25,
+              }}
+            >
+              {/* Scrubber with clickable annotation timestamp pins */}
+              <div
+                style={{ position: 'relative', height: 18, display: 'flex', alignItems: 'center', cursor: 'pointer' }}
+                onClick={(e) => {
+                  if (videoDuration <= 0) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const pct = clamp01((e.clientX - rect.left) / rect.width);
+                  seekVideoTo(pct * videoDuration, false);
+                }}
+              >
+                <div
+                  style={{
+                    width: '100%',
+                    height: 5,
+                    borderRadius: 99,
+                    background: 'var(--bg-input)',
+                    border: '1px solid var(--border-subtle)',
+                    position: 'relative',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${videoDuration > 0 ? clamp01(videoTime / videoDuration) * 100 : 0}%`,
+                      height: '100%',
+                      borderRadius: 99,
+                      background: 'var(--accent)',
+                    }}
+                  />
+                  {videoDuration > 0 &&
+                    annotations
+                      .filter((a) => typeof a.timestamp_sec === 'number')
+                      .map((a) => {
+                        const pct = clamp01((a.timestamp_sec || 0) / videoDuration) * 100;
+                        return (
+                          <button
+                            key={a.id}
+                            type="button"
+                            title={`${a.label} @ ${formatTimecode(a.timestamp_sec || 0)} — ${a.note || a.category}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedAnnId(a.id);
+                              seekVideoTo(a.timestamp_sec || 0, true);
+                            }}
+                            style={{
+                              position: 'absolute',
+                              left: `${pct}%`,
+                              top: '50%',
+                              transform: 'translate(-50%, -50%)',
+                              width: 11,
+                              height: 11,
+                              padding: 0,
+                              borderRadius: 99,
+                              border: '2px solid var(--bg-elevated)',
+                              background: a.status === 'resolved' ? 'var(--status-approved)' : 'var(--accent)',
+                            }}
+                          />
+                        );
+                      })}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <button
+                    type="button"
+                    data-testid="capture-video-play-btn"
+                    onClick={toggleVideoPlay}
+                    style={{ padding: '3px 9px', fontSize: 11.5 }}
+                  >
+                    {videoPlaying ? '❚❚ Pause' : '▶ Play'}
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost"
+                    title="Step back 1 frame (,)"
+                    onClick={() => stepVideoFrames(-1)}
+                    style={{ padding: '3px 7px', fontSize: 11 }}
+                  >
+                    ◀ -1f
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost"
+                    title="Step forward 1 frame (.)"
+                    onClick={() => stepVideoFrames(1)}
+                    style={{ padding: '3px 7px', fontSize: 11 }}
+                  >
+                    +1f ▶
+                  </button>
+                  <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginLeft: 4 }}>
+                    {formatTimecode(videoTime)} / {formatTimecode(videoDuration || selected.meta?.duration_sec || 0)}
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>Speed:</span>
+                  {[0.25, 0.5, 1].map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      className={videoRate === r ? 'active' : 'ghost'}
+                      onClick={() => {
+                        setVideoRate(r);
+                        if (videoRef.current) videoRef.current.playbackRate = r;
+                      }}
+                      style={{ padding: '2px 6px', fontSize: 10.5 }}
+                    >
+                      {r}×
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+          </div>
         )}
 
         {/* Subtle Bottom Instruction Pill */}
-        {selected && (
+        {selected && !isSelectedVideo && (
           <div
             style={{
               position: 'absolute',
@@ -2191,61 +2643,109 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
           )}
         </div>
 
-        {/* Engine Metadata Chips (when .meta.json is present) */}
-        {selected.meta && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-            {(selected.meta.level_id || selected.meta.scene) && (
-              <span className="pill pill-unreviewed">
-                Scene: {selected.meta.level_id || selected.meta.scene}
-                {selected.meta.room_id ? ` / ${selected.meta.room_id}` : ''}
-              </span>
-            )}
-            {is3DCameraMeta(selected.meta.camera) ? (
-              <span className="pill pill-unreviewed mono">
-                Cam3D ({selected.meta.camera!.position!.map((n) => Number(n).toFixed(1)).join(', ')})
-                {typeof selected.meta.camera!.fov === 'number' ? ` · FOV ${Math.round(selected.meta.camera!.fov)}°` : ''}
-              </span>
-            ) : (() => {
-              const cam2d = extract2DCameraMeta(selected.meta.camera);
-              if (!cam2d) return null;
-              return (
-                <span className="pill pill-unreviewed mono">
-                  Cam2D ({Math.round(cam2d.x)}, {Math.round(cam2d.y)})
-                  {` ×${cam2d.zoom.toFixed(2)}`}
-                </span>
-              );
-            })()}
-            {selected.meta.player &&
-              (typeof selected.meta.player.hp === 'number' || Array.isArray(selected.meta.player.world_pos)) && (
-                <span className="pill pill-unreviewed">
-                  {typeof selected.meta.player.hp === 'number' && typeof selected.meta.player.max_hp === 'number'
-                    ? `HP ${Math.round(selected.meta.player.hp)}/${Math.round(selected.meta.player.max_hp)}`
-                    : ''}
-                  {selected.meta.player.weapon
-                    ? `${typeof selected.meta.player.hp === 'number' ? ' · ' : ''}${selected.meta.player.weapon}`
-                    : ''}
-                  {!selected.meta.player.weapon &&
-                  typeof selected.meta.player.hp !== 'number' &&
-                  Array.isArray(selected.meta.player.world_pos)
-                    ? `Player (${selected.meta.player.world_pos.map((n) => Number(n).toFixed(1)).join(', ')})`
-                    : ''}
+        {/* Structured Capture Metadata Card (when .meta.json is present) */}
+        {selected.meta && (() => {
+          const m = selected.meta!;
+          const cam3dPos = extract3DCameraPos(m.camera);
+          const cam2d = extract2DCameraMeta(m.camera);
+          const playerPos = extractPlayerPosLabel(m.player);
+          const sceneLabel = [m.scene || m.level_id, m.room_id].filter(Boolean).join(' / ');
+          const extraEntries = m.extra ? Object.entries(m.extra).slice(0, 6) : [];
+          const rows: Array<{ k: string; v: string }> = [];
+          if (m.engine) rows.push({ k: 'Engine', v: m.engine });
+          if (sceneLabel) rows.push({ k: 'Scene', v: sceneLabel });
+          if (cam3dPos) {
+            rows.push({
+              k: 'Camera 3D',
+              v: `(${cam3dPos.map((n) => n.toFixed(1)).join(', ')})${typeof m.camera?.fov === 'number' ? ` · FOV ${Math.round(m.camera.fov)}°` : ''}`,
+            });
+          } else if (cam2d) {
+            rows.push({
+              k: 'Camera 2D',
+              v: `(${Math.round(cam2d.x)}, ${Math.round(cam2d.y)}) · ×${cam2d.zoom.toFixed(2)}`,
+            });
+          }
+          if (m.player) {
+            const parts: string[] = [];
+            if (playerPos) parts.push(playerPos);
+            if (typeof m.player.hp === 'number' && typeof m.player.max_hp === 'number') {
+              parts.push(`HP ${Math.round(m.player.hp)}/${Math.round(m.player.max_hp)}`);
+            }
+            if (m.player.weapon) parts.push(String(m.player.weapon));
+            if (m.player.state) parts.push(String(m.player.state));
+            if (parts.length > 0) rows.push({ k: 'Player', v: parts.join(' · ') });
+          }
+          if (m.viewport?.width && m.viewport?.height) {
+            rows.push({ k: 'Viewport', v: `${m.viewport.width}×${m.viewport.height}` });
+          }
+          if (Array.isArray(m.entities) && m.entities.length > 0) {
+            rows.push({ k: 'Entities', v: `${m.entities.length} tracked` });
+          }
+          if (extraEntries.length > 0) {
+            rows.push({
+              k: 'Context',
+              v: extraEntries.map(([ek, ev]) => `${ek}=${formatMetaExtraValue(ev)}`).join(' · '),
+            });
+          }
+          if (m.source && m.source !== 'unknown') {
+            rows.push({
+              k: 'Captured',
+              v: `${m.source}${m.paused_on_capture ? ' (paused)' : ''}${typeof m.fps === 'number' ? ` · ${Math.round(m.fps)}fps` : ''}`,
+            });
+          }
+
+          return (
+            <div
+              data-testid="capture-metadata-card"
+              style={{
+                padding: '9px 10px',
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border-subtle)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                <span className="section-heading">Capture Metadata</span>
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => {
+                    void copyClipboardText(JSON.stringify(m, null, 2));
+                    setMetaCopied(true);
+                    window.setTimeout(() => setMetaCopied(false), 1600);
+                  }}
+                  style={{ fontSize: 10.5, padding: '1px 6px' }}
+                >
+                  {metaCopied ? 'Copied ✓' : 'Copy JSON'}
+                </button>
+              </div>
+              {rows.length > 0 && (
+                <div style={{ display: 'grid', gridTemplateColumns: '76px minmax(0, 1fr)', gap: '4px 8px', fontSize: 11.5 }}>
+                  {rows.map((r) => (
+                    <React.Fragment key={r.k}>
+                      <span style={{ color: 'var(--text-muted)' }}>{r.k}</span>
+                      <span className="mono" style={{ fontSize: 11, color: 'var(--text-primary)', wordBreak: 'break-word' }}>
+                        {r.v}
+                      </span>
+                    </React.Fragment>
+                  ))}
+                </div>
+              )}
+              {m.repro && (
+                <span
+                  data-testid="capture-repro-pill"
+                  className="pill pill-unreviewed"
+                  style={{ alignSelf: 'flex-start', marginTop: 2 }}
+                >
+                  Repro State{m.repro.seed !== undefined ? ` · seed ${m.repro.seed}` : ''}
                 </span>
               )}
-            {selected.meta.repro && (
-              <span
-                data-testid="capture-repro-pill"
-                className="pill"
-                style={{
-                  background: 'rgba(88, 209, 235, 0.16)',
-                  color: 'var(--accent-cyan)',
-                  borderColor: 'rgba(88, 209, 235, 0.4)',
-                }}
-              >
-                Repro State{selected.meta.repro.seed !== undefined ? ` · seed ${selected.meta.repro.seed}` : ''}
-              </span>
-            )}
-          </div>
-        )}
+            </div>
+          );
+        })()}
 
         {selected.meta?.repro && (
           <div
@@ -2320,7 +2820,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>
-            Screenshot Verdict
+            {isSelectedVideo ? 'Video Verdict' : 'Screenshot Verdict'}
           </span>
           <span className={`pill pill-${selected.review.status}`}>{selected.review.status}</span>
         </div>
@@ -2354,7 +2854,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
               void ledgerApi.setCaptureVerdict({ rel: selected.rel, note: wholeNoteDraft });
             }
           }}
-          placeholder="Optional note for the whole screenshot…"
+          placeholder={isSelectedVideo ? 'Optional note for the whole video clip…' : 'Optional note for the whole screenshot…'}
           style={{ width: '100%', fontSize: 12, resize: 'vertical' }}
         />
       </div>
@@ -2439,7 +2939,12 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                 key={ann.id}
                 onMouseEnter={() => setHoveredAnnId(ann.id)}
                 onMouseLeave={() => setHoveredAnnId((cur) => (cur === ann.id ? null : cur))}
-                onClick={() => setSelectedAnnId(ann.id)}
+                onClick={() => {
+                  setSelectedAnnId(ann.id);
+                  if (isSelectedVideo && typeof ann.timestamp_sec === 'number') {
+                    seekVideoTo(ann.timestamp_sec, true);
+                  }
+                }}
                 onContextMenu={(e) => {
                   setSelectedAnnId(ann.id);
                   const nextStatus = ann.status === 'open' ? 'resolved' : 'open';
@@ -2508,6 +3013,11 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                     >
                       {ann.label}
                     </span>
+                    {typeof ann.timestamp_sec === 'number' && (
+                      <span className="pill pill-unreviewed mono" style={{ fontSize: 10, padding: '0px 5px' }}>
+                        @ {formatTimecode(ann.timestamp_sec)}
+                      </span>
+                    )}
                     <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
                       {naturalSize.w ? `${pxW}×${pxH}px` : `${Math.round(ann.crop.w * 100)}%×${Math.round(ann.crop.h * 100)}%`}
                     </span>

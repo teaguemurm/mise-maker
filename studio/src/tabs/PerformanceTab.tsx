@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import {
   DeltaBadge,
@@ -6,6 +6,7 @@ import {
   ScatterPlot,
   SortableTable,
 } from '../design/DataCharts.tsx';
+import { Disclosure } from '../design/Disclosure.tsx';
 import { MiseMascot } from '../design/MiseMascot.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { VerdictPanel } from '../design/VerdictPanel.tsx';
@@ -40,7 +41,7 @@ import type {
 } from '../shared/types.ts';
 import type { StudioTabContext } from './registry.ts';
 
-type SubView = 'overview' | 'where' | 'live' | 'budgets' | 'compare';
+type SubView = 'overview' | 'live' | 'budgets' | 'compare';
 type TimelineMode = 'status' | 'phases';
 
 interface SelectedPerfTarget {
@@ -79,7 +80,7 @@ function severityColor(sev: 'critical' | 'warn' | 'info' | 'ok'): string {
   if (sev === 'critical') return 'var(--status-redo)';
   if (sev === 'warn') return 'var(--status-edit)';
   if (sev === 'ok') return 'var(--status-approved)';
-  return 'var(--accent-cyan)';
+  return 'var(--text-secondary)';
 }
 
 const FrameTimelineChart: React.FC<{
@@ -378,12 +379,21 @@ const FrameTimelineChart: React.FC<{
   );
 };
 
-const ProcessSparkline: React.FC<{ samples: ProcessPerfSample[] }> = ({ samples }) => {
+const ProcessSparkline: React.FC<{ samples: ProcessPerfSample[]; isEditorManaged?: boolean }> = ({
+  samples,
+  isEditorManaged = false,
+}) => {
   const valid = samples.filter((s) => typeof s.rss_mb === 'number' && s.rss_mb !== null);
   if (valid.length < 2) {
     return (
       <div style={{ padding: 12, color: 'var(--text-muted)', fontSize: 11.5 }}>
-        Waiting for process samples… Click <strong>▶ Play</strong> in the top bar to monitor live RSS &amp; CPU.
+        {isEditorManaged ? (
+          'Play Mode runs inside your engine editor — frame timings, phases & draw calls stream above via MiseBridge.cs.'
+        ) : (
+          <>
+            Waiting for process samples… Click <strong>▶ Play</strong> in the top bar to monitor live RSS &amp; CPU.
+          </>
+        )}
       </div>
     );
   }
@@ -440,7 +450,12 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
   const [activeFile, setActiveFile] = useState('');
   const [baselineFile, setBaselineFile] = useState('');
   const [snapshots, setSnapshots] = useState<Record<string, PerfRunSnapshot>>({});
-  const [subView, setSubView] = useState<SubView>('overview');
+  const [subView, setSubViewState] = useState<SubView>('overview');
+  const userPickedSubViewRef = useRef(false);
+  const setSubView = useCallback((next: SubView) => {
+    userPickedSubViewRef.current = true;
+    setSubViewState(next);
+  }, []);
   const [targetFpsOverride, setTargetFpsOverride] = useState<number | undefined>(undefined);
   const [timelineMode, setTimelineMode] = useState<TimelineMode>('phases');
   const [selectedFrameIndex, setSelectedFrameIndex] = useState<number | null>(null);
@@ -501,6 +516,15 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
         if (prev && list.some((r) => r.file === prev)) return prev;
         return list.length >= 2 ? list[1].file : '';
       });
+      // Smart first-run landing: when no snapshots exist yet and no live frames are buffered,
+      // open zero-setup Asset Budgets so users immediately see actionable data.
+      if (!userPickedSubViewRef.current) {
+        if (list.length === 0 && (json.live?.frame_count || 0) === 0) {
+          setSubViewState('budgets');
+        } else if (list.length === 0 && (json.live?.frame_count || 0) > 0) {
+          setSubViewState('live');
+        }
+      }
     } finally {
       setLoaded(true);
     }
@@ -888,94 +912,57 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
   );
 
   // =========================================================================
-  // Left Sidebar
+  // Left Sidebar (Live status strip + Benchmark + Recorded Runs — no duplicate nav)
   // =========================================================================
   const leftPane = (
     <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 12, height: '100%', overflowY: 'auto' }}>
-      {/* Live Stream & Process Mini Card */}
+      {/* Compact Live Stream Strip */}
       <div
-        onClick={() => setSubView('live')}
         style={{
-          padding: '9px 10px',
+          padding: '8px 10px',
           borderRadius: 'var(--radius-sm)',
-          background: subView === 'live' ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-          border: `1px solid ${subView === 'live' ? 'var(--accent-border)' : 'var(--border-subtle)'}`,
-          cursor: 'pointer',
+          background: 'var(--bg-elevated)',
+          border: '1px solid var(--border-subtle)',
           display: 'flex',
-          flexDirection: 'column',
-          gap: 4,
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 6,
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-          <strong style={{ fontSize: 12 }}>Live Monitor</strong>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
           <span
-            className="mono"
             style={{
-              fontSize: 10.5,
-              color:
+              width: 7,
+              height: 7,
+              borderRadius: 99,
+              flexShrink: 0,
+              background:
                 (liveBrief?.frame_count || 0) > 0
                   ? 'var(--status-approved)'
                   : latestProc?.running
-                    ? 'var(--accent-cyan)'
+                    ? 'var(--accent)'
                     : 'var(--text-muted)',
             }}
-          >
-            {(liveBrief?.frame_count || 0) > 0
-              ? `${liveBrief!.frame_count}f · P95 ${liveBrief!.p95_ms}ms`
-              : latestProc?.running
-                ? 'Process running'
-                : 'Idle'}
-          </span>
+          />
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 11.5, fontWeight: 600 }}>Live Stream</div>
+            <div className="mono" style={{ fontSize: 10, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {(liveBrief?.frame_count || 0) > 0
+                ? `${liveBrief!.frame_count}f · P95 ${liveBrief!.p95_ms}ms`
+                : latestProc?.running
+                  ? 'Process running'
+                  : 'Idle'}
+            </div>
+          </div>
         </div>
-        <div className="mono" style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
-          {latestProc?.running && latestProc.rss_mb !== null
-            ? `${latestProc.isWebProcess ? 'Server' : 'Game'} RSS ${latestProc.rss_mb} MB · CPU ${latestProc.cpu_pct ?? 0}%`
-            : 'Stream frames via /api/perf/ingest'}
-        </div>
-      </div>
-
-      {/* Zero-Setup Asset Budget Mini Card */}
-      <div
-        onClick={() => setSubView('budgets')}
-        style={{
-          padding: '9px 10px',
-          borderRadius: 'var(--radius-sm)',
-          background: subView === 'budgets' ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-          border: `1px solid ${subView === 'budgets' ? 'var(--accent-border)' : 'var(--border-subtle)'}`,
-          cursor: 'pointer',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 4,
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-          <strong style={{ fontSize: 12 }}>Asset Budgets</strong>
-          {budgets && (
-            <span
-              className="mono"
-              style={{
-                fontSize: 10.5,
-                color:
-                  budgets.totals.critical_count > 0
-                    ? 'var(--status-redo)'
-                    : budgets.totals.warn_count > 0
-                      ? 'var(--status-edit)'
-                      : 'var(--status-approved)',
-              }}
-            >
-              {budgets.totals.critical_count + budgets.totals.warn_count > 0
-                ? `${budgets.totals.critical_count + budgets.totals.warn_count} flagged`
-                : 'Clean'}
-            </span>
-          )}
-        </div>
-        <div className="mono" style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
-          {budgets
-            ? `${budgets.totals.count} assets · VRAM ${fmtBytes(budgets.totals.vram_bytes)} · Disk ${fmtBytes(budgets.totals.disk_bytes)}`
-            : budgetsLoading
-              ? 'Scanning assets…'
-              : 'No assets scanned'}
-        </div>
+        <button
+          type="button"
+          className={subView === 'live' ? 'active' : 'ghost'}
+          style={{ fontSize: 10.5, padding: '2px 7px', flexShrink: 0 }}
+          onClick={() => setSubView('live')}
+        >
+          Open →
+        </button>
       </div>
 
       {/* Benchmark Runner (when configured) */}
@@ -1018,15 +1005,15 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
           >
             {runningBench ? 'Running Benchmark…' : '▶ Run Benchmark'}
           </button>
-          {benchMsg && <div className="mono" style={{ fontSize: 10.5, color: 'var(--accent-cyan)' }}>{benchMsg}</div>}
+          {benchMsg && <div className="mono" style={{ fontSize: 10.5, color: 'var(--status-approved)' }}>{benchMsg}</div>}
         </div>
       )}
 
-      {/* Recorded Snapshots List */}
+      {/* Recorded Runs List */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span className="section-heading">
-            Snapshots ({runs.length})
+            Recorded Runs ({runs.length})
           </span>
           {runs.length > 0 && (
             <button
@@ -1041,7 +1028,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
 
         {runs.length === 0 ? (
           <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45, padding: '4px 2px' }}>
-            No snapshots in <span className="mono">docs/perf/</span> yet. Stream live telemetry or run a benchmark to record one.
+            No recorded runs in <span className="mono">docs/perf/</span> yet. Stream frames in <strong>Live Playtest</strong> and click <strong>Save Snapshot</strong>, or inspect zero-setup <strong>Asset Budgets</strong>.
           </div>
         ) : (
           runs.map((r) => {
@@ -1049,6 +1036,18 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
             const isBase = r.file === baselineFile;
             const budgetMs = 1000 / (r.target_fps || 60);
             const hitchMs = Math.max(25, budgetMs * 1.5);
+            const healthLabel =
+              r.hitch_count > 0
+                ? `${r.hitch_count} hitch${r.hitch_count === 1 ? '' : 'es'}`
+                : r.p95_ms > budgetMs
+                  ? 'Over budget'
+                  : 'Smooth';
+            const healthColor =
+              r.hitch_count > 0
+                ? 'var(--status-redo)'
+                : r.p95_ms > budgetMs
+                  ? 'var(--status-edit)'
+                  : 'var(--status-approved)';
             return (
               <div
                 key={r.file}
@@ -1062,7 +1061,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                     [
                       {
                         id: 'set-active',
-                        label: 'View as Active Snapshot',
+                        label: 'View as Active Run',
                         checked: isActive,
                         onSelect: () => {
                           setActiveFile(r.file);
@@ -1098,13 +1097,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                   padding: '8px 9px',
                   borderRadius: 'var(--radius-sm)',
                   background: isActive ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                  border: `1px solid ${
-                    isActive
-                      ? 'var(--accent-border)'
-                      : isBase
-                        ? 'rgba(88, 209, 235, 0.45)'
-                        : 'var(--border-subtle)'
-                  }`,
+                  border: `1px solid ${isActive ? 'var(--accent-border)' : 'var(--border-subtle)'}`,
                   cursor: 'pointer',
                   display: 'flex',
                   flexDirection: 'column',
@@ -1118,70 +1111,40 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                   <span
                     className="mono"
                     style={{
-                      fontSize: 10.5,
+                      fontSize: 10,
                       fontWeight: 600,
-                      color: budgetColor(r.p95_ms, budgetMs, hitchMs),
+                      color: healthColor,
                       flexShrink: 0,
                     }}
                   >
-                    P95 {r.p95_ms.toFixed(1)}ms
+                    {healthLabel}
                   </span>
                 </div>
                 <div className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   <span>{r.frame_count}f</span>
                   <span>·</span>
-                  <span>{r.hitch_count} hitches</span>
-                  {r.git?.sha && (
-                    <>
-                      <span>·</span>
-                      <span>{r.git.sha}</span>
-                    </>
-                  )}
-                  {isBase && <span style={{ color: 'var(--accent-cyan)' }}>[baseline]</span>}
+                  <span style={{ color: budgetColor(r.p95_ms, budgetMs, hitchMs) }}>P95 {r.p95_ms.toFixed(1)}ms</span>
+                  {isBase && <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>[Baseline]</span>}
                 </div>
               </div>
             );
           })
         )}
       </div>
-
-      {/* Baseline Selector */}
-      {runs.length >= 2 && (
-        <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 5 }}>
-          <label style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600 }}>Compare Baseline</label>
-          <select
-            value={baselineFile}
-            onChange={(e) => setBaselineFile(e.target.value)}
-            style={{ fontSize: 11.5 }}
-          >
-            <option value="">(None)</option>
-            {runs
-              .filter((r) => r.file !== activeFile)
-              .map((r) => (
-                <option key={r.file} value={r.file}>
-                  {r.label} (P95 {r.p95_ms.toFixed(1)}ms)
-                </option>
-              ))}
-          </select>
-        </div>
-      )}
     </div>
   );
 
   // =========================================================================
-  // Center Main Stage
+  // Center Main Stage (Unified 4-mode navigation)
   // =========================================================================
+  const flaggedBudgetCount = budgets ? budgets.totals.critical_count + budgets.totals.warn_count : 0;
   const subTabs: Array<{ id: SubView; label: string; badge?: string }> = [
-    { id: 'overview', label: 'Overview & Timeline', badge: activeAlerts.length > 0 ? String(activeAlerts.length) : undefined },
-    { id: 'where', label: 'Where & Correlations' },
-    { id: 'live', label: 'Live Monitor', badge: (liveBrief?.frame_count || 0) > 0 ? 'LIVE' : undefined },
+    { id: 'overview', label: 'Frame Runs', badge: runs.length > 0 ? String(runs.length) : undefined },
+    { id: 'live', label: 'Live Playtest', badge: (liveBrief?.frame_count || 0) > 0 ? 'LIVE' : undefined },
     {
       id: 'budgets',
       label: 'Asset Budgets',
-      badge:
-        budgets && budgets.totals.critical_count + budgets.totals.warn_count > 0
-          ? String(budgets.totals.critical_count + budgets.totals.warn_count)
-          : undefined,
+      badge: flaggedBudgetCount > 0 ? `${flaggedBudgetCount} flagged` : undefined,
     },
     { id: 'compare', label: 'Compare', badge: perfDiff ? 'Δ' : undefined },
   ];
@@ -1199,10 +1162,10 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
       }}
     >
       <div>
-        <strong style={{ fontSize: 14 }}>No Runtime Performance Snapshots Yet</strong>
+        <strong style={{ fontSize: 14 }}>No Recorded Frame Runs Yet</strong>
         <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4, lineHeight: 1.5 }}>
-          Zero-setup <strong>Asset Budgets</strong> and managed <strong>Process RSS/CPU</strong> already work today. To capture frame times, phase breakdowns, and hitch spikes, copy one of the agent setup prompts below—or push frame batches to{' '}
-          <span className="mono">POST http://127.0.0.1:4174/api/perf/ingest</span>.
+          <strong>Asset Budgets</strong> already works with zero setup. To record frame-time timelines and hitch spikes, enter play mode with your telemetry probe wired (e.g.{' '}
+          <span className="mono">{config.engine === 'unity' ? 'MiseBridge.cs' : '/api/perf/ingest'}</span>), then click <strong>Save Snapshot</strong> in <strong>Live Playtest</strong>.
         </div>
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -1215,6 +1178,9 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
             {copiedActionId === act.id ? '✓ Copied Prompt' : act.label}
           </button>
         ))}
+        <button className="ghost" onClick={() => setSubView('live')}>
+          Open Live Playtest →
+        </button>
         <button className="ghost" onClick={() => setSubView('budgets')}>
           Open Asset Budgets →
         </button>
@@ -1224,7 +1190,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
 
   const centerPane = (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-      {/* Sub-view Bar */}
+      {/* Unified Top Mode Bar */}
       <div
         style={{
           display: 'flex',
@@ -1241,6 +1207,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
           {subTabs.map((t) => (
             <button
               key={t.id}
+              data-testid={`perf-subtab-${t.id}`}
               className={subView === t.id ? 'active' : 'ghost'}
               onClick={() => setSubView(t.id)}
               style={{ fontSize: 12, padding: '5px 10px', display: 'flex', alignItems: 'center', gap: 6 }}
@@ -1254,8 +1221,9 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                     padding: '1px 5px',
                     borderRadius: 99,
                     background:
-                      t.badge === 'LIVE' ? 'var(--status-approved-soft)' : 'var(--accent-soft)',
-                    color: t.badge === 'LIVE' ? 'var(--status-approved)' : 'var(--accent-text)',
+                      t.badge === 'LIVE' ? 'var(--status-approved-soft)' : 'var(--bg-elevated)',
+                    border: '1px solid var(--border-subtle)',
+                    color: t.badge === 'LIVE' ? 'var(--status-approved)' : 'var(--text-secondary)',
                   }}
                 >
                   {t.badge}
@@ -1264,31 +1232,11 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
             </button>
           ))}
         </div>
-
-        {(subView === 'overview' || subView === 'where' || subView === 'compare') && activeRun && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Target FPS:</span>
-            {[30, 60, 120].map((fps) => {
-              const effective = targetFpsOverride ?? activeRun.target_fps ?? 60;
-              const isSel = effective === fps;
-              return (
-                <button
-                  key={fps}
-                  className={isSel ? 'active' : 'ghost'}
-                  style={{ fontSize: 11, padding: '2px 7px' }}
-                  onClick={() => setTargetFpsOverride(fps)}
-                >
-                  {fps}
-                </button>
-              );
-            })}
-          </div>
-        )}
       </div>
 
       {/* Scrollable Body */}
       <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
-        {/* ================= OVERVIEW & TIMELINE ================= */}
+        {/* ================= FRAME RUNS (UNIFIED OVERVIEW + DEEP DIVE) ================= */}
         {subView === 'overview' && (
           <>
             {!loaded ? (
@@ -1297,77 +1245,91 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
               renderSetupBanner()
             ) : (
               <>
-                {/* Run Header */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 8 }}>
-                  <div>
-                    <strong style={{ fontSize: 15 }}>{activeRun.label}</strong>
-                    <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 10 }}>
-                      {activeSummary.frame_count} frames · {activeSummary.duration_s}s
-                      {activeRun.engine ? ` · ${activeRun.engine}` : ''}
-                      {activeRun.scene ? ` · ${activeRun.scene}` : ''}
-                      {activeRun.git?.sha ? ` · git ${activeRun.git.sha}` : ''}
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <button
-                      className={timelineMode === 'phases' ? 'active' : 'ghost'}
-                      style={{ fontSize: 11, padding: '3px 8px' }}
-                      onClick={() => setTimelineMode('phases')}
+                {/* Plain-English Health Verdict Banner */}
+                {(() => {
+                  const isSmooth = activeSummary.hitch_count === 0 && activeSummary.p95_ms <= activeSummary.budget_ms;
+                  const topSpikePhase = activePhases
+                    .slice()
+                    .sort((a, b) => b.spike_avg_ms - a.spike_avg_ms)[0];
+                  const worstHitch = activeHitches[0];
+                  return (
+                    <div
+                      data-testid="perf-verdict-banner"
+                      style={{
+                        padding: '12px 14px',
+                        borderRadius: 'var(--radius-md)',
+                        background: 'var(--bg-elevated)',
+                        border: '1px solid var(--border-subtle)',
+                        borderLeft: `3px solid ${isSmooth ? 'var(--status-approved)' : activeSummary.hitch_count > 0 ? 'var(--status-redo)' : 'var(--status-edit)'}`,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                        flexWrap: 'wrap',
+                      }}
                     >
-                      Stacked Phases
-                    </button>
-                    <button
-                      className={timelineMode === 'status' ? 'active' : 'ghost'}
-                      style={{ fontSize: 11, padding: '3px 8px' }}
-                      onClick={() => setTimelineMode('status')}
-                    >
-                      Budget Health
-                    </button>
-                  </div>
-                </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
+                        <MiseMascot
+                          mood={isSmooth ? 'approve' : activeSummary.hitch_count > 0 ? 'alarm' : 'inspect'}
+                          size={32}
+                          title="Mise summarizing frame-time health"
+                        />
+                        <div>
+                          <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+                            {isSmooth
+                              ? `Smooth at ${activeSummary.target_fps} FPS — ${activeRun.label}`
+                              : activeSummary.hitch_count > 0
+                                ? `Stuttering above ${activeSummary.target_fps} FPS budget — ${activeRun.label}`
+                                : `Slightly over ${activeSummary.target_fps} FPS budget — ${activeRun.label}`}
+                          </div>
+                          <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2, lineHeight: 1.45 }}>
+                            {isSmooth
+                              ? `95% of frames finish under ${activeSummary.p95_ms.toFixed(1)} ms (${activeSummary.budget_ms} ms budget), 0 hitches across ${activeSummary.frame_count} frames.`
+                              : `${activeSummary.hitch_count} hitch frame${activeSummary.hitch_count === 1 ? '' : 's'} ≥ ${activeSummary.hitch_threshold_ms} ms (worst ${activeSummary.max_ms.toFixed(1)} ms).${topSpikePhase ? ` Biggest spike driver: ${topSpikePhase.name} (${topSpikePhase.spike_avg_ms.toFixed(1)} ms avg during spikes).` : ''} Click any bar or row below to inspect and flag for your agent.`}
+                          </div>
+                        </div>
+                      </div>
+                      {worstHitch && (
+                        <button
+                          type="button"
+                          className="primary"
+                          style={{ fontSize: 11.5, flexShrink: 0 }}
+                          onClick={() => {
+                            const raw = activeRun.frames?.[worstHitch.index];
+                            if (raw) selectFrameSample(worstHitch.index, raw);
+                          }}
+                        >
+                          Inspect Worst Hitch →
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
 
-                {/* KPI Cards */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: 8 }}>
+                {/* 4 Plain-English KPI Cards */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))', gap: 8 }}>
                   {[
                     {
-                      label: 'Avg Frame',
+                      label: 'Typical Frame (Avg)',
                       value: fmtMs(activeSummary.avg_ms),
-                      sub: fmtFps(activeSummary.avg_fps),
+                      sub: `~${Math.round(activeSummary.avg_fps)} fps · budget ${activeSummary.budget_ms} ms`,
                       color: budgetColor(activeSummary.avg_ms, activeSummary.budget_ms, activeSummary.hitch_threshold_ms),
                       delta: perfDiff?.deltas.avg_ms,
                     },
                     {
-                      label: 'P95 Frame',
+                      label: 'Slowest 5% (P95)',
                       value: fmtMs(activeSummary.p95_ms),
-                      sub: `budget ${activeSummary.budget_ms} ms`,
+                      sub:
+                        activeSummary.p95_ms <= activeSummary.budget_ms
+                          ? 'Within target frame budget'
+                          : `+${(activeSummary.p95_ms - activeSummary.budget_ms).toFixed(1)} ms over budget`,
                       color: budgetColor(activeSummary.p95_ms, activeSummary.budget_ms, activeSummary.hitch_threshold_ms),
                       delta: perfDiff?.deltas.p95_ms,
                     },
                     {
-                      label: 'P99 / Max',
-                      value: fmtMs(activeSummary.p99_ms),
-                      sub: `max ${activeSummary.max_ms.toFixed(1)} ms`,
-                      color: budgetColor(activeSummary.p99_ms, activeSummary.budget_ms, activeSummary.hitch_threshold_ms),
-                      delta: perfDiff?.deltas.p99_ms,
-                    },
-                    {
-                      label: '1% Low FPS',
-                      value: fmtFps(activeSummary.one_pct_low_fps),
-                      sub: `target ${activeSummary.target_fps} fps`,
-                      color:
-                        activeSummary.one_pct_low_fps < activeSummary.target_fps * 0.7
-                          ? 'var(--status-redo)'
-                          : activeSummary.one_pct_low_fps < activeSummary.target_fps * 0.9
-                            ? 'var(--status-edit)'
-                            : 'var(--status-approved)',
-                      delta: perfDiff?.deltas.one_pct_low_fps,
-                      higherIsBetter: true,
-                      unit: ' fps',
-                    },
-                    {
-                      label: 'Hitches',
+                      label: 'Visible Stutters (Hitches)',
                       value: String(activeSummary.hitch_count),
-                      sub: `${(activeSummary.hitch_rate * 100).toFixed(1)}% ≥ ${activeSummary.hitch_threshold_ms}ms`,
+                      sub: `Frames ≥ ${activeSummary.hitch_threshold_ms} ms · worst ${activeSummary.max_ms.toFixed(1)} ms`,
                       color:
                         activeSummary.hitch_count === 0
                           ? 'var(--status-approved)'
@@ -1378,25 +1340,18 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                       unit: '',
                     },
                     {
-                      label: activeSummary.peak_mem_mb !== undefined ? 'Peak Memory' : 'Peak Draw Calls',
-                      value:
-                        activeSummary.peak_mem_mb !== undefined
-                          ? `${activeSummary.peak_mem_mb.toFixed(1)} MB`
-                          : activeSummary.peak_draw_calls !== undefined
-                            ? String(activeSummary.peak_draw_calls)
-                            : activeSummary.peak_entities !== undefined
-                              ? `${activeSummary.peak_entities} ent`
-                              : '—',
-                      sub:
-                        activeSummary.mem_slope_mb_per_min !== undefined
-                          ? `slope ${activeSummary.mem_slope_mb_per_min >= 0 ? '+' : ''}${activeSummary.mem_slope_mb_per_min} MB/m`
-                          : activeSummary.peak_entities !== undefined
-                            ? `peak ${activeSummary.peak_entities} entities`
-                            : 'no counter',
+                      label: '1% Low Smoothness',
+                      value: fmtFps(activeSummary.one_pct_low_fps),
+                      sub: `Target ≥ ${Math.round(activeSummary.target_fps * 0.9)} fps`,
                       color:
-                        (activeSummary.mem_slope_mb_per_min ?? 0) >= 2
-                          ? 'var(--status-edit)'
-                          : 'var(--text-primary)',
+                        activeSummary.one_pct_low_fps < activeSummary.target_fps * 0.7
+                          ? 'var(--status-redo)'
+                          : activeSummary.one_pct_low_fps < activeSummary.target_fps * 0.9
+                            ? 'var(--status-edit)'
+                            : 'var(--status-approved)',
+                      delta: perfDiff?.deltas.one_pct_low_fps,
+                      higherIsBetter: true,
+                      unit: ' fps',
                     },
                   ].map((k) => (
                     <div
@@ -1423,25 +1378,96 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                           />
                         )}
                       </div>
-                      <div className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
                         {k.sub}
                       </div>
                     </div>
                   ))}
                 </div>
 
-                {/* Automated Perf Alerts & Mise Frame-Pace Punctuation */}
-                {activeAlerts.length > 0 ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <MiseMascot
-                        mood={activeAlerts.some((a) => a.severity === 'critical') || activeSummary.hitch_count > 0 ? 'alarm' : 'inspect'}
-                        size={30}
-                        title="Mise reviewing detected performance bottlenecks"
-                      />
-                      <div className="section-heading">
-                        Detected Bottlenecks &amp; Alerts ({activeAlerts.length})
+                {/* Interactive Frame-Time Timeline (with inline Target FPS & Mode controls) */}
+                <div
+                  style={{
+                    padding: 12,
+                    borderRadius: 'var(--radius-md)',
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border-subtle)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                    <div>
+                      <strong style={{ fontSize: 12.5 }}>Frame-Time Timeline</strong>
+                      <span style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 8 }}>
+                        {timelineMode === 'status'
+                          ? 'Green = smooth · Gold = over budget · Red = hitch · Click any bar to inspect'
+                          : 'Stacked by system phase · Click any bar to inspect'}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>Target:</span>
+                        {[30, 60, 120].map((fps) => {
+                          const effective = targetFpsOverride ?? activeRun.target_fps ?? 60;
+                          return (
+                            <button
+                              key={fps}
+                              className={effective === fps ? 'active' : 'ghost'}
+                              style={{ fontSize: 10.5, padding: '2px 6px' }}
+                              onClick={() => setTargetFpsOverride(fps)}
+                            >
+                              {fps}fps
+                            </button>
+                          );
+                        })}
                       </div>
+                      <div style={{ display: 'flex', gap: 4 }}>
+                        <button
+                          className={timelineMode === 'status' ? 'active' : 'ghost'}
+                          style={{ fontSize: 10.5, padding: '2px 7px' }}
+                          onClick={() => setTimelineMode('status')}
+                        >
+                          Budget Health
+                        </button>
+                        <button
+                          className={timelineMode === 'phases' ? 'active' : 'ghost'}
+                          style={{ fontSize: 10.5, padding: '2px 7px' }}
+                          onClick={() => setTimelineMode('phases')}
+                        >
+                          By Phase
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  {timelineMode === 'phases' && activePhases.length > 0 && (
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      {activePhases.slice(0, 8).map((p) => (
+                        <span key={p.name} className="mono" style={{ fontSize: 10.5, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <span style={{ width: 8, height: 8, borderRadius: 2, background: phaseColorMap.get(p.name) }} />
+                          {p.name}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <FrameTimelineChart
+                    frames={activeRun.frames || []}
+                    budgetMs={activeSummary.budget_ms}
+                    hitchMs={activeSummary.hitch_threshold_ms}
+                    mode={timelineMode}
+                    phaseColors={phaseColorMap}
+                    phaseOrder={phaseOrder}
+                    selectedFrameIndex={selectedFrameIndex}
+                    onSelectBar={(bar) => selectFrameSample(bar.frameIndex, bar.sample)}
+                  />
+                </div>
+
+                {/* Automated Perf Alerts (when present) */}
+                {activeAlerts.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div className="section-heading">
+                      Detected Bottlenecks &amp; Alerts ({activeAlerts.length})
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 8 }}>
                       {activeAlerts.map((al) => (
@@ -1482,53 +1508,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                       ))}
                     </div>
                   </div>
-                ) : activeSummary.hitch_count === 0 && activeSummary.p95_ms <= activeSummary.budget_ms ? (
-                  <div
-                    style={{
-                      padding: '8px 12px',
-                      borderRadius: 'var(--radius-sm)',
-                      background: 'var(--status-approved-soft)',
-                      border: '1px solid var(--status-approved-border)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 10,
-                    }}
-                  >
-                    <MiseMascot mood="approve" size={30} title="Mise approving clean frame pacing" />
-                    <div style={{ fontSize: 12, color: 'var(--text-primary)' }}>
-                      <strong style={{ color: 'var(--status-approved)' }}>Clean frame pacing</strong> — zero hitches recorded, P95 {activeSummary.p95_ms.toFixed(1)}ms within {activeSummary.budget_ms}ms budget.
-                    </div>
-                  </div>
-                ) : null}
-
-                {/* Interactive Frame-Time Timeline */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                    <span className="section-heading">
-                      Frame-Time Timeline
-                    </span>
-                    {timelineMode === 'phases' && activePhases.length > 0 && (
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                        {activePhases.slice(0, 8).map((p) => (
-                          <span key={p.name} className="mono" style={{ fontSize: 10.5, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 4 }}>
-                            <span style={{ width: 8, height: 8, borderRadius: 2, background: phaseColorMap.get(p.name) }} />
-                            {p.name}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <FrameTimelineChart
-                    frames={activeRun.frames || []}
-                    budgetMs={activeSummary.budget_ms}
-                    hitchMs={activeSummary.hitch_threshold_ms}
-                    mode={timelineMode}
-                    phaseColors={phaseColorMap}
-                    phaseOrder={phaseOrder}
-                    selectedFrameIndex={selectedFrameIndex}
-                    onSelectBar={(bar) => selectFrameSample(bar.frameIndex, bar.sample)}
-                  />
-                </div>
+                )}
 
                 {/* Phase Breakdown Table */}
                 {activePhases.length > 0 && (
@@ -1709,170 +1689,166 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                     />
                   </div>
                 )}
-              </>
-            )}
-          </>
-        )}
-
-        {/* ================= WHERE & CORRELATIONS ================= */}
-        {subView === 'where' && (
-          <>
-            {!activeRun || !activeSummary ? (
-              renderSetupBanner()
-            ) : (
-              <>
-                {/* Zones / Rooms Breakdown */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <span className="section-heading">
-                    Performance by Zone / Scene ({activeZones.length})
-                  </span>
-                  {activeZones.length === 0 ? (
-                    <div style={{ padding: 14, borderRadius: 'var(--radius-sm)', background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', fontSize: 12, color: 'var(--text-muted)' }}>
-                      No <span className="mono">room_id</span> or <span className="mono">scene</span> tags in this snapshot. Attach a room or scene label per frame to pinpoint spatial hotspots.
+                {/* Collapsible Deep Dive: Zones, Correlations & Frame Distribution */}
+                <Disclosure
+                  title={`Deep Dive: Zones (${activeZones.length}), Correlations (${activeCorrelations.length}) & Frame-Time Distribution`}
+                  defaultOpen={false}
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14, paddingTop: 6 }}>
+                    {/* Zones / Rooms Breakdown */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <span className="section-heading">
+                        Performance by Zone / Scene ({activeZones.length})
+                      </span>
+                      {activeZones.length === 0 ? (
+                        <div style={{ padding: 12, borderRadius: 'var(--radius-sm)', background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', fontSize: 12, color: 'var(--text-muted)' }}>
+                          No <span className="mono">room_id</span> or <span className="mono">scene</span> tags in this snapshot. Attach a scene or zone label per frame to pinpoint spatial hotspots.
+                        </div>
+                      ) : (
+                        <SortableTable<PerfZoneSummary>
+                          rows={activeZones}
+                          rowKey={(z) => z.id}
+                          initialSort={{ key: 'p95_ms', dir: 'desc' }}
+                          selectedKey={selectedTarget?.kind === 'zone' ? selectedTarget.title.replace(/^Zone:\s*/, '') : null}
+                          onRowClick={(z) => selectZone(z)}
+                          columns={[
+                            {
+                              key: 'id',
+                              label: 'Zone / Room',
+                              render: (z) => (
+                                <span
+                                  style={{ fontWeight: 600 }}
+                                  onContextMenu={(e) =>
+                                    ctxMenu.openMenu(
+                                      e,
+                                      [
+                                        {
+                                          id: 'flag-zone',
+                                          label: 'Flag Zone for Optimization',
+                                          onSelect: () =>
+                                            quickFlagTarget(
+                                              `${activeRun.label}::zone::${z.id}`,
+                                              'edit',
+                                              ['gpu-bound'],
+                                              `Zone "${z.id}" P95 ${z.p95_ms}ms, max ${z.max_ms}ms, ${z.hitches} hitches${z.top_phase ? ` (top phase: ${z.top_phase})` : ''}.`
+                                            ),
+                                        },
+                                        {
+                                          id: 'copy-zone',
+                                          label: 'Copy Zone Stats',
+                                          onSelect: () =>
+                                            void copyClipboardText(
+                                              `Zone "${z.id}": avg ${z.avg_ms}ms, P95 ${z.p95_ms}ms, max ${z.max_ms}ms, ${z.hitches} hitches`
+                                            ),
+                                        },
+                                      ],
+                                      `Zone: ${z.id}`
+                                    )
+                                  }
+                                >
+                                  {z.id}
+                                </span>
+                              ),
+                            },
+                            { key: 'frames', label: 'Frames', align: 'right', render: (z) => <span className="mono">{z.frames}</span> },
+                            { key: 'avg_ms', label: 'Avg', align: 'right', render: (z) => <span className="mono">{z.avg_ms.toFixed(1)} ms</span> },
+                            {
+                              key: 'p95_ms',
+                              label: 'P95',
+                              align: 'right',
+                              render: (z) => (
+                                <span className="mono" style={{ fontWeight: 600, color: budgetColor(z.p95_ms, activeSummary.budget_ms, activeSummary.hitch_threshold_ms) }}>
+                                  {z.p95_ms.toFixed(1)} ms
+                                </span>
+                              ),
+                            },
+                            { key: 'max_ms', label: 'Max', align: 'right', render: (z) => <span className="mono">{z.max_ms.toFixed(1)} ms</span> },
+                            { key: 'hitches', label: 'Hitches', align: 'right', render: (z) => <span className="mono">{z.hitches}</span> },
+                            { key: 'top_phase', label: 'Top Phase', render: (z) => <span className="mono">{z.top_phase || '—'}</span> },
+                          ]}
+                        />
+                      )}
                     </div>
-                  ) : (
-                    <SortableTable<PerfZoneSummary>
-                      rows={activeZones}
-                      rowKey={(z) => z.id}
-                      initialSort={{ key: 'p95_ms', dir: 'desc' }}
-                      selectedKey={selectedTarget?.kind === 'zone' ? selectedTarget.title.replace(/^Zone:\s*/, '') : null}
-                      onRowClick={(z) => selectZone(z)}
-                      columns={[
-                        {
-                          key: 'id',
-                          label: 'Zone / Room',
-                          render: (z) => (
-                            <span
-                              style={{ fontWeight: 600 }}
-                              onContextMenu={(e) =>
-                                ctxMenu.openMenu(
-                                  e,
-                                  [
-                                    {
-                                      id: 'flag-zone',
-                                      label: 'Flag Zone for Optimization',
-                                      onSelect: () =>
-                                        quickFlagTarget(
-                                          `${activeRun.label}::zone::${z.id}`,
-                                          'edit',
-                                          ['gpu-bound'],
-                                          `Zone "${z.id}" P95 ${z.p95_ms}ms, max ${z.max_ms}ms, ${z.hitches} hitches${z.top_phase ? ` (top phase: ${z.top_phase})` : ''}.`
-                                        ),
-                                    },
-                                    {
-                                      id: 'copy-zone',
-                                      label: 'Copy Zone Stats',
-                                      onSelect: () =>
-                                        void copyClipboardText(
-                                          `Zone "${z.id}": avg ${z.avg_ms}ms, P95 ${z.p95_ms}ms, max ${z.max_ms}ms, ${z.hitches} hitches`
-                                        ),
-                                    },
-                                  ],
-                                  `Zone: ${z.id}`
-                                )
-                              }
-                            >
-                              {z.id}
-                            </span>
-                          ),
-                        },
-                        { key: 'frames', label: 'Frames', align: 'right', render: (z) => <span className="mono">{z.frames}</span> },
-                        { key: 'avg_ms', label: 'Avg', align: 'right', render: (z) => <span className="mono">{z.avg_ms.toFixed(1)} ms</span> },
-                        {
-                          key: 'p95_ms',
-                          label: 'P95',
-                          align: 'right',
-                          render: (z) => (
-                            <span className="mono" style={{ fontWeight: 600, color: budgetColor(z.p95_ms, activeSummary.budget_ms, activeSummary.hitch_threshold_ms) }}>
-                              {z.p95_ms.toFixed(1)} ms
-                            </span>
-                          ),
-                        },
-                        { key: 'max_ms', label: 'Max', align: 'right', render: (z) => <span className="mono">{z.max_ms.toFixed(1)} ms</span> },
-                        { key: 'hitches', label: 'Hitches', align: 'right', render: (z) => <span className="mono">{z.hitches}</span> },
-                        { key: 'top_phase', label: 'Top Phase', render: (z) => <span className="mono">{z.top_phase || '—'}</span> },
-                      ]}
-                    />
-                  )}
-                </div>
 
-                {/* Counter Correlations + Scatter */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <span className="section-heading">
-                    Counter Scaling &amp; Correlations
-                  </span>
-                  {activeCorrelations.length === 0 ? (
-                    <div style={{ padding: 14, borderRadius: 'var(--radius-sm)', background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', fontSize: 12, color: 'var(--text-muted)' }}>
-                      Include varying per-frame counters (<span className="mono">entities</span>, <span className="mono">draw_calls</span>, <span className="mono">particles</span>, <span className="mono">mem_mb</span>) to plot scaling correlations.
+                    {/* Counter Correlations + Scatter */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <span className="section-heading">
+                        Counter Scaling &amp; Correlations
+                      </span>
+                      {activeCorrelations.length === 0 ? (
+                        <div style={{ padding: 12, borderRadius: 'var(--radius-sm)', background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', fontSize: 12, color: 'var(--text-muted)' }}>
+                          Include varying per-frame counters (<span className="mono">entities</span>, <span className="mono">draw_calls</span>, <span className="mono">particles</span>, <span className="mono">mem_mb</span>) to plot scaling correlations.
+                        </div>
+                      ) : (
+                        <>
+                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                            {activeCorrelations.map((c) => {
+                              const isSel = c.metric === selectedMetric;
+                              const strong = Math.abs(c.r) >= 0.7;
+                              return (
+                                <button
+                                  key={c.metric}
+                                  className={isSel ? 'active' : ''}
+                                  onClick={() => setSelectedMetric(c.metric)}
+                                  style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px' }}
+                                >
+                                  <span style={{ fontSize: 12 }}>{c.label}</span>
+                                  <span
+                                    className="mono"
+                                    style={{
+                                      fontSize: 11,
+                                      fontWeight: 700,
+                                      color: strong ? 'var(--status-redo)' : 'var(--text-secondary)',
+                                    }}
+                                  >
+                                    r = {c.r.toFixed(2)}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <ScatterPlot
+                            points={scatterPoints}
+                            title={`Frame Time vs. ${activeCorrelations.find((c) => c.metric === selectedMetric)?.label || selectedMetric}`}
+                            subtitle="Dots above the budget line represent hitch frames. Strong upward slope indicates this metric drives frame cost."
+                            xLabel={activeCorrelations.find((c) => c.metric === selectedMetric)?.label || selectedMetric}
+                            yLabel="Frame Time (ms)"
+                            refY={activeSummary.budget_ms}
+                            refYLabel={`${activeSummary.budget_ms.toFixed(1)}ms budget`}
+                            quadrantLabels={{ topRight: '↑ High load + over budget' }}
+                            yFormat={(v) => `${v.toFixed(1)}ms`}
+                            height={230}
+                            onSelect={(pt) => {
+                              const idx = Number(pt.id);
+                              const raw = activeRun.frames?.[idx];
+                              if (raw) selectFrameSample(idx, raw);
+                            }}
+                          />
+                        </>
+                      )}
                     </div>
-                  ) : (
-                    <>
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                        {activeCorrelations.map((c) => {
-                          const isSel = c.metric === selectedMetric;
-                          const strong = Math.abs(c.r) >= 0.7;
-                          return (
-                            <button
-                              key={c.metric}
-                              className={isSel ? 'active' : ''}
-                              onClick={() => setSelectedMetric(c.metric)}
-                              style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px' }}
-                            >
-                              <span style={{ fontSize: 12 }}>{c.label}</span>
-                              <span
-                                className="mono"
-                                style={{
-                                  fontSize: 11,
-                                  fontWeight: 700,
-                                  color: strong ? 'var(--status-redo)' : 'var(--accent-cyan)',
-                                }}
-                              >
-                                r = {c.r.toFixed(2)}
-                              </span>
-                            </button>
-                          );
-                        })}
+
+                    {/* Frame-Time Distribution */}
+                    {(activeRun.frames?.length || 0) > 0 && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <span className="section-heading">
+                          Frame-Time Distribution
+                        </span>
+                        <HistogramChart
+                          values={(activeRun.frames || []).map((f) => f.frame_ms)}
+                          bins={16}
+                          unit="ms"
+                          xLabel="Frame Time (ms)"
+                          yLabel="Frames"
+                          targetValue={activeSummary.budget_ms}
+                          targetLabel={`${activeSummary.budget_ms.toFixed(1)}ms budget`}
+                          height={156}
+                          color="var(--accent)"
+                        />
                       </div>
-                      <ScatterPlot
-                        points={scatterPoints}
-                        title={`Frame Time vs. ${activeCorrelations.find((c) => c.metric === selectedMetric)?.label || selectedMetric}`}
-                        subtitle="Dots above the budget line represent hitch frames. Strong upward slope indicates this metric drives frame cost."
-                        xLabel={activeCorrelations.find((c) => c.metric === selectedMetric)?.label || selectedMetric}
-                        yLabel="Frame Time (ms)"
-                        refY={activeSummary.budget_ms}
-                        refYLabel={`${activeSummary.budget_ms.toFixed(1)}ms budget`}
-                        quadrantLabels={{ topRight: '↑ High load + over budget' }}
-                        yFormat={(v) => `${v.toFixed(1)}ms`}
-                        height={240}
-                        onSelect={(pt) => {
-                          const idx = Number(pt.id);
-                          const raw = activeRun.frames?.[idx];
-                          if (raw) selectFrameSample(idx, raw);
-                        }}
-                      />
-                    </>
-                  )}
-                </div>
-
-                {/* Frame-Time Distribution */}
-                {(activeRun.frames?.length || 0) > 0 && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <span className="section-heading">
-                      Frame-Time Distribution
-                    </span>
-                    <HistogramChart
-                      values={(activeRun.frames || []).map((f) => f.frame_ms)}
-                      bins={16}
-                      unit="ms"
-                      xLabel="Frame Time (ms)"
-                      yLabel="Frames"
-                      targetValue={activeSummary.budget_ms}
-                      targetLabel={`${activeSummary.budget_ms.toFixed(1)}ms budget`}
-                      height={156}
-                      color="var(--accent)"
-                    />
+                    )}
                   </div>
-                )}
+                </Disclosure>
               </>
             )}
           </>
@@ -1914,7 +1890,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
             </div>
 
             {liveMsg && (
-              <div className="mono" style={{ fontSize: 11.5, color: 'var(--accent-cyan)' }}>
+              <div className="mono" style={{ fontSize: 11.5, color: 'var(--status-approved)' }}>
                 {liveMsg}
               </div>
             )}
@@ -2027,7 +2003,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                             }}
                           >
                             <span style={{ color: 'var(--text-muted)' }}>{c.label}</span>
-                            <strong style={{ color: 'var(--accent-cyan)' }}>{c.value}</strong>
+                            <strong style={{ color: 'var(--text-primary)' }}>{c.value}</strong>
                           </div>
                         ))}
                       </div>
@@ -2036,7 +2012,13 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                 </>
               ) : (
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.5, padding: '8px 2px' }}>
-                  No live frames received yet. Launch your game with <strong>▶ Play</strong> (with the perf probe wired) or copy the setup prompt below so your coding agent wires it in one step.
+                  {config.engine === 'unity' ? (
+                    'No live frames received yet. Press Play in Unity Editor with MiseBridge.cs attached, or copy the setup prompt below so your coding agent wires it in one step.'
+                  ) : (
+                    <>
+                      No live frames received yet. Launch your game with <strong>▶ Play</strong> (with the perf probe wired) or copy the setup prompt below so your coding agent wires it in one step.
+                    </>
+                  )}
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
                     {setupBundle.actions.map((act) => (
                       <button
@@ -2080,7 +2062,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                 </div>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                   {latestProc?.running && latestProc.pid && (
-                    <span className="mono" style={{ fontSize: 11, color: 'var(--accent-cyan)' }}>
+                    <span className="mono" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
                       PID {latestProc.pid} · RSS {latestProc.rss_mb ?? '—'} MB · CPU {latestProc.cpu_pct ?? '—'}%
                     </span>
                   )}
@@ -2096,7 +2078,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                   )}
                 </div>
               </div>
-              <ProcessSparkline samples={procHistory} />
+              <ProcessSparkline samples={procHistory} isEditorManaged={config.engine === 'unity' || !config.commands?.play?.length} />
             </div>
           </>
         )}
@@ -2104,6 +2086,41 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
         {/* ================= ASSET BUDGETS ================= */}
         {subView === 'budgets' && (
           <>
+            {runs.length === 0 && (
+              <div
+                style={{
+                  padding: '11px 13px',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                  <strong style={{ color: 'var(--text-primary)' }}>Showing zero-setup Asset Budgets</strong> — no runtime frame runs recorded yet. Stream frames during playtesting via{' '}
+                  <span className="mono">{config.engine === 'unity' ? 'MiseBridge.cs' : '/api/perf/ingest'}</span> to unlock Frame Runs &amp; Compare.
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                  {setupBundle.actions[0] && (
+                    <button
+                      type="button"
+                      className="primary"
+                      style={{ fontSize: 11.5 }}
+                      onClick={() => void handleCopySetupAction(setupBundle.actions[0].id, setupBundle.actions[0].prompt)}
+                    >
+                      {copiedActionId === setupBundle.actions[0].id ? '✓ Copied Prompt' : 'Copy Perf Probe Prompt'}
+                    </button>
+                  )}
+                  <button type="button" className="ghost" style={{ fontSize: 11.5 }} onClick={() => setSubView('live')}>
+                    Open Live Playtest →
+                  </button>
+                </div>
+              </div>
+            )}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
               <div>
                 <strong style={{ fontSize: 15 }}>Static Asset &amp; Build Budgets</strong>
@@ -2316,9 +2333,50 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
         {/* ================= COMPARE (BASELINE DIFF) ================= */}
         {subView === 'compare' && (
           <>
+            {/* Explicit Run A vs Compare Baseline Picker right inside Compare */}
+            {runs.length > 0 && (
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 12,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                  <strong>Current Run:</strong>
+                  <select value={activeFile} onChange={(e) => setActiveFile(e.target.value)} style={{ fontSize: 11.5 }}>
+                    {runs.map((r) => (
+                      <option key={r.file} value={r.file}>
+                        {r.label} (P95 {r.p95_ms.toFixed(1)}ms)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>vs.</span>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                  <strong>Compare Baseline:</strong>
+                  <select value={baselineFile} onChange={(e) => setBaselineFile(e.target.value)} style={{ fontSize: 11.5 }}>
+                    <option value="">(Choose baseline)</option>
+                    {runs
+                      .filter((r) => r.file !== activeFile)
+                      .map((r) => (
+                        <option key={r.file} value={r.file}>
+                          {r.label} (P95 {r.p95_ms.toFixed(1)}ms)
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              </div>
+            )}
+
             {!perfDiff || !activeRun || !baselineRun ? (
               <div style={{ padding: 18, borderRadius: 'var(--radius-md)', background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                Select at least two snapshots (an <strong>Active</strong> run and a <strong>Compare Baseline</strong> in the left sidebar) to inspect before/after regressions and optimization wins.
+                Select two recorded runs above (a <strong>Current Run</strong> and a <strong>Compare Baseline</strong>) to inspect before/after regressions and optimization wins.
               </div>
             ) : (
               <>
@@ -2559,35 +2617,84 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
         </>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-            Click any <strong>timeline frame/hitch</strong>, <strong>phase row</strong>, <strong>zone</strong>, <strong>alert</strong>, or <strong>asset budget item</strong> to inspect details and queue optimization notes into <strong>Review Queue / Copy for Agent</strong>.
+          <div
+            data-testid="perf-how-it-works"
+            style={{
+              padding: 11,
+              borderRadius: 'var(--radius-md)',
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <span className="section-heading">How This Tab Works</span>
+            <ol style={{ margin: 0, paddingLeft: 16, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+              <li>
+                <strong style={{ color: 'var(--text-primary)' }}>Capture:</strong> Stream frames during playtesting (<strong>Live Playtest → Save Snapshot</strong>) or review zero-setup <strong>Asset Budgets</strong>.
+              </li>
+              <li>
+                <strong style={{ color: 'var(--text-primary)' }}>Pinpoint:</strong> Click any red hitch bar, slow system phase, zone, or flagged asset row.
+              </li>
+              <li>
+                <strong style={{ color: 'var(--text-primary)' }}>Flag &amp; Verify:</strong> Leave an optimization verdict for your agent, record a fresh run, and verify the win in <strong>Compare</strong>.
+              </li>
+            </ol>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+              {activeHitches[0] && activeRun && (
+                <button
+                  type="button"
+                  style={{ fontSize: 11, padding: '3px 8px' }}
+                  onClick={() => {
+                    const raw = activeRun.frames?.[activeHitches[0].index];
+                    if (raw) selectFrameSample(activeHitches[0].index, raw);
+                  }}
+                >
+                  Inspect Worst Hitch →
+                </button>
+              )}
+              {budgets && budgets.items.find((it) => it.severity !== 'ok') && (
+                <button
+                  type="button"
+                  style={{ fontSize: 11, padding: '3px 8px' }}
+                  onClick={() => {
+                    const firstFlagged = budgets.items.find((it) => it.severity !== 'ok');
+                    if (firstFlagged) {
+                      setSubView('budgets');
+                      selectBudgetItem(firstFlagged);
+                    }
+                  }}
+                >
+                  Inspect Top Budget Flag →
+                </button>
+              )}
+            </div>
           </div>
 
-          {runs.length > 0 && (
-            <div
-              style={{
-                padding: 10,
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--bg-elevated)',
-                border: '1px solid var(--border-subtle)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-              }}
-            >
-              <strong style={{ fontSize: 12 }}>Agent Setup Prompts</strong>
-              {setupBundle.actions.map((act) => (
-                <button
-                  key={act.id}
-                  className={act.primary ? 'primary' : 'ghost'}
-                  style={{ fontSize: 11.5, textAlign: 'left', justifyContent: 'flex-start' }}
-                  onClick={() => void handleCopySetupAction(act.id, act.prompt)}
-                >
-                  {copiedActionId === act.id ? '✓ Copied to Clipboard' : act.label}
-                </button>
-              ))}
-            </div>
-          )}
+          <div
+            style={{
+              padding: 10,
+              borderRadius: 'var(--radius-sm)',
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+            }}
+          >
+            <strong style={{ fontSize: 12 }}>Agent Setup Prompts</strong>
+            {setupBundle.actions.map((act) => (
+              <button
+                key={act.id}
+                className={act.primary ? 'primary' : 'ghost'}
+                style={{ fontSize: 11.5, textAlign: 'left', justifyContent: 'flex-start' }}
+                onClick={() => void handleCopySetupAction(act.id, act.prompt)}
+              >
+                {copiedActionId === act.id ? '✓ Copied to Clipboard' : act.label}
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </div>

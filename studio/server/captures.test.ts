@@ -9,12 +9,18 @@ import {
   countArchivedSessions,
   deleteCaptureBundle,
   ingestPlaytestCapture,
+  ingestPlaytestMedia,
   listRichCaptures,
   startCaptureSession,
   summarizeCaptureSessions,
 } from './captures.ts';
 import type { ResolvedStudioContext } from './config.ts';
-import { type LedgerStateCache, readLedgerSync, writeLedgerAtomic } from './ledger.ts';
+import {
+  type LedgerStateCache,
+  readLedgerSync,
+  upsertCaptureAnnotation,
+  writeLedgerAtomic,
+} from './ledger.ts';
 
 const TINY_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
@@ -117,6 +123,88 @@ test('capture sessions: ingest, list, archive/restore with ledger remap, delete 
     // Delete last capture prunes empty session folder
     deleteCaptureBundle(ctx, cache, cap1.rel);
     assert.equal(fs.existsSync(path.join(ctx.capturesDir, s1)), false);
+    clearActiveCaptureSession(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('captures preserve full Unity/custom metadata, ingest .mp4/.webm videos, and persist annotation timestamp_sec', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-cap-video-meta-'));
+  try {
+    const ctx = makeCtx(dir);
+    const cache: LedgerStateCache = {
+      ledger: readLedgerSync(ctx.ledgerPath),
+      items: [],
+      waveformCache: new Map(),
+    };
+
+    const s1 = startCaptureSession(ctx, 'unity-playtest');
+
+    // 1. Ingest PNG with rich Unity metadata + custom extra fields
+    const imgCap = ingestPlaytestCapture(ctx, {
+      pngBase64: TINY_PNG_BASE64,
+      namePrefix: 'Boss_Cathedral',
+      meta: {
+        engine: 'Unity 6000.0.28f1',
+        scene: 'Boss_Cathedral',
+        level_id: 'Boss_Cathedral',
+        viewport: { width: 1920, height: 1080 },
+        camera: { position: [16.2, 6.8, -11.5], rotation: [15, 0, 0], fov: 60 },
+        player: { world_pos: [12.4, 0.9, -4.1], hp: 64, max_hp: 100 },
+        extra: { phase: 2, boss_ai: 'lunge' },
+      },
+    });
+    assert.equal(imgCap.meta?.engine, 'Unity 6000.0.28f1');
+    assert.equal(imgCap.meta?.scene, 'Boss_Cathedral');
+    assert.deepEqual(imgCap.meta?.extra, { phase: 2, boss_ai: 'lunge' });
+
+    // 2. Ingest binary MP4 video clip with metadata
+    const fakeMp4 = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+    const vidCap = ingestPlaytestMedia(ctx, {
+      filename: 'boss_dodge_clip.mp4',
+      buffer: fakeMp4,
+      session: s1,
+      meta: {
+        engine: 'Unity 6000.0.28f1',
+        scene: 'Boss_Cathedral',
+        duration_sec: 8.0,
+        fps: 60,
+        extra: { build: 'dev-42' },
+      },
+    });
+    assert.equal(vidCap.mediaType, 'video');
+    assert.match(vidCap.rel, /\.mp4$/);
+
+    // 3. Persist timestamped annotation on the video capture
+    const { annotation } = upsertCaptureAnnotation(ctx, cache, {
+      rel: vidCap.rel,
+      annotation: {
+        crop: { x: 0.2, y: 0.2, w: 0.3, h: 0.3 },
+        timestamp_sec: 3.42,
+        category: 'collision',
+        tags: ['hitbox'],
+        note: 'Sword connects 2 frames early',
+        status: 'open',
+      },
+    });
+    assert.equal(annotation.timestamp_sec, 3.42);
+
+    // 4. listRichCaptures returns both image and video with preserved metadata & timestamp_sec
+    const listed = listRichCaptures(ctx, readLedgerSync(ctx.ledgerPath));
+    assert.equal(listed.length, 2);
+    const listedImg = listed.find((c) => c.rel === imgCap.rel);
+    const listedVid = listed.find((c) => c.rel === vidCap.rel);
+    assert.equal(listedImg?.mediaType, 'image');
+    assert.equal(listedImg?.meta?.engine, 'Unity 6000.0.28f1');
+    assert.deepEqual(listedImg?.meta?.extra, { phase: 2, boss_ai: 'lunge' });
+    assert.equal(listedVid?.mediaType, 'video');
+    assert.equal(listedVid?.meta?.duration_sec, 8.0);
+    assert.equal(listedVid?.review.annotations[0]?.timestamp_sec, 3.42);
+
+    // 5. Delete video capture bundle cleanly
+    deleteCaptureBundle(ctx, cache, vidCap.rel);
+    assert.equal(listRichCaptures(ctx, readLedgerSync(ctx.ledgerPath)).length, 1);
     clearActiveCaptureSession(dir);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

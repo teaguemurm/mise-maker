@@ -7,6 +7,7 @@ import {
   buildAttachIntegrationPrompt,
   buildKickoffPrompt,
   ENGINE_PRESETS,
+  getDefaultTabsForEngine,
   resolveGenreSlug,
   slugifyProjectName,
 } from '../src/shared/projectPresets.ts';
@@ -862,7 +863,8 @@ export function inspectExistingProject(
     fs.existsSync(path.join(gameDir, 'crates', 'game_data', 'src', 'bin', 'data_codec.rs'));
   const detectedDataFormat: 'ron' | 'json' = dataScan.hasRon || hasDataCodec ? 'ron' : 'json';
 
-  const detectedTabs: string[] = ['assets', 'tuning', 'levels'];
+  const baseTabs = getDefaultTabsForEngine(detectedEngine);
+  const detectedTabs: string[] = baseTabs.filter((t) => t !== 'captures' && t !== 'performance' && t !== 'pipeline');
   if (hasAnyFilesInDir(path.join(gameDir, detectedDataDir, 'sprites'))) detectedTabs.push('sprites');
   if (hasAnyFilesInDir(path.join(gameDir, detectedDataDir, 'combat'))) detectedTabs.push('combat');
   detectedTabs.push('captures', 'performance', 'pipeline');
@@ -990,6 +992,7 @@ export function attachExistingProject(
       project: slug,
       title: String(rawReq.title || '').trim() || humanizeFolderName(path.basename(gameDir)),
       genre: String(rawReq.genre || 'other').trim() || 'other',
+      engine: rawReq.engine,
       defaultLevel: 'default',
       assetsDir: String(rawReq.assetsDir || 'assets').trim() || 'assets',
       dataDir: String(rawReq.dataDir || 'data').trim() || 'data',
@@ -1162,18 +1165,27 @@ function buildStudioConfigFromRequest(
 
   const dataFormat: 'ron' | 'json' = req.engine === 'bevy' && req.dataFormat === 'ron' ? 'ron' : 'json';
 
+  const isUnity = req.engine === 'unity';
+  const assetsDir = isUnity ? 'Assets' : 'assets';
+  const dataDir = isUnity ? 'Assets/StreamingAssets' : 'data';
+  const stagingDir = isUnity ? 'Assets/_Staging' : 'assets/_staging';
+  const effectiveTabs = normalizeTabsList(
+    req.tabs && req.tabs.length > 0 ? req.tabs : getDefaultTabsForEngine(req.engine)
+  );
+
   const out: Omit<StudioConfig, 'gameDir' | 'bevyRemoteUrl'> & { bevyRemoteUrl?: string } = {
     project: slug,
     title: req.title.trim() || slug,
     genre: resolveGenreSlug(req),
+    engine: req.engine,
     defaultLevel: 'default',
-    assetsDir: 'assets',
-    dataDir: 'data',
+    assetsDir,
+    dataDir,
     capturesDir: 'docs/captures',
     ledgerPath: 'docs/review_ledger.json',
-    stagingDir: 'assets/_staging',
+    stagingDir,
     ...(req.engine === 'bevy' ? { bevyRemoteUrl: 'http://127.0.0.1:15702' } : {}),
-    tabs,
+    tabs: effectiveTabs,
     capture: { ...DEFAULT_CAPTURE_CONFIG },
     dataFormat,
     ...(Object.keys(commands).length > 0 ? { commands } : {}),
@@ -1571,14 +1583,14 @@ export async function createNewProject(
     parentDir,
   };
 
+  const studioConfigObj = buildStudioConfigFromRequest(req, slug);
   const createdFiles: string[] = [];
   fs.mkdirSync(targetDir, { recursive: true });
-  fs.mkdirSync(path.join(targetDir, 'assets'), { recursive: true });
-  fs.mkdirSync(path.join(targetDir, 'data'), { recursive: true });
+  fs.mkdirSync(path.join(targetDir, studioConfigObj.assetsDir), { recursive: true });
+  fs.mkdirSync(path.join(targetDir, studioConfigObj.dataDir), { recursive: true });
   fs.mkdirSync(path.join(targetDir, 'docs', 'captures'), { recursive: true });
-  createdFiles.push('assets/', 'data/', 'docs/captures/');
+  createdFiles.push(`${studioConfigObj.assetsDir}/`, `${studioConfigObj.dataDir}/`, 'docs/captures/');
 
-  const studioConfigObj = buildStudioConfigFromRequest(req, slug);
   fs.writeFileSync(studioCfgPath, JSON.stringify(studioConfigObj, null, 2) + '\n', 'utf-8');
   createdFiles.push('studio.config.json');
 

@@ -121,6 +121,7 @@ export interface CaptureReproMeta {
 export interface CaptureCameraMeta {
   x?: number;
   y?: number;
+  z?: number;
   zoom?: number;
   width?: number;
   height?: number;
@@ -131,11 +132,13 @@ export interface CaptureCameraMeta {
   aspect?: number;
   near?: number;
   far?: number;
+  [key: string]: unknown;
 }
 
 export interface CapturePlayerMeta {
   x?: number;
   y?: number;
+  z?: number;
   elevation?: number;
   hp?: number;
   max_hp?: number;
@@ -147,17 +150,28 @@ export interface CapturePlayerMeta {
   [key: string]: unknown;
 }
 
+export interface CaptureVideoMarker {
+  t_sec: number;
+  label: string;
+  kind?: string;
+}
+
 export interface CaptureMeta {
   captured_at: string;
-  source: 'hotkey' | 'studio' | 'batch' | 'unknown';
+  source: 'hotkey' | 'studio' | 'batch' | 'import' | 'unknown';
+  engine?: string;
   paused_on_capture?: boolean;
   level_id?: string;
   room_id?: string;
   scene?: string;
+  duration_sec?: number;
+  fps?: number;
   camera?: CaptureCameraMeta;
   viewport?: { width: number; height: number };
   player?: CapturePlayerMeta;
   entities?: BevySnapshot['entities'];
+  markers?: CaptureVideoMarker[];
+  extra?: Record<string, unknown>;
   repro?: CaptureReproMeta;
 }
 
@@ -166,6 +180,8 @@ export interface CaptureAnnotation {
   label: string;
   crop: CaptureCropRect;
   crop_image?: string;
+  /** Video timestamp in seconds when annotating a video capture */
+  timestamp_sec?: number;
   category: string;
   tags: string[];
   note: string;
@@ -190,6 +206,7 @@ export interface CaptureGalleryItem {
   rel: string;
   name: string;
   session: string;
+  mediaType?: 'image' | 'video';
   archived?: boolean;
   mtimeMs: number;
   sizeBytes: number;
@@ -247,6 +264,7 @@ export interface StudioConfig {
   project: string;
   title: string;
   genre: string;
+  engine?: NewGameEngine;
   defaultLevel: string;
   assetsDir: string;
   dataDir: string;

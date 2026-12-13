@@ -17,6 +17,7 @@ import {
   deleteCaptureBundle,
   getActiveCaptureSession,
   ingestPlaytestCapture,
+  ingestPlaytestMedia,
   listRichCaptures,
   removeCropPngSafe,
   saveCropPng,
@@ -475,7 +476,7 @@ function applyLocalhostCors(req: http.IncomingMessage, res: http.ServerResponse)
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Mise-Filename, X-Mise-Session, X-Mise-Meta');
   }
 }
 
@@ -649,6 +650,22 @@ async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, u
   return JSON.parse(text) as Record<string, unknown>;
 }
 
+async function readRawBody(req: http.IncomingMessage, maxBytes = 100 * 1024 * 1024): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > maxBytes) {
+      throw Object.assign(new Error(`Payload exceeds ${Math.round(maxBytes / (1024 * 1024))} MB limit`), {
+        statusCode: 413,
+      });
+    }
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks);
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://127.0.0.1:${apiPort}`);
   const pathname = url.pathname;
@@ -665,6 +682,7 @@ const server = http.createServer(async (req, res) => {
     if (
       method === 'OPTIONS' &&
       (pathname === '/api/captures/ingest' ||
+        pathname === '/api/captures/ingest-media' ||
         pathname === '/api/perf/ingest' ||
         pathname === '/api/game/logs/ingest' ||
         pathname === '/api/game/live-state' ||
@@ -1372,6 +1390,49 @@ const server = http.createServer(async (req, res) => {
         status: 'ok',
       });
       notifyWebCaptureIngested(ingested);
+      return sendJson(res, 200, ingested);
+    }
+    if (method === 'POST' && pathname === '/api/captures/ingest-media') {
+      applyLocalhostCors(req, res);
+      const rawBuf = await readRawBody(req, 100 * 1024 * 1024);
+      const headerFilename = String(req.headers['x-mise-filename'] || url.searchParams.get('filename') || '').trim();
+      const headerSession = String(req.headers['x-mise-session'] || url.searchParams.get('session') || '').trim() || undefined;
+      const headerMetaRaw = String(req.headers['x-mise-meta'] || '').trim();
+      let parsedMeta: (Partial<CaptureMeta> & Record<string, unknown>) | undefined;
+      if (headerMetaRaw) {
+        try {
+          const decoded = headerMetaRaw.startsWith('{')
+            ? headerMetaRaw
+            : decodeURIComponent(headerMetaRaw);
+          const obj = JSON.parse(decoded);
+          if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+            parsedMeta = obj as Partial<CaptureMeta> & Record<string, unknown>;
+          }
+        } catch {
+          // ignore malformed optional meta header
+        }
+      }
+      const ingested = ingestPlaytestMedia(activeCtx, {
+        filename: headerFilename || 'capture.mp4',
+        buffer: rawBuf,
+        session: headerSession,
+        meta: parsedMeta,
+      });
+      captureWatcher.broadcast({ type: 'added_or_updated', rel: ingested.rel, ts: Date.now() });
+      activityStore.record(activeCtx.gameDir, {
+        kind: 'capture_added',
+        actor: { kind: 'system', name: 'Studio' },
+        title: `Imported ${path.basename(ingested.rel)}`,
+        detail:
+          ingested.mediaType === 'video'
+            ? 'Video clip added to Captures'
+            : ingested.meta?.level_id || ingested.meta?.scene
+              ? `Scene ${ingested.meta.level_id || ingested.meta.scene}`
+              : 'Saved to Captures inbox',
+        tabId: 'captures',
+        targetKey: ingested.rel,
+        status: 'ok',
+      });
       return sendJson(res, 200, ingested);
     }
     if (method === 'POST' && pathname === '/api/captures/snap') {

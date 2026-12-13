@@ -28,6 +28,7 @@ export function useHotkeys(
       const handler = bindings[key] || bindings[normalized];
       if (handler) {
         e.preventDefault();
+        e.stopPropagation();
         handler(e);
       }
     };

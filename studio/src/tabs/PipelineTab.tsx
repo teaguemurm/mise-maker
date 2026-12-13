@@ -13,7 +13,7 @@ import {
 } from '../shared/labSetupPrompts.ts';
 import { slugifyProjectName } from '../shared/projectPresets.ts';
 import type { SystemCapabilities, TierOptionConfig } from '../shared/types.ts';
-import { CORE_TABS, OPTIONAL_LAB_TABS, type StudioTabContext } from './registry.ts';
+import { CORE_TABS, TOGGLEABLE_WORKSPACE_TABS, type StudioTabContext } from './registry.ts';
 
 type PipelineSection = 'workspace' | 'sourcing';
 
@@ -248,7 +248,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
   };
 
   const isPipelineSection = section === 'sourcing';
-  const enabledLabsCount = OPTIONAL_LAB_TABS.filter((l) => (config.tabs || []).includes(l.id)).length;
+  const enabledLabsCount = TOGGLEABLE_WORKSPACE_TABS.filter((l) => (config.tabs || []).includes(l.id)).length;
 
   const pipelineSaveBar = (
     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
@@ -630,15 +630,15 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
               }}
             >
               <Disclosure
-                title={`Optional Starter Labs (${enabledLabsCount} of ${OPTIONAL_LAB_TABS.length} enabled)`}
+                title={`Optional Workspaces & Starter Labs (${enabledLabsCount} of ${TOGGLEABLE_WORKSPACE_TABS.length} enabled)`}
                 defaultOpen={false}
               >
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 10 }}>
                   <span style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 2 }}>
-                    Toggleable reference workbenches (auto-saved to <span className="mono">studio.config.json</span>). Prefer bespoke{' '}
+                    Toggleable workspaces &amp; reference labs (auto-saved to <span className="mono">studio.config.json</span>). Prefer bespoke{' '}
                     <span className="mono">.mise-maker/tabs/*.tsx</span> tabs whenever a game outgrows a generic schema.
                   </span>
-                  {OPTIONAL_LAB_TABS.map((lab) => {
+                  {TOGGLEABLE_WORKSPACE_TABS.map((lab) => {
                     const enabled = (config.tabs || []).includes(lab.id);
                     return (
                       <div

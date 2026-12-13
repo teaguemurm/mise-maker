@@ -16,9 +16,16 @@ import { resolveSafeFile } from './files.ts';
 import { type LedgerStateCache, readLedgerSync, removeCaptureReview, writeLedgerAtomic } from './ledger.ts';
 
 const IMAGE_EXT_RE = /\.(png|jpg|jpeg|webp)$/i;
+const VIDEO_EXT_RE = /\.(mp4|webm|mov)$/i;
+const CAPTURE_MEDIA_EXT_RE = /\.(png|jpg|jpeg|webp|mp4|webm|mov)$/i;
 const MAX_CROP_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_MEDIA_INGEST_BYTES = 100 * 1024 * 1024; // 100 MB for video clips & screenshots
 const RESERVED_CAPTURE_DIRS = new Set(['_crops', '_archive']);
 const SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/;
+
+export function isVideoCaptureRel(relOrName: string): boolean {
+  return VIDEO_EXT_RE.test(relOrName);
+}
 
 const activeSessionByGameDir = new Map<string, string>();
 
@@ -159,41 +166,117 @@ function sanitizeReproMeta(
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-function readCompanionMeta(sessionDir: string, imageName: string): CaptureMeta | null {
-  const stem = imageName.replace(/\.[^.]+$/, '');
+const KNOWN_META_KEYS = new Set([
+  'captured_at',
+  'source',
+  'engine',
+  'paused_on_capture',
+  'level_id',
+  'room_id',
+  'scene',
+  'duration_sec',
+  'fps',
+  'camera',
+  'viewport',
+  'player',
+  'entities',
+  'markers',
+  'extra',
+  'repro',
+]);
+
+function normalizeCaptureMeta(
+  rawIn: Partial<CaptureMeta> & Record<string, unknown>,
+  opts: {
+    defaultSource?: CaptureMeta['source'];
+    targetDir?: string;
+    baseName?: string;
+    loadReproSidecarDir?: string;
+  } = {}
+): CaptureMeta {
+  const repro = sanitizeReproMeta(rawIn.repro, opts.targetDir, opts.baseName);
+  if (repro?.state_file && !repro.state && opts.loadReproSidecarDir) {
+    const sidecarPath = path.join(opts.loadReproSidecarDir, repro.state_file);
+    if (fs.existsSync(sidecarPath)) {
+      try {
+        const parsedSidecar = JSON.parse(fs.readFileSync(sidecarPath, 'utf-8'));
+        if (parsedSidecar && typeof parsedSidecar === 'object' && !Array.isArray(parsedSidecar)) {
+          repro.state = parsedSidecar as Record<string, unknown>;
+        }
+      } catch {
+        // ignore malformed sidecar
+      }
+    }
+  }
+
+  const extraObj: Record<string, unknown> = {};
+  if (rawIn.extra && typeof rawIn.extra === 'object' && !Array.isArray(rawIn.extra)) {
+    Object.assign(extraObj, rawIn.extra as Record<string, unknown>);
+  }
+  for (const [k, v] of Object.entries(rawIn)) {
+    if (!KNOWN_META_KEYS.has(k) && v !== undefined) {
+      extraObj[k] = v;
+    }
+  }
+
+  const validSource =
+    rawIn.source === 'hotkey' ||
+    rawIn.source === 'studio' ||
+    rawIn.source === 'batch' ||
+    rawIn.source === 'import'
+      ? rawIn.source
+      : opts.defaultSource || 'unknown';
+
+  const markers = Array.isArray(rawIn.markers)
+    ? rawIn.markers
+        .filter(
+          (m): m is { t_sec: number; label: string; kind?: string } =>
+            Boolean(m) &&
+            typeof m === 'object' &&
+            typeof m.t_sec === 'number' &&
+            typeof m.label === 'string'
+        )
+        .map((m) => ({
+          t_sec: Number(m.t_sec),
+          label: String(m.label),
+          ...(typeof m.kind === 'string' ? { kind: m.kind } : {}),
+        }))
+    : undefined;
+
+  return {
+    captured_at:
+      typeof rawIn.captured_at === 'string' && rawIn.captured_at
+        ? rawIn.captured_at
+        : opts.defaultSource
+          ? new Date().toISOString()
+          : '',
+    source: validSource,
+    ...(typeof rawIn.engine === 'string' && rawIn.engine.trim() ? { engine: rawIn.engine.trim() } : {}),
+    paused_on_capture: Boolean(rawIn.paused_on_capture),
+    ...(typeof rawIn.level_id === 'string' && rawIn.level_id ? { level_id: rawIn.level_id } : {}),
+    ...(typeof rawIn.room_id === 'string' && rawIn.room_id ? { room_id: rawIn.room_id } : {}),
+    ...(typeof rawIn.scene === 'string' && rawIn.scene ? { scene: rawIn.scene } : {}),
+    ...(typeof rawIn.duration_sec === 'number' && Number.isFinite(rawIn.duration_sec)
+      ? { duration_sec: rawIn.duration_sec }
+      : {}),
+    ...(typeof rawIn.fps === 'number' && Number.isFinite(rawIn.fps) ? { fps: rawIn.fps } : {}),
+    ...(rawIn.camera && typeof rawIn.camera === 'object' ? { camera: rawIn.camera } : {}),
+    ...(rawIn.viewport && typeof rawIn.viewport === 'object' ? { viewport: rawIn.viewport } : {}),
+    ...(rawIn.player && typeof rawIn.player === 'object' ? { player: rawIn.player } : {}),
+    ...(Array.isArray(rawIn.entities) ? { entities: rawIn.entities } : {}),
+    ...(markers && markers.length > 0 ? { markers } : {}),
+    ...(Object.keys(extraObj).length > 0 ? { extra: extraObj } : {}),
+    ...(repro ? { repro } : {}),
+  };
+}
+
+function readCompanionMeta(sessionDir: string, mediaName: string): CaptureMeta | null {
+  const stem = mediaName.replace(/\.[^.]+$/, '');
   const metaPath = path.join(sessionDir, `${stem}.meta.json`);
   if (!fs.existsSync(metaPath)) return null;
   try {
-    const raw = JSON.parse(fs.readFileSync(metaPath, 'utf-8')) as Partial<CaptureMeta>;
-    const repro = sanitizeReproMeta(raw.repro);
-    if (repro?.state_file && !repro.state) {
-      const sidecarPath = path.join(sessionDir, repro.state_file);
-      if (fs.existsSync(sidecarPath)) {
-        try {
-          const parsedSidecar = JSON.parse(fs.readFileSync(sidecarPath, 'utf-8'));
-          if (parsedSidecar && typeof parsedSidecar === 'object' && !Array.isArray(parsedSidecar)) {
-            repro.state = parsedSidecar as Record<string, unknown>;
-          }
-        } catch {
-          // ignore malformed sidecar
-        }
-      }
-    }
-    return {
-      captured_at: typeof raw.captured_at === 'string' ? raw.captured_at : '',
-      source:
-        raw.source === 'hotkey' || raw.source === 'studio' || raw.source === 'batch'
-          ? raw.source
-          : 'unknown',
-      paused_on_capture: Boolean(raw.paused_on_capture),
-      level_id: typeof raw.level_id === 'string' ? raw.level_id : undefined,
-      room_id: typeof raw.room_id === 'string' ? raw.room_id : undefined,
-      camera: raw.camera,
-      viewport: raw.viewport,
-      player: raw.player,
-      entities: Array.isArray(raw.entities) ? raw.entities : undefined,
-      ...(repro ? { repro } : {}),
-    };
+    const raw = JSON.parse(fs.readFileSync(metaPath, 'utf-8')) as Partial<CaptureMeta> & Record<string, unknown>;
+    return normalizeCaptureMeta(raw, { loadReproSidecarDir: sessionDir });
   } catch {
     return null;
   }
@@ -215,7 +298,7 @@ function scanSessionFolder(
   }
   for (const ent of entries) {
     if (!ent.isFile()) continue;
-    if (!IMAGE_EXT_RE.test(ent.name)) continue;
+    if (!CAPTURE_MEDIA_EXT_RE.test(ent.name)) continue;
     if (ent.name.startsWith('.')) continue;
 
     const fullPath = path.join(sessionDir, ent.name);
@@ -235,6 +318,7 @@ function scanSessionFolder(
       rel,
       name: ent.name.replace(/\.[^.]+$/, ''),
       session: sessionId,
+      mediaType: VIDEO_EXT_RE.test(ent.name) ? 'video' : 'image',
       archived,
       mtimeMs: stat.mtimeMs,
       sizeBytes: stat.size,
@@ -585,26 +669,11 @@ export function ingestPlaytestCapture(
 
   let savedMeta: CaptureMeta | null = null;
   if (payload.meta && typeof payload.meta === 'object') {
-    const rawMeta = payload.meta;
-    const repro = sanitizeReproMeta(rawMeta.repro, sessionDir, baseName);
-    savedMeta = {
-      captured_at:
-        typeof rawMeta.captured_at === 'string' && rawMeta.captured_at
-          ? rawMeta.captured_at
-          : new Date().toISOString(),
-      source:
-        rawMeta.source === 'hotkey' || rawMeta.source === 'studio' || rawMeta.source === 'batch'
-          ? rawMeta.source
-          : 'hotkey',
-      paused_on_capture: Boolean(rawMeta.paused_on_capture),
-      level_id: typeof rawMeta.level_id === 'string' ? rawMeta.level_id : undefined,
-      room_id: typeof rawMeta.room_id === 'string' ? rawMeta.room_id : undefined,
-      camera: rawMeta.camera,
-      viewport: rawMeta.viewport,
-      player: rawMeta.player,
-      entities: Array.isArray(rawMeta.entities) ? rawMeta.entities : undefined,
-      ...(repro ? { repro } : {}),
-    };
+    savedMeta = normalizeCaptureMeta(payload.meta as Partial<CaptureMeta> & Record<string, unknown>, {
+      defaultSource: 'hotkey',
+      targetDir: sessionDir,
+      baseName,
+    });
     const metaPath = path.join(sessionDir, `${baseName}.meta.json`);
     const tmpMeta = `${metaPath}.tmp`;
     fs.writeFileSync(tmpMeta, JSON.stringify(savedMeta, null, 2) + '\n', 'utf-8');
@@ -612,6 +681,68 @@ export function ingestPlaytestCapture(
   }
 
   return { ok: true, rel, session: sessionId, meta: savedMeta };
+}
+
+/**
+ * Ingests an image (.png/.jpg/.webp) or video (.mp4/.webm/.mov) capture directly from binary bytes
+ * (used by drag-and-drop import, Unity Recorder / OBS uploads, or browser MediaRecorder).
+ */
+export function ingestPlaytestMedia(
+  ctx: ResolvedStudioContext,
+  payload: {
+    filename: string;
+    buffer: Buffer;
+    session?: string;
+    meta?: Partial<CaptureMeta> & Record<string, unknown>;
+  }
+): { ok: true; rel: string; session: string; mediaType: 'image' | 'video'; meta: CaptureMeta | null } {
+  const rawName = path.basename(String(payload.filename || '').trim());
+  const ext = path.extname(rawName).toLowerCase();
+  if (!CAPTURE_MEDIA_EXT_RE.test(ext)) {
+    throw Object.assign(
+      new Error(`Unsupported capture format '${ext || '(none)'}'. Supported: .png, .jpg, .webp, .mp4, .webm, .mov`),
+      { statusCode: 400 }
+    );
+  }
+  const buf = payload.buffer;
+  if (!Buffer.isBuffer(buf) || buf.length === 0 || buf.length > MAX_MEDIA_INGEST_BYTES) {
+    throw Object.assign(new Error('Capture media payload is empty or exceeds 100 MB limit'), { statusCode: 400 });
+  }
+  if (ext === '.png') {
+    const pngSig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    if (buf.length < 8 || !buf.subarray(0, 8).equals(pngSig)) {
+      throw Object.assign(new Error('Invalid PNG signature'), { statusCode: 400 });
+    }
+  }
+
+  const sessionId = payload.session ? validateSessionId(payload.session) : getActiveCaptureSession(ctx);
+  const sessionDir = path.join(ctx.capturesDir, sessionId);
+  fs.mkdirSync(sessionDir, { recursive: true });
+
+  const stemRaw = rawName.slice(0, rawName.length - ext.length).replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '');
+  const baseName = stemRaw ? `${stemRaw.slice(0, 48)}_${Date.now().toString(36)}` : formatTimestampName('clip');
+  const fileName = `${baseName}${ext}`;
+  const rel = `${sessionId}/${fileName}`;
+  const mediaPath = path.join(sessionDir, fileName);
+  const tmpMedia = `${mediaPath}.tmp`;
+  fs.writeFileSync(tmpMedia, buf);
+  fs.renameSync(tmpMedia, mediaPath);
+
+  const mediaType: 'image' | 'video' = VIDEO_EXT_RE.test(ext) ? 'video' : 'image';
+  let savedMeta: CaptureMeta | null = null;
+  if (payload.meta && typeof payload.meta === 'object') {
+    savedMeta = normalizeCaptureMeta(payload.meta, {
+      defaultSource: 'import',
+      targetDir: sessionDir,
+      baseName,
+    });
+    const metaPath = path.join(sessionDir, `${baseName}.meta.json`);
+    const tmpMeta = `${metaPath}.tmp`;
+    fs.writeFileSync(tmpMeta, JSON.stringify(savedMeta, null, 2) + '\n', 'utf-8');
+    fs.renameSync(tmpMeta, metaPath);
+  }
+
+  return { ok: true, rel, session: sessionId, mediaType, meta: savedMeta };
 }
 
 function validateCaptureRelForDelete(rel: string): { sessionDirRel: string; fileName: string } {
@@ -622,7 +753,7 @@ function validateCaptureRelForDelete(rel: string): { sessionDirRel: string; file
   if (parts.length === 2) {
     const [sessionId, fileName] = parts;
     validateSessionId(sessionId);
-    if (!fileName || !IMAGE_EXT_RE.test(fileName) || fileName.startsWith('.')) {
+    if (!fileName || !CAPTURE_MEDIA_EXT_RE.test(fileName) || fileName.startsWith('.')) {
       throw Object.assign(new Error('Invalid capture filename'), { statusCode: 400 });
     }
     return { sessionDirRel: sessionId, fileName };
@@ -630,12 +761,12 @@ function validateCaptureRelForDelete(rel: string): { sessionDirRel: string; file
   if (parts.length === 3 && parts[0] === '_archive') {
     const [, sessionId, fileName] = parts;
     validateSessionId(sessionId);
-    if (!fileName || !IMAGE_EXT_RE.test(fileName) || fileName.startsWith('.')) {
+    if (!fileName || !CAPTURE_MEDIA_EXT_RE.test(fileName) || fileName.startsWith('.')) {
       throw Object.assign(new Error('Invalid capture filename'), { statusCode: 400 });
     }
     return { sessionDirRel: `_archive/${sessionId}`, fileName };
   }
-  throw Object.assign(new Error('Invalid capture path (expected <session>/<file>.png)'), { statusCode: 400 });
+  throw Object.assign(new Error('Invalid capture path (expected <session>/<file>.png|.mp4|.webm)'), { statusCode: 400 });
 }
 
 export function deleteCaptureBundle(
@@ -769,17 +900,21 @@ export class CaptureWatcher {
       const relRaw = String(fileName).replace(/\\/g, '/').replace(/^\/+/, '');
       if (!relRaw || relRaw.startsWith('.') || relRaw.startsWith('_crops/') || relRaw.endsWith('.tmp')) return;
       if (!relRaw.includes('/')) return; // strictly session-folder captures
-      if (!IMAGE_EXT_RE.test(relRaw) && !relRaw.endsWith('.meta.json')) return;
+      if (!CAPTURE_MEDIA_EXT_RE.test(relRaw) && !relRaw.endsWith('.meta.json')) return;
 
       const prev = this.debounceTimers.get(relRaw);
       if (prev) clearTimeout(prev);
 
       const timer = setTimeout(() => {
         this.debounceTimers.delete(relRaw);
-        const imageRel = relRaw.endsWith('.meta.json')
-          ? `${relRaw.slice(0, -'.meta.json'.length)}.png`
-          : relRaw;
-        const full = path.join(capturesDir, imageRel);
+        let mediaRel = relRaw;
+        if (relRaw.endsWith('.meta.json')) {
+          const stemRel = relRaw.slice(0, -'.meta.json'.length);
+          const candidateExts = ['.png', '.mp4', '.webm', '.mov', '.jpg', '.jpeg', '.webp'];
+          const foundExt = candidateExts.find((ext) => fs.existsSync(path.join(capturesDir, `${stemRel}${ext}`)));
+          mediaRel = `${stemRel}${foundExt || '.png'}`;
+        }
+        const full = path.join(capturesDir, mediaRel);
         const exists = fs.existsSync(full);
         if (exists) {
           try {
@@ -790,7 +925,7 @@ export class CaptureWatcher {
         }
         this.broadcast({
           type: exists ? 'added_or_updated' : 'removed',
-          rel: imageRel,
+          rel: mediaRel,
           ts: Date.now(),
         });
       }, 180);

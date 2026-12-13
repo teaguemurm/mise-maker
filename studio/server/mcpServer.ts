@@ -200,11 +200,12 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
           count: captures.length,
           captures: captures.map((c) => ({
             rel: c.rel,
+            mediaType: c.mediaType || 'image',
             mtimeMs: c.mtimeMs,
             status: c.review.status,
             note: c.review.note,
             openAnnotationCount: (c.review.annotations || []).filter((a) => a.status === 'open').length,
-            level_id: c.meta?.level_id,
+            level_id: c.meta?.level_id || c.meta?.scene,
             room_id: c.meta?.room_id,
             camera: c.meta?.camera,
           })),
@@ -237,6 +238,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
           text: JSON.stringify(
             {
               rel: found.rel,
+              mediaType: found.mediaType || 'image',
               meta: found.meta,
               review: {
                 status: found.review.status,
@@ -253,10 +255,17 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
       ];
 
       if (includeFull) {
-        const fullImg = await backend.readCapturePngBase64('full', found.rel);
-        if (fullImg) {
-          blocks.push({ type: 'text', text: `Full capture image (${found.rel}):` });
-          blocks.push({ type: 'image', data: fullImg.base64, mimeType: 'image/png' });
+        if (found.mediaType === 'video') {
+          blocks.push({
+            type: 'text',
+            text: `Video capture file: docs/captures/${found.rel}. Inspect timestamped cropped PNG frames below (if annotated).`,
+          });
+        } else {
+          const fullImg = await backend.readCapturePngBase64('full', found.rel);
+          if (fullImg) {
+            blocks.push({ type: 'text', text: `Full capture image (${found.rel}):` });
+            blocks.push({ type: 'image', data: fullImg.base64, mimeType: 'image/png' });
+          }
         }
       }
 
@@ -267,7 +276,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
           if (cropImg) {
             blocks.push({
               type: 'text',
-              text: `Crop for annotation ${ann.id} (${ann.label}, category=${ann.category}${ann.world_pos ? `, world_pos=(${ann.world_pos.x}, ${ann.world_pos.y})` : ''}):`,
+              text: `Crop for annotation ${ann.id} (${ann.label}, category=${ann.category}${typeof ann.timestamp_sec === 'number' ? `, timestamp=${ann.timestamp_sec.toFixed(2)}s` : ''}${ann.world_pos ? `, world_pos=(${ann.world_pos.x}, ${ann.world_pos.y})` : ''}):`,
             });
             blocks.push({ type: 'image', data: cropImg.base64, mimeType: 'image/png' });
           }

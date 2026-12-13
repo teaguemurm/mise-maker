@@ -226,8 +226,9 @@ export const TAB_REGISTRY: StudioTabDefinition[] = [
   },
 ];
 
-export const CORE_TABS = TAB_REGISTRY.filter((t) => t.tier === 'core');
+export const CORE_TABS = TAB_REGISTRY.filter((t) => t.tier === 'core' && t.id !== 'levels');
 export const OPTIONAL_LAB_TABS = TAB_REGISTRY.filter((t) => t.tier === 'lab');
+export const TOGGLEABLE_WORKSPACE_TABS = TAB_REGISTRY.filter((t) => t.id === 'levels' || t.tier === 'lab');
 
 export function resolveActiveTabs(
   config: StudioConfig,
@@ -237,17 +238,16 @@ export function resolveActiveTabs(
   requested.add('home');
   requested.add('assets');
   requested.add('tuning');
-  requested.add('levels');
   requested.add('captures');
   requested.add('performance');
   requested.add('pipeline');
 
   const homeTab = TAB_REGISTRY.find((t) => t.id === 'home');
-  const coreOrder = ['assets', 'tuning', 'levels'];
+  const coreOrder = ['assets', 'tuning', 'levels'].filter((id) => requested.has(id));
   const coreFront = coreOrder
     .map((id) => TAB_REGISTRY.find((t) => t.id === id))
     .filter((t): t is StudioTabDefinition => Boolean(t));
-  const coreFrontIds = new Set(['home', ...coreOrder]);
+  const coreFrontIds = new Set(['home', 'assets', 'tuning', 'levels']);
 
   const builtInLabs = TAB_REGISTRY.filter((tab) => {
     if (tab.isSettings || tab.id === 'captures' || tab.id === 'performance' || coreFrontIds.has(tab.id)) {

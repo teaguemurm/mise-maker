@@ -113,13 +113,22 @@ export function checkProjectPreflight(
   const setupCmd = ctx.config.commands?.setup;
 
   if (!playCmd || playCmd.length === 0) {
-    if (isUnityRepo(ctx.gameDir)) {
+    if (ctx.config.engine === 'unity' || isUnityRepo(ctx.gameDir)) {
       return {
         status: 'editor-managed',
         runtimeLabel: 'Unity Editor',
         title: 'Play Mode runs inside Unity Editor',
         detail:
           'Press Play in the Unity Editor — MiseBridge.cs connects live captures, console errors, and perf telemetry automatically.',
+      };
+    }
+    if (ctx.config.engine === 'godot') {
+      return {
+        status: 'editor-managed',
+        runtimeLabel: 'Godot Editor',
+        title: 'Run the game inside Godot Editor',
+        detail:
+          'Press Play in Godot Editor (or configure commands.play in studio.config.json to launch from Studio).',
       };
     }
     return {

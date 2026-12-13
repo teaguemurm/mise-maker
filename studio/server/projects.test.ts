@@ -902,6 +902,8 @@ describe('projects server module', () => {
       assert.equal(inspected.detectedTitle, 'Starlight Siege');
       assert.equal(inspected.detectedAssetsDir, 'Assets');
       assert.equal(inspected.detectedDataDir, 'Assets/StreamingAssets');
+      assert.equal(inspected.detectedTabs.includes('levels'), false, 'Unity should default World & Scene (levels) OFF');
+      assert.equal(inspected.detectedTabs.includes('tuning'), true, 'Unity should keep Tuning ON');
 
       const attached = attachExistingProject(
         {
@@ -912,26 +914,48 @@ describe('projects server module', () => {
           dataFormat: 'json',
           assetsDir: 'Assets',
           dataDir: 'Assets/StreamingAssets',
-          tabs: ['assets', 'tuning', 'levels', 'captures', 'performance', 'pipeline'],
+          tabs: inspected.detectedTabs,
           writeAgentDocs: true,
         },
         { skipRegistryWrite: true, registryPath: regPath }
       );
+      assert.equal(attached.config.engine, 'unity');
+      assert.equal(attached.config.tabs.includes('levels'), false);
       assert.match(attached.integrationPrompt, /Connect & Verify Mise Maker MCP/i);
       assert.match(attached.integrationPrompt, /Playtest Connection & Verify Tabs/i);
       assert.match(attached.integrationPrompt, /STACK_UNITY\.md/);
       assert.match(attached.integrationPrompt, /MiseBridge\.cs/);
+      assert.match(attached.integrationPrompt, /MiseTuningSync\.cs/);
 
       const req = createDefaultProjectRequest(root);
       req.title = 'Nova Unity';
       req.slug = 'nova-unity';
       req.parentDir = root;
       req.engine = 'unity';
+      req.tabs = []; // use engine default tabs
       req.initGit = false;
       const created = await createNewProject(req, { skipRegistryWrite: true, registryPath: regPath });
+      const createdCfg = JSON.parse(
+        fs.readFileSync(path.join(created.project.gameDir, 'studio.config.json'), 'utf-8')
+      ) as StudioConfig;
+      assert.equal(createdCfg.engine, 'unity');
+      assert.equal(createdCfg.assetsDir, 'Assets');
+      assert.equal(createdCfg.dataDir, 'Assets/StreamingAssets');
+      assert.equal(createdCfg.tabs.includes('levels'), false, 'New Unity project should omit World & Scene by default');
+      assert.equal(createdCfg.tabs.includes('tuning'), true);
       assert.match(created.kickoffPrompt, /Connect & Verify Mise Maker MCP/i);
       assert.match(created.kickoffPrompt, /Playtest Connection & Verify All Tabs/i);
       assert.match(created.kickoffPrompt, /STACK_UNITY\.md/);
+      assert.equal(created.kickoffPrompt.includes('WORLD_GRID.md'), false, 'Unity kickoff prompt should not list WORLD_GRID.md when levels is off');
+
+      // Godot also defaults World & Scene OFF and Tuning ON
+      const godotDir = path.join(root, 'moss-godot');
+      fs.mkdirSync(godotDir, { recursive: true });
+      fs.writeFileSync(path.join(godotDir, 'project.godot'), 'config/name="Moss Godot"\n', 'utf-8');
+      const godotInspected = inspectExistingProject(godotDir);
+      assert.equal(godotInspected.detectedEngine, 'godot');
+      assert.equal(godotInspected.detectedTabs.includes('levels'), false, 'Godot should default World & Scene (levels) OFF');
+      assert.equal(godotInspected.detectedTabs.includes('tuning'), true, 'Godot should keep Tuning ON');
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

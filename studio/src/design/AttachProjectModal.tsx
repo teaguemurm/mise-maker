@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Disclosure } from './Disclosure.tsx';
 import { McpConnectPanel } from './McpConnectPanel.tsx';
 import { ModalShell } from './ModalShell.tsx';
-import { ENGINE_PRESETS, GENRE_PRESETS } from '../shared/projectPresets.ts';
+import { ENGINE_PRESETS, GENRE_PRESETS, getDefaultTabsForEngine } from '../shared/projectPresets.ts';
 import type {
   AttachProjectRequest,
   InspectProjectResponse,
@@ -195,6 +195,7 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
         .trim()
         .split(/\s+/)
         .filter(Boolean);
+      const baseTabs = getDefaultTabsForEngine(engine);
       const req: AttachProjectRequest = {
         gameDir: inspected.gameDir,
         title: title.trim() || inspected.detectedTitle,
@@ -203,7 +204,7 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
         dataFormat,
         assetsDir: assetsDir.trim() || 'assets',
         dataDir: dataDir.trim() || 'data',
-        tabs: ['assets', 'tuning', ...selectedLabs, 'captures', 'performance', 'pipeline'],
+        tabs: Array.from(new Set([...baseTabs, ...selectedLabs])),
         playCmd: playCmd.length > 0 ? playCmd : undefined,
         createPipelineConfig,
         localLibraryPath: localLibraryPath.trim() || undefined,

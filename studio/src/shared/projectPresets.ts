@@ -18,6 +18,7 @@ export interface GenrePreset {
 }
 
 export const CORE_DEFAULT_TABS: string[] = ['assets', 'tuning', 'levels', 'captures', 'performance', 'pipeline'];
+export const EDITOR_NATIVE_DEFAULT_TABS: string[] = ['assets', 'tuning', 'captures', 'performance', 'pipeline'];
 
 export const GENRE_PRESETS: GenrePreset[] = [
   {
@@ -87,6 +88,10 @@ export interface EnginePreset {
   stackDoc?: string;
   defaultVisualStyle?: NewGameVisualStyle;
   defaultDataFormat: 'ron' | 'json';
+  /** Optional engine-specific default tab list (e.g. Unity & Godot omit World & Scene by default) */
+  defaultTabs?: string[];
+  /** True when the engine ships its own native world/scene editor */
+  nativeSceneEditor?: boolean;
   playCmd?: string[];
   linterCmd?: string[];
   captureViewsCmd?: string[];
@@ -156,6 +161,8 @@ export const ENGINE_PRESETS: Record<NewGameEngine, EnginePreset> = {
     stackDoc: 'STACK_UNITY.md',
     defaultVisualStyle: 'lowpoly-3d',
     defaultDataFormat: 'json',
+    defaultTabs: [...EDITOR_NATIVE_DEFAULT_TABS],
+    nativeSceneEditor: true,
     gitignoreLines: ['Library/', 'Temp/', 'Obj/', 'Build/', 'Builds/', 'Logs/', 'UserSettings/', '*.csproj', '*.sln'],
   },
   web: {
@@ -173,11 +180,13 @@ export const ENGINE_PRESETS: Record<NewGameEngine, EnginePreset> = {
   godot: {
     id: 'godot',
     label: 'Godot 4',
-    subtitle: 'GDScript / C# project paired with Mise Maker asset & review tools.',
+    subtitle: 'GDScript / C# project paired with Mise Maker asset, tuning, capture & review tools.',
     bestFor: 'Existing Godot 4 projects or full-editor 2D/3D workflows',
     category: 'native',
     defaultVisualStyle: 'stylized-2d',
     defaultDataFormat: 'json',
+    defaultTabs: [...EDITOR_NATIVE_DEFAULT_TABS],
+    nativeSceneEditor: true,
     playCmd: ['godot', '--path', '.'],
     gitignoreLines: ['.godot/', '*.translation'],
   },
@@ -185,7 +194,7 @@ export const ENGINE_PRESETS: Record<NewGameEngine, EnginePreset> = {
     id: 'custom',
     label: 'Other / Custom Stack',
     subtitle: 'Engine-agnostic setup — choose any stack with your coding agent.',
-    bestFor: 'PixiJS, LÖVE2D, Godot 4, Raylib, Unity, or any other runtime',
+    bestFor: 'PixiJS, LÖVE2D, Godot 4, Raylib, Unreal, or any other runtime',
     category: 'custom',
     defaultVisualStyle: 'stylized-2d',
     defaultDataFormat: 'json',
@@ -194,6 +203,29 @@ export const ENGINE_PRESETS: Record<NewGameEngine, EnginePreset> = {
 };
 
 export const FLAGSHIP_ENGINE_IDS: NewGameEngine[] = ['phaser', 'three', 'monogame', 'bevy', 'unity', 'custom'];
+
+export function getDefaultTabsForEngine(engine: NewGameEngine): string[] {
+  const preset = ENGINE_PRESETS[engine];
+  return preset?.defaultTabs ? [...preset.defaultTabs] : [...CORE_DEFAULT_TABS];
+}
+
+export function buildUnityTuningSyncPrompt(opts: {
+  title: string;
+  gameDir?: string;
+  dataDir: string;
+}): string {
+  const dirLabel = opts.gameDir || opts.title;
+  const targetDir = opts.dataDir || 'Assets/StreamingAssets';
+  return [
+    `Set up two-way ScriptableObject ↔ JSON tuning sync for ${opts.title} (${dirLabel}) so I can tune balance values live in Mise Maker → Tuning:`,
+    `1. Inspect our existing ScriptableObject classes (weapons, enemies, items, waves, player stats, etc.) and pick the highest-leverage tunable assets.`,
+    `2. Add a small Unity Editor script under \`Assets/MiseMaker/Editor/MiseTuningSync.cs\` (see \`STACK_UNITY.md\`) that:`,
+    `   - Exports selected ScriptableObjects to clean, readable JSON files under \`${targetDir}/\` (one file per asset or grouped by type, with stable \`id\` fields).`,
+    `   - Watches \`${targetDir}/*.json\` via \`AssetPostprocessor\` / menu action (\`Mise Maker → Sync Tuning JSON\`) and applies edits made in Mise Maker back onto the matching ScriptableObjects using \`EditorJsonUtility.FromJsonOverwrite\` + \`EditorUtility.SetDirty\` + \`AssetDatabase.SaveAssets()\`.`,
+    `   - Guards against infinite re-import loops (comparing content hashes) and NEVER deletes or orphans Unity \`.meta\` GUID files.`,
+    `3. Verify the mirrored JSON files appear cleanly in Mise Maker → Tuning and that editing a value in Studio updates the ScriptableObject in Unity.`,
+  ].join('\n');
+}
 
 export function getStackGuideFilename(engine: NewGameEngine): string | null {
   return ENGINE_PRESETS[engine]?.stackDoc ?? null;
@@ -411,19 +443,21 @@ export function buildKickoffPrompt(
     (on ? enabledSources : disabledSources).push(desc);
   }
 
+  const effectiveTabs = req.tabs?.length ? req.tabs : getDefaultTabsForEngine(req.engine);
   const allSchemaLabs = ['balance', 'simulations', 'narrative', 'sprites', 'combat'];
   const allOptionalTabs = ['design', ...allSchemaLabs];
-  const activeOptionalTabs = allOptionalTabs.filter((t) => req.tabs.includes(t));
-  const disabledOptionalTabs = allSchemaLabs.filter((t) => !req.tabs.includes(t));
+  const activeOptionalTabs = allOptionalTabs.filter((t) => effectiveTabs.includes(t));
+  const disabledOptionalTabs = allSchemaLabs.filter((t) => !effectiveTabs.includes(t));
 
-  const activeLabContracts: string[] = [
-    `\`${paths.toolRoot}/docs/agent/WORLD_GRID.md\``,
-    `\`${paths.toolRoot}/docs/agent/PERFORMANCE.md\``,
-  ];
-  if (req.tabs.includes('simulations')) activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/SIMULATIONS.md\``);
-  if (req.tabs.includes('combat')) activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/ACTION_FEEL.md\``);
-  if (req.tabs.includes('narrative')) activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/NARRATIVE.md\``);
-  if (req.tabs.includes('design')) activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/DESIGN_AUDIT.md\``);
+  const activeLabContracts: string[] = [];
+  if (effectiveTabs.includes('levels')) {
+    activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/WORLD_GRID.md\``);
+  }
+  activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/PERFORMANCE.md\``);
+  if (effectiveTabs.includes('simulations')) activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/SIMULATIONS.md\``);
+  if (effectiveTabs.includes('combat')) activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/ACTION_FEEL.md\``);
+  if (effectiveTabs.includes('narrative')) activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/NARRATIVE.md\``);
+  if (effectiveTabs.includes('design')) activeLabContracts.push(`\`${paths.toolRoot}/docs/agent/DESIGN_AUDIT.md\``);
 
   const pitchBlock = req.pitch.trim()
     ? req.pitch.trim()
@@ -467,11 +501,13 @@ export function buildKickoffPrompt(
     ...(hasExplicitGenre ? [`- **Genre:** ${genreDisplay}`] : []),
     `- **Engine / Stack:** ${engineDisplay}`,
     `- **Data Format:** \`${req.dataFormat}\`${
-      req.dataFormat === 'json'
-        ? ' (use clean JSON files under `data/` — do NOT build a `data_codec` RON bridge unless asked later)'
-        : ' (expose a zero-Bevy `game_data` crate + `data_codec` binary matching `studio.config.json`)'
+      req.engine === 'unity'
+        ? ' (use clean JSON under `Assets/StreamingAssets/` — or set up two-way ScriptableObject ↔ JSON mirroring per `STACK_UNITY.md`)'
+        : req.dataFormat === 'json'
+          ? ' (use clean JSON files under `data/` — do NOT build a `data_codec` RON bridge unless asked later)'
+          : ' (expose a zero-Bevy `game_data` crate + `data_codec` binary matching `studio.config.json`)'
     }`,
-    `- **Active Studio Tabs:** ${CORE_DEFAULT_TABS.map((t) => `\`${t}\``).join(', ')}${activeOptionalTabs.length ? `, ${activeOptionalTabs.map((t) => `\`${t}\``).join(', ')}` : ''}`,
+    `- **Active Studio Tabs:** ${(req.tabs?.length ? req.tabs : getDefaultTabsForEngine(req.engine)).map((t) => `\`${t}\``).join(', ')}`,
     ...(activeLabContracts.length > 0
       ? [`- **Active Lab Contracts:** ${activeLabContracts.join(', ')}`]
       : []),
@@ -547,7 +583,7 @@ export function buildKickoffPrompt(
       );
     } else if (req.engine === 'unity') {
       lines.push(
-        '- **Step 3 (Unity MiseBridge.cs):** Drop in `Assets/MiseMaker/MiseBridge.cs` from `STACK_UNITY.md` so pressing `\\` / `F10` in Unity Play Mode POSTs PNG + scene/camera/player metadata to `http://127.0.0.1:4174/api/captures/ingest`, streams frame timings to `/api/perf/ingest`, and forwards Unity Console errors to Studio.'
+        '- **Step 3 (Unity MiseBridge.cs & ScriptableObject ↔ JSON Tuning):** Drop in `Assets/MiseMaker/MiseBridge.cs` from `STACK_UNITY.md` so pressing `\\` / `F10` in Unity Play Mode POSTs PNG + full scene/camera/player/viewport metadata to `http://127.0.0.1:4174/api/captures/ingest`, streams frame timings to `/api/perf/ingest`, and forwards Unity Console errors to Studio. If using ScriptableObjects for balance, add `Assets/MiseMaker/Editor/MiseTuningSync.cs` to mirror them two-way with JSON in `Assets/StreamingAssets/`.'
       );
     } else {
       lines.push(
@@ -649,7 +685,7 @@ export function buildAttachIntegrationPrompt(
             : req.engine === 'monogame'
               ? ' write `docs/captures/playtest_<timestamp>.png` and optional companion `.meta.json` directly on disk (see `STACK_MONOGAME.md`).'
               : req.engine === 'unity'
-                ? ' add `Assets/MiseMaker/MiseBridge.cs` (`ScreenCapture.CaptureScreenshotAsTexture` + `UnityWebRequest` → `http://127.0.0.1:4174/api/captures/ingest`, plus console error & frame-time forwarding — see `STACK_UNITY.md`). Preserve all `.meta` files.'
+                ? ' add `Assets/MiseMaker/MiseBridge.cs` (`ScreenCapture.CaptureScreenshotAsTexture` + `UnityWebRequest` → `http://127.0.0.1:4174/api/captures/ingest` with scene/camera/player/viewport metadata, plus console error & frame-time forwarding — see `STACK_UNITY.md`). Optionally add `MiseTuningSync.cs` to mirror existing ScriptableObjects two-way with JSON under `Assets/StreamingAssets/` so **Tuning** edits them live. Preserve all `.meta` files.'
                 : ' write `docs/captures/playtest_<timestamp>.png` and optional companion `.meta.json` directly on disk.'
     }`,
     '3. **Tier 2 Studio Mutation (Custom Tabs & MCP Discoverability):** After inspecting the game\'s mechanics and data files, propose **1–2 bespoke custom tabs** (`.mise-maker/tabs/*.tsx` using `@mise-maker/sdk`) tailored to this specific game. Populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `llmGuidance`), ensure every chart includes a clear title, 1-line takeaway subtitle, units, and labeled reference lines, and verify via `custom_tabs_inspect`.',

@@ -11,6 +11,7 @@ import {
   type DataFieldContextPayload,
   resolveFieldDescriptor,
 } from '../shared/dataFields.ts';
+import { buildUnityTuningSyncPrompt } from '../shared/projectPresets.ts';
 import type { TuningFileDocument, TuningFileSummary } from '../shared/types.ts';
 import type { StudioTabContext } from './registry.ts';
 
@@ -505,7 +506,7 @@ export const TuningTab: React.FC<StudioTabContext> = ({
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState('');
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [copiedPromptKind, setCopiedPromptKind] = useState<'generic' | 'unity' | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const { fieldContext } = useDataFieldContext(selectedRel);
 
@@ -727,9 +728,12 @@ export const TuningTab: React.FC<StudioTabContext> = ({
     return arr as Array<Record<string, unknown>>;
   }, [draftData, selectedRecord]);
 
-  const handleCopyStarterPrompt = async () => {
-    const ext = config.dataFormat === 'ron' ? 'ron' : 'json';
-    const prompt = `Externalize key gameplay balance values for ${config.title} (${config.gameDir || config.project}) into clean declarative ${ext.toUpperCase()} files under ${config.dataDir}/ (for example weapons.${ext}, enemies.${ext}, or balance.${ext}) so I can tune numbers and leave balance feedback directly in Mise Maker → Tuning.`;
+  const isUnityProject =
+    config.engine === 'unity' ||
+    config.dataDir.startsWith('Assets') ||
+    config.assetsDir.startsWith('Assets');
+
+  const copyPromptToClipboard = async (prompt: string, kind: 'generic' | 'unity') => {
     try {
       await navigator.clipboard.writeText(prompt);
     } catch {
@@ -740,16 +744,32 @@ export const TuningTab: React.FC<StudioTabContext> = ({
       document.execCommand('copy');
       ta.remove();
     }
-    setCopiedPrompt(true);
-    window.setTimeout(() => setCopiedPrompt(false), 1800);
+    setCopiedPromptKind(kind);
+    window.setTimeout(() => setCopiedPromptKind((cur) => (cur === kind ? null : cur)), 1800);
+  };
+
+  const handleCopyStarterPrompt = async () => {
+    const ext = config.dataFormat === 'ron' ? 'ron' : 'json';
+    const prompt = `Externalize key gameplay balance values for ${config.title} (${config.gameDir || config.project}) into clean declarative ${ext.toUpperCase()} files under ${config.dataDir}/ (for example weapons.${ext}, enemies.${ext}, or balance.${ext}) so I can tune numbers and leave balance feedback directly in Mise Maker → Tuning.`;
+    await copyPromptToClipboard(prompt, 'generic');
+  };
+
+  const handleCopyUnitySyncPrompt = async () => {
+    const prompt = buildUnityTuningSyncPrompt({
+      title: config.title,
+      gameDir: config.gameDir,
+      dataDir: config.dataDir,
+    });
+    await copyPromptToClipboard(prompt, 'unity');
   };
 
   if (!loadingList && files.length === 0) {
     return (
       <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
         <div
+          data-testid="tuning-empty-state"
           style={{
-            maxWidth: 520,
+            maxWidth: isUnityProject ? 640 : 520,
             width: '100%',
             background: 'var(--bg-panel)',
             border: '1px solid var(--border-subtle)',
@@ -760,23 +780,90 @@ export const TuningTab: React.FC<StudioTabContext> = ({
             gap: 12,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <strong style={{ fontSize: 15 }}>Tuning &amp; Balance Data</strong>
-            <span className="pill pill-unreviewed">{config.dataDir}/</span>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <strong style={{ fontSize: 15 }}>
+              {isUnityProject ? 'Tuning & Balance Data · Unity Setup' : 'Tuning & Balance Data'}
+            </strong>
+            <span className="pill pill-unreviewed mono">{config.dataDir}/</span>
           </div>
-          <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-            No data files found under <span className="mono">{config.dataDir}/</span> yet. Drop any{' '}
-            <span className="mono">.json</span>, <span className="mono">.ron</span>,{' '}
-            <span className="mono">.toml</span>, or <span className="mono">.yaml</span> config files there to inspect and tune weapon stats, wave curves, economy tables, or gameplay constants live.
-          </p>
-          <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-            <button type="button" className="primary" onClick={() => void handleCopyStarterPrompt()}>
-              {copiedPrompt ? 'Copied Prompt!' : 'Copy Agent Prompt to Create Tuning Data'}
-            </button>
-            <button type="button" onClick={() => void loadFiles()}>
-              Rescan {config.dataDir}/
-            </button>
-          </div>
+
+          {isUnityProject ? (
+            <>
+              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                No data files found under <span className="mono">{config.dataDir}/</span> yet. Most Unity projects store stats in{' '}
+                <span className="mono">ScriptableObject</span> assets — have your coding agent set up a lightweight{' '}
+                <strong>two-way ScriptableObject ↔ JSON mirror</strong> so edits here sync cleanly back to Unity without touching{' '}
+                <span className="mono">.meta</span> GUIDs.
+              </p>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+                {[
+                  {
+                    title: '1. Export to JSON',
+                    desc: 'Editor script mirrors chosen ScriptableObjects to readable JSON without breaking .meta GUIDs.',
+                  },
+                  {
+                    title: '2. Tune in Studio',
+                    desc: 'Edit numbers, sliders, and leave balance notes for your agent in Tuning.',
+                  },
+                  {
+                    title: '3. Sync Back',
+                    desc: 'Saving JSON writes values back to your ScriptableObjects via FromJsonOverwrite().',
+                  },
+                ].map((step) => (
+                  <div
+                    key={step.title}
+                    style={{
+                      padding: '9px 10px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-elevated)',
+                      border: '1px solid var(--border-subtle)',
+                      minWidth: 0,
+                      overflowWrap: 'anywhere',
+                    }}
+                  >
+                    <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-primary)' }}>{step.title}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3, lineHeight: 1.4 }}>
+                      {step.desc}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+                <button
+                  type="button"
+                  className="primary"
+                  data-testid="tuning-unity-sync-prompt-btn"
+                  onClick={() => void handleCopyUnitySyncPrompt()}
+                >
+                  {copiedPromptKind === 'unity'
+                    ? '✓ Copied Unity Sync Prompt'
+                    : 'Copy Unity ScriptableObject ↔ JSON Setup Prompt'}
+                </button>
+                <button type="button" onClick={() => void handleCopyStarterPrompt()}>
+                  {copiedPromptKind === 'generic' ? '✓ Copied Prompt' : 'Copy Generic JSON Prompt'}
+                </button>
+                <button type="button" className="ghost" onClick={() => void loadFiles()}>
+                  Rescan {config.dataDir}/
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                No data files found under <span className="mono">{config.dataDir}/</span> yet. Drop any{' '}
+                <span className="mono">.json</span>, <span className="mono">.ron</span>,{' '}
+                <span className="mono">.toml</span>, or <span className="mono">.yaml</span> config files there to inspect and tune weapon stats, wave curves, economy tables, or gameplay constants live.
+              </p>
+              <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+                <button type="button" className="primary" onClick={() => void handleCopyStarterPrompt()}>
+                  {copiedPromptKind === 'generic' ? 'Copied Prompt!' : 'Copy Agent Prompt to Create Tuning Data'}
+                </button>
+                <button type="button" onClick={() => void loadFiles()}>
+                  Rescan {config.dataDir}/
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </div>
     );

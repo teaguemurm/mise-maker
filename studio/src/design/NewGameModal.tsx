@@ -9,6 +9,7 @@ import {
   createDefaultProjectRequest,
   ENGINE_PRESETS,
   FLAGSHIP_ENGINE_IDS,
+  getDefaultTabsForEngine,
   MILESTONE_OPTIONS,
   slugifyProjectName,
   VISUAL_DEFAULT_TIERS,
@@ -50,8 +51,8 @@ const OPTIONAL_TABS: Array<{ id: string; label: string; hint: string; for2DOnly?
 
 function inferDefaultGenre(engine: NewGameEngine, tabs: string[]): string {
   if (tabs.includes('narrative') && engine !== 'three') return '2d-narrative';
-  if (engine === 'three') return '3d-action-rpg';
-  if (engine === 'phaser') return '2d-game';
+  if (engine === 'three' || engine === 'unity') return '3d-action-rpg';
+  if (engine === 'phaser' || engine === 'godot') return '2d-game';
   if (engine === 'monogame' || engine === 'bevy') return '2.5d-rpg';
   return 'custom';
 }
@@ -165,9 +166,12 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
 
   const selectEngine = (engine: NewGameEngine) => {
     const preset = ENGINE_PRESETS[engine];
+    const engineBaseTabs = getDefaultTabsForEngine(engine);
     setForm((prev) => {
-      // Remove 2D-only sprite lab automatically if switching to Three.js 3D
-      const nextTabs = engine === 'three' ? prev.tabs.filter((t) => t !== 'sprites') : prev.tabs;
+      const optionalExtras = prev.tabs.filter(
+        (t) => !CORE_DEFAULT_TABS.includes(t) && !(engine === 'three' && t === 'sprites')
+      );
+      const nextTabs = Array.from(new Set([...engineBaseTabs, ...optionalExtras]));
       return {
         ...prev,
         engine,
@@ -187,7 +191,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
       const next = new Set(prev.tabs);
       if (next.has(tabId)) next.delete(tabId);
       else next.add(tabId);
-      for (const coreTab of CORE_DEFAULT_TABS) next.add(coreTab);
+      for (const coreTab of getDefaultTabsForEngine(prev.engine)) next.add(coreTab);
       const nextTabs = Array.from(next);
       return {
         ...prev,
@@ -775,12 +779,24 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
                   <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-primary)' }}>
-                    Core Workspaces (Always On)
+                    Core Workspaces
                   </span>
                   <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                    <strong>Assets</strong> · <strong>Tuning</strong> · <strong>World &amp; Scene</strong> · <strong>Captures</strong> · <strong>Performance</strong> · <strong>Settings</strong>
+                    <strong>Assets</strong> · <strong>Tuning</strong>
+                    {!ENGINE_PRESETS[form.engine]?.nativeSceneEditor && (
+                      <>
+                        {' '}
+                        · <strong>World &amp; Scene</strong>
+                      </>
+                    )}{' '}
+                    · <strong>Captures</strong> · <strong>Performance</strong> · <strong>Settings</strong>
                   </span>
                 </div>
+                {ENGINE_PRESETS[form.engine]?.nativeSceneEditor && (
+                  <span style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                    <strong>World &amp; Scene</strong> is off by default for {ENGINE_PRESETS[form.engine].label} since your engine editor handles scenes natively (re-enable anytime in Settings).
+                  </span>
+                )}
                 <Disclosure
                   title={`Optional Starter Labs (Examples${OPTIONAL_TABS.filter((t) => form.tabs.includes(t.id)).length > 0 ? ` · ${OPTIONAL_TABS.filter((t) => form.tabs.includes(t.id)).length} selected` : ''})`}
                   defaultOpen={false}

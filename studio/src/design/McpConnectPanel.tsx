@@ -60,7 +60,7 @@ export const McpConnectPanel: React.FC<McpConnectPanelProps> = ({
 
   const isConnected = Boolean(status?.connected);
   const clientLabel = status?.lastClient?.name
-    ? `${status.lastClient.name}${status.lastClient.version ? ` v${status.lastClient.version}` : ''}`
+    ? `${status.lastClient.name}${status.lastClient.version ? ` v${status.lastClient.version.replace(/^v/i, '')}` : ''}`
     : null;
   const isCompact = variant === 'compact';
   const showControls = !isConnected || showSetupWhenConnected || isCompact;

@@ -515,6 +515,11 @@ export function upsertCaptureAnnotation(
     label: annIn.label ?? prev?.label ?? `#${list.length + 1}`,
     crop: sanitizeCrop(annIn.crop),
     crop_image: annIn.crop_image !== undefined ? annIn.crop_image : prev?.crop_image,
+    ...(typeof annIn.timestamp_sec === 'number' && Number.isFinite(annIn.timestamp_sec)
+      ? { timestamp_sec: Math.max(0, Math.round(annIn.timestamp_sec * 100) / 100) }
+      : typeof prev?.timestamp_sec === 'number'
+        ? { timestamp_sec: prev.timestamp_sec }
+        : {}),
     category: annIn.category ?? prev?.category ?? 'visual',
     tags:
       annIn.tags !== undefined

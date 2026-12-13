@@ -13,13 +13,14 @@ Unity projects typically launch Play Mode directly inside the **Unity Editor** r
   "project": "my-unity-game",
   "title": "My Unity Game",
   "genre": "3d-action-rpg",
+  "engine": "unity",
   "assetsDir": "Assets",
   "dataDir": "Assets/StreamingAssets",
   "capturesDir": "docs/captures",
   "ledgerPath": "docs/review_ledger.json",
   "stagingDir": "Assets/_Staging",
   "dataFormat": "json",
-  "tabs": ["assets", "tuning", "levels", "captures", "performance", "pipeline"]
+  "tabs": ["assets", "tuning", "captures", "performance", "pipeline"]
 }
 ```
 
@@ -114,15 +115,23 @@ namespace MiseMaker
             string sceneName = SceneManager.GetActiveScene().name;
             var cam = Camera.main;
             Vector3 cp = cam != null ? cam.transform.position : Vector3.zero;
+            Vector3 cr = cam != null ? cam.transform.eulerAngles : Vector3.zero;
+            float fov = cam != null ? cam.fieldOfView : 60f;
             Vector3 pp = playerTransform != null ? playerTransform.position : Vector3.zero;
 
             string json = "{"
                 + $"\"namePrefix\":\"{Escape(sceneName)}\","
                 + $"\"pngBase64\":\"data:image/png;base64,{pngBase64}\","
                 + "\"meta\":{"
-                + $"\"engine\":\"unity\",\"level_id\":\"{Escape(sceneName)}\","
-                + $"\"camera\":{{\"x\":{cp.x:F2},\"y\":{cp.y:F2},\"z\":{cp.z:F2}}},"
-                + $"\"player\":{{\"x\":{pp.x:F2},\"y\":{pp.y:F2},\"z\":{pp.z:F2}}}"
+                + $"\"engine\":\"Unity {Escape(Application.unityVersion)}\","
+                + $"\"source\":\"hotkey\","
+                + $"\"paused_on_capture\":{(pause ? "true" : "false")},"
+                + $"\"scene\":\"{Escape(sceneName)}\","
+                + $"\"level_id\":\"{Escape(sceneName)}\","
+                + $"\"viewport\":{{\"width\":{Screen.width},\"height\":{Screen.height}}},"
+                + $"\"camera\":{{\"position\":[{cp.x:F2},{cp.y:F2},{cp.z:F2}],\"rotation\":[{cr.x:F1},{cr.y:F1},{cr.z:F1}],\"fov\":{fov:F1}}},"
+                + $"\"player\":{{\"world_pos\":[{pp.x:F2},{pp.y:F2},{pp.z:F2}]}},"
+                + $"\"extra\":{{\"fps\":{(1f / Mathf.Max(0.0001f, Time.unscaledDeltaTime)):F0},\"time_scale\":{Time.timeScale:F2}}}"
                 + "}}";
 
             yield return PostJson($"{sidecarUrl}/api/captures/ingest", json);
@@ -180,11 +189,72 @@ namespace MiseMaker
 
 ---
 
-## 4. Tier 2 — Tuning Data & Bespoke Custom Tabs for Unity
+## 4. Tier 2 — Two-Way ScriptableObject ↔ JSON Mirroring (`MiseTuningSync.cs`)
 
-- **JSON / YAML Configs:** Place gameplay tuning tables (weapons, waves, loot, economy) under `Assets/StreamingAssets/` or `Assets/Data/` so the **Tuning** tab edits them live without recompiling C#.
-- **ScriptableObjects:** Unity's `.asset` files are YAML (`Force Text` serialization). You can either mirror tunable stats to JSON in `Assets/StreamingAssets/` or build a bespoke **Custom Tab** in `.mise-maker/tabs/*.tsx` that reads/writes your JSON or `.asset` tuning data directly and links every record to `useCustomReview(...)`.
-- **Optional Editor Refresh (`Assets/MiseMaker/Editor/MiseEditorSync.cs`):** Use `EditorApplication.update` or a menu item `Mise Maker / Refresh Assets` to call `AssetDatabase.Refresh()` after agent edits.
+Because **World & Scene** is off by default for Unity (Unity's Scene View handles worlds natively), **Tuning** is your highest-leverage data workflow. Most Unity studios store balance tables in `ScriptableObject` `.asset` files; rather than editing fragile Unity YAML directly, mirror chosen `ScriptableObject` assets two-way with clean JSON files under `Assets/StreamingAssets/Tuning/`:
+
+1. **Export:** `EditorJsonUtility.ToJson(so, prettyPrint: true)` writes readable JSON into `Assets/StreamingAssets/Tuning/<AssetName>.json`.
+2. **Edit in Mise Maker:** Open **Tuning**, tweak values or leave agent feedback, and press Save.
+3. **Sync Back:** An `AssetPostprocessor` (or `Mise Maker / Sync Tuning JSON` menu item) detects changed JSON files, calls `EditorJsonUtility.FromJsonOverwrite(json, so)`, `EditorUtility.SetDirty(so)`, and `AssetDatabase.SaveAssets()`.
+
+```csharp
+#if UNITY_EDITOR
+using System.IO;
+using UnityEditor;
+using UnityEngine;
+
+namespace MiseMaker.Editor
+{
+    public sealed class MiseTuningSync : AssetPostprocessor
+    {
+        private const string MirrorFolder = "Assets/StreamingAssets/Tuning";
+        private static bool _syncing;
+
+        [MenuItem("Mise Maker/Export ScriptableObjects to JSON")]
+        public static void ExportAll()
+        {
+            Directory.CreateDirectory(MirrorFolder);
+            // Narrow this filter to your project's tunable ScriptableObject base type or folder:
+            foreach (var guid in AssetDatabase.FindAssets("t:ScriptableObject", new[] { "Assets/Data" }))
+            {
+                var assetPath = AssetDatabase.GUIDToAssetPath(guid);
+                var obj = AssetDatabase.LoadAssetAtPath<ScriptableObject>(assetPath);
+                if (obj == null) continue;
+                var jsonPath = Path.Combine(MirrorFolder, $"{obj.name}.json");
+                File.WriteAllText(jsonPath, EditorJsonUtility.ToJson(obj, true) + "\n");
+            }
+            AssetDatabase.Refresh();
+        }
+
+        private static void OnPostprocessAllAssets(
+            string[] importedAssets, string[] deletedAssets, string[] movedAssets, string[] movedFromAssetPaths)
+        {
+            if (_syncing) return;
+            _syncing = true;
+            try
+            {
+                foreach (var path in importedAssets)
+                {
+                    if (!path.StartsWith(MirrorFolder) || !path.EndsWith(".json")) continue;
+                    var stem = Path.GetFileNameWithoutExtension(path);
+                    var guids = AssetDatabase.FindAssets($"{stem} t:ScriptableObject", new[] { "Assets/Data" });
+                    if (guids.Length == 0) continue;
+                    var so = AssetDatabase.LoadAssetAtPath<ScriptableObject>(AssetDatabase.GUIDToAssetPath(guids[0]));
+                    if (so == null) continue;
+                    EditorJsonUtility.FromJsonOverwrite(File.ReadAllText(path), so);
+                    EditorUtility.SetDirty(so);
+                }
+                AssetDatabase.SaveAssets();
+            }
+            finally { _syncing = false; }
+        }
+    }
+}
+#endif
+```
+
+- **Playtest Video Clips:** Drop `.mp4`, `.webm`, or `.mov` clips recorded with **Unity Recorder** or OBS into `docs/captures/<session>/` (or click **+ Import Media** / drag-and-drop in **Captures**). Pause on any frame and drag-to-crop — Mise Maker saves a timestamped PNG crop so your coding agent sees the exact frame via MCP `review_inspect_capture`.
+- **Bespoke Custom Tabs:** Pair your mirrored JSON tables with a custom tab in `.mise-maker/tabs/*.tsx` using `@mise-maker/sdk` (`useGameData`, `useCustomReview`).
 
 ---
 

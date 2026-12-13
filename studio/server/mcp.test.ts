@@ -186,7 +186,12 @@ test('MCP stdio loop, inline capture crop images, performance_inspect, runtime e
     fs.mkdirSync(sessionDir, { recursive: true });
     fs.mkdirSync(cropDir, { recursive: true });
     fs.writeFileSync(path.join(sessionDir, 'shot_01.png'), Buffer.from(TINY_PNG_BASE64, 'base64'));
+    fs.writeFileSync(
+      path.join(sessionDir, 'boss_clip.mp4'),
+      Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d])
+    );
     fs.writeFileSync(path.join(cropDir, 'cann_1.png'), Buffer.from(TINY_PNG_BASE64, 'base64'));
+    fs.writeFileSync(path.join(cropDir, 'vcann_1.png'), Buffer.from(TINY_PNG_BASE64, 'base64'));
     fs.writeFileSync(
       path.join(sessionDir, 'shot_01.meta.json'),
       JSON.stringify({
@@ -223,6 +228,26 @@ test('MCP stdio loop, inline capture crop images, performance_inspect, runtime e
           status: 'open',
           world_pos: { x: 144, y: 88 },
           nearby_entities: ['player'],
+          updated_at: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+    };
+    ledger.capture_reviews['2026-01-01_12-00/boss_clip.mp4'] = {
+      status: 'edit',
+      tags: ['animation'],
+      note: 'Hitbox window feels early',
+      updated_at: '2026-01-01T00:00:00.000Z',
+      annotations: [
+        {
+          id: 'vcann_1',
+          label: '#1',
+          crop: { x: 0.25, y: 0.25, w: 0.3, h: 0.3 },
+          crop_image: '_crops/vcann_1.png',
+          timestamp_sec: 4.15,
+          category: 'collision',
+          tags: ['hitbox'],
+          note: 'Sword connects before swing frame',
+          status: 'open',
           updated_at: '2026-01-01T00:00:00.000Z',
         },
       ],
@@ -283,6 +308,26 @@ export default function QuickView() { useGameData('movement.json'); return <div>
     assert.ok(imgBlock, 'expected inline PNG image block for crop');
     assert.equal(imgBlock.mimeType, 'image/png');
     assert.equal(imgBlock.data, TINY_PNG_BASE64);
+
+    // 1b. review_inspect_capture handles video captures gracefully (returns mediaType='video', timestamp_sec, and inline PNG crop)
+    const vidCapResp = (await sendRpc({
+      jsonrpc: '2.0',
+      id: 101,
+      method: 'tools/call',
+      params: {
+        name: 'review_inspect_capture',
+        arguments: { rel: '2026-01-01_12-00/boss_clip.mp4', includeCrops: true, includeFullImage: true },
+      },
+    })) as { result: { content: Array<{ type: string; data?: string; mimeType?: string; text?: string }> } };
+    const vidMetaJson = JSON.parse(vidCapResp.result.content[0].text || '{}');
+    assert.equal(vidMetaJson.mediaType, 'video');
+    assert.equal(vidMetaJson.annotations[0]?.timestamp_sec, 4.15);
+    assert.ok(
+      vidCapResp.result.content.some((b) => b.type === 'text' && (b.text || '').includes('timestamp=4.15s')),
+      'expected video crop text label with timestamp'
+    );
+    const vidCropBlock = vidCapResp.result.content.find((b) => b.type === 'image');
+    assert.ok(vidCropBlock && vidCropBlock.mimeType === 'image/png', 'expected inline PNG crop for video annotation');
 
     // 2. performance_inspect reads cinder-hop docs/perf runs & budgets
     const perfOverview = (await sendRpc({

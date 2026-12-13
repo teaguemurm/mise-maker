@@ -19,13 +19,15 @@ test.describe('Performance Profiler: Live Telemetry, Asset Budgets & Compare', (
 
       await page.goto('/');
       await page.getByTestId('rail-tab-performance').click();
+      await expect(page.getByTestId('perf-verdict-banner')).toBeVisible();
+      await expect(page.getByTestId('perf-how-it-works')).toBeVisible();
 
       // 1. Asset Budgets sub-view scans assets/ cleanly
-      await page.getByRole('button', { name: /Asset Budgets/i }).first().click();
+      await page.getByTestId('perf-subtab-budgets').click();
       await expect(page.getByText('Static Asset & Build Budgets')).toBeVisible();
 
-      // 2. Live Monitor sub-view receives live frames via POST /api/perf/ingest + SSE
-      await page.getByRole('button', { name: /Live Monitor/i }).first().click();
+      // 2. Live Playtest sub-view receives live frames via POST /api/perf/ingest + SSE
+      await page.getByTestId('perf-subtab-live').click();
 
       const ingestResp = await fetch(`${E2E_API_URL}/api/perf/ingest`, {
         method: 'POST',

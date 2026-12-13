@@ -886,7 +886,11 @@ export const StudioShell: React.FC<StudioShellProps> = ({
               className="hide-narrow"
               style={{ color: 'var(--text-muted)', fontSize: 11, marginLeft: 4, whiteSpace: 'nowrap', flexShrink: 0 }}
             >
-              {formatGenreLabel(config.genre)}
+              {config.engine === 'unity'
+                ? 'Unity (C#)'
+                : config.engine === 'godot'
+                  ? 'Godot 4'
+                  : formatGenreLabel(config.genre)}
             </span>
           </div>
 
