@@ -339,7 +339,9 @@ export function createDefaultProjectRequest(
     customEngine: '',
     dataFormat: 'json',
     assetSourcePath: '',
+    assetSourcePaths: [],
     assetZipUpload: undefined,
+    assetZipUploads: [],
     styleExplicitlyChosen: false,
     strictProvidedAssetsOnly: true,
     sourcing: {
@@ -420,7 +422,9 @@ export function buildKickoffPrompt(
   const hasImportedAssets = Boolean(
     (imported && imported.copiedCount > 0) ||
       (req.assetSourcePath || '').trim() ||
-      req.assetZipUpload
+      (req.assetSourcePaths && req.assetSourcePaths.some((p) => p.trim())) ||
+      req.assetZipUpload ||
+      (req.assetZipUploads && req.assetZipUploads.length > 0)
   );
   const strictProvidedOnly = Boolean(hasImportedAssets && req.strictProvidedAssetsOnly);
   const assetsDirLabel = req.engine === 'unity' ? 'Assets' : 'assets';

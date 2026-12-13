@@ -34,6 +34,7 @@ export interface ProjectsApi {
   resetDemo: (gameDir: string) => Promise<ResetDemoResponse>;
   pickDirectory: (opts?: { prompt?: string; defaultPath?: string }) => Promise<string | null>;
   pickFile: (opts?: { prompt?: string; defaultPath?: string; extensions?: string[] }) => Promise<string | null>;
+  pickFiles: (opts?: { prompt?: string; defaultPath?: string; extensions?: string[] }) => Promise<string[]>;
 }
 
 async function fetchProjectJson<T>(
@@ -125,6 +126,34 @@ async function pickFileOnDisk(opts?: {
   }
   if (data.cancelled || !data.path) return null;
   return data.path;
+}
+
+async function pickFilesOnDisk(opts?: {
+  prompt?: string;
+  defaultPath?: string;
+  extensions?: string[];
+}): Promise<string[]> {
+  const { resp, data } = await fetchProjectJson<{
+    ok?: boolean;
+    path?: string | null;
+    paths?: string[];
+    cancelled?: boolean;
+    error?: string;
+  }>(
+    '/api/system/pick-file',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...(opts || {}), multiple: true }),
+    },
+    'Failed to open file picker'
+  );
+  if (!resp.ok || !data.ok) {
+    throw new Error(data.error || `Failed to open file picker (${resp.status})`);
+  }
+  if (data.cancelled) return [];
+  if (Array.isArray(data.paths) && data.paths.length > 0) return data.paths;
+  return data.path ? [data.path] : [];
 }
 
 export function useProjects(): ProjectsApi {
@@ -377,6 +406,11 @@ export function useProjects(): ProjectsApi {
     []
   );
 
+  const pickFiles = useCallback(
+    (opts?: { prompt?: string; defaultPath?: string; extensions?: string[] }) => pickFilesOnDisk(opts),
+    []
+  );
+
   return {
     projects,
     unattachedSiblings,
@@ -396,5 +430,6 @@ export function useProjects(): ProjectsApi {
     resetDemo,
     pickDirectory,
     pickFile,
+    pickFiles,
   };
 }

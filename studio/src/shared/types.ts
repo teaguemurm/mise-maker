@@ -1007,8 +1007,9 @@ export interface AssetZipUpload {
 }
 
 export interface ImportedStarterAssetsSummary {
-  sourceKind: 'folder' | 'zip';
+  sourceKind: 'folder' | 'zip' | 'mixed';
   sourceLabel: string;
+  sources?: Array<{ kind: 'folder' | 'zip'; label: string; copiedCount: number }>;
   copiedCount: number;
   skippedCount: number;
   totalBytes: number;
@@ -1033,8 +1034,12 @@ export interface CreateProjectRequest {
   dataFormat: 'ron' | 'json';
   /** Optional local folder OR .zip archive path whose assets are copied directly into the new game's assetsDir (not a live link). */
   assetSourcePath?: string;
+  /** Optional list of local folders and/or .zip archive paths whose assets are copied directly into the new game's assetsDir. */
+  assetSourcePaths?: string[];
   /** Optional browser-picked or dragged .zip archive whose assets are extracted directly into the new game's assetsDir. */
   assetZipUpload?: AssetZipUpload;
+  /** Optional list of browser-picked or dragged .zip archives whose assets are extracted directly into the new game's assetsDir. */
+  assetZipUploads?: AssetZipUpload[];
   /** True when the user explicitly chose a visual style preset (otherwise starter assets define the art direction). */
   styleExplicitlyChosen?: boolean;
   /** When true (and starter assets are provided), forbid external sourcing/generation and require the agent to report any missing-asset gaps in the plan. */

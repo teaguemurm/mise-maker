@@ -117,16 +117,21 @@ export interface PickFileOptions {
   prompt?: string;
   defaultPath?: string;
   extensions?: string[];
+  multiple?: boolean;
+}
+
+export interface PickFileResult extends PickDirectoryResult {
+  paths?: string[];
 }
 
 /**
- * Opens a native OS file picker dialog (e.g. for selecting a `.zip` asset pack on disk)
- * and returns the selected absolute file path.
+ * Opens a native OS file picker dialog (e.g. for selecting one or more `.zip` asset packs on disk)
+ * and returns the selected absolute file path(s).
  */
 export async function pickFile(
   opts: PickFileOptions = {},
   deps: PickDirectoryDeps = {}
-): Promise<PickDirectoryResult> {
+): Promise<PickFileResult> {
   const platform = deps.platform ?? process.platform;
   const run =
     deps.run ??
@@ -135,35 +140,50 @@ export async function pickFile(
 
   const prompt = (opts.prompt || 'Select File').trim().slice(0, 160) || 'Select File';
   const startDir = resolveExistingDirectoryHint(opts.defaultPath);
+  const multiple = Boolean(opts.multiple);
   const exts = (opts.extensions || ['zip'])
     .map((e) => e.replace(/^\./, '').trim().toLowerCase())
     .filter((e) => /^[a-z0-9]+$/.test(e));
 
   if (platform === 'darwin') {
     const typeClause = exts.length > 0 ? ` of type {${exts.map((e) => `"${e}"`).join(', ')}}` : '';
+    const multiClause = multiple ? ' with multiple selections allowed' : '';
     const script = [
       'on run argv',
       '  set promptText to item 1 of argv',
       '  set startDir to item 2 of argv',
       '  activate',
       '  if startDir is not "" then',
-      `    set chosen to choose file${typeClause} with prompt promptText default location (POSIX file startDir)`,
+      `    set chosen to choose file${typeClause} with prompt promptText default location (POSIX file startDir)${multiClause}`,
       '  else',
-      `    set chosen to choose file${typeClause} with prompt promptText`,
+      `    set chosen to choose file${typeClause} with prompt promptText${multiClause}`,
       '  end if',
-      '  return POSIX path of chosen',
+      ...(multiple
+        ? [
+            '  set outLines to {}',
+            '  repeat with f in chosen',
+            '    set end of outLines to POSIX path of f',
+            '  end repeat',
+            '  set AppleScript\'s text item delimiters to linefeed',
+            '  return outLines as text',
+          ]
+        : ['  return POSIX path of chosen']),
       'end run',
     ].join('\n');
     try {
       const { stdout } = await run('osascript', ['-e', script, '--', prompt, startDir || '']);
-      const picked = stdout.trim();
-      if (!picked) return { ok: true, path: null, cancelled: true };
-      return { ok: true, path: path.resolve(picked), cancelled: false };
+      const paths = stdout
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((p) => path.resolve(p));
+      if (paths.length === 0) return { ok: true, path: null, paths: [], cancelled: true };
+      return { ok: true, path: paths[0], paths, cancelled: false };
     } catch (err) {
       const e = err as { stderr?: string; message?: string };
       const detail = `${e.stderr || ''} ${e.message || ''}`;
       if (detail.includes('-128') || /user cancel/i.test(detail)) {
-        return { ok: true, path: null, cancelled: true };
+        return { ok: true, path: null, paths: [], cancelled: true };
       }
       throw Object.assign(
         new Error(`Could not open macOS file picker: ${e.stderr?.trim() || e.message || String(err)}`),
@@ -182,8 +202,11 @@ export async function pickFile(
       '$dialog = New-Object System.Windows.Forms.OpenFileDialog',
       '$dialog.Title = $env:DC_PICK_PROMPT',
       '$dialog.Filter = $env:DC_PICK_FILTER',
+      ...(multiple ? ['$dialog.Multiselect = $true'] : []),
       'if ($env:DC_PICK_START) { $dialog.InitialDirectory = $env:DC_PICK_START }',
-      'if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dialog.FileName }',
+      ...(multiple
+        ? ['if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $dialog.FileNames | ForEach-Object { Write-Output $_ } }']
+        : ['if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dialog.FileName }']),
     ].join('; ');
     try {
       const { stdout } = await run(
@@ -198,9 +221,13 @@ export async function pickFile(
           },
         }
       );
-      const picked = stdout.trim();
-      if (!picked) return { ok: true, path: null, cancelled: true };
-      return { ok: true, path: path.resolve(picked), cancelled: false };
+      const paths = stdout
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((p) => path.resolve(p));
+      if (paths.length === 0) return { ok: true, path: null, paths: [], cancelled: true };
+      return { ok: true, path: paths[0], paths, cancelled: false };
     } catch (err) {
       const e = err as { stderr?: string; message?: string };
       throw Object.assign(
@@ -212,6 +239,7 @@ export async function pickFile(
 
   if (platform === 'linux') {
     const zenityArgs = ['--file-selection', `--title=${prompt}`];
+    if (multiple) zenityArgs.push('--multiple', '--separator=\n');
     if (exts.length > 0) {
       zenityArgs.push(`--file-filter=${exts.map((e) => `*.${e}`).join(' ')}`);
     }
@@ -220,12 +248,16 @@ export async function pickFile(
     }
     try {
       const { stdout } = await run('zenity', zenityArgs);
-      const picked = stdout.trim();
-      if (!picked) return { ok: true, path: null, cancelled: true };
-      return { ok: true, path: path.resolve(picked), cancelled: false };
+      const paths = stdout
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((p) => path.resolve(p));
+      if (paths.length === 0) return { ok: true, path: null, paths: [], cancelled: true };
+      return { ok: true, path: paths[0], paths, cancelled: false };
     } catch (err) {
       const e = err as { code?: number | string; stderr?: string; message?: string };
-      if (e.code === 1) return { ok: true, path: null, cancelled: true };
+      if (e.code === 1) return { ok: true, path: null, paths: [], cancelled: true };
       throw Object.assign(
         new Error('No graphical file picker found on Linux. Paste the .zip path or drag-and-drop it directly.'),
         { statusCode: 501 }
@@ -1220,7 +1252,10 @@ export function attachExistingProject(
 function buildPipelineConfigFromRequest(req: CreateProjectRequest): PipelineConfig {
   const cfg = structuredClone(DEFAULT_PIPELINE_CONFIG);
   const hasSeedAssets = Boolean(
-    (req.assetSourcePath || req.sourcing.local_library_path || '').trim() || req.assetZipUpload
+    (req.assetSourcePath || req.sourcing.local_library_path || '').trim() ||
+      (req.assetSourcePaths && req.assetSourcePaths.some((p) => p.trim())) ||
+      req.assetZipUpload ||
+      (req.assetZipUploads && req.assetZipUploads.length > 0)
   );
   const strictOnly = Boolean(hasSeedAssets && req.strictProvidedAssetsOnly);
   // Starter asset folders/.zips provided during creation are copied into the game folder — never stored as a live external link
@@ -1824,13 +1859,15 @@ export async function createNewProject(
     createdFiles.push('docs/REFERENCES.md');
   }
 
-  // Copy starter assets from an optional folder or .zip directly into <targetDir>/<assetsDir>/ (never a live external link)
+  // Copy starter assets from optional folders and/or .zips directly into <targetDir>/<assetsDir>/ (never a live external link)
   const seedSourcePath = (req.assetSourcePath || req.sourcing.local_library_path || '').trim();
   const importedAssets = importStarterAssetsIntoProject({
     targetDir,
     assetsDir: studioConfigObj.assetsDir,
     sourcePath: seedSourcePath || undefined,
+    sourcePaths: req.assetSourcePaths,
     zipUpload: req.assetZipUpload,
+    zipUploads: req.assetZipUploads,
   });
   if (importedAssets) {
     createdFiles.push('docs/imported_assets.json');

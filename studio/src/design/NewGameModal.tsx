@@ -97,6 +97,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
   const [copiedPath, setCopiedPath] = useState(false);
   const [switchingToNew, setSwitchingToNew] = useState(false);
   const [pickingDirTarget, setPickingDirTarget] = useState<'parent' | 'folder' | 'zip' | null>(null);
+  const [assetPathDraft, setAssetPathDraft] = useState('');
   const [zipDragOver, setZipDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const zipInputRef = useRef<HTMLInputElement | null>(null);
@@ -128,6 +129,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
     setCopiedPath(false);
     setSwitchingToNew(false);
     setPickingDirTarget(null);
+    setAssetPathDraft('');
     setZipDragOver(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -310,24 +312,41 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
     }
   };
 
+  const appendAssetSourcePaths = (incoming: string[]) => {
+    const cleaned = incoming.map((p) => p.trim()).filter(Boolean);
+    if (cleaned.length === 0) return;
+    setForm((prev) => {
+      const existing = prev.assetSourcePaths || [];
+      const merged = [...existing];
+      for (const p of cleaned) {
+        if (!merged.includes(p)) merged.push(p);
+      }
+      return { ...prev, assetSourcePaths: merged };
+    });
+  };
+
+  const handleAddAssetPathDraft = () => {
+    const trimmed = assetPathDraft.trim();
+    if (!trimmed) return;
+    appendAssetSourcePaths([trimmed]);
+    setAssetPathDraft('');
+  };
+
   const handleBrowseAssetFolder = async () => {
     setPickingDirTarget('folder');
     setError(null);
     try {
+      const lastPath = (form.assetSourcePaths || []).slice(-1)[0] || assetPathDraft.trim();
       const picked = await projectsApi.pickDirectory({
         prompt: 'Select Starter Asset Folder to Copy Into Project',
         defaultPath:
-          (form.assetSourcePath || '').trim() ||
+          lastPath ||
           projectsApi.defaultLocalLibraryPath ||
           projectsApi.defaultParentDir ||
           undefined,
       });
       if (picked) {
-        setForm((prev) => ({
-          ...prev,
-          assetSourcePath: picked,
-          assetZipUpload: undefined,
-        }));
+        appendAssetSourcePaths([picked]);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -336,64 +355,85 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
     }
   };
 
-  const handleZipFileSelected = async (file: File) => {
-    if (!file.name.toLowerCase().endsWith('.zip')) {
-      setError(`"${file.name}" is not a .zip archive. Drop a .zip file or choose a folder instead.`);
-      return;
-    }
-    if (file.size > MAX_ASSET_ZIP_UPLOAD_BYTES) {
-      setError(
-        `"${file.name}" exceeds the 100 MB browser upload limit. Click "Choose .zip…" to pick it directly from disk (up to 500 MB).`
-      );
-      return;
-    }
+  const handleZipFilesSelected = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
     setError(null);
-    try {
-      const dataUrl = await readFileAsDataUrl(file);
+    const added: Array<{ name: string; dataBase64: string }> = [];
+    for (const file of files) {
+      if (!file.name.toLowerCase().endsWith('.zip')) {
+        setError(`Skipped "${file.name}" (not a .zip archive). Drop .zip files or choose a folder instead.`);
+        continue;
+      }
+      if (file.size > MAX_ASSET_ZIP_UPLOAD_BYTES) {
+        setError(
+          `Skipped "${file.name}" (exceeds 100 MB browser upload limit). Click "Choose .zip(s)…" to pick larger archives directly from disk.`
+        );
+        continue;
+      }
+      try {
+        const dataUrl = await readFileAsDataUrl(file);
+        added.push({ name: file.name, dataBase64: dataUrl });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    }
+    if (added.length > 0) {
       setForm((prev) => ({
         ...prev,
-        assetZipUpload: { name: file.name, dataBase64: dataUrl },
-        assetSourcePath: '',
+        assetZipUploads: [...(prev.assetZipUploads || []), ...added],
       }));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
     }
   };
 
-  const handleChooseAssetZip = async () => {
+  const handleChooseAssetZips = async () => {
     setPickingDirTarget('zip');
     setError(null);
     try {
-      const picked = await projectsApi.pickFile({
-        prompt: 'Select Starter Asset Pack (.zip) to Copy Into Project',
+      const lastPath = (form.assetSourcePaths || []).slice(-1)[0] || assetPathDraft.trim();
+      const pickedList = await projectsApi.pickFiles({
+        prompt: 'Select One or More Starter Asset Packs (.zip) to Copy Into Project',
         extensions: ['zip'],
         defaultPath:
-          (form.assetSourcePath || '').trim() ||
+          lastPath ||
           projectsApi.defaultLocalLibraryPath ||
           projectsApi.defaultParentDir ||
           undefined,
       });
-      if (picked) {
-        setForm((prev) => ({
-          ...prev,
-          assetSourcePath: picked,
-          assetZipUpload: undefined,
-        }));
+      if (pickedList.length > 0) {
+        appendAssetSourcePaths(pickedList);
       }
     } catch {
-      // Fallback to browser file input if native OS file picker isn't available
+      // Fallback to browser multi-file input if native OS file picker isn't available
       zipInputRef.current?.click();
     } finally {
       setPickingDirTarget(null);
     }
   };
 
+  const removeAssetSourcePath = (idx: number) => {
+    setForm((prev) => ({
+      ...prev,
+      assetSourcePaths: (prev.assetSourcePaths || []).filter((_, i) => i !== idx),
+    }));
+  };
+
+  const removeAssetZipUpload = (idx: number) => {
+    setForm((prev) => ({
+      ...prev,
+      assetZipUploads: (prev.assetZipUploads || []).filter((_, i) => i !== idx),
+    }));
+  };
+
   const handleClearProvidedAssets = () => {
     setForm((prev) => ({
       ...prev,
       assetSourcePath: '',
+      assetSourcePaths: [],
       assetZipUpload: undefined,
+      assetZipUploads: [],
     }));
+    setAssetPathDraft('');
     if (zipInputRef.current) zipInputRef.current.value = '';
   };
 
@@ -415,6 +455,11 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
       });
     }
 
+    const finalAssetPaths = [...(form.assetSourcePaths || [])];
+    if (assetPathDraft.trim() && !finalAssetPaths.includes(assetPathDraft.trim())) {
+      finalAssetPaths.push(assetPathDraft.trim());
+    }
+
     setCreating(true);
     try {
       const payload: CreateProjectRequest = {
@@ -422,7 +467,10 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
         title: form.title.trim(),
         slug: effectiveSlug,
         parentDir: form.parentDir.trim() || projectsApi.defaultParentDir,
-        assetSourcePath: (form.assetSourcePath || '').trim() || undefined,
+        assetSourcePath: undefined,
+        assetSourcePaths: finalAssetPaths.length > 0 ? finalAssetPaths : undefined,
+        assetZipUpload: undefined,
+        assetZipUploads: (form.assetZipUploads || []).length > 0 ? form.assetZipUploads : undefined,
         styleExplicitlyChosen: visualStyleTouched,
         referenceLinks: pendingLinks,
       };
@@ -910,12 +958,12 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
 
           {/* STEP 2: ART DIRECTION & ASSET SOURCING */}
           {step === 2 && (() => {
-            const hasProvidedAssets = Boolean((form.assetSourcePath || '').trim() || form.assetZipUpload);
+            const queuedPaths = form.assetSourcePaths || [];
+            const queuedUploads = form.assetZipUploads || [];
+            const totalQueuedPacks = queuedPaths.length + queuedUploads.length;
+            const hasProvidedAssets = totalQueuedPacks > 0 || Boolean(assetPathDraft.trim());
             const strictProvidedOnly = Boolean(hasProvidedAssets && form.strictProvidedAssetsOnly !== false);
             const targetAssetsDirLabel = form.engine === 'unity' ? 'Assets' : 'assets';
-            const providedSourceSummary = form.assetZipUpload
-              ? `${form.assetZipUpload.name} (.zip upload)`
-              : (form.assetSourcePath || '').trim();
 
             const sourcingAndStyleBlock = (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -1138,8 +1186,9 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                   onDrop={(e) => {
                     e.preventDefault();
                     setZipDragOver(false);
-                    const file = e.dataTransfer.files?.[0];
-                    if (file) void handleZipFileSelected(file);
+                    if (e.dataTransfer.files?.length) {
+                      void handleZipFilesSelected(e.dataTransfer.files);
+                    }
                   }}
                   style={{
                     padding: '12px 14px',
@@ -1158,17 +1207,19 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                   <input
                     ref={zipInputRef}
                     type="file"
+                    multiple
                     accept=".zip,application/zip"
                     style={{ display: 'none' }}
                     onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) void handleZipFileSelected(f);
+                      if (e.target.files?.length) {
+                        void handleZipFilesSelected(e.target.files);
+                      }
                       e.target.value = '';
                     }}
                   />
                   <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                     <label htmlFor="new-game-asset-source" style={{ fontSize: 12.5, fontWeight: 600 }}>
-                      Starter Assets — .zip or Folder (Optional)
+                      Starter Assets — .zip(s) or Folders (Optional)
                     </label>
                     <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                       Copied into <span className="mono">{targetAssetsDirLabel}/</span> · not a live link
@@ -1181,24 +1232,38 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                       data-testid="new-game-asset-source-input"
                       type="text"
                       className="mono"
-                      placeholder="Drop a .zip here, or paste path to a .zip or folder (leave blank to skip)"
-                      value={form.assetZipUpload ? form.assetZipUpload.name : form.assetSourcePath || ''}
-                      readOnly={Boolean(form.assetZipUpload)}
-                      onChange={(e) =>
-                        setForm((prev) => ({
-                          ...prev,
-                          assetSourcePath: e.target.value,
-                          assetZipUpload: undefined,
-                        }))
-                      }
-                      style={{ flex: 1, minWidth: 200, fontSize: 11.5, padding: '6px 9px' }}
+                      placeholder="Drop .zip pack(s) here, or paste path to a .zip or folder"
+                      value={assetPathDraft}
+                      onChange={(e) => setAssetPathDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && assetPathDraft.trim()) {
+                          e.preventDefault();
+                          handleAddAssetPathDraft();
+                        }
+                      }}
+                      style={{ flex: 1, minWidth: 180, fontSize: 11.5, padding: '6px 9px' }}
                     />
+                    {assetPathDraft.trim() && (
+                      <button
+                        type="button"
+                        className="ghost"
+                        onClick={handleAddAssetPathDraft}
+                        style={{
+                          padding: '6px 10px',
+                          fontSize: 11.5,
+                          border: '1px solid var(--border-subtle)',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        + Add
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="ghost"
                       data-testid="new-game-choose-zip-btn"
                       disabled={pickingDirTarget !== null}
-                      onClick={() => void handleChooseAssetZip()}
+                      onClick={() => void handleChooseAssetZips()}
                       style={{
                         padding: '6px 10px',
                         fontSize: 11.5,
@@ -1206,7 +1271,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      {pickingDirTarget === 'zip' ? 'Choosing…' : 'Choose .zip…'}
+                      {pickingDirTarget === 'zip' ? 'Choosing…' : 'Choose .zip(s)…'}
                     </button>
                     <button
                       type="button"
@@ -1221,39 +1286,101 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      {pickingDirTarget === 'folder' ? 'Choosing…' : 'Browse Folder…'}
+                      {pickingDirTarget === 'folder' ? 'Choosing…' : 'Add Folder…'}
                     </button>
                   </div>
 
                   {hasProvidedAssets ? (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 8,
-                          padding: '6px 9px',
-                          borderRadius: 'var(--radius-sm)',
-                          background: 'var(--bg-panel)',
-                          border: '1px solid var(--border-subtle)',
-                          fontSize: 11.5,
-                        }}
-                      >
-                        <span style={{ color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          Will copy assets from <span className="mono" style={{ color: 'var(--text-primary)' }}>{providedSourceSummary}</span> into{' '}
-                          <span className="mono">{targetAssetsDirLabel}/</span>
-                        </span>
-                        <button
-                          type="button"
-                          className="ghost"
-                          data-testid="new-game-clear-assets-btn"
-                          onClick={handleClearProvidedAssets}
-                          style={{ padding: '2px 7px', fontSize: 11, flexShrink: 0 }}
-                        >
-                          Clear
-                        </button>
-                      </div>
+                      {totalQueuedPacks > 0 && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-muted)' }}>
+                            <span>
+                              {totalQueuedPacks === 1
+                                ? `1 pack will be copied into ${targetAssetsDirLabel}/`
+                                : `${totalQueuedPacks} packs will be copied into ${targetAssetsDirLabel}/<pack>/`}
+                            </span>
+                            <button
+                              type="button"
+                              className="ghost"
+                              data-testid="new-game-clear-assets-btn"
+                              onClick={handleClearProvidedAssets}
+                              style={{ padding: '1px 6px', fontSize: 10.5 }}
+                            >
+                              Clear all
+                            </button>
+                          </div>
+                          {queuedUploads.map((up, idx) => (
+                            <div
+                              key={`up-${idx}-${up.name}`}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 8,
+                                padding: '5px 8px',
+                                borderRadius: 'var(--radius-sm)',
+                                background: 'var(--bg-panel)',
+                                border: '1px solid var(--border-subtle)',
+                                fontSize: 11.5,
+                              }}
+                            >
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
+                                <span className="badge-neutral" style={{ fontSize: 9.5, padding: '1px 5px', flexShrink: 0 }}>ZIP</span>
+                                <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-primary)' }} title={up.name}>
+                                  {up.name}
+                                </span>
+                              </span>
+                              <button
+                                type="button"
+                                className="ghost"
+                                onClick={() => removeAssetZipUpload(idx)}
+                                aria-label={`Remove ${up.name}`}
+                                style={{ padding: '1px 6px', fontSize: 11, flexShrink: 0 }}
+                              >
+                                ×
+                              </button>
+                            </div>
+                          ))}
+                          {queuedPaths.map((p, idx) => {
+                            const isZip = p.toLowerCase().endsWith('.zip');
+                            return (
+                              <div
+                                key={`path-${idx}-${p}`}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: 8,
+                                  padding: '5px 8px',
+                                  borderRadius: 'var(--radius-sm)',
+                                  background: 'var(--bg-panel)',
+                                  border: '1px solid var(--border-subtle)',
+                                  fontSize: 11.5,
+                                }}
+                              >
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
+                                  <span className="badge-neutral" style={{ fontSize: 9.5, padding: '1px 5px', flexShrink: 0 }}>
+                                    {isZip ? 'ZIP' : 'DIR'}
+                                  </span>
+                                  <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-primary)' }} title={p}>
+                                    {p}
+                                  </span>
+                                </span>
+                                <button
+                                  type="button"
+                                  className="ghost"
+                                  onClick={() => removeAssetSourcePath(idx)}
+                                  aria-label={`Remove ${p}`}
+                                  style={{ padding: '1px 6px', fontSize: 11, flexShrink: 0 }}
+                                >
+                                  ×
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
 
                       <label
                         style={{

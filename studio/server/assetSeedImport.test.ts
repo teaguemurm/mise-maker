@@ -187,6 +187,39 @@ describe('createNewProject starter asset copy (.zip & folder, self-contained, st
       assert.equal(resUpload.importedAssets?.copiedCount, 2);
       assert.ok(fs.existsSync(path.join(resUpload.project.gameDir, 'assets', 'sprites', 'hero.png')));
       assert.ok(fs.existsSync(path.join(resUpload.project.gameDir, 'assets', 'models', 'tower.obj')));
+
+      // 3. Multiple .zips + folder combined -> namespaced cleanly into assets/<pack>/
+      const audioZipBuf = buildTestZip([
+        { name: 'sfx/hit.wav', data: Buffer.from('RIFF0000WAVEfmt ', 'utf-8') },
+        { name: 'LICENSE.txt', data: Buffer.from('CC0 Audio') },
+      ]);
+      const extraFolder = path.join(tmpRoot, 'ui-icons');
+      fs.mkdirSync(extraFolder, { recursive: true });
+      fs.writeFileSync(path.join(extraFolder, 'heart.png'), TINY_PNG);
+
+      const resMulti = await createNewProject(
+        {
+          ...createDefaultProjectRequest(gamesParent),
+          title: 'Multi Pack Game',
+          slug: 'multi-pack-game',
+          initGit: false,
+          assetSourcePaths: [zipPath, extraFolder],
+          assetZipUploads: [
+            {
+              name: 'sfx-pack.zip',
+              dataBase64: `data:application/zip;base64,${audioZipBuf.toString('base64')}`,
+            },
+          ],
+          strictProvidedAssetsOnly: true,
+        },
+        { skipRegistryWrite: true }
+      );
+      assert.equal(resMulti.importedAssets?.sourceKind, 'mixed');
+      assert.equal(resMulti.importedAssets?.copiedCount, 5);
+      assert.equal(resMulti.importedAssets?.sources?.length, 3);
+      assert.ok(fs.existsSync(path.join(resMulti.project.gameDir, 'assets', 'sfx-pack', 'sfx', 'hit.wav')));
+      assert.ok(fs.existsSync(path.join(resMulti.project.gameDir, 'assets', 'kenney-pack', 'sprites', 'hero.png')));
+      assert.ok(fs.existsSync(path.join(resMulti.project.gameDir, 'assets', 'ui-icons', 'heart.png')));
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }

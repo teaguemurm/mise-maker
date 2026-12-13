@@ -848,7 +848,8 @@ const server = http.createServer(async (req, res) => {
       const extensions = Array.isArray(body.extensions)
         ? body.extensions.filter((e): e is string => typeof e === 'string')
         : undefined;
-      const picked = await pickFile({ prompt, defaultPath, extensions });
+      const multiple = Boolean(body.multiple);
+      const picked = await pickFile({ prompt, defaultPath, extensions, multiple });
       return sendJson(res, 200, picked);
     }
     if (method === 'POST' && pathname === '/api/system/reveal') {

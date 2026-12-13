@@ -390,8 +390,18 @@ function extractZipFromBufferOrPath(
   }
 }
 
+function sanitizePackSubdir(label: string): string {
+  const stem = label.replace(/\.zip$/i, '');
+  const clean = stem
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return clean || 'pack';
+}
+
 /**
- * Copies starter assets from either a local folder, a local `.zip` path, or a browser-uploaded `.zip`
+ * Copies starter assets from one or more local folders, local `.zip` paths, or browser-uploaded `.zip`s
  * directly into `<targetDir>/<assetsDir>/` so the created game folder is completely self-contained
  * (never a live external link). Writes a self-contained manifest to `docs/imported_assets.json`.
  */
@@ -399,50 +409,124 @@ export function importStarterAssetsIntoProject(opts: {
   targetDir: string;
   assetsDir: string;
   sourcePath?: string;
+  sourcePaths?: string[];
   zipUpload?: { name: string; dataBase64: string };
+  zipUploads?: Array<{ name: string; dataBase64: string }>;
 }): ImportedStarterAssetsSummary | null {
   const destAssetsRoot = path.resolve(opts.targetDir, opts.assetsDir);
   fs.mkdirSync(destAssetsRoot, { recursive: true });
   const assetsDirRel = opts.assetsDir.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
 
-  let summary: ImportedStarterAssetsSummary | null = null;
+  const normalizedPaths: string[] = [];
+  const seenPaths = new Set<string>();
+  for (const raw of [...(opts.sourcePaths || []), ...(opts.sourcePath ? [opts.sourcePath] : [])]) {
+    const trimmed = typeof raw === 'string' ? raw.trim() : '';
+    if (!trimmed) continue;
+    const expanded = path.resolve(trimmed.replace(/^~(?=\/|$)/, os.homedir()));
+    if (seenPaths.has(expanded)) continue;
+    seenPaths.add(expanded);
+    normalizedPaths.push(trimmed);
+  }
 
-  if (opts.zipUpload && typeof opts.zipUpload.dataBase64 === 'string' && opts.zipUpload.dataBase64.trim()) {
-    const stripped = opts.zipUpload.dataBase64.replace(/^data:[^;]+;base64,/, '').trim();
+  const normalizedUploads: Array<{ name: string; dataBase64: string }> = [];
+  for (const up of [...(opts.zipUploads || []), ...(opts.zipUpload ? [opts.zipUpload] : [])]) {
+    if (up && typeof up.dataBase64 === 'string' && up.dataBase64.trim()) {
+      normalizedUploads.push(up);
+    }
+  }
+
+  const totalSources = normalizedPaths.length + normalizedUploads.length;
+  if (totalSources === 0) return null;
+
+  const namespaceByPack = totalSources > 1;
+  const usedSubdirs = new Set<string>();
+  const allocateTarget = (label: string): { absRoot: string; relPrefix: string } => {
+    if (!namespaceByPack) {
+      return { absRoot: destAssetsRoot, relPrefix: assetsDirRel };
+    }
+    const base = sanitizePackSubdir(label);
+    let cand = base;
+    let suffix = 2;
+    while (usedSubdirs.has(cand)) {
+      cand = `${base}-${suffix++}`;
+    }
+    usedSubdirs.add(cand);
+    const absRoot = path.join(destAssetsRoot, cand);
+    fs.mkdirSync(absRoot, { recursive: true });
+    return { absRoot, relPrefix: `${assetsDirRel}/${cand}` };
+  };
+
+  const results: ImportedStarterAssetsSummary[] = [];
+
+  for (const upload of normalizedUploads) {
+    const stripped = upload.dataBase64.replace(/^data:[^;]+;base64,/, '').trim();
     const buf = Buffer.from(stripped, 'base64');
     if (buf.length === 0 || buf.length > MAX_UPLOAD_ZIP_BYTES) {
       throw Object.assign(
-        new Error('Uploaded .zip is empty or exceeds the 100 MB browser upload limit. Use "Choose .zip…" to pick larger archives directly from disk.'),
+        new Error(
+          `"${upload.name || 'assets.zip'}" is empty or exceeds the 100 MB browser upload limit. Use "Choose .zip…" to pick larger archives directly from disk.`
+        ),
         { statusCode: 400 }
       );
     }
-    const label = path.basename(opts.zipUpload.name || 'assets.zip');
-    summary = extractZipFromBufferOrPath({ zipBuffer: buf, sourceLabel: label }, destAssetsRoot, assetsDirRel);
-  } else if (opts.sourcePath && opts.sourcePath.trim()) {
-    const expanded = path.resolve(opts.sourcePath.trim().replace(/^~(?=\/|$)/, os.homedir()));
+    const label = path.basename(upload.name || 'assets.zip');
+    const target = allocateTarget(label);
+    results.push(extractZipFromBufferOrPath({ zipBuffer: buf, sourceLabel: label }, target.absRoot, target.relPrefix));
+  }
+
+  for (const rawPath of normalizedPaths) {
+    const expanded = path.resolve(rawPath.replace(/^~(?=\/|$)/, os.homedir()));
     if (!fs.existsSync(expanded)) {
-      throw Object.assign(new Error(`Starter asset source does not exist: ${opts.sourcePath}`), {
+      throw Object.assign(new Error(`Starter asset source does not exist: ${rawPath}`), {
         statusCode: 400,
       });
     }
     const st = fs.statSync(expanded);
     if (st.isFile()) {
       if (path.extname(expanded).toLowerCase() !== '.zip') {
-        throw Object.assign(new Error('Starter asset file must be a .zip archive or a folder.'), {
+        throw Object.assign(new Error(`Starter asset file must be a .zip archive or a folder: ${rawPath}`), {
           statusCode: 400,
         });
       }
-      summary = extractZipFromBufferOrPath(
-        { zipPath: expanded, sourceLabel: path.basename(expanded) },
-        destAssetsRoot,
-        assetsDirRel
-      );
+      const label = path.basename(expanded);
+      const target = allocateTarget(label);
+      results.push(extractZipFromBufferOrPath({ zipPath: expanded, sourceLabel: label }, target.absRoot, target.relPrefix));
     } else if (st.isDirectory()) {
-      summary = copyAssetsFromDirectory(expanded, destAssetsRoot, assetsDirRel, path.basename(expanded));
+      const label = path.basename(expanded);
+      const target = allocateTarget(label);
+      results.push(copyAssetsFromDirectory(expanded, target.absRoot, target.relPrefix, label));
     }
   }
 
-  if (!summary) return null;
+  if (results.length === 0) return null;
+
+  const kinds = new Set(results.map((r) => r.sourceKind));
+  const mergedKind: 'folder' | 'zip' | 'mixed' =
+    kinds.size > 1 ? 'mixed' : results[0].sourceKind;
+  const mergedLabel =
+    results.length === 1
+      ? results[0].sourceLabel
+      : results.map((r) => r.sourceLabel).join(', ');
+
+  const summary: ImportedStarterAssetsSummary = {
+    sourceKind: mergedKind,
+    sourceLabel: mergedLabel,
+    sources: results.map((r) => ({
+      kind: r.sourceKind === 'zip' ? 'zip' : 'folder',
+      label: r.sourceLabel,
+      copiedCount: r.copiedCount,
+    })),
+    copiedCount: results.reduce((acc, r) => acc + r.copiedCount, 0),
+    skippedCount: results.reduce((acc, r) => acc + r.skippedCount, 0),
+    totalBytes: results.reduce((acc, r) => acc + r.totalBytes, 0),
+    byModality: {
+      visual: results.reduce((acc, r) => acc + r.byModality.visual, 0),
+      audio: results.reduce((acc, r) => acc + r.byModality.audio, 0),
+      model: results.reduce((acc, r) => acc + r.byModality.model, 0),
+      other: results.reduce((acc, r) => acc + r.byModality.other, 0),
+    },
+    files: results.flatMap((r) => r.files),
+  };
 
   const docsDir = path.join(opts.targetDir, 'docs');
   fs.mkdirSync(docsDir, { recursive: true });
@@ -451,6 +535,7 @@ export function importStarterAssetsIntoProject(opts: {
     imported_at: new Date().toISOString(),
     source_kind: summary.sourceKind,
     source_label: summary.sourceLabel,
+    sources: summary.sources,
     note: 'Copied into this game folder during project creation (self-contained — not a live external link).',
     copied_count: summary.copiedCount,
     by_modality: summary.byModality,
