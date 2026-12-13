@@ -33,6 +33,7 @@ export interface ProjectsApi {
   removeProject: (req: RemoveProjectRequest) => Promise<RemoveProjectResponse>;
   resetDemo: (gameDir: string) => Promise<ResetDemoResponse>;
   pickDirectory: (opts?: { prompt?: string; defaultPath?: string }) => Promise<string | null>;
+  pickFile: (opts?: { prompt?: string; defaultPath?: string; extensions?: string[] }) => Promise<string | null>;
 }
 
 async function fetchProjectJson<T>(
@@ -95,6 +96,32 @@ export async function pickDirectoryOnDisk(opts?: {
   );
   if (!resp.ok || !data.ok) {
     throw new Error(data.error || `Failed to open folder picker (${resp.status})`);
+  }
+  if (data.cancelled || !data.path) return null;
+  return data.path;
+}
+
+async function pickFileOnDisk(opts?: {
+  prompt?: string;
+  defaultPath?: string;
+  extensions?: string[];
+}): Promise<string | null> {
+  const { resp, data } = await fetchProjectJson<{
+    ok?: boolean;
+    path?: string | null;
+    cancelled?: boolean;
+    error?: string;
+  }>(
+    '/api/system/pick-file',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(opts || {}),
+    },
+    'Failed to open file picker'
+  );
+  if (!resp.ok || !data.ok) {
+    throw new Error(data.error || `Failed to open file picker (${resp.status})`);
   }
   if (data.cancelled || !data.path) return null;
   return data.path;
@@ -345,6 +372,11 @@ export function useProjects(): ProjectsApi {
     []
   );
 
+  const pickFile = useCallback(
+    (opts?: { prompt?: string; defaultPath?: string; extensions?: string[] }) => pickFileOnDisk(opts),
+    []
+  );
+
   return {
     projects,
     unattachedSiblings,
@@ -363,5 +395,6 @@ export function useProjects(): ProjectsApi {
     removeProject,
     resetDemo,
     pickDirectory,
+    pickFile,
   };
 }

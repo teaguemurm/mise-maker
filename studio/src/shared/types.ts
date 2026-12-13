@@ -1001,6 +1001,26 @@ export interface ReferenceFileAttachment {
   note?: string;
 }
 
+export interface AssetZipUpload {
+  name: string;
+  dataBase64: string;
+}
+
+export interface ImportedStarterAssetsSummary {
+  sourceKind: 'folder' | 'zip';
+  sourceLabel: string;
+  copiedCount: number;
+  skippedCount: number;
+  totalBytes: number;
+  byModality: {
+    visual: number;
+    audio: number;
+    model: number;
+    other: number;
+  };
+  files: string[];
+}
+
 export interface CreateProjectRequest {
   title: string;
   slug: string;
@@ -1011,6 +1031,14 @@ export interface CreateProjectRequest {
   engine: NewGameEngine;
   customEngine?: string;
   dataFormat: 'ron' | 'json';
+  /** Optional local folder OR .zip archive path whose assets are copied directly into the new game's assetsDir (not a live link). */
+  assetSourcePath?: string;
+  /** Optional browser-picked or dragged .zip archive whose assets are extracted directly into the new game's assetsDir. */
+  assetZipUpload?: AssetZipUpload;
+  /** True when the user explicitly chose a visual style preset (otherwise starter assets define the art direction). */
+  styleExplicitlyChosen?: boolean;
+  /** When true (and starter assets are provided), forbid external sourcing/generation and require the agent to report any missing-asset gaps in the plan. */
+  strictProvidedAssetsOnly?: boolean;
   sourcing: {
     allow_local_library?: boolean;
     local_library_path?: string;
@@ -1045,6 +1073,7 @@ export interface CreateProjectResponse {
   createdFiles: string[];
   gitInitialized: boolean;
   kickoffPrompt: string;
+  importedAssets?: ImportedStarterAssetsSummary | null;
 }
 
 // Optional Game Design Self-Analysis Suite (docs/GAME_DESIGN.md, design_rubric.json, design_audit.json)

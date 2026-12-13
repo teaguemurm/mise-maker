@@ -58,6 +58,7 @@ function inferDefaultGenre(engine: NewGameEngine, tabs: string[]): string {
 }
 
 const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
+const MAX_ASSET_ZIP_UPLOAD_BYTES = 100 * 1024 * 1024;
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -95,8 +96,10 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedPath, setCopiedPath] = useState(false);
   const [switchingToNew, setSwitchingToNew] = useState(false);
-  const [pickingDirTarget, setPickingDirTarget] = useState<'parent' | 'library' | null>(null);
+  const [pickingDirTarget, setPickingDirTarget] = useState<'parent' | 'folder' | 'zip' | null>(null);
+  const [zipDragOver, setZipDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const zipInputRef = useRef<HTMLInputElement | null>(null);
   const bodyScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -125,6 +128,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
     setCopiedPath(false);
     setSwitchingToNew(false);
     setPickingDirTarget(null);
+    setZipDragOver(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -306,14 +310,14 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
     }
   };
 
-  const handleBrowseLocalLibrary = async () => {
-    setPickingDirTarget('library');
+  const handleBrowseAssetFolder = async () => {
+    setPickingDirTarget('folder');
     setError(null);
     try {
       const picked = await projectsApi.pickDirectory({
-        prompt: 'Select Local Asset Library Folder',
+        prompt: 'Select Starter Asset Folder to Copy Into Project',
         defaultPath:
-          (form.sourcing.local_library_path || '').trim() ||
+          (form.assetSourcePath || '').trim() ||
           projectsApi.defaultLocalLibraryPath ||
           projectsApi.defaultParentDir ||
           undefined,
@@ -321,13 +325,8 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
       if (picked) {
         setForm((prev) => ({
           ...prev,
-          sourcing: {
-            ...prev.sourcing,
-            local_library_path: picked,
-            allow_local_library: true,
-          },
-          defaultVisualTier: 'tier0-local-library',
-          defaultAudioTier: 'tier0-local-library',
+          assetSourcePath: picked,
+          assetZipUpload: undefined,
         }));
       }
     } catch (err) {
@@ -335,6 +334,67 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
     } finally {
       setPickingDirTarget(null);
     }
+  };
+
+  const handleZipFileSelected = async (file: File) => {
+    if (!file.name.toLowerCase().endsWith('.zip')) {
+      setError(`"${file.name}" is not a .zip archive. Drop a .zip file or choose a folder instead.`);
+      return;
+    }
+    if (file.size > MAX_ASSET_ZIP_UPLOAD_BYTES) {
+      setError(
+        `"${file.name}" exceeds the 100 MB browser upload limit. Click "Choose .zip…" to pick it directly from disk (up to 500 MB).`
+      );
+      return;
+    }
+    setError(null);
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      setForm((prev) => ({
+        ...prev,
+        assetZipUpload: { name: file.name, dataBase64: dataUrl },
+        assetSourcePath: '',
+      }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleChooseAssetZip = async () => {
+    setPickingDirTarget('zip');
+    setError(null);
+    try {
+      const picked = await projectsApi.pickFile({
+        prompt: 'Select Starter Asset Pack (.zip) to Copy Into Project',
+        extensions: ['zip'],
+        defaultPath:
+          (form.assetSourcePath || '').trim() ||
+          projectsApi.defaultLocalLibraryPath ||
+          projectsApi.defaultParentDir ||
+          undefined,
+      });
+      if (picked) {
+        setForm((prev) => ({
+          ...prev,
+          assetSourcePath: picked,
+          assetZipUpload: undefined,
+        }));
+      }
+    } catch {
+      // Fallback to browser file input if native OS file picker isn't available
+      zipInputRef.current?.click();
+    } finally {
+      setPickingDirTarget(null);
+    }
+  };
+
+  const handleClearProvidedAssets = () => {
+    setForm((prev) => ({
+      ...prev,
+      assetSourcePath: '',
+      assetZipUpload: undefined,
+    }));
+    if (zipInputRef.current) zipInputRef.current.value = '';
   };
 
   const handleCreate = async () => {
@@ -362,6 +422,8 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
         title: form.title.trim(),
         slug: effectiveSlug,
         parentDir: form.parentDir.trim() || projectsApi.defaultParentDir,
+        assetSourcePath: (form.assetSourcePath || '').trim() || undefined,
+        styleExplicitlyChosen: visualStyleTouched,
         referenceLinks: pendingLinks,
       };
       const res = await projectsApi.createProject(payload);
@@ -847,268 +909,430 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
           )}
 
           {/* STEP 2: ART DIRECTION & ASSET SOURCING */}
-          {step === 2 && (
-            <>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 600 }}>Where should assets come from?</label>
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                    Saved directly to <span className="mono">pipeline.config.json</span> and enforced in the Kickoff Prompt.
+          {step === 2 && (() => {
+            const hasProvidedAssets = Boolean((form.assetSourcePath || '').trim() || form.assetZipUpload);
+            const strictProvidedOnly = Boolean(hasProvidedAssets && form.strictProvidedAssetsOnly !== false);
+            const targetAssetsDirLabel = form.engine === 'unity' ? 'Assets' : 'assets';
+            const providedSourceSummary = form.assetZipUpload
+              ? `${form.assetZipUpload.name} (.zip upload)`
+              : (form.assetSourcePath || '').trim();
+
+            const sourcingAndStyleBlock = (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div>
+                    <label style={{ fontSize: 12, fontWeight: 600 }}>
+                      {hasProvidedAssets ? 'Fallback Asset Sources (for Missing Gaps)' : 'Where should assets come from?'}
+                    </label>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                      Saved directly to <span className="mono">pipeline.config.json</span> and enforced in the Kickoff Prompt.
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+                    {[
+                      {
+                        key: 'allow_open_source' as const,
+                        title: 'Open-Source / CC0 Packs',
+                        desc: 'Kenney, OpenGameArt, Freesound, Poly Pizza (auto-tracks CREDITS.md).',
+                      },
+                      {
+                        key: 'allow_paid_packs' as const,
+                        title: 'Scout Paid Packs',
+                        desc: 'Allow the agent to recommend itch.io / store packs for your approval.',
+                      },
+                      {
+                        key: 'allow_ai_generation' as const,
+                        title: 'AI Generation (Opt-in)',
+                        desc: 'Bring your own local or API generators (setup prompt in Settings).',
+                      },
+                    ].map((src) => {
+                      const enabled = form.sourcing[src.key];
+                      return (
+                        <button
+                          key={src.key}
+                          type="button"
+                          onClick={() => toggleSource(src.key)}
+                          style={{
+                            flexDirection: 'column',
+                            alignItems: 'flex-start',
+                            gap: 3,
+                            padding: '9px 11px',
+                            textAlign: 'left',
+                            borderRadius: 'var(--radius-md)',
+                            background: enabled ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                            borderColor: enabled ? 'var(--accent-border)' : 'var(--border-subtle)',
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                            <strong style={{ fontSize: 12, color: enabled ? 'var(--accent-text)' : 'var(--text-primary)' }}>
+                              {src.title}
+                            </strong>
+                            <span className={enabled ? 'pill pill-approved' : 'pill pill-unreviewed'}>
+                              {enabled ? 'On' : 'Off'}
+                            </span>
+                          </div>
+                          <span style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.3 }}>
+                            {src.desc}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12, fontWeight: 600 }}>
+                    Default Visual Sourcing Priority
+                    {availableVisualTiers.length === 1 ? (
+                      <div
+                        style={{
+                          padding: '6px 10px',
+                          borderRadius: 'var(--radius-sm)',
+                          background: 'var(--bg-elevated)',
+                          border: '1px solid var(--border-subtle)',
+                          fontSize: 12,
+                          fontWeight: 400,
+                          color: 'var(--text-secondary)',
+                        }}
+                      >
+                        {availableVisualTiers[0].label}
+                      </div>
+                    ) : (
+                      <select
+                        value={form.defaultVisualTier}
+                        onChange={(e) => setForm((prev) => ({ ...prev, defaultVisualTier: e.target.value }))}
+                        disabled={availableVisualTiers.length === 0}
+                        style={{ fontWeight: 400, fontSize: 12 }}
+                      >
+                        {availableVisualTiers.length === 0 ? (
+                          <option value="">Procedural / Code-drawn only</option>
+                        ) : (
+                          availableVisualTiers.map((t) => (
+                            <option key={t.value} value={t.value}>
+                              {t.label}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    )}
+                  </label>
+
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12, fontWeight: 600 }}>
+                    Default Audio Sourcing Priority
+                    <select
+                      value={form.defaultAudioTier}
+                      onChange={(e) => setForm((prev) => ({ ...prev, defaultAudioTier: e.target.value }))}
+                      style={{ fontWeight: 400, fontSize: 12 }}
+                    >
+                      {availableAudioTiers.map((t) => (
+                        <option key={t.value} value={t.value}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <label style={{ fontSize: 12, fontWeight: 600 }}>Visual Style</label>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+                    {VISUAL_STYLE_PRESETS.map((v) => {
+                      const selected = form.visualStyle === v.id;
+                      return (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() => {
+                            setVisualStyleTouched(true);
+                            setForm((prev) => ({ ...prev, visualStyle: v.id }));
+                          }}
+                          style={{
+                            flexDirection: 'column',
+                            alignItems: 'flex-start',
+                            gap: 2,
+                            padding: '8px 10px',
+                            textAlign: 'left',
+                            borderRadius: 'var(--radius-md)',
+                            background: selected ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                            borderColor: selected ? 'var(--accent-border)' : 'var(--border-subtle)',
+                          }}
+                        >
+                          <strong style={{ fontSize: 12, color: selected ? 'var(--accent-text)' : 'var(--text-primary)' }}>
+                            {v.label}
+                          </strong>
+                          <span style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.3 }}>
+                            {v.summary}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {form.visualStyle === 'other' && (
+                    <input
+                      type="text"
+                      placeholder="Describe your visual style (e.g. 1-bit Obra Dinn dithering, PS1 vertex-lit 3D, botanical ink & watercolor)…"
+                      value={form.customVisualStyle || ''}
+                      onChange={(e) => setForm((prev) => ({ ...prev, customVisualStyle: e.target.value }))}
+                      style={{ width: '100%', padding: '7px 10px', fontSize: 12 }}
+                    />
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <label style={{ fontSize: 12, fontWeight: 600 }}>Audio Scope</label>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+                    {AUDIO_SCOPE_OPTIONS.map((opt) => {
+                      const selected = form.audioScope === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setForm((prev) => ({ ...prev, audioScope: opt.id }))}
+                          style={{
+                            flexDirection: 'column',
+                            alignItems: 'flex-start',
+                            gap: 2,
+                            padding: '8px 10px',
+                            textAlign: 'left',
+                            borderRadius: 'var(--radius-md)',
+                            background: selected ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                            borderColor: selected ? 'var(--accent-border)' : 'var(--border-subtle)',
+                          }}
+                        >
+                          <strong style={{ fontSize: 11.5, color: selected ? 'var(--accent-text)' : 'var(--text-primary)' }}>
+                            {opt.label}
+                          </strong>
+                          <span style={{ fontSize: 10.5, color: 'var(--text-secondary)', lineHeight: 1.3 }}>
+                            {opt.summary}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {form.audioScope === 'other' && (
+                    <input
+                      type="text"
+                      placeholder="Describe your audio plan (e.g. Dynamic synth stems + radio voice lines, rhythm-synced loops)…"
+                      value={form.customAudioScope || ''}
+                      onChange={(e) => setForm((prev) => ({ ...prev, customAudioScope: e.target.value }))}
+                      style={{ width: '100%', padding: '7px 10px', fontSize: 12 }}
+                    />
+                  )}
+                </div>
+              </div>
+            );
+
+            return (
+              <>
                 <div
+                  onDragOver={(e) => {
+                    if (e.dataTransfer.types.includes('Files')) {
+                      e.preventDefault();
+                      setZipDragOver(true);
+                    }
+                  }}
+                  onDragLeave={(e) => {
+                    if (e.currentTarget === e.target) setZipDragOver(false);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setZipDragOver(false);
+                    const file = e.dataTransfer.files?.[0];
+                    if (file) void handleZipFileSelected(file);
+                  }}
                   style={{
-                    padding: '10px 12px',
+                    padding: '12px 14px',
                     borderRadius: 'var(--radius-md)',
-                    background: 'var(--bg-elevated)',
-                    border: '1px solid var(--border-subtle)',
+                    background: zipDragOver ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                    border: zipDragOver
+                      ? '1.5px dashed var(--accent)'
+                      : hasProvidedAssets
+                        ? '1px solid var(--accent-border)'
+                        : '1px solid var(--border-subtle)',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: 6,
+                    gap: 8,
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
-                    <label htmlFor="new-game-local-library" style={{ fontSize: 12, fontWeight: 600 }}>Local Asset Library Folder (Optional — Scanned First)</label>
+                  <input
+                    ref={zipInputRef}
+                    type="file"
+                    accept=".zip,application/zip"
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleZipFileSelected(f);
+                      e.target.value = '';
+                    }}
+                  />
+                  <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                    <label htmlFor="new-game-asset-source" style={{ fontSize: 12.5, fontWeight: 600 }}>
+                      Starter Assets — .zip or Folder (Optional)
+                    </label>
                     <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      Pre-indexed into <span className="mono">docs/local_asset_inventory.json</span>
+                      Copied into <span className="mono">{targetAssetsDirLabel}/</span> · not a live link
                     </span>
                   </div>
-                  <div style={{ display: 'flex', gap: 8 }}>
+
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     <input
-                      id="new-game-local-library"
+                      id="new-game-asset-source"
+                      data-testid="new-game-asset-source-input"
                       type="text"
                       className="mono"
-                      placeholder="e.g. ~/GameAssets or ~/Downloads/kenney-packs (leave blank to skip)"
-                      value={form.sourcing.local_library_path || ''}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        const hasPath = Boolean(val.trim());
+                      placeholder="Drop a .zip here, or paste path to a .zip or folder (leave blank to skip)"
+                      value={form.assetZipUpload ? form.assetZipUpload.name : form.assetSourcePath || ''}
+                      readOnly={Boolean(form.assetZipUpload)}
+                      onChange={(e) =>
                         setForm((prev) => ({
                           ...prev,
-                          sourcing: {
-                            ...prev.sourcing,
-                            local_library_path: val,
-                            allow_local_library: hasPath,
-                          },
-                          defaultVisualTier: hasPath ? 'tier0-local-library' : prev.defaultVisualTier,
-                          defaultAudioTier: hasPath ? 'tier0-local-library' : prev.defaultAudioTier,
-                        }));
-                      }}
-                      style={{ flex: 1, fontSize: 11.5, padding: '6px 9px' }}
+                          assetSourcePath: e.target.value,
+                          assetZipUpload: undefined,
+                        }))
+                      }
+                      style={{ flex: 1, minWidth: 200, fontSize: 11.5, padding: '6px 9px' }}
                     />
                     <button
                       type="button"
                       className="ghost"
+                      data-testid="new-game-choose-zip-btn"
                       disabled={pickingDirTarget !== null}
-                      onClick={() => void handleBrowseLocalLibrary()}
+                      onClick={() => void handleChooseAssetZip()}
                       style={{
-                        padding: '6px 11px',
+                        padding: '6px 10px',
                         fontSize: 11.5,
                         border: '1px solid var(--border-subtle)',
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      {pickingDirTarget === 'library' ? 'Choosing…' : 'Browse…'}
+                      {pickingDirTarget === 'zip' ? 'Choosing…' : 'Choose .zip…'}
                     </button>
-                  </div>
-                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                    Point to a folder of existing packs, sprites, or SFX on your machine. During onboarding your agent scans &amp; reuses these first before downloading or generating anything new.
-                  </span>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
-                  {[
-                    {
-                      key: 'allow_open_source' as const,
-                      title: 'Open-Source / CC0 Packs',
-                      desc: 'Kenney, OpenGameArt, Freesound, Poly Pizza (auto-tracks CREDITS.md).',
-                    },
-                    {
-                      key: 'allow_paid_packs' as const,
-                      title: 'Scout Paid Packs',
-                      desc: 'Allow the agent to recommend itch.io / store packs for your approval.',
-                    },
-                    {
-                      key: 'allow_ai_generation' as const,
-                      title: 'AI Generation (Opt-in)',
-                      desc: 'Bring your own local or API generators (setup prompt in Settings).',
-                    },
-                  ].map((src) => {
-                    const enabled = form.sourcing[src.key];
-                    return (
-                      <button
-                        key={src.key}
-                        type="button"
-                        onClick={() => toggleSource(src.key)}
-                        style={{
-                          flexDirection: 'column',
-                          alignItems: 'flex-start',
-                          gap: 3,
-                          padding: '9px 11px',
-                          textAlign: 'left',
-                          borderRadius: 'var(--radius-md)',
-                          background: enabled ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                          borderColor: enabled ? 'var(--accent-border)' : 'var(--border-subtle)',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-                          <strong style={{ fontSize: 12, color: enabled ? 'var(--accent-text)' : 'var(--text-primary)' }}>
-                            {src.title}
-                          </strong>
-                          <span className={enabled ? 'pill pill-approved' : 'pill pill-unreviewed'}>
-                            {enabled ? 'On' : 'Off'}
-                          </span>
-                        </div>
-                        <span style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.3 }}>
-                          {src.desc}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12, fontWeight: 600 }}>
-                  Default Visual Sourcing Priority
-                  {availableVisualTiers.length === 1 ? (
-                    <div
+                    <button
+                      type="button"
+                      className="ghost"
+                      data-testid="new-game-browse-folder-btn"
+                      disabled={pickingDirTarget !== null}
+                      onClick={() => void handleBrowseAssetFolder()}
                       style={{
                         padding: '6px 10px',
-                        borderRadius: 'var(--radius-sm)',
-                        background: 'var(--bg-elevated)',
+                        fontSize: 11.5,
                         border: '1px solid var(--border-subtle)',
-                        fontSize: 12,
-                        fontWeight: 400,
-                        color: 'var(--text-secondary)',
+                        whiteSpace: 'nowrap',
                       }}
                     >
-                      {availableVisualTiers[0].label}
+                      {pickingDirTarget === 'folder' ? 'Choosing…' : 'Browse Folder…'}
+                    </button>
+                  </div>
+
+                  {hasProvidedAssets ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          padding: '6px 9px',
+                          borderRadius: 'var(--radius-sm)',
+                          background: 'var(--bg-panel)',
+                          border: '1px solid var(--border-subtle)',
+                          fontSize: 11.5,
+                        }}
+                      >
+                        <span style={{ color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          Will copy assets from <span className="mono" style={{ color: 'var(--text-primary)' }}>{providedSourceSummary}</span> into{' '}
+                          <span className="mono">{targetAssetsDirLabel}/</span>
+                        </span>
+                        <button
+                          type="button"
+                          className="ghost"
+                          data-testid="new-game-clear-assets-btn"
+                          onClick={handleClearProvidedAssets}
+                          style={{ padding: '2px 7px', fontSize: 11, flexShrink: 0 }}
+                        >
+                          Clear
+                        </button>
+                      </div>
+
+                      <label
+                        style={{
+                          display: 'flex',
+                          alignItems: 'flex-start',
+                          gap: 8,
+                          padding: '8px 10px',
+                          borderRadius: 'var(--radius-sm)',
+                          background: 'var(--bg-panel)',
+                          border: '1px solid var(--border-subtle)',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          data-testid="new-game-strict-assets-only"
+                          checked={strictProvidedOnly}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              strictProvidedAssetsOnly: e.target.checked,
+                            }))
+                          }
+                          style={{ marginTop: 2 }}
+                        />
+                        <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                          <strong style={{ fontSize: 12, color: 'var(--text-primary)' }}>
+                            Only use provided assets
+                          </strong>
+                          <span style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                            Do not download, scout, or generate external assets. If the plan requires any asset not found in this pack, pause and tell me before building.
+                          </span>
+                        </span>
+                      </label>
                     </div>
                   ) : (
-                    <select
-                      value={form.defaultVisualTier}
-                      onChange={(e) => setForm((prev) => ({ ...prev, defaultVisualTier: e.target.value }))}
-                      disabled={availableVisualTiers.length === 0}
-                      style={{ fontWeight: 400, fontSize: 12 }}
-                    >
-                      {availableVisualTiers.length === 0 ? (
-                        <option value="">Procedural / Code-drawn only</option>
-                      ) : (
-                        availableVisualTiers.map((t) => (
-                          <option key={t.value} value={t.value}>
-                            {t.label}
-                          </option>
-                        ))
-                      )}
-                    </select>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                      Provide a <span className="mono">.zip</span> archive or folder of sprites, 3D models, or audio. Assets are copied straight into your new game folder so the project stays self-contained.
+                    </span>
                   )}
-                </label>
+                </div>
 
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12, fontWeight: 600 }}>
-                  Default Audio Sourcing Priority
-                  <select
-                    value={form.defaultAudioTier}
-                    onChange={(e) => setForm((prev) => ({ ...prev, defaultAudioTier: e.target.value }))}
-                    style={{ fontWeight: 400, fontSize: 12 }}
+                {!hasProvidedAssets ? (
+                  sourcingAndStyleBlock
+                ) : strictProvidedOnly ? (
+                  <div
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-elevated)',
+                      border: '1px solid var(--border-subtle)',
+                      fontSize: 11.5,
+                      color: 'var(--text-secondary)',
+                      lineHeight: 1.45,
+                    }}
                   >
-                    {availableAudioTiers.map((t) => (
-                      <option key={t.value} value={t.value}>
-                        {t.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <label style={{ fontSize: 12, fontWeight: 600 }}>Visual Style</label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-                  {VISUAL_STYLE_PRESETS.map((v) => {
-                    const selected = form.visualStyle === v.id;
-                    return (
-                      <button
-                        key={v.id}
-                        type="button"
-                        onClick={() => {
-                          setVisualStyleTouched(true);
-                          setForm((prev) => ({ ...prev, visualStyle: v.id }));
-                        }}
-                        style={{
-                          flexDirection: 'column',
-                          alignItems: 'flex-start',
-                          gap: 2,
-                          padding: '8px 10px',
-                          textAlign: 'left',
-                          borderRadius: 'var(--radius-md)',
-                          background: selected ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                          borderColor: selected ? 'var(--accent-border)' : 'var(--border-subtle)',
-                        }}
-                      >
-                        <strong style={{ fontSize: 12, color: selected ? 'var(--accent-text)' : 'var(--text-primary)' }}>
-                          {v.label}
-                        </strong>
-                        <span style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.3 }}>
-                          {v.summary}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-                {form.visualStyle === 'other' && (
-                  <input
-                    type="text"
-                    placeholder="Describe your visual style (e.g. 1-bit Obra Dinn dithering, PS1 vertex-lit 3D, botanical ink & watercolor)…"
-                    value={form.customVisualStyle || ''}
-                    onChange={(e) => setForm((prev) => ({ ...prev, customVisualStyle: e.target.value }))}
-                    style={{ width: '100%', padding: '7px 10px', fontSize: 12 }}
-                  />
+                    Art style and external sourcing are skipped because your game is locked to the provided assets. Uncheck{' '}
+                    <strong>Only use provided assets</strong> above if you want to allow fallback sourcing for missing gaps.
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 'var(--radius-md)',
+                      background: 'var(--bg-panel)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <Disclosure
+                      title="Fallback sourcing, art style & audio (for gaps not covered by your pack)"
+                      defaultOpen
+                    >
+                      <div style={{ paddingTop: 10 }}>{sourcingAndStyleBlock}</div>
+                    </Disclosure>
+                  </div>
                 )}
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <label style={{ fontSize: 12, fontWeight: 600 }}>Audio Scope</label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-                  {AUDIO_SCOPE_OPTIONS.map((opt) => {
-                    const selected = form.audioScope === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setForm((prev) => ({ ...prev, audioScope: opt.id }))}
-                        style={{
-                          flexDirection: 'column',
-                          alignItems: 'flex-start',
-                          gap: 2,
-                          padding: '8px 10px',
-                          textAlign: 'left',
-                          borderRadius: 'var(--radius-md)',
-                          background: selected ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                          borderColor: selected ? 'var(--accent-border)' : 'var(--border-subtle)',
-                        }}
-                      >
-                        <strong style={{ fontSize: 11.5, color: selected ? 'var(--accent-text)' : 'var(--text-primary)' }}>
-                          {opt.label}
-                        </strong>
-                        <span style={{ fontSize: 10.5, color: 'var(--text-secondary)', lineHeight: 1.3 }}>
-                          {opt.summary}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-                {form.audioScope === 'other' && (
-                  <input
-                    type="text"
-                    placeholder="Describe your audio plan (e.g. Dynamic synth stems + radio voice lines, rhythm-synced loops)…"
-                    value={form.customAudioScope || ''}
-                    onChange={(e) => setForm((prev) => ({ ...prev, customAudioScope: e.target.value }))}
-                    style={{ width: '100%', padding: '7px 10px', fontSize: 12 }}
-                  />
-                )}
-              </div>
-            </>
-          )}
+              </>
+            );
+          })()}
 
           {/* STEP 3: MILESTONE, REFERENCES & PITCH */}
           {step === 3 && (
@@ -1511,9 +1735,18 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                   {created.project.gameDir}
                 </div>
                 <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                  Created: {created.createdFiles.join(', ')}
+                  Created: {created.createdFiles.slice(0, 12).join(', ')}
+                  {created.createdFiles.length > 12 ? ` (+${created.createdFiles.length - 12} more)` : ''}
                   {created.gitInitialized ? ' · git initialized' : ''}
                 </div>
+                {created.importedAssets && created.importedAssets.copiedCount > 0 && (
+                  <div style={{ fontSize: 11.5, color: 'var(--status-approved)', fontWeight: 500 }}>
+                    Copied {created.importedAssets.copiedCount} starter asset{created.importedAssets.copiedCount === 1 ? '' : 's'} from{' '}
+                    <span className="mono">{created.importedAssets.sourceLabel}</span> into{' '}
+                    <span className="mono">{created.config.assetsDir}/</span> (self-contained, indexed in{' '}
+                    <span className="mono">docs/imported_assets.json</span>).
+                  </div>
+                )}
               </div>
 
               {mcpStatusApi && (

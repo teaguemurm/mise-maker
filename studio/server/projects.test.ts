@@ -354,7 +354,7 @@ describe('projects server module', () => {
     }
   });
 
-  it('scaffolds flagship TS + Phaser project with AGENTS.md, CLAUDE.md, local asset inventory, and harness-agnostic prompt', async () => {
+  it('scaffolds flagship TS + Phaser project with AGENTS.md, CLAUDE.md, copied starter assets, and harness-agnostic prompt', async () => {
     const root = makeTempDir('dc-phaser-test-');
     const regPath = path.join(root, 'projects.json');
     const libDir = path.join(root, 'my-asset-packs');
@@ -363,15 +363,16 @@ describe('projects server module', () => {
     fs.writeFileSync(path.join(libDir, 'LICENSE.txt'), 'CC0-1.0\n');
 
     try {
-      const req = createDefaultProjectRequest(root, libDir);
+      const req = createDefaultProjectRequest(root);
       assert.equal(req.engine, 'phaser');
       assert.equal(req.sourcing.allow_drive_reuse, false);
       assert.equal(req.sourcing.allow_ai_generation, false);
-      assert.equal(req.sourcing.allow_local_library, true);
+      assert.equal(req.sourcing.allow_local_library, false);
 
       req.title = 'Neon Cards';
       req.slug = 'neon-cards';
       req.initGit = false;
+      req.assetSourcePath = libDir;
 
       const res = await createNewProject(req, {
         toolRoot: path.join(root, 'mise-maker'),
@@ -381,7 +382,8 @@ describe('projects server module', () => {
       assert.ok(res.createdFiles.includes('AGENTS.md'));
       assert.ok(res.createdFiles.includes('CLAUDE.md'));
       assert.ok(res.createdFiles.includes('.mise-maker/README.md'));
-      assert.ok(res.createdFiles.includes('docs/local_asset_inventory.json'));
+      assert.ok(res.createdFiles.includes('docs/imported_assets.json'));
+      assert.ok(fs.existsSync(path.join(res.project.gameDir, 'assets', 'sprites', 'hero.png')));
 
       const claudeMd = fs.readFileSync(path.join(res.project.gameDir, 'CLAUDE.md'), 'utf-8');
       assert.match(claudeMd, /@AGENTS\.md/);
@@ -392,18 +394,16 @@ describe('projects server module', () => {
       assert.match(agentsMd, /ASSET_PIPELINE\.md/);
 
       assert.match(res.kickoffPrompt, /STACK_PHASER\.md/);
-      assert.match(res.kickoffPrompt, /local_asset_inventory\.json/);
+      assert.match(res.kickoffPrompt, /imported_assets\.json/);
       assert.match(res.kickoffPrompt, /\/api\/captures\/ingest/);
       assert.ok(!/antigravity/i.test(res.kickoffPrompt));
 
-      // Registry should remember defaultLocalLibraryPath and support zero-active-project discovery
       const discovered = discoverProjects(null, {
         toolRoot: path.join(root, 'mise-maker'),
         scanParentDir: root,
         registryPath: regPath,
       });
       assert.equal(discovered.activeGameDir, '');
-      assert.equal(discovered.defaultLocalLibraryPath, libDir);
       assert.ok(discovered.projects.some((p) => p.project === 'neon-cards'));
     } finally {
       fs.rmSync(root, { recursive: true, force: true });

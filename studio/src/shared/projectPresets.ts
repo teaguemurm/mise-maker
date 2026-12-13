@@ -1,6 +1,7 @@
 import type {
   AttachProjectRequest,
   CreateProjectRequest,
+  ImportedStarterAssetsSummary,
   InspectProjectResponse,
   NewGameAudioScope,
   NewGameEngine,
@@ -325,9 +326,8 @@ export function slugifyProjectName(title: string): string {
 
 export function createDefaultProjectRequest(
   defaultParentDir = '',
-  defaultLocalLibraryPath = ''
+  _defaultLocalLibraryPath = ''
 ): CreateProjectRequest {
-  const hasLocalLib = Boolean(defaultLocalLibraryPath.trim());
   return {
     title: '',
     slug: '',
@@ -338,17 +338,21 @@ export function createDefaultProjectRequest(
     engine: 'phaser',
     customEngine: '',
     dataFormat: 'json',
+    assetSourcePath: '',
+    assetZipUpload: undefined,
+    styleExplicitlyChosen: false,
+    strictProvidedAssetsOnly: true,
     sourcing: {
-      allow_local_library: hasLocalLib,
-      local_library_path: defaultLocalLibraryPath.trim(),
+      allow_local_library: false,
+      local_library_path: '',
       allow_drive_reuse: false,
       allow_open_source: true,
       allow_paid_packs: false,
       allow_ai_generation: false,
       sync_to_drive: false,
     },
-    defaultVisualTier: hasLocalLib ? 'tier0-local-library' : 'tier0-opensource',
-    defaultAudioTier: hasLocalLib ? 'tier0-local-library' : 'tier0-opensource',
+    defaultVisualTier: 'tier0-opensource',
+    defaultAudioTier: 'tier0-opensource',
     visualStyle: 'stylized-2d',
     customVisualStyle: '',
     audioScope: 'sfx-only',
@@ -390,6 +394,7 @@ export function buildKickoffPrompt(
     toolRoot: string;
     savedReferenceFiles?: Array<{ rel: string; note?: string }>;
     localInventoryCreated?: boolean;
+    importedAssets?: ImportedStarterAssetsSummary | null;
   }
 ): string {
   const engine = ENGINE_PRESETS[req.engine] || ENGINE_PRESETS.custom;
@@ -411,10 +416,21 @@ export function buildKickoffPrompt(
       ? `${req.customEngine.trim()} (Custom)`
       : engine.label;
 
+  const imported = paths.importedAssets;
+  const hasImportedAssets = Boolean(
+    (imported && imported.copiedCount > 0) ||
+      (req.assetSourcePath || '').trim() ||
+      req.assetZipUpload
+  );
+  const strictProvidedOnly = Boolean(hasImportedAssets && req.strictProvidedAssetsOnly);
+  const assetsDirLabel = req.engine === 'unity' ? 'Assets' : 'assets';
+
   const visualStyleDisplay =
-    req.visualStyle === 'other' && req.customVisualStyle?.trim()
-      ? `Custom — ${req.customVisualStyle.trim()}`
-      : `${style?.label || req.visualStyle} — ${style?.summary || ''}`;
+    hasImportedAssets && !req.styleExplicitlyChosen
+      ? `Match the starter assets copied into \`${assetsDirLabel}/\` (see \`docs/imported_assets.json\`).`
+      : req.visualStyle === 'other' && req.customVisualStyle?.trim()
+        ? `Custom — ${req.customVisualStyle.trim()}`
+        : `${style?.label || req.visualStyle} — ${style?.summary || ''}`;
 
   const audioScopeDisplay =
     req.audioScope === 'other' && req.customAudioScope?.trim()
@@ -426,18 +442,15 @@ export function buildKickoffPrompt(
       ? `**Custom Milestone** — ${req.customMilestone.trim()}`
       : `**${milestone?.label || req.milestone}** — ${milestone?.summary || ''}`;
 
-  const localLibPath = (req.sourcing.local_library_path || '').trim();
-  const useLocalLib = Boolean(req.sourcing.allow_local_library && localLibPath);
-
   const enabledSources: string[] = [];
   const disabledSources: string[] = [];
   const sourceChecks: Array<[boolean, string]> = [
-    ...(localLibPath
-      ? [[useLocalLib, `Local Asset Library folder (\`${localLibPath}\`)`] as [boolean, string]]
+    ...(hasImportedAssets
+      ? [[true, `Starter assets copied into \`${assetsDirLabel}/\` (use these first)`] as [boolean, string]]
       : []),
-    [req.sourcing.allow_open_source, 'Open-source / CC0 asset packs (Kenney, OpenGameArt, Freesound, Poly Pizza, etc.)'],
-    [req.sourcing.allow_paid_packs, 'Paid packs (itch.io / asset stores — scout & link for approval)'],
-    [req.sourcing.allow_ai_generation, 'AI asset generation (bring-your-own local or API pipeline)'],
+    [!strictProvidedOnly && req.sourcing.allow_open_source, 'Open-source / CC0 asset packs (Kenney, OpenGameArt, Freesound, Poly Pizza, etc.)'],
+    [!strictProvidedOnly && req.sourcing.allow_paid_packs, 'Paid packs (itch.io / asset stores — scout & link for approval)'],
+    [!strictProvidedOnly && req.sourcing.allow_ai_generation, 'AI asset generation (bring-your-own local or API pipeline)'],
   ];
   for (const [on, desc] of sourceChecks) {
     (on ? enabledSources : disabledSources).push(desc);
@@ -523,34 +536,47 @@ export function buildKickoffPrompt(
     '',
     '## Asset Sourcing & Art Direction',
     `- **Visual Style:** ${visualStyleDisplay}`,
-    `- **Primary Visual Sourcing:** ${tierLabel(VISUAL_DEFAULT_TIERS, req.defaultVisualTier)}`,
-    `- **Primary Audio Sourcing:** ${tierLabel(AUDIO_DEFAULT_TIERS, req.defaultAudioTier)}`,
-    `- **Audio Scope:** ${audioScopeDisplay}`,
-    `- **Allowed Sources:** ${enabledSources.length ? enabledSources.join('; ') : 'Procedural / code-drawn only'}`,
+    ...(!hasImportedAssets
+      ? [
+          `- **Primary Visual Sourcing:** ${tierLabel(VISUAL_DEFAULT_TIERS, req.defaultVisualTier)}`,
+          `- **Primary Audio Sourcing:** ${tierLabel(AUDIO_DEFAULT_TIERS, req.defaultAudioTier)}`,
+          `- **Audio Scope:** ${audioScopeDisplay}`,
+        ]
+      : []),
+    `- **Allowed Sources:** ${enabledSources.length ? enabledSources.join('; ') : 'Provided starter assets / procedural only'}`,
   );
 
   if (disabledSources.length > 0) {
     lines.push(`- **Do NOT Use:** ${disabledSources.join('; ')}`);
   }
 
-  if (req.sourcing.allow_ai_generation) {
+  if (!strictProvidedOnly && req.sourcing.allow_ai_generation) {
     lines.push(
       `- **Bring-Your-Own Asset Pipeline Guide:** Read \`${paths.toolRoot}/docs/agent/ASSET_PIPELINE.md\` if you need to wire local or cloud API generators into \`scripts/\` and \`pipeline.config.json\`.`
     );
   }
 
-  if (useLocalLib) {
+  if (imported && imported.copiedCount > 0) {
+    const parts = [
+      imported.byModality.visual ? `${imported.byModality.visual} visual` : '',
+      imported.byModality.model ? `${imported.byModality.model} 3D` : '',
+      imported.byModality.audio ? `${imported.byModality.audio} audio` : '',
+      imported.byModality.other ? `${imported.byModality.other} other` : '',
+    ].filter(Boolean);
     lines.push(
-      `- **Local Asset Library Onboarding:** ${
-        paths.localInventoryCreated
-          ? `A baseline inventory was pre-scanned into \`docs/local_asset_inventory.json\` from \`${localLibPath}\`. Inspect and enrich it with semantic tags as needed, and reuse matching assets from it before sourcing anything new.`
-          : `Scan \`${localLibPath}\` first and generate \`docs/local_asset_inventory.json\` cataloging available sprites, tilesets, audio, and licenses so we reuse local assets first.`
-      }`
+      `- **Starter Assets Already Copied In:** **${imported.copiedCount} file(s)** (${parts.join(', ') || 'assets'}) were copied from \`${imported.sourceLabel}\` directly into \`${assetsDirLabel}/\` and catalogued in \`docs/imported_assets.json\` (self-contained, not a live external link). Inspect and wire these assets into the game first before doing anything else.`
+    );
+  }
+
+  if (strictProvidedOnly) {
+    lines.push(
+      `- **Strict Provided-Assets-Only Rule:** ONLY use the assets already copied into \`${assetsDirLabel}/\` (listed in \`docs/imported_assets.json\`). Do **NOT** download, scout, generate, or improvise replacement external assets.`,
+      `- **Missing-Asset Gap Check (Required Before Building):** Before implementing any feature or milestone, cross-check your plan against \`docs/imported_assets.json\`. If the plan calls for any sprite, 3D model, texture, or audio clip that has no matching asset in \`${assetsDirLabel}/\`, **STOP and tell me explicitly which assets are missing** (and ask whether to adjust the plan or wait for me to supply them) rather than substituting different assets or changing direction.`
     );
   }
 
   lines.push(
-    `- **Provenance & Review:** Keep all game assets inside \`assets/\`, log external pack provenance so \`assets/CREDITS.md\` stays accurate, and respect \`pipeline.config.json\` + \`docs/review_ledger.json\`.`
+    `- **Provenance & Review:** Keep all game assets inside \`${assetsDirLabel}/\`, log external pack provenance so \`${assetsDirLabel}/CREDITS.md\` stays accurate, and respect \`pipeline.config.json\` + \`docs/review_ledger.json\`.`
   );
 
   lines.push(

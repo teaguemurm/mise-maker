@@ -99,6 +99,7 @@ import {
   discoverProjects,
   inspectExistingProject,
   pickDirectory,
+  pickFile,
   recordProjectOpened,
   rememberDefaultLocalLibraryPath,
   removeProjectFromConsole,
@@ -838,6 +839,16 @@ const server = http.createServer(async (req, res) => {
       const prompt = typeof body.prompt === 'string' ? body.prompt : undefined;
       const defaultPath = typeof body.defaultPath === 'string' ? body.defaultPath : undefined;
       const picked = await pickDirectory({ prompt, defaultPath });
+      return sendJson(res, 200, picked);
+    }
+    if (method === 'POST' && pathname === '/api/system/pick-file') {
+      const body = await readJsonBody(req);
+      const prompt = typeof body.prompt === 'string' ? body.prompt : undefined;
+      const defaultPath = typeof body.defaultPath === 'string' ? body.defaultPath : undefined;
+      const extensions = Array.isArray(body.extensions)
+        ? body.extensions.filter((e): e is string => typeof e === 'string')
+        : undefined;
+      const picked = await pickFile({ prompt, defaultPath, extensions });
       return sendJson(res, 200, picked);
     }
     if (method === 'POST' && pathname === '/api/system/reveal') {

@@ -26,6 +26,7 @@ import type {
   UnattachedSiblingFolder,
 } from '../src/shared/types.ts';
 import { writeAttachProjectAgentDocs, writeNewProjectAgentDocs } from './agentDocs.ts';
+import { importStarterAssetsIntoProject } from './assetSeedImport.ts';
 import {
   DEFAULT_CAPTURE_CONFIG,
   getProjectsRegistryPath,
@@ -112,6 +113,129 @@ export interface PickDirectoryDeps {
  * Opens a native OS folder picker dialog (macOS Finder, Windows FolderBrowserDialog,
  * Linux zenity/kdialog) and returns the selected absolute directory path.
  */
+export interface PickFileOptions {
+  prompt?: string;
+  defaultPath?: string;
+  extensions?: string[];
+}
+
+/**
+ * Opens a native OS file picker dialog (e.g. for selecting a `.zip` asset pack on disk)
+ * and returns the selected absolute file path.
+ */
+export async function pickFile(
+  opts: PickFileOptions = {},
+  deps: PickDirectoryDeps = {}
+): Promise<PickDirectoryResult> {
+  const platform = deps.platform ?? process.platform;
+  const run =
+    deps.run ??
+    ((cmd: string, args: string[], execOpts?: { env?: NodeJS.ProcessEnv }) =>
+      execFileAsync(cmd, args, { env: execOpts?.env ?? process.env, maxBuffer: 1024 * 1024 }));
+
+  const prompt = (opts.prompt || 'Select File').trim().slice(0, 160) || 'Select File';
+  const startDir = resolveExistingDirectoryHint(opts.defaultPath);
+  const exts = (opts.extensions || ['zip'])
+    .map((e) => e.replace(/^\./, '').trim().toLowerCase())
+    .filter((e) => /^[a-z0-9]+$/.test(e));
+
+  if (platform === 'darwin') {
+    const typeClause = exts.length > 0 ? ` of type {${exts.map((e) => `"${e}"`).join(', ')}}` : '';
+    const script = [
+      'on run argv',
+      '  set promptText to item 1 of argv',
+      '  set startDir to item 2 of argv',
+      '  activate',
+      '  if startDir is not "" then',
+      `    set chosen to choose file${typeClause} with prompt promptText default location (POSIX file startDir)`,
+      '  else',
+      `    set chosen to choose file${typeClause} with prompt promptText`,
+      '  end if',
+      '  return POSIX path of chosen',
+      'end run',
+    ].join('\n');
+    try {
+      const { stdout } = await run('osascript', ['-e', script, '--', prompt, startDir || '']);
+      const picked = stdout.trim();
+      if (!picked) return { ok: true, path: null, cancelled: true };
+      return { ok: true, path: path.resolve(picked), cancelled: false };
+    } catch (err) {
+      const e = err as { stderr?: string; message?: string };
+      const detail = `${e.stderr || ''} ${e.message || ''}`;
+      if (detail.includes('-128') || /user cancel/i.test(detail)) {
+        return { ok: true, path: null, cancelled: true };
+      }
+      throw Object.assign(
+        new Error(`Could not open macOS file picker: ${e.stderr?.trim() || e.message || String(err)}`),
+        { statusCode: 500 }
+      );
+    }
+  }
+
+  if (platform === 'win32') {
+    const filter =
+      exts.length > 0
+        ? `Archive Files (${exts.map((e) => `*.${e}`).join(';')})|${exts.map((e) => `*.${e}`).join(';')}|All Files (*.*)|*.*`
+        : 'All Files (*.*)|*.*';
+    const psScript = [
+      'Add-Type -AssemblyName System.Windows.Forms',
+      '$dialog = New-Object System.Windows.Forms.OpenFileDialog',
+      '$dialog.Title = $env:DC_PICK_PROMPT',
+      '$dialog.Filter = $env:DC_PICK_FILTER',
+      'if ($env:DC_PICK_START) { $dialog.InitialDirectory = $env:DC_PICK_START }',
+      'if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dialog.FileName }',
+    ].join('; ');
+    try {
+      const { stdout } = await run(
+        'powershell.exe',
+        ['-NoProfile', '-STA', '-Command', psScript],
+        {
+          env: {
+            ...process.env,
+            DC_PICK_PROMPT: prompt,
+            DC_PICK_FILTER: filter,
+            DC_PICK_START: startDir || '',
+          },
+        }
+      );
+      const picked = stdout.trim();
+      if (!picked) return { ok: true, path: null, cancelled: true };
+      return { ok: true, path: path.resolve(picked), cancelled: false };
+    } catch (err) {
+      const e = err as { stderr?: string; message?: string };
+      throw Object.assign(
+        new Error(`Could not open Windows file picker: ${e.stderr?.trim() || e.message || String(err)}`),
+        { statusCode: 500 }
+      );
+    }
+  }
+
+  if (platform === 'linux') {
+    const zenityArgs = ['--file-selection', `--title=${prompt}`];
+    if (exts.length > 0) {
+      zenityArgs.push(`--file-filter=${exts.map((e) => `*.${e}`).join(' ')}`);
+    }
+    if (startDir) {
+      zenityArgs.push(`--filename=${startDir.endsWith('/') ? startDir : `${startDir}/`}`);
+    }
+    try {
+      const { stdout } = await run('zenity', zenityArgs);
+      const picked = stdout.trim();
+      if (!picked) return { ok: true, path: null, cancelled: true };
+      return { ok: true, path: path.resolve(picked), cancelled: false };
+    } catch (err) {
+      const e = err as { code?: number | string; stderr?: string; message?: string };
+      if (e.code === 1) return { ok: true, path: null, cancelled: true };
+      throw Object.assign(
+        new Error('No graphical file picker found on Linux. Paste the .zip path or drag-and-drop it directly.'),
+        { statusCode: 501 }
+      );
+    }
+  }
+
+  throw Object.assign(new Error(`Native file picker is not supported on ${platform}.`), { statusCode: 501 });
+}
+
 export async function pickDirectory(
   opts: PickDirectoryOptions = {},
   deps: PickDirectoryDeps = {}
@@ -1095,17 +1219,30 @@ export function attachExistingProject(
 
 function buildPipelineConfigFromRequest(req: CreateProjectRequest): PipelineConfig {
   const cfg = structuredClone(DEFAULT_PIPELINE_CONFIG);
-  const localLibPath = (req.sourcing.local_library_path || '').trim();
-  cfg.sourcing.local_library_path = localLibPath;
-  cfg.sourcing.allow_local_library = Boolean(req.sourcing.allow_local_library && localLibPath);
-  cfg.sourcing.allow_drive_reuse = Boolean(req.sourcing.allow_drive_reuse);
-  cfg.sourcing.allow_open_source = Boolean(req.sourcing.allow_open_source);
-  cfg.sourcing.allow_paid_packs = Boolean(req.sourcing.allow_paid_packs);
-  cfg.sourcing.allow_ai_generation = Boolean(req.sourcing.allow_ai_generation);
-  cfg.sourcing.sync_to_drive = Boolean(req.sourcing.sync_to_drive && req.sourcing.allow_drive_reuse);
+  const hasSeedAssets = Boolean(
+    (req.assetSourcePath || req.sourcing.local_library_path || '').trim() || req.assetZipUpload
+  );
+  const strictOnly = Boolean(hasSeedAssets && req.strictProvidedAssetsOnly);
+  // Starter asset folders/.zips provided during creation are copied into the game folder — never stored as a live external link
+  cfg.sourcing.local_library_path = '';
+  cfg.sourcing.allow_local_library = false;
+  cfg.sourcing.allow_drive_reuse = false;
+  cfg.sourcing.allow_open_source = strictOnly ? false : Boolean(req.sourcing.allow_open_source);
+  cfg.sourcing.allow_paid_packs = strictOnly ? false : Boolean(req.sourcing.allow_paid_packs);
+  cfg.sourcing.allow_ai_generation = strictOnly ? false : Boolean(req.sourcing.allow_ai_generation);
+  cfg.sourcing.sync_to_drive = false;
 
-  cfg.visual.default_tier = req.defaultVisualTier || 'tier0-opensource';
-  cfg.audio.default_tier = req.defaultAudioTier || 'tier0-opensource';
+  const fallbackTier = cfg.sourcing.allow_open_source ? 'tier0-opensource' : '';
+  cfg.visual.default_tier = strictOnly
+    ? ''
+    : req.defaultVisualTier && req.defaultVisualTier !== 'tier0-local-library'
+      ? req.defaultVisualTier
+      : fallbackTier;
+  cfg.audio.default_tier = strictOnly
+    ? ''
+    : req.defaultAudioTier && req.defaultAudioTier !== 'tier0-local-library'
+      ? req.defaultAudioTier
+      : fallbackTier;
 
   if (req.visualStyle === 'pixel-art') {
     cfg.visual.style_prefix = 'crisp pixel art, clean silhouette, flat albedo';
@@ -1687,22 +1824,18 @@ export async function createNewProject(
     createdFiles.push('docs/REFERENCES.md');
   }
 
-  const localLibPath = (req.sourcing.local_library_path || '').trim();
-  let localInventoryCreated = false;
-  if (req.sourcing.allow_local_library && localLibPath) {
-    try {
-      scanLocalAssetLibrary(localLibPath, path.join(targetDir, 'docs', 'local_asset_inventory.json'));
-      createdFiles.push('docs/local_asset_inventory.json');
-      localInventoryCreated = true;
-    } catch {
-      // Non-fatal if library path isn't reachable yet
-    }
-    if (!opts.skipRegistryWrite) {
-      try {
-        rememberDefaultLocalLibraryPath(localLibPath, { registryPath: opts.registryPath });
-      } catch {
-        // non-fatal
-      }
+  // Copy starter assets from an optional folder or .zip directly into <targetDir>/<assetsDir>/ (never a live external link)
+  const seedSourcePath = (req.assetSourcePath || req.sourcing.local_library_path || '').trim();
+  const importedAssets = importStarterAssetsIntoProject({
+    targetDir,
+    assetsDir: studioConfigObj.assetsDir,
+    sourcePath: seedSourcePath || undefined,
+    zipUpload: req.assetZipUpload,
+  });
+  if (importedAssets) {
+    createdFiles.push('docs/imported_assets.json');
+    if (importedAssets.copiedCount > 0) {
+      createdFiles.push(...importedAssets.files.slice(0, 50));
     }
   }
 
@@ -1714,7 +1847,6 @@ export async function createNewProject(
     assetsDir: studioConfigObj.assetsDir,
     dataDir: studioConfigObj.dataDir,
     toolRoot,
-    localLibraryPath: req.sourcing.allow_local_library ? localLibPath : undefined,
   });
   createdFiles.push(...agentDocFiles);
 
@@ -1741,7 +1873,7 @@ export async function createNewProject(
     gameDir: resolvedCtx.gameDir,
     toolRoot,
     savedReferenceFiles,
-    localInventoryCreated,
+    importedAssets,
   });
 
   const project: ProjectSummary = {
@@ -1762,5 +1894,6 @@ export async function createNewProject(
     createdFiles,
     gitInitialized,
     kickoffPrompt,
+    importedAssets,
   };
 }
