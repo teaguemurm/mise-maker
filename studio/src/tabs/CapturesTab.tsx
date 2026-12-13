@@ -7,12 +7,14 @@ import { Lightbox } from '../design/Lightbox.tsx';
 import { PopoverMenu } from '../design/PopoverMenu.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { useHotkeys } from '../design/useHotkeys.ts';
+import { formatReviewStatus } from '../shared/reviewLabels.ts';
 import type {
   CaptureAnnotation,
   CaptureCropRect,
   CaptureGalleryItem,
   CaptureMeta,
   CaptureSessionSummary,
+  CaptureWatchStatus,
   ReviewStatus,
 } from '../shared/types.ts';
 import type { StudioTabContext } from './registry.ts';
@@ -59,8 +61,38 @@ function captureFileUrl(rel: string, cacheBust?: string | number): string {
   return cacheBust !== undefined ? `/api/files/capture/${encoded}?t=${cacheBust}` : `/api/files/capture/${encoded}`;
 }
 
-type FilterMode = 'all' | 'unreviewed' | 'open' | 'approved';
+type FilterMode = 'all' | 're-review' | 'unreviewed' | 'open' | 'approved';
 type MediaFilterMode = 'all' | 'image' | 'video';
+
+function deriveEffectiveCaptureStatus(cap: CaptureGalleryItem): ReviewStatus {
+  if (cap.review.status === 're-review') return 're-review';
+  const hasAddressedOpenAnn = (cap.review.annotations || []).some(
+    (a) => a.status === 'open' && Boolean(a.agent_fix)
+  );
+  if (hasAddressedOpenAnn) return 're-review';
+  return cap.review.status;
+}
+
+const NEUTRAL_TOGGLE_ACTIVE_STYLE: React.CSSProperties = {
+  background: 'var(--bg-elevated)',
+  borderColor: 'var(--border-strong)',
+  color: 'var(--text-primary)',
+  fontWeight: 600,
+};
+
+const CropToolIcon = () => (
+  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M4.5 2v9.5H14" />
+    <path d="M2 4.5h9.5V14" />
+  </svg>
+);
+
+const PanToolIcon = () => (
+  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M8 2v12M2 8h12" />
+    <path d="M6 4l2-2 2 2M6 12l2 2 2-2M4 6l-2 2 2 2M12 6l2 2-2 2" />
+  </svg>
+);
 type StageTool = 'crop' | 'pan';
 type CompareMode = 'off' | 'swipe' | 'side-by-side';
 type DragAction =
@@ -301,6 +333,13 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   const [recapturing, setRecapturing] = useState(false);
   const [reproCopied, setReproCopied] = useState(false);
   const [metaCopied, setMetaCopied] = useState(false);
+  const [scaffoldingUnityBridge, setScaffoldingUnityBridge] = useState(false);
+  const [unityScaffoldMsg, setUnityScaffoldMsg] = useState<string | null>(null);
+  const [watchStatus, setWatchStatus] = useState<CaptureWatchStatus | null>(null);
+  const [watchDirDraft, setWatchDirDraft] = useState<string>(config.capture?.watchDir || '');
+  const [savingWatchDir, setSavingWatchDir] = useState(false);
+  const [pickingWatchDir, setPickingWatchDir] = useState(false);
+  const [importingExistingWatch, setImportingExistingWatch] = useState(false);
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [dragOverMedia, setDragOverMedia] = useState(false);
   const [videoPlaying, setVideoPlaying] = useState(false);
@@ -334,6 +373,25 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   useEffect(() => {
     autoFocusRef.current = config.capture?.autoFocusNew ?? true;
   }, [config.capture?.autoFocusNew]);
+
+  useEffect(() => {
+    setWatchDirDraft(config.capture?.watchDir || '');
+  }, [config.capture?.watchDir]);
+
+  const refreshWatchStatus = useCallback(async () => {
+    try {
+      const resp = await fetch('/api/captures/watch-status');
+      if (!resp.ok) return;
+      const data = (await resp.json()) as CaptureWatchStatus;
+      setWatchStatus(data);
+    } catch {
+      // ignore offline sidecar
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshWatchStatus();
+  }, [refreshWatchStatus, config.project, config.capture?.watchDir]);
 
   const showBanner = useCallback((msg: string) => {
     setStatusBanner(msg);
@@ -376,6 +434,69 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
       }
     },
     [showBanner, showArchived]
+  );
+
+  const handleSaveWatchDir = useCallback(
+    async (nextDir: string) => {
+      setSavingWatchDir(true);
+      try {
+        const cleaned = nextDir.trim();
+        await updateCaptureConfig({ watchDir: cleaned });
+        setWatchDirDraft(cleaned);
+        await refreshWatchStatus();
+        showBanner(cleaned ? 'Watching clips folder' : 'Stopped watching clips folder');
+      } finally {
+        setSavingWatchDir(false);
+      }
+    },
+    [updateCaptureConfig, refreshWatchStatus, showBanner]
+  );
+
+  const handlePickWatchFolder = useCallback(async () => {
+    setPickingWatchDir(true);
+    try {
+      const resp = await fetch('/api/system/pick-directory', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: 'Choose OBS / video recordings folder to auto-import into Mise Maker',
+          defaultPath: watchDirDraft || undefined,
+        }),
+      });
+      if (!resp.ok) return;
+      const data = (await resp.json()) as { path?: string | null; cancelled?: boolean };
+      if (!data.cancelled && data.path) {
+        await handleSaveWatchDir(data.path);
+      }
+    } finally {
+      setPickingWatchDir(false);
+    }
+  }, [watchDirDraft, handleSaveWatchDir]);
+
+  const handleImportExistingFromWatch = useCallback(
+    async (limit = 1) => {
+      setImportingExistingWatch(true);
+      try {
+        const resp = await fetch('/api/captures/watch-import-existing', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ limit }),
+        });
+        if (!resp.ok) return;
+        const data = (await resp.json()) as { imported?: string[]; watchStatus?: CaptureWatchStatus };
+        if (data.watchStatus) setWatchStatus(data.watchStatus);
+        const count = data.imported?.length || 0;
+        if (count > 0) {
+          showBanner(`Imported ${count} clip${count === 1 ? '' : 's'} from watched folder`);
+          await fetchCaptures(data.imported![0]);
+        } else {
+          showBanner('No clips found to import');
+        }
+      } finally {
+        setImportingExistingWatch(false);
+      }
+    },
+    [fetchCaptures, showBanner]
   );
 
   const handleNewSession = useCallback(async () => {
@@ -475,23 +596,30 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     });
   }, [captures, ledgerApi.ledger.capture_reviews]);
 
+  const toVerifyCaptureCount = useMemo(
+    () => mergedCaptures.filter((c) => deriveEffectiveCaptureStatus(c) === 're-review').length,
+    [mergedCaptures]
+  );
+
   const filteredCaptures = useMemo(() => {
     const q = search.trim().toLowerCase();
     return mergedCaptures.filter((c) => {
       const kind = c.mediaType === 'video' ? 'video' : 'image';
       if (mediaFilter !== 'all' && kind !== mediaFilter) return false;
+      const effStatus = deriveEffectiveCaptureStatus(c);
       const openAnns = (c.review.annotations || []).filter((a) => a.status === 'open').length;
-      if (filterMode === 'unreviewed' && c.review.status !== 'unreviewed') return false;
+      if (filterMode === 're-review' && effStatus !== 're-review') return false;
+      if (filterMode === 'unreviewed' && effStatus !== 'unreviewed') return false;
       if (
         filterMode === 'open' &&
         openAnns === 0 &&
-        c.review.status !== 'edit' &&
-        c.review.status !== 'redo' &&
-        c.review.status !== 're-review'
+        effStatus !== 'edit' &&
+        effStatus !== 'redo' &&
+        effStatus !== 're-review'
       ) {
         return false;
       }
-      if (filterMode === 'approved' && c.review.status !== 'approved') return false;
+      if (filterMode === 'approved' && effStatus !== 'approved') return false;
       if (!q) return true;
       const hay = [
         c.rel,
@@ -1194,15 +1322,28 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
       >
         <div style={{ display: 'flex', gap: 5 }}>
           <button
-            className="primary"
+            className={bevyApi.connected ? 'primary' : ''}
             disabled={!bevyApi.connected || snapping}
             onClick={() => void handleSnap(false)}
             title={
               bevyApi.connected
                 ? `Capture live frame (${formatKeyCodeLabel(config.capture.silentHotkey)})`
-                : 'Press Play in top bar (or Unity Play Mode with MiseBridge.cs) to capture live frames'
+                : config.engine === 'unity'
+                  ? 'Press Play in Unity Editor with MiseBridge.cs attached to enable remote Snap Now'
+                  : 'Press Play in top bar to capture live frames'
             }
-            style={{ flex: 1, justifyContent: 'center', fontSize: 12 }}
+            style={{
+              flex: 1,
+              justifyContent: 'center',
+              fontSize: 12,
+              ...(!bevyApi.connected
+                ? {
+                    background: 'var(--bg-elevated)',
+                    color: 'var(--text-muted)',
+                    borderColor: 'var(--border-subtle)',
+                  }
+                : {}),
+            }}
           >
             {snapping ? 'Snapping…' : 'Snap Now'}
           </button>
@@ -1225,33 +1366,72 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
           style={{ width: '100%', fontSize: 12 }}
         />
 
-        <div style={{ display: 'flex', gap: 4 }}>
+        <div
+          style={{
+            display: 'flex',
+            gap: 2,
+            padding: 2,
+            borderRadius: 'var(--radius-sm)',
+            background: 'var(--bg-input)',
+            border: '1px solid var(--border-subtle)',
+          }}
+        >
           {(
             [
               ['all', `All (${mergedCaptures.length})`],
+              ...(toVerifyCaptureCount > 0 || filterMode === 're-review'
+                ? ([['re-review', `Verify (${toVerifyCaptureCount})`]] as Array<[FilterMode, string]>)
+                : []),
               ['unreviewed', 'New'],
               ['open', 'Open'],
               ['approved', 'Clean'],
             ] as Array<[FilterMode, string]>
-          ).map(([mode, label]) => (
-            <button
-              key={mode}
-              className={filterMode === mode ? 'active' : 'ghost'}
-              onClick={() => setFilterMode(mode)}
-              style={{
-                flex: 1,
-                justifyContent: 'center',
-                padding: '3px 4px',
-                fontSize: 11,
-              }}
-            >
-              {label}
-            </button>
-          ))}
+          ).map(([mode, label]) => {
+            const isActive = filterMode === mode;
+            const isVerifyChip = mode === 're-review';
+            return (
+              <button
+                key={mode}
+                type="button"
+                className="ghost"
+                onClick={() => setFilterMode(mode)}
+                style={{
+                  flex: 1,
+                  justifyContent: 'center',
+                  padding: '3px 4px',
+                  fontSize: 11,
+                  whiteSpace: 'nowrap',
+                  ...(isActive
+                    ? isVerifyChip
+                      ? {
+                          background: 'var(--accent-cyan-soft)',
+                          borderColor: 'var(--accent-cyan-border)',
+                          color: 'var(--accent-cyan)',
+                          fontWeight: 600,
+                        }
+                      : NEUTRAL_TOGGLE_ACTIVE_STYLE
+                    : isVerifyChip
+                      ? { color: 'var(--accent-cyan)' }
+                      : {}),
+                }}
+              >
+                {label}
+              </button>
+            );
+          })}
         </div>
 
         {videoCount > 0 && (
-          <div style={{ display: 'flex', gap: 4 }}>
+          <div
+            style={{
+              display: 'flex',
+              gap: 2,
+              padding: 2,
+              borderRadius: 'var(--radius-sm)',
+              background: 'var(--bg-input)',
+              border: '1px solid var(--border-subtle)',
+            }}
+          >
             {(
               [
                 ['all', 'All Media'],
@@ -1263,9 +1443,15 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                 key={mMode}
                 type="button"
                 data-testid={`captures-media-filter-${mMode}`}
-                className={mediaFilter === mMode ? 'active' : 'ghost'}
+                className="ghost"
                 onClick={() => setMediaFilter(mMode)}
-                style={{ flex: 1, justifyContent: 'center', padding: '2px 4px', fontSize: 10.5 }}
+                style={{
+                  flex: 1,
+                  justifyContent: 'center',
+                  padding: '2px 4px',
+                  fontSize: 10.5,
+                  ...(mediaFilter === mMode ? NEUTRAL_TOGGLE_ACTIVE_STYLE : {}),
+                }}
               >
                 {mLabel}
               </button>
@@ -1274,7 +1460,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         )}
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
             <button
               type="button"
               className="ghost"
@@ -1286,6 +1472,165 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
             >
               {uploadingMedia ? 'Importing…' : '+ Import Media'}
             </button>
+            <PopoverMenu
+              align="left"
+              width={324}
+              title="Automatically import new OBS, Unity Recorder, or screen recording clips from a local folder"
+              label={
+                <span
+                  data-testid="captures-watch-folder-btn"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11 }}
+                >
+                  {watchStatus?.configured && (
+                    <span
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: '50%',
+                        background: watchStatus.active ? 'var(--status-approved)' : 'var(--status-redo)',
+                        flexShrink: 0,
+                      }}
+                    />
+                  )}
+                  <span>{watchStatus?.active ? 'Watching' : 'Watch Clips'}</span>
+                </span>
+              }
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <strong style={{ fontSize: 12.5, color: 'var(--text-primary)' }}>
+                    Auto-Import Video &amp; OBS Clips
+                  </strong>
+                  {watchStatus?.configured && (
+                    <span
+                      className={`pill ${watchStatus.active ? 'pill-approved' : 'pill-redo'}`}
+                      style={{ fontSize: 10 }}
+                    >
+                      {watchStatus.active ? 'Watching' : 'Missing folder'}
+                    </span>
+                  )}
+                </div>
+
+                {!watchStatus?.configured ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                    <div>
+                      <strong>1.</strong> Point to the folder where <strong>OBS</strong> (<em>Settings → Output → Recording Path</em>), <strong>Unity Recorder</strong>, or screen recording saves clips.
+                    </div>
+                    <div>
+                      <strong>2.</strong> Record or save a replay — Mise Maker waits for writing to finish and loads new <code className="mono">.mp4</code>, <code className="mono">.webm</code>, <code className="mono">.mov</code>, or <code className="mono">.png</code> files straight into your active session.
+                    </div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      Existing files already in the folder are skipped automatically unless you click Import.
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div
+                      className="mono"
+                      title={watchStatus.resolvedDir}
+                      style={{
+                        fontSize: 11,
+                        padding: '6px 8px',
+                        borderRadius: 'var(--radius-xs)',
+                        background: 'var(--bg-input)',
+                        border: '1px solid var(--border-subtle)',
+                        color: 'var(--text-primary)',
+                        wordBreak: 'break-all',
+                      }}
+                    >
+                      {watchStatus.watchDir}
+                    </div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                      <span>New clips auto-imported: {watchStatus.ingestedCount}</span>
+                      <span>In folder: {watchStatus.existingMediaCount}</span>
+                    </div>
+                    {watchStatus.lastError && (
+                      <div style={{ fontSize: 11, color: 'var(--status-redo)', lineHeight: 1.4 }}>
+                        {watchStatus.lastError}
+                      </div>
+                    )}
+                    {watchStatus.active && watchStatus.existingMediaCount > 0 && (
+                      <button
+                        type="button"
+                        className="ghost"
+                        data-testid="captures-watch-import-latest-btn"
+                        disabled={importingExistingWatch}
+                        onClick={() => void handleImportExistingFromWatch(1)}
+                        style={{
+                          fontSize: 11,
+                          padding: '4px 8px',
+                          justifyContent: 'center',
+                          border: '1px solid var(--border-subtle)',
+                        }}
+                      >
+                        {importingExistingWatch ? 'Importing…' : 'Import latest clip already in folder'}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    className={watchStatus?.configured ? 'ghost' : 'primary'}
+                    data-testid="captures-watch-pick-dir-btn"
+                    disabled={pickingWatchDir || savingWatchDir}
+                    onClick={() => void handlePickWatchFolder()}
+                    style={{
+                      flex: 1,
+                      justifyContent: 'center',
+                      fontSize: 11.5,
+                      padding: '5px 10px',
+                      ...(watchStatus?.configured ? { border: '1px solid var(--border-subtle)' } : {}),
+                    }}
+                  >
+                    {pickingWatchDir
+                      ? 'Opening picker…'
+                      : watchStatus?.configured
+                        ? 'Change Folder…'
+                        : 'Choose Folder…'}
+                  </button>
+                  {watchStatus?.configured && (
+                    <button
+                      type="button"
+                      className="ghost"
+                      data-testid="captures-watch-stop-btn"
+                      disabled={savingWatchDir}
+                      onClick={() => void handleSaveWatchDir('')}
+                      style={{ fontSize: 11.5, padding: '5px 9px', color: 'var(--status-redo)' }}
+                    >
+                      Stop
+                    </button>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', gap: 4 }}>
+                  <input
+                    type="text"
+                    data-testid="captures-watch-dir-input"
+                    value={watchDirDraft}
+                    onChange={(e) => setWatchDirDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && watchDirDraft.trim()) {
+                        void handleSaveWatchDir(watchDirDraft);
+                      }
+                    }}
+                    placeholder="Or paste folder path (e.g. ~/Movies/OBS)"
+                    style={{ flex: 1, fontSize: 11, padding: '4px 7px' }}
+                  />
+                  <button
+                    type="button"
+                    className="ghost"
+                    data-testid="captures-watch-save-btn"
+                    disabled={savingWatchDir || !watchDirDraft.trim() || watchDirDraft.trim() === (watchStatus?.watchDir || '')}
+                    onClick={() => void handleSaveWatchDir(watchDirDraft)}
+                    style={{ fontSize: 11, padding: '4px 8px', border: '1px solid var(--border-subtle)' }}
+                  >
+                    Save
+                  </button>
+                </div>
+              </div>
+            </PopoverMenu>
             <button
               type="button"
               className="ghost"
@@ -1337,8 +1682,16 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         {groupedSessions.map((grp) => {
           const groupKey = `${grp.archived ? 'arch:' : ''}${grp.id}`;
           const isCollapsed = collapsedSessions.has(groupKey);
+          const groupVerifyCount = grp.items.reduce(
+            (acc, c) =>
+              acc +
+              (c.review.annotations || []).filter((a) => a.status === 'open' && Boolean(a.agent_fix)).length,
+            0
+          );
           const groupOpenCount = grp.items.reduce(
-            (acc, c) => acc + (c.review.annotations || []).filter((a) => a.status === 'open').length,
+            (acc, c) =>
+              acc +
+              (c.review.annotations || []).filter((a) => a.status === 'open' && !a.agent_fix).length,
             0
           );
           return (
@@ -1390,8 +1743,26 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                   <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)', flexShrink: 0 }}>
                     ({grp.items.length})
                   </span>
+                  {groupVerifyCount > 0 && (
+                    <span
+                      title={`${groupVerifyCount} agent fix${groupVerifyCount === 1 ? '' : 'es'} ready to verify`}
+                      style={{
+                        fontSize: 9.5,
+                        fontWeight: 700,
+                        padding: '0 5px',
+                        borderRadius: 999,
+                        background: 'var(--accent-cyan-soft)',
+                        border: '1px solid var(--accent-cyan-border)',
+                        color: 'var(--accent-cyan)',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {groupVerifyCount}
+                    </span>
+                  )}
                   {groupOpenCount > 0 && (
                     <span
+                      title={`${groupOpenCount} open annotation${groupOpenCount === 1 ? '' : 's'} for agent`}
                       style={{
                         fontSize: 9.5,
                         fontWeight: 700,
@@ -1428,10 +1799,20 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
               {!isCollapsed &&
                 grp.items.map((cap) => {
                   const isSel = selected?.rel === cap.rel;
-                  const openCount = (cap.review.annotations || []).filter((a) => a.status === 'open').length;
+                  const effStatus = deriveEffectiveCaptureStatus(cap);
+                  const verifyCount = (cap.review.annotations || []).filter(
+                    (a) => a.status === 'open' && Boolean(a.agent_fix)
+                  ).length;
+                  const openCount = (cap.review.annotations || []).filter(
+                    (a) => a.status === 'open' && !a.agent_fix
+                  ).length;
                   const totalAnns = (cap.review.annotations || []).length;
                   const sourceLabel =
-                    cap.meta?.source === 'hotkey'
+                    cap.mediaType === 'video'
+                      ? `▶ VIDEO${typeof cap.meta?.duration_sec === 'number' ? ` · ${formatTimecode(cap.meta.duration_sec).slice(0, 5)}` : ''}`
+                      : cap.meta?.source === 'watch_folder'
+                      ? 'Watch Folder'
+                      : cap.meta?.source === 'hotkey'
                       ? 'Playtest'
                       : cap.meta?.source === 'studio'
                       ? 'Live Snap'
@@ -1539,21 +1920,6 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                               playsInline
                               style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', pointerEvents: 'none' }}
                             />
-                            <span
-                              style={{
-                                position: 'absolute',
-                                bottom: 4,
-                                right: 4,
-                                fontSize: 9.5,
-                                fontWeight: 700,
-                                padding: '1px 6px',
-                                borderRadius: 4,
-                                background: 'rgba(20, 19, 18, 0.88)',
-                                color: '#efeae2',
-                              }}
-                            >
-                              ▶ VIDEO{typeof cap.meta?.duration_sec === 'number' ? ` · ${formatTimecode(cap.meta.duration_sec).slice(0, 5)}` : ''}
-                            </span>
                           </div>
                         ) : (
                           <img
@@ -1569,17 +1935,34 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                             position: 'absolute',
                             top: 4,
                             left: 4,
-                            fontSize: 9,
+                            fontSize: 9.5,
                             fontWeight: 600,
-                            padding: '1px 5px',
+                            padding: '1px 6px',
                             borderRadius: 4,
-                            background: 'rgba(20, 19, 18, 0.84)',
+                            background: 'rgba(20, 19, 18, 0.88)',
                             color: '#f4efe6',
                           }}
                         >
                           {sourceLabel}
                         </span>
-                        {openCount > 0 && (
+                        {verifyCount > 0 ? (
+                          <span
+                            style={{
+                              position: 'absolute',
+                              top: 4,
+                              right: 4,
+                              fontSize: 10,
+                              fontWeight: 700,
+                              padding: '1px 6px',
+                              borderRadius: 999,
+                              background: 'rgba(20, 19, 18, 0.9)',
+                              border: '1px solid var(--accent-cyan-border)',
+                              color: 'var(--accent-cyan)',
+                            }}
+                          >
+                            {verifyCount} to verify
+                          </span>
+                        ) : openCount > 0 ? (
                           <span
                             style={{
                               position: 'absolute',
@@ -1595,7 +1978,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                           >
                             {openCount} crop{openCount === 1 ? '' : 's'}
                           </span>
-                        )}
+                        ) : null}
                       </div>
 
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
@@ -1610,8 +1993,8 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                         >
                           {cap.name}
                         </span>
-                        <span className={`pill pill-${cap.review.status}`} style={{ flexShrink: 0 }}>
-                          {cap.review.status}
+                        <span className={`pill pill-${effStatus}`} style={{ flexShrink: 0 }}>
+                          {formatReviewStatus(effStatus)}
                         </span>
                       </div>
 
@@ -1662,37 +2045,65 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 4, minWidth: 0 }}>
           {compareMode === 'off' ? (
             <>
-              <button
-                className={tool === 'crop' ? 'active' : 'ghost'}
-                onClick={() => setTool('crop')}
-                title="Drag anywhere on screenshot to crop & comment (X)"
-                style={{ fontSize: 11, padding: '3px 7px', whiteSpace: 'nowrap' }}
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 2,
+                  padding: 2,
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--bg-input)',
+                  border: '1px solid var(--border-subtle)',
+                }}
               >
-                ⬚ Crop
-              </button>
-              <button
-                className={tool === 'pan' ? 'active' : 'ghost'}
-                onClick={() => setTool('pan')}
-                title="Drag to pan canvas (H or hold Space)"
-                style={{ fontSize: 11, padding: '3px 7px', whiteSpace: 'nowrap' }}
-              >
-                ✋ Pan
-              </button>
+                <button
+                  type="button"
+                  className={tool === 'crop' ? 'active' : 'ghost'}
+                  onClick={() => setTool('crop')}
+                  title="Drag anywhere on screenshot to crop & comment (X)"
+                  style={{ fontSize: 11, padding: '3px 7px', whiteSpace: 'nowrap', gap: 5 }}
+                >
+                  <CropToolIcon />
+                  <span>Crop</span>
+                </button>
+                <button
+                  type="button"
+                  className={tool === 'pan' ? 'active' : 'ghost'}
+                  onClick={() => setTool('pan')}
+                  title="Drag to pan canvas (H or hold Space)"
+                  style={{ fontSize: 11, padding: '3px 7px', whiteSpace: 'nowrap', gap: 5 }}
+                >
+                  <PanToolIcon />
+                  <span>Pan</span>
+                </button>
+              </div>
               <span style={{ width: 1, height: 15, background: 'var(--border-subtle)', margin: '0 2px', flexShrink: 0 }} />
               <button
-                className={showBoxes ? 'active' : 'ghost'}
+                type="button"
+                className="ghost"
                 onClick={() => setShowBoxes((v) => !v)}
-                style={{ fontSize: 11, padding: '3px 7px', whiteSpace: 'nowrap' }}
+                style={{
+                  fontSize: 11,
+                  padding: '3px 7px',
+                  whiteSpace: 'nowrap',
+                  ...(showBoxes ? NEUTRAL_TOGGLE_ACTIVE_STYLE : {}),
+                }}
               >
                 Boxes ({annotations.length})
               </button>
             </>
           ) : null}
           <button
-            className={pixelCrisp ? 'active' : 'ghost'}
+            type="button"
+            className="ghost"
             onClick={() => setPixelCrisp((v) => !v)}
             title="Toggle crisp nearest-neighbor pixel rendering"
-            style={{ fontSize: 11, padding: '3px 7px', whiteSpace: 'nowrap' }}
+            style={{
+              fontSize: 11,
+              padding: '3px 7px',
+              whiteSpace: 'nowrap',
+              ...(pixelCrisp ? NEUTRAL_TOGGLE_ACTIVE_STYLE : {}),
+            }}
           >
             Crisp
           </button>
@@ -1713,7 +2124,6 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                   fontSize: 11,
                   padding: '3px 8px',
                   whiteSpace: 'nowrap',
-                  color: compareMode !== 'off' ? 'var(--accent-cyan)' : undefined,
                 }}
               >
                 ⇄ {compareMode === 'off' ? 'Compare' : 'Exit Compare'}
@@ -1787,7 +2197,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
               disabled={recapturing}
               onClick={() => void handleRecaptureAndCompare()}
               title="Re-capture at saved camera pose and open Before/After comparison"
-              style={{ fontSize: 11, padding: '3px 8px', color: 'var(--accent-cyan)', whiteSpace: 'nowrap' }}
+              style={{ fontSize: 11, padding: '3px 8px', whiteSpace: 'nowrap' }}
             >
               {recapturing ? 'Re-capturing…' : '↻ Re-Capture'}
             </button>
@@ -1822,7 +2232,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                   showBanner(`Teleported camera to (${Math.round(cam2d.x)}, ${Math.round(cam2d.y)})`);
                 }}
                 title="Move live camera to where this screenshot was taken"
-                style={{ fontSize: 11, padding: '4px 8px', color: 'var(--accent-cyan)', whiteSpace: 'nowrap' }}
+                style={{ fontSize: 11, padding: '4px 8px', whiteSpace: 'nowrap' }}
               >
                 ⌖ Teleport Camera
               </button>
@@ -1833,11 +2243,11 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
               style={{
                 marginLeft: 6,
                 fontSize: 11,
-                color: 'var(--accent-cyan)',
-                background: 'rgba(88, 209, 235, 0.1)',
-                border: '1px solid rgba(88, 209, 235, 0.25)',
+                color: 'var(--status-approved)',
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border-strong)',
                 borderRadius: 999,
-                padding: '2px 8px',
+                padding: '2px 9px',
               }}
             >
               {statusBanner}
@@ -1846,35 +2256,57 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <button
-            className={fitMode ? 'active' : 'ghost'}
-            onClick={() => {
-              setFitMode(true);
-              setPan({ x: 0, y: 0 });
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 2,
+              padding: 2,
+              borderRadius: 'var(--radius-sm)',
+              background: 'var(--bg-input)',
+              border: '1px solid var(--border-subtle)',
             }}
-            style={{ fontSize: 11, padding: '4px 7px' }}
           >
-            Fit
-          </button>
-          {[1, 2, 4].map((z) => (
             <button
-              key={z}
-              className={!fitMode && Math.abs(zoom - z) < 0.05 ? 'active' : 'ghost'}
+              type="button"
+              className="ghost"
               onClick={() => {
-                setFitMode(false);
-                setZoom(z);
+                setFitMode(true);
+                setPan({ x: 0, y: 0 });
               }}
-              style={{ fontSize: 11, padding: '4px 6px' }}
+              style={{
+                fontSize: 11,
+                padding: '3px 7px',
+                ...(fitMode ? NEUTRAL_TOGGLE_ACTIVE_STYLE : {}),
+              }}
             >
-              {z}×
+              Fit
             </button>
-          ))}
-          {selected && (
+            {[1, 2, 4].map((z) => (
+              <button
+                key={z}
+                type="button"
+                className="ghost"
+                onClick={() => {
+                  setFitMode(false);
+                  setZoom(z);
+                }}
+                style={{
+                  fontSize: 11,
+                  padding: '3px 6px',
+                  ...(!fitMode && Math.abs(zoom - z) < 0.05 ? NEUTRAL_TOGGLE_ACTIVE_STYLE : {}),
+                }}
+              >
+                {z}×
+              </button>
+            ))}
+          </div>
+          {selected && !isSelectedVideo && (
             <button
               className="ghost"
               onClick={() => setLightboxOpen(true)}
               title="Fullscreen preview (F)"
-              style={{ fontSize: 11, padding: '4px 7px' }}
+              style={{ fontSize: 11, padding: '4px 7px', minWidth: 26, justifyContent: 'center' }}
             >
               ⤢
             </button>
@@ -2008,9 +2440,70 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
             </div>
             <div style={{ fontSize: 12, lineHeight: 1.55 }}>
               Click <strong>Snap Now</strong> while the game is running, press your capture hotkey (
-              <span className="kbd">{formatKeyCodeLabel(config.capture.silentHotkey)}</span>), or drop
-              PNGs into <code className="mono">{config.capturesDir}</code>.
+              <span className="kbd">{formatKeyCodeLabel(config.capture.silentHotkey)}</span>), or link an{' '}
+              <strong>OBS / Unity Recorder</strong> folder so new clips appear automatically.
             </div>
+            <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
+              <button
+                type="button"
+                className="ghost"
+                data-testid="captures-empty-watch-folder-btn"
+                disabled={pickingWatchDir}
+                onClick={() => void handlePickWatchFolder()}
+                style={{ fontSize: 12, border: '1px solid var(--border-subtle)' }}
+              >
+                {watchStatus?.active ? `Watching ${watchStatus.watchDir}` : 'Watch OBS / Video Folder…'}
+              </button>
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => fileInputRef.current?.click()}
+                style={{ fontSize: 12, border: '1px solid var(--border-subtle)' }}
+              >
+                + Import Media
+              </button>
+            </div>
+            {(config.engine === 'unity' || config.assetsDir.startsWith('Assets')) && (
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, marginTop: 10 }}>
+                <button
+                  type="button"
+                  className="primary"
+                  data-testid="captures-scaffold-unity-bridge-btn"
+                  disabled={scaffoldingUnityBridge}
+                  onClick={async () => {
+                    setScaffoldingUnityBridge(true);
+                    setUnityScaffoldMsg(null);
+                    try {
+                      const resp = await fetch('/api/unity/scaffold-bridge', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ bridge: true, tuningSync: false }),
+                      });
+                      const data = (await resp.json()) as { created?: string[]; skipped?: string[]; error?: string };
+                      if (!resp.ok) {
+                        setUnityScaffoldMsg(data.error || 'Failed to scaffold MiseBridge.cs');
+                      } else if ((data.created?.length || 0) > 0) {
+                        setUnityScaffoldMsg(`Created ${data.created!.join(', ')} — attach to a startup GameObject and enter Play Mode.`);
+                      } else {
+                        setUnityScaffoldMsg('Assets/MiseMaker/MiseBridge.cs already exists in this project.');
+                      }
+                    } catch (err) {
+                      setUnityScaffoldMsg(err instanceof Error ? err.message : String(err));
+                    } finally {
+                      setScaffoldingUnityBridge(false);
+                    }
+                  }}
+                  style={{ fontSize: 12 }}
+                >
+                  {scaffoldingUnityBridge ? 'Scaffolding…' : 'Scaffold Assets/MiseMaker/MiseBridge.cs'}
+                </button>
+                {unityScaffoldMsg && (
+                  <div className="mono" style={{ fontSize: 11, color: 'var(--status-approved)', maxWidth: 440 }}>
+                    {unityScaffoldMsg}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         ) : compareMode !== 'off' && effectiveCompareAfterRel ? (
           (() => {
@@ -2052,22 +2545,14 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                     />
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxWidth: '100%', alignItems: 'center' }}>
-                    <span
-                      className="pill"
-                      style={{
-                        fontSize: 10,
-                        background: 'rgba(88, 209, 235, 0.2)',
-                        color: 'var(--accent-cyan)',
-                        borderColor: 'rgba(88, 209, 235, 0.45)',
-                      }}
-                    >
+                    <span className="pill pill-approved" style={{ fontSize: 10 }}>
                       AFTER · {afterLabel}
                     </span>
                     <img
                       src={afterUrl}
                       alt={`After: ${afterLabel}`}
                       className={pixelCrisp ? 'pixelated' : ''}
-                      style={{ maxWidth: '100%', maxHeight: '72vh', objectFit: 'contain', borderRadius: 6, border: '1px solid rgba(88, 209, 235, 0.5)' }}
+                      style={{ maxWidth: '100%', maxHeight: '72vh', objectFit: 'contain', borderRadius: 6, border: '1px solid var(--border-strong)' }}
                     />
                   </div>
                 </div>
@@ -2091,7 +2576,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                     position: 'relative',
                     width: naturalSize.w ? Math.round(naturalSize.w * effectiveScale) : 'auto',
                     height: naturalSize.h ? Math.round(naturalSize.h * effectiveScale) : 'auto',
-                    boxShadow: '0 16px 48px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(88, 209, 235, 0.35)',
+                    boxShadow: '0 16px 48px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--border-strong)',
                     overflow: 'hidden',
                     userSelect: 'none',
                   }}
@@ -2127,8 +2612,8 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                       bottom: 0,
                       left: `${swipePct}%`,
                       width: 2,
-                      background: 'var(--accent-cyan)',
-                      boxShadow: '0 0 10px rgba(88, 209, 235, 0.8)',
+                      background: 'var(--accent)',
+                      boxShadow: '0 0 8px rgba(0, 0, 0, 0.7)',
                       pointerEvents: 'none',
                     }}
                   />
@@ -2145,9 +2630,9 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                       fontWeight: 700,
                       padding: '2px 7px',
                       borderRadius: 4,
-                      background: 'rgba(13, 15, 20, 0.85)',
+                      background: 'rgba(20, 19, 18, 0.88)',
                       color: 'var(--status-edit)',
-                      border: '1px solid rgba(210, 153, 34, 0.5)',
+                      border: '1px solid var(--accent-border)',
                     }}
                   >
                     BEFORE · {beforeLabel}
@@ -2165,9 +2650,9 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                       fontWeight: 700,
                       padding: '2px 7px',
                       borderRadius: 4,
-                      background: 'rgba(13, 15, 20, 0.85)',
-                      color: 'var(--accent-cyan)',
-                      border: '1px solid rgba(88, 209, 235, 0.5)',
+                      background: 'rgba(20, 19, 18, 0.88)',
+                      color: 'var(--status-approved)',
+                      border: '1px solid var(--border-strong)',
                     }}
                   >
                     AFTER · {afterLabel}
@@ -2186,7 +2671,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                     onChange={(e) => setSwipePct(Number(e.target.value))}
                     style={{ flex: 1 }}
                   />
-                  <span className="mono" style={{ fontSize: 10.5, color: 'var(--accent-cyan)' }}>
+                  <span className="mono" style={{ fontSize: 10.5, color: 'var(--status-approved)' }}>
                     After ({100 - swipePct}%)
                   </span>
                 </div>
@@ -2759,7 +3244,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
             <Disclosure title="Repro State Snapshot" defaultOpen={false}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 6 }}>
                 {selected.meta.repro.replay_cmd && (
-                  <div className="mono" style={{ fontSize: 10.5, color: 'var(--accent-cyan)' }}>
+                  <div className="mono" style={{ fontSize: 10.5, color: 'var(--text-primary)' }}>
                     {selected.meta.repro.replay_cmd}
                   </div>
                 )}
@@ -2822,7 +3307,12 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
           <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>
             {isSelectedVideo ? 'Video Verdict' : 'Screenshot Verdict'}
           </span>
-          <span className={`pill pill-${selected.review.status}`}>{selected.review.status}</span>
+          {(() => {
+            const effStatus = deriveEffectiveCaptureStatus(selected);
+            return (
+              <span className={`pill pill-${effStatus}`}>{formatReviewStatus(effStatus)}</span>
+            );
+          })()}
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(60px, 1fr))', gap: 4 }}>

@@ -10,11 +10,13 @@ import {
 } from './activity.ts';
 import { callBevyRemote } from './bevyProxy.ts';
 import { probeToolchains } from './toolchains.ts';
+import { scaffoldUnityScriptsForContext } from './unityTemplates.ts';
 import {
   archiveCaptureSession,
   CaptureWatcher,
   countArchivedSessions,
   deleteCaptureBundle,
+  ExternalCaptureFolderWatcher,
   getActiveCaptureSession,
   ingestPlaytestCapture,
   ingestPlaytestMedia,
@@ -90,6 +92,7 @@ import {
   readProvenancePayload,
   writePipelineConfigAtomic,
 } from './pipeline.ts';
+import { focusOrOpenUnityEditor } from './unityEditor.ts';
 import {
   attachExistingProject,
   createNewProject,
@@ -139,6 +142,20 @@ const apiPort = getApiPort();
 let ctx: ResolvedStudioContext | null = tryLoadStudioContext();
 let gameProc: GameProcessManager | null = ctx ? new GameProcessManager(ctx) : null;
 const captureWatcher = new CaptureWatcher(ctx);
+const externalCaptureWatcher = new ExternalCaptureFolderWatcher(ctx, {
+  onIngested: (targetCtx, ingested) => {
+    captureWatcher.broadcast({ type: 'added_or_updated', rel: ingested.rel, ts: Date.now() });
+    activityStore.record(targetCtx.gameDir, {
+      kind: 'capture_added',
+      actor: { kind: 'system', name: 'Watch Folder' },
+      title: `Auto-imported ${path.basename(ingested.rel)}`,
+      detail: ingested.mediaType === 'video' ? 'Video clip from watched folder' : 'Screenshot from watched folder',
+      tabId: 'captures',
+      targetKey: ingested.rel,
+      status: 'ok',
+    });
+  },
+});
 const customTabsWatcher = new CustomTabsWatcher(ctx, () => {
   mcpServer.broadcastNotification('notifications/resources/list_changed');
 });
@@ -156,8 +173,8 @@ const cache: LedgerStateCache = {
   waveformCache: new Map(),
 };
 const ledgerSseClients = new Set<http.ServerResponse>();
-function broadcastLedgerUpdate(reason = 'updated') {
-  const payload = `data: ${JSON.stringify({ type: reason, ts: Date.now() })}\n\n`;
+function broadcastLedgerUpdate(reason = 'updated', extra?: Record<string, unknown>) {
+  const payload = `data: ${JSON.stringify({ type: reason, ...(extra || {}), ts: Date.now() })}\n\n`;
   for (const client of Array.from(ledgerSseClients)) {
     try {
       client.write(payload);
@@ -252,11 +269,37 @@ function notifyWebCaptureIngested(result: { ok: true; rel: string; meta: Capture
   }
 }
 
+interface PendingLiveCommand {
+  type: 'live_command';
+  method: string;
+  params: Record<string, unknown>;
+  ts: number;
+}
+const pendingLiveCommands: PendingLiveCommand[] = [];
+const PENDING_LIVE_CMD_TTL_MS = 8000;
+
+function enqueueLiveCommand(method: string, params: Record<string, unknown>): void {
+  const now = Date.now();
+  while (pendingLiveCommands.length > 0 && now - pendingLiveCommands[0].ts > PENDING_LIVE_CMD_TTL_MS) {
+    pendingLiveCommands.shift();
+  }
+  pendingLiveCommands.push({ type: 'live_command', method, params, ts: now });
+  if (pendingLiveCommands.length > 16) pendingLiveCommands.shift();
+}
+
+function drainPendingLiveCommands(): PendingLiveCommand[] {
+  const now = Date.now();
+  const valid = pendingLiveCommands.filter((c) => now - c.ts <= PENDING_LIVE_CMD_TTL_MS);
+  pendingLiveCommands.length = 0;
+  return valid;
+}
+
 async function requestWebCaptureViaSse(params: {
   pause: boolean;
   namePrefix: string;
 }): Promise<{ ok: boolean; rel?: string; meta?: CaptureMeta | null; error?: string } | null> {
-  if (sceneSseClients.size === 0) return null;
+  const hasPollingBridge = isSseLiveBridgeActive();
+  if (sceneSseClients.size === 0 && !hasPollingBridge) return null;
   return new Promise((resolve) => {
     let settled = false;
     const onIngested: WebCaptureWaiter = (ingested) => {
@@ -273,14 +316,16 @@ async function requestWebCaptureViaSse(params: {
       resolve({
         ok: false,
         error:
-          'Timed out waiting for web game to upload capture. Ensure your game handles mise/snap_capture on /api/scene/events or press \\ in the game window.',
+          'Timed out waiting for game bridge to upload capture. Ensure your game handles mise/snap_capture or press \\ in the game window.',
       });
-    }, 4000);
+    }, 5000);
     pendingWebCaptureWaiters.push(onIngested);
+    const cmdParams = { pause: params.pause, namePrefix: params.namePrefix };
+    enqueueLiveCommand('mise/snap_capture', cmdParams);
     broadcastSceneEvent({
       type: 'live_command',
       method: 'mise/snap_capture',
-      params: { pause: params.pause, namePrefix: params.namePrefix },
+      params: cmdParams,
     });
   });
 }
@@ -476,7 +521,26 @@ function applyLocalhostCors(req: http.IncomingMessage, res: http.ServerResponse)
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Mise-Filename, X-Mise-Session, X-Mise-Meta');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Mise-Filename, X-Mise-Session, X-Mise-Meta, X-Mise-Project');
+  }
+}
+
+function resolveCaptureTargetCtx(
+  activeCtx: ResolvedStudioContext,
+  projectSlug?: string
+): { targetCtx: ResolvedStudioContext; isActive: boolean } {
+  const slug = (projectSlug || '').trim();
+  if (!slug || slug === activeCtx.config.project) {
+    return { targetCtx: activeCtx, isActive: true };
+  }
+  const found = discoverProjects(activeCtx.gameDir).projects.find((p) => p.project === slug);
+  if (!found) {
+    return { targetCtx: activeCtx, isActive: true };
+  }
+  try {
+    return { targetCtx: loadStudioContextForDir(found.gameDir, apiPort), isActive: false };
+  } catch {
+    return { targetCtx: activeCtx, isActive: true };
   }
 }
 
@@ -490,12 +554,14 @@ async function switchActiveProject(
     ctx = nextCtx;
     gameProc = new GameProcessManager(nextCtx);
     captureWatcher.rebind(nextCtx);
+    externalCaptureWatcher.rebind(nextCtx);
     customTabsWatcher.rebind(nextCtx);
     designDocsWatcher.rebind(nextCtx);
     simulationsWatcher.rebind(nextCtx);
     livePerfBuffer.setActiveProject(nextCtx.config.project);
     livePerfBuffer.clear();
     liveBridgeState = null;
+    pendingLiveCommands.length = 0;
     perfWatcher.rebind(nextCtx);
     rebindDataDirWatcher(nextCtx);
     cache.ledger = readLedgerSync(nextCtx.ledgerPath);
@@ -517,6 +583,10 @@ async function switchActiveProject(
     console.log(
       `[mise-maker sidecar] switched gameDir = ${nextCtx.gameDir} (${nextCtx.config.title} / ${nextCtx.config.genre})`
     );
+    broadcastLedgerUpdate('project_switched', {
+      project: nextCtx.config.project,
+      gameDir: nextCtx.gameDir,
+    });
     result = {
       config: nextCtx.config,
       projects: discoverProjects(nextCtx.gameDir),
@@ -544,18 +614,21 @@ async function removeProjectSerialized(
       ctx = null;
       gameProc = null;
       captureWatcher.rebind(null);
+      externalCaptureWatcher.rebind(null);
       customTabsWatcher.rebind(null);
       designDocsWatcher.rebind(null);
       simulationsWatcher.rebind(null);
       livePerfBuffer.setActiveProject(null);
       livePerfBuffer.clear();
       liveBridgeState = null;
+      pendingLiveCommands.length = 0;
       perfWatcher.rebind(null);
       rebindDataDirWatcher(null);
       cache.ledger = readLedgerSync('');
       cache.items = [];
       cache.waveformCache.clear();
       console.log(`[mise-maker sidecar] removed active project = ${removed.gameDir} (returned to launcher mode)`);
+      broadcastLedgerUpdate('project_switched', { project: null, gameDir: null });
     } else {
       console.log(`[mise-maker sidecar] removed project = ${removed.gameDir}`);
     }
@@ -594,12 +667,14 @@ async function resetDemoSerialized(reqBody: ResetDemoRequest): Promise<ResetDemo
       ctx = nextCtx;
       gameProc = new GameProcessManager(nextCtx);
       captureWatcher.rebind(nextCtx);
+      externalCaptureWatcher.rebind(nextCtx);
       customTabsWatcher.rebind(nextCtx);
       designDocsWatcher.rebind(nextCtx);
       simulationsWatcher.rebind(nextCtx);
       livePerfBuffer.setActiveProject(null);
       livePerfBuffer.clear();
       liveBridgeState = null;
+      pendingLiveCommands.length = 0;
       perfWatcher.rebind(nextCtx);
     rebindDataDirWatcher(nextCtx);
       cache.ledger = readLedgerSync(nextCtx.ledgerPath);
@@ -865,7 +940,12 @@ const server = http.createServer(async (req, res) => {
     if (method === 'PUT' && pathname === '/api/config/capture') {
       const body = await readJsonBody(req);
       const capture = updateCaptureConfigAtomic(activeCtx, body);
-      return sendJson(res, 200, { capture, config: activeCtx.config });
+      externalCaptureWatcher.rebind(activeCtx);
+      return sendJson(res, 200, {
+        capture,
+        config: activeCtx.config,
+        watchStatus: externalCaptureWatcher.getStatus(),
+      });
     }
     if (method === 'PUT' && pathname === '/api/config/tabs') {
       const body = await readJsonBody(req);
@@ -952,7 +1032,14 @@ const server = http.createServer(async (req, res) => {
         Connection: 'keep-alive',
         'Access-Control-Allow-Origin': '*',
       });
-      res.write(`data: ${JSON.stringify({ type: 'connected', ts: Date.now() })}\n\n`);
+      res.write(
+        `data: ${JSON.stringify({
+          type: 'connected',
+          project: activeCtx.config.project,
+          gameDir: activeCtx.gameDir,
+          ts: Date.now(),
+        })}\n\n`
+      );
       ledgerSseClients.add(res);
       req.on('close', () => {
         ledgerSseClients.delete(res);
@@ -1367,10 +1454,28 @@ const server = http.createServer(async (req, res) => {
       captureWatcher.addClient(req, res);
       return;
     }
+    if (method === 'GET' && pathname === '/api/captures/watch-status') {
+      return sendJson(res, 200, externalCaptureWatcher.getStatus());
+    }
+    if (method === 'POST' && pathname === '/api/captures/watch-import-existing') {
+      const body = await readJsonBody(req);
+      const limit = typeof body.limit === 'number' ? body.limit : 1;
+      const result = externalCaptureWatcher.importRecentExisting(limit);
+      return sendJson(res, 200, {
+        ok: true,
+        ...result,
+        watchStatus: externalCaptureWatcher.getStatus(),
+      });
+    }
     if (method === 'POST' && pathname === '/api/captures/ingest') {
       applyLocalhostCors(req, res);
       const body = await readJsonBody(req);
-      const ingested = ingestPlaytestCapture(activeCtx, {
+      const reqProject =
+        typeof body.project === 'string'
+          ? body.project
+          : String(req.headers['x-mise-project'] || url.searchParams.get('project') || '');
+      const { targetCtx, isActive } = resolveCaptureTargetCtx(activeCtx, reqProject);
+      const ingested = ingestPlaytestCapture(targetCtx, {
         pngBase64: String(body.pngBase64 || ''),
         namePrefix: typeof body.namePrefix === 'string' ? body.namePrefix : 'playtest',
         session: typeof body.session === 'string' ? body.session : undefined,
@@ -1379,8 +1484,11 @@ const server = http.createServer(async (req, res) => {
             ? (body.meta as Partial<CaptureMeta>)
             : undefined,
       });
-      captureWatcher.broadcast({ type: 'added_or_updated', rel: ingested.rel, ts: Date.now() });
-      activityStore.record(activeCtx.gameDir, {
+      if (isActive) {
+        captureWatcher.broadcast({ type: 'added_or_updated', rel: ingested.rel, ts: Date.now() });
+        notifyWebCaptureIngested(ingested);
+      }
+      activityStore.record(targetCtx.gameDir, {
         kind: 'capture_added',
         actor: { kind: 'system', name: 'Studio' },
         title: `Captured ${path.basename(ingested.rel)}`,
@@ -1389,7 +1497,6 @@ const server = http.createServer(async (req, res) => {
         targetKey: ingested.rel,
         status: 'ok',
       });
-      notifyWebCaptureIngested(ingested);
       return sendJson(res, 200, ingested);
     }
     if (method === 'POST' && pathname === '/api/captures/ingest-media') {
@@ -1397,6 +1504,7 @@ const server = http.createServer(async (req, res) => {
       const rawBuf = await readRawBody(req, 100 * 1024 * 1024);
       const headerFilename = String(req.headers['x-mise-filename'] || url.searchParams.get('filename') || '').trim();
       const headerSession = String(req.headers['x-mise-session'] || url.searchParams.get('session') || '').trim() || undefined;
+      const headerProject = String(req.headers['x-mise-project'] || url.searchParams.get('project') || '').trim();
       const headerMetaRaw = String(req.headers['x-mise-meta'] || '').trim();
       let parsedMeta: (Partial<CaptureMeta> & Record<string, unknown>) | undefined;
       if (headerMetaRaw) {
@@ -1412,14 +1520,18 @@ const server = http.createServer(async (req, res) => {
           // ignore malformed optional meta header
         }
       }
-      const ingested = ingestPlaytestMedia(activeCtx, {
+      const { targetCtx, isActive } = resolveCaptureTargetCtx(activeCtx, headerProject);
+      const ingested = ingestPlaytestMedia(targetCtx, {
         filename: headerFilename || 'capture.mp4',
         buffer: rawBuf,
         session: headerSession,
         meta: parsedMeta,
       });
-      captureWatcher.broadcast({ type: 'added_or_updated', rel: ingested.rel, ts: Date.now() });
-      activityStore.record(activeCtx.gameDir, {
+      if (isActive) {
+        captureWatcher.broadcast({ type: 'added_or_updated', rel: ingested.rel, ts: Date.now() });
+        notifyWebCaptureIngested(ingested);
+      }
+      activityStore.record(targetCtx.gameDir, {
         kind: 'capture_added',
         actor: { kind: 'system', name: 'Studio' },
         title: `Imported ${path.basename(ingested.rel)}`,
@@ -1521,6 +1633,12 @@ const server = http.createServer(async (req, res) => {
     }
     if (method === 'POST' && pathname === '/api/game/install') {
       return sendJson(res, 200, await gameProc!.installDependencies());
+    }
+    if (method === 'POST' && pathname === '/api/unity/open-editor') {
+      const result = await focusOrOpenUnityEditor(activeCtx.gameDir, {
+        liveConnected: isSseLiveBridgeActive(),
+      });
+      return sendJson(res, 200, result);
     }
     if (method === 'GET' && pathname === '/api/changes') {
       const summary = await getChangesSummary(activeCtx, cache);
@@ -1689,7 +1807,14 @@ const server = http.createServer(async (req, res) => {
         Connection: 'keep-alive',
         'Access-Control-Allow-Origin': '*',
       });
-      res.write(`data: ${JSON.stringify({ type: 'connected', ts: Date.now() })}\n\n`);
+      res.write(
+        `data: ${JSON.stringify({
+          type: 'connected',
+          project: activeCtx.config.project,
+          gameDir: activeCtx.gameDir,
+          ts: Date.now(),
+        })}\n\n`
+      );
       sceneSseClients.add(res);
       req.on('close', () => {
         sceneSseClients.delete(res);
@@ -1806,7 +1931,8 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       if (body.disconnected === true) {
         liveBridgeState = null;
-        return sendJson(res, 200, { ok: true, connected: false });
+        pendingLiveCommands.length = 0;
+        return sendJson(res, 200, { ok: true, connected: false, commands: [] });
       }
       const expectedProject = activeCtx.config.project;
       const incomingProject = typeof body.project === 'string' && body.project.trim() ? body.project.trim() : null;
@@ -1885,7 +2011,29 @@ const server = http.createServer(async (req, res) => {
           : prev?.player,
         updatedAt: Date.now(),
       };
-      return sendJson(res, 200, { ok: true, connected: true, snapshot: buildLiveBridgeSnapshot() });
+      const commands = drainPendingLiveCommands();
+      return sendJson(res, 200, { ok: true, connected: true, commands, snapshot: buildLiveBridgeSnapshot() });
+    }
+
+    // Unity 1-Click Non-Destructive Bridge & Tuning Sync Scaffolding
+    if (method === 'POST' && pathname === '/api/unity/scaffold-bridge') {
+      const body = await readJsonBody(req);
+      const resPayload = scaffoldUnityScriptsForContext(activeCtx, {
+        bridge: body.bridge !== false,
+        tuningSync: Boolean(body.tuningSync),
+        overwrite: Boolean(body.overwrite),
+      });
+      if (resPayload.created.length > 0) {
+        activityStore.record(activeCtx.gameDir, {
+          kind: 'file_changed',
+          actor: { kind: 'system', name: 'Studio' },
+          title: `Scaffolded ${resPayload.created.join(', ')}`,
+          detail: 'Unity Mise Maker bridge scripts added non-destructively',
+          tabId: 'captures',
+          status: 'ok',
+        });
+      }
+      return sendJson(res, 200, resPayload);
     }
 
     // Live Runtime Bridge (Universal SSE/HTTP + Bevy Remote Protocol fallback)
@@ -1993,6 +2141,7 @@ server.listen(apiPort, '127.0.0.1', () => {
 const cleanup = async () => {
   mcpServer.close();
   captureWatcher.close();
+  externalCaptureWatcher.close();
   customTabsWatcher.close();
   designDocsWatcher.close();
   simulationsWatcher.close();

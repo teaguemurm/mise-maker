@@ -470,6 +470,107 @@ test('Tier 1 E2E: spawned sidecar + SSE + Streamable HTTP /mcp + stdio mcp.ts + 
     assert.equal(rejectedRpc.connected, true);
     assert.match(rejectedRpc.error || '', /missing capability 'pause'/);
 
+    // 6. Unity-style polling heartbeat -> remote Snap Now -> capture ingest round-trip & scaffold endpoint
+    const unityHeartbeat1 = (await (
+      await fetch(`${baseUrl}/api/game/live-state`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          engine: 'Unity 6000.0',
+          level_id: 'Boss_Cathedral',
+          capabilities: ['snap_capture'],
+        }),
+      })
+    ).json()) as { ok: boolean; connected: boolean; commands: Array<{ method: string }> };
+    assert.equal(unityHeartbeat1.ok, true);
+    assert.equal(unityHeartbeat1.connected, true);
+    assert.deepEqual(unityHeartbeat1.commands, []);
+
+    const snapPromise = fetch(`${baseUrl}/api/captures/snap`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ label: 'unity_remote_snap' }),
+    }).then((r) => r.json() as Promise<{ ok: boolean; rel?: string; error?: string }>);
+
+    // Poll heartbeat until the queued mise/snap_capture command is drained
+    let polledCommands: Array<{ method: string; params?: Record<string, unknown> }> = [];
+    for (let i = 0; i < 10; i++) {
+      await new Promise((r) => setTimeout(r, 40));
+      const hb = (await (
+        await fetch(`${baseUrl}/api/game/live-state`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            engine: 'Unity 6000.0',
+            level_id: 'Boss_Cathedral',
+            capabilities: ['snap_capture'],
+          }),
+        })
+      ).json()) as { commands: Array<{ method: string; params?: Record<string, unknown> }> };
+      if (hb.commands.length > 0) {
+        polledCommands = hb.commands;
+        break;
+      }
+    }
+    assert.ok(
+      polledCommands.some((c) => c.method === 'mise/snap_capture'),
+      'expected Unity heartbeat to receive queued mise/snap_capture command'
+    );
+
+    // Simulate Unity answering with a zero-hitch raw binary PNG upload to /api/captures/ingest-media
+    const unityPngBuf = Buffer.from(TINY_PNG_BASE64, 'base64');
+    const unityUpload = await fetch(`${baseUrl}/api/captures/ingest-media`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'image/png',
+        'X-Mise-Filename': 'unity_remote_snap.png',
+        'X-Mise-Project': 'cinder-hop',
+        'X-Mise-Meta': encodeURIComponent(JSON.stringify({ source: 'studio', level_id: 'Boss_Cathedral' })),
+      },
+      body: unityPngBuf,
+    });
+    assert.equal(unityUpload.status, 200);
+
+    const snapResult = await snapPromise;
+    assert.equal(snapResult.ok, true, `expected remote snap to resolve cleanly, got: ${JSON.stringify(snapResult)}`);
+    assert.ok(snapResult.rel?.includes('unity_remote_snap'));
+
+    // Watch folder status endpoint reports unconfigured cleanly by default
+    const watchSt = (await (await fetch(`${baseUrl}/api/captures/watch-status`)).json()) as {
+      configured: boolean;
+      active: boolean;
+    };
+    assert.equal(watchSt.configured, false);
+    assert.equal(watchSt.active, false);
+
+    // Scaffold Unity bridge endpoint is non-destructive across repeated calls
+    const scaffold1 = (await (
+      await fetch(`${baseUrl}/api/unity/scaffold-bridge`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bridge: true, tuningSync: true }),
+      })
+    ).json()) as { ok: boolean; created: string[]; skipped: string[] };
+    assert.equal(scaffold1.ok, true);
+    assert.deepEqual(scaffold1.created, [
+      'Assets/MiseMaker/MiseBridge.cs',
+      'Assets/MiseMaker/Editor/MiseTuningSync.cs',
+    ]);
+
+    const scaffold2 = (await (
+      await fetch(`${baseUrl}/api/unity/scaffold-bridge`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bridge: true, tuningSync: true }),
+      })
+    ).json()) as { ok: boolean; created: string[]; skipped: string[] };
+    assert.equal(scaffold2.ok, true);
+    assert.deepEqual(scaffold2.created, []);
+    assert.deepEqual(scaffold2.skipped, [
+      'Assets/MiseMaker/MiseBridge.cs',
+      'Assets/MiseMaker/Editor/MiseTuningSync.cs',
+    ]);
+
     const stopped = (await (
       await fetch(`${baseUrl}/api/game/stop`, { method: 'POST' })
     ).json()) as { state: string };

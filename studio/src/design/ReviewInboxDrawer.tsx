@@ -280,11 +280,22 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                             gap: 8,
                           }}
                         >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                            <span className="mono" style={{ fontSize: 12, fontWeight: 600, overflowWrap: 'anywhere' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                            <span
+                              className="mono"
+                              title={item.title}
+                              style={{
+                                fontSize: 12,
+                                fontWeight: 600,
+                                minWidth: 0,
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
                               {item.title}
                             </span>
-                            <span className="pill pill-re-review">Ready to verify</span>
+                            <span className="pill pill-re-review" style={{ flexShrink: 0 }}>Ready to verify</span>
                           </div>
 
                           {item.note && (
@@ -558,11 +569,22 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                           boxShadow: 'var(--shadow-card)',
                         }}
                       >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                          <span className="mono" style={{ fontSize: 12, fontWeight: 500, overflowWrap: 'anywhere' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                          <span
+                            className="mono"
+                            title={item.title}
+                            style={{
+                              fontSize: 12,
+                              fontWeight: 500,
+                              minWidth: 0,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
                             {item.title}
                           </span>
-                          <span className={`pill pill-${item.status === 'open' ? 'edit' : item.status}`}>
+                          <span className={`pill pill-${item.status === 'open' ? 'edit' : item.status}`} style={{ flexShrink: 0 }}>
                             {formatReviewStatus(item.status)}
                           </span>
                         </div>

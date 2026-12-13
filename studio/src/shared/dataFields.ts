@@ -437,11 +437,17 @@ export function hexToRgbTuple(hex: string, normalized: boolean): [number, number
 
 const VISUAL_EXT_RE = /\.(png|jpg|jpeg|webp|gif|svg)$/i;
 const AUDIO_EXT_RE = /\.(ogg|wav|mp3|flac)$/i;
-const MODEL_EXT_RE = /\.(glb|gltf)$/i;
-const ANY_ASSET_EXT_RE = /\.(png|jpg|jpeg|webp|gif|svg|glb|gltf|ogg|wav|mp3|flac)$/i;
+const MODEL_EXT_RE = /\.(glb|gltf|fbx|obj)$/i;
+const ANY_ASSET_EXT_RE = /\.(png|jpg|jpeg|webp|gif|svg|glb|gltf|fbx|obj|ogg|wav|mp3|flac)$/i;
+/** Engine-internal non-media files (Unity ScriptableObjects/Prefabs, Godot scenes, scripts) that should not trigger missing-media warnings */
+const NON_MEDIA_ENGINE_EXT_RE = /\.(asset|prefab|unity|mat|shader|anim|controller|scene|tscn|tres|cs|gd|rs|ts|js|json|ron|toml|yaml|yml)$/i;
 
 export function looksLikeAssetPathString(s: string): boolean {
   return ANY_ASSET_EXT_RE.test(s.trim());
+}
+
+export function isNonMediaEnginePathString(s: string): boolean {
+  return NON_MEDIA_ENGINE_EXT_RE.test(s.trim());
 }
 
 export function inferAssetModality(key: string, value: unknown): AssetModality | undefined {
@@ -723,7 +729,7 @@ export function resolveFieldDescriptor(input: ResolveFieldInput): ResolvedFieldD
       };
     }
 
-    if (looksLikeAssetPathString(value) || isAssetKeyName(keyName)) {
+    if (!isNonMediaEnginePathString(value) && (looksLikeAssetPathString(value) || isAssetKeyName(keyName))) {
       return {
         widget: 'asset',
         source: 'inferred',

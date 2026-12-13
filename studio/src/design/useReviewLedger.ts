@@ -190,7 +190,7 @@ export function useReviewLedger(): ReviewLedgerApi {
       es.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data) as { type?: string };
-          if (msg.type && msg.type !== 'connected') {
+          if (msg.type && msg.type !== 'connected' && msg.type !== 'project_switched') {
             void refresh();
           }
         } catch {

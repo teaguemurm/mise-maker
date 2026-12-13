@@ -275,28 +275,81 @@ export const App: React.FC = () => {
     }
   }, [projectsApi.projects, onboarding.markAutoSteps]);
 
-  useEffect(() => {
-    fetch('/api/config')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((payload: StudioConfig | { active?: boolean; config?: StudioConfig | null } | null) => {
-        if (payload && 'active' in payload && payload.active === false) {
+  const activeGameDirRef = useRef<string | null>(null);
+  activeGameDirRef.current = config?.gameDir || null;
+  const refreshProjects = projectsApi.refresh;
+
+  const syncConfigFromServer = useCallback(async (forceResetOnChange = false) => {
+    try {
+      const r = await fetch('/api/config');
+      const payload = (r.ok ? await r.json() : null) as
+        | StudioConfig
+        | { active?: boolean; config?: StudioConfig | null }
+        | null;
+      if (payload && 'active' in payload && payload.active === false) {
+        if (activeGameDirRef.current !== null) {
+          setWorkspaceResetNonce((n) => n + 1);
           setConfig(null);
-          document.title = "Mise Maker";
-        } else if (payload && 'project' in payload) {
+          document.title = 'Mise Maker';
+        } else if (!forceResetOnChange) {
+          setConfig(null);
+          document.title = 'Mise Maker';
+        }
+      } else if (payload && 'project' in payload) {
+        const nextDir = payload.gameDir || null;
+        const changed = activeGameDirRef.current !== nextDir;
+        if (!forceResetOnChange || changed) {
           setConfig(payload);
           document.title = `${payload.title} — Mise Maker`;
-        } else {
-          setConfig(null);
-          document.title = "Mise Maker";
         }
-      })
-      .catch(() => {
+        if (forceResetOnChange && activeGameDirRef.current !== null && changed) {
+          setWorkspaceResetNonce((n) => n + 1);
+          void refreshProjects();
+        }
+      } else if (!forceResetOnChange) {
         setConfig(null);
-      })
-      .finally(() => {
-        setBootLoaded(true);
-      });
-  }, []);
+        document.title = 'Mise Maker';
+      }
+    } catch {
+      if (!activeGameDirRef.current) setConfig(null);
+    } finally {
+      setBootLoaded(true);
+    }
+  }, [refreshProjects]);
+
+  useEffect(() => {
+    void syncConfigFromServer(false);
+  }, [syncConfigFromServer]);
+
+  // Keep UI in lockstep with the sidecar across --watch restarts, MCP project switches, or multi-tab switches
+  useEffect(() => {
+    if (!config) return;
+    let disposed = false;
+    const es = new EventSource('/api/ledger/events');
+    es.onmessage = (ev) => {
+      if (disposed) return;
+      try {
+        const msg = JSON.parse(ev.data) as { type?: string; gameDir?: string | null };
+        if (msg.type === 'connected' || msg.type === 'project_switched') {
+          const serverDir = msg.gameDir ?? null;
+          if (serverDir !== activeGameDirRef.current) {
+            void syncConfigFromServer(true);
+          }
+        }
+      } catch {
+        // ignore malformed event
+      }
+    };
+    const onFocus = () => {
+      if (!disposed) void syncConfigFromServer(true);
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      disposed = true;
+      es.close();
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [config?.gameDir, syncConfigFromServer]);
 
   const updateCaptureConfig = useCallback(async (patch: Partial<CaptureHotkeyConfig>) => {
     setConfig((prev) =>

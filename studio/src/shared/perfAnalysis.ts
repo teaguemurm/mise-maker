@@ -22,14 +22,14 @@ const COUNTER_LABELS: Record<PerfCounterMetric, string> = {
 };
 
 export const PHASE_PALETTE = [
-  '#58d1eb',
-  '#f0883e',
-  '#a371f7',
-  '#3fb950',
-  '#e3b341',
-  '#f778ba',
-  '#79c0ff',
-  '#f85149',
+  '#d9a441',
+  '#d47a44',
+  '#5aa36d',
+  '#a679b8',
+  '#c98c53',
+  '#c96f85',
+  '#8c9984',
+  '#d4655c',
 ];
 
 export function phaseColor(index: number): string {

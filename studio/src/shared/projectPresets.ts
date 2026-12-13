@@ -102,7 +102,7 @@ export const ENGINE_PRESETS: Record<NewGameEngine, EnginePreset> = {
   phaser: {
     id: 'phaser',
     label: 'TypeScript + Phaser',
-    subtitle: '2D web engine — instant Vite HMR, JSON tuning, live SSE scene sync & \\ captures.',
+    subtitle: '2D web engine — instant Vite HMR, JSON tuning, live SSE scene sync & hotkey captures.',
     bestFor: '2D action, platformers, roguelikes, top-down RPGs, arcade, tactics & puzzles',
     category: 'web',
     stackDoc: 'STACK_PHASER.md',
@@ -115,7 +115,7 @@ export const ENGINE_PRESETS: Record<NewGameEngine, EnginePreset> = {
   three: {
     id: 'three',
     label: 'TypeScript + Three.js',
-    subtitle: '3D web engine — Vite HMR, .glb assets, 3D World & Scene live SSE sync & \\ captures.',
+    subtitle: '3D web engine — Vite HMR, .glb assets, 3D World & Scene live SSE sync & hotkey captures.',
     bestFor: '3D exploration, action-adventure, dioramas, low-poly worlds & isometric 3D',
     category: 'web',
     stackDoc: 'STACK_THREE.md',

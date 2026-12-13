@@ -165,9 +165,19 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
                 className="ghost"
                 onClick={toggleTheme}
                 title={isLight ? 'Switch to Matte Slate (Dark)' : 'Switch to Poster Light (Light)'}
-                style={{ fontSize: 12, padding: '6px 12px', border: '1px solid var(--border-subtle)' }}
+                style={{ fontSize: 12, padding: '6px 12px', border: '1px solid var(--border-subtle)', gap: 6 }}
               >
-                {isLight ? '☾ Dark' : '☀ Light'}
+                {isLight ? (
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M13 9.5A5.5 5.5 0 0 1 6.5 3a5.5 5.5 0 1 0 6.5 6.5Z" />
+                  </svg>
+                ) : (
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="8" cy="8" r="3" />
+                    <path d="M8 1.5v1.8M8 12.7v1.8M1.5 8h1.8M12.7 8h1.8M3.4 3.4l1.3 1.3M11.3 11.3l1.3 1.3M12.6 3.4l-1.3 1.3M4.7 11.3l-1.3 1.3" />
+                  </svg>
+                )}
+                <span>{isLight ? 'Dark' : 'Light'}</span>
               </button>
             </div>
           </header>

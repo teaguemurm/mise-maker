@@ -507,6 +507,8 @@ export const TuningTab: React.FC<StudioTabContext> = ({
   const [saveMsg, setSaveMsg] = useState('');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [copiedPromptKind, setCopiedPromptKind] = useState<'generic' | 'unity' | null>(null);
+  const [scaffoldingUnitySync, setScaffoldingUnitySync] = useState(false);
+  const [unitySyncScaffoldMsg, setUnitySyncScaffoldMsg] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const { fieldContext } = useDataFieldContext(selectedRel);
 
@@ -839,6 +841,38 @@ export const TuningTab: React.FC<StudioTabContext> = ({
                     ? '✓ Copied Unity Sync Prompt'
                     : 'Copy Unity ScriptableObject ↔ JSON Setup Prompt'}
                 </button>
+                <button
+                  type="button"
+                  data-testid="tuning-scaffold-unity-sync-btn"
+                  disabled={scaffoldingUnitySync}
+                  onClick={async () => {
+                    setScaffoldingUnitySync(true);
+                    setUnitySyncScaffoldMsg(null);
+                    try {
+                      const resp = await fetch('/api/unity/scaffold-bridge', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ bridge: false, tuningSync: true }),
+                      });
+                      const data = (await resp.json()) as { created?: string[]; skipped?: string[]; error?: string };
+                      if (!resp.ok) {
+                        setUnitySyncScaffoldMsg(data.error || 'Failed to scaffold MiseTuningSync.cs');
+                      } else if ((data.created?.length || 0) > 0) {
+                        setUnitySyncScaffoldMsg(
+                          `Created ${data.created!.join(', ')} — run Mise Maker → Export ScriptableObjects to JSON in Unity.`
+                        );
+                      } else {
+                        setUnitySyncScaffoldMsg('Assets/MiseMaker/Editor/MiseTuningSync.cs already exists.');
+                      }
+                    } catch (err) {
+                      setUnitySyncScaffoldMsg(err instanceof Error ? err.message : String(err));
+                    } finally {
+                      setScaffoldingUnitySync(false);
+                    }
+                  }}
+                >
+                  {scaffoldingUnitySync ? 'Scaffolding…' : 'Scaffold MiseTuningSync.cs'}
+                </button>
                 <button type="button" onClick={() => void handleCopyStarterPrompt()}>
                   {copiedPromptKind === 'generic' ? '✓ Copied Prompt' : 'Copy Generic JSON Prompt'}
                 </button>
@@ -846,6 +880,11 @@ export const TuningTab: React.FC<StudioTabContext> = ({
                   Rescan {config.dataDir}/
                 </button>
               </div>
+              {unitySyncScaffoldMsg && (
+                <div className="mono" style={{ fontSize: 11, color: 'var(--status-approved)' }}>
+                  {unitySyncScaffoldMsg}
+                </div>
+              )}
             </>
           ) : (
             <>
@@ -1206,7 +1245,7 @@ export const TuningTab: React.FC<StudioTabContext> = ({
             </div>
           )}
           {saveMsg && !saveError && (
-            <div style={{ fontSize: 11.5, color: 'var(--accent-cyan)' }}>{saveMsg}</div>
+            <div style={{ fontSize: 11.5, color: 'var(--status-approved)' }}>{saveMsg}</div>
           )}
         </div>
       )}

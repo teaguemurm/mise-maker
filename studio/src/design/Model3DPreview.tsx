@@ -1,15 +1,27 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 
 export interface Model3DPreviewProps {
   url: string;
+  ext?: string;
   label?: string;
   onStats?: (stats: { triangles: number; nodes: number }) => void;
 }
 
-export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, label, onStats }) => {
+function resolveModelExt(url: string, explicitExt?: string): string {
+  if (explicitExt && explicitExt.trim()) {
+    return explicitExt.trim().replace(/^\./, '').toLowerCase();
+  }
+  const cleanPath = url.split('?')[0].split('#')[0];
+  const dot = cleanPath.lastIndexOf('.');
+  return dot >= 0 ? cleanPath.slice(dot + 1).toLowerCase() : 'glb';
+}
+
+export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, ext, label, onStats }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [wireframe, setWireframe] = useState(false);
   const [turntable, setTurntable] = useState(true);
@@ -35,28 +47,31 @@ export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, label, onSt
     const w = Math.max(container.clientWidth, 320);
     const h = Math.max(container.clientHeight, 260);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(w, h);
+    renderer.setSize(w, h, false);
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    renderer.domElement.style.display = 'block';
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#10141c');
+    scene.background = new THREE.Color('#161514');
 
-    const camera = new THREE.PerspectiveCamera(45, w / h, 0.05, 200);
+    const camera = new THREE.PerspectiveCamera(45, w / h, 0.05, 500);
     camera.position.set(2.4, 2.0, 2.8);
 
-    const hemi = new THREE.HemisphereLight('#dce8ff', '#2a303c', 1.2);
+    const hemi = new THREE.HemisphereLight('#f4efe6', '#2a2724', 1.25);
     scene.add(hemi);
-    const key = new THREE.DirectionalLight('#fff5e6', 1.4);
+    const key = new THREE.DirectionalLight('#fff5e6', 1.45);
     key.position.set(4, 7, 5);
     scene.add(key);
-    const rim = new THREE.DirectionalLight('#6cb6ff', 0.55);
+    const rim = new THREE.DirectionalLight('#d6c6b2', 0.55);
     rim.position.set(-4, 3, -5);
     scene.add(rim);
 
-    const grid = new THREE.GridHelper(6, 12, '#3b4559', '#1e2430');
+    const grid = new THREE.GridHelper(6, 12, '#4a453f', '#272421');
     scene.add(grid);
 
     const modelRoot = new THREE.Group();
@@ -71,12 +86,61 @@ export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, label, onSt
     setLoadState('loading');
     setErrorMsg('');
 
-    const loader = new GLTFLoader();
-    void loader
-      .loadAsync(url)
-      .then((gltf) => {
+    const modelExt = resolveModelExt(url, ext);
+    const loadObject = async (): Promise<THREE.Object3D> => {
+      if (modelExt === 'fbx') {
+        const loader = new FBXLoader();
+        return loader.loadAsync(url);
+      }
+      if (modelExt === 'obj') {
+        const loader = new OBJLoader();
+        return loader.loadAsync(url);
+      }
+      const loader = new GLTFLoader();
+      const gltf = await loader.loadAsync(url);
+      return gltf.scene;
+    };
+
+    void loadObject()
+      .then((obj) => {
         if (cancelled) return;
-        const obj = gltf.scene;
+        const fallbackMat = new THREE.MeshStandardMaterial({
+          color: '#c8bfb2',
+          roughness: 0.65,
+          metalness: 0.15,
+        });
+
+        let triCount = 0;
+        let nodeCount = 0;
+        obj.traverse((child) => {
+          nodeCount += 1;
+          const m = child as THREE.Mesh;
+          if (m.isMesh && m.geometry) {
+            if (!m.geometry.getAttribute('normal')) {
+              m.geometry.computeVertexNormals();
+            }
+            if (!m.material || (Array.isArray(m.material) && m.material.length === 0)) {
+              m.material = fallbackMat;
+            }
+            const idx = m.geometry.getIndex();
+            const pos = m.geometry.getAttribute('position');
+            if (idx) triCount += Math.floor(idx.count / 3);
+            else if (pos) triCount += Math.floor(pos.count / 3);
+          }
+        });
+
+        const rawBox = new THREE.Box3().setFromObject(obj);
+        const rawSize = new THREE.Vector3();
+        rawBox.getSize(rawSize);
+        const rawMaxDim = Math.max(rawSize.x, rawSize.y, rawSize.z, 0.001);
+
+        // Normalize oversized centimeter-scale FBX/OBJ exports cleanly onto the 6m turntable grid
+        if (rawMaxDim > 6 || rawMaxDim < 0.05) {
+          const normScale = 2.4 / rawMaxDim;
+          obj.scale.multiplyScalar(normScale);
+          obj.updateMatrixWorld(true);
+        }
+
         const box = new THREE.Box3().setFromObject(obj);
         const size = new THREE.Vector3();
         const center = new THREE.Vector3();
@@ -86,23 +150,10 @@ export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, label, onSt
         // Center XZ and rest bottom on Y = 0
         obj.position.set(-center.x, -box.min.y, -center.z);
         modelRoot.add(obj);
-
-        let triCount = 0;
-        let nodeCount = 0;
-        obj.traverse((child) => {
-          nodeCount += 1;
-          const m = child as THREE.Mesh;
-          if (m.isMesh && m.geometry) {
-            const idx = m.geometry.getIndex();
-            const pos = m.geometry.getAttribute('position');
-            if (idx) triCount += Math.floor(idx.count / 3);
-            else if (pos) triCount += Math.floor(pos.count / 3);
-          }
-        });
         onStats?.({ triangles: triCount, nodes: nodeCount });
 
         const maxDim = Math.max(size.x, size.y, size.z, 0.5);
-        const dist = maxDim * 2.1;
+        const dist = maxDim * 1.9;
         camera.position.set(dist * 0.85, dist * 0.72, dist * 0.95);
         orbit.target.set(0, size.y * 0.45, 0);
         orbit.update();
@@ -111,7 +162,12 @@ export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, label, onSt
       .catch((err) => {
         if (cancelled) return;
         setLoadState('error');
-        setErrorMsg(err instanceof Error ? err.message : 'Failed to load 3D model');
+        const rawMsg = err instanceof Error ? err.message : 'Failed to load 3D model';
+        if (/outside the bounds of the DataView/i.test(rawMsg)) {
+          setErrorMsg(`file appears truncated or invalid .${modelExt} data`);
+        } else {
+          setErrorMsg(rawMsg);
+        }
       });
 
     const ro = new ResizeObserver(() => {
@@ -119,7 +175,7 @@ export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, label, onSt
       const ch = Math.max(container.clientHeight, 200);
       camera.aspect = cw / ch;
       camera.updateProjectionMatrix();
-      renderer.setSize(cw, ch);
+      renderer.setSize(cw, ch, false);
     });
     ro.observe(container);
 
@@ -149,7 +205,7 @@ export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, label, onSt
       renderer.dispose();
       modelRootRef.current = null;
     };
-  }, [url]);
+  }, [url, ext]);
 
   useEffect(() => {
     const root = modelRootRef.current;
@@ -167,8 +223,8 @@ export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, label, onSt
   }, [wireframe, loadState]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: 1, minHeight: 0, height: '100%' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
         <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
           {label || '3D Model Preview'} · LMB Orbit · Wheel Zoom
         </span>
@@ -197,11 +253,12 @@ export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, label, onSt
         style={{
           position: 'relative',
           width: '100%',
-          height: 340,
+          flex: 1,
+          minHeight: 320,
           borderRadius: 8,
           overflow: 'hidden',
           border: '1px solid var(--border-subtle)',
-          background: '#10141c',
+          background: '#161514',
         }}
       >
         <div ref={mountRef} style={{ width: '100%', height: '100%' }} />
@@ -233,7 +290,7 @@ export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, label, onSt
               textAlign: 'center',
               fontSize: 12,
               color: 'var(--text-secondary)',
-              background: '#10141c',
+              background: '#161514',
             }}
           >
             3D preview unavailable ({errorMsg})

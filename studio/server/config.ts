@@ -209,7 +209,10 @@ function normalizeCaptureConfig(raw?: Partial<CaptureHotkeyConfig>): CaptureHotk
     typeof raw?.autoFocusNew === 'boolean'
       ? raw.autoFocusNew
       : DEFAULT_CAPTURE_CONFIG.autoFocusNew;
-  return { silentHotkey: silent, pauseHotkey: pause, autoFocusNew };
+  const watchDir = typeof raw?.watchDir === 'string' ? raw.watchDir.trim() : '';
+  return watchDir
+    ? { silentHotkey: silent, pauseHotkey: pause, autoFocusNew, watchDir }
+    : { silentHotkey: silent, pauseHotkey: pause, autoFocusNew };
 }
 
 export function updateCaptureConfigAtomic(

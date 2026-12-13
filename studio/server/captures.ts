@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import type http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import type {
   BevySnapshot,
@@ -8,6 +9,7 @@ import type {
   CaptureReproMeta,
   CaptureReviewEntry,
   CaptureSessionSummary,
+  CaptureWatchStatus,
   ReviewLedger,
 } from '../src/shared/types.ts';
 import { callBevyRemote } from './bevyProxy.ts';
@@ -223,7 +225,8 @@ function normalizeCaptureMeta(
     rawIn.source === 'hotkey' ||
     rawIn.source === 'studio' ||
     rawIn.source === 'batch' ||
-    rawIn.source === 'import'
+    rawIn.source === 'import' ||
+    rawIn.source === 'watch_folder'
       ? rawIn.source
       : opts.defaultSource || 'unknown';
 
@@ -1007,5 +1010,281 @@ export class CaptureWatcher {
       }
     }
     this.clients.clear();
+  }
+}
+
+export interface ExternalCaptureWatcherOptions {
+  /** Delay (ms) between consecutive file-size stability checks (default 600ms). */
+  stabilityMs?: number;
+  /** Interval (ms) for lightweight fallback directory scan catching atomic renames (default 2000ms). */
+  pollIntervalMs?: number;
+  /** Max time (ms) to wait for a growing recording file to stabilize (default 60s). */
+  maxWaitMs?: number;
+  onIngested?: (
+    ctx: ResolvedStudioContext,
+    ingested: { ok: true; rel: string; session: string; mediaType: 'image' | 'video'; meta: CaptureMeta | null }
+  ) => void;
+}
+
+const TEMP_WATCH_SUFFIX_RE = /\.(tmp|part|crdownload|download|partial)$/i;
+
+function expandWatchPath(rawDir: string, gameDir: string): string {
+  const trimmed = rawDir.trim();
+  if (!trimmed) return '';
+  if (trimmed === '~' || trimmed.startsWith('~/')) {
+    return path.resolve(path.join(os.homedir(), trimmed.slice(1)));
+  }
+  return path.isAbsolute(trimmed) ? path.resolve(trimmed) : path.resolve(gameDir, trimmed);
+}
+
+/**
+ * Watches an external user-configured recording folder (e.g. OBS, Unity Recorder, macOS Screen Recording)
+ * and automatically ingests newly finished video/image clips into the active Mise Maker capture session.
+ * Existing files present when watching begins are snapshotted and skipped to prevent accidental bulk imports.
+ */
+export class ExternalCaptureFolderWatcher {
+  private ctx: ResolvedStudioContext | null = null;
+  private watcher: fs.FSWatcher | null = null;
+  private pollTimer: NodeJS.Timeout | null = null;
+  private knownFiles = new Set<string>();
+  private pendingTimers = new Map<string, NodeJS.Timeout>();
+  private resolvedDir = '';
+  private watchDirRaw = '';
+  private active = false;
+  private ingestedCount = 0;
+  private lastIngestedRel: string | null = null;
+  private lastIngestedAt: string | null = null;
+  private lastError: string | null = null;
+  private readonly stabilityMs: number;
+  private readonly pollIntervalMs: number;
+  private readonly maxWaitMs: number;
+  private readonly onIngested?: ExternalCaptureWatcherOptions['onIngested'];
+
+  constructor(ctx: ResolvedStudioContext | null, opts: ExternalCaptureWatcherOptions = {}) {
+    this.stabilityMs = opts.stabilityMs ?? 600;
+    this.pollIntervalMs = opts.pollIntervalMs ?? 2000;
+    this.maxWaitMs = opts.maxWaitMs ?? 60_000;
+    this.onIngested = opts.onIngested;
+    this.rebind(ctx);
+  }
+
+  private clearHandles(): void {
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
+    for (const t of this.pendingTimers.values()) clearTimeout(t);
+    this.pendingTimers.clear();
+    try {
+      this.watcher?.close();
+    } catch {
+      // ignore
+    }
+    this.watcher = null;
+    this.active = false;
+  }
+
+  private listTopLevelMedia(dir: string): Array<{ name: string; fullPath: string; mtimeMs: number; size: number }> {
+    if (!dir || !fs.existsSync(dir)) return [];
+    const out: Array<{ name: string; fullPath: string; mtimeMs: number; size: number }> = [];
+    try {
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (!ent.isFile()) continue;
+        if (ent.name.startsWith('.') || TEMP_WATCH_SUFFIX_RE.test(ent.name)) continue;
+        if (!CAPTURE_MEDIA_EXT_RE.test(ent.name)) continue;
+        const fullPath = path.join(dir, ent.name);
+        try {
+          const st = fs.statSync(fullPath);
+          if (st.size > 0 && st.size <= MAX_MEDIA_INGEST_BYTES) {
+            out.push({ name: ent.name, fullPath, mtimeMs: st.mtimeMs, size: st.size });
+          }
+        } catch {
+          // ignore transient stat error
+        }
+      }
+    } catch {
+      // ignore unreadable dir
+    }
+    return out;
+  }
+
+  public rebind(nextCtx: ResolvedStudioContext | null): void {
+    this.clearHandles();
+    this.ctx = nextCtx;
+    this.knownFiles.clear();
+    this.ingestedCount = 0;
+    this.lastIngestedRel = null;
+    this.lastIngestedAt = null;
+    this.lastError = null;
+    this.watchDirRaw = (nextCtx?.config.capture?.watchDir || '').trim();
+    this.resolvedDir = nextCtx && this.watchDirRaw ? expandWatchPath(this.watchDirRaw, nextCtx.gameDir) : '';
+
+    if (!nextCtx || !this.resolvedDir) return;
+
+    // Prevent self-ingestion loop if user pointed watchDir inside docs/captures
+    const normCap = path.resolve(nextCtx.capturesDir);
+    if (this.resolvedDir === normCap || this.resolvedDir.startsWith(`${normCap}${path.sep}`)) {
+      this.lastError = 'Watch folder cannot be inside docs/captures/ (would loop).';
+      return;
+    }
+
+    if (!fs.existsSync(this.resolvedDir)) {
+      this.lastError = `Folder not found: ${this.watchDirRaw}`;
+      return;
+    }
+
+    // Snapshot pre-existing files so we only auto-import newly recorded clips
+    try {
+      for (const ent of fs.readdirSync(this.resolvedDir, { withFileTypes: true })) {
+        if (ent.isFile()) this.knownFiles.add(ent.name);
+      }
+    } catch (err) {
+      this.lastError = err instanceof Error ? err.message : String(err);
+      return;
+    }
+
+    const onFileSeen = (fileName: string) => {
+      if (!fileName || fileName.startsWith('.') || TEMP_WATCH_SUFFIX_RE.test(fileName)) return;
+      if (!CAPTURE_MEDIA_EXT_RE.test(fileName)) return;
+      if (this.knownFiles.has(fileName) || this.pendingTimers.has(fileName)) return;
+      this.scheduleStabilityCheck(fileName, -1, Date.now());
+    };
+
+    try {
+      this.watcher = fs.watch(this.resolvedDir, { persistent: false }, (_event, rawName) => {
+        if (!rawName) return;
+        const base = path.basename(String(rawName));
+        onFileSeen(base);
+      });
+    } catch (err) {
+      this.lastError = err instanceof Error ? err.message : 'Folder watcher unavailable';
+    }
+
+    this.pollTimer = setInterval(() => {
+      if (!this.resolvedDir || !fs.existsSync(this.resolvedDir)) return;
+      try {
+        for (const ent of fs.readdirSync(this.resolvedDir, { withFileTypes: true })) {
+          if (ent.isFile()) onFileSeen(ent.name);
+        }
+      } catch {
+        // ignore transient errors
+      }
+    }, this.pollIntervalMs);
+    this.pollTimer.unref?.();
+    this.active = true;
+  }
+
+  private scheduleStabilityCheck(fileName: string, prevSize: number, startedAt: number): void {
+    const prevTimer = this.pendingTimers.get(fileName);
+    if (prevTimer) clearTimeout(prevTimer);
+
+    const timer = setTimeout(() => {
+      this.pendingTimers.delete(fileName);
+      if (!this.ctx || !this.resolvedDir) return;
+      const fullPath = path.join(this.resolvedDir, fileName);
+      if (!fs.existsSync(fullPath)) return;
+
+      let st: fs.Stats;
+      try {
+        st = fs.statSync(fullPath);
+      } catch {
+        return;
+      }
+
+      if (st.size > MAX_MEDIA_INGEST_BYTES) {
+        this.knownFiles.add(fileName);
+        this.lastError = `Skipped ${fileName} (exceeds 100 MB limit).`;
+        return;
+      }
+
+      if (st.size === 0 || st.size !== prevSize) {
+        if (Date.now() - startedAt >= this.maxWaitMs) {
+          this.knownFiles.add(fileName);
+          this.lastError = `Timed out waiting for ${fileName} to finish writing.`;
+          return;
+        }
+        this.scheduleStabilityCheck(fileName, st.size, startedAt);
+        return;
+      }
+
+      // Size stabilized across two consecutive checks -> safe to ingest
+      this.knownFiles.add(fileName);
+      try {
+        const buffer = fs.readFileSync(fullPath);
+        const ingested = ingestPlaytestMedia(this.ctx, {
+          filename: fileName,
+          buffer,
+          meta: {
+            source: 'watch_folder',
+            notes: `Auto-imported from ${this.watchDirRaw}`,
+          },
+        });
+        this.ingestedCount += 1;
+        this.lastIngestedRel = ingested.rel;
+        this.lastIngestedAt = new Date().toISOString();
+        this.lastError = null;
+        this.onIngested?.(this.ctx, ingested);
+      } catch (err) {
+        this.lastError = `Could not import ${fileName}: ${err instanceof Error ? err.message : String(err)}`;
+      }
+    }, this.stabilityMs);
+
+    this.pendingTimers.set(fileName, timer);
+  }
+
+  public importRecentExisting(limit = 1): { imported: string[]; skipped: number } {
+    if (!this.ctx || !this.resolvedDir || !fs.existsSync(this.resolvedDir)) {
+      return { imported: [], skipped: 0 };
+    }
+    const maxCount = Math.max(1, Math.min(10, Math.round(limit)));
+    const all = this.listTopLevelMedia(this.resolvedDir).sort((a, b) => b.mtimeMs - a.mtimeMs);
+    const picked = all.slice(0, maxCount);
+    const imported: string[] = [];
+    let skipped = 0;
+
+    for (const item of picked) {
+      try {
+        const buffer = fs.readFileSync(item.fullPath);
+        const ingested = ingestPlaytestMedia(this.ctx, {
+          filename: item.name,
+          buffer,
+          meta: {
+            source: 'watch_folder',
+            notes: `Imported from ${this.watchDirRaw}`,
+          },
+        });
+        this.knownFiles.add(item.name);
+        this.ingestedCount += 1;
+        this.lastIngestedRel = ingested.rel;
+        this.lastIngestedAt = new Date().toISOString();
+        this.lastError = null;
+        imported.push(ingested.rel);
+        this.onIngested?.(this.ctx, ingested);
+      } catch {
+        skipped += 1;
+      }
+    }
+    return { imported, skipped };
+  }
+
+  public getStatus(): CaptureWatchStatus {
+    const exists = Boolean(this.resolvedDir && fs.existsSync(this.resolvedDir));
+    const existingMediaCount = exists ? this.listTopLevelMedia(this.resolvedDir).length : 0;
+    return {
+      configured: Boolean(this.watchDirRaw),
+      active: this.active && exists,
+      watchDir: this.watchDirRaw,
+      resolvedDir: this.resolvedDir,
+      exists,
+      ingestedCount: this.ingestedCount,
+      lastIngestedRel: this.lastIngestedRel,
+      lastIngestedAt: this.lastIngestedAt,
+      lastError: this.lastError,
+      existingMediaCount,
+    };
+  }
+
+  public close(): void {
+    this.clearHandles();
   }
 }

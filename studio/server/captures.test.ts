@@ -8,6 +8,7 @@ import {
   clearActiveCaptureSession,
   countArchivedSessions,
   deleteCaptureBundle,
+  ExternalCaptureFolderWatcher,
   ingestPlaytestCapture,
   ingestPlaytestMedia,
   listRichCaptures,
@@ -208,5 +209,66 @@ test('captures preserve full Unity/custom metadata, ingest .mp4/.webm videos, an
     clearActiveCaptureSession(dir);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ExternalCaptureFolderWatcher skips pre-existing clips, auto-ingests new stabilized clips, and supports explicit import', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-watch-game-'));
+  const obsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-obs-clips-'));
+  let watcher: ExternalCaptureFolderWatcher | null = null;
+  try {
+    // Pre-existing recording present BEFORE watching starts — must NOT be auto-imported
+    const preExistingMp4 = path.join(obsDir, 'old_recording.mp4');
+    fs.writeFileSync(preExistingMp4, Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32]));
+
+    const ctx = makeCtx(dir);
+    ctx.config.capture.watchDir = obsDir;
+    fs.mkdirSync(ctx.capturesDir, { recursive: true });
+    fs.mkdirSync(path.dirname(ctx.ledgerPath), { recursive: true });
+    writeLedgerAtomic(ctx.ledgerPath, readLedgerSync(ctx.ledgerPath));
+
+    const ingestedRels: string[] = [];
+    watcher = new ExternalCaptureFolderWatcher(ctx, {
+      stabilityMs: 50,
+      pollIntervalMs: 80,
+      onIngested: (_c, ing) => ingestedRels.push(ing.rel),
+    });
+
+    const initialStatus = watcher.getStatus();
+    assert.equal(initialStatus.configured, true);
+    assert.equal(initialStatus.active, true);
+    assert.equal(initialStatus.existingMediaCount, 1);
+    assert.equal(initialStatus.ingestedCount, 0);
+
+    // Wait briefly and confirm pre-existing clip was NOT auto-imported
+    await new Promise((r) => setTimeout(r, 180));
+    assert.equal(ingestedRels.length, 0);
+
+    // Drop a brand-new OBS clip into obsDir -> should stabilize & auto-ingest
+    const newClipPath = path.join(obsDir, 'boss_fight_replay.mp4');
+    fs.writeFileSync(newClipPath, Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]));
+
+    const deadline = Date.now() + 2500;
+    while (ingestedRels.length === 0 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    assert.equal(ingestedRels.length, 1, 'expected new OBS clip to be auto-ingested');
+    assert.match(ingestedRels[0], /boss_fight_replay.*\.mp4$/);
+
+    const listed = listRichCaptures(ctx, readLedgerSync(ctx.ledgerPath));
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0].meta?.source, 'watch_folder');
+    assert.equal(watcher.getStatus().ingestedCount, 1);
+
+    // Explicit opt-in import pulls latest clip on demand
+    const manual = watcher.importRecentExisting(1);
+    assert.equal(manual.imported.length, 1);
+    assert.equal(watcher.getStatus().ingestedCount, 2);
+
+    clearActiveCaptureSession(dir);
+  } finally {
+    watcher?.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(obsDir, { recursive: true, force: true });
   }
 });

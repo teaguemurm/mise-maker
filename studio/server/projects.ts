@@ -35,6 +35,7 @@ import {
 } from './config.ts';
 import { scanLocalAssetLibrary } from './nodeAssetScanner.ts';
 import { DEFAULT_PIPELINE_CONFIG } from './pipeline.ts';
+import { scaffoldUnityScripts } from './unityTemplates.ts';
 
 const execFileAsync = promisify(execFile);
 const VALID_SLUG_RE = /^[a-z0-9][a-z0-9-_]{0,63}$/;
@@ -1597,6 +1598,14 @@ export async function createNewProject(
   if (req.scaffoldStarter && (req.engine === 'three' || req.engine === 'phaser')) {
     const starterCreated = scaffoldMinimalWebStarter(targetDir, req, slug);
     createdFiles.push(...starterCreated);
+  } else if (req.scaffoldStarter && req.engine === 'unity') {
+    const unityCreated = scaffoldUnityScripts(targetDir, {
+      projectSlug: slug,
+      dataDir: studioConfigObj.dataDir,
+      bridge: true,
+      tuningSync: false,
+    });
+    createdFiles.push(...unityCreated.created);
   }
 
   const pipelineCfgPath = path.join(targetDir, 'pipeline.config.json');

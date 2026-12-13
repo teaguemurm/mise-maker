@@ -640,7 +640,7 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
         flexDirection: 'column',
         height: '100%',
         position: 'relative',
-        outline: dragOverImport ? '2px dashed var(--accent-cyan)' : undefined,
+        outline: dragOverImport ? '2px dashed var(--accent)' : undefined,
         outlineOffset: -3,
       }}
       onDragOver={(e) => {
@@ -680,15 +680,15 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
             inset: 6,
             zIndex: 20,
             borderRadius: 'var(--radius-md)',
-            background: 'rgba(13, 17, 23, 0.9)',
-            border: '2px dashed var(--accent-cyan)',
+            background: 'rgba(20, 19, 18, 0.9)',
+            border: '2px dashed var(--accent)',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
             gap: 6,
             pointerEvents: 'none',
-            color: 'var(--accent-cyan)',
+            color: 'var(--accent-text)',
             fontSize: 12.5,
             fontWeight: 600,
           }}
@@ -722,7 +722,7 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
           </button>
         </div>
         {importMsg && (
-          <div style={{ fontSize: 11, color: 'var(--accent-cyan)' }}>{importMsg}</div>
+          <div style={{ fontSize: 11, color: 'var(--status-approved)' }}>{importMsg}</div>
         )}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span className="section-heading">
@@ -1011,8 +1011,8 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
       }
     />
   ) : selected.modality === 'model' ? (
-    <div style={{ padding: 20, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 14, height: '100%' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
+    <div style={{ padding: 20, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 14, flex: 1, minHeight: 0, height: '100%' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, flexWrap: 'wrap', flexShrink: 0 }}>
         <strong style={{ fontSize: 15 }}>{selected.key}</strong>
         <div className="mono" style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
           Triangles: {String(selected.meta?.triangles ?? liveModelStatsByKey[selected.key]?.triangles ?? '—')} • Nodes:{' '}
@@ -1020,10 +1020,10 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
           {selected.meta?.has_bbmodel ? ' • .bbmodel source: Present' : ''}
         </div>
       </div>
-      {/\.(glb|gltf)$/i.test(selected.rel) ? (
+      {/\.(glb|gltf|fbx|obj)$/i.test(selected.rel) ? (
         <React.Suspense
           fallback={
-            <div style={{ height: 340, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+            <div style={{ flex: 1, minHeight: 320, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
               Loading 3D viewer…
             </div>
           }
@@ -1033,6 +1033,7 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
               .split('/')
               .map(encodeURIComponent)
               .join('/')}?t=${encodeURIComponent(selected.sha256 || '')}`}
+            ext={selected.rel.split('.').pop()?.toLowerCase()}
             label={selected.rel}
             onStats={(st) => setLiveModelStatsByKey((prev) => ({ ...prev, [selected.key]: st }))}
           />
@@ -1051,9 +1052,9 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
         >
           <strong style={{ fontSize: 13 }}>3D Model Asset ({selected.rel.split('.').pop()?.toUpperCase() || '3D'})</strong>
           <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-            Interactive in-browser 3D orbit preview supports <span className="mono">.glb</span> and{' '}
-            <span className="mono">.gltf</span> meshes. <span className="mono">.fbx</span> and{' '}
-            <span className="mono">.obj</span> models (common in Unity projects) are tracked here for review verdicts,
+            Interactive in-browser 3D orbit preview supports <span className="mono">.glb</span>,{' '}
+            <span className="mono">.gltf</span>, <span className="mono">.fbx</span>, and{' '}
+            <span className="mono">.obj</span> meshes. Other 3D formats are tracked here for review verdicts,
             SHA-256 change detection, and <span className="mono">CREDITS.md</span> provenance.
           </div>
         </div>

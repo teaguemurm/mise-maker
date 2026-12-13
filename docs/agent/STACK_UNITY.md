@@ -45,8 +45,11 @@ Drop `Assets/MiseMaker/MiseBridge.cs` onto a persistent bootstrap `GameObject` (
 
 - **`\` (Backslash):** Silent playtest screenshot + active scene, camera, and player coordinates → `POST http://127.0.0.1:4174/api/captures/ingest`
 - **`F10`:** Pause (`Time.timeScale = 0`) + screenshot capture
-- **Console Error Forwarding:** Streams Unity `Error` / `Exception` logs to Mise Maker's Game Output log drawer (`POST /api/game/browser-logs`) so your coding agent sees exceptions via MCP `game_control({ action: "logs" })`
+- **Live Play Mode Heartbeat & Remote `Snap Now`:** Heartbeats `POST /api/game/live-state` every `1.2s` (`capabilities: ["snap_capture"]`) so Mise Maker's top bar shows **`● Unity Editor · Live`** and Studio's **Snap Now** / MCP `capture_snap` trigger Unity captures remotely (zero C# SSE boilerplate)
+- **Console Error Forwarding:** Streams Unity `Error` / `Exception` logs to Mise Maker's Game Output log drawer (`POST /api/game/logs/ingest`) so your coding agent sees exceptions via MCP `game_control({ action: "logs" })`
 - **Frame-Time Telemetry:** Batches unscaled frame timings every ~1s → `POST /api/perf/ingest` for live **Performance** monitoring
+
+*(Tip: You can scaffold this file automatically with one click from **Create New Game → Unity** or **Captures → Scaffold `MiseBridge.cs`**.)*
 
 ```csharp
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
@@ -158,7 +161,7 @@ namespace MiseMaker
             string json = "{\"entries\":[{\"level\":\"error\",\"source\":\"unity\","
                 + $"\"message\":\"{Escape(condition)}\","
                 + $"\"stack\":\"{Escape(stackTrace)}\"}}]}}";
-            StartCoroutine(PostJson($"{sidecarUrl}/api/game/browser-logs", json));
+            StartCoroutine(PostJson($"{sidecarUrl}/api/game/logs/ingest", json));
         }
 
         private static IEnumerator PostJson(string url, string json)

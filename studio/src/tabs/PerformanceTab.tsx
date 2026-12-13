@@ -185,7 +185,7 @@ const FrameTimelineChart: React.FC<{
                     y={yTop}
                     width={barW}
                     height={Math.max(0.8, yBot - yTop)}
-                    fill={phaseColors.get(pName) || 'var(--accent-cyan)'}
+                    fill={phaseColors.get(pName) || 'var(--text-secondary)'}
                     fillOpacity={isSel || isHov ? 1 : 0.82}
                   />
                 );
@@ -420,7 +420,7 @@ const ProcessSparkline: React.FC<{ samples: ProcessPerfSample[]; isEditorManaged
     <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height, display: 'block' }}>
       <line x1={padL} y1={padT} x2={width - padR} y2={padT} stroke="var(--chart-grid)" />
       <line x1={padL} y1={padT + plotH} x2={width - padR} y2={padT + plotH} stroke="var(--chart-grid)" />
-      <polyline points={pts} fill="none" stroke="var(--accent-cyan)" strokeWidth={1.8} />
+      <polyline points={pts} fill="none" stroke="var(--accent)" strokeWidth={1.8} />
       <text x={padL - 4} y={padT + 8} textAnchor="end" fill="var(--text-tertiary)" fontSize={9.5} fontFamily="var(--font-mono)">
         {maxV.toFixed(0)}MB
       </text>
@@ -1564,7 +1564,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                               }
                               style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}
                             >
-                              <span style={{ width: 8, height: 8, borderRadius: 2, background: phaseColorMap.get(r.name) || 'var(--accent-cyan)' }} />
+                              <span style={{ width: 8, height: 8, borderRadius: 2, background: phaseColorMap.get(r.name) || 'var(--text-secondary)' }} />
                               {r.name}
                             </span>
                           ),
@@ -2578,7 +2578,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                   .map(([pName, ms]) => (
                     <div key={pName} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                        <span style={{ width: 7, height: 7, borderRadius: 2, background: phaseColorMap.get(pName) || 'var(--accent-cyan)' }} />
+                        <span style={{ width: 7, height: 7, borderRadius: 2, background: phaseColorMap.get(pName) || 'var(--text-secondary)' }} />
                         {pName}
                       </span>
                       <span className="mono">{ms.toFixed(2)} ms</span>

@@ -305,7 +305,31 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   const gameUrl = gameProcApi.status.url || null;
   const preflight = gameProcApi.status.preflight;
   const isEditorManaged = preflight?.status === 'editor-managed';
+  const isUnityProject = config.engine === 'unity';
   const [copiedSetupCmd, setCopiedSetupCmd] = useState(false);
+  const [openingUnity, setOpeningUnity] = useState(false);
+  const [unityLaunchNotice, setUnityLaunchNotice] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const handleOpenInUnity = async () => {
+    setOpeningUnity(true);
+    setUnityLaunchNotice(null);
+    try {
+      const res = await fetch('/api/unity/open-editor', { method: 'POST' });
+      const data = (await res.json()) as { ok?: boolean; action?: string; message?: string };
+      const text = data.message || (data.ok ? 'Switched to Unity Editor.' : 'Could not open Unity Editor.');
+      setUnityLaunchNotice({ ok: Boolean(data.ok), text });
+      window.setTimeout(() => {
+        setUnityLaunchNotice((prev) => (prev?.text === text ? null : prev));
+      }, data.ok ? 4000 : 7000);
+    } catch (err) {
+      setUnityLaunchNotice({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Failed to reach sidecar to open Unity Editor.',
+      });
+    } finally {
+      setOpeningUnity(false);
+    }
+  };
 
   const handleRunSetup = async () => {
     if (!preflight?.setupCmd?.length) return;
@@ -897,14 +921,129 @@ export const StudioShell: React.FC<StudioShellProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
             {/* Primary Play / Stop / Editor-Managed Control */}
             {isEditorManaged ? (
-              <span
-                data-testid="topbar-editor-managed-badge"
-                className="badge-neutral"
-                title={preflight?.detail || 'Launch this game directly from its engine editor'}
-                style={{ height: 28, padding: '0 10px', fontSize: 12 }}
-              >
-                {preflight?.runtimeLabel || 'Editor Play'}
-              </span>
+              isUnityProject ? (
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, position: 'relative' }}>
+                  <button
+                    type="button"
+                    data-testid="topbar-editor-managed-badge"
+                    className={bevyApi.connected ? 'ghost' : 'primary'}
+                    disabled={openingUnity}
+                    onClick={() => void handleOpenInUnity()}
+                    title={
+                      bevyApi.connected
+                        ? `Switch to Unity Editor — Play Mode live${bevyApi.snapshot?.level_id ? ` (${bevyApi.snapshot.level_id})` : ''}`
+                        : 'Switch to Unity Editor if open, or launch this project in Unity'
+                    }
+                    style={{
+                      height: 28,
+                      padding: '0 11px',
+                      fontSize: 12,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      ...(bevyApi.connected
+                        ? {
+                            background: 'var(--bg-elevated)',
+                            border: '1px solid var(--border-subtle)',
+                            color: 'var(--text-primary)',
+                          }
+                        : {}),
+                    }}
+                  >
+                    {bevyApi.connected && (
+                      <span
+                        data-testid="topbar-editor-live-dot"
+                        style={{
+                          width: 7,
+                          height: 7,
+                          borderRadius: 99,
+                          background: 'var(--status-approved)',
+                          flexShrink: 0,
+                        }}
+                      />
+                    )}
+                    <span>
+                      {openingUnity
+                        ? 'Opening Unity…'
+                        : bevyApi.connected
+                          ? 'Unity Editor · Live'
+                          : 'Open in Unity'}
+                    </span>
+                    <span style={{ fontSize: 11, opacity: 0.78 }}>↗</span>
+                  </button>
+                  {unityLaunchNotice && (
+                    <div
+                      role="status"
+                      style={{
+                        position: 'absolute',
+                        top: 'calc(100% + 6px)',
+                        right: 0,
+                        zIndex: 60,
+                        minWidth: 260,
+                        maxWidth: 360,
+                        padding: '8px 11px',
+                        borderRadius: 'var(--radius-md)',
+                        background: 'var(--bg-elevated)',
+                        border: `1px solid ${unityLaunchNotice.ok ? 'var(--status-approved)' : 'var(--status-redo)'}`,
+                        boxShadow: 'var(--shadow-md)',
+                        fontSize: 12,
+                        lineHeight: 1.45,
+                        color: 'var(--text-primary)',
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                      }}
+                    >
+                      <span>{unityLaunchNotice.text}</span>
+                      <button
+                        type="button"
+                        className="ghost"
+                        onClick={() => setUnityLaunchNotice(null)}
+                        aria-label="Dismiss Unity launch message"
+                        style={{ padding: '0 4px', fontSize: 11, lineHeight: 1, flexShrink: 0 }}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <span
+                  data-testid="topbar-editor-managed-badge"
+                  className="badge-neutral"
+                  title={
+                    bevyApi.connected
+                      ? `Connected to ${preflight?.runtimeLabel || 'Editor'} Play Mode${bevyApi.snapshot?.level_id ? ` (${bevyApi.snapshot.level_id})` : ''} — remote Snap Now & live telemetry active.`
+                      : preflight?.detail || 'Launch this game directly from its engine editor'
+                  }
+                  style={{
+                    height: 28,
+                    padding: '0 10px',
+                    fontSize: 12,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                  }}
+                >
+                  {bevyApi.connected && (
+                    <span
+                      data-testid="topbar-editor-live-dot"
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: 99,
+                        background: 'var(--status-approved)',
+                        flexShrink: 0,
+                      }}
+                    />
+                  )}
+                  <span>
+                    {preflight?.runtimeLabel || 'Editor Play'}
+                    {bevyApi.connected ? ' · Live' : ''}
+                  </span>
+                </span>
+              )
             ) : !isRunning ? (
               <button
                 data-testid="topbar-play-btn"

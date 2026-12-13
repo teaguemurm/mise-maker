@@ -267,7 +267,15 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
               >
                 {config.title}
               </h1>
-              {config.genre && <span className="badge-neutral">{formatGenreLabel(config.genre)}</span>}
+              {(config.engine === 'unity' || config.engine === 'godot' || config.genre) && (
+                <span className="badge-neutral">
+                  {config.engine === 'unity'
+                    ? 'Unity (C#)'
+                    : config.engine === 'godot'
+                      ? 'Godot 4'
+                      : formatGenreLabel(config.genre)}
+                </span>
+              )}
               {overview?.changes.branch && (
                 <span className="badge-neutral mono">{overview.changes.branch}</span>
               )}

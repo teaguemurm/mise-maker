@@ -158,7 +158,7 @@ export interface CaptureVideoMarker {
 
 export interface CaptureMeta {
   captured_at: string;
-  source: 'hotkey' | 'studio' | 'batch' | 'import' | 'unknown';
+  source: 'hotkey' | 'studio' | 'batch' | 'import' | 'watch_folder' | 'unknown';
   engine?: string;
   paused_on_capture?: boolean;
   level_id?: string;
@@ -228,6 +228,21 @@ export interface CaptureHotkeyConfig {
   silentHotkey: string;
   pauseHotkey: string;
   autoFocusNew: boolean;
+  /** Optional external recording folder (e.g. OBS / Unity Recorder output) auto-watched for new clips. */
+  watchDir?: string;
+}
+
+export interface CaptureWatchStatus {
+  configured: boolean;
+  active: boolean;
+  watchDir: string;
+  resolvedDir: string;
+  exists: boolean;
+  ingestedCount: number;
+  lastIngestedRel: string | null;
+  lastIngestedAt: string | null;
+  lastError: string | null;
+  existingMediaCount: number;
 }
 
 export interface LastVerifyStatus {

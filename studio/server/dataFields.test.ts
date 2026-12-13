@@ -93,6 +93,38 @@ describe('smart data fields — matching & Layer 1/2 inference', () => {
     // Protected ID
     const idDesc = resolveFieldDescriptor({ keyName: 'id', path: ['objects', 0, 'id'], value: 'relic_chest' });
     assert.equal(idDesc.protectedIdentity, true);
+
+    // Non-media engine paths (.asset, .prefab, .unity, .cs, .tscn) stay plain text (no false "Missing asset" warning)
+    const unityAssetDesc = resolveFieldDescriptor({
+      keyName: 'source_asset',
+      path: ['source_asset'],
+      value: 'Assets/Data/WeaponStats.asset',
+    });
+    assert.equal(unityAssetDesc.widget, 'text');
+
+    const prefabDesc = resolveFieldDescriptor({
+      keyName: 'enemy_prefab',
+      path: ['enemy_prefab'],
+      value: 'Assets/Prefabs/Boss.prefab',
+    });
+    assert.equal(prefabDesc.widget, 'text');
+
+    // .fbx and .obj paths infer 3D model asset pickers
+    const fbxDesc = resolveFieldDescriptor({
+      keyName: 'model',
+      path: ['model'],
+      value: 'Assets/Art/watchtower.fbx',
+    });
+    assert.equal(fbxDesc.widget, 'asset');
+    assert.equal(fbxDesc.assetModality, 'model');
+
+    const objDesc = resolveFieldDescriptor({
+      keyName: 'mesh',
+      path: ['mesh'],
+      value: 'Assets/Art/crate.obj',
+    });
+    assert.equal(objDesc.widget, 'asset');
+    assert.equal(objDesc.assetModality, 'model');
   });
 
   it('extracts $self options and supports exact-match record filtering', () => {

@@ -97,6 +97,13 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
   const [switchingToNew, setSwitchingToNew] = useState(false);
   const [pickingDirTarget, setPickingDirTarget] = useState<'parent' | 'library' | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const bodyScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (bodyScrollRef.current) {
+      bodyScrollRef.current.scrollTop = 0;
+    }
+  }, [step]);
 
   // Reset wizard whenever opened fresh
   useEffect(() => {
@@ -182,6 +189,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
           !visualStyleTouched && preset.defaultVisualStyle ? preset.defaultVisualStyle : prev.visualStyle,
         enableCaptureViews: engine === 'bevy',
         enableBevyRemote: engine === 'bevy' ? prev.enableBevyRemote : false,
+        scaffoldStarter: engine === 'unity' ? true : prev.engine === 'unity' ? false : prev.scaffoldStarter,
       };
     });
   };
@@ -495,6 +503,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
 
         {/* Scrollable Body */}
         <div
+          ref={bodyScrollRef}
           style={{
             flex: 1,
             minHeight: 0,
@@ -1199,6 +1208,23 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                         <strong>Scaffold minimal runnable starter</strong>
                         <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
                           Writes minimal <span className="mono">package.json</span>, Vite config, bridge &amp; starter scene.
+                        </div>
+                      </span>
+                    </label>
+                  )}
+
+                  {form.engine === 'unity' && (
+                    <label style={{ display: 'flex', alignItems: 'flex-start', gap: 7, fontSize: 12, cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        data-testid="new-game-scaffold-unity-bridge"
+                        checked={Boolean(form.scaffoldStarter)}
+                        onChange={(e) => setForm((prev) => ({ ...prev, scaffoldStarter: e.target.checked }))}
+                      />
+                      <span>
+                        <strong>Scaffold <span className="mono">Assets/MiseMaker/MiseBridge.cs</span></strong>
+                        <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                          Drop-in zero-dependency Unity Play Mode bridge for <span className="mono">\</span>/<span className="mono">F10</span> captures, live heartbeat, remote <strong>Snap Now</strong>, console errors &amp; perf.
                         </div>
                       </span>
                     </label>
