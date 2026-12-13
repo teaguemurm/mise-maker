@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   buildInboxBuckets,
+  hasWholeCaptureTask,
+  isArchivedCaptureRel,
   type InboxItem,
   type InboxSummary,
   type TabBadgeBreakdown,
@@ -9,6 +11,8 @@ import type {
   AssetItem,
   CaptureAnnotation,
   CaptureCropRect,
+  GeneralFeedbackNote,
+  GeneralNoteScope,
   LevelPin,
   ReviewLedger,
   ReviewStatus,
@@ -19,6 +23,7 @@ const EMPTY_LEDGER: ReviewLedger = {
   updated_at: '',
   tool_feedback: '',
   general_feedback: '',
+  general_notes: [],
   assets: {},
   animation_reviews: {},
   level_pins: [],
@@ -126,6 +131,15 @@ export interface ReviewLedgerApi {
   }) => Promise<void>;
   setLevelGeneralFeedback: (levelId: string, text: string) => Promise<void>;
   setGeneralFeedback: (text: string) => Promise<void>;
+  saveGeneralNote: (payload: {
+    id?: string;
+    scope?: GeneralNoteScope;
+    level_id?: string;
+    category?: string;
+    note?: string;
+    status?: GeneralFeedbackNote['status'];
+  }) => Promise<GeneralFeedbackNote | null>;
+  removeGeneralNote: (noteId: string) => Promise<void>;
   saveLevelPin: (pin: Partial<LevelPin> & { level: string; x: number; y: number }) => Promise<void>;
   removeLevelPin: (pinId: string) => Promise<void>;
   setCaptureVerdict: (payload: {
@@ -143,6 +157,7 @@ export interface ReviewLedgerApi {
   setToolFeedback: (text: string) => Promise<void>;
   approveInboxItem: (item: InboxItem) => Promise<void>;
   reopenInboxItem: (item: InboxItem) => Promise<void>;
+  dismissInboxItem: (item: InboxItem) => Promise<void>;
   buildReviewPromptMarkdown: () => string;
   inbox: InboxSummary;
   badges: {
@@ -534,6 +549,40 @@ export function useReviewLedger(): ReviewLedgerApi {
     }
   }, []);
 
+  const saveGeneralNote = useCallback(
+    async (payload: {
+      id?: string;
+      scope?: GeneralNoteScope;
+      level_id?: string;
+      category?: string;
+      note?: string;
+      status?: GeneralFeedbackNote['status'];
+    }): Promise<GeneralFeedbackNote | null> => {
+      const resp = await fetch('/api/ledger/general-note', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as { ledger: ReviewLedger; note: GeneralFeedbackNote };
+        setLedger(data.ledger);
+        return data.note;
+      }
+      return null;
+    },
+    []
+  );
+
+  const removeGeneralNote = useCallback(async (noteId: string) => {
+    const resp = await fetch(`/api/ledger/general-note/${encodeURIComponent(noteId)}`, {
+      method: 'DELETE',
+    });
+    if (resp.ok) {
+      const data = (await resp.json()) as { ledger: ReviewLedger };
+      setLedger(data.ledger);
+    }
+  }, []);
+
   const setToolFeedback = useCallback(async (text: string) => {
     setLedger((prev) => ({ ...prev, tool_feedback: text }));
     const resp = await fetch('/api/ledger/tool-feedback', {
@@ -697,22 +746,26 @@ export function useReviewLedger(): ReviewLedgerApi {
       }
     }
 
-    const captureEntries = Object.entries(ledger.capture_reviews || {}).filter(([, rev]) => {
-      const openAnns = (rev.annotations || []).filter((a) => a.status === 'open');
-      return (
-        openAnns.length > 0 ||
-        rev.status === 'redo' ||
-        rev.status === 'edit' ||
-        rev.note.trim().length > 0
+    const captureEntries = Object.entries(ledger.capture_reviews || {}).filter(([rel, rev]) => {
+      if (isArchivedCaptureRel(rel)) return false;
+      const openAnns = (rev.annotations || []).filter(
+        (a) => a.status === 'open' && !a.agent_fix?.summary
       );
+      const wholeOpen = hasWholeCaptureTask(rev) && rev.status !== 're-review';
+      return openAnns.length > 0 || wholeOpen;
     });
     if (captureEntries.length > 0) {
       lines.push(`### Playtest Screenshot & Crop Annotations (${captureEntries.length} captures)`);
       for (const [rel, rev] of captureEntries) {
-        const openAnns = (rev.annotations || []).filter((a) => a.status === 'open');
-        lines.push(`- **\`docs/captures/${rel}\`** [**${rev.status}**]${rev.tags?.length ? ` (${rev.tags.join(', ')})` : ''}`);
-        if (rev.note?.trim()) {
-          lines.push(`  - Whole-frame note: ${rev.note.trim()}`);
+        const openAnns = (rev.annotations || []).filter(
+          (a) => a.status === 'open' && !a.agent_fix?.summary
+        );
+        const wholeOpen = hasWholeCaptureTask(rev) && rev.status !== 're-review';
+        lines.push(`- **\`docs/captures/${rel}\`**${rev.tags?.length ? ` (${rev.tags.join(', ')})` : ''}`);
+        if (wholeOpen) {
+          lines.push(
+            `  - **Whole screenshot** [**${rev.status === 'unreviewed' ? 'edit' : rev.status}**]: ${rev.note?.trim() || '(no comment)'}`
+          );
         }
         for (const ann of openAnns) {
           const pct = `x=${Math.round(ann.crop.x * 100)}%, y=${Math.round(ann.crop.y * 100)}%, w=${Math.round(ann.crop.w * 100)}%, h=${Math.round(ann.crop.h * 100)}%`;
@@ -723,16 +776,27 @@ export function useReviewLedger(): ReviewLedgerApi {
             : '';
           const tagRef = ann.tags?.length ? ` (${ann.tags.join(', ')})` : '';
           lines.push(
-            `  - **${ann.label}** [${ann.category}]${tagRef}: ${ann.note.trim() || '(no comment)'} — region \`${pct}\`${cropRef}${worldRef}${entityRef}`
+            `  - **Crop ${ann.label}** [${ann.category}]${tagRef}: ${ann.note.trim() || '(no comment)'} — region \`${pct}\`${cropRef}${worldRef}${entityRef}`
           );
         }
       }
       lines.push('');
     }
 
-    if (ledger.general_feedback?.trim()) {
-      lines.push('### General Game Feedback');
-      lines.push(ledger.general_feedback.trim());
+    const openGeneralNotes = (ledger.general_notes || []).filter(
+      (n) => n && n.status === 'open' && !n.agent_fix?.summary
+    );
+    if (openGeneralNotes.length > 0 || ledger.general_feedback?.trim()) {
+      lines.push(
+        `### General Game Feedback${openGeneralNotes.length > 0 ? ` (${openGeneralNotes.length} notes)` : ''}`
+      );
+      for (const n of openGeneralNotes) {
+        const scopeLabel = n.scope === 'level' && n.level_id ? ` · ${n.level_id}` : '';
+        lines.push(`- \`${n.id}\` [**${n.category}${scopeLabel}**]: ${n.note.trim()}`);
+      }
+      if (ledger.general_feedback?.trim()) {
+        lines.push(ledger.general_feedback.trim());
+      }
       lines.push('');
     }
 
@@ -777,6 +841,11 @@ export function useReviewLedger(): ReviewLedgerApi {
           rel: item.captureRel,
           annotation: { ...item.annotation, status: 'resolved' },
         });
+      } else if (item.section === 'general_notes' && item.generalNote) {
+        await saveGeneralNote({
+          id: item.generalNote.id,
+          status: 'approved',
+        });
       } else if (item.section === 'level_pins' && item.pin) {
         await saveLevelPin({ ...item.pin, status: 'resolved' });
       }
@@ -794,6 +863,7 @@ export function useReviewLedger(): ReviewLedgerApi {
       setCustomVerdict,
       setCaptureVerdict,
       saveCaptureAnnotation,
+      saveGeneralNote,
       saveLevelPin,
     ]
   );
@@ -827,6 +897,11 @@ export function useReviewLedger(): ReviewLedgerApi {
           rel: item.captureRel,
           annotation: { ...item.annotation, status: 'open' },
         });
+      } else if (item.section === 'general_notes' && item.generalNote) {
+        await saveGeneralNote({
+          id: item.generalNote.id,
+          status: 'open',
+        });
       } else if (item.section === 'level_pins' && item.pin) {
         await saveLevelPin({ ...item.pin, status: 'open' });
       }
@@ -844,9 +919,34 @@ export function useReviewLedger(): ReviewLedgerApi {
       setCustomVerdict,
       setCaptureVerdict,
       saveCaptureAnnotation,
+      saveGeneralNote,
       saveLevelPin,
     ]
   );
+
+  const dismissInboxItem = useCallback(async (item: InboxItem) => {
+    const resp = await fetch('/api/ledger/dismiss', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        section: item.section,
+        key: item.section === 'capture_annotation' ? item.captureRel || item.key : item.key,
+        ...(item.section === 'capture_annotation' && item.annotation ? { annotationId: item.annotation.id } : {}),
+        ...(item.customTabId ? { customTabId: item.customTabId } : {}),
+      }),
+    });
+    if (resp.ok) {
+      const data = (await resp.json()) as { ledger: ReviewLedger };
+      setLedger(data.ledger);
+      if (item.section === 'assets') {
+        setItems((prev) =>
+          prev.map((it) =>
+            it.key === item.key ? { ...it, status: 'unreviewed', note: '', tags: [] } : it
+          )
+        );
+      }
+    }
+  }, []);
 
   const promoteAssetOption = useCallback(
     async (payload: {
@@ -937,6 +1037,8 @@ export function useReviewLedger(): ReviewLedgerApi {
     setLevelEntityVerdict,
     setLevelGeneralFeedback,
     setGeneralFeedback,
+    saveGeneralNote,
+    removeGeneralNote,
     saveLevelPin,
     removeLevelPin,
     setCaptureVerdict,
@@ -945,6 +1047,7 @@ export function useReviewLedger(): ReviewLedgerApi {
     setToolFeedback,
     approveInboxItem,
     reopenInboxItem,
+    dismissInboxItem,
     buildReviewPromptMarkdown,
     inbox,
     badges,

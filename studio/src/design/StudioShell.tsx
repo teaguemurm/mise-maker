@@ -31,6 +31,7 @@ export interface StudioShellProps {
   tabs: TabSummary[];
   activeTabId: string;
   onSelectTab: (id: string) => void;
+  onNavigate?: (tabId: string, key?: string) => void;
   onHideTab?: (id: string) => void;
   ledgerApi: ReviewLedgerApi;
   bevyApi: BevyRemoteApi;
@@ -239,6 +240,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   tabs,
   activeTabId,
   onSelectTab,
+  onNavigate,
   onHideTab,
   ledgerApi,
   bevyApi,
@@ -1640,6 +1642,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
         ledgerApi={ledgerApi}
         mcpStatusApi={mcpStatusApi}
         onJumpToTab={onSelectTab}
+        onNavigate={onNavigate}
         onRunAction={onRunAction}
         runningAction={runningAction}
       />

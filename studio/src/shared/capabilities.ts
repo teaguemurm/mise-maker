@@ -29,6 +29,7 @@ export const LEDGER_ALL_SECTIONS = [
   'level_general_feedback',
   'capture_reviews',
   'custom_reviews',
+  'general_notes',
   'general_feedback',
   'tool_feedback',
 ] as const;

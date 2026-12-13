@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import type http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { hasWholeCaptureTask } from '../src/shared/reviewQueue.ts';
 import type {
   BevySnapshot,
   CaptureGalleryItem,
@@ -387,19 +388,19 @@ export function summarizeCaptureSessions(
   for (const item of items) {
     const key = `${item.archived ? 'arch:' : ''}${item.session}`;
     const openAnns = (item.review.annotations || []).filter((a) => a.status === 'open').length;
-    const isItemOpen =
-      openAnns > 0 || item.review.status === 'edit' || item.review.status === 'redo';
+    const wholeTask = hasWholeCaptureTask(item.review) ? 1 : 0;
+    const itemTaskCount = openAnns + wholeTask;
     const existing = map.get(key);
     if (existing) {
       existing.count += 1;
-      if (isItemOpen) existing.openCount += Math.max(1, openAnns);
+      existing.openCount += itemTaskCount;
       if (item.mtimeMs > existing.latestMtimeMs) existing.latestMtimeMs = item.mtimeMs;
     } else {
       map.set(key, {
         id: item.session,
         label: formatSessionLabel(item.session),
         count: 1,
-        openCount: isItemOpen ? Math.max(1, openAnns) : 0,
+        openCount: itemTaskCount,
         latestMtimeMs: item.mtimeMs,
         archived: Boolean(item.archived),
         active: !item.archived && activeId === item.session,

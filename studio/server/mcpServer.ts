@@ -231,7 +231,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
       const includeFull =
         typeof args.includeFullImage === 'boolean'
           ? args.includeFullImage
-          : targetAnnotations.length === 0;
+          : targetAnnotations.length === 0 || (!annotationId && Boolean(found.review.note?.trim()));
 
       const blocks: McpContentBlock[] = [
         {
@@ -292,18 +292,18 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   server.registerTool({
     name: 'review_mark_addressed',
     description:
-      'Record your fix summary (and optional verification capture ref) on an open review ledger item and transition edit/redo items to `re-review`. Agents can NEVER approve human verdicts—approval stays strictly with the human in Mise Maker.',
+      'Record your fix summary (and optional verification capture ref) on an open review ledger item and transition it to `re-review` for human sign-off. Works for assets, captures (omit `annotationId` for whole-screenshot feedback, or pass `annotationId` for a specific crop), general_notes, level_pins, custom_reviews, and all *_reviews sections. Agents can NEVER approve human verdicts—approval stays strictly with the human in Mise Maker.',
     inputSchema: {
       type: 'object',
       required: ['section', 'key', 'summary'],
       properties: {
         section: {
           type: 'string',
-          description: `Ledger section: assets | capture_reviews | level_pins | custom_reviews | ${LEDGER_ALL_SECTIONS.filter((s) => s.endsWith('_reviews') && s !== 'capture_reviews' && s !== 'custom_reviews').join(' | ')}.`,
+          description: `Ledger section: assets | capture_reviews | general_notes | level_pins | custom_reviews | ${LEDGER_ALL_SECTIONS.filter((s) => s.endsWith('_reviews') && s !== 'capture_reviews' && s !== 'custom_reviews').join(' | ')}.`,
         },
         key: {
           type: 'string',
-          description: 'Item key (asset key, capture rel, pin id, data file key, perf run key, or custom review key).',
+          description: 'Item key (asset key, capture rel, general_notes id, pin id, data file key, perf run key, or custom review key).',
         },
         summary: {
           type: 'string',
@@ -315,7 +315,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         },
         annotationId: {
           type: 'string',
-          description: 'Optional annotation ID when section is `capture_reviews`.',
+          description: 'Optional annotation ID when section is `capture_reviews`. Omit to mark whole-screenshot feedback addressed; provide to mark a specific cropped region addressed.',
         },
         verificationCapture: {
           type: 'string',
@@ -1026,12 +1026,13 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
                 '',
                 '1. Call `mise_status` to confirm the active project and discover any per-game custom tabs.',
                 `2. Call \`review_get_queue({ section: "${section}" })\` and read every open item carefully. Remember Feedback-for-Agent semantics: translate critiques into concrete code, data, or positive asset specifications.`,
-                '3. For any open `capture_reviews`, call `review_inspect_capture` so you visually inspect the cropped PNGs and world/camera/entity metadata.',
-                '4. For any `custom_reviews`, call `custom_tabs_inspect` on that tab to read its `tabMeta.mcp.llmGuidance`, linked `dataFiles`, and any `_<tabId>.mcp.ts` computed summary.',
-                '5. Before sourcing/generating assets, call `pipeline_get_rules` and strictly obey `pipeline.config.json`. When pitching multiple art/SFX/3D takes (for replacements or brand-new assets), stage candidate files under `assets/_staging/` and call `asset_propose_options` so the human can compare and pick a winner in Mise Maker.',
-                '6. Apply fixes inside the game repo (using `game_data` for RON/JSON validation where appropriate).',
-                '7. Verify with `run_studio_action({ action: "linter" })` (and `rescan`, `simulate`, `benchmark`, or `capture_snap` where relevant).',
-                '8. Call `review_mark_addressed` on each fixed item with a concise `summary` (and optional `verificationCapture`). Never attempt to approve human verdicts.',
+                '3. For any open `capture_reviews`, call `review_inspect_capture` so you visually inspect the cropped PNGs, full screenshot (when `whole_frame_open` is true), and world/camera/entity metadata. Whole-screenshot feedback and each cropped region are separate tasks—mark each fixed crop with `annotationId`, and mark whole-screenshot feedback by omitting `annotationId`.',
+                '4. For any `general_notes`, address each open note independently and mark it addressed with `review_mark_addressed({ section: "general_notes", key: note.id, summary })`.',
+                '5. For any `custom_reviews`, call `custom_tabs_inspect` on that tab to read its `tabMeta.mcp.llmGuidance`, linked `dataFiles`, and any `_<tabId>.mcp.ts` computed summary.',
+                '6. Before sourcing/generating assets, call `pipeline_get_rules` and strictly obey `pipeline.config.json`. When pitching multiple art/SFX/3D takes (for replacements or brand-new assets), stage candidate files under `assets/_staging/` and call `asset_propose_options` so the human can compare and pick a winner in Mise Maker.',
+                '7. Apply fixes inside the game repo (using `game_data` for RON/JSON validation where appropriate).',
+                '8. Verify with `run_studio_action({ action: "linter" })` (and `rescan`, `simulate`, `benchmark`, or `capture_snap` where relevant).',
+                '9. Call `review_mark_addressed` on each fixed item with a concise `summary` (and optional `verificationCapture`). Never attempt to approve human verdicts.',
               ].join('\n'),
             },
           },

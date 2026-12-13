@@ -10,8 +10,9 @@ All human verdicts, notes, spatial pins, capture crop annotations, agent fix sum
 
 - **Atomic Persistence (`writeLedgerAtomic`):** Writes to a sibling temporary file (`<ledger>.<pid>.<ts>.tmp`) and renames it atomically over `docs/review_ledger.json`. A crash or concurrent read from a coding agent never observes a half-written JSON file.
 - **In-Memory Cache (`LedgerStateCache`):** Avoids redundant disk parsing across frequent API reads while invalidating cleanly when external edits occur.
-- **Unified Queue Compiler (`buildOpenReviewQueue`):** Iterates every section registered in `LEDGER_ALL_SECTIONS` (`studio/src/shared/capabilities.ts`), separating items waiting on the agent (`edit`, `redo`, open `level_pins`, unaddressed `capture_reviews`) from items already addressed and awaiting human verification (`awaiting_human_verification`).
-- **Agent Addressed Endpoint (`POST /api/ledger/agent-addressed`):** Records `agent_fix: { summary, verification_capture?, addressed_at }` and transitions `edit`/`redo` items to `re-review`. It structurally refuses to write `approved`.
+- **Unified Queue Compiler (`buildOpenReviewQueue`):** Iterates every section registered in `LEDGER_ALL_SECTIONS` (`studio/src/shared/capabilities.ts`), separating items waiting on the agent (`edit`, `redo`, open `general_notes`, open `level_pins`, unaddressed `capture_reviews` — excluding `_archive/` sessions and tracking whole-screenshot feedback independently from cropped regions) from items already addressed and awaiting human verification (`awaiting_human_verification`).
+- **Agent Addressed Endpoint (`POST /api/ledger/agent-addressed`):** Records `agent_fix: { summary, verification_capture?, addressed_at }` and transitions open items (`edit`, `redo`, `unreviewed` with notes, `general_notes`, whole-screenshot captures, or specific capture `annotationId`s) to `re-review`. It structurally refuses to write `approved`.
+- **Safe Task Removal (`POST /api/ledger/dismiss`):** Clears any queued review task (general note, crop annotation, whole-screenshot feedback, pin, asset/data/lab/custom verdict) from the ledger without touching underlying game assets or screenshots on disk.
 
 ---
 
@@ -52,7 +53,7 @@ flowchart LR
 - Captures are grouped into timestamped session folders (`YYYY-MM-DD_HH-MM[_label]`), validated against `SESSION_ID_RE` to block path traversal.
 - Two reserved subfolders under `docs/captures/` are excluded from session listings:
   - `_crops/` — Client-cropped PNG issue cutouts (up to 10 MB per crop).
-  - `_archive/` — Archived playtest sessions moved via `POST /api/captures/session/archive`.
+  - `_archive/` — Archived playtest sessions moved via `POST /api/captures/session/archive`. Archived sessions remain out of active review queues, tab badges, and MCP `review_get_queue` until explicitly restored.
 - Video clips (`.mp4`, `.webm`, `.mov`, up to 100 MB via `POST /api/captures/ingest-media`) support companion `.meta.json` files with `CaptureVideoMarker[]` (`{ t_sec, label, kind? }`) so agents know the exact timestamp and game state of a recorded bug.
 
 ### Screen-to-World Coordinate Projection

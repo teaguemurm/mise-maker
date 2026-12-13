@@ -103,6 +103,28 @@ button.btn-danger:hover:not(:disabled) {
   color: var(--status-redo);
 }
 
+button.btn-remove-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-tertiary);
+}
+
+button.btn-remove-ghost:hover:not(:disabled) {
+  background: var(--status-redo-soft);
+  border-color: var(--status-redo-border);
+  color: var(--status-redo);
+}
+
+.review-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 6px;
+  margin-top: 2px;
+  border-top: 1px solid var(--border-subtle);
+}
+
 /* Verdict Panel Buttons — semantic selected states with working hover */
 button.verdict-btn {
   justify-content: space-between;

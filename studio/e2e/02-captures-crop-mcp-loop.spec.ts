@@ -179,4 +179,126 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
       temp.cleanup();
     }
   });
+
+  test('supports independent whole-screenshot + crop tasks, two-click Remove, first-class General Feedback MCP loop, and archived session exclusion', async ({
+    page,
+  }) => {
+    const temp = cloneExampleToTemp('cinder-hop');
+    const tinyPng =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+    try {
+      await switchSidecarProject(temp.gameDir);
+      const watcher = attachErrorWatchers(page);
+
+      // Ingest a fresh playtest screenshot into a dedicated session
+      const ingestResp = await fetch(`${E2E_API_URL}/api/captures/ingest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pngBase64: tinyPng,
+          namePrefix: 'multi_task',
+          session: '2026-12-13_20-24',
+          meta: { level_id: 'stage_01', source: 'studio' },
+        }),
+      });
+      expect(ingestResp.ok).toBe(true);
+      const ingested = (await ingestResp.json()) as { rel: string; session: string };
+
+      // Attach a crop annotation AND a whole-screenshot note on the SAME screenshot
+      const annResp = await fetch(`${E2E_API_URL}/api/ledger/capture/annotation`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rel: ingested.rel,
+          annotation: {
+            crop: { x: 0.2, y: 0.2, w: 0.3, h: 0.3 },
+            category: 'collision',
+            note: 'Cannot shoot barrels',
+            status: 'open',
+          },
+        }),
+      });
+      expect(annResp.ok).toBe(true);
+      const annData = (await annResp.json()) as { annotation: { id: string } };
+
+      await page.goto('/');
+      await page.getByTestId('rail-tab-captures').click();
+      const wholeInput = page.getByTestId('capture-whole-note-input');
+      await expect(wholeInput).toBeVisible();
+      await wholeInput.fill('Overall arena lighting is too dim');
+      await wholeInput.blur();
+
+      // Open Review Queue drawer -> both tasks (Whole screenshot + Crop #1) appear independently in Agent Queue
+      await page.getByTestId('topbar-review-queue-btn').click();
+      const agentCol = page.getByTestId('inbox-col-agent');
+      await expect(agentCol).toBeVisible();
+      await expect(agentCol).toContainText('Whole screenshot');
+      await expect(agentCol).toContainText('Overall arena lighting is too dim');
+      await expect(agentCol).toContainText('Cannot shoot barrels');
+
+      // Two-click inline Remove on the crop task (Cancel first, then Confirm remove)
+      const cropUid = `capture_ann:${ingested.rel}:${annData.annotation.id}`;
+      await page.getByTestId(`agent-remove-btn-${cropUid}`).click();
+      await expect(page.getByTestId(`agent-confirm-remove-btn-${cropUid}`)).toBeVisible();
+      await page.getByRole('button', { name: 'Cancel' }).click();
+      await expect(page.getByTestId(`agent-confirm-remove-btn-${cropUid}`)).toHaveCount(0);
+
+      await page.getByTestId(`agent-remove-btn-${cropUid}`).click();
+      await page.getByTestId(`agent-confirm-remove-btn-${cropUid}`).click();
+      await expect(agentCol).not.toContainText('Cannot shoot barrels');
+      // Whole-screenshot task stays intact
+      await expect(agentCol).toContainText('Overall arena lighting is too dim');
+
+      // Archive the capture session -> whole-screenshot task disappears from Agent Queue immediately
+      const archResp = await fetch(`${E2E_API_URL}/api/captures/session/archive`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session: ingested.session, archived: true }),
+      });
+      expect(archResp.ok).toBe(true);
+      await expect(agentCol).not.toContainText('Overall arena lighting is too dim', { timeout: 8000 });
+
+      // Add a first-class General Feedback note right inside Review Queue
+      await page.getByTestId('general-note-category').selectOption('Gameplay');
+      await page.getByTestId('general-note-input').fill('Show extraction progress ring around the zone');
+      await page.getByTestId('general-note-add-btn').click();
+      await expect(agentCol).toContainText('Show extraction progress ring around the zone');
+
+      // Fetch open queue via MCP and mark the general note addressed
+      const qRes = await callMcp<{ content: Array<{ text: string }> }>('tools/call', {
+        name: 'review_get_queue',
+        arguments: { section: 'general' },
+      });
+      const qData = JSON.parse(qRes.content[0].text) as {
+        sections?: { general_notes?: Array<{ id: string; note: string }> };
+      };
+      const note = (qData.sections?.general_notes || []).find((n) =>
+        n.note.includes('extraction progress ring')
+      );
+      expect(note).toBeTruthy();
+
+      const markRes = await callMcp<{ content: Array<{ text: string }> }>('tools/call', {
+        name: 'review_mark_addressed',
+        arguments: {
+          section: 'general_notes',
+          key: note!.id,
+          summary: 'Added radial shader fill + countdown ring on extraction beacon.',
+        },
+      });
+      expect(JSON.parse(markRes.content[0].text).ok).toBe(true);
+
+      // Live SSE moves the General Feedback note to Your Review -> Approve ✓
+      const reverifyCol = page.getByTestId('inbox-col-reverify');
+      await expect(reverifyCol).toContainText('Added radial shader fill + countdown ring on extraction beacon.', {
+        timeout: 8000,
+      });
+      await reverifyCol.getByRole('button', { name: 'Approve ✓' }).first().click();
+      await expect(reverifyCol).not.toContainText('extraction progress ring', { timeout: 8000 });
+
+      watcher.assertClean();
+    } finally {
+      temp.cleanup();
+    }
+  });
 });

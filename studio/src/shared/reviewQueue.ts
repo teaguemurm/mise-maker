@@ -2,6 +2,8 @@ import type {
   AgentFixMetadata,
   AssetItem,
   CaptureAnnotation,
+  CaptureReviewEntry,
+  GeneralFeedbackNote,
   LevelPin,
   ReviewLedger,
   ReviewStatus,
@@ -16,6 +18,7 @@ export type InboxItemSection =
   | 'perf_reviews'
   | 'capture_reviews'
   | 'capture_annotation'
+  | 'general_notes'
   | 'custom_reviews'
   | 'design_reviews'
   | 'simulation_reviews'
@@ -37,9 +40,15 @@ export interface InboxItem {
   note: string;
   tags: string[];
   agentFix?: AgentFixMetadata;
+  /** Compact neutral context badge (e.g. 'Whole screenshot', 'Crop #1 · collision', 'Gameplay') */
+  taskBadge?: string;
+  /** True when the title is a workspace file/asset path suitable for monospace styling */
+  isPathTitle?: boolean;
   /** For capture annotations & captures */
   captureRel?: string;
   annotation?: CaptureAnnotation;
+  /** For first-class general feedback notes */
+  generalNote?: GeneralFeedbackNote;
   /** For level pins */
   pin?: LevelPin;
   /** For custom_reviews */
@@ -47,6 +56,40 @@ export interface InboxItem {
   /** Number of staged agent-proposed options waiting on an asset */
   optionCount?: number;
 }
+
+export function isArchivedCaptureRel(rel: string): boolean {
+  return String(rel || '').replace(/\\/g, '/').startsWith('_archive/');
+}
+
+/**
+ * Determines whether a capture entry has an independent whole-screenshot feedback task
+ * (separate from any cropped region annotations on the same screenshot).
+ *
+ * Legacy ledgers auto-set `status: 'edit'` when adding crops without whole-frame notes;
+ * those empty-note/empty-tag entries with existing annotations do not emit a phantom task.
+ */
+export function hasWholeCaptureTask(rev: CaptureReviewEntry | undefined): boolean {
+  if (!rev) return false;
+  if (rev.status === 're-review') return true;
+  if (rev.status === 'approved' || rev.status === 'deferred') return false;
+  if (rev.note?.trim()) return true;
+  if (rev.status === 'redo') return true;
+  if (rev.status === 'edit') {
+    const hasAnns = Array.isArray(rev.annotations) && rev.annotations.length > 0;
+    return !hasAnns || Boolean(rev.tags?.length);
+  }
+  return false;
+}
+
+export const GENERAL_NOTE_CATEGORIES = [
+  'Gameplay',
+  'Game Feel',
+  'Visual',
+  'UI / HUD',
+  'Audio',
+  'Bug',
+  'Other',
+] as const;
 
 export interface TabBadgeBreakdown {
   reVerify: number;
@@ -139,13 +182,18 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
         sectionLabel: 'Assets',
         key: it.key,
         title: it.rel || it.key,
+        isPathTitle: true,
         status,
         note: it.note || '',
         tags: it.tags || [],
         agentFix,
         ...(optionCount ? { optionCount } : {}),
       });
-    } else if (status === 'edit' || status === 'redo') {
+    } else if (
+      status === 'edit' ||
+      status === 'redo' ||
+      (status !== 'approved' && status !== 'deferred' && it.note?.trim())
+    ) {
       push({
         uid: `assets:${it.key}`,
         bucket: 'agent',
@@ -154,6 +202,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
         sectionLabel: 'Assets',
         key: it.key,
         title: it.rel || it.key,
+        isPathTitle: true,
         status,
         note: it.note || '',
         tags: it.tags || [],
@@ -163,7 +212,11 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
   }
 
   // 2. Playtest Captures & Crop Annotations (Core)
+  // Archived capture sessions (`_archive/...`) stay out of active queues until restored.
+  // Multiple crop regions AND whole-screenshot feedback on the same capture produce independent tasks.
   for (const [rel, rev] of Object.entries(ledger.capture_reviews || {})) {
+    if (isArchivedCaptureRel(rel)) continue;
+
     const openAnns = (rev.annotations || []).filter((a) => a.status === 'open');
     for (const ann of openAnns) {
       const hasFix = Boolean(ann.agent_fix?.summary);
@@ -174,7 +227,9 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
         tabId: 'captures',
         sectionLabel: 'Captures',
         key: rel,
-        title: `${rel} · ${ann.label} [${ann.category}]`,
+        title: rel,
+        isPathTitle: true,
+        taskBadge: `Crop ${ann.label} · ${ann.category}`,
         status: hasFix ? 're-review' : 'open',
         note: ann.note || '',
         tags: ann.tags || [],
@@ -184,7 +239,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
       });
     }
 
-    if (openAnns.length === 0) {
+    if (hasWholeCaptureTask(rev)) {
       if (rev.status === 're-review') {
         push({
           uid: `capture:${rel}`,
@@ -194,17 +249,15 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
           sectionLabel: 'Captures',
           key: rel,
           title: rel,
+          isPathTitle: true,
+          taskBadge: 'Whole screenshot',
           status: rev.status,
           note: rev.note || '',
           tags: rev.tags || [],
           agentFix: rev.agent_fix,
           captureRel: rel,
         });
-      } else if (
-        rev.status === 'edit' ||
-        rev.status === 'redo' ||
-        (rev.status !== 'approved' && rev.status !== 'deferred' && rev.note?.trim())
-      ) {
+      } else {
         push({
           uid: `capture:${rel}`,
           bucket: 'agent',
@@ -213,13 +266,38 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
           sectionLabel: 'Captures',
           key: rel,
           title: rel,
-          status: rev.status,
+          isPathTitle: true,
+          taskBadge: 'Whole screenshot',
+          status: rev.status === 'unreviewed' ? 'edit' : rev.status,
           note: rev.note || '',
           tags: rev.tags || [],
           captureRel: rel,
         });
       }
     }
+  }
+
+  // 2b. First-Class General Feedback Notes
+  for (const gnote of ledger.general_notes || []) {
+    if (!gnote || gnote.status === 'approved') continue;
+    const isReVerify = gnote.status === 're-review' || Boolean(gnote.agent_fix?.summary);
+    const scopeSuffix = gnote.scope === 'level' && gnote.level_id ? ` · ${gnote.level_id}` : '';
+    push({
+      uid: `general_notes:${gnote.id}`,
+      bucket: isReVerify ? 're-verify' : 'agent',
+      section: 'general_notes',
+      tabId: gnote.scope === 'level' ? 'levels' : 'general',
+      sectionLabel: 'General Feedback',
+      key: gnote.id,
+      title: `General note${scopeSuffix}`,
+      isPathTitle: false,
+      taskBadge: gnote.category || 'Gameplay',
+      status: isReVerify ? 're-review' : 'open',
+      note: gnote.note || '',
+      tags: [],
+      agentFix: gnote.agent_fix,
+      generalNote: gnote,
+    });
   }
 
   // 3. Simple Ledger Sections (Tuning, Performance, plus optional labs)
@@ -236,6 +314,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
         sectionLabel: meta.label,
         key,
         title: key,
+        isPathTitle: true,
         status: entry.status,
         note: entry.note || '',
         tags: entry.tags || [],
@@ -257,6 +336,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
         sectionLabel: `Custom · ${customTabId}`,
         key,
         title: key,
+        isPathTitle: true,
         status: entry.status,
         note: entry.note || '',
         tags: entry.tags || [],
@@ -281,6 +361,8 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
         typeof pin.z === 'number'
           ? `3D Pin · ${pin.room_id.startsWith('pt_') ? `(${pin.x}, ${pin.y}, ${pin.z})` : `${pin.room_id} (${pin.x}, ${pin.y}, ${pin.z})`} (${pin.category})`
           : `Pin in ${pin.room_id} (${pin.category})`,
+      isPathTitle: false,
+      taskBadge: `Pin · ${pin.category}`,
       status: hasFix ? 're-review' : 'open',
       note: pin.note || '',
       tags: [],
@@ -291,6 +373,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
 
   const byTab: Record<string, TabBadgeBreakdown> = {};
   const bumpTab = (tabId: string, bucket: InboxBucket) => {
+    if (!tabId || tabId === 'general') return;
     const cur = byTab[tabId] || { reVerify: 0, forAgent: 0, total: 0 };
     if (bucket === 're-verify') cur.reVerify += 1;
     else cur.forAgent += 1;

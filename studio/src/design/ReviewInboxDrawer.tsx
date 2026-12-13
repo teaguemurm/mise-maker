@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { formatReviewStatus } from '../shared/reviewLabels.ts';
-import type { InboxItem } from '../shared/reviewQueue.ts';
+import { GENERAL_NOTE_CATEGORIES, type InboxItem } from '../shared/reviewQueue.ts';
 import type { CommandResult } from '../shared/types.ts';
 import { Disclosure } from './Disclosure.tsx';
 import { MiseMascot } from './MiseMascot.tsx';
@@ -14,6 +14,7 @@ export interface ReviewInboxDrawerProps {
   ledgerApi: ReviewLedgerApi;
   mcpStatusApi?: McpStatusApi;
   onJumpToTab: (tabId: string) => void;
+  onNavigate?: (tabId: string, key?: string) => void;
   onRunAction?: (action: string, params?: Record<string, unknown>) => Promise<CommandResult>;
   runningAction?: string | null;
 }
@@ -29,21 +30,64 @@ function groupBySection(items: InboxItem[]): Array<{ tabId: string; label: strin
   return Array.from(map.values());
 }
 
+function resolveTargetKey(item: InboxItem): string | undefined {
+  if (item.section === 'capture_reviews' || item.section === 'capture_annotation') {
+    return item.captureRel || item.key;
+  }
+  if (item.section === 'level_pins') {
+    return item.pin?.level || item.key;
+  }
+  if (item.section === 'general_notes') {
+    return item.generalNote?.level_id || undefined;
+  }
+  return item.key || undefined;
+}
+
+function canInspectItem(item: InboxItem): boolean {
+  return Boolean(item.tabId && item.tabId !== 'general');
+}
+
 export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
   open,
   onClose,
   ledgerApi,
   mcpStatusApi,
   onJumpToTab,
+  onNavigate,
   onRunAction,
   runningAction,
 }) => {
   const [copied, setCopied] = useState(false);
   const [busyUid, setBusyUid] = useState<string | null>(null);
+  const [confirmRemoveUid, setConfirmRemoveUid] = useState<string | null>(null);
+  const [noteCategory, setNoteCategory] = useState<string>(GENERAL_NOTE_CATEGORIES[0]);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [addingNote, setAddingNote] = useState(false);
+  const [migratingLegacy, setMigratingLegacy] = useState(false);
   const { ledger, inbox } = ledgerApi;
 
-  useHotkeys({ Escape: onClose }, open);
+  useHotkeys(
+    {
+      Escape: () => {
+        if (confirmRemoveUid) {
+          setConfirmRemoveUid(null);
+        } else {
+          onClose();
+        }
+      },
+    },
+    open
+  );
   if (!open) return null;
+
+  const jumpTo = (tabId: string, targetKey?: string) => {
+    if (onNavigate) {
+      onNavigate(tabId, targetKey);
+    } else {
+      onJumpToTab(tabId);
+    }
+    onClose();
+  };
 
   const handleCopy = async () => {
     const md = ledgerApi.buildReviewPromptMarkdown();
@@ -79,10 +123,57 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
     }
   };
 
+  const handleDismiss = async (item: InboxItem) => {
+    setBusyUid(item.uid);
+    try {
+      await ledgerApi.dismissInboxItem(item);
+      setConfirmRemoveUid((cur) => (cur === item.uid ? null : cur));
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  const handleAddGeneralNote = async () => {
+    const text = noteDraft.trim();
+    if (!text || addingNote) return;
+    setAddingNote(true);
+    try {
+      const created = await ledgerApi.saveGeneralNote({
+        scope: 'game',
+        category: noteCategory,
+        note: text,
+        status: 'open',
+      });
+      if (created) {
+        setNoteDraft('');
+      }
+    } finally {
+      setAddingNote(false);
+    }
+  };
+
+  const handleMigrateLegacyGeneral = async () => {
+    const legacy = (ledger.general_feedback || '').trim();
+    if (!legacy || migratingLegacy) return;
+    setMigratingLegacy(true);
+    try {
+      await ledgerApi.saveGeneralNote({
+        scope: 'game',
+        category: 'Gameplay',
+        note: legacy,
+        status: 'open',
+      });
+      await ledgerApi.setGeneralFeedback('');
+    } finally {
+      setMigratingLegacy(false);
+    }
+  };
+
   const lastVerify = ledger.last_verify;
   const reVerifyGroups = groupBySection(inbox.reVerify);
   const agentGroups = groupBySection(inbox.forAgent);
   const mcpConnected = Boolean(mcpStatusApi?.status?.connected);
+  const legacyGeneralText = (ledger.general_feedback || '').trim();
 
   return (
     <div
@@ -104,7 +195,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
         className="drawer-surface"
         onClick={(e) => e.stopPropagation()}
         style={{
-          width: 780,
+          width: 820,
           maxWidth: '96vw',
           height: '100%',
           display: 'flex',
@@ -222,7 +313,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
               <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>Ready to sign off</span>
             </div>
 
-            <div style={{ flex: 1, overflowY: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
               {inbox.reVerify.length === 0 ? (
                 <div
                   style={{
@@ -242,7 +333,8 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                     No fixes waiting for sign-off
                   </strong>
                   <div style={{ color: 'var(--text-tertiary)' }}>
-                    When your coding agent marks an item fixed or updates an approved file on disk, it appears here for your final approval.
+                    When your coding agent marks a crop, whole-screenshot note, general feedback, or asset addressed, it
+                    appears here for your final approval.
                   </div>
                 </div>
               ) : (
@@ -252,17 +344,16 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                       <span className="section-heading num">
                         {group.label} ({group.items.length})
                       </span>
-                      <button
-                        type="button"
-                        className="ghost"
-                        style={{ fontSize: 11, padding: '2px 7px' }}
-                        onClick={() => {
-                          onJumpToTab(group.tabId);
-                          onClose();
-                        }}
-                      >
-                        Open Tab
-                      </button>
+                      {group.tabId && group.tabId !== 'general' && (
+                        <button
+                          type="button"
+                          className="ghost"
+                          style={{ fontSize: 11, padding: '2px 7px' }}
+                          onClick={() => jumpTo(group.tabId)}
+                        >
+                          Open Tab
+                        </button>
+                      )}
                     </div>
                     {group.items.map((item) => {
                       const busy = busyUid === item.uid;
@@ -281,20 +372,23 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                           }}
                         >
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                            <span
-                              className="mono"
-                              title={item.title}
-                              style={{
-                                fontSize: 12,
-                                fontWeight: 600,
-                                minWidth: 0,
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                              }}
-                            >
-                              {item.title}
-                            </span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                              {item.taskBadge && <span className="badge-neutral">{item.taskBadge}</span>}
+                              <span
+                                className={item.isPathTitle !== false ? 'mono' : undefined}
+                                title={item.title}
+                                style={{
+                                  fontSize: 12,
+                                  fontWeight: 600,
+                                  minWidth: 0,
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {item.title}
+                              </span>
+                            </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                               {item.optionCount && item.optionCount > 0 && (
                                 <span className="badge-neutral num">
@@ -306,8 +400,8 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                           </div>
 
                           {item.note && (
-                            <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>
-                              <strong>Your note:</strong> {item.note}
+                            <div style={{ fontSize: 12, color: 'var(--text-tertiary)', lineHeight: 1.45 }}>
+                              <strong style={{ color: 'var(--text-secondary)' }}>Your note:</strong> {item.note}
                             </div>
                           )}
 
@@ -359,7 +453,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                                 <div
                                   className="mono"
                                   style={{
-                                    fontSize: 10.5,
+                                    fontSize: 11,
                                     color: 'var(--text-secondary)',
                                     overflow: 'hidden',
                                     textOverflow: 'ellipsis',
@@ -375,36 +469,32 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                               <button
                                 type="button"
                                 className="ghost"
-                                style={{ fontSize: 11, padding: '3px 7px' }}
-                                onClick={() => {
-                                  onJumpToTab('captures');
-                                  onClose();
-                                }}
+                                style={{ fontSize: 11.5, padding: '4px 8px' }}
+                                onClick={() => jumpTo('captures', item.agentFix?.verification_capture)}
                               >
                                 Compare
                               </button>
                             </div>
                           )}
 
-                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginTop: 2 }}>
-                            <button
-                              type="button"
-                              className="ghost"
-                              disabled={busy}
-                              onClick={() => {
-                                onJumpToTab(item.tabId);
-                                onClose();
-                              }}
-                              style={{ fontSize: 11.5, padding: '4px 8px' }}
-                            >
-                              Inspect
-                            </button>
+                          <div className="review-card-actions">
+                            {canInspectItem(item) && (
+                              <button
+                                type="button"
+                                className="ghost"
+                                disabled={busy}
+                                onClick={() => jumpTo(item.tabId, resolveTargetKey(item))}
+                                style={{ fontSize: 11.5, padding: '4px 9px' }}
+                              >
+                                Inspect
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="ghost"
                               disabled={busy}
                               onClick={() => void handleReopen(item)}
-                              style={{ fontSize: 11.5, padding: '4px 8px' }}
+                              style={{ fontSize: 11.5, padding: '4px 9px' }}
                             >
                               Send back
                             </button>
@@ -500,8 +590,108 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
               </div>
             </div>
 
-            <div style={{ flex: 1, overflowY: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {inbox.forAgent.length === 0 ? (
+            {/* First-Class General Feedback Quick-Add Composer */}
+            <div
+              style={{
+                padding: '12px 16px',
+                borderBottom: '1px solid var(--border-subtle)',
+                background: 'var(--bg-panel)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                flexShrink: 0,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span className="section-heading">Add General Feedback</span>
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Tracked in queue</span>
+              </div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <select
+                  data-testid="general-note-category"
+                  aria-label="General feedback category"
+                  value={noteCategory}
+                  onChange={(e) => setNoteCategory(e.target.value)}
+                  style={{ width: 108, flexShrink: 0, fontSize: 12, padding: '5px 24px 5px 8px' }}
+                >
+                  {GENERAL_NOTE_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  data-testid="general-note-input"
+                  value={noteDraft}
+                  onChange={(e) => setNoteDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      void handleAddGeneralNote();
+                    }
+                  }}
+                  placeholder="Note for the agent…"
+                  style={{ flex: 1, minWidth: 0, fontSize: 12, padding: '5px 8px' }}
+                />
+                <button
+                  type="button"
+                  data-testid="general-note-add-btn"
+                  className="primary"
+                  disabled={!noteDraft.trim() || addingNote}
+                  onClick={() => void handleAddGeneralNote()}
+                  style={{ fontSize: 11.5, padding: '5px 10px', flexShrink: 0 }}
+                >
+                  {addingNote ? 'Adding…' : 'Add'}
+                </button>
+              </div>
+            </div>
+
+            <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
+              {legacyGeneralText && (
+                <div
+                  data-testid="legacy-general-feedback-card"
+                  style={{
+                    padding: 12,
+                    background: 'var(--bg-elevated)',
+                    borderRadius: 'var(--radius-md)',
+                    boxShadow: 'var(--shadow-card)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <span className="badge-neutral">Legacy General Note</span>
+                    <span className="pill pill-edit">Needs edit</span>
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                    {legacyGeneralText}
+                  </div>
+                  <div className="review-card-actions">
+                    <button
+                      type="button"
+                      className="btn-remove-ghost"
+                      disabled={migratingLegacy}
+                      onClick={() => void ledgerApi.setGeneralFeedback('')}
+                      style={{ fontSize: 11.5, padding: '4px 9px' }}
+                    >
+                      Remove
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost"
+                      disabled={migratingLegacy}
+                      onClick={() => void handleMigrateLegacyGeneral()}
+                      style={{ fontSize: 11.5, padding: '4px 9px' }}
+                    >
+                      {migratingLegacy ? 'Moving…' : 'Move to General Feedback'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {inbox.forAgent.length === 0 && !legacyGeneralText ? (
                 <div
                   style={{
                     padding: '16px 14px',
@@ -520,16 +710,14 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                     No items waiting on your agent
                   </strong>
                   <div style={{ color: 'var(--text-tertiary)' }}>
-                    Crop an issue in <strong>Captures</strong>, flag an asset to edit or replace, or leave a note in{' '}
-                    <strong>Tuning</strong> or <strong>Performance</strong> to queue work here.
+                    Add general feedback above, crop regions or leave whole-frame notes in <strong>Captures</strong>, or
+                    flag items in <strong>Assets</strong>, <strong>Tuning</strong>, or <strong>Performance</strong> to
+                    queue work here.
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
                     <button
                       type="button"
-                      onClick={() => {
-                        onJumpToTab('captures');
-                        onClose();
-                      }}
+                      onClick={() => jumpTo('captures')}
                       style={{ fontSize: 11.5, padding: '4px 9px' }}
                     >
                       Open Captures
@@ -537,10 +725,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                     <button
                       type="button"
                       className="ghost"
-                      onClick={() => {
-                        onJumpToTab('assets');
-                        onClose();
-                      }}
+                      onClick={() => jumpTo('assets')}
                       style={{ fontSize: 11.5, padding: '4px 9px' }}
                     >
                       Browse Assets
@@ -549,59 +734,124 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                 </div>
               ) : (
                 agentGroups.map((group) => (
-                  <div key={`${group.tabId}:${group.label}`} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div key={`${group.tabId}:${group.label}`} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <span className="section-heading num">
                         {group.label} ({group.items.length})
                       </span>
-                      <button
-                        type="button"
-                        className="ghost"
-                        style={{ fontSize: 11, padding: '2px 7px' }}
-                        onClick={() => {
-                          onJumpToTab(group.tabId);
-                          onClose();
-                        }}
-                      >
-                        Open Tab
-                      </button>
+                      {group.tabId && group.tabId !== 'general' && (
+                        <button
+                          type="button"
+                          className="ghost"
+                          style={{ fontSize: 11, padding: '2px 7px' }}
+                          onClick={() => jumpTo(group.tabId)}
+                        >
+                          Open Tab
+                        </button>
+                      )}
                     </div>
-                    {group.items.map((item) => (
-                      <div
-                        key={item.uid}
-                        style={{
-                          padding: '9px 12px',
-                          background: 'var(--bg-elevated)',
-                          borderRadius: 'var(--radius-sm)',
-                          boxShadow: 'var(--shadow-card)',
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                          <span
-                            className="mono"
-                            title={item.title}
-                            style={{
-                              fontSize: 12,
-                              fontWeight: 500,
-                              minWidth: 0,
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            {item.title}
-                          </span>
-                          <span className={`pill pill-${item.status === 'open' ? 'edit' : item.status}`} style={{ flexShrink: 0 }}>
-                            {formatReviewStatus(item.status)}
-                          </span>
-                        </div>
-                        {item.note && (
-                          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 4, lineHeight: 1.45 }}>
-                            {item.note}
+                    {group.items.map((item) => {
+                      const busy = busyUid === item.uid;
+                      const confirming = confirmRemoveUid === item.uid;
+                      return (
+                        <div
+                          key={item.uid}
+                          data-testid={`agent-item-${item.uid}`}
+                          style={{
+                            padding: 12,
+                            background: 'var(--bg-elevated)',
+                            borderRadius: 'var(--radius-md)',
+                            boxShadow: 'var(--shadow-card)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 8,
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                              {item.taskBadge && <span className="badge-neutral">{item.taskBadge}</span>}
+                              <span
+                                className={item.isPathTitle !== false ? 'mono' : undefined}
+                                title={item.title}
+                                style={{
+                                  fontSize: 12,
+                                  fontWeight: 600,
+                                  minWidth: 0,
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {item.title}
+                              </span>
+                            </div>
+                            <span
+                              className={`pill pill-${item.status === 'open' ? 'edit' : item.status}`}
+                              style={{ flexShrink: 0 }}
+                            >
+                              {formatReviewStatus(item.status)}
+                            </span>
                           </div>
-                        )}
-                      </div>
-                    ))}
+
+                          {item.note && (
+                            <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                              {item.note}
+                            </div>
+                          )}
+
+                          <div className="review-card-actions">
+                            {confirming ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="ghost"
+                                  disabled={busy}
+                                  onClick={() => setConfirmRemoveUid(null)}
+                                  style={{ fontSize: 11.5, padding: '4px 9px' }}
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid={`agent-confirm-remove-btn-${item.uid}`}
+                                  className="btn-danger"
+                                  disabled={busy}
+                                  onClick={() => void handleDismiss(item)}
+                                  style={{ fontSize: 11.5, padding: '4px 10px' }}
+                                >
+                                  {busy ? 'Removing…' : 'Confirm remove'}
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                {canInspectItem(item) && (
+                                  <button
+                                    type="button"
+                                    className="ghost"
+                                    disabled={busy}
+                                    onClick={() => jumpTo(item.tabId, resolveTargetKey(item))}
+                                    style={{ fontSize: 11.5, padding: '4px 9px' }}
+                                  >
+                                    Inspect
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  data-testid={`agent-remove-btn-${item.uid}`}
+                                  className="btn-remove-ghost"
+                                  disabled={busy}
+                                  onClick={() => setConfirmRemoveUid(item.uid)}
+                                  style={{ fontSize: 11.5, padding: '4px 9px' }}
+                                  title="Remove this task from the Agent Queue (keeps game files and screenshots intact)"
+                                >
+                                  Remove
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 ))
               )}
@@ -609,7 +859,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
           </section>
         </div>
 
-        {/* Quiet Footer Notes */}
+        {/* Quiet Footer: Optional Studio UI Feedback */}
         <div
           style={{
             borderTop: '1px solid var(--border-subtle)',
@@ -621,33 +871,18 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
             flexShrink: 0,
           }}
         >
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
-            <Disclosure
-              title={`General Game Notes${ledger.general_feedback?.trim() ? ' (active)' : ''}`}
-              defaultOpen={Boolean(ledger.general_feedback?.trim())}
-            >
-              <textarea
-                rows={2}
-                value={ledger.general_feedback || ''}
-                onChange={(e) => void ledgerApi.setGeneralFeedback(e.target.value)}
-                placeholder="High-level playtest thoughts, feel, pacing, or ideas across the whole game…"
-                style={{ width: '100%', marginTop: 6 }}
-              />
-            </Disclosure>
-
-            <Disclosure
-              title={`Studio UI Feedback (optional)${ledger.tool_feedback?.trim() ? ' (active)' : ''}`}
-              defaultOpen={false}
-            >
-              <textarea
-                rows={2}
-                value={ledger.tool_feedback || ''}
-                onChange={(e) => void ledgerApi.setToolFeedback(e.target.value)}
-                placeholder="Suggestions to improve the studio interface itself…"
-                style={{ width: '100%', marginTop: 6 }}
-              />
-            </Disclosure>
-          </div>
+          <Disclosure
+            title={`Studio UI Feedback (optional)${ledger.tool_feedback?.trim() ? ' (active)' : ''}`}
+            defaultOpen={false}
+          >
+            <textarea
+              rows={2}
+              value={ledger.tool_feedback || ''}
+              onChange={(e) => void ledgerApi.setToolFeedback(e.target.value)}
+              placeholder="Suggestions to improve the studio interface itself…"
+              style={{ width: '100%', marginTop: 6 }}
+            />
+          </Disclosure>
         </div>
       </div>
     </div>

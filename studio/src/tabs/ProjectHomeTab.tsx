@@ -54,6 +54,9 @@ function resolveInboxTargetKey(item: InboxItem): string | undefined {
   if (item.section === 'capture_reviews' || item.section === 'capture_annotation') {
     return item.captureRel || item.key;
   }
+  if (item.section === 'general_notes') {
+    return item.generalNote?.level_id || undefined;
+  }
   if (item.section === 'level_pins') {
     return item.pin?.level || item.key;
   }

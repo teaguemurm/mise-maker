@@ -15,7 +15,19 @@ import type { AssetItem, ReviewLedger } from '../src/shared/types.ts';
 import { deleteCaptureBundle, ingestPlaytestCapture, listRichCaptures } from './captures.ts';
 import { runAllowlistedCommand } from './commands.ts';
 import type { ResolvedStudioContext } from './config.ts';
-import { markLedgerItemAddressed, readLedgerSync, rescanAssets, type LedgerStateCache } from './ledger.ts';
+import {
+  buildOpenReviewQueue,
+  deleteGeneralNote,
+  dismissLedgerQueueItem,
+  markLedgerItemAddressed,
+  readLedgerSync,
+  rescanAssets,
+  updateCaptureReview,
+  upsertCaptureAnnotation,
+  upsertGeneralNote,
+  writeLedgerAtomic,
+  type LedgerStateCache,
+} from './ledger.ts';
 
 // Minimal valid 1x1 PNG
 const TINY_PNG_BASE64 =
@@ -109,6 +121,7 @@ test('buildInboxBuckets separates Open for Agent vs Ready for Re-Verify across a
     updated_at: '2026-12-11T00:00:00Z',
     tool_feedback: '',
     general_feedback: '',
+    general_notes: [],
     assets: {
       'textures/hero.png': {
         status: 're-review',
@@ -312,6 +325,156 @@ test('pure-Node rescanAssets, verify smoke command stamping, and verificationCap
     });
     assert.equal(addressed.updated.status, 're-review');
     assert.match(String(addressed.updated.verification_capture_warning || ''), /missing_shot\.png/);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('captures support independent whole-frame + multi-crop tasks, exclude _archive/, and fix unreviewed-with-note addressing', () => {
+  const env = makeTempCtx();
+  try {
+    const rel = '2026-12-13_20-24/shot_arena.png';
+    const archivedRel = '_archive/2026-12-13_19-28/old_shot.png';
+
+    // 1. Adding crop annotations must NOT mutate whole-screenshot status to 'edit'
+    const c1 = upsertCaptureAnnotation(env.ctx, env.cache, {
+      rel,
+      annotation: { crop: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 }, category: 'collision', note: 'Barrel hitbox too low' },
+    });
+    const c2 = upsertCaptureAnnotation(env.ctx, env.cache, {
+      rel,
+      annotation: { crop: { x: 0.5, y: 0.5, w: 0.2, h: 0.2 }, category: 'animation', note: 'Walk cycle slides' },
+    });
+    assert.equal(c2.ledger.capture_reviews[rel].status, 'unreviewed');
+
+    // 2. Writing a whole-screenshot note promotes status -> edit AND emits 3 independent tasks
+    updateCaptureReview(env.ctx, env.cache, { rel, note: 'Overall arena lighting is too dim' });
+    assert.equal(env.cache.ledger.capture_reviews[rel].status, 'edit');
+
+    // 3. Seed an archived capture with open feedback (must be excluded from active queues)
+    const ledgerWithArchive = readLedgerSync(env.ctx.ledgerPath);
+    ledgerWithArchive.capture_reviews[archivedRel] = {
+      status: 'unreviewed',
+      tags: [],
+      note: 'Old pass feedback that was archived',
+      annotations: [
+        {
+          id: 'arch_ann_1',
+          label: '#1',
+          crop: { x: 0.2, y: 0.2, w: 0.2, h: 0.2 },
+          category: 'visual',
+          tags: [],
+          note: 'Archived crop',
+          status: 'open',
+          updated_at: new Date().toISOString(),
+        },
+      ],
+      updated_at: new Date().toISOString(),
+    };
+    writeLedgerAtomic(env.ctx.ledgerPath, ledgerWithArchive);
+
+    const inbox = buildInboxBuckets(readLedgerSync(env.ctx.ledgerPath), []);
+    assert.equal(inbox.counts.forAgent, 3, 'Expected 2 crops + 1 whole-screenshot task (archived excluded)');
+    assert.equal(inbox.byTab.captures?.total, 3);
+    assert.ok(!inbox.forAgent.some((i) => i.key.startsWith('_archive/')));
+
+    const queue = buildOpenReviewQueue(readLedgerSync(env.ctx.ledgerPath), 'captures');
+    assert.equal(queue.counts.capture_reviews, 3);
+    assert.equal(queue.sections.capture_reviews?.length, 1);
+    assert.equal(queue.sections.capture_reviews?.[0].whole_frame_open, true);
+    assert.equal(queue.sections.capture_reviews?.[0].open_annotations.length, 2);
+
+    // 4. Address crop #1 and whole-frame note independently; crop #2 remains in Agent Queue
+    markLedgerItemAddressed(env.ctx, env.cache, {
+      section: 'capture_reviews',
+      key: rel,
+      annotationId: c1.annotation.id,
+      summary: 'Lowered bullet raycast to hit barrels',
+    });
+    // Also test legacy unreviewed-with-note transitioning to re-review when addressed
+    const l2 = readLedgerSync(env.ctx.ledgerPath);
+    l2.capture_reviews[rel].status = 'unreviewed';
+    writeLedgerAtomic(env.ctx.ledgerPath, l2);
+    const wholeAddressed = markLedgerItemAddressed(env.ctx, env.cache, {
+      section: 'capture_reviews',
+      key: rel,
+      summary: 'Raised ambient fill lighting by 18%',
+    });
+    assert.equal(wholeAddressed.updated.status, 're-review');
+
+    const inboxAfter = buildInboxBuckets(readLedgerSync(env.ctx.ledgerPath), []);
+    assert.equal(inboxAfter.counts.reVerify, 2, 'Crop #1 + whole-screenshot task ready for sign-off');
+    assert.equal(inboxAfter.counts.forAgent, 1, 'Crop #2 still queued for agent');
+
+    // 5. Dismiss crop #2 directly from Agent Queue without affecting whole-screenshot entry
+    dismissLedgerQueueItem(env.ctx, env.cache, {
+      section: 'capture_annotation',
+      key: rel,
+      annotationId: c2.annotation.id,
+    });
+    const afterDismissCrop = buildInboxBuckets(readLedgerSync(env.ctx.ledgerPath), []);
+    assert.equal(afterDismissCrop.counts.forAgent, 0);
+    assert.equal(afterDismissCrop.counts.reVerify, 2);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('general_notes first-class review loop and dismissLedgerQueueItem across sections', () => {
+  const env = makeTempCtx();
+  try {
+    // 1. Create two general feedback notes
+    const g1 = upsertGeneralNote(env.ctx, env.cache, {
+      scope: 'game',
+      category: 'Gameplay',
+      note: 'Show extraction progress ring around the circle',
+    });
+    const g2 = upsertGeneralNote(env.ctx, env.cache, {
+      scope: 'game',
+      category: 'Game Feel',
+      note: 'Add slight hit-stop on shotgun blasts',
+    });
+
+    const q1 = buildOpenReviewQueue(readLedgerSync(env.ctx.ledgerPath), 'general');
+    assert.equal(q1.counts.general_notes, 2);
+    assert.equal(q1.sections.general_notes?.length, 2);
+
+    // 2. Guardrail: agent cannot self-approve a general note
+    assert.throws(
+      () =>
+        markLedgerItemAddressed(env.ctx, env.cache, {
+          section: 'general_notes',
+          key: g1.note.id,
+          summary: 'Done',
+          status: 'approved',
+        }),
+      /Agents cannot approve/
+    );
+
+    // 3. Agent marks g1 addressed -> moves to Your Review, g2 stays in Agent Queue
+    const addressed = markLedgerItemAddressed(env.ctx, env.cache, {
+      section: 'general_notes',
+      key: g1.note.id,
+      summary: 'Added radial shader fill and countdown timer to extraction zone.',
+    });
+    assert.equal(addressed.updated.status, 're-review');
+
+    const inbox = buildInboxBuckets(readLedgerSync(env.ctx.ledgerPath), []);
+    assert.equal(inbox.counts.reVerify, 1);
+    assert.equal(inbox.counts.forAgent, 1);
+    assert.equal(inbox.reVerify[0].section, 'general_notes');
+    assert.equal(inbox.reVerify[0].taskBadge, 'Gameplay');
+
+    // 4. Human approves g1 -> leaves queue; human dismisses g2 -> deleted
+    upsertGeneralNote(env.ctx, env.cache, { id: g1.note.id, status: 'approved' });
+    dismissLedgerQueueItem(env.ctx, env.cache, { section: 'general_notes', key: g2.note.id });
+
+    const inboxClean = buildInboxBuckets(readLedgerSync(env.ctx.ledgerPath), []);
+    assert.equal(inboxClean.counts.total, 0);
+
+    // 5. Delete helper works cleanly on remaining approved history if requested
+    deleteGeneralNote(env.ctx, env.cache, g1.note.id);
+    assert.equal(readLedgerSync(env.ctx.ledgerPath).general_notes.length, 0);
   } finally {
     env.cleanup();
   }

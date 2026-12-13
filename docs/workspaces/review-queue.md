@@ -13,7 +13,11 @@ The drawer splits open work into two explicit columns:
    - An optional **`verification_capture`** thumbnail/link for instant Before/After visual sign-off.
    - The project's latest **`last_verify`** smoke-check & parity-audit badge (green pass or red fail).
    - One-click **Approve** (moves to `approved`) or **Send Back** (re-opens to `edit` with follow-up notes).
-2. **Agent Queue (`edit` / `redo` / open `level_pins` — Gold / Red Badges):** Every item currently waiting on the coding agent across all 15 ledger sections, complete with **Copy for Agent** (compiles a structured Markdown prompt for zero-MCP workflows).
+2. **Agent Queue (`edit` / `redo` / open `general_notes` / open `level_pins` / open capture tasks — Gold / Red Badges):** Every item currently waiting on the coding agent across all 16 ledger sections, complete with:
+   - Inline **Add General Feedback** composer (category + note) creating first-class reviewable `general_notes` tasks.
+   - Independent task cards for both **Whole-Screenshot Feedback** and every **Cropped Region** on the same screenshot (archived sessions under `_archive/` are excluded until restored).
+   - Uniform bottom action rows with **Inspect** (deep-links to the exact capture, asset, or tab item) and two-click **Remove** (`Remove` → `Confirm remove`), which clears the task from the queue without deleting underlying game files or screenshots.
+   - **Copy for Agent** (compiles a structured Markdown prompt for zero-MCP workflows).
 
 ---
 
@@ -48,11 +52,11 @@ stateDiagram-v2
 ## Ledger Coverage
 
 The Review Queue aggregates open items across every section registered in `LEDGER_ALL_SECTIONS` ([Capabilities Reference](../reference/capabilities.md#review-ledger-sections-docsreview_ledgerjson)):
-- Assets (`assets`)
-- Captures & crop annotations (`capture_reviews`)
-- World & Scene entities, spatial pins, and level notes (`level_entity_reviews`, `level_pins`, `level_general_feedback`)
-- Tuning data files (`data_reviews`)
-- Starter Labs (`design_reviews`, `simulation_reviews`, `narrative_reviews`, `animation_reviews`, `combat_reviews`)
-- Performance runs (`perf_reviews`)
-- Per-game Custom Tabs (`custom_reviews[tabId][itemKey]`)
-- Project-wide & tool feedback (`general_feedback`, `tool_feedback`)
+- **Assets (`assets`)**
+- **Captures & crop annotations (`capture_reviews`)** — whole-screenshot feedback and each cropped region are tracked independently; `_archive/` sessions stay excluded until restored
+- **General Feedback (`general_notes`)** — first-class categorized playtest notes with full `open` → `re-review` → `approved` sign-off (plus legacy `general_feedback` / `tool_feedback` compatibility)
+- **World & Scene entities, spatial pins, and level notes (`level_entity_reviews`, `level_pins`, `level_general_feedback`)**
+- **Tuning data files (`data_reviews`)**
+- **Starter Labs (`design_reviews`, `simulation_reviews`, `narrative_reviews`, `animation_reviews`, `combat_reviews`)**
+- **Performance runs (`perf_reviews`)**
+- **Per-game Custom Tabs (`custom_reviews[tabId][itemKey]`)**

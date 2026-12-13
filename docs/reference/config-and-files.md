@@ -46,8 +46,8 @@ Defined by `PipelineConfig` in [`studio/src/shared/types.ts`](../../studio/src/s
 
 Defined by `ReviewLedger` in [`studio/src/shared/types.ts`](../../studio/src/shared/types.ts). Written atomically by `studio/server/ledger.ts`.
 
-- **Top-level metadata:** `version`, `updated_at`, `last_verify?` (`{ ok, ran_at, command, summary }`), `general_feedback`, `tool_feedback`.
-- **All 15 review sections:** Registered canonically in `LEDGER_ALL_SECTIONS` — see [Capabilities Reference](capabilities.md#review-ledger-sections-docsreview_ledgerjson).
+- **Top-level metadata:** `version`, `updated_at`, `last_verify?` (`{ ok, ran_at, command, summary }`), `general_notes[]` (`GeneralFeedbackNote`), legacy `general_feedback`, `tool_feedback`.
+- **All 16 review sections:** Registered canonically in `LEDGER_ALL_SECTIONS` — see [Capabilities Reference](capabilities.md#review-ledger-sections-docsreview_ledgerjson).
 - **Verdict statuses:** `"unreviewed" | "approved" | "edit" | "redo" | "re-review" | "deferred"`.
 - **Agent fix record (`agent_fix`):** `{ summary: string, verification_capture?: string, addressed_at: string }`.
 

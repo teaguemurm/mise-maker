@@ -180,6 +180,7 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         }))}
         activeTabId={activeTab.id}
         onSelectTab={setActiveTabId}
+        onNavigate={handleNavigate}
         onHideTab={(tabId) => {
           const next = (config.tabs || []).filter((id) => id !== tabId);
           void updateTabsConfig(next);

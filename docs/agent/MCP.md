@@ -67,7 +67,7 @@ For clients that prefer `stdio` (`command` + `args`), point at `studio/server/mc
    - Check **`pipeline_get_rules`** before sourcing/generating assets so you obey `allow_ai_generation` and local library reuse rules.
    - Check **`performance_inspect`** / **`simulations_inspect`** for before/after diffs.
 5. **Verify:** Run **`run_studio_action`** (`linter`, `rescan`, `simulate`, `benchmark`, `capture-views`), **`game_control`** (`start`/`restart`/`logs`), or **`capture_snap`** (with optional saved `camera` pose for visual verification).
-6. **`review_mark_addressed`** — Record a concise `summary` (and optional `verificationCapture`). Eligible `edit`/`redo` items move to `re-review`. **Agents can never set `approved`**—human approval always stays in Mise Maker.
+6. **`review_mark_addressed`** — Record a concise `summary` (and optional `verificationCapture`). Eligible open items (`assets`, `capture_reviews` whole-frame or per-`annotationId`, `general_notes`, `level_pins`, `custom_reviews`, and all `*_reviews`) move to `re-review`. **Agents can never set `approved`**—human approval always stays in Mise Maker.
 
 ---
 
@@ -79,7 +79,7 @@ For clients that prefer `stdio` (`command` + `args`), point at `studio/server/mc
 | **Context** | `mise_switch_project` | List discovered projects or switch the sidecar to a specific `gameDir`. |
 | **Review** | `review_get_queue` | Open Agent Queue items from `docs/review_ledger.json` (excludes `re-review` by default and reports `awaiting_human_verification`; pass `include_re_review: true` if needed). |
 | **Review** | `review_inspect_capture` | Capture `.meta.json` + inline PNG `image` blocks for crop cutouts and full frames. |
-| **Review** | `review_mark_addressed` | Attach `agent_fix` summary + optional verification capture and move `edit`/`redo` → `re-review` (never `approved`). |
+| **Review** | `review_mark_addressed` | Attach `agent_fix` summary + optional verification capture and move open items (`assets`, `capture_reviews` whole-frame or `annotationId`, `general_notes`, `level_pins`, `custom_reviews`, `*_reviews`) → `re-review` (never `approved`). |
 | **Review** | `asset_propose_options` | Stage 1–12 candidate options in `assets/_staging/` (with labels, notes, sources, optional provenance) for an existing or brand-new asset slot and transition to `re-review` for human selection. |
 | **Runtime** | `game_control` | `start \| stop \| restart \| status \| logs` on the managed game process (supports `level` & `stream` filters, including `stream="browser"` for forwarded web-game runtime/asset errors). |
 | **Runtime** | `capture_snap` | Live verification screenshot (optional target `camera` pose) returned inline as PNG. |

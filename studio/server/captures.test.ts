@@ -17,6 +17,7 @@ import {
 } from './captures.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import {
+  buildOpenReviewQueue,
   type LedgerStateCache,
   readLedgerSync,
   upsertCaptureAnnotation,
@@ -97,10 +98,11 @@ test('capture sessions: ingest, list, archive/restore with ledger remap, delete 
     assert.equal(summaries[0].active, true);
     assert.equal(summaries[0].openCount, 1);
 
-    // Archive session -> moves folder to _archive/ and remaps ledger review key
+    // Archive session -> moves folder to _archive/, remaps ledger key, and excludes from active open queue
     archiveCaptureSession(ctx, cache, s1, true);
     assert.equal(countArchivedSessions(ctx), 1);
     assert.equal(listRichCaptures(ctx, readLedgerSync(ctx.ledgerPath)).length, 0);
+    assert.equal(buildOpenReviewQueue(readLedgerSync(ctx.ledgerPath), 'captures').counts.capture_reviews, 0);
 
     const withArch = listRichCaptures(ctx, readLedgerSync(ctx.ledgerPath), { includeArchived: true });
     assert.equal(withArch.length, 1);
@@ -108,9 +110,10 @@ test('capture sessions: ingest, list, archive/restore with ledger remap, delete 
     assert.equal(withArch[0].rel, `_archive/${cap1.rel}`);
     assert.equal(withArch[0].review.note, 'Too bright');
 
-    // Restore session -> remaps back
+    // Restore session -> remaps back and re-enters active open queue
     archiveCaptureSession(ctx, cache, s1, false);
     assert.equal(countArchivedSessions(ctx), 0);
+    assert.equal(buildOpenReviewQueue(readLedgerSync(ctx.ledgerPath), 'captures').counts.capture_reviews, 1);
     const restored = listRichCaptures(ctx, readLedgerSync(ctx.ledgerPath));
     assert.equal(restored.length, 1);
     assert.equal(restored[0].rel, cap1.rel);

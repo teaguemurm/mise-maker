@@ -119,9 +119,12 @@ import type {
 import {
   buildOpenReviewQueue,
   deleteCaptureAnnotation,
+  deleteGeneralNote,
   deleteLevelPin,
+  dismissLedgerQueueItem,
   getSystemCapabilities,
   getWaveform,
+  type DismissQueueItemPayload,
   type LedgerStateCache,
   type PromoteAssetOptionPayload,
   type ProposeAssetOptionsPayload,
@@ -140,6 +143,7 @@ import {
   updateSectionVerdict,
   updateToolFeedback,
   upsertCaptureAnnotation,
+  upsertGeneralNote,
   upsertLevelPin,
 } from './ledger.ts';
 
@@ -1216,6 +1220,26 @@ const server = http.createServer(async (req, res) => {
     if (method === 'POST' && pathname === '/api/ledger/general-feedback') {
       const body = await readJsonBody(req);
       const ledger = updateGeneralFeedback(activeCtx, cache, String(body.general_feedback ?? ''));
+      broadcastLedgerUpdate('general_feedback');
+      return sendJson(res, 200, { ledger });
+    }
+    if (method === 'POST' && pathname === '/api/ledger/general-note') {
+      const body = await readJsonBody(req);
+      const out = upsertGeneralNote(activeCtx, cache, body as Parameters<typeof upsertGeneralNote>[2]);
+      broadcastLedgerUpdate('general_note');
+      return sendJson(res, 200, out);
+    }
+    if (method === 'DELETE' && pathname.startsWith('/api/ledger/general-note/')) {
+      const noteId = decodeURIComponent(pathname.slice('/api/ledger/general-note/'.length));
+      const ledger = deleteGeneralNote(activeCtx, cache, noteId);
+      broadcastLedgerUpdate('general_note_deleted');
+      return sendJson(res, 200, { ledger });
+    }
+    if (method === 'POST' && pathname === '/api/ledger/dismiss') {
+      const body = (await readJsonBody(req)) as unknown as DismissQueueItemPayload;
+      const { ledger, removedCropImage } = dismissLedgerQueueItem(activeCtx, cache, body);
+      removeCropPngSafe(activeCtx, removedCropImage);
+      broadcastLedgerUpdate('queue_item_dismissed');
       return sendJson(res, 200, { ledger });
     }
     if (method === 'POST' && pathname === '/api/ledger/level-entity') {
@@ -1661,6 +1685,7 @@ const server = http.createServer(async (req, res) => {
       const rel = decodeURIComponent(pathname.slice('/api/captures/'.length));
       const ledger = deleteCaptureBundle(activeCtx, cache, rel);
       captureWatcher.broadcast({ type: 'removed', rel, ts: Date.now() });
+      broadcastLedgerUpdate('capture_deleted');
       return sendJson(res, 200, { ok: true, ledger });
     }
 

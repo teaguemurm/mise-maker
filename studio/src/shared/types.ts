@@ -274,11 +274,25 @@ export interface LastVerifyStatus {
   ran_at: string;
 }
 
+export type GeneralNoteScope = 'game' | 'level' | 'studio';
+
+export interface GeneralFeedbackNote {
+  id: string;
+  scope: GeneralNoteScope;
+  level_id?: string;
+  category: string;
+  note: string;
+  status: 'open' | 're-review' | 'approved';
+  updated_at: string;
+  agent_fix?: AgentFixMetadata;
+}
+
 export interface ReviewLedger {
   version: number;
   updated_at: string;
   tool_feedback: string;
   general_feedback: string;
+  general_notes: GeneralFeedbackNote[];
   last_verify?: LastVerifyStatus;
   assets: Record<string, Record<string, unknown>>;
   animation_reviews: Record<string, SimpleReviewEntry>;

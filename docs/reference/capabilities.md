@@ -39,7 +39,7 @@ Mise Maker treats `capabilities.ts` as its canonical registry shared across the 
 
 ## Review Ledger Sections (`docs/review_ledger.json`)
 
-Mise Maker tracks **15** review sections across the unified ledger:
+Mise Maker tracks **16** review sections across the unified ledger:
 
 | Section Key | Structure | Notes |
 | :--- | :--- | :--- |
@@ -56,6 +56,7 @@ Mise Maker tracks **15** review sections across the unified ledger:
 | `level_general_feedback` | Specialized | Map of level/scene ID to free-form general notes. |
 | `capture_reviews` | Specialized | Map keyed by capture relative path; includes status, tags, note, and cropped `annotations[]` with projected world coordinates. |
 | `custom_reviews` | Specialized | Nested map `custom_reviews[tabId][itemKey]` populated by per-game `.mise-maker/tabs/*.tsx` via `useCustomReview()`. |
+| `general_notes` | Specialized | Key-value map of `SimpleReviewEntry` (`status`, `tags`, `note`, `updated_at`, optional `agent_fix`). |
 | `general_feedback` | Specialized | Project-wide free-form feedback string compiled into agent review queues. |
 | `tool_feedback` | Specialized | Meta-feedback about Mise Maker tooling itself. |
 

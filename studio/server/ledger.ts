@@ -5,6 +5,7 @@ import {
   LEDGER_SIMPLE_SECTIONS,
   type LedgerSimpleSection,
 } from '../src/shared/capabilities.ts';
+import { hasWholeCaptureTask, isArchivedCaptureRel } from '../src/shared/reviewQueue.ts';
 import type {
   AgentFixMetadata,
   AssetItem,
@@ -13,6 +14,8 @@ import type {
   CaptureAnnotation,
   CaptureCropRect,
   CaptureReviewEntry,
+  GeneralFeedbackNote,
+  GeneralNoteScope,
   LastVerifyStatus,
   LevelPin,
   ProvenanceEntry,
@@ -73,6 +76,7 @@ export function defaultLedger(): ReviewLedger {
     updated_at: new Date().toISOString(),
     tool_feedback: '',
     general_feedback: '',
+    general_notes: [],
     assets: {},
     animation_reviews: {},
     level_pins: [],
@@ -98,6 +102,7 @@ export function readLedgerSync(ledgerPath: string): ReviewLedger {
       updated_at: parsed.updated_at || new Date().toISOString(),
       tool_feedback: typeof parsed.tool_feedback === 'string' ? parsed.tool_feedback : '',
       general_feedback: typeof parsed.general_feedback === 'string' ? parsed.general_feedback : '',
+      general_notes: Array.isArray(parsed.general_notes) ? parsed.general_notes : [],
       ...(parsed.last_verify && typeof parsed.last_verify === 'object'
         ? { last_verify: parsed.last_verify }
         : {}),
@@ -164,6 +169,7 @@ export function writeLedgerAtomic(ledgerPath: string, ledger: ReviewLedger): Rev
     updated_at: new Date().toISOString(),
     tool_feedback: String(ledger.tool_feedback || ''),
     general_feedback: String(ledger.general_feedback || ''),
+    general_notes: Array.isArray(ledger.general_notes) ? ledger.general_notes : [],
     ...(ledger.last_verify ? { last_verify: ledger.last_verify } : {}),
     assets: sortedAssets,
     animation_reviews: ledger.animation_reviews || {},
@@ -298,10 +304,13 @@ export function updateSectionVerdict(
     note: '',
     updated_at: now,
   };
+  const nextStatus: ReviewStatus = payload.status ?? existing.status;
+  const keepAgentFix = nextStatus === 're-review' && existing.agent_fix ? { agent_fix: existing.agent_fix } : {};
   ledger[section][payload.key] = {
-    status: payload.status ?? existing.status,
+    status: nextStatus,
     tags: payload.tags !== undefined ? Array.from(new Set(payload.tags.filter(Boolean))).sort() : existing.tags,
     note: payload.note !== undefined ? String(payload.note) : existing.note,
+    ...keepAgentFix,
     updated_at: now,
   };
   const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
@@ -482,14 +491,35 @@ export function updateCaptureReview(
   const ledger = readLedgerSync(ctx.ledgerPath);
   const now = new Date().toISOString();
   const existing = ledger.capture_reviews[payload.rel] || defaultCaptureReview(now);
+  const nextTags =
+    payload.tags !== undefined
+      ? Array.from(new Set(payload.tags.map((t) => t.trim()).filter(Boolean))).sort()
+      : existing.tags || [];
+  const nextNote = payload.note !== undefined ? String(payload.note) : existing.note || '';
+
+  let nextStatus: ReviewStatus = payload.status ?? existing.status;
+  if (payload.status === undefined && payload.note !== undefined) {
+    if (nextNote.trim() && existing.status === 'unreviewed') {
+      nextStatus = 'edit';
+    } else if (
+      !nextNote.trim() &&
+      existing.note?.trim() &&
+      existing.status === 'edit' &&
+      nextTags.length === 0
+    ) {
+      nextStatus = 'unreviewed';
+    }
+  }
+
+  const keepAgentFix =
+    nextStatus === 're-review' && existing.agent_fix ? { agent_fix: existing.agent_fix } : {};
+
   ledger.capture_reviews[payload.rel] = {
-    status: payload.status ?? existing.status,
-    tags:
-      payload.tags !== undefined
-        ? Array.from(new Set(payload.tags.map((t) => t.trim()).filter(Boolean))).sort()
-        : existing.tags || [],
-    note: payload.note !== undefined ? String(payload.note) : existing.note || '',
+    status: nextStatus,
+    tags: nextTags,
+    note: nextNote,
     annotations: Array.isArray(existing.annotations) ? existing.annotations : [],
+    ...keepAgentFix,
     updated_at: now,
   };
   const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
@@ -547,13 +577,9 @@ export function upsertCaptureAnnotation(
   } else {
     list.push(nextAnn);
   }
-  const hasOpen = list.some((a) => a.status === 'open');
-  const nextStatus: ReviewStatus =
-    existing.status === 'unreviewed' && hasOpen ? 'edit' : existing.status;
-
+  // Crop annotations own their own open/resolved lifecycle; never mutate whole-screenshot status.
   ledger.capture_reviews[payload.rel] = {
     ...existing,
-    status: nextStatus,
     annotations: list,
     updated_at: now,
   };
@@ -579,8 +605,14 @@ export function deleteCaptureAnnotation(
     }
     return true;
   });
+  const shouldResetLegacyEdit =
+    remaining.length === 0 &&
+    existing.status === 'edit' &&
+    !existing.note?.trim() &&
+    !(existing.tags && existing.tags.length > 0);
   ledger.capture_reviews[rel] = {
     ...existing,
+    status: shouldResetLegacyEdit ? 'unreviewed' : existing.status,
     annotations: remaining,
     updated_at: new Date().toISOString(),
   };
@@ -631,18 +663,204 @@ export function updateCustomSectionVerdict(
     note: '',
     updated_at: now,
   };
+  const nextStatus: ReviewStatus = payload.status ?? existing.status;
+  const keepAgentFix = nextStatus === 're-review' && existing.agent_fix ? { agent_fix: existing.agent_fix } : {};
   ledger.custom_reviews[cleanTab][payload.key] = {
-    status: payload.status ?? existing.status,
+    status: nextStatus,
     tags:
       payload.tags !== undefined
         ? Array.from(new Set(payload.tags.map((t) => t.trim()).filter(Boolean))).sort()
         : existing.tags,
     note: payload.note !== undefined ? String(payload.note) : existing.note,
+    ...keepAgentFix,
     updated_at: now,
   };
   const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
   cache.ledger = saved;
   return saved;
+}
+
+const VALID_GENERAL_SCOPES = new Set<GeneralNoteScope>(['game', 'level', 'studio']);
+const VALID_GENERAL_NOTE_STATUSES = new Set<GeneralFeedbackNote['status']>(['open', 're-review', 'approved']);
+
+export function upsertGeneralNote(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  payload: {
+    id?: string;
+    scope?: GeneralNoteScope;
+    level_id?: string;
+    category?: string;
+    note?: string;
+    status?: GeneralFeedbackNote['status'];
+  }
+): { ledger: ReviewLedger; note: GeneralFeedbackNote } {
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  const now = new Date().toISOString();
+  const list = Array.isArray(ledger.general_notes) ? [...ledger.general_notes] : [];
+  const rawId = typeof payload.id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(payload.id) ? payload.id : '';
+  const id = rawId || `gnote_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const idx = list.findIndex((n) => n.id === id);
+  const prev = idx >= 0 ? list[idx] : null;
+
+  const text = payload.note !== undefined ? String(payload.note).trim() : (prev?.note || '').trim();
+  if (!text) {
+    throw Object.assign(new Error('General feedback note cannot be empty'), { statusCode: 400 });
+  }
+  const scope: GeneralNoteScope =
+    payload.scope && VALID_GENERAL_SCOPES.has(payload.scope) ? payload.scope : prev?.scope || 'game';
+  const status: GeneralFeedbackNote['status'] =
+    payload.status && VALID_GENERAL_NOTE_STATUSES.has(payload.status) ? payload.status : prev?.status || 'open';
+  const category =
+    typeof payload.category === 'string' && payload.category.trim()
+      ? payload.category.trim().slice(0, 48)
+      : prev?.category || 'Gameplay';
+  const levelId =
+    scope === 'level'
+      ? (typeof payload.level_id === 'string' && payload.level_id.trim()
+          ? payload.level_id.trim()
+          : prev?.level_id)
+      : undefined;
+
+  const nextNote: GeneralFeedbackNote = {
+    id,
+    scope,
+    ...(levelId ? { level_id: levelId } : {}),
+    category,
+    note: text,
+    status,
+    ...(status === 're-review' && prev?.agent_fix ? { agent_fix: prev.agent_fix } : {}),
+    updated_at: now,
+  };
+
+  if (idx >= 0) {
+    list[idx] = nextNote;
+  } else {
+    list.unshift(nextNote);
+  }
+  ledger.general_notes = list;
+  const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+  cache.ledger = saved;
+  return { ledger: saved, note: nextNote };
+}
+
+export function deleteGeneralNote(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  noteId: string
+): ReviewLedger {
+  const id = String(noteId || '').trim();
+  if (!id) throw Object.assign(new Error('Missing general note id'), { statusCode: 400 });
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  const prevList = Array.isArray(ledger.general_notes) ? ledger.general_notes : [];
+  const nextList = prevList.filter((n) => n.id !== id);
+  if (nextList.length !== prevList.length) {
+    ledger.general_notes = nextList;
+    const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+    cache.ledger = saved;
+    return saved;
+  }
+  return ledger;
+}
+
+export interface DismissQueueItemPayload {
+  section: string;
+  key: string;
+  annotationId?: string;
+  customTabId?: string;
+}
+
+/**
+ * Removes a queued task from the review ledger without deleting any underlying game files,
+ * assets, or screenshots on disk.
+ */
+export function dismissLedgerQueueItem(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  payload: DismissQueueItemPayload
+): { ledger: ReviewLedger; removedCropImage?: string } {
+  const section = String(payload.section || '').trim();
+  const key = String(payload.key || '').trim();
+  if (!section) throw Object.assign(new Error('Missing section'), { statusCode: 400 });
+
+  if (section === 'general_feedback') {
+    return { ledger: updateGeneralFeedback(ctx, cache, '') };
+  }
+  if (!key) throw Object.assign(new Error('Missing key'), { statusCode: 400 });
+
+  if (section === 'general_notes') {
+    return { ledger: deleteGeneralNote(ctx, cache, key) };
+  }
+  if (section === 'capture_annotation') {
+    const annId = String(payload.annotationId || '').trim();
+    if (!annId) throw Object.assign(new Error('Missing annotationId'), { statusCode: 400 });
+    return deleteCaptureAnnotation(ctx, cache, key, annId);
+  }
+  if (section === 'capture_reviews') {
+    const ledger = readLedgerSync(ctx.ledgerPath);
+    const existing = ledger.capture_reviews[key];
+    if (!existing) return { ledger };
+    const remainingAnns = Array.isArray(existing.annotations) ? existing.annotations : [];
+    if (remainingAnns.length === 0) {
+      delete ledger.capture_reviews[key];
+    } else {
+      ledger.capture_reviews[key] = {
+        status: 'unreviewed',
+        tags: [],
+        note: '',
+        annotations: remainingAnns,
+        updated_at: new Date().toISOString(),
+      };
+    }
+    const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+    cache.ledger = saved;
+    return { ledger: saved };
+  }
+  if (section === 'level_pins') {
+    return { ledger: deleteLevelPin(ctx, cache, key) };
+  }
+  if (section === 'assets') {
+    const ledger = readLedgerSync(ctx.ledgerPath);
+    const prev = ledger.assets[key] as Record<string, unknown> | undefined;
+    if (!prev) return { ledger };
+    const now = new Date().toISOString();
+    prev.status = 'unreviewed';
+    prev.note = '';
+    prev.tags = [];
+    delete prev.agent_fix;
+    delete prev.proposal;
+    prev.updated_at = now;
+    ledger.assets[key] = prev;
+    const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+    cache.ledger = saved;
+    for (const item of cache.items) {
+      if (item.key === key) {
+        item.status = 'unreviewed';
+        item.note = '';
+        item.tags = [];
+        item.updated_at = now;
+      }
+    }
+    return { ledger: saved };
+  }
+  if ((LEDGER_SIMPLE_SECTIONS as readonly string[]).includes(section)) {
+    return { ledger: deleteSectionVerdict(ctx, cache, section as LedgerSimpleSection, key) };
+  }
+  if (section === 'custom_reviews') {
+    const tabId = String(payload.customTabId || '').trim();
+    if (!tabId || !VALID_CUSTOM_TAB_RE.test(tabId)) {
+      throw Object.assign(new Error('Missing or invalid customTabId'), { statusCode: 400 });
+    }
+    const ledger = readLedgerSync(ctx.ledgerPath);
+    if (ledger.custom_reviews[tabId] && key in ledger.custom_reviews[tabId]) {
+      delete ledger.custom_reviews[tabId][key];
+      const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+      cache.ledger = saved;
+      return { ledger: saved };
+    }
+    return { ledger };
+  }
+  throw Object.assign(new Error(`Unsupported dismiss section: ${section}`), { statusCode: 400 });
 }
 
 function isActionableSimpleEntry(
@@ -684,9 +902,11 @@ export interface OpenReviewQueueResult {
       status: string;
       tags: string[];
       note: string;
+      whole_frame_open: boolean;
       agent_fix?: AgentFixMetadata;
       open_annotations: CaptureAnnotation[];
     }>;
+    general_notes?: GeneralFeedbackNote[];
     level_pins?: LevelPin[];
     level_general_feedback?: Record<string, string>;
     custom_reviews?: Record<string, Record<string, SimpleReviewEntry>>;
@@ -730,7 +950,8 @@ export function buildOpenReviewQueue(
     level_entity_reviews: 'level_entity_reviews',
     custom: 'custom_reviews',
     custom_reviews: 'custom_reviews',
-    general: 'general_feedback',
+    general: 'general_notes',
+    general_notes: 'general_notes',
     general_feedback: 'general_feedback',
     tool_feedback: 'tool_feedback',
   };
@@ -738,6 +959,7 @@ export function buildOpenReviewQueue(
   const want = (key: string) =>
     resolved === 'all' ||
     resolved === key ||
+    (resolved === 'general_notes' && key === 'general_feedback') ||
     (resolved === 'levels' &&
       (key === 'level_pins' || key === 'level_entity_reviews' || key === 'level_general_feedback'));
 
@@ -813,32 +1035,31 @@ export function buildOpenReviewQueue(
     }
   }
 
-  // Capture reviews
+  // Capture reviews (exclude archived sessions `_archive/...`; track crops & whole-frame tasks independently)
   const openCaptures: NonNullable<OpenReviewQueueResult['sections']['capture_reviews']> = [];
   let captureIssueCount = 0;
   let humanVerifyCaptures = 0;
   for (const [rel, entry] of Object.entries(ledger.capture_reviews || {})) {
+    if (isArchivedCaptureRel(rel)) continue;
     const allOpenAnns = (entry.annotations || []).filter((a) => a.status === 'open');
     const fixedAnns = allOpenAnns.filter((a) => Boolean(a.agent_fix?.summary));
     const actionableAnns = includeReReview ? allOpenAnns : allOpenAnns.filter((a) => !a.agent_fix?.summary);
     humanVerifyCaptures += fixedAnns.length;
 
     const topIsReReview = entry.status === 're-review';
-    if (topIsReReview && allOpenAnns.length === 0) {
+    if (topIsReReview) {
       humanVerifyCaptures += 1;
     }
-    const topOpen =
-      entry.status === 'edit' ||
-      entry.status === 'redo' ||
-      (topIsReReview && includeReReview) ||
-      (Boolean(entry.note?.trim()) && entry.status !== 'approved' && entry.status !== 'deferred' && !topIsReReview);
-    if (actionableAnns.length > 0 || topOpen) {
-      captureIssueCount += Math.max(1, actionableAnns.length);
+    const wholeTask = hasWholeCaptureTask(entry);
+    const wholeFrameOpen = wholeTask && (topIsReReview ? includeReReview : true);
+    if (actionableAnns.length > 0 || wholeFrameOpen) {
+      captureIssueCount += actionableAnns.length + (wholeFrameOpen ? 1 : 0);
       openCaptures.push({
         rel,
         status: entry.status,
         tags: entry.tags || [],
         note: entry.note || '',
+        whole_frame_open: wholeFrameOpen,
         agent_fix: entry.agent_fix,
         open_annotations: actionableAnns,
       });
@@ -849,6 +1070,24 @@ export function buildOpenReviewQueue(
   totalOpenCount += captureIssueCount;
   totalHumanVerifyCount += humanVerifyCaptures;
   if (want('capture_reviews') && openCaptures.length > 0) sections.capture_reviews = openCaptures;
+
+  // First-class general feedback notes
+  const allGeneralNotes = Array.isArray(ledger.general_notes) ? ledger.general_notes : [];
+  const humanVerifyGeneralNotes = allGeneralNotes.filter(
+    (n) => n && n.status !== 'approved' && (n.status === 're-review' || Boolean(n.agent_fix?.summary))
+  ).length;
+  const openGeneralNotes = allGeneralNotes.filter((n) => {
+    if (!n || n.status === 'approved') return false;
+    const isReReview = n.status === 're-review' || Boolean(n.agent_fix?.summary);
+    return isReReview ? includeReReview : true;
+  });
+  counts.general_notes = openGeneralNotes.length;
+  humanVerifyCounts.general_notes = humanVerifyGeneralNotes;
+  totalOpenCount += openGeneralNotes.length;
+  totalHumanVerifyCount += humanVerifyGeneralNotes;
+  if (want('general_notes') && openGeneralNotes.length > 0) {
+    sections.general_notes = openGeneralNotes;
+  }
 
   // Level pins & general level notes
   const allOpenPins = (ledger.level_pins || []).filter((p) => p.status === 'open');
@@ -983,7 +1222,10 @@ export function markLedgerItemAddressed(
       throw Object.assign(new Error(`Asset key not found in ledger: ${key}`), { statusCode: 404 });
     }
     const prevStatus = String(prev.status || 'unreviewed');
-    const nextStatus = prevStatus === 'edit' || prevStatus === 'redo' ? 're-review' : prevStatus;
+    const nextStatus =
+      prevStatus === 'edit' || prevStatus === 'redo' || prevStatus === 'unreviewed'
+        ? 're-review'
+        : prevStatus;
     prev.status = nextStatus;
     prev.agent_fix = agentFix;
     prev.updated_at = now;
@@ -1002,7 +1244,9 @@ export function markLedgerItemAddressed(
       throw Object.assign(new Error(`Item '${key}' not found in ${sec}`), { statusCode: 404 });
     }
     const nextStatus: ReviewStatus =
-      prev.status === 'edit' || prev.status === 'redo' ? 're-review' : prev.status;
+      prev.status === 'edit' || prev.status === 'redo' || prev.status === 'unreviewed'
+        ? 're-review'
+        : prev.status;
     ledger[sec][key] = {
       ...prev,
       status: nextStatus,
@@ -1022,7 +1266,9 @@ export function markLedgerItemAddressed(
       });
     }
     const nextStatus: ReviewStatus =
-      prev.status === 'edit' || prev.status === 'redo' ? 're-review' : prev.status;
+      prev.status === 'edit' || prev.status === 'redo' || prev.status === 'unreviewed'
+        ? 're-review'
+        : prev.status;
     ledger.custom_reviews[tabId][key] = {
       ...prev,
       status: nextStatus,
@@ -1055,12 +1301,23 @@ export function markLedgerItemAddressed(
       };
     } else {
       const nextStatus: ReviewStatus =
-        entry.status === 'edit' || entry.status === 'redo' ? 're-review' : entry.status;
+        entry.status === 'edit' || entry.status === 'redo' || entry.status === 'unreviewed'
+          ? 're-review'
+          : entry.status;
       entry.status = nextStatus;
       entry.agent_fix = agentFix;
       entry.updated_at = now;
       updated = { section: 'capture_reviews', key, status: nextStatus, agent_fix: agentFix };
     }
+  } else if (rawSec === 'general_notes' || rawSec === 'general' || rawSec === 'general_feedback') {
+    const note = (ledger.general_notes || []).find((n) => n.id === key);
+    if (!note) {
+      throw Object.assign(new Error(`General feedback note not found: ${key}`), { statusCode: 404 });
+    }
+    note.status = 're-review';
+    note.agent_fix = agentFix;
+    note.updated_at = now;
+    updated = { section: 'general_notes', key, status: note.status, agent_fix: agentFix };
   } else if (rawSec === 'level_pins') {
     const pin = (ledger.level_pins || []).find((p) => p.id === key);
     if (!pin) {

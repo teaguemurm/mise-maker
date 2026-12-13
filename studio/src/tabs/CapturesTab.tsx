@@ -8,6 +8,7 @@ import { PopoverMenu } from '../design/PopoverMenu.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { useHotkeys } from '../design/useHotkeys.ts';
 import { formatReviewStatus } from '../shared/reviewLabels.ts';
+import { hasWholeCaptureTask } from '../shared/reviewQueue.ts';
 import type {
   CaptureAnnotation,
   CaptureCropRect,
@@ -66,10 +67,10 @@ type MediaFilterMode = 'all' | 'image' | 'video';
 
 function deriveEffectiveCaptureStatus(cap: CaptureGalleryItem): ReviewStatus {
   if (cap.review.status === 're-review') return 're-review';
-  const hasAddressedOpenAnn = (cap.review.annotations || []).some(
-    (a) => a.status === 'open' && Boolean(a.agent_fix)
-  );
-  if (hasAddressedOpenAnn) return 're-review';
+  const openAnns = (cap.review.annotations || []).filter((a) => a.status === 'open');
+  if (openAnns.some((a) => Boolean(a.agent_fix?.summary))) return 're-review';
+  if (cap.review.status === 'redo') return 'redo';
+  if (hasWholeCaptureTask(cap.review) || openAnns.length > 0) return 'edit';
   return cap.review.status;
 }
 
@@ -360,6 +361,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   const annInputRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const annNoteDraftsRef = useRef<Record<string, string>>({});
   const noteSaveTimersRef = useRef<Record<string, number>>({});
+  const wholeNoteSaveTimerRef = useRef<number | null>(null);
   const panDragRef = useRef<{ active: boolean; sx: number; sy: number; px: number; py: number }>({
     active: false,
     sx: 0,
@@ -648,6 +650,10 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
 
   // Sync note drafts & video state when switching captures
   useEffect(() => {
+    if (wholeNoteSaveTimerRef.current !== null) {
+      window.clearTimeout(wholeNoteSaveTimerRef.current);
+      wholeNoteSaveTimerRef.current = null;
+    }
     setSelectedAnnId(null);
     setConfirmDeleteRel(null);
     setPan({ x: 0, y: 0 });
@@ -666,6 +672,12 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     }
     setAnnNoteDrafts(map);
   }, [selected?.rel]);
+
+  // Keep whole-frame note synced if cleared externally (e.g. removed from Agent Queue)
+  useEffect(() => {
+    if (wholeNoteSaveTimerRef.current !== null) return;
+    setWholeNoteDraft(selected?.review.note || '');
+  }, [selected?.review.note]);
 
   const isSelectedVideo = selected?.mediaType === 'video';
 
@@ -816,6 +828,9 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     return () => {
       for (const t of Object.values(noteSaveTimersRef.current)) {
         window.clearTimeout(t);
+      }
+      if (wholeNoteSaveTimerRef.current !== null) {
+        window.clearTimeout(wholeNoteSaveTimerRef.current);
       }
     };
   }, []);
@@ -3294,23 +3309,26 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
       {/* Whole-Frame Status & General Note */}
       <div
         style={{
-          padding: 10,
+          padding: 12,
           borderRadius: 'var(--radius-md)',
           background: 'var(--bg-elevated)',
-          border: '1px solid var(--border-subtle)',
+          boxShadow: 'var(--shadow-card)',
           display: 'flex',
           flexDirection: 'column',
           gap: 8,
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>
-            {isSelectedVideo ? 'Video Verdict' : 'Screenshot Verdict'}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <span className="section-heading">
+            {isSelectedVideo ? 'Whole-Video Feedback' : 'Whole-Screenshot Feedback'}
           </span>
           {(() => {
-            const effStatus = deriveEffectiveCaptureStatus(selected);
+            const wholeStatus: ReviewStatus =
+              selected.review.status === 'unreviewed' && hasWholeCaptureTask(selected.review)
+                ? 'edit'
+                : selected.review.status;
             return (
-              <span className={`pill pill-${effStatus}`}>{formatReviewStatus(effStatus)}</span>
+              <span className={`pill pill-${wholeStatus}`}>{formatReviewStatus(wholeStatus)}</span>
             );
           })()}
         </div>
@@ -3337,16 +3355,64 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
 
         <textarea
           rows={2}
+          data-testid="capture-whole-note-input"
           value={wholeNoteDraft}
-          onChange={(e) => setWholeNoteDraft(e.target.value)}
+          onChange={(e) => {
+            const nextVal = e.target.value;
+            setWholeNoteDraft(nextVal);
+            if (wholeNoteSaveTimerRef.current !== null) {
+              window.clearTimeout(wholeNoteSaveTimerRef.current);
+            }
+            const targetRel = selected.rel;
+            wholeNoteSaveTimerRef.current = window.setTimeout(() => {
+              wholeNoteSaveTimerRef.current = null;
+              void ledgerApi.setCaptureVerdict({ rel: targetRel, note: nextVal });
+            }, 400);
+          }}
           onBlur={() => {
+            if (wholeNoteSaveTimerRef.current !== null) {
+              window.clearTimeout(wholeNoteSaveTimerRef.current);
+              wholeNoteSaveTimerRef.current = null;
+            }
             if (wholeNoteDraft !== (selected.review.note || '')) {
               void ledgerApi.setCaptureVerdict({ rel: selected.rel, note: wholeNoteDraft });
             }
           }}
-          placeholder={isSelectedVideo ? 'Optional note for the whole video clip…' : 'Optional note for the whole screenshot…'}
+          placeholder={
+            isSelectedVideo
+              ? 'Feedback for the whole video clip (separate task from cropped regions)…'
+              : 'Feedback for the whole screenshot (separate task from cropped regions)…'
+          }
           style={{ width: '100%', fontSize: 12, resize: 'vertical' }}
         />
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+            Tracked as its own task alongside cropped regions
+          </span>
+          {(wholeNoteDraft.trim() || hasWholeCaptureTask(selected.review)) && (
+            <button
+              type="button"
+              className="btn-remove-ghost"
+              onClick={() => {
+                if (wholeNoteSaveTimerRef.current !== null) {
+                  window.clearTimeout(wholeNoteSaveTimerRef.current);
+                  wholeNoteSaveTimerRef.current = null;
+                }
+                setWholeNoteDraft('');
+                void ledgerApi.setCaptureVerdict({
+                  rel: selected.rel,
+                  status: 'unreviewed',
+                  note: '',
+                  tags: [],
+                });
+              }}
+              style={{ fontSize: 11, padding: '2px 7px' }}
+            >
+              Clear note
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Cropped Region Annotations */}

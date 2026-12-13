@@ -16,9 +16,9 @@ Generated directly by introspecting [`createMiseMcpServer()`](../../studio/serve
 | :--- | :--- |
 | [`mise_status`](#mise_status) | Get the active Mise Maker project, enabled tabs, open review badge counts, git changes, managed game process state, live engine bridge availability, live perf brief, and all discovered per-game custom tabs (.mise-maker/tabs/*.tsx) with their whenToUse hints and MCP readiness. |
 | [`mise_switch_project`](#mise_switch_project) | List discovered game projects or switch Mise Maker to a specific game repository path (`gameDir`). Call with no `gameDir` to list known projects. |
-| [`review_get_queue`](#review_get_queue) | Read open items waiting on the coding agent from docs/review_ledger.json (sections: assets, animation_reviews, combat_reviews, level_entity_reviews, data_reviews, design_reviews, simulation_reviews, narrative_reviews, perf_reviews, level_pins, level_general_feedback, capture_reviews, custom_reviews, general_feedback, tool_feedback). Excludes items already marked ready for human sign-off (re-review) by default, reporting those counts separately under awaiting_human_verification. Notes are Feedback for Agent—translate critiques into concrete code/data/asset specifications rather than pasting negative prose into generation prompts. |
+| [`review_get_queue`](#review_get_queue) | Read open items waiting on the coding agent from docs/review_ledger.json (sections: assets, animation_reviews, combat_reviews, level_entity_reviews, data_reviews, design_reviews, simulation_reviews, narrative_reviews, perf_reviews, level_pins, level_general_feedback, capture_reviews, custom_reviews, general_notes, general_feedback, tool_feedback). Excludes items already marked ready for human sign-off (re-review) by default, reporting those counts separately under awaiting_human_verification. Notes are Feedback for Agent—translate critiques into concrete code/data/asset specifications rather than pasting negative prose into generation prompts. |
 | [`review_inspect_capture`](#review_inspect_capture) | Inspect a playtest capture and its region annotations. Returns .meta.json (camera, viewport, world_pos, player, nearby_entities) PLUS inline PNG image blocks for cropped issue cutouts and/or the full capture screenshot so you can see the exact visual issue. |
-| [`review_mark_addressed`](#review_mark_addressed) | Record your fix summary (and optional verification capture ref) on an open review ledger item and transition edit/redo items to `re-review`. Agents can NEVER approve human verdicts—approval stays strictly with the human in Mise Maker. |
+| [`review_mark_addressed`](#review_mark_addressed) | Record your fix summary (and optional verification capture ref) on an open review ledger item and transition it to `re-review` for human sign-off. Works for assets, captures (omit `annotationId` for whole-screenshot feedback, or pass `annotationId` for a specific crop), general_notes, level_pins, custom_reviews, and all *_reviews sections. Agents can NEVER approve human verdicts—approval stays strictly with the human in Mise Maker. |
 | [`asset_propose_options`](#asset_propose_options) | Propose 1–12 staged candidate options (previously written under `assets/_staging/`) for an existing asset replacement or a brand-new asset slot. Transitions the asset to `re-review` so the human can compare options side-by-side in the Assets workspace and pick a winner. Agents can NEVER self-approve. |
 | [`game_control`](#game_control) | Start, stop, restart, check status, or tail runtime logs (stdout/stderr + forwarded web-game browser errors on stream="browser") for the active game process managed by Mise Maker (`studio.config.json` -> `commands.play`). |
 | [`capture_snap`](#capture_snap) | Trigger a live verification screenshot + .meta.json capture via the active engine bridge (optionally positioning the camera at a saved pose for Before/After verification) and return the resulting PNG inline. |
@@ -46,7 +46,7 @@ List discovered game projects or switch Mise Maker to a specific game repository
 
 ### `review_get_queue`
 
-Read open items waiting on the coding agent from docs/review_ledger.json (sections: assets, animation_reviews, combat_reviews, level_entity_reviews, data_reviews, design_reviews, simulation_reviews, narrative_reviews, perf_reviews, level_pins, level_general_feedback, capture_reviews, custom_reviews, general_feedback, tool_feedback). Excludes items already marked ready for human sign-off (re-review) by default, reporting those counts separately under awaiting_human_verification. Notes are Feedback for Agent—translate critiques into concrete code/data/asset specifications rather than pasting negative prose into generation prompts.
+Read open items waiting on the coding agent from docs/review_ledger.json (sections: assets, animation_reviews, combat_reviews, level_entity_reviews, data_reviews, design_reviews, simulation_reviews, narrative_reviews, perf_reviews, level_pins, level_general_feedback, capture_reviews, custom_reviews, general_notes, general_feedback, tool_feedback). Excludes items already marked ready for human sign-off (re-review) by default, reporting those counts separately under awaiting_human_verification. Notes are Feedback for Agent—translate critiques into concrete code/data/asset specifications rather than pasting negative prose into generation prompts.
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
@@ -66,15 +66,15 @@ Inspect a playtest capture and its region annotations. Returns .meta.json (camer
 
 ### `review_mark_addressed`
 
-Record your fix summary (and optional verification capture ref) on an open review ledger item and transition edit/redo items to `re-review`. Agents can NEVER approve human verdicts—approval stays strictly with the human in Mise Maker.
+Record your fix summary (and optional verification capture ref) on an open review ledger item and transition it to `re-review` for human sign-off. Works for assets, captures (omit `annotationId` for whole-screenshot feedback, or pass `annotationId` for a specific crop), general_notes, level_pins, custom_reviews, and all *_reviews sections. Agents can NEVER approve human verdicts—approval stays strictly with the human in Mise Maker.
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `section` | `string` | **Yes** | Ledger section: assets \| capture_reviews \| level_pins \| custom_reviews \| animation_reviews \| combat_reviews \| level_entity_reviews \| data_reviews \| design_reviews \| simulation_reviews \| narrative_reviews \| perf_reviews. |
-| `key` | `string` | **Yes** | Item key (asset key, capture rel, pin id, data file key, perf run key, or custom review key). |
+| `section` | `string` | **Yes** | Ledger section: assets \| capture_reviews \| general_notes \| level_pins \| custom_reviews \| animation_reviews \| combat_reviews \| level_entity_reviews \| data_reviews \| design_reviews \| simulation_reviews \| narrative_reviews \| perf_reviews. |
+| `key` | `string` | **Yes** | Item key (asset key, capture rel, general_notes id, pin id, data file key, perf run key, or custom review key). |
 | `summary` | `string` | **Yes** | Concise description of what you fixed and how you verified it. |
 | `tabId` | `string` | No | Required when section is `custom_reviews`. |
-| `annotationId` | `string` | No | Optional annotation ID when section is `capture_reviews`. |
+| `annotationId` | `string` | No | Optional annotation ID when section is `capture_reviews`. Omit to mark whole-screenshot feedback addressed; provide to mark a specific cropped region addressed. |
 | `verificationCapture` | `string` | No | Optional relative filename of a post-fix verification capture in docs/captures/. |
 | `runVerify` | `boolean` | No | Optional. When true, runs the project smoke verification command (`commands.verify` or `commands.linter`) and attaches the pass/fail result so the human sees smoke status before re-verifying. |
 
