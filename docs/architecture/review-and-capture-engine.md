@@ -1,0 +1,69 @@
+# Review Ledger, Asset Scanner & Capture Projection
+
+Three tightly integrated sidecar modules—`ledger.ts`, `nodeAssetScanner.ts`, and `captures.ts` (plus `activity.ts`)—turn raw human playtesting and asset triage into structured, spatially precise work orders for coding agents.
+
+---
+
+## 1. Atomic Review Ledger (`studio/server/ledger.ts`)
+
+All human verdicts, notes, spatial pins, capture crop annotations, agent fix summaries, and smoke-verification results live in one versioned JSON file inside the game repo: `<game-dir>/docs/review_ledger.json`.
+
+- **Atomic Persistence (`writeLedgerAtomic`):** Writes to a sibling temporary file (`<ledger>.<pid>.<ts>.tmp`) and renames it atomically over `docs/review_ledger.json`. A crash or concurrent read from a coding agent never observes a half-written JSON file.
+- **In-Memory Cache (`LedgerStateCache`):** Avoids redundant disk parsing across frequent API reads while invalidating cleanly when external edits occur.
+- **Unified Queue Compiler (`buildOpenReviewQueue`):** Iterates every section registered in `LEDGER_ALL_SECTIONS` (`studio/src/shared/capabilities.ts`), separating items waiting on the agent (`edit`, `redo`, open `level_pins`, unaddressed `capture_reviews`) from items already addressed and awaiting human verification (`awaiting_human_verification`).
+- **Agent Addressed Endpoint (`POST /api/ledger/agent-addressed`):** Records `agent_fix: { summary, verification_capture?, addressed_at }` and transitions `edit`/`redo` items to `re-review`. It structurally refuses to write `approved`.
+
+---
+
+## 2. Pure-Node Asset Scanner (`studio/server/nodeAssetScanner.ts`)
+
+Mise Maker scans `<game-dir>/assets/` (and optional staging directories) using 100% pure Node.js—zero ImageMagick, Pillow, or Python dependencies:
+
+- **Modality Detection:** Classifies `visual` (`.png`, `.jpg`, `.jpeg`, `.webp`, `.svg`), `audio` (`.wav`, `.ogg`, `.mp3`, `.flac`), and `model` (`.glb`, `.gltf`, `.fbx`, `.obj`), while automatically ignoring Unity metadata/build noise (`Library/`, `*.meta`).
+- **Header Metadata Parsing:** Reads image dimensions directly from binary headers, estimates uncompressed VRAM footprint for the **Performance** budgets panel, and counts cross-references inside `data/` and source files (`ref_count`, `refs`).
+- **SHA-256 Automatic Re-Review:** Computes a SHA-256 digest of every asset file. During `POST /api/ledger/rescan` (or `run_studio_action("rescan")`), if a previously **`approved`** asset's SHA-256 differs from the recorded hash in `review_ledger.json`, its status automatically transitions to **`re-review`** so the human visually re-verifies the replacement.
+- **Local Asset Library Indexing:** `POST /api/pipeline/scan-local-library` indexes a user-chosen local asset library folder into `<game-dir>/docs/local_asset_inventory.json`, letting agents reuse owned assets before generating new ones.
+
+---
+
+## 3. Captures, Video Clips & Screen-to-World Projection (`studio/server/captures.ts`)
+
+```mermaid
+flowchart LR
+    subgraph Sources["Capture Sources"]
+        Native["Native Game (MonoGame / Bevy / Unity)<br/>Writes PNG + .meta.json to docs/captures/"]
+        Web["Browser Game (Phaser / Three.js)<br/>POST /api/captures/ingest or /ingest-media"]
+        Rpc["MCP capture_snap<br/>Live bridge / Bevy screenshot"]
+    end
+
+    Native --> Watch["fs.watch + Session Manager<br/>docs/captures/<session>/"]
+    Web --> Watch
+    Rpc --> Watch
+
+    Watch -->|"SSE /api/captures/events"| UI["Captures Tab"]
+    UI -->|"Drag marquee (POST /api/captures/crop)"| Crop["docs/captures/_crops/<id>.png"]
+    UI -->|"Attach note (POST /api/ledger/capture/annotation)"| Proj["Screen → World Projection<br/>(camera + viewport from .meta.json)"]
+    Proj --> Ledger["docs/review_ledger.json<br/>capture_reviews[rel].annotations[]"]
+    Ledger -->|"MCP review_inspect_capture"| Agent["Coding Agent<br/>(Inline PNG crop + world_pos + nearby entities)"]
+```
+
+### Sessions & Reserved Directories
+- Captures are grouped into timestamped session folders (`YYYY-MM-DD_HH-MM[_label]`), validated against `SESSION_ID_RE` to block path traversal.
+- Two reserved subfolders under `docs/captures/` are excluded from session listings:
+  - `_crops/` — Client-cropped PNG issue cutouts (up to 10 MB per crop).
+  - `_archive/` — Archived playtest sessions moved via `POST /api/captures/session/archive`.
+- Video clips (`.mp4`, `.webm`, `.mov`, up to 100 MB via `POST /api/captures/ingest-media`) support companion `.meta.json` files with `CaptureVideoMarker[]` (`{ t_sec, label, kind? }`) so agents know the exact timestamp and game state of a recorded bug.
+
+### Screen-to-World Coordinate Projection
+When a capture has a companion `<filename>.meta.json` containing `camera` (2D `x, y, zoom` or 3D `position, target, fov, aspect`) and `viewport` (`width, height`), drawing a normalized crop box (`{ x, y, w, h }` in `0..1`) computes the corresponding game **world coordinate (`world_pos`)** and identifies **nearby entities** from `.meta.json`. When the coding agent calls `review_inspect_capture`, it receives:
+1. The structured `.meta.json` (camera, player state, repro seed/URL params, `world_pos`, nearby entities).
+2. The cropped PNG cutout (and/or full screenshot) as **inline multimodal `image` content blocks**—eliminating guesswork about *where* on screen or in the world the bug occurred.
+
+---
+
+## 4. Project Activity Feed (`studio/server/activity.ts`)
+
+`ProjectActivityStore` records high-signal timeline events for the **Home** workspace (`GET /api/overview`), persisted atomically per project under `~/.cache/mise-maker/activity/<sha256-16>.json`:
+- Keeps the latest **80** events per project.
+- Coalesces rapid file edits within a 10-second window (`FILE_COALESCE_WINDOW_MS`) and deduplicates identical events within 2 seconds (`DUPLICATE_COALESCE_WINDOW_MS`) so noisy saves don't flood the dailies feed.
+- Tracks actor identity (`agent` vs. `human` vs. `studio`, plus MCP transport `http`/`stdio`) and a `lastSeenAt` watermark (`POST /api/overview/seen`).

@@ -1,0 +1,91 @@
+# Core Workspaces
+
+Mise Maker's **7 Core Workspaces** cover the complete day-to-day loop of inspecting, tuning, editing, playtesting, profiling, and verifying a game alongside a coding agent.
+
+---
+
+## 1. Home (`home` · Shortcut `0`)
+
+**Component:** [`ProjectHomeTab.tsx`](../../studio/src/tabs/ProjectHomeTab.tsx) · **API:** `GET /api/overview`, `POST /api/overview/seen`, `GET /api/changes`
+
+Home is the project's **dailies feed and Human Quality Gate dashboard**:
+- **Human Quality Gate Summary:** Shows items waiting on your sign-off (`re-review`), open items waiting on your coding agent (`edit`/`redo`), and the latest smoke-verification status (`last_verify` from `verify` / `parity-audit`).
+- **Recent Agent & Studio Activity:** Powered by `ProjectActivityStore` (`studio/server/activity.ts`), coalescing rapid file edits and recording MCP tool calls, addressed review items, capture ingests, and verification runs—with an unread marker persisted via `POST /api/overview/seen`.
+- **Changed Files Mapped to Workspaces:** Correlates `git status` (`studio/server/changes.ts`) with Mise Maker tabs so you can jump straight from a modified `data/levels/*.json` or `assets/*.png` into the exact workspace that inspects it.
+- **Suggested Lab Hints:** Surfaces context-aware suggestions when your repo contains data matching an inactive Starter Lab (e.g., dialogue graphs or simulation snapshots).
+
+---
+
+## 2. Assets (`assets` · Shortcut `1`)
+
+**Component:** [`AssetReviewTab.tsx`](../../studio/src/tabs/AssetReviewTab.tsx) · **Backend:** `nodeAssetScanner.ts`, `files.ts`, `pipeline.ts`
+
+Pure-Node triage queue for **2D visuals**, **3D models**, and **audio** inside `assets/` (plus staging candidates in `assets/_staging/`):
+- **2D Visuals (`.png`, `.jpg`, `.webp`, `.svg`):** Pixel-accurate nearest-neighbor rendering, alpha-checkerboard & dark/light backdrops, pixel-grid toggle, `2×2` tile-seam check (`T`), and automated warnings (e.g., dimensions, unreferenced assets).
+- **3D Models (`.glb`, `.gltf`, `.fbx`, `.obj`):** Interactive Three.js turntable viewer with orbit/zoom, mesh/triangle count inspection, and wireframe/lighting inspection.
+- **Audio (`.wav`, `.ogg`, `.mp3`, `.flac`):** Waveform preview (`GET /api/waveform`), HTTP `206` Range scrubbing, seamless-loop testing, and Web Audio **pitch stress-tester** to catch repetition fatigue.
+- **Multi-Seed Staging Promotion:** Compare candidates side-by-side under `assets/_staging/` and promote the winner into canonical `assets/` via `promote-seed` (`POST /api/actions/run`).
+- **Automatic SHA-256 Re-Review:** Every scanned asset stores its SHA-256 hash in `docs/review_ledger.json`. Whenever a file changes on disk, `rescan` detects the hash mismatch and automatically transitions `approved` → `re-review`.
+- **Upload & Provenance:** Drag-and-drop asset uploads (`POST /api/assets/upload`) and provenance badges backed by `assets/provenance.json`.
+
+---
+
+## 3. Tuning (`tuning` · Shortcut `2`)
+
+**Component:** [`TuningTab.tsx`](../../studio/src/tabs/TuningTab.tsx) · **Backend:** `gameData.ts`, `dataFields.ts`
+
+Schema-agnostic structured inspector and editor for all declarative files under `data/`:
+- **Multi-Format Support:** Reads and writes **JSON**, **TOML**, **YAML**, and **RON** (via the game's validated Rust `data_codec` binary so RON syntax and `serde` types stay 100% valid).
+- **Smart Field Widgets (`dataFields`):** Projects can configure field metadata in `studio.config.json` (`dataFields`) or `data/.mise-fields.json` (see `docs/agent/DATA_FIELDS.md`) to upgrade raw JSON fields into rich editors:
+  - `color` pickers, `asset` pickers (filtered by modality/prefix/extension), cross-file `ref` dropdowns (including `$self` lookups), `enum` & `tags` selectors, bounded `range` sliders with units, `vec` editors, and `readOnly` guards.
+- **External Change Awareness:** Detects when your coding agent edits a `data/` file on disk and surfaces a cyan **External File Changed** reload banner instead of silently clobbering edits.
+- **Per-File Review Verdicts:** Attach `edit`/`redo` notes directly to `data_reviews` in `docs/review_ledger.json`.
+
+---
+
+## 4. World & Scene (`levels` · Core Editable Workspace)
+
+**Components:** [`LevelBlueprintTab.tsx`](../../studio/src/tabs/LevelBlueprintTab.tsx), [`Scene2DView.tsx`](../../studio/src/tabs/Scene2DView.tsx), [`Scene3DView.tsx`](../../studio/src/tabs/Scene3DView.tsx), [`WorldGridView.tsx`](../../studio/src/tabs/WorldGridView.tsx) · **Shared Model:** `sceneModel.ts`, `worldGrid.ts`
+
+Direct visual editor for 2D and 3D worlds authored in `data/{scenes,levels,maps,boards}/*.{json,ron,tmj,ldtk}`:
+- **2D Editing (`Scene2DView` & `WorldGridView`):** Inspect and edit room blueprints, walls, lights, spawns, Tiled `.tmj` / LDtk tilemaps, and square/hex tactical grids. Includes a **Jump Ruler** overlay for platformer reach verification.
+- **3D Editing (`Scene3DView`):** Interactive Three.js viewport with `W` (Move), `E` (Rotate), and `R` (Scale) transform gizmos, `.glb` mesh rendering, camera frustum overlays, and property inspection.
+- **Non-Destructive Saves & History:** Supports multi-select, duplicate, delete, batch transforms, full Undo/Redo, and atomic writes back to the source JSON/RON file without stripping unknown game fields.
+- **Live Game Sync:** Moving or tweaking an entity broadcasts `POST /api/scene/live-transform` → SSE `/api/scene/events`, updating the running game window in real time when the game subscribes.
+- **Spatial Review Pins:** Drop coordinate-anchored pins (`level_pins` in `docs/review_ledger.json`) anywhere in 2D or 3D space so agents know the exact `(x, y, z?, elevation, room_id)` of a layout issue.
+
+---
+
+## 5. Captures (`captures`)
+
+**Component:** [`CapturesTab.tsx`](../../studio/src/tabs/CapturesTab.tsx) · **Backend:** `captures.ts`
+
+Session-organized playtest media inbox for `docs/captures/`:
+- **Dual Ingest Paths:** Watches `docs/captures/` on disk via `fs.watch` (for native MonoGame, Bevy, and Unity captures) **and** accepts direct localhost CORS uploads from browser games (`POST /api/captures/ingest` for PNG + `.meta.json`, `POST /api/captures/ingest-media` up to 100 MB for `.mp4`/`.webm`/`.mov` video clips and screenshots).
+- **Configurable Playtest Hotkeys:** Defaults to `\` (silent snap) and `F10` (pause + snap), stored in `studio.config.json` via `PUT /api/config/capture`.
+- **Drag-to-Crop & World Projection:** Drag a marquee over any rendering, hitbox, or UI bug. Mise Maker saves a cutout PNG under `docs/captures/_crops/<id>.png` (`POST /api/captures/crop`) and, when `.meta.json` contains `camera` + `viewport` data, projects the 2D crop rectangle back into **game world coordinates** (`world_pos`) and nearby entities.
+- **Video Clips & Timeline Markers:** Scrub playtest clips with `CaptureVideoMarker` timestamps (`t_sec`, `label`, `kind`) and annotate specific moments.
+- **Sessions, Archiving & Before/After Verification:** Organize captures into timestamped sessions (`docs/captures/<session>/`), archive old sessions into `_archive/`, and compare pre-fix vs. post-fix captures side-by-side or with an interactive **Before / After Swipe Slider**.
+
+---
+
+## 6. Performance (`performance`)
+
+**Component:** [`PerformanceTab.tsx`](../../studio/src/tabs/PerformanceTab.tsx) · **Backend:** `perf.ts`, `perfAnalysis.ts`
+
+Frame-time profiling, live telemetry, and static asset budget auditing:
+- **Live Telemetry Monitor:** Running games stream frame batches to `POST /api/perf/ingest`; Studio plots real-time FPS/frame-time timelines and lets you freeze the live buffer into a permanent snapshot (`POST /api/perf/live/save`).
+- **Benchmark Snapshots & Diffs:** Reads `docs/perf/*.json` (written by `run_studio_action("benchmark")` or frozen live runs), computes percentiles (`p50`/`p95`/`p99`), worst hitches, per-phase breakdowns (physics, render, AI, GC), per-zone hotspots, and **Before/After optimization diffs**.
+- **Static Asset & VRAM Budgets (`GET /api/perf/budgets`):** Audits disk footprint, uncompressed texture VRAM estimates, and 3D mesh sizes across `assets/` against configurable thresholds.
+- **Live Process Monitor (`GET /api/perf/process`):** Samples RSS memory and CPU usage of the managed game process.
+
+---
+
+## 7. Settings (`pipeline` · Shortcut `,`)
+
+**Component:** [`PipelineTab.tsx`](../../studio/src/tabs/PipelineTab.tsx) · **Backend:** `pipeline.ts`, `toolchains.ts`, `unityEditor.ts`
+
+Project configuration, agent connectivity, custom tab authoring, and asset sourcing compliance:
+- **Agent, MCP & Workspaces:** Live MCP connection indicator, one-click configs for Claude Code / Cursor / Codex / Antigravity, toggles for Optional Starter Labs & World & Scene, and a Custom Tab Prompt Builder with live `mcpReadiness` badges.
+- **Assets & Sourcing (`pipeline.config.json`):** Configure `allow_ai_generation`, preferred licenses, **Local Asset Library** scanning (`docs/local_asset_inventory.json`), visual/audio finishing presets, and one-click pure-Node `assets/CREDITS.md` regeneration from `assets/provenance.json`.
+- **Toolchains & Unity Bridge:** Displays detected local runtimes (`node`, `dotnet`, `cargo`, `godot`, Unity Editor) and provides Unity bridge scaffolding / editor launch when working with a Unity project.

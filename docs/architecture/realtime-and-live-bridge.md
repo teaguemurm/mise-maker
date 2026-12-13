@@ -1,0 +1,97 @@
+# Real-Time Sync & Live Engine Bridge
+
+Mise Maker keeps the browser Studio UI, the local sidecar, the running game process, and connected coding agents synchronized in real time using **Server-Sent Events (SSE)**, **localhost-only CORS ingest**, **capability-gated live controls**, and native editor bridges.
+
+---
+
+## 1. Server-Sent Events (SSE) Channels
+
+Rather than polling on timers, the Studio UI subscribes to domain-scoped `text/event-stream` endpoints exposed by [`studio/server/index.ts`](../../studio/server/index.ts):
+
+| SSE Endpoint | Trigger Source | UI / Agent Consumers |
+| :--- | :--- | :--- |
+| `GET /api/ledger/events` | Human verdicts, MCP `review_mark_addressed`, asset rescan, verify status | Top-bar Review Queue badges, Home Quality Gate, active workspace `AgentFixBanner` |
+| `GET /api/captures/events` | `fs.watch` on `docs/captures/` or `POST /api/captures/ingest(-media)` | Captures inbox live refresh + toast notifications |
+| `GET /api/scene/events` | `POST /api/scene/live-transform` (from World & Scene gizmos) | Running web/native games subscribed via `EventSource` (Localhost CORS enabled) |
+| `GET /api/perf/events` | `fs.watch` on `docs/perf/` or `POST /api/perf/ingest` | Performance tab live telemetry chart & snapshot list |
+| `GET /api/simulations/events` | `fs.watch` on `docs/simulations/` | Simulations tab snapshot list |
+| `GET /api/design/events` | `fs.watch` on `docs/GAME_DESIGN.md` & `docs/design_audit.json` | Design Audit tab live reload |
+| `GET /api/custom-tabs/events` | `fs.watch` on `.mise-maker/tabs/` | Studio hot-reload of compiled custom tab ESM modules + MCP `resources/list_changed` |
+| `GET /mcp` | MCP server notifications | Connected Streamable HTTP coding agents |
+
+---
+
+## 2. Live Telemetry & Honest Capability Gating
+
+Running games can optionally push live runtime state to the sidecar via `POST /api/game/live-state`:
+
+```mermaid
+sequenceDiagram
+    participant Game as Running Game (Web / Native)
+    participant Sidecar as Sidecar (:4174)
+    participant UI as Studio UI (LiveControlsMenu)
+    participant Agent as MCP Agent (game_live_rpc)
+
+    Game->>Sidecar: POST /api/game/live-state { scene, player, entities, capabilities: [...] }
+    Sidecar-->>UI: Exposes live state & advertised capabilities[]
+    Note over UI: If capabilities is empty/omitted,<br/>LiveControlsMenu stays HIDDEN.
+    UI->>Sidecar: Live control action (gated against advertised capabilities)
+    Agent->>Sidecar: game_live_rpc(method, params) (gated against advertised capabilities)
+    Sidecar->>Game: Forward via Bevy Remote / SSE / live bridge
+```
+
+### Strict Honesty Rule (No Fabricated Controls)
+
+Mise Maker enforces **Honest Live Controls**:
+- `POST /api/game/live-state` **never fabricates default `capabilities`**. If a game reports telemetry only (`capabilities: []` or omitted), `LiveControlsMenu` stays hidden instead of rendering unbound buttons that silently fail.
+- Both `LiveControlsMenu` in the UI and `dispatchLiveRpcUnified` in the sidecar validate every live control command against the running game's explicitly advertised `capabilities` array.
+
+---
+
+## 3. Live World & Scene Transform Sync
+
+When you drag, rotate, or scale an object in **World & Scene** (`Scene2DView` or `Scene3DView`), Studio sends:
+
+```http
+POST /api/scene/live-transform
+Content-Type: application/json
+
+{
+  "file": "data/scenes/courtyard.json",
+  "entityId": "torch_west",
+  "position": [4.5, 1.2, -3.0],
+  "rotation": [0, 1.57, 0],
+  "scale": [1, 1, 1],
+  "props": { "intensity": 2.4 }
+}
+```
+
+The sidecar fans this payload out immediately to every subscriber on `GET /api/scene/events` (which carries localhost CORS headers so browser games like Phaser and Three.js can open `new EventSource("http://127.0.0.1:4174/api/scene/events")` directly, and native engines like MonoGame can read the HTTP SSE stream). Optionally, when `forwardToBevy: true` is set, the transform is also forwarded over `bevy_remote`.
+
+---
+
+## 4. Browser Game Localhost CORS Ingest
+
+Browser-based games (e.g., Phaser or Three.js running on `http://127.0.0.1:5181`) communicate directly with the sidecar on `:4174` across localhost ports. The sidecar handles `OPTIONS` preflights and attaches strict localhost-only CORS headers (`applyLocalhostCors`) exclusively for these 7 bridge endpoints:
+
+1. `POST /api/captures/ingest` — Base64/multipart screenshot PNG + `.meta.json` ingest
+2. `POST /api/captures/ingest-media` — Large screenshot or video clip (`.mp4`/`.webm`/`.mov`, up to 100 MB) + markers
+3. `POST /api/perf/ingest` — Live frame-time & phase telemetry batches
+4. `POST /api/game/logs/ingest` — Forwarded `console.error` / `window.onerror` / asset-load failures (visible under `stream="browser"` in `game_control`)
+5. `POST /api/game/live-state` — Live player/camera/entity telemetry & advertised capabilities
+6. `GET /api/scene/events` — SSE stream of World & Scene edits
+7. `POST /api/scene/live-transform` — Bidirectional scene transform updates
+
+---
+
+## 5. Native Engine Bridges
+
+### Bevy Remote Protocol Proxy (`studio/server/bevyProxy.ts`)
+- Forwards JSON-RPC calls from `POST /api/bevy/rpc` (and MCP `game_live_rpc`) to `studio.config.json` → `bevyRemoteUrl` (default `http://127.0.0.1:15702`) with fast offline detection so the browser stays single-origin.
+- Restricts MCP `game_live_rpc` to safe method prefixes: `mise/*`, `bevy/query`, `bevy/get`, and `bevy/list`.
+- Standard `mise/*` RPCs include `mise/get_snapshot`, `mise/teleport_camera`, `mise/teleport_player`, `mise/set_debug`, `mise/step_frame`, `mise/refill_vitals`, `mise/respawn_enemies`, `mise/get_telemetry`, `mise/clear_telemetry`, `mise/capture_view`, and `mise/reload_data`.
+
+### Unity Editor Integration (`studio/server/unityEditor.ts` & `unityTemplates.ts`)
+- Reads `ProjectSettings/ProjectVersion.txt` (`m_EditorVersion`) to locate the exact installed Unity Hub Editor binary across macOS, Windows, and Linux.
+- **`POST /api/unity/open-editor`:** Focuses an already-open Unity Editor instance for the project or launches the matching version (falling back to Unity Hub if unavailable).
+- **`POST /api/unity/scaffold-bridge`:** Scaffolds lightweight C# bridge scripts (`Assets/Editor/` / runtime capture & telemetry helpers) so Unity games participate in captures, live telemetry, and review loops without heavy packages.

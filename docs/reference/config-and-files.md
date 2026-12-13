@@ -1,0 +1,97 @@
+# Configuration & On-Disk File Contracts
+
+Mise Maker stores all configuration and artifacts as plain, inspectable files inside your game repository (plus lightweight user-level launcher state in `~/.cache/mise-maker/`). This page documents each canonical file contract.
+
+---
+
+## 1. `<game-dir>/studio.config.json`
+
+Defined by `StudioConfig` in [`studio/src/shared/types.ts`](../../studio/src/shared/types.ts). This is the single declarative entry point that links a game repository to Mise Maker.
+
+| Field | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `project` | `string` | Yes | Machine slug for the game (e.g. `"cinder-hop"`). |
+| `title` | `string` | Yes | Human-readable display title shown in the Studio top bar. |
+| `genre` | `string` | Yes | Genre hint (e.g. `"2d-platformer"`, `"3d-action-rpg"`, `"strategy-puzzle"`, `"2d-rpg"`). |
+| `engine` | `string` | No | Stack identifier (`phaser`, `three`, `monogame`, `bevy`, `unity`, `custom`). |
+| `defaultLevel` | `string` | Yes | Default scene/level ID opened in **World & Scene**. |
+| `assetsDir` | `string` | Yes | Relative path to playable assets (usually `"assets"`). |
+| `dataDir` | `string` | Yes | Relative path to declarative game data (usually `"data"`). |
+| `capturesDir` | `string` | Yes | Relative path to playtest captures (usually `"docs/captures"`). |
+| `ledgerPath` | `string` | Yes | Relative path to the review ledger (usually `"docs/review_ledger.json"`). |
+| `stagingDir` | `string` | No | Optional multi-seed asset staging folder (usually `"assets/_staging"`). |
+| `bevyRemoteUrl` | `string` | No | `bevy_remote` HTTP JSON-RPC endpoint (default `"http://127.0.0.1:15702"`). |
+| `tabs` | `string[]` | Yes | Enabled workspace tab IDs (Core workspaces, Starter Labs, and optional Custom Tab IDs). |
+| `capture` | `CaptureHotkeyConfig` | Yes | `{ silentHotkey: "Backslash", pauseHotkey: "F10", autoFocusNew: true }`. |
+| `dataFormat` | `"json" \| "ron"` | Yes | Primary declarative format. `"ron"` activates `codec` delegation. |
+| `codec` | `object` | No | For RON projects: `{ bin, buildCmd?, kinds? }` pointing to the Rust `data_codec` binary. |
+| `commands` | `object` | No | Argv arrays (never raw shell strings): `play`, `setup`, `verify`, `linter`, `captureViews`, `simulate`, `benchmark`. |
+| `dataFields` | `Record<glob, Record<path, DataFieldRule>>` | No | Smart Tuning widget rules (`color`, `asset`, `ref`, `enum`, `tags`, `range`, `vec`, `readOnly`). |
+| `demo` | `object` | No | Optional metadata for bundled demos (`assetStrategy`, `stack`, `tagline`). |
+
+---
+
+## 2. `<game-dir>/pipeline.config.json`
+
+Defined by `PipelineConfig` in [`studio/src/shared/types.ts`](../../studio/src/shared/types.ts). Governs asset sourcing compliance, local library reuse, visual/audio finishing presets, and review target tiers. Read by coding agents via MCP `pipeline_get_rules`.
+
+- **`sourcing`:** `allow_local_library`, `local_library_path`, `allow_drive_reuse`, `allow_open_source`, `allow_paid_packs`, `allow_ai_generation`, `auto_generate_credits`, `sync_to_drive`, `preferred_licenses[]`.
+- **`visual`:** `default_tier`, `local_model`, `gen_size`, `steps`, `quantize`, `style_prefix`, `style_suffix`, `palette`, `loras[]`, `pixelize` (`size`, `colors`, `dither`, `alpha_threshold`, `auto_cutout_bg`), `sprite_packer` (`cell_w`, `cell_h`, `cols`, `foot_margin`, `target_height`, `align`).
+- **`audio`:** `default_tier`, `candidates`, `foley_suffix`, `presets`.
+- **`target_tiers`:** Custom review tiers per modality (`visual[]`, `audio[]`, `model[]`).
+
+---
+
+## 3. `<game-dir>/docs/review_ledger.json`
+
+Defined by `ReviewLedger` in [`studio/src/shared/types.ts`](../../studio/src/shared/types.ts). Written atomically by `studio/server/ledger.ts`.
+
+- **Top-level metadata:** `version`, `updated_at`, `last_verify?` (`{ ok, ran_at, command, summary }`), `general_feedback`, `tool_feedback`.
+- **All 15 review sections:** Registered canonically in `LEDGER_ALL_SECTIONS` — see [Capabilities Reference](capabilities.md#review-ledger-sections-docsreview_ledgerjson).
+- **Verdict statuses:** `"unreviewed" | "approved" | "edit" | "redo" | "re-review" | "deferred"`.
+- **Agent fix record (`agent_fix`):** `{ summary: string, verification_capture?: string, addressed_at: string }`.
+
+---
+
+## 4. `<game-dir>/docs/captures/` & `<name>.meta.json`
+
+Directory structure:
+```text
+docs/captures/
+├── 2026-12-13_15-00_boss-test/
+│   ├── playtest_20261213_150012.png
+│   ├── playtest_20261213_150012.meta.json
+│   └── boss_phase2.webm
+├── _crops/          # Saved marquee crop PNGs (max 10 MB each)
+└── _archive/        # Archived capture sessions
+```
+
+Companion `.meta.json` (`CaptureMeta`):
+- `captured_at`, `source`, `paused_on_capture`, `level_id`, `room_id`
+- `camera`: 2D (`x`, `y`, `zoom`, `width`, `height`) or 3D (`position`, `target`, `rotation`, `fov`, `aspect`, `near`, `far`)
+- `viewport`: `{ width, height }`
+- `player`: `{ x, y, z?, elevation?, hp?, max_hp?, state?, weapon?, world_pos? }`
+- `entities`: nearby entity snapshots for contextual agent diagnosis
+- `repro`: `{ seed?, url_params?, replay_cmd?, state_file?, state? }`
+- `markers`: `CaptureVideoMarker[]` (`{ t_sec, label, kind? }`) for video captures
+
+---
+
+## 5. Performance, Simulations & Provenance Files
+
+| Path | Owner | Purpose |
+| :--- | :--- | :--- |
+| `docs/perf/*.json` | **Performance** (`perf.ts`) | Repeatable benchmark & frozen live telemetry runs (`frames[]`, phases, zones, hitches, metadata). See [`docs/agent/PERFORMANCE.md`](../../docs/agent/PERFORMANCE.md). |
+| `docs/simulations/*.json` | **Simulations** (`simulations.ts`) | Monte Carlo run snapshots (`kpis[]`, `entities[]`, matchups, `alerts[]`, `smells[]`). See [`docs/agent/SIMULATIONS.md`](../../docs/agent/SIMULATIONS.md). |
+| `docs/GAME_DESIGN.md` & `docs/design_audit.json` | **Design Audit** (`designAudit.ts`) | Living GDD, custom rubric, and agent self-analysis suggestions. See [`docs/agent/DESIGN_AUDIT.md`](../../docs/agent/DESIGN_AUDIT.md). |
+| `assets/provenance.json` & `assets/CREDITS.md` | **Assets & Settings** (`pipeline.ts`) | Per-asset `source_type`, `license`, `author`, `pack_name`, `source_url`, `attribution_required` + auto-generated `CREDITS.md`. |
+| `docs/local_asset_inventory.json` | **Settings** (`nodeAssetScanner.ts`) | Pre-indexed catalog of a user's local asset library folder for reuse-first asset sourcing. |
+| `.mise-maker/tabs/*.tsx` & `_*.mcp.ts` | **Custom Tabs** (`customTabs.ts`) | Per-game self-mutating React workspaces and optional MCP summary companions. |
+
+---
+
+## 6. User-Level Cache (`~/.cache/mise-maker/`)
+
+Controlled by `MISE_MAKER_CACHE` (never committed to git):
+- `projects.json` — Known projects list, `lastGameDir`, and hidden project paths.
+- `activity/<sha256-16>.json` — Per-project `ProjectActivityStore` timeline (max 80 coalesced events + `lastSeenAt` cursor).

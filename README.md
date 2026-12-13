@@ -25,8 +25,9 @@ npm start
 - **Local Sidecar API:** `http://127.0.0.1:4174`
 - **Bundled MCP Server (Streamable HTTP — auto-launched with `npm start`):** `http://127.0.0.1:4174/mcp` *(also available over `stdio` via `npm run mcp` with read-only offline fallback)*
 
-On a fresh checkout with no projects yet, Mise Maker boots cleanly into the **Welcome Launcher**, where you can create/attach a game or immediately explore the **4 Bundled Demos** (`examples/` — with one-click **↺ Reset Demo** whenever you want to restore defaults):
+On a fresh checkout with no projects yet, Mise Maker boots cleanly into the **Welcome Launcher**, where you can create/attach a game or immediately explore the **5 Bundled Demos** (`examples/` — with one-click **↺ Reset Demo** whenever you want to restore defaults):
 - **Cinder Hop** (`examples/cinder-hop`, *TypeScript + Phaser 3 · 100% Open-Source CC0*) — 2D action-platformer showcasing 2D Sprite Lab, Action & Feel Lab (melee + ranged + movement), direct 2D Tilemap entity editing + Jump Ruler + live SSE sync, Performance snapshots & live probe (`docs/perf/`), staging seeds, and live `\` captures.
+- **Ashenvale Chronicles** (`examples/ashenvale-chronicles`, *TypeScript + Phaser 3 · Full-Scale 2D JRPG*) — Multi-map 2D JRPG showcasing World & Scene map editing, Narrative Graph dialogue & quest branching, Balance & Curves stat tables, 2D Sprite Lab, `dataFields` smart tuning widgets, and Performance telemetry.
 - **Sunstone Keep (3D)** (`examples/sunstone-keep`, *TypeScript + Three.js · 100% Open-Source CC0*) — Playable 3D low-poly courtyard diorama (Kenney Mini Dungeon) showcasing the 3D **World & Scene** editor (`W`/`E`/`R` transform gizmos, basic properties, live real-time SSE sync into the running 3D game window), interactive `.glb` asset inspection, and `\` captures.
 - **Hexbound** (`examples/hexbound`, *C# + MonoGame · 100% Generated*) — Turn-based hex tactics & cards showcasing raw `assets/`/`data/` MonoGame loading (no MGCB lock-in), live SSE unit sync, native `docs/captures/`, `dotnet test`, Balance & Curves outliers, Before/After Simulation diffing + live `▶ Run Sim`, TOML tuning, and an MCP-ready custom tab (`.mise-maker/tabs/deck-curve.tsx` + `_deck-curve.mcp.ts`).
 - **Lantern Ward** (`examples/lantern-ward`, *Rust + Bevy · Mixed CC0 + Generated + 3D*) — Top-down sanctuary mystery showcasing Narrative Graph (clean dialogue + WIP linter warnings), directly editable Room Blueprint `LevelDef`, native Bevy `\` captures + `--capture-views` + optional `--features brp`, 3D `.glb` turntable preview + seamless loop audio, custom Design Audit rubric, and mixed provenance/`CREDITS.md`.
@@ -74,13 +75,14 @@ On a fresh checkout with no projects yet, Mise Maker boots cleanly into the **We
 
 ## Workspaces Overview
 
-- **6 Core Workspaces (Always On, Default for Every New Project):**
-  - **Assets:** Pure-Node 2D, interactive 3D (`.glb`/glTF turntable), and Web Audio triage queue with SHA-256 automatic `re-review`, staging seed promotion, pitch stress-tester, and alpha/tile-seam checks.
-  - **Tuning:** Schema-agnostic editor for JSON, RON (via `data_codec`), TOML, and YAML files under `data/`.
+- **7 Core Workspaces (Default for Every New Project):**
+  - **Home (`0`):** Project dailies feed, Human Quality Gate overview, recent agent activity, and git changed files mapped back to workspaces.
+  - **Assets (`1`):** Pure-Node 2D, interactive 3D (`.glb`/glTF turntable), and Web Audio triage queue with SHA-256 automatic `re-review`, staging seed promotion, pitch stress-tester, and alpha/tile-seam checks.
+  - **Tuning (`2`):** Schema-agnostic editor for JSON, RON (via `data_codec`), TOML, and YAML files under `data/` with smart `dataFields` widgets.
   - **World & Scene:** Direct 2D & 3D scene editor for moving, rotating, scaling, duplicating, deleting, and tweaking basic properties of placed objects (with Undo/Redo, non-destructive JSON/RON save, optional live preview sync to the running game window, and spatial review pins).
-  - **Captures:** Session-organized playtest screenshot inbox (`docs/captures/<session>/`, `\` silent snap, `F10` pause+snap), drag-to-crop issue annotations, screen-to-world coordinate projection + optional **Repro State** snapshots, session archiving, and **Before / After Swipe & Side-by-Side Comparison** for verification.
+  - **Captures:** Session-organized playtest screenshot & video clip inbox (`docs/captures/<session>/`, `\` silent snap, `F10` pause+snap), drag-to-crop issue annotations, screen-to-world coordinate projection + optional **Repro State** snapshots, session archiving, and **Before / After Swipe & Side-by-Side Comparison** for verification.
   - **Performance:** Frame-time timeline, hitch & phase attribution, live telemetry monitor (`/api/perf/ingest`), static asset/VRAM budgets, process RSS/CPU, and before/after benchmark diffs.
-  - **Settings (`,`):** **Agent, MCP & Workspaces** (one-click MCP configs, custom tab prompt builder with 3 `@mise-maker/sdk` recipes) and **Assets & Sourcing** (Local Asset Library, compliance policies, and pure-Node `assets/CREDITS.md` builder).
+  - **Settings (`,`):** **Agent, MCP & Workspaces** (one-click MCP configs, custom tab prompt builder with `@mise-maker/sdk` recipes) and **Assets & Sourcing** (Local Asset Library, compliance policies, and pure-Node `assets/CREDITS.md` builder).
 - **Human ↔ Agent Review Queue (Always Visible):**
   - Single drawer split into two side-by-side columns (**Your Review** for `re-review` sign-off vs. **Agent Queue** for open `edit`/`redo` items) backed by `docs/review_ledger.json`, live SSE updates, `agent_fix` + `verification_capture` previews, project smoke-check status (`commands.verify`), and one-click **Approve / Send back** — agents can never self-approve.
 - **Unlimited Per-Game Custom Tabs (`.mise-maker/tabs/*.tsx`):** Game-specific tools built by your agent using 3 starter `@mise-maker/sdk` recipes and automatically exposed via MCP (`mise-maker://custom-tabs/<id>`).
@@ -130,15 +132,14 @@ npm run test:all
 
 ---
 
-## Docs & Optional Integrations
-- **[docs/agent/MCP.md](docs/agent/MCP.md):** Local bundled MCP server setup (Streamable HTTP + `stdio`), 14 tools, resources, prompts, and `tabMeta.mcp` / `_<id>.mcp.ts` custom tab discovery contract.
-- **[docs/agent/WORKFLOW.md](docs/agent/WORKFLOW.md):** Harness-agnostic workflow, MCP-first loop, and ledger contract.
-- **[docs/agent/CUSTOM_TABS.md](docs/agent/CUSTOM_TABS.md):** Per-game `.mise-maker/tabs/*.tsx`, `@mise-maker/sdk`, `tabMeta.mcp`, and computed summary companions.
-- **[docs/agent/PERFORMANCE.md](docs/agent/PERFORMANCE.md):** Live performance telemetry probe (`/api/perf/ingest`), repeatable benchmark snapshots, and static asset/VRAM budgets.
-- **[docs/agent/ASSET_PIPELINE.md](docs/agent/ASSET_PIPELINE.md):** Bring-Your-Own asset generation pipeline contract & blueprints.
-- **[docs/agent/DESIGN_AUDIT.md](docs/agent/DESIGN_AUDIT.md)**, **[SIMULATIONS.md](docs/agent/SIMULATIONS.md)**, **[ACTION_FEEL.md](docs/agent/ACTION_FEEL.md)**, **[NARRATIVE.md](docs/agent/NARRATIVE.md)**, **[WORLD_GRID.md](docs/agent/WORLD_GRID.md):** Optional lab data contracts.
-- **[docs/agent/STACK_PHASER.md](docs/agent/STACK_PHASER.md)**, **[STACK_THREE.md](docs/agent/STACK_THREE.md)**, **[STACK_MONOGAME.md](docs/agent/STACK_MONOGAME.md)**, & **[STACK_BEVY.md](docs/agent/STACK_BEVY.md):** Engine stack blueprints.
-- **[ARCHITECTURE.md](ARCHITECTURE.md):** System architecture, `studio.config.json` schema, MCP & anti-drift capability registry, and API routes.
+## Technical Documentation & Optional Integrations
+
+- **[Technical Documentation Hub (`docs/README.md`)](docs/README.md):** Full human-readable handbook covering **what Mise Maker does** and **how it works under the hood**:
+  - **[Getting Started & Mental Model](docs/getting-started/mental-model.md)** · **[Workspaces Guide](docs/workspaces/README.md)** · **[Under the Hood Architecture](docs/architecture/system-overview.md)**
+  - **[Engine & Agent Integrations](docs/integrations/engines.md)** · **[Capabilities Reference](docs/reference/capabilities.md)** · **[MCP Reference](docs/reference/mcp-reference.md)** · **[Sidecar HTTP/SSE API Reference](docs/reference/api-routes.md)** · **[Config & File Contracts](docs/reference/config-and-files.md)**
+- **Agent Contract Specs (`docs/agent/` — served over MCP via `mise-maker://docs/<file>`):**
+  - **[MCP.md](docs/agent/MCP.md)**, **[WORKFLOW.md](docs/agent/WORKFLOW.md)**, **[CUSTOM_TABS.md](docs/agent/CUSTOM_TABS.md)**, **[PERFORMANCE.md](docs/agent/PERFORMANCE.md)**, **[ASSET_PIPELINE.md](docs/agent/ASSET_PIPELINE.md)**, **[DATA_FIELDS.md](docs/agent/DATA_FIELDS.md)**, **[DESIGN_AUDIT.md](docs/agent/DESIGN_AUDIT.md)**, **[SIMULATIONS.md](docs/agent/SIMULATIONS.md)**, **[ACTION_FEEL.md](docs/agent/ACTION_FEEL.md)**, **[NARRATIVE.md](docs/agent/NARRATIVE.md)**, **[WORLD_GRID.md](docs/agent/WORLD_GRID.md)**, **[STACK_PHASER.md](docs/agent/STACK_PHASER.md)**, **[STACK_THREE.md](docs/agent/STACK_THREE.md)**, **[STACK_MONOGAME.md](docs/agent/STACK_MONOGAME.md)**, **[STACK_BEVY.md](docs/agent/STACK_BEVY.md)**, **[STACK_UNITY.md](docs/agent/STACK_UNITY.md)**, & **[EXISTING_PROJECT.md](docs/agent/EXISTING_PROJECT.md)**.
+- **[ARCHITECTURE.md](ARCHITECTURE.md):** Concise executive architecture summary at repo root.
 - **[PIPELINE.md](PIPELINE.md):** Universal visual/audio finishing, pack ingest, and `CREDITS.md` tools (`uv` / Python).
 - **[ROADMAP.md](ROADMAP.md):** Planned future capabilities and stabilization discipline.
 - **Optional Antigravity Plugin:** `./scripts/install_plugin.sh` installs the optional Antigravity skill pack into `~/.gemini/config/plugins/indie-game-studio`.

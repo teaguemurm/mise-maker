@@ -1,0 +1,71 @@
+# Coding Agents & Harnesses
+
+Mise Maker is **harness-agnostic**: it works identically with **Claude Code**, **Cursor**, **Codex**, **Antigravity**, or any other MCP-capable or prompt-driven coding agent.
+
+---
+
+## 1. Streamable HTTP MCP *(Recommended — Zero Extra Processes)*
+
+Whenever `npm start` is running, the local MCP server is automatically live at:
+
+```text
+http://127.0.0.1:4174/mcp
+```
+
+*(Also proxied via Vite at `http://127.0.0.1:5173/mcp`.)*
+
+### Quick Setup Snippets
+
+One-click copy buttons are always available inside the **Welcome Launcher**, **Quickstart** drawer, and **Settings (`,`)** (`studio/src/shared/mcpSnippets.ts`):
+
+- **Claude Code:**
+  ```bash
+  claude mcp add --transport http mise-maker http://127.0.0.1:4174/mcp
+  ```
+- **Cursor (`.cursor/mcp.json`):**
+  ```json
+  {
+    "mcpServers": {
+      "mise-maker": {
+        "url": "http://127.0.0.1:4174/mcp"
+      }
+    }
+  }
+  ```
+- **Codex (`~/.codex/config.toml`):**
+  ```toml
+  [mcp_servers.mise-maker]
+  url = "http://127.0.0.1:4174/mcp"
+  ```
+- **Antigravity:** Point an HTTP MCP entry at `http://127.0.0.1:4174/mcp` (optional skill pack installable via `./scripts/install_plugin.sh`).
+
+As soon as the client completes an MCP handshake, Mise Maker's top-bar status indicator transitions to cyan **`● Agent Connected`** (backed by `GET /api/mcp/status`).
+
+---
+
+## 2. Standalone `stdio` MCP Transport (Online Proxy + Offline Fallback)
+
+For harnesses that require a `stdio` command or for working when the Studio UI is closed:
+
+```bash
+npm --prefix /path/to/mise-maker run --silent mcp -- --game-dir /path/to/your-game
+```
+
+How `studio/server/mcp.ts` behaves at runtime:
+- **When Studio Sidecar (`:4174`) is running:** Transparently proxies tool/resource calls to the live sidecar so the agent gets live process logs, SSE broadcast, and live bridge access, and reports `stdio` activity to `/api/mcp/activity`.
+- **When Studio Sidecar is offline:** Falls back to a **read-only disk backend** against `--game-dir`, letting the agent still read `studio.config.json`, `docs/review_ledger.json`, `data/`, `docs/captures/`, `docs/perf/`, `docs/simulations/`, and `docs/agent/*.md`.
+
+---
+
+## 3. Zero-Setup Clipboard Fallback
+
+If you don't want to configure MCP at all:
+1. Open the **Review Queue** drawer in the top-right bar.
+2. Click **Copy for Agent**.
+3. Mise Maker compiles every open item from `docs/review_ledger.json`—including crop PNG paths, projected world coordinates, asset verdicts, and notes—into a single structured Markdown prompt you can paste into any chat or IDE agent.
+
+---
+
+## 4. What Agents Should Read & Call
+
+For the complete auto-generated catalog of all **14 tools**, **resources**, and **4 workflow prompts** (`process_review_queue`, `author_custom_tab`, `run_design_audit`, `triage_performance`), see the **[Bundled MCP Server Reference](../reference/mcp-reference.md)** and [`docs/agent/MCP.md`](../../docs/agent/MCP.md).

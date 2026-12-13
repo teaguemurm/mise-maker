@@ -38,3 +38,20 @@ Mise Maker uses a strict semantic palette defined in `studio/src/design/tokens.c
 ## 5. Honest Live Controls & Capability Gating
 - Never fabricate default `capabilities` in `POST /api/game/live-state` (`studio/server/index.ts`) or `LiveControlsMenu.tsx`. If a game connects with telemetry only (`capabilities: []` or omitted), `LiveControlsMenu` must stay hidden rather than showing unbound buttons.
 - Both `LiveControlsMenu` and `dispatchLiveRpcUnified` must gate every live control command against the running game's explicitly advertised `capabilities`. Starter templates (`studio/server/projects.ts`) and bundled examples must only advertise capabilities they actually handle.
+
+## 6. Keep Technical Documentation In Sync (`docs/`)
+User-facing technical documentation lives under `docs/` (`docs/README.md`, `getting-started/`, `workspaces/`, `architecture/`, `integrations/`, `reference/`). Keep it permanently synchronized as development continues:
+
+1. **Auto-Generated Reference Docs (`npm run docs:generate`):** Whenever you add, rename, or change anything in `studio/src/shared/capabilities.ts`, `studio/src/tabs/registry.ts`, `studio/server/mcpServer.ts`, or HTTP/SSE routes in `studio/server/index.ts`, run `npm run docs:generate` to refresh `docs/reference/capabilities.md`, `docs/reference/mcp-reference.md`, and `docs/reference/api-routes.md`. `studio/server/docsSync.test.ts` runs inside `npm test` and fails if generated docs are stale, relative links/anchors are broken, or built-in tabs/demos are undocumented.
+2. **Narrative Documentation Update Matrix:** When changing behavior, architecture, or user-visible workflows, update the corresponding handbook page in the same commit:
+   - **Process launcher, ports, project discovery, cache:** `docs/architecture/system-overview.md`
+   - **SSE channels, localhost CORS, live controls, Bevy/Unity bridges:** `docs/architecture/realtime-and-live-bridge.md` & `docs/integrations/engines.md`
+   - **Data formats, `data_codec`, `dataFields`, `sceneModel`, `sceneParity`:** `docs/architecture/data-and-parity.md`
+   - **Review ledger, asset scanner, captures/video/crops, `ProjectActivityStore`:** `docs/architecture/review-and-capture-engine.md`
+   - **Custom tabs `esbuild` runtime, `@mise-maker/sdk` shim, `mcpReadiness`:** `docs/architecture/custom-tabs-runtime.md` & `docs/workspaces/custom-tabs.md`
+   - **MCP transport/tools/resources/prompts or anti-drift checks:** `docs/architecture/mcp-and-anti-drift.md` & `docs/integrations/agents.md`
+   - **File slots, allowlisted actions, CORS/security boundaries:** `docs/architecture/security-and-boundaries.md`
+   - **Core workspaces, Review Queue, or Starter Labs UI/workflows:** `docs/workspaces/core-workspaces.md`, `docs/workspaces/review-queue.md`, or `docs/workspaces/starter-labs.md`
+   - **`studio.config.json`, `pipeline.config.json`, ledger, or capture schemas:** `docs/reference/config-and-files.md`
+   - **Bundled demos under `examples/`:** `docs/getting-started/mental-model.md` (and `README.md` / `ARCHITECTURE.md`)
+3. **Publish-Ready Markdown & `docs/agent/` Isolation:** Write pure GitHub Flavored Markdown with Mermaid diagrams and relative `.md` links so `docs/` renders cleanly on GitHub and stays ready for static-site publishing (VitePress / Starlight). Never place user handbook pages inside `docs/agent/`—that folder is strictly reserved for terse LLM contract docs served over MCP (`mise-maker://docs/<filename>`).
