@@ -1,12 +1,16 @@
 import React from 'react';
 import type { BevyRemoteApi } from '../design/useBevyRemote.ts';
 import type { CustomTabsApi } from '../design/useCustomTabs.ts';
+import type { GameProcessApi } from '../design/useGameProcess.ts';
 import type { McpStatusApi } from '../design/useMcpStatus.ts';
 import type { PipelineConfigApi } from '../design/usePipelineConfig.ts';
 import type { ReviewLedgerApi } from '../design/useReviewLedger.ts';
-import type { CaptureHotkeyConfig, CommandResult, StudioConfig } from '../shared/types.ts';
+import type { CaptureHotkeyConfig, CommandResult, StudioConfig, TabNavigationTarget } from '../shared/types.ts';
 
 // Code-split every built-in tab so unused labs (and heavy views) never bloat initial studio boot
+const ProjectHomeTab = React.lazy(() =>
+  import('./ProjectHomeTab.tsx').then((m) => ({ default: m.ProjectHomeTab }))
+);
 const AssetReviewTab = React.lazy(() =>
   import('./AssetReviewTab.tsx').then((m) => ({ default: m.AssetReviewTab }))
 );
@@ -48,6 +52,7 @@ export interface StudioTabContext {
   config: StudioConfig;
   ledgerApi: ReviewLedgerApi;
   bevyApi: BevyRemoteApi;
+  gameProcApi?: GameProcessApi;
   pipelineApi: PipelineConfigApi;
   customTabsApi?: CustomTabsApi;
   mcpStatusApi?: McpStatusApi;
@@ -56,6 +61,8 @@ export interface StudioTabContext {
   updateCaptureConfig: (patch: Partial<CaptureHotkeyConfig>) => Promise<void>;
   updateTabsConfig: (tabs: string[]) => Promise<void>;
   onSelectTab: (tabId: string) => void;
+  onNavigate?: (tabId: string, targetKey?: string) => void;
+  navigationTarget?: TabNavigationTarget | null;
 }
 
 export interface StudioTabDefinition {
@@ -77,6 +84,16 @@ export interface StudioTabDefinition {
  * Specialized Labs (2D Sprite Lab, 2D World Blueprint, Melee Timing Lab) are toggleable per project.
  */
 export const TAB_REGISTRY: StudioTabDefinition[] = [
+  {
+    id: 'home',
+    label: 'Home',
+    description: 'Project dailies feed, Human Quality Gate overview, recent agent activity, and changed files mapped to workspaces.',
+    tier: 'core',
+    shortcut: '0',
+    genres: '*',
+    badgeCount: () => 0,
+    Component: ProjectHomeTab,
+  },
   {
     id: 'assets',
     label: 'Assets',
@@ -216,7 +233,8 @@ export function resolveActiveTabs(
   config: StudioConfig,
   customTabs: StudioTabDefinition[] = []
 ): StudioTabDefinition[] {
-  const requested = new Set(config.tabs || ['assets', 'tuning', 'levels', 'captures', 'performance', 'pipeline']);
+  const requested = new Set(config.tabs || ['home', 'assets', 'tuning', 'levels', 'captures', 'performance', 'pipeline']);
+  requested.add('home');
   requested.add('assets');
   requested.add('tuning');
   requested.add('levels');
@@ -224,11 +242,12 @@ export function resolveActiveTabs(
   requested.add('performance');
   requested.add('pipeline');
 
+  const homeTab = TAB_REGISTRY.find((t) => t.id === 'home');
   const coreOrder = ['assets', 'tuning', 'levels'];
   const coreFront = coreOrder
     .map((id) => TAB_REGISTRY.find((t) => t.id === id))
     .filter((t): t is StudioTabDefinition => Boolean(t));
-  const coreFrontIds = new Set(coreOrder);
+  const coreFrontIds = new Set(['home', ...coreOrder]);
 
   const builtInLabs = TAB_REGISTRY.filter((tab) => {
     if (tab.isSettings || tab.id === 'captures' || tab.id === 'performance' || coreFrontIds.has(tab.id)) {
@@ -242,10 +261,11 @@ export function resolveActiveTabs(
   const activeCustom = customTabs.filter((tab) => !builtInIds.has(tab.id));
 
   const trailingCore = TAB_REGISTRY.filter((t) => t.id === 'captures' || t.id === 'performance');
-  const primary = [...coreFront, ...builtInLabs, ...activeCustom, ...trailingCore].map((tab, idx) => ({
+  const workbenches = [...coreFront, ...builtInLabs, ...activeCustom, ...trailingCore].map((tab, idx) => ({
     ...tab,
     shortcut: idx < 9 ? String(idx + 1) : '',
   }));
+  const primary = homeTab ? [{ ...homeTab, shortcut: '0' }, ...workbenches] : workbenches;
 
   const settings = TAB_REGISTRY.filter((t) => t.isSettings);
   return [...primary, ...settings];

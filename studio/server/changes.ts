@@ -1,17 +1,96 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import type { ChangesSummary } from '../src/shared/types.ts';
+import type { ChangesSummary, OverviewCommitSummary } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import { type LedgerStateCache, readLedgerSync } from './ledger.ts';
 
 const execFileAsync = promisify(execFile);
 
-function classifyBucket(relPath: string): string {
-  if (relPath.startsWith('data/')) return 'data';
-  if (relPath.startsWith('assets/')) return 'assets';
-  if (relPath.startsWith('crates/') || relPath.startsWith('src/')) return 'code';
-  if (relPath.startsWith('docs/') || relPath.endsWith('.md')) return 'docs';
-  return 'other';
+export interface FileTargetClassification {
+  bucket: string;
+  tabId?: string;
+  targetKey?: string;
+}
+
+export function classifyFileTarget(relPath: string): FileTargetClassification {
+  const norm = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+  if (norm.startsWith('assets/')) {
+    return { bucket: 'assets', tabId: 'assets', targetKey: norm.slice('assets/'.length) };
+  }
+  if (norm.startsWith('data/')) {
+    const underData = norm.slice('data/'.length);
+    if (/^(scenes|levels|maps|boards)\//i.test(underData)) {
+      return { bucket: 'data', tabId: 'levels', targetKey: norm };
+    }
+    if (/^(dialogue|narrative|quests)\//i.test(underData)) {
+      return { bucket: 'data', tabId: 'narrative', targetKey: underData };
+    }
+    if (/^sprites\//i.test(underData)) {
+      return { bucket: 'data', tabId: 'sprites', targetKey: underData };
+    }
+    if (/^combat\//i.test(underData) || /^movement\.(json|ron|toml|ya?ml)$/i.test(underData)) {
+      return { bucket: 'data', tabId: 'combat', targetKey: underData };
+    }
+    return { bucket: 'data', tabId: 'tuning', targetKey: underData };
+  }
+  if (norm.startsWith('docs/captures/')) {
+    return { bucket: 'docs', tabId: 'captures', targetKey: norm.slice('docs/captures/'.length) };
+  }
+  if (norm.startsWith('docs/perf/')) {
+    return { bucket: 'docs', tabId: 'performance', targetKey: norm.slice('docs/perf/'.length) };
+  }
+  if (norm.startsWith('docs/simulations/')) {
+    return { bucket: 'docs', tabId: 'simulations', targetKey: norm.slice('docs/simulations/'.length) };
+  }
+  if (norm === 'docs/GAME_DESIGN.md' || norm === 'docs/design_audit.json') {
+    return { bucket: 'docs', tabId: 'design', targetKey: norm };
+  }
+  const customTabMatch = norm.match(/^\.mise-maker\/tabs\/([a-z0-9][a-z0-9-_]*)\.[tj]sx?$/i);
+  if (customTabMatch) {
+    return { bucket: 'other', tabId: customTabMatch[1], targetKey: norm };
+  }
+  if (norm.startsWith('crates/') || norm.startsWith('src/')) {
+    return { bucket: 'code' };
+  }
+  if (norm.startsWith('docs/') || norm.endsWith('.md')) {
+    return { bucket: 'docs' };
+  }
+  return { bucket: 'other' };
+}
+
+export async function getRecentGitCommits(
+  gameDir: string,
+  limit = 8,
+  lastSeenAt?: string | null
+): Promise<OverviewCommitSummary[]> {
+  try {
+    const out = await execFileAsync(
+      'git',
+      ['-C', gameDir, 'log', `-n`, String(Math.max(1, limit)), '--format=%H%x1f%h%x1f%an%x1f%aI%x1f%s'],
+      { timeout: 3000 }
+    );
+    const seenMs = lastSeenAt ? Date.parse(lastSeenAt) : NaN;
+    const commits: OverviewCommitSummary[] = [];
+    for (const rawLine of out.stdout.split('\n')) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      const [sha, shortSha, author, at, subject] = line.split('\x1f');
+      if (!sha || !shortSha) continue;
+      const atMs = Date.parse(at || '');
+      const isNew = Number.isFinite(seenMs) && Number.isFinite(atMs) ? atMs > seenMs : false;
+      commits.push({
+        sha,
+        shortSha,
+        author: author || 'Unknown',
+        at: at || '',
+        subject: subject || '',
+        isNew,
+      });
+    }
+    return commits;
+  } catch {
+    return [];
+  }
 }
 
 export async function getChangesSummary(
@@ -42,7 +121,16 @@ export async function getChangesSummary(
       let p = rawLine.slice(3).trim();
       if (p.includes(' -> ')) p = p.split(' -> ')[1].trim();
       p = p.replace(/^"|"$/g, '');
-      if (p) files.push({ status: st, path: p, bucket: classifyBucket(p) });
+      if (p) {
+        const target = classifyFileTarget(p);
+        files.push({
+          status: st,
+          path: p,
+          bucket: target.bucket,
+          ...(target.tabId ? { tabId: target.tabId } : {}),
+          ...(target.targetKey ? { targetKey: target.targetKey } : {}),
+        });
+      }
     }
 
     const diffOut = await execFileAsync('git', ['-C', ctx.gameDir, 'diff', '--stat'], {

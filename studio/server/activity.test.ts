@@ -1,0 +1,207 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import {
+  buildMcpToolActivityInput,
+  ProjectActivityStore,
+  sectionToTabId,
+} from './activity.ts';
+import { classifyFileTarget, getRecentGitCommits } from './changes.ts';
+
+function makeTempDir(prefix: string): string {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+test('ProjectActivityStore persists events, coalesces bursty file edits, and stores lastSeenAt', () => {
+  const cacheRoot = makeTempDir('mise-activity-cache-');
+  const gameDir = makeTempDir('mise-activity-game-');
+  try {
+    const store = new ProjectActivityStore({ cacheRoot });
+    assert.equal(store.list(gameDir).length, 0);
+    assert.equal(store.getLastSeenAt(gameDir), null);
+
+    const t0 = '2026-12-13T00:00:00.000Z';
+    const t1 = '2026-12-13T00:00:04.000Z';
+    store.record(gameDir, {
+      kind: 'file_changed',
+      actor: { kind: 'agent', name: 'File watcher' },
+      title: 'Modified data/movement.json',
+      tabId: 'tuning',
+      targetKey: 'movement.json',
+      at: t0,
+    });
+    // Rapid second edit on the same file within 10s should coalesce instead of flooding
+    store.record(gameDir, {
+      kind: 'file_changed',
+      actor: { kind: 'agent', name: 'File watcher' },
+      title: 'Modified data/movement.json',
+      tabId: 'tuning',
+      targetKey: 'movement.json',
+      at: t1,
+    });
+
+    const listAfterCoalesce = store.list(gameDir);
+    assert.equal(listAfterCoalesce.length, 1);
+    assert.equal(listAfterCoalesce[0].at, t1);
+
+    // Distinct agent fix event appends on top
+    store.record(gameDir, {
+      kind: 'agent_fix',
+      actor: { kind: 'agent', name: 'Claude Code', transport: 'http' },
+      title: 'Marked player_dash.png addressed',
+      detail: 'Crisper silhouette',
+      tabId: 'assets',
+      targetKey: 'textures/player_dash.png',
+      status: 're-review',
+      at: '2026-12-13T00:01:00.000Z',
+    });
+
+    // Re-open with a fresh store instance to verify disk persistence
+    const reopened = new ProjectActivityStore({ cacheRoot });
+    const events = reopened.list(gameDir);
+    assert.equal(events.length, 2);
+    assert.equal(events[0].actor.name, 'Claude Code');
+    assert.equal(events[0].tabId, 'assets');
+    assert.equal(events[1].kind, 'file_changed');
+
+    const seenTs = reopened.markSeen(gameDir, '2026-12-13T00:02:00.000Z');
+    assert.equal(seenTs, '2026-12-13T00:02:00.000Z');
+    assert.equal(store.getLastSeenAt(gameDir), '2026-12-13T00:02:00.000Z');
+  } finally {
+    fs.rmSync(cacheRoot, { recursive: true, force: true });
+    fs.rmSync(gameDir, { recursive: true, force: true });
+  }
+});
+
+test('classifyFileTarget maps project paths to the right Studio tabs and target keys', () => {
+  assert.deepEqual(classifyFileTarget('assets/textures/hero.png'), {
+    bucket: 'assets',
+    tabId: 'assets',
+    targetKey: 'textures/hero.png',
+  });
+  assert.deepEqual(classifyFileTarget('data/scenes/courtyard.json'), {
+    bucket: 'data',
+    tabId: 'levels',
+    targetKey: 'data/scenes/courtyard.json',
+  });
+  assert.deepEqual(classifyFileTarget('data/dialogue/innkeeper.json'), {
+    bucket: 'data',
+    tabId: 'narrative',
+    targetKey: 'dialogue/innkeeper.json',
+  });
+  assert.deepEqual(classifyFileTarget('data/sprites/hero.json'), {
+    bucket: 'data',
+    tabId: 'sprites',
+    targetKey: 'sprites/hero.json',
+  });
+  assert.deepEqual(classifyFileTarget('data/movement.json'), {
+    bucket: 'data',
+    tabId: 'combat',
+    targetKey: 'movement.json',
+  });
+  assert.deepEqual(classifyFileTarget('data/enemies.json'), {
+    bucket: 'data',
+    tabId: 'tuning',
+    targetKey: 'enemies.json',
+  });
+  assert.deepEqual(classifyFileTarget('docs/captures/session1/shot.png'), {
+    bucket: 'docs',
+    tabId: 'captures',
+    targetKey: 'session1/shot.png',
+  });
+  assert.deepEqual(classifyFileTarget('.mise-maker/tabs/deck-curve.tsx'), {
+    bucket: 'other',
+    tabId: 'deck-curve',
+    targetKey: '.mise-maker/tabs/deck-curve.tsx',
+  });
+  assert.deepEqual(classifyFileTarget('src/player/dash.ts'), {
+    bucket: 'code',
+  });
+});
+
+test('buildMcpToolActivityInput filters noisy reads and classifies substantive agent tools', () => {
+  assert.equal(
+    buildMcpToolActivityInput({ toolName: 'mise_status', actorName: 'Cursor' }),
+    null
+  );
+  assert.equal(
+    buildMcpToolActivityInput({
+      toolName: 'game_data',
+      args: { action: 'read', rel: 'movement.json' },
+      actorName: 'Cursor',
+    }),
+    null
+  );
+
+  const fixEv = buildMcpToolActivityInput({
+    toolName: 'review_mark_addressed',
+    args: { section: 'assets', key: 'textures/hero.png', summary: 'Polished rim light' },
+    actorName: 'Claude Code',
+    transport: 'http',
+  });
+  assert.ok(fixEv);
+  assert.equal(fixEv.kind, 'agent_fix');
+  assert.equal(fixEv.tabId, 'assets');
+  assert.equal(fixEv.targetKey, 'textures/hero.png');
+  assert.equal(fixEv.actor.name, 'Claude Code');
+
+  const verifyEv = buildMcpToolActivityInput({
+    toolName: 'run_studio_action',
+    args: { action: 'verify' },
+    actorName: 'Codex',
+  });
+  assert.ok(verifyEv);
+  assert.equal(verifyEv.kind, 'verify_run');
+  assert.equal(verifyEv.status, 'ok');
+
+  assert.equal(sectionToTabId('capture_annotation'), 'captures');
+  assert.equal(sectionToTabId('level_pins'), 'levels');
+});
+
+test('getRecentGitCommits parses commit history and marks commits newer than lastSeenAt', async () => {
+  const nonGitDir = makeTempDir('mise-nongit-');
+  const gitDir = makeTempDir('mise-git-');
+  try {
+    const empty = await getRecentGitCommits(nonGitDir, 5, null);
+    assert.deepEqual(empty, []);
+
+    execFileSync('git', ['init'], { cwd: gitDir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'dev@example.com'], { cwd: gitDir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.name', 'Test Dev'], { cwd: gitDir, stdio: 'ignore' });
+    fs.writeFileSync(path.join(gitDir, 'README.md'), 'hello\n', 'utf-8');
+    execFileSync('git', ['add', '.'], { cwd: gitDir, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'Initial game setup'], {
+      cwd: gitDir,
+      stdio: 'ignore',
+      env: {
+        ...process.env,
+        GIT_AUTHOR_DATE: '2026-12-12T10:00:00Z',
+        GIT_COMMITTER_DATE: '2026-12-12T10:00:00Z',
+      },
+    });
+    fs.writeFileSync(path.join(gitDir, 'README.md'), 'updated\n', 'utf-8');
+    execFileSync('git', ['add', '.'], { cwd: gitDir, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'Tune player dash speed'], {
+      cwd: gitDir,
+      stdio: 'ignore',
+      env: {
+        ...process.env,
+        GIT_AUTHOR_DATE: '2026-12-12T12:00:00Z',
+        GIT_COMMITTER_DATE: '2026-12-12T12:00:00Z',
+      },
+    });
+
+    const commits = await getRecentGitCommits(gitDir, 5, '2026-12-12T11:00:00Z');
+    assert.equal(commits.length, 2);
+    assert.equal(commits[0].subject, 'Tune player dash speed');
+    assert.equal(commits[0].isNew, true);
+    assert.equal(commits[1].subject, 'Initial game setup');
+    assert.equal(commits[1].isNew, false);
+  } finally {
+    fs.rmSync(nonGitDir, { recursive: true, force: true });
+    fs.rmSync(gitDir, { recursive: true, force: true });
+  }
+});

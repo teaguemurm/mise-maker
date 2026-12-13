@@ -344,6 +344,135 @@ button.demo-row:hover:not(:disabled) {
   }
 }
 
+/* =========================================================================
+ * Project Home — Dailies Feed & Slim Right Index Shelf
+ * ========================================================================= */
+.home-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 28px 36px 40px;
+  background: var(--bg-app);
+}
+
+.home-inner {
+  max-width: 1040px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.home-feed-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 268px;
+  gap: 32px;
+  align-items: start;
+}
+
+.home-shelf {
+  padding-left: 28px;
+  border-left: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+
+.home-row {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.home-row:last-child {
+  border-bottom: none;
+}
+
+button.home-link-row {
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+}
+
+button.home-link-row:hover:not(:disabled) {
+  background: var(--surface-tint);
+  border-color: transparent;
+}
+
+button.home-file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+button.home-file-chip:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.seg-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+}
+
+button.seg-btn {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-xs);
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+button.seg-btn:hover:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-primary);
+}
+
+button.seg-btn[data-active='true'] {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-card);
+}
+
+@media (max-width: 900px) {
+  .home-scroll {
+    padding: 20px 20px 32px;
+  }
+  .home-feed-grid {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+  .home-shelf {
+    padding-left: 0;
+    padding-top: 24px;
+    border-left: none;
+    border-top: 1px solid var(--border-subtle);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .popover-surface,
   .drawer-surface {

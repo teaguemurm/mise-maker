@@ -73,19 +73,19 @@ test.describe('Welcome Launcher & 3-Demo Full Tab Smoke Sweep', () => {
     }> = [
       {
         slug: 'cinder-hop',
-        expectedTabs: ['assets', 'tuning', 'sprites', 'levels', 'combat', 'captures', 'performance', 'pipeline'],
+        expectedTabs: ['home', 'assets', 'tuning', 'sprites', 'levels', 'combat', 'captures', 'performance', 'pipeline'],
       },
       {
         slug: 'hexbound',
-        expectedTabs: ['assets', 'tuning', 'balance', 'simulations', 'levels', 'deck-curve', 'captures', 'performance', 'pipeline'],
+        expectedTabs: ['home', 'assets', 'tuning', 'balance', 'simulations', 'levels', 'deck-curve', 'captures', 'performance', 'pipeline'],
       },
       {
         slug: 'lantern-ward',
-        expectedTabs: ['assets', 'tuning', 'design', 'narrative', 'levels', 'captures', 'performance', 'pipeline'],
+        expectedTabs: ['home', 'assets', 'tuning', 'design', 'narrative', 'levels', 'captures', 'performance', 'pipeline'],
       },
       {
         slug: 'sunstone-keep',
-        expectedTabs: ['assets', 'tuning', 'levels', 'captures', 'performance', 'pipeline'],
+        expectedTabs: ['home', 'assets', 'tuning', 'levels', 'captures', 'performance', 'pipeline'],
       },
     ];
 
@@ -94,6 +94,8 @@ test.describe('Welcome Launcher & 3-Demo Full Tab Smoke Sweep', () => {
       try {
         await switchSidecarProject(temp.gameDir);
         await page.goto('/');
+        await expect(page.getByTestId('rail-tab-home')).toBeVisible();
+        await expect(page.getByTestId('project-home-tab')).toBeVisible();
         await expect(page.getByTestId('rail-tab-assets')).toBeVisible();
 
         for (const tabId of demo.expectedTabs) {

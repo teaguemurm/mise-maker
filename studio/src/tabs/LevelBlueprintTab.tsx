@@ -201,7 +201,14 @@ function deleteBlueprintEntity(lvl: LevelDef, kind: EntityKind, id: string): Lev
   return next;
 }
 
-export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyApi, toolRoot, onSelectTab }) => {
+export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
+  config,
+  ledgerApi,
+  bevyApi,
+  toolRoot,
+  onSelectTab,
+  navigationTarget,
+}) => {
   const [levels, setLevels] = useState<LevelRecord[]>([]);
   const [gridDocs, setGridDocs] = useState<GridDocRecord[]>([]);
   const [sceneDocs, setSceneDocs] = useState<SceneDocRecord[]>([]);
@@ -383,6 +390,33 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({ config, ledgerAp
   useEffect(() => {
     void loadLevels();
   }, [loadLevels]);
+
+  useEffect(() => {
+    if (!navigationTarget || navigationTarget.tabId !== 'levels' || !navigationTarget.key) return;
+    const raw = navigationTarget.key;
+    const underData = raw.replace(/^data\//, '');
+    const sceneMatch = sceneDocs.find(
+      (s) => s.fileRel === underData || s.fileRel === raw || `data/${s.fileRel}` === raw || s.scene.id === raw
+    );
+    if (sceneMatch) {
+      setActiveMapKey(`scene::${sceneMatch.fileRel}`);
+      return;
+    }
+    const gridMatch = gridDocs.find(
+      (g) => g.fileRel === underData || g.fileRel === raw || `data/${g.fileRel}` === raw || g.map.id === raw
+    );
+    if (gridMatch) {
+      setActiveMapKey(`grid::${gridMatch.fileRel}`);
+      return;
+    }
+    const roomMatch = levels.find(
+      (l) => l.path === raw || l.path === underData || l.data.id === raw || raw.endsWith(`/${l.path}`)
+    );
+    if (roomMatch) {
+      setSelectedPath(roomMatch.path);
+      setActiveMapKey(`room::${roomMatch.path}`);
+    }
+  }, [navigationTarget, sceneDocs, gridDocs, levels]);
 
   const activeLevelRec = useMemo(
     () => levels.find((l) => l.path === selectedPath) || levels[0] || null,

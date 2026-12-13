@@ -8,6 +8,8 @@ export interface McpActivityEvent {
   transport: 'http' | 'stdio';
   client?: McpClientSummary;
   toolName?: string;
+  toolArgs?: Record<string, unknown>;
+  isError?: boolean;
   at: string;
 }
 
@@ -162,7 +164,12 @@ export class McpProtocolServer {
   private trackActivity(
     method: string,
     transport: 'http' | 'stdio',
-    extra?: { client?: McpClientSummary; toolName?: string }
+    extra?: {
+      client?: McpClientSummary;
+      toolName?: string;
+      toolArgs?: Record<string, unknown>;
+      isError?: boolean;
+    }
   ): void {
     const nowMs = Date.now();
     const at = new Date(nowMs).toISOString();
@@ -179,8 +186,10 @@ export class McpProtocolServer {
         this.activityListener({
           method,
           transport,
-          ...(extra?.client ? { client: extra.client } : {}),
+          ...(extra?.client ? { client: extra.client } : this.lastClient ? { client: this.lastClient } : {}),
           ...(extra?.toolName ? { toolName: extra.toolName } : {}),
+          ...(extra?.toolArgs ? { toolArgs: extra.toolArgs } : {}),
+          ...(extra?.isError ? { isError: true } : {}),
           at,
         });
       } catch {
@@ -340,7 +349,6 @@ export class McpProtocolServer {
                 error: { code: -32602, message: `Unknown MCP tool: ${name}` },
               };
         }
-        this.trackActivity(method, transport, { toolName: name });
         const toolArgs =
           params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments)
             ? (params.arguments as Record<string, unknown>)
@@ -354,6 +362,12 @@ export class McpProtocolServer {
             content: [{ type: 'text', text: `Tool error (${name}): ${errMsg}` }],
           } satisfies McpToolResult;
         }
+        const isToolError = Boolean((result as McpToolResult | undefined)?.isError);
+        this.trackActivity(method, transport, {
+          toolName: name,
+          toolArgs,
+          ...(isToolError ? { isError: true } : {}),
+        });
       } else if (method === 'resources/list') {
         this.trackActivity(method, transport);
         const resources = await this.listResourcesFn();

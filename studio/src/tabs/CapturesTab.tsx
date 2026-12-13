@@ -196,6 +196,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   ledgerApi,
   bevyApi,
   updateCaptureConfig,
+  navigationTarget,
 }) => {
   const [captures, setCaptures] = useState<CaptureGalleryItem[]>([]);
   const [sessions, setSessions] = useState<CaptureSessionSummary[]>([]);
@@ -208,6 +209,17 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   const [selectedRel, setSelectedRel] = useState<string>('');
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   const [search, setSearch] = useState('');
+
+  useEffect(() => {
+    if (!navigationTarget || navigationTarget.tabId !== 'captures' || !navigationTarget.key) return;
+    const raw = navigationTarget.key.replace(/^docs\/captures\//, '');
+    const match = captures.find((c) => c.rel === raw || c.rel === navigationTarget.key || c.name === raw);
+    if (match) {
+      setFilterMode('all');
+      setSearch('');
+      setSelectedRel(match.rel);
+    }
+  }, [navigationTarget, captures]);
   const [tool, setTool] = useState<StageTool>('crop');
   const [showBoxes, setShowBoxes] = useState(true);
   const [pixelCrisp, setPixelCrisp] = useState(true);

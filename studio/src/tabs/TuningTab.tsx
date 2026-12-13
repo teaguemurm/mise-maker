@@ -480,7 +480,12 @@ const FieldNode: React.FC<FieldNodeProps> = ({
   return null;
 };
 
-export const TuningTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyApi }) => {
+export const TuningTab: React.FC<StudioTabContext> = ({
+  config,
+  ledgerApi,
+  bevyApi,
+  navigationTarget,
+}) => {
   const [files, setFiles] = useState<TuningFileSummary[]>([]);
   const [loadingList, setLoadingList] = useState(true);
   const [selectedRel, setSelectedRel] = useState('');
@@ -521,6 +526,17 @@ export const TuningTab: React.FC<StudioTabContext> = ({ config, ledgerApi, bevyA
   useEffect(() => {
     void loadFiles();
   }, [loadFiles]);
+
+  useEffect(() => {
+    if (!navigationTarget || navigationTarget.tabId !== 'tuning' || !navigationTarget.key || files.length === 0) return;
+    const [rawRel] = navigationTarget.key.split('::');
+    const norm = rawRel.replace(/^data\//, '');
+    const match = files.find((f) => f.rel === norm || f.rel === rawRel || f.name === norm);
+    if (match) {
+      setFileSearch('');
+      setSelectedRel(match.rel);
+    }
+  }, [navigationTarget, files]);
 
   const loadDocument = useCallback(async (rel: string) => {
     if (!rel) {

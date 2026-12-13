@@ -24,6 +24,7 @@ import type {
   RemoveProjectResponse,
   ResetDemoResponse,
   StudioConfig,
+  TabNavigationTarget,
 } from './shared/types.ts';
 import { resolveActiveTabs } from './tabs/registry.ts';
 
@@ -58,7 +59,8 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   updateCaptureConfig,
   updateTabsConfig,
 }) => {
-  const [activeTabId, setActiveTabId] = useState('assets');
+  const [activeTabId, setActiveTabId] = useState('home');
+  const [navigationTarget, setNavigationTarget] = useState<TabNavigationTarget | null>(null);
   const [hotkeysOpen, setHotkeysOpen] = useState(false);
   const [runningAction, setRunningAction] = useState<string | null>(null);
   const [lastToast, setLastToast] = useState<CommandResult | null>(null);
@@ -150,6 +152,17 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
 
   useHotkeys(globalHotkeys, !hotkeysOpen && !modalOpen);
 
+  const handleNavigate = useCallback((tabId: string, targetKey?: string) => {
+    setActiveTabId(tabId);
+    if (targetKey && targetKey.trim()) {
+      setNavigationTarget((prev) => ({
+        tabId,
+        key: targetKey.trim(),
+        nonce: (prev?.nonce ?? 0) + 1,
+      }));
+    }
+  }, []);
+
   const ActiveComponent = activeTab.Component;
 
   return (
@@ -169,7 +182,7 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         onHideTab={(tabId) => {
           const next = (config.tabs || []).filter((id) => id !== tabId);
           void updateTabsConfig(next);
-          if (activeTab.id === tabId) setActiveTabId('assets');
+          if (activeTab.id === tabId) setActiveTabId('home');
         }}
         ledgerApi={ledgerApi}
         bevyApi={bevyApi}
@@ -192,7 +205,7 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         <TabErrorBoundary
           resetKey={`${config.gameDir || config.project}:${activeTab.id}`}
           tabLabel={activeTab.label}
-          onFallback={() => setActiveTabId('assets')}
+          onFallback={() => setActiveTabId('home')}
         >
           <Suspense
             fallback={
@@ -214,6 +227,7 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               config={config}
               ledgerApi={ledgerApi}
               bevyApi={bevyApi}
+              gameProcApi={gameProcApi}
               pipelineApi={pipelineApi}
               customTabsApi={customTabsApi}
               mcpStatusApi={mcpStatusApi}
@@ -222,6 +236,8 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               updateCaptureConfig={updateCaptureConfig}
               updateTabsConfig={updateTabsConfig}
               onSelectTab={setActiveTabId}
+              onNavigate={handleNavigate}
+              navigationTarget={navigationTarget}
             />
           </Suspense>
         </TabErrorBoundary>

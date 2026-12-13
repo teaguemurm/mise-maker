@@ -419,7 +419,13 @@ const AudioPlayerStage: React.FC<{
   );
 };
 
-export const AssetReviewTab: React.FC<StudioTabContext> = ({ config, ledgerApi, pipelineApi, runAction }) => {
+export const AssetReviewTab: React.FC<StudioTabContext> = ({
+  config,
+  ledgerApi,
+  pipelineApi,
+  runAction,
+  navigationTarget,
+}) => {
   const [search, setSearch] = useState('');
   const [modalityFilter, setModalityFilter] = useState<'all' | 'visual' | 'audio' | 'model'>('all');
   const [decodedAudioByKey, setDecodedAudioByKey] = useState<
@@ -444,6 +450,20 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({ config, ledgerApi, 
   const searchRef = useRef<HTMLInputElement | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const ctxMenu = useContextMenu();
+
+  useEffect(() => {
+    if (!navigationTarget || navigationTarget.tabId !== 'assets' || !navigationTarget.key) return;
+    const raw = navigationTarget.key.replace(/^assets\//, '');
+    const match = ledgerApi.items.find(
+      (i) => i.key === navigationTarget.key || i.key === raw || i.rel === raw || i.rel === navigationTarget.key
+    );
+    if (match) {
+      setSearch('');
+      setModalityFilter('all');
+      setStatusFilter('all');
+      setSelectedKey(match.key);
+    }
+  }, [navigationTarget, ledgerApi.items]);
 
   const uploadFiles = useCallback(
     async (files: FileList | File[]) => {

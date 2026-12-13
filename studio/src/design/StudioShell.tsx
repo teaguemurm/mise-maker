@@ -61,6 +61,14 @@ const RailIcon: React.FC<{ id: string }> = ({ id }) => {
     strokeLinecap: 'round' as const,
     strokeLinejoin: 'round' as const,
   };
+  if (id === 'home') {
+    return (
+      <svg {...common}>
+        <path d="M3 10.5L12 3l9 7.5" />
+        <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
+      </svg>
+    );
+  }
   if (id === 'assets') {
     return (
       <svg {...common}>
@@ -447,8 +455,8 @@ export const StudioShell: React.FC<StudioShellProps> = ({
           {primaryTabs.map((tab) => {
             const active = tab.id === activeTabId;
             return (
+              <React.Fragment key={tab.id}>
               <button
-                key={tab.id}
                 data-testid={`rail-tab-${tab.id}`}
                 onClick={() => onSelectTab(tab.id)}
                 onContextMenu={(e) =>
@@ -578,6 +586,19 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                   </span>
                 ) : null}
               </button>
+              {tab.id === 'home' && (
+                <div
+                  aria-hidden="true"
+                  style={{
+                    width: railCollapsed ? 28 : '100%',
+                    height: 1,
+                    background: 'var(--border-subtle)',
+                    margin: '4px 0',
+                    flexShrink: 0,
+                  }}
+                />
+              )}
+              </React.Fragment>
             );
           })}
         </div>

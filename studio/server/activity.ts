@@ -1,0 +1,482 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import type {
+  ActivityActorKind,
+  ProjectActivityEvent,
+  ProjectActivityKind,
+  SuggestedLabHint,
+} from '../src/shared/types.ts';
+import { getAssetCacheRoot, type ResolvedStudioContext } from './config.ts';
+
+const MAX_EVENTS_PER_PROJECT = 80;
+const FILE_COALESCE_WINDOW_MS = 10_000;
+const DUPLICATE_COALESCE_WINDOW_MS = 2_000;
+
+interface PersistedActivityFile {
+  version: 1;
+  lastSeenAt: string | null;
+  events: ProjectActivityEvent[];
+}
+
+function canonicalPathSafe(p: string): string {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
+function projectActivityFilePath(gameDir: string, cacheRoot?: string): string {
+  const root = cacheRoot || getAssetCacheRoot();
+  const hash = crypto.createHash('sha256').update(canonicalPathSafe(gameDir)).digest('hex').slice(0, 16);
+  return path.join(root, 'activity', `${hash}.json`);
+}
+
+function readPersistedFile(filePath: string): PersistedActivityFile {
+  try {
+    if (!fs.existsSync(filePath)) {
+      return { version: 1, lastSeenAt: null, events: [] };
+    }
+    const raw = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as Partial<PersistedActivityFile>;
+    const events = Array.isArray(raw.events) ? raw.events.filter(Boolean) : [];
+    const lastSeenAt = typeof raw.lastSeenAt === 'string' && raw.lastSeenAt.trim() ? raw.lastSeenAt : null;
+    return { version: 1, lastSeenAt, events };
+  } catch {
+    return { version: 1, lastSeenAt: null, events: [] };
+  }
+}
+
+function writePersistedFileAtomic(filePath: string, data: PersistedActivityFile): void {
+  try {
+    const dir = path.dirname(filePath);
+    fs.mkdirSync(dir, { recursive: true });
+    const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf-8');
+    fs.renameSync(tmp, filePath);
+  } catch {
+    // Non-fatal: never break studio APIs if cache dir is unwritable
+  }
+}
+
+export interface RecordActivityInput {
+  kind: ProjectActivityKind;
+  actor: {
+    kind: ActivityActorKind;
+    name: string;
+    transport?: 'http' | 'stdio';
+  };
+  title: string;
+  detail?: string;
+  tabId?: string;
+  targetKey?: string;
+  status?: 'ok' | 'warn' | 'error' | 're-review';
+  meta?: Record<string, string>;
+  at?: string;
+}
+
+export class ProjectActivityStore {
+  private readonly cacheRoot?: string;
+
+  constructor(options?: { cacheRoot?: string }) {
+    this.cacheRoot = options?.cacheRoot;
+  }
+
+  record(gameDir: string, input: RecordActivityInput): ProjectActivityEvent {
+    const filePath = projectActivityFilePath(gameDir, this.cacheRoot);
+    const state = readPersistedFile(filePath);
+    const nowIso = input.at || new Date().toISOString();
+    const nowMs = Date.parse(nowIso) || Date.now();
+
+    const event: ProjectActivityEvent = {
+      id: `act_${nowMs.toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+      at: nowIso,
+      kind: input.kind,
+      actor: {
+        kind: input.actor.kind,
+        name: input.actor.name || (input.actor.kind === 'agent' ? 'Coding Agent' : 'Studio'),
+        ...(input.actor.transport ? { transport: input.actor.transport } : {}),
+      },
+      title: input.title,
+      ...(input.detail ? { detail: input.detail } : {}),
+      ...(input.tabId ? { tabId: input.tabId } : {}),
+      ...(input.targetKey ? { targetKey: input.targetKey } : {}),
+      ...(input.status ? { status: input.status } : {}),
+      ...(input.meta ? { meta: input.meta } : {}),
+    };
+
+    const head = state.events[0];
+    if (head) {
+      const headMs = Date.parse(head.at) || 0;
+      const delta = Math.abs(nowMs - headMs);
+      // Coalesce bursty file-watcher events on the same file
+      if (
+        input.kind === 'file_changed' &&
+        head.kind === 'file_changed' &&
+        head.targetKey &&
+        head.targetKey === event.targetKey &&
+        delta <= FILE_COALESCE_WINDOW_MS
+      ) {
+        state.events[0] = { ...event, id: head.id };
+        writePersistedFileAtomic(filePath, state);
+        return state.events[0];
+      }
+      // Coalesce near-identical events (e.g. stdio HTTP proxy + activity ping)
+      if (
+        head.kind === event.kind &&
+        head.title === event.title &&
+        (head.targetKey || '') === (event.targetKey || '') &&
+        delta <= DUPLICATE_COALESCE_WINDOW_MS
+      ) {
+        state.events[0] = { ...head, ...event, id: head.id };
+        writePersistedFileAtomic(filePath, state);
+        return state.events[0];
+      }
+    }
+
+    state.events.unshift(event);
+    if (state.events.length > MAX_EVENTS_PER_PROJECT) {
+      state.events = state.events.slice(0, MAX_EVENTS_PER_PROJECT);
+    }
+    writePersistedFileAtomic(filePath, state);
+    return event;
+  }
+
+  list(gameDir: string, limit = 40): ProjectActivityEvent[] {
+    const filePath = projectActivityFilePath(gameDir, this.cacheRoot);
+    const state = readPersistedFile(filePath);
+    return state.events.slice(0, Math.max(1, limit));
+  }
+
+  getLastSeenAt(gameDir: string): string | null {
+    const filePath = projectActivityFilePath(gameDir, this.cacheRoot);
+    return readPersistedFile(filePath).lastSeenAt;
+  }
+
+  markSeen(gameDir: string, at?: string): string {
+    const filePath = projectActivityFilePath(gameDir, this.cacheRoot);
+    const state = readPersistedFile(filePath);
+    const ts = at || new Date().toISOString();
+    state.lastSeenAt = ts;
+    writePersistedFileAtomic(filePath, state);
+    return ts;
+  }
+}
+
+export function sectionToTabId(section: string, customTabId?: string): string | undefined {
+  switch (section) {
+    case 'assets':
+      return 'assets';
+    case 'data_reviews':
+      return 'tuning';
+    case 'level_pins':
+    case 'level_entity_reviews':
+    case 'level_general_feedback':
+      return 'levels';
+    case 'capture_reviews':
+    case 'capture_annotation':
+      return 'captures';
+    case 'animation_reviews':
+      return 'sprites';
+    case 'combat_reviews':
+      return 'combat';
+    case 'design_reviews':
+      return 'design';
+    case 'simulation_reviews':
+      return 'simulations';
+    case 'narrative_reviews':
+      return 'narrative';
+    case 'perf_reviews':
+      return 'performance';
+    case 'custom_reviews':
+      return customTabId || undefined;
+    default:
+      return undefined;
+  }
+}
+
+function truncateText(text: string, max = 120): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (clean.length <= max) return clean;
+  return `${clean.slice(0, max - 1)}…`;
+}
+
+export function summarizeMcpToolArgs(toolName: string, args: Record<string, unknown>): string | undefined {
+  if (toolName === 'review_mark_addressed') {
+    const key = typeof args.key === 'string' ? args.key : '';
+    const summary = typeof args.summary === 'string' ? args.summary : '';
+    if (key && summary) return truncateText(`${key} — ${summary}`);
+    return truncateText(summary || key) || undefined;
+  }
+  if (toolName === 'run_studio_action') {
+    return typeof args.action === 'string' ? args.action : undefined;
+  }
+  if (toolName === 'game_control') {
+    return typeof args.action === 'string' ? args.action : undefined;
+  }
+  if (toolName === 'game_data') {
+    const action = typeof args.action === 'string' ? args.action : '';
+    const rel = typeof args.rel === 'string' ? args.rel : '';
+    return [action, rel].filter(Boolean).join(' ') || undefined;
+  }
+  if (toolName === 'review_inspect_capture') {
+    return typeof args.rel === 'string' ? args.rel : undefined;
+  }
+  if (toolName === 'capture_snap') {
+    return typeof args.namePrefix === 'string' ? args.namePrefix : undefined;
+  }
+  if (toolName === 'game_live_rpc') {
+    return typeof args.method === 'string' ? args.method : undefined;
+  }
+  return undefined;
+}
+
+const SKIPPED_NOISY_MCP_TOOLS = new Set([
+  'mise_status',
+  'pipeline_get_rules',
+  'custom_tabs_inspect',
+]);
+
+export function buildMcpToolActivityInput(params: {
+  toolName: string;
+  args?: Record<string, unknown>;
+  toolArgsSummary?: string;
+  actorName: string;
+  transport?: 'http' | 'stdio';
+  isError?: boolean;
+}): RecordActivityInput | null {
+  const { toolName, args = {}, toolArgsSummary, actorName, transport, isError } = params;
+  if (SKIPPED_NOISY_MCP_TOOLS.has(toolName)) return null;
+
+  const actor = {
+    kind: 'agent' as const,
+    name: actorName || 'MCP Agent',
+    ...(transport ? { transport } : {}),
+  };
+
+  if (toolName === 'review_mark_addressed') {
+    const section = typeof args.section === 'string' ? args.section : '';
+    const key = typeof args.key === 'string' ? args.key : '';
+    const summary = typeof args.summary === 'string' ? args.summary : '';
+    const tabId = sectionToTabId(section, typeof args.customTabId === 'string' ? args.customTabId : undefined);
+    return {
+      kind: 'agent_fix',
+      actor,
+      title: key ? `Marked ${key} addressed` : 'Marked review item addressed',
+      detail: truncateText(summary || toolArgsSummary || 'Ready for human verification'),
+      tabId,
+      targetKey: key || undefined,
+      status: isError ? 'error' : 're-review',
+      meta: { toolName },
+    };
+  }
+
+  if (toolName === 'run_studio_action') {
+    const action = typeof args.action === 'string' ? args.action : toolArgsSummary || 'action';
+    const isCheck = action === 'verify' || action === 'parity-audit' || action === 'linter';
+    const actionTitles: Record<string, string> = {
+      verify: 'Ran smoke check and parity audit',
+      'parity-audit': 'Ran world and asset parity audit',
+      linter: 'Ran project linter and tests',
+      simulate: 'Ran simulation suite',
+      benchmark: 'Ran performance benchmark',
+      rescan: 'Rescanned project assets',
+      'capture-views': 'Captured batch screenshots',
+      'ingest-pack': 'Ingested asset pack',
+      'promote-seed': 'Promoted staging asset',
+    };
+    const actionTabs: Record<string, string> = {
+      verify: 'levels',
+      'parity-audit': 'levels',
+      simulate: 'simulations',
+      benchmark: 'performance',
+      rescan: 'assets',
+      'capture-views': 'captures',
+      'ingest-pack': 'assets',
+      'promote-seed': 'assets',
+    };
+    return {
+      kind: isCheck ? 'verify_run' : 'mcp_tool',
+      actor,
+      title: actionTitles[action] || `Ran studio action (${action})`,
+      detail: isError ? 'Action reported an error' : `Executed ${action} via MCP`,
+      tabId: actionTabs[action],
+      status: isError ? 'error' : 'ok',
+      meta: { toolName, action },
+    };
+  }
+
+  if (toolName === 'capture_snap') {
+    return {
+      kind: 'capture_added',
+      actor,
+      title: 'Captured live game screenshot',
+      detail: toolArgsSummary ? `Prefix: ${toolArgsSummary}` : 'Saved to Captures inbox',
+      tabId: 'captures',
+      status: isError ? 'error' : 'ok',
+      meta: { toolName },
+    };
+  }
+
+  if (toolName === 'game_data') {
+    const action = typeof args.action === 'string' ? args.action : '';
+    const rel = typeof args.rel === 'string' ? args.rel : '';
+    if (action === 'list' || action === 'read') return null;
+    return {
+      kind: 'file_changed',
+      actor,
+      title: rel ? `Updated data/${rel}` : 'Updated game data file',
+      detail: toolArgsSummary || 'Saved via MCP game_data',
+      tabId: 'tuning',
+      targetKey: rel || undefined,
+      status: isError ? 'error' : 'ok',
+      meta: { toolName },
+    };
+  }
+
+  if (toolName === 'game_control') {
+    const action = typeof args.action === 'string' ? args.action : toolArgsSummary || '';
+    if (action === 'status' || action === 'logs') return null;
+    return {
+      kind: 'mcp_tool',
+      actor,
+      title: action ? `Game process: ${action}` : 'Controlled game process',
+      detail: 'Triggered via MCP game_control',
+      status: isError ? 'error' : 'ok',
+      meta: { toolName },
+    };
+  }
+
+  if (toolName === 'review_get_queue') {
+    return {
+      kind: 'mcp_tool',
+      actor,
+      title: 'Read open review queue',
+      detail: 'Checked pending human feedback',
+      meta: { toolName },
+    };
+  }
+
+  if (toolName === 'review_inspect_capture') {
+    const rel = typeof args.rel === 'string' ? args.rel : toolArgsSummary;
+    return {
+      kind: 'mcp_tool',
+      actor,
+      title: rel ? `Inspected capture ${rel}` : 'Inspected playtest capture',
+      detail: 'Reviewed screenshot crop and metadata',
+      tabId: 'captures',
+      targetKey: rel || undefined,
+      meta: { toolName },
+    };
+  }
+
+  if (toolName === 'game_live_rpc') {
+    const rpcMethod = typeof args.method === 'string' ? args.method : toolArgsSummary;
+    return {
+      kind: 'mcp_tool',
+      actor,
+      title: rpcMethod ? `Sent live RPC ${rpcMethod}` : 'Sent live game command',
+      detail: 'Live engine bridge',
+      tabId: 'levels',
+      meta: { toolName },
+    };
+  }
+
+  if (toolName === 'simulations_inspect' || toolName === 'performance_inspect') {
+    return {
+      kind: 'mcp_tool',
+      actor,
+      title: toolName === 'simulations_inspect' ? 'Inspected simulation runs' : 'Inspected performance telemetry',
+      tabId: toolName === 'simulations_inspect' ? 'simulations' : 'performance',
+      meta: { toolName },
+    };
+  }
+
+  return null;
+}
+
+function hasAnyMatchingFile(dirPath: string, exts: string[]): string | null {
+  try {
+    if (!fs.existsSync(dirPath)) return null;
+    const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+    for (const ent of entries) {
+      if (ent.name.startsWith('.')) continue;
+      if (ent.isFile() && exts.some((ext) => ent.name.toLowerCase().endsWith(ext))) {
+        return ent.name;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function detectSuggestedLabs(ctx: ResolvedStudioContext): SuggestedLabHint[] {
+  const enabled = new Set(ctx.config.tabs || []);
+  const hints: SuggestedLabHint[] = [];
+  const dataExts = ['.json', '.ron', '.toml', '.yaml', '.yml'];
+
+  if (!enabled.has('narrative')) {
+    for (const sub of ['dialogue', 'narrative', 'quests']) {
+      const found = hasAnyMatchingFile(path.join(ctx.dataDir, sub), ['.json']);
+      if (found) {
+        hints.push({
+          tabId: 'narrative',
+          label: 'Narrative Graph',
+          reason: `Found data/${sub}/${found}`,
+        });
+        break;
+      }
+    }
+  }
+
+  if (!enabled.has('sprites')) {
+    const found = hasAnyMatchingFile(path.join(ctx.dataDir, 'sprites'), dataExts);
+    if (found) {
+      hints.push({
+        tabId: 'sprites',
+        label: '2D Sprite Lab',
+        reason: `Found data/sprites/${found}`,
+      });
+    }
+  }
+
+  if (!enabled.has('combat')) {
+    const combatFound = hasAnyMatchingFile(path.join(ctx.dataDir, 'combat'), dataExts);
+    const movementFound = dataExts
+      .map((ext) => `movement${ext}`)
+      .find((name) => fs.existsSync(path.join(ctx.dataDir, name)));
+    if (combatFound || movementFound) {
+      hints.push({
+        tabId: 'combat',
+        label: 'Action & Feel Lab',
+        reason: combatFound ? `Found data/combat/${combatFound}` : `Found data/${movementFound}`,
+      });
+    }
+  }
+
+  if (!enabled.has('simulations')) {
+    const found = hasAnyMatchingFile(path.join(ctx.gameDir, 'docs', 'simulations'), ['.json']);
+    if (found) {
+      hints.push({
+        tabId: 'simulations',
+        label: 'Simulations',
+        reason: `Found docs/simulations/${found}`,
+      });
+    }
+  }
+
+  if (!enabled.has('design')) {
+    const gddPath = path.join(ctx.gameDir, 'docs', 'GAME_DESIGN.md');
+    const auditPath = path.join(ctx.gameDir, 'docs', 'design_audit.json');
+    if (fs.existsSync(gddPath) || fs.existsSync(auditPath)) {
+      hints.push({
+        tabId: 'design',
+        label: 'Design Audit',
+        reason: fs.existsSync(gddPath) ? 'Found docs/GAME_DESIGN.md' : 'Found docs/design_audit.json',
+      });
+    }
+  }
+
+  return hints;
+}

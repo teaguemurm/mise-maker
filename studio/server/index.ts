@@ -2,6 +2,12 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import {
+  buildMcpToolActivityInput,
+  detectSuggestedLabs,
+  ProjectActivityStore,
+  sectionToTabId,
+} from './activity.ts';
 import { callBevyRemote } from './bevyProxy.ts';
 import {
   archiveCaptureSession,
@@ -17,7 +23,7 @@ import {
   startCaptureSession,
   summarizeCaptureSessions,
 } from './captures.ts';
-import { getChangesSummary } from './changes.ts';
+import { classifyFileTarget, getChangesSummary, getRecentGitCommits } from './changes.ts';
 import { runAllowlistedCommand } from './commands.ts';
 import {
   getApiPort,
@@ -137,6 +143,7 @@ const customTabsWatcher = new CustomTabsWatcher(ctx, () => {
 const designDocsWatcher = new DesignDocsWatcher(ctx);
 const simulationsWatcher = new SimulationsWatcher(ctx);
 const perfWatcher = new PerfWatcher(ctx);
+const activityStore = new ProjectActivityStore();
 const livePerfBuffer = new LivePerfBuffer((payload) => perfWatcher.broadcast(payload));
 if (ctx) {
   livePerfBuffer.setActiveProject(ctx.config.project);
@@ -202,6 +209,17 @@ function rebindDataDirWatcher(nextCtx: ResolvedStudioContext | null): void {
       setTimeout(() => {
         dataChangeTimers.delete(rel);
         broadcastSceneEvent({ type: 'external_file_changed', path: rel, ts: Date.now() });
+        if (nextCtx) {
+          const target = classifyFileTarget(`data/${rel}`);
+          activityStore.record(nextCtx.gameDir, {
+            kind: 'file_changed',
+            actor: { kind: 'agent', name: 'File watcher' },
+            title: `Modified data/${rel}`,
+            detail: target.tabId === 'levels' ? 'Scene file edited on disk' : 'Data file edited on disk',
+            tabId: target.tabId || 'tuning',
+            targetKey: target.targetKey || rel,
+          });
+        }
       }, 220)
     );
   };
@@ -419,6 +437,19 @@ const mcpBackend = new InProcessSidecarBackend({
   apiPort,
 });
 const mcpServer = createMiseMcpServer(mcpBackend);
+mcpServer.setActivityListener((event) => {
+  if (!ctx || event.method !== 'tools/call' || !event.toolName) return;
+  const input = buildMcpToolActivityInput({
+    toolName: event.toolName,
+    args: event.toolArgs,
+    actorName: event.client?.name || 'MCP Agent',
+    transport: event.transport,
+    isError: event.isError,
+  });
+  if (input) {
+    activityStore.record(ctx.gameDir, { ...input, at: event.at });
+  }
+});
 
 if (ctx) {
   try {
@@ -675,10 +706,27 @@ const server = http.createServer(async (req, res) => {
           : undefined;
       const toolName =
         typeof body.toolName === 'string' && body.toolName.trim() ? body.toolName.trim() : undefined;
+      const toolArgsSummary =
+        typeof body.toolArgsSummary === 'string' && body.toolArgsSummary.trim()
+          ? body.toolArgsSummary.trim()
+          : undefined;
+      const isError = Boolean(body.isError);
       mcpServer.recordExternalActivity({
         ...(client ? { client } : {}),
         ...(toolName ? { toolName } : {}),
       });
+      if (ctx && toolName) {
+        const input = buildMcpToolActivityInput({
+          toolName,
+          toolArgsSummary,
+          actorName: client?.name || mcpServer.getConnectionStats(`http://127.0.0.1:${apiPort}/mcp`).lastClient?.name || 'MCP Agent',
+          transport: client?.transport || 'stdio',
+          isError,
+        });
+        if (input) {
+          activityStore.record(ctx.gameDir, input);
+        }
+      }
       res.writeHead(204);
       res.end();
       return;
@@ -907,6 +955,21 @@ const server = http.createServer(async (req, res) => {
     if (method === 'POST' && pathname === '/api/ledger/agent-addressed') {
       const body = (await readJsonBody(req)) as unknown as MarkAddressedPayload;
       const out = markLedgerItemAddressed(activeCtx, cache, body);
+      const stats = mcpServer.getConnectionStats(`http://127.0.0.1:${apiPort}/mcp`);
+      activityStore.record(activeCtx.gameDir, {
+        kind: 'agent_fix',
+        actor: {
+          kind: 'agent',
+          name: stats.lastClient?.name || 'MCP Agent',
+          ...(stats.lastClient?.transport ? { transport: stats.lastClient.transport } : {}),
+        },
+        title: body.key ? `Marked ${body.key} addressed` : 'Marked review item addressed',
+        detail: body.summary || 'Ready for human verification',
+        tabId: sectionToTabId(body.section, body.tabId),
+        targetKey: body.key || undefined,
+        status: 're-review',
+        meta: { toolName: 'review_mark_addressed' },
+      });
       broadcastLedgerUpdate('agent_addressed');
       return sendJson(res, 200, out);
     }
@@ -1292,6 +1355,15 @@ const server = http.createServer(async (req, res) => {
             : undefined,
       });
       captureWatcher.broadcast({ type: 'added_or_updated', rel: ingested.rel, ts: Date.now() });
+      activityStore.record(activeCtx.gameDir, {
+        kind: 'capture_added',
+        actor: { kind: 'system', name: 'Studio' },
+        title: `Captured ${path.basename(ingested.rel)}`,
+        detail: ingested.meta?.level_id ? `Level ${ingested.meta.level_id}` : 'Saved to Captures inbox',
+        tabId: 'captures',
+        targetKey: ingested.rel,
+        status: 'ok',
+      });
       notifyWebCaptureIngested(ingested);
       return sendJson(res, 200, ingested);
     }
@@ -1304,6 +1376,15 @@ const server = http.createServer(async (req, res) => {
       });
       if (result.ok && result.rel) {
         captureWatcher.broadcast({ type: 'added_or_updated', rel: result.rel, ts: Date.now() });
+        activityStore.record(activeCtx.gameDir, {
+          kind: 'capture_added',
+          actor: { kind: 'system', name: 'Studio' },
+          title: `Captured ${path.basename(result.rel)}`,
+          detail: result.meta?.level_id ? `Level ${result.meta.level_id}` : 'Snapped live frame',
+          tabId: 'captures',
+          targetKey: result.rel,
+          status: 'ok',
+        });
       }
       return sendJson(res, result.ok ? 200 : 503, result);
     }
@@ -1368,6 +1449,57 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' && pathname === '/api/changes') {
       const summary = await getChangesSummary(activeCtx, cache);
       return sendJson(res, 200, summary);
+    }
+    if (method === 'GET' && pathname === '/api/overview') {
+      if (cache.items.length === 0) {
+        await rescanAssets(activeCtx, cache);
+      } else {
+        cache.ledger = readLedgerSync(activeCtx.ledgerPath);
+      }
+      const lastSeenAt = activityStore.getLastSeenAt(activeCtx.gameDir);
+      const [changes, recentCommits] = await Promise.all([
+        getChangesSummary(activeCtx, cache),
+        getRecentGitCommits(activeCtx.gameDir, 8, lastSeenAt),
+      ]);
+      const allCaptures = listRichCaptures(activeCtx, cache.ledger, { includeArchived: false });
+      const latestCaptures = allCaptures.slice(0, 3).map((cap) => {
+        const encoded = cap.rel
+          .split('/')
+          .map((seg) => encodeURIComponent(seg))
+          .join('/');
+        return {
+          rel: cap.rel,
+          url: `/api/files/capture/${encoded}?t=${Math.floor(cap.mtimeMs)}`,
+          capturedAt: cap.meta?.captured_at || new Date(cap.mtimeMs).toISOString(),
+          ...(cap.meta?.level_id ? { levelId: cap.meta.level_id } : {}),
+        };
+      });
+      const assetsApproved = cache.items.filter((i) => i.status === 'approved').length;
+      const assetsUnreviewed = cache.items.filter((i) => i.status === 'unreviewed').length;
+      const allDataFiles = listAllTuningFiles(activeCtx);
+      const sceneFiles = allDataFiles.filter((f) => /^(scenes|levels|maps|boards)\//i.test(f.rel));
+      const suggestedLabs = detectSuggestedLabs(activeCtx);
+      return sendJson(res, 200, {
+        changes,
+        recentCommits,
+        activity: activityStore.list(activeCtx.gameDir, 40),
+        latestCaptures,
+        counts: {
+          assetsTotal: cache.items.length,
+          assetsApproved,
+          assetsUnreviewed,
+          dataFiles: allDataFiles.length,
+          scenes: sceneFiles.length,
+          captures: allCaptures.length,
+        },
+        suggestedLabs,
+        lastSeenAt,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+    if (method === 'POST' && pathname === '/api/overview/seen') {
+      const lastSeenAt = activityStore.markSeen(activeCtx.gameDir);
+      return sendJson(res, 200, { ok: true, lastSeenAt });
     }
 
     // Editable Asset Pipeline Config, Provenance & Local Library Scanner
@@ -1712,6 +1844,47 @@ const server = http.createServer(async (req, res) => {
       );
       if (act === 'verify' || act === 'linter') {
         broadcastLedgerUpdate('verify');
+      }
+      if (
+        act === 'verify' ||
+        act === 'parity-audit' ||
+        act === 'linter' ||
+        act === 'simulate' ||
+        act === 'benchmark' ||
+        act === 'ingest-pack' ||
+        act === 'promote-seed' ||
+        act === 'capture-views'
+      ) {
+        const isCheck = act === 'verify' || act === 'parity-audit' || act === 'linter';
+        const titles: Record<string, string> = {
+          verify: result.ok ? 'Smoke check and parity audit passed' : 'Smoke check failed',
+          'parity-audit': result.ok ? 'World and asset parity audit passed' : 'World and asset parity issues found',
+          linter: result.ok ? 'Project checks passed' : 'Project checks failed',
+          simulate: result.ok ? 'Simulation run finished' : 'Simulation run failed',
+          benchmark: result.ok ? 'Performance benchmark finished' : 'Performance benchmark failed',
+          'ingest-pack': result.ok ? 'Ingested asset pack' : 'Asset pack ingest failed',
+          'promote-seed': result.ok ? 'Promoted staging candidate' : 'Promote staging failed',
+          'capture-views': result.ok ? 'Captured batch screenshots' : 'Batch screenshot capture failed',
+        };
+        const tabsByAct: Record<string, string> = {
+          verify: 'levels',
+          'parity-audit': 'levels',
+          simulate: 'simulations',
+          benchmark: 'performance',
+          'ingest-pack': 'assets',
+          'promote-seed': 'assets',
+          'capture-views': 'captures',
+        };
+        activityStore.record(activeCtx.gameDir, {
+          kind: isCheck ? 'verify_run' : 'mcp_tool',
+          actor: { kind: 'system', name: 'Studio' },
+          title: titles[act] || `Action ${act}`,
+          detail: result.ok
+            ? `Exited 0 in ${(result.durationMs / 1000).toFixed(1)}s`
+            : `Exited ${result.exitCode}`,
+          tabId: tabsByAct[act],
+          status: result.ok ? 'ok' : 'error',
+        });
       }
       return sendJson(res, 200, result);
     }

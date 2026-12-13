@@ -596,7 +596,7 @@ export interface GameProcessStatus {
 export interface ChangesSummary {
   isGitRepo: boolean;
   branch: string;
-  files: Array<{ status: string; path: string; bucket: string }>;
+  files: Array<{ status: string; path: string; bucket: string; tabId?: string; targetKey?: string }>;
   diffStat: string;
   ledgerCounts: {
     reReview: number;
@@ -1494,4 +1494,77 @@ export interface McpConnectionStatus {
   lastClient: McpClientSummary | null;
   lastToolCall: { name: string; at: string } | null;
   lastActivityAt: string | null;
+}
+
+export type ActivityActorKind = 'agent' | 'human' | 'system';
+
+export type ProjectActivityKind =
+  | 'agent_fix'
+  | 'mcp_tool'
+  | 'file_changed'
+  | 'verify_run'
+  | 'capture_added';
+
+export interface ProjectActivityEvent {
+  id: string;
+  at: string;
+  kind: ProjectActivityKind;
+  actor: {
+    kind: ActivityActorKind;
+    name: string;
+    transport?: 'http' | 'stdio';
+  };
+  title: string;
+  detail?: string;
+  tabId?: string;
+  targetKey?: string;
+  status?: 'ok' | 'warn' | 'error' | 're-review';
+  meta?: Record<string, string>;
+}
+
+export interface OverviewCommitSummary {
+  sha: string;
+  shortSha: string;
+  author: string;
+  at: string;
+  subject: string;
+  isNew: boolean;
+}
+
+export interface OverviewCapturePreview {
+  rel: string;
+  url: string;
+  capturedAt: string;
+  levelId?: string;
+  label?: string;
+}
+
+export interface SuggestedLabHint {
+  tabId: string;
+  label: string;
+  reason: string;
+}
+
+export interface ProjectOverviewPayload {
+  changes: ChangesSummary;
+  recentCommits: OverviewCommitSummary[];
+  activity: ProjectActivityEvent[];
+  latestCaptures: OverviewCapturePreview[];
+  counts: {
+    assetsTotal: number;
+    assetsApproved: number;
+    assetsUnreviewed: number;
+    dataFiles: number;
+    scenes: number;
+    captures: number;
+  };
+  suggestedLabs: SuggestedLabHint[];
+  lastSeenAt: string | null;
+  updatedAt: string;
+}
+
+export interface TabNavigationTarget {
+  tabId: string;
+  key: string;
+  nonce: number;
 }

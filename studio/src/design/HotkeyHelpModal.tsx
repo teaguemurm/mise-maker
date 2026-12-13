@@ -11,7 +11,8 @@ const SECTIONS = [
   {
     title: 'Navigation',
     rows: [
-      ['1 – 6', 'Switch active workspaces (Assets, Tuning, enabled Labs, Captures)'],
+      ['0', 'Open Project Home (Dailies Feed)'],
+      ['1 – 9', 'Switch active workspaces (Assets, Tuning, World & Scene, Labs, Captures)'],
       [',', 'Open Studio & Asset Settings'],
       ['/', 'Focus search / filter input'],
       ['?', 'Toggle this shortcuts guide'],

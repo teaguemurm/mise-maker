@@ -1,6 +1,7 @@
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { summarizeMcpToolArgs } from './activity.ts';
 import { HttpProxyMcpBackend } from './mcpBackend.ts';
 import { createMiseMcpServer } from './mcpServer.ts';
 
@@ -29,12 +30,18 @@ const mcpServer = createMiseMcpServer(backend);
 function reportStdioActivity(event: {
   client?: { name: string; version?: string; transport: 'http' | 'stdio' };
   toolName?: string;
+  toolArgs?: Record<string, unknown>;
+  isError?: boolean;
 }): void {
   try {
     const parsed = new URL(`${apiUrl}/api/mcp/activity`);
+    const toolArgsSummary =
+      event.toolName && event.toolArgs ? summarizeMcpToolArgs(event.toolName, event.toolArgs) : undefined;
     const payload = JSON.stringify({
       ...(event.client ? { client: event.client } : {}),
       ...(event.toolName ? { toolName: event.toolName } : {}),
+      ...(toolArgsSummary ? { toolArgsSummary } : {}),
+      ...(event.isError ? { isError: true } : {}),
     });
     const req = http.request({
       hostname: parsed.hostname,
