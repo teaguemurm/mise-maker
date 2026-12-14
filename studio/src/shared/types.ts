@@ -21,6 +21,8 @@ export type ReviewStatus =
 
 export type AssetModality = 'visual' | 'audio' | 'model';
 
+export type AssetGitStatus = 'untracked' | 'added' | 'modified' | 'renamed';
+
 export interface PreviousNote {
   status: string;
   tags: string[];
@@ -67,8 +69,11 @@ export interface AssetItem {
   winner_candidate: string | null;
   previous_notes: PreviousNote[];
   updated_at: string;
+  mtimeMs: number;
+  group?: string | null;
   sha256: string;
   git_changed: boolean;
+  git_status?: AssetGitStatus | null;
   ref_count: number;
   refs: string[];
   warnings: string[];

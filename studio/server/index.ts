@@ -124,8 +124,11 @@ import {
   dismissLedgerQueueItem,
   getSystemCapabilities,
   getWaveform,
+  listAssetGroups,
+  manageAssetGroups,
   type DismissQueueItemPayload,
   type LedgerStateCache,
+  type ManageAssetGroupsPayload,
   type PromoteAssetOptionPayload,
   type ProposeAssetOptionsPayload,
   promoteAssetOption,
@@ -1492,6 +1495,27 @@ const server = http.createServer(async (req, res) => {
         optionCount: out.optionCount,
         proposal: out.proposal,
         item: out.item,
+      });
+    }
+
+    if (method === 'GET' && pathname === '/api/assets/groups') {
+      if (cache.items.length === 0) {
+        await rescanAssets(activeCtx, cache);
+      }
+      return sendJson(res, 200, listAssetGroups(cache.items));
+    }
+
+    if (method === 'POST' && pathname === '/api/assets/groups') {
+      const body = (await readJsonBody(req)) as unknown as ManageAssetGroupsPayload;
+      const out = manageAssetGroups(activeCtx, cache, body);
+      broadcastLedgerUpdate('asset_groups');
+      return sendJson(res, 200, {
+        ok: true,
+        groups: out.groups,
+        ungroupedCount: out.ungroupedCount,
+        updatedKeys: out.updatedKeys,
+        ledger: out.ledger,
+        items: out.items,
       });
     }
 

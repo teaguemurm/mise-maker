@@ -1,7 +1,18 @@
 {
   "version": 1,
-  "updated_at": "2026-12-11T08:05:58+00:00",
+  "updated_at": "2026-12-14T16:19:00.130Z",
   "tool_feedback": "",
+  "general_feedback": "",
+  "general_notes": [
+    {
+      "id": "gnote_mxnh9dia_6dea",
+      "scope": "game",
+      "category": "Gameplay",
+      "note": "Constant laser clicking from enemies is annoying. Doesn't need a sound effect",
+      "status": "open",
+      "updated_at": "2026-12-14T16:19:00.130Z"
+    }
+  ],
   "assets": {
     "assets/audio/hit.ogg": {
       "sha256": "f0e982611e97512fee5f777986b67e8b435434b601f94992ec044f7e89fb5acb",
@@ -159,7 +170,6 @@
       "updated_at": "2026-12-10T13:48:42+00:00"
     }
   },
-  "general_feedback": "",
   "animation_reviews": {
     "hero::slash": {
       "status": "edit",

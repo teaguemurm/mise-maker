@@ -9,6 +9,7 @@ import { hasWholeCaptureTask, isArchivedCaptureRel } from '../src/shared/reviewQ
 import type {
   AgentFixMetadata,
   AssetItem,
+  AssetModality,
   AssetProposal,
   AssetProposalOption,
   CaptureAnnotation,
@@ -26,7 +27,7 @@ import type {
 } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import { resolveSafeFile } from './files.ts';
-import { classifyModality, scanAssetsNode } from './nodeAssetScanner.ts';
+import { classifyModality, normalizeAssetGroup, scanAssetsNode } from './nodeAssetScanner.ts';
 import { upsertAssetProvenance } from './pipeline.ts';
 
 const VALID_CUSTOM_TAB_RE = /^[a-z0-9][a-z0-9-_]{0,48}$/;
@@ -238,6 +239,7 @@ export function updateAssetVerdict(
     tags?: string[];
     note?: string;
     target_tier?: string;
+    group?: string | null;
     winner_candidate?: string | null;
   }
 ): ReviewLedger {
@@ -270,6 +272,11 @@ export function updateAssetVerdict(
   if (payload.tags !== undefined) prev.tags = Array.from(new Set(payload.tags.map((t) => t.trim()).filter(Boolean))).sort();
   if (payload.note !== undefined) prev.note = String(payload.note);
   if (payload.target_tier !== undefined) prev.target_tier = String(payload.target_tier);
+  if (payload.group !== undefined) {
+    const nextGroup = normalizeAssetGroup(payload.group);
+    if (nextGroup) prev.group = nextGroup;
+    else delete prev.group;
+  }
   if (payload.winner_candidate !== undefined) prev.winner_candidate = payload.winner_candidate || null;
   prev.updated_at = now;
   ledger.assets[payload.key] = prev;
@@ -282,11 +289,200 @@ export function updateAssetVerdict(
       item.tags = prev.tags as string[];
       item.note = prev.note as string;
       item.target_tier = prev.target_tier as string;
+      if (payload.group !== undefined) {
+        item.group = normalizeAssetGroup(prev.group);
+      }
       item.winner_candidate = (prev.winner_candidate as string | null) ?? null;
       item.updated_at = now;
     }
   }
   return saved;
+}
+
+export interface AssetGroupSummaryItem {
+  name: string;
+  count: number;
+  modalities: AssetModality[];
+  reReviewCount: number;
+  openCount: number;
+}
+
+export function listAssetGroups(items: AssetItem[]): {
+  groups: AssetGroupSummaryItem[];
+  ungroupedCount: number;
+} {
+  const byName = new Map<
+    string,
+    { count: number; modalities: Set<AssetModality>; reReviewCount: number; openCount: number }
+  >();
+  let ungroupedCount = 0;
+
+  for (const it of items) {
+    const grp = normalizeAssetGroup(it.group);
+    if (!grp) {
+      ungroupedCount++;
+      continue;
+    }
+    let rec = byName.get(grp);
+    if (!rec) {
+      rec = { count: 0, modalities: new Set(), reReviewCount: 0, openCount: 0 };
+      byName.set(grp, rec);
+    }
+    rec.count++;
+    rec.modalities.add(it.modality);
+    if (it.status === 're-review') rec.reReviewCount++;
+    else if (it.status === 'edit' || it.status === 'redo') rec.openCount++;
+  }
+
+  const groups: AssetGroupSummaryItem[] = Array.from(byName.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([name, rec]) => ({
+      name,
+      count: rec.count,
+      modalities: Array.from(rec.modalities).sort() as AssetModality[],
+      reReviewCount: rec.reReviewCount,
+      openCount: rec.openCount,
+    }));
+
+  return { groups, ungroupedCount };
+}
+
+export type ManageAssetGroupsPayload =
+  | { action: 'assign'; keys: string[]; group: string | null }
+  | { action: 'rename'; fromGroup: string; toGroup: string }
+  | { action: 'ungroup'; group: string };
+
+function normalizeAssetLedgerKey(raw: string): string {
+  const cleaned = String(raw || '')
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\/+/, '');
+  if (!cleaned || cleaned.includes('\0') || cleaned.split('/').some((seg) => seg === '..' || seg === '.')) {
+    throw Object.assign(new Error(`Invalid asset key: '${raw}'`), { statusCode: 400 });
+  }
+  return cleaned.startsWith('assets/') ? cleaned : `assets/${cleaned}`;
+}
+
+export function manageAssetGroups(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  payload: ManageAssetGroupsPayload
+): {
+  ledger: ReviewLedger;
+  items: AssetItem[];
+  groups: AssetGroupSummaryItem[];
+  ungroupedCount: number;
+  updatedKeys: string[];
+} {
+  let ledger = readLedgerSync(ctx.ledgerPath);
+  if (cache.items.length === 0) {
+    const scanned = scanAssetsNode(ctx);
+    ledger = scanned.ledger;
+    cache.ledger = scanned.ledger;
+    cache.items = scanned.items;
+  }
+
+  const now = new Date().toISOString();
+  const updatedKeys: string[] = [];
+
+  if (payload.action === 'assign') {
+    const rawKeys = Array.isArray(payload.keys) ? payload.keys : [];
+    const normalizedKeys = Array.from(new Set(rawKeys.map(normalizeAssetLedgerKey)));
+    if (normalizedKeys.length === 0) {
+      throw Object.assign(new Error('Missing asset keys to assign'), { statusCode: 400 });
+    }
+
+    // Auto-scan if any requested key exists on disk under assets/ but is not yet in ledger
+    const missingFromLedger = normalizedKeys.some((k) => !(k in ledger.assets));
+    if (missingFromLedger) {
+      const scanned = scanAssetsNode(ctx);
+      ledger = scanned.ledger;
+      cache.ledger = scanned.ledger;
+      cache.items = scanned.items;
+    }
+
+    for (const k of normalizedKeys) {
+      if (!(k in ledger.assets)) {
+        throw Object.assign(new Error(`Asset key not found in ledger: ${k}`), { statusCode: 404 });
+      }
+    }
+
+    const nextGroup = normalizeAssetGroup(payload.group);
+    for (const k of normalizedKeys) {
+      const entry = ledger.assets[k];
+      if (nextGroup) entry.group = nextGroup;
+      else delete entry.group;
+      entry.updated_at = now;
+      updatedKeys.push(k);
+    }
+
+    const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+    cache.ledger = saved;
+    const keySet = new Set(updatedKeys);
+    for (const item of cache.items) {
+      if (keySet.has(item.key)) {
+        item.group = nextGroup;
+        item.updated_at = now;
+      }
+    }
+    const summary = listAssetGroups(cache.items);
+    return { ledger: saved, items: cache.items, ...summary, updatedKeys };
+  }
+
+  if (payload.action === 'rename') {
+    const fromNorm = normalizeAssetGroup(payload.fromGroup);
+    const toNorm = normalizeAssetGroup(payload.toGroup);
+    if (!fromNorm || !toNorm) {
+      throw Object.assign(new Error('Both fromGroup and toGroup are required'), { statusCode: 400 });
+    }
+    for (const [k, entry] of Object.entries(ledger.assets || {})) {
+      if (normalizeAssetGroup(entry?.group) === fromNorm) {
+        entry.group = toNorm;
+        entry.updated_at = now;
+        updatedKeys.push(k);
+      }
+    }
+    const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+    cache.ledger = saved;
+    const keySet = new Set(updatedKeys);
+    for (const item of cache.items) {
+      if (keySet.has(item.key)) {
+        item.group = toNorm;
+        item.updated_at = now;
+      }
+    }
+    const summary = listAssetGroups(cache.items);
+    return { ledger: saved, items: cache.items, ...summary, updatedKeys };
+  }
+
+  if (payload.action === 'ungroup') {
+    const targetNorm = normalizeAssetGroup(payload.group);
+    if (!targetNorm) {
+      throw Object.assign(new Error('Missing group name to ungroup'), { statusCode: 400 });
+    }
+    for (const [k, entry] of Object.entries(ledger.assets || {})) {
+      if (normalizeAssetGroup(entry?.group) === targetNorm) {
+        delete entry.group;
+        entry.updated_at = now;
+        updatedKeys.push(k);
+      }
+    }
+    const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+    cache.ledger = saved;
+    const keySet = new Set(updatedKeys);
+    for (const item of cache.items) {
+      if (keySet.has(item.key)) {
+        item.group = null;
+        item.updated_at = now;
+      }
+    }
+    const summary = listAssetGroups(cache.items);
+    return { ledger: saved, items: cache.items, ...summary, updatedKeys };
+  }
+
+  throw Object.assign(new Error('Unsupported group action (expected assign | rename | ungroup)'), {
+    statusCode: 400,
+  });
 }
 
 export function updateSectionVerdict(
@@ -890,6 +1086,7 @@ export interface OpenReviewQueueResult {
       key: string;
       status: string;
       modality?: string;
+      group?: string;
       tags: string[];
       note: string;
       target_tier?: string;
@@ -995,10 +1192,12 @@ export function buildOpenReviewQueue(
               label: String(o.label || o.candidateRel),
             }))
         : undefined;
+      const group = normalizeAssetGroup(raw?.group);
       openAssets.push({
         key,
         status,
         modality: typeof raw?.modality === 'string' ? raw.modality : undefined,
+        ...(group ? { group } : {}),
         tags: Array.isArray(raw?.tags) ? (raw.tags as string[]) : [],
         note,
         target_tier: typeof raw?.target_tier === 'string' ? raw.target_tier : undefined,
@@ -1212,12 +1411,19 @@ export function markLedgerItemAddressed(
     addressed_at: now,
   };
 
-  const ledger = readLedgerSync(ctx.ledgerPath);
+  let ledger = readLedgerSync(ctx.ledgerPath);
   const rawSec = String(payload.section || '').trim();
   let updated: Record<string, unknown> = {};
 
   if (rawSec === 'assets') {
-    const prev = ledger.assets[key];
+    let resolvedKey = key in ledger.assets ? key : normalizeAssetLedgerKey(key);
+    if (!(resolvedKey in ledger.assets)) {
+      const scanned = scanAssetsNode(ctx);
+      ledger = scanned.ledger;
+      cache.ledger = scanned.ledger;
+      cache.items = scanned.items;
+    }
+    const prev = ledger.assets[resolvedKey];
     if (!prev) {
       throw Object.assign(new Error(`Asset key not found in ledger: ${key}`), { statusCode: 404 });
     }
@@ -1229,10 +1435,10 @@ export function markLedgerItemAddressed(
     prev.status = nextStatus;
     prev.agent_fix = agentFix;
     prev.updated_at = now;
-    ledger.assets[key] = prev;
-    updated = { section: 'assets', key, status: nextStatus, agent_fix: agentFix };
+    ledger.assets[resolvedKey] = prev;
+    updated = { section: 'assets', key: resolvedKey, status: nextStatus, agent_fix: agentFix };
     for (const item of cache.items) {
-      if (item.key === key) {
+      if (item.key === resolvedKey) {
         item.status = nextStatus as ReviewStatus;
         item.updated_at = now;
       }
@@ -1341,6 +1547,7 @@ export function markLedgerItemAddressed(
 export interface ProposeAssetOptionsPayload {
   targetRel: string;
   summary: string;
+  group?: string | null;
   options: Array<{
     candidateRel: string;
     label?: string;
@@ -1511,6 +1718,11 @@ export async function proposeAssetOptions(
   prev.status = 're-review';
   prev.proposal = proposal;
   prev.agent_fix = agentFix;
+  if (payload.group !== undefined) {
+    const nextGroup = normalizeAssetGroup(payload.group);
+    if (nextGroup) prev.group = nextGroup;
+    else delete prev.group;
+  }
   prev.previous_notes = prevNotes;
   prev.updated_at = now;
   ledger.assets[key] = prev;

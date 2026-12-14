@@ -48,6 +48,7 @@ Defined by `ReviewLedger` in [`studio/src/shared/types.ts`](../../studio/src/sha
 
 - **Top-level metadata:** `version`, `updated_at`, `last_verify?` (`{ ok, ran_at, command, summary }`), `general_notes[]` (`GeneralFeedbackNote`), legacy `general_feedback`, `tool_feedback`.
 - **All 16 review sections:** Registered canonically in `LEDGER_ALL_SECTIONS` — see [Capabilities Reference](capabilities.md#review-ledger-sections-docsreview_ledgerjson).
+- **Asset metadata (`assets[key]`):** Stores `sha256`, `modality`, `status`, `tags`, `note`, `target_tier`, optional virtual `group` (e.g. `"GunSFX"`), `winner_candidate`, `previous_notes`, optional `proposal`, and `updated_at`.
 - **Verdict statuses:** `"unreviewed" | "approved" | "edit" | "redo" | "re-review" | "deferred"`.
 - **Agent fix record (`agent_fix`):** `{ summary: string, verification_capture?: string, addressed_at: string }`.
 

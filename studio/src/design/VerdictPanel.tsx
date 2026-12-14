@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { formatReviewStatus } from '../shared/reviewLabels.ts';
 import type { AgentFixMetadata, AssetModality, PreviousNote, ReviewStatus } from '../shared/types.ts';
 import { AgentFixBanner } from './AgentFixBanner.tsx';
@@ -67,6 +67,9 @@ export interface VerdictPanelProps {
   /** Alias for tagsOverride (used by custom tabs) */
   tagSuggestions?: string[];
   showTargetTier?: boolean;
+  group?: string | null;
+  availableGroups?: Array<{ name: string; count: number }>;
+  onGroupChange?: (group: string | null) => void;
   previousNotes?: PreviousNote[];
   agentFix?: AgentFixMetadata;
   /** Suppress the default AgentFixBanner (e.g., when a custom proposal panel renders in topSlot). */
@@ -101,6 +104,9 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
   tagsOverride,
   tagSuggestions,
   showTargetTier = true,
+  group,
+  availableGroups = [],
+  onGroupChange,
   previousNotes = [],
   agentFix,
   hideAgentFixBanner = false,
@@ -114,6 +120,8 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
 }) => {
   const internalNoteRef = useRef<HTMLTextAreaElement | null>(null);
   const resolvedNoteRef = noteInputRef || internalNoteRef;
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const [newGroupDraft, setNewGroupDraft] = useState('');
 
   const focusNotes = () => {
     window.requestAnimationFrame(() => {
@@ -235,6 +243,88 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
             ))}
           </select>
         </label>
+      )}
+
+      {/* Asset Group Assignment */}
+      {onGroupChange && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+            <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 500 }}>
+              Asset Group
+            </span>
+            <button
+              type="button"
+              data-testid="verdict-new-group-btn"
+              className="ghost"
+              onClick={() => {
+                setCreatingGroup((v) => !v);
+                setNewGroupDraft('');
+              }}
+              style={{ padding: '1px 6px', fontSize: 11, color: 'var(--accent-text)' }}
+            >
+              {creatingGroup ? 'Cancel' : '+ New group'}
+            </button>
+          </div>
+          {creatingGroup ? (
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input
+                type="text"
+                data-testid="verdict-new-group-input"
+                autoFocus
+                value={newGroupDraft}
+                onChange={(e) => setNewGroupDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const trimmed = newGroupDraft.trim();
+                    if (trimmed) {
+                      onGroupChange(trimmed);
+                      setCreatingGroup(false);
+                      setNewGroupDraft('');
+                    }
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setCreatingGroup(false);
+                    setNewGroupDraft('');
+                  }
+                }}
+                placeholder="e.g. GunSFX, Character Models"
+                style={{ flex: 1, minWidth: 0 }}
+              />
+              <button
+                type="button"
+                data-testid="verdict-new-group-save"
+                className="primary"
+                onClick={() => {
+                  const trimmed = newGroupDraft.trim();
+                  if (!trimmed) return;
+                  onGroupChange(trimmed);
+                  setCreatingGroup(false);
+                  setNewGroupDraft('');
+                }}
+                style={{ padding: '4px 10px', fontSize: 11.5 }}
+              >
+                Add
+              </button>
+            </div>
+          ) : (
+            <select
+              data-testid="verdict-group-select"
+              value={group || ''}
+              onChange={(e) => onGroupChange(e.target.value || null)}
+            >
+              <option value="">Ungrouped</option>
+              {availableGroups.map((g) => (
+                <option key={g.name} value={g.name}>
+                  {g.name} ({g.count})
+                </option>
+              ))}
+              {group && !availableGroups.some((g) => g.name === group) && (
+                <option value={group}>{group}</option>
+              )}
+            </select>
+          )}
+        </div>
       )}
 
       {/* Quick Issue Tags */}

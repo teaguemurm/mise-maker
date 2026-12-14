@@ -650,3 +650,126 @@ test('MCP asset_propose_options stages options for existing & new assets and exp
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('MCP asset_groups organizes assets, sorts by date, and review_mark_addressed auto-scans brand-new canonical files', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-mcp-groups-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'assets', 'audio'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'assets', 'sprites'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'docs', 'captures'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'studio.config.json'),
+      JSON.stringify({
+        project: 'mcp-groups-test',
+        title: 'MCP Groups Test',
+        genre: '2d-action',
+        assetsDir: 'assets',
+        dataDir: 'data',
+        capturesDir: 'docs/captures',
+        ledgerPath: 'docs/review_ledger.json',
+        tabs: ['assets', 'tuning'],
+        dataFormat: 'json',
+      }),
+      'utf-8'
+    );
+    const tinyPng = Buffer.from(TINY_PNG_BASE64, 'base64');
+    const oldWav = path.join(dir, 'assets', 'audio', 'old_step.wav');
+    const heroPng = path.join(dir, 'assets', 'sprites', 'hero.png');
+    fs.writeFileSync(oldWav, Buffer.from('RIFF....WAVE'));
+    fs.writeFileSync(heroPng, tinyPng);
+    const tOld = new Date(Date.now() - 120_000);
+    fs.utimesSync(oldWav, tOld, tOld);
+
+    const { server: mcp } = makeInProcessMcp(dir);
+
+    // 1. Write a brand-new canonical asset straight to assets/ AFTER server init (no manual rescan)
+    const gunWav = path.join(dir, 'assets', 'audio', 'rifle_shot.wav');
+    fs.writeFileSync(gunWav, Buffer.from('RIFF....WAVE'));
+
+    // 2. Assign group via asset_groups (auto-scans new file) and mark addressed -> transitions unreviewed to re-review
+    const assignResp = (await mcp.handleMessage(
+      {
+        jsonrpc: '2.0',
+        id: 20,
+        method: 'tools/call',
+        params: {
+          name: 'asset_groups',
+          arguments: {
+            action: 'assign',
+            keys: ['assets/audio/rifle_shot.wav', 'audio/old_step.wav'],
+            group: 'GunSFX',
+          },
+        },
+      },
+      'http'
+    )) as { result: { content: Array<{ text: string }> } };
+    const assignParsed = JSON.parse(assignResp.result.content[0].text);
+    assert.equal(assignParsed.ok, true);
+    assert.equal(assignParsed.groups[0].name, 'GunSFX');
+    assert.equal(assignParsed.groups[0].count, 2);
+
+    const addrResp = (await mcp.handleMessage(
+      {
+        jsonrpc: '2.0',
+        id: 21,
+        method: 'tools/call',
+        params: {
+          name: 'review_mark_addressed',
+          arguments: {
+            section: 'assets',
+            key: 'assets/audio/rifle_shot.wav',
+            summary: 'Added punchy rifle shot foley.',
+          },
+        },
+      },
+      'http'
+    )) as { result: { content: Array<{ text: string }> } };
+    const addrParsed = JSON.parse(addrResp.result.content[0].text);
+    assert.equal(addrParsed.updated.status, 're-review');
+
+    // 3. List sorted by date_desc and verify rifle_shot.wav is first
+    const listResp = (await mcp.handleMessage(
+      {
+        jsonrpc: '2.0',
+        id: 22,
+        method: 'tools/call',
+        params: {
+          name: 'asset_groups',
+          arguments: { action: 'list', group: 'GunSFX', sort: 'date_desc' },
+        },
+      },
+      'http'
+    )) as { result: { content: Array<{ text: string }> } };
+    const listed = JSON.parse(listResp.result.content[0].text);
+    assert.equal(listed.matchedCount, 2);
+    assert.equal(listed.assets[0].key, 'assets/audio/rifle_shot.wav');
+    assert.equal(listed.assets[0].status, 're-review');
+    assert.equal(listed.assets[1].key, 'assets/audio/old_step.wav');
+
+    // 4. Rename group via MCP and verify offline HttpProxyMcpBackend fallback
+    const renameResp = (await mcp.handleMessage(
+      {
+        jsonrpc: '2.0',
+        id: 23,
+        method: 'tools/call',
+        params: {
+          name: 'asset_groups',
+          arguments: { action: 'rename', fromGroup: 'GunSFX', toGroup: 'Weapon SFX' },
+        },
+      },
+      'http'
+    )) as { result: { content: Array<{ text: string }> } };
+    const renamed = JSON.parse(renameResp.result.content[0].text);
+    assert.equal(renamed.groups[0].name, 'Weapon SFX');
+
+    const offlineBackend = new HttpProxyMcpBackend({
+      apiUrl: 'http://127.0.0.1:1',
+      gameDir: dir,
+    });
+    const offlineListed = await offlineBackend.listAssetsAndGroups({ group: 'Weapon SFX' });
+    assert.equal(offlineListed.matchedCount, 2);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

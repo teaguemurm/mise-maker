@@ -52,8 +52,15 @@ export interface ReviewLedgerApi {
     tags?: string[];
     note?: string;
     target_tier?: string;
+    group?: string | null;
     winner_candidate?: string | null;
   }) => Promise<void>;
+  manageAssetGroups: (
+    payload:
+      | { action: 'assign'; keys: string[]; group: string | null }
+      | { action: 'rename'; fromGroup: string; toGroup: string }
+      | { action: 'ungroup'; group: string }
+  ) => Promise<void>;
   promoteAssetOption: (payload: {
     key?: string;
     candidateRel: string;
@@ -247,6 +254,7 @@ export function useReviewLedger(): ReviewLedgerApi {
       tags?: string[];
       note?: string;
       target_tier?: string;
+      group?: string | null;
       winner_candidate?: string | null;
     }) => {
       // Optimistic local update
@@ -259,6 +267,10 @@ export function useReviewLedger(): ReviewLedgerApi {
                 tags: payload.tags ?? it.tags,
                 note: payload.note ?? it.note,
                 target_tier: payload.target_tier ?? it.target_tier,
+                group:
+                  payload.group !== undefined
+                    ? payload.group?.trim() || null
+                    : it.group,
                 winner_candidate:
                   payload.winner_candidate !== undefined
                     ? payload.winner_candidate
@@ -276,6 +288,28 @@ export function useReviewLedger(): ReviewLedgerApi {
         const data = (await resp.json()) as { ledger: ReviewLedger };
         setLedger(data.ledger);
       }
+    },
+    []
+  );
+
+  const manageAssetGroups = useCallback(
+    async (
+      payload:
+        | { action: 'assign'; keys: string[]; group: string | null }
+        | { action: 'rename'; fromGroup: string; toGroup: string }
+        | { action: 'ungroup'; group: string }
+    ) => {
+      const resp = await fetch('/api/assets/groups', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!resp.ok) {
+        throw new Error((await resp.text()) || `Group update failed (${resp.status})`);
+      }
+      const data = (await resp.json()) as { ledger?: ReviewLedger; items?: AssetItem[] };
+      if (data.ledger) setLedger(data.ledger);
+      if (data.items) setItems(data.items);
     },
     []
   );
@@ -609,6 +643,7 @@ export function useReviewLedger(): ReviewLedgerApi {
       lines.push('|---|---|---|---|---|---|');
       for (const it of queuedAssets) {
         const note = [
+          it.group ? `[Group: ${it.group}]` : '',
           it.winner_candidate ? `[Winner: ${it.winner_candidate}]` : '',
           it.note || '—',
         ]
@@ -1022,6 +1057,7 @@ export function useReviewLedger(): ReviewLedgerApi {
     refresh,
     rescan,
     setAssetVerdict,
+    manageAssetGroups,
     promoteAssetOption,
     setAnimationVerdict,
     setCombatVerdict,

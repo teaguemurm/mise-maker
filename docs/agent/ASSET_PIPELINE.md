@@ -70,16 +70,18 @@ When you set up a generator for a project, update `pipeline.config.json` → `ta
 
 ---
 
-## 4. Review Gate, Staging & Revision Contract
+## 4. Review Gate, Staging, Grouping & Revision Contract
 
 1. **In-Place Replacement:** Always overwrite the canonical path under `assets/` when revising an asset (never append `_v2` / `_final`). Mise Maker hashes every file with SHA-256 and automatically transitions modified `redo` / `edit` items to **`re-review`** while preserving `previous_notes`.
-2. **Multi-Option Proposals (`assets/_staging/` + MCP `asset_propose_options`):** When pitching multiple visual, 3D, or audio takes for A/B/C selection (either replacing an existing asset or proposing a **brand-new** asset slot not yet in `assets/`):
+2. **Brand-New Canonical Assets Written Straight to `assets/`:** When you write a single finished file straight to `assets/<rel>` (without multi-option `_staging/`), Mise Maker's scanner indexes it as **`unreviewed`** (`New`, alongside any pre-existing unreviewed pack files, though `git_changed: true` flags uncommitted/untracked files). To promote a newly created asset into the human's **`To Verify`** (`re-review`) queue with a summary of what you added, call **`review_mark_addressed({ section: "assets", key: "assets/<rel>", summary: "..." })`** (which auto-scans the file if needed and transitions `unreviewed` → `re-review`).
+3. **Multi-Option Proposals (`assets/_staging/` + MCP `asset_propose_options`):** When pitching multiple visual, 3D, or audio takes for A/B/C selection (either replacing an existing asset or proposing a **brand-new** asset slot not yet in `assets/`):
    - Stage candidate files under `assets/_staging/` (e.g. `assets/_staging/sprites/hero_c1.png`, `assets/_staging/sprites/hero_c2.png`).
-   - Call MCP **`asset_propose_options`** with `targetRel` (canonical path relative to `assets/`), `summary`, and `options: [{ candidateRel, label, note?, source?, provenance? }]`.
+   - Call MCP **`asset_propose_options`** with `targetRel` (canonical path relative to `assets/`), `summary`, optional `group` (e.g. `"Character Models"`), and `options: [{ candidateRel, label, note?, source?, provenance? }]`.
    - Mise Maker presents all options side-by-side in the **Assets** Contact Sheet Grid & Focus view (`Compare Grid` / `Focus`, `Compare Current`, `1`–`9` hotkeys). When the user picks a winner, Mise Maker promotes it into canonical `assets/<targetRel>`, merges optional `provenance` into `assets/provenance.json`, cleans up staging copies when enabled, and marks it approved.
    - Without MCP, saving files as `assets/_staging/<canonical_stem>_c1.<ext>` / `_c2.<ext>` / `_seed1.<ext>` continues to auto-group under matching canonical assets.
-3. **Preserve Raw Originals (Recommended):** Keep high-res un-pixelized PNGs or un-mastered WAVs in a gitignored cache (e.g. `~/.cache/mise-maker-assets/raw/<project>/` or `<game-dir>/.cache/raw/`) so **Re-Finish / Cutout** and audio re-EQ never suffer generational loss.
-4. **Feedback-for-Agent Semantics:** Never paste raw user review notes (e.g. *"too noisy, remove the glow"*) verbatim into generative prompts—translate critiques into positive physical descriptions, style references, or finishing parameter adjustments.
+4. **Logical Asset Grouping (`asset_groups`):** Use MCP **`asset_groups`** (`list`, `assign`, `rename`, `ungroup`) to organize assets into logical virtual groups (e.g., `"GunSFX"`, `"Character Models"`, `"Enemies"`) persisted in `docs/review_ledger.json` without moving files on disk or breaking game asset paths.
+5. **Preserve Raw Originals (Recommended):** Keep high-res un-pixelized PNGs or un-mastered WAVs in a gitignored cache (e.g. `~/.cache/mise-maker-assets/raw/<project>/` or `<game-dir>/.cache/raw/`) so **Re-Finish / Cutout** and audio re-EQ never suffer generational loss.
+6. **Feedback-for-Agent Semantics:** Never paste raw user review notes (e.g. *"too noisy, remove the glow"*) verbatim into generative prompts—translate critiques into positive physical descriptions, style references, or finishing parameter adjustments.
 
 ---
 

@@ -12,6 +12,79 @@ import { formatReviewStatus } from '../shared/reviewLabels.ts';
 import type { AssetItem, ReviewStatus, StagingCandidate } from '../shared/types.ts';
 import type { StudioTabContext } from './registry.ts';
 
+type AssetSortBy = 'date' | 'name' | 'type' | 'status' | 'size';
+type AssetSortDir = 'asc' | 'desc';
+type AssetGroupBy = 'group' | 'folder' | 'type' | 'status' | 'none';
+
+interface AssetsViewPrefs {
+  sortBy: AssetSortBy;
+  sortDir: AssetSortDir;
+  groupBy: AssetGroupBy;
+  collapsedGroups: string[];
+}
+
+const STATUS_PRIORITY: Record<ReviewStatus, number> = {
+  're-review': 0,
+  redo: 1,
+  edit: 2,
+  unreviewed: 3,
+  deferred: 4,
+  approved: 5,
+};
+
+function loadAssetsPrefs(projectKey: string): AssetsViewPrefs {
+  try {
+    const raw = window.localStorage.getItem(`mise-assets-prefs:${projectKey}`);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<AssetsViewPrefs>;
+      const sortBy: AssetSortBy =
+        parsed.sortBy === 'date' ||
+        parsed.sortBy === 'name' ||
+        parsed.sortBy === 'type' ||
+        parsed.sortBy === 'status' ||
+        parsed.sortBy === 'size'
+          ? parsed.sortBy
+          : 'date';
+      const sortDir: AssetSortDir = parsed.sortDir === 'asc' || parsed.sortDir === 'desc' ? parsed.sortDir : 'desc';
+      const groupBy: AssetGroupBy =
+        parsed.groupBy === 'group' ||
+        parsed.groupBy === 'folder' ||
+        parsed.groupBy === 'type' ||
+        parsed.groupBy === 'status' ||
+        parsed.groupBy === 'none'
+          ? parsed.groupBy
+          : 'group';
+      const collapsedGroups = Array.isArray(parsed.collapsedGroups)
+        ? parsed.collapsedGroups.filter((g): g is string => typeof g === 'string')
+        : [];
+      return { sortBy, sortDir, groupBy, collapsedGroups };
+    }
+  } catch {
+    // ignore storage failures
+  }
+  return { sortBy: 'date', sortDir: 'desc', groupBy: 'group', collapsedGroups: [] };
+}
+
+function formatAssetAge(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return '—';
+  const diff = Math.max(0, Date.now() - ms);
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(ms).toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+function formatAssetBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} B`;
+}
+
 const Model3DPreview = React.lazy(() =>
   import('../design/Model3DPreview.tsx').then((m) => ({ default: m.Model3DPreview }))
 );
@@ -382,6 +455,20 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
   const [statusFilter, setStatusFilter] = useState<
     'all' | 'options' | 're-review' | 'agent' | 'unreviewed' | 'approved'
   >('all');
+  const [gitOnly, setGitOnly] = useState(false);
+  const initialPrefs = useMemo(() => loadAssetsPrefs(config.project), [config.project]);
+  const [sortBy, setSortBy] = useState<AssetSortBy>(initialPrefs.sortBy);
+  const [sortDir, setSortDir] = useState<AssetSortDir>(initialPrefs.sortDir);
+  const [groupBy, setGroupBy] = useState<AssetGroupBy>(initialPrefs.groupBy);
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set(initialPrefs.collapsedGroups));
+  const [selectMode, setSelectMode] = useState(false);
+  const [checkedKeys, setCheckedKeys] = useState<Set<string>>(() => new Set());
+  const [groupDialog, setGroupDialog] = useState<
+    | { mode: 'create'; keys: string[] }
+    | { mode: 'rename'; fromGroup: string }
+    | null
+  >(null);
+  const [groupDialogInput, setGroupDialogInput] = useState('');
   const [selectedKey, setSelectedKey] = useState<string>('');
   const [optionsViewMode, setOptionsViewMode] = useState<'grid' | 'focus'>('grid');
   const [activeOptionIdx, setActiveOptionIdx] = useState<number>(0);
@@ -404,6 +491,30 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
   const ctxMenu = useContextMenu();
 
   useEffect(() => {
+    const loaded = loadAssetsPrefs(config.project);
+    setSortBy(loaded.sortBy);
+    setSortDir(loaded.sortDir);
+    setGroupBy(loaded.groupBy);
+    setCollapsedGroups(new Set(loaded.collapsedGroups));
+    setCheckedKeys(new Set());
+    setSelectMode(false);
+  }, [config.project]);
+
+  useEffect(() => {
+    try {
+      const payload: AssetsViewPrefs = {
+        sortBy,
+        sortDir,
+        groupBy,
+        collapsedGroups: Array.from(collapsedGroups),
+      };
+      window.localStorage.setItem(`mise-assets-prefs:${config.project}`, JSON.stringify(payload));
+    } catch {
+      // ignore storage failures
+    }
+  }, [config.project, sortBy, sortDir, groupBy, collapsedGroups]);
+
+  useEffect(() => {
     if (!navigationTarget || navigationTarget.tabId !== 'assets' || !navigationTarget.key) return;
     const raw = navigationTarget.key.replace(/^assets\//, '');
     const match = ledgerApi.items.find(
@@ -413,6 +524,7 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
       setSearch('');
       setModalityFilter('all');
       setStatusFilter('all');
+      setGitOnly(false);
       setSelectedKey(match.key);
     }
   }, [navigationTarget, ledgerApi.items]);
@@ -469,19 +581,99 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
     }
   }, []);
 
+  const availableGroups = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const it of ledgerApi.items) {
+      const grp = it.group?.trim();
+      if (grp) counts.set(grp, (counts.get(grp) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([name, count]) => ({ name, count }));
+  }, [ledgerApi.items]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return ledgerApi.items.filter((it) => {
+    const list = ledgerApi.items.filter((it) => {
       if (modalityFilter !== 'all' && it.modality !== modalityFilter) return false;
+      if (gitOnly && !it.git_changed) return false;
       if (statusFilter === 'options' && !(it.candidates && it.candidates.length > 0)) return false;
       if (statusFilter === 're-review' && it.status !== 're-review') return false;
       if (statusFilter === 'agent' && it.status !== 'redo' && it.status !== 'edit') return false;
       if (statusFilter === 'unreviewed' && it.status !== 'unreviewed') return false;
       if (statusFilter === 'approved' && it.status !== 'approved') return false;
-      if (q && !it.key.toLowerCase().includes(q) && !it.tags.join(' ').toLowerCase().includes(q)) return false;
+      if (
+        q &&
+        !it.key.toLowerCase().includes(q) &&
+        !(it.group || '').toLowerCase().includes(q) &&
+        !it.tags.join(' ').toLowerCase().includes(q)
+      ) {
+        return false;
+      }
       return true;
     });
-  }, [ledgerApi.items, modalityFilter, statusFilter, search]);
+
+    const dir = sortDir === 'asc' ? 1 : -1;
+    list.sort((a, b) => {
+      let cmp = 0;
+      if (sortBy === 'date') {
+        cmp = (a.mtimeMs || 0) - (b.mtimeMs || 0);
+      } else if (sortBy === 'name') {
+        cmp = a.key.localeCompare(b.key);
+      } else if (sortBy === 'type') {
+        cmp = a.modality.localeCompare(b.modality) || a.key.localeCompare(b.key);
+      } else if (sortBy === 'status') {
+        cmp = (STATUS_PRIORITY[a.status] ?? 99) - (STATUS_PRIORITY[b.status] ?? 99);
+      } else if (sortBy === 'size') {
+        cmp = Number(a.meta?.size_bytes || 0) - Number(b.meta?.size_bytes || 0);
+      }
+      return cmp !== 0 ? cmp * dir : a.key.localeCompare(b.key);
+    });
+    return list;
+  }, [ledgerApi.items, modalityFilter, gitOnly, statusFilter, search, sortBy, sortDir]);
+
+  const groupedBuckets = useMemo(() => {
+    if (groupBy === 'none') {
+      return [{ id: '__flat__', label: null as string | null, items: filtered }];
+    }
+    const map = new Map<string, AssetItem[]>();
+    for (const it of filtered) {
+      let label = 'Ungrouped';
+      if (groupBy === 'group') {
+        label = it.group?.trim() || 'Ungrouped';
+      } else if (groupBy === 'folder') {
+        const parts = it.rel.split('/');
+        label = parts.length > 1 ? parts[0] : 'root';
+      } else if (groupBy === 'type') {
+        label = it.modality === 'visual' ? 'Visual (2D)' : it.modality === 'audio' ? 'Audio' : '3D Models';
+      } else if (groupBy === 'status') {
+        label = formatReviewStatus(it.status);
+      }
+      const arr = map.get(label);
+      if (arr) arr.push(it);
+      else map.set(label, [it]);
+    }
+    const entries = Array.from(map.entries());
+    if (groupBy === 'group') {
+      entries.sort((a, b) => {
+        if (a[0] === 'Ungrouped') return 1;
+        if (b[0] === 'Ungrouped') return -1;
+        return a[0].localeCompare(b[0]);
+      });
+    } else if (groupBy === 'folder') {
+      entries.sort((a, b) => a[0].localeCompare(b[0]));
+    }
+    return entries.map(([label, items]) => ({ id: `${groupBy}:${label}`, label, items }));
+  }, [filtered, groupBy]);
+
+  const orderedVisibleItems = useMemo(() => {
+    const out: AssetItem[] = [];
+    for (const b of groupedBuckets) {
+      if (b.label && collapsedGroups.has(b.id)) continue;
+      out.push(...b.items);
+    }
+    return out.length > 0 ? out : filtered;
+  }, [groupedBuckets, collapsedGroups, filtered]);
 
   const statusCounts = useMemo(() => {
     let options = 0;
@@ -489,14 +681,16 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
     let agent = 0;
     let unreviewed = 0;
     let approved = 0;
+    let gitChanged = 0;
     for (const it of ledgerApi.items) {
       if (it.candidates && it.candidates.length > 0) options += 1;
+      if (it.git_changed) gitChanged += 1;
       if (it.status === 're-review') reReview += 1;
       else if (it.status === 'edit' || it.status === 'redo') agent += 1;
       else if (it.status === 'unreviewed') unreviewed += 1;
       else if (it.status === 'approved') approved += 1;
     }
-    return { options, reReview, agent, unreviewed, approved };
+    return { options, reReview, agent, unreviewed, approved, gitChanged };
   }, [ledgerApi.items]);
 
   useEffect(() => {
@@ -542,13 +736,31 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
 
   const stepSelection = useCallback(
     (delta: number) => {
-      if (filtered.length === 0) return;
-      const idx = filtered.findIndex((i) => i.key === selected?.key);
-      const nextIdx = (idx + delta + filtered.length) % filtered.length;
-      setSelectedKey(filtered[nextIdx].key);
+      if (orderedVisibleItems.length === 0) return;
+      const idx = orderedVisibleItems.findIndex((i) => i.key === selected?.key);
+      const nextIdx = (idx + delta + orderedVisibleItems.length) % orderedVisibleItems.length;
+      setSelectedKey(orderedVisibleItems[nextIdx].key);
     },
-    [filtered, selected]
+    [orderedVisibleItems, selected]
   );
+
+  const toggleGroupCollapse = useCallback((groupId: string) => {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupId)) next.delete(groupId);
+      else next.add(groupId);
+      return next;
+    });
+  }, []);
+
+  const toggleCheckedKey = useCallback((key: string) => {
+    setCheckedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
 
   const quickVerdict = useCallback(
     (status: ReviewStatus, shouldFocusNotes = false) => {
@@ -668,7 +880,7 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
       },
       '/': () => searchRef.current?.focus(),
     },
-    !lightboxOpen
+    !lightboxOpen && !groupDialog
   );
 
   const assetImageUrl = selected
@@ -682,6 +894,7 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
 
   const leftPane = (
     <div
+      data-testid="assets-list-pane"
       style={{
         display: 'flex',
         flexDirection: 'column',
@@ -795,9 +1008,23 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
           </div>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span className="section-heading">
-            Status
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+            <span className="section-heading">
+              Status
+            </span>
+            {statusCounts.gitChanged > 0 && (
+              <button
+                type="button"
+                data-testid="assets-git-filter-btn"
+                className={gitOnly ? 'active' : 'ghost'}
+                onClick={() => setGitOnly((v) => !v)}
+                title="Show only uncommitted or untracked assets in git"
+                style={{ padding: '1px 6px', fontSize: 10.5 }}
+              >
+                Git Changed ({statusCounts.gitChanged})
+              </button>
+            )}
+          </div>
           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }} role="group" aria-label="Filter by review status">
             {(
               [
@@ -822,158 +1049,476 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
             ))}
           </div>
         </div>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
+            gap: 6,
+            paddingTop: 6,
+            borderTop: '1px solid var(--border-subtle)',
+            alignItems: 'end',
+          }}
+        >
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+            <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>Sort</span>
+            <select
+              data-testid="assets-sort-select"
+              value={sortBy}
+              onChange={(e) => {
+                const next = e.target.value as AssetSortBy;
+                setSortBy(next);
+                setSortDir(next === 'date' || next === 'size' ? 'desc' : 'asc');
+              }}
+              style={{ fontSize: 11, padding: '3px 6px', width: '100%' }}
+            >
+              <option value="date">Date Modified</option>
+              <option value="name">Name</option>
+              <option value="type">Type</option>
+              <option value="status">Review Status</option>
+              <option value="size">File Size</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            data-testid="assets-sort-dir-btn"
+            className="mono"
+            onClick={() => setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
+            title={sortDir === 'desc' ? 'Descending (click to reverse)' : 'Ascending (click to reverse)'}
+            style={{ fontSize: 11.5, padding: '3px 8px', height: 25 }}
+          >
+            {sortDir === 'desc' ? '↓' : '↑'}
+          </button>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+            <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>Group by</span>
+            <select
+              data-testid="assets-groupby-select"
+              value={groupBy}
+              onChange={(e) => setGroupBy(e.target.value as AssetGroupBy)}
+              style={{ fontSize: 11, padding: '3px 6px', width: '100%' }}
+            >
+              <option value="group">Groups</option>
+              <option value="folder">Folder</option>
+              <option value="type">Type</option>
+              <option value="status">Status</option>
+              <option value="none">Flat List</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div
+        style={{
+          padding: '5px 10px',
+          borderBottom: '1px solid var(--border-subtle)',
+          background: 'var(--bg-elevated)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 6,
+          minHeight: 30,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button
+            type="button"
+            data-testid="assets-select-mode-btn"
+            className={selectMode ? 'active' : 'ghost'}
+            onClick={() => {
+              setSelectMode((v) => {
+                if (v) setCheckedKeys(new Set());
+                return !v;
+              });
+            }}
+            style={{ fontSize: 11, padding: '2px 7px' }}
+          >
+            {selectMode ? 'Done' : 'Select'}
+          </button>
+          {checkedKeys.size > 0 && (
+            <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+              {checkedKeys.size} selected
+            </span>
+          )}
+        </div>
+        {checkedKeys.size > 0 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
+            <select
+              data-testid="assets-bulk-group-select"
+              value=""
+              onChange={(e) => {
+                const val = e.target.value;
+                if (!val) return;
+                const keys = Array.from(checkedKeys);
+                const nextGroup = val === '__ungroup__' ? null : val;
+                void ledgerApi.manageAssetGroups({ action: 'assign', keys, group: nextGroup }).then(() => {
+                  setCheckedKeys(new Set());
+                  setSelectMode(false);
+                });
+              }}
+              style={{ fontSize: 11, padding: '2px 6px', maxWidth: 120 }}
+            >
+              <option value="">Move to group…</option>
+              {availableGroups.map((g) => (
+                <option key={g.name} value={g.name}>
+                  {g.name}
+                </option>
+              ))}
+              <option value="__ungroup__">Remove from group</option>
+            </select>
+            <button
+              type="button"
+              data-testid="assets-bulk-new-group-btn"
+              onClick={() => {
+                setGroupDialogInput('');
+                setGroupDialog({ mode: 'create', keys: Array.from(checkedKeys) });
+              }}
+              style={{ fontSize: 11, padding: '2px 7px', whiteSpace: 'nowrap' }}
+            >
+              + New
+            </button>
+          </div>
+        )}
       </div>
 
       <div style={{ flex: 1, overflowY: 'auto' }}>
-        {filtered.map((it) => {
-          const active = it.key === selected?.key;
+        {groupedBuckets.map((bucket) => {
+          const isCollapsed = bucket.label ? collapsedGroups.has(bucket.id) : false;
+          const verifyCount = bucket.items.filter((i) => i.status === 're-review').length;
+          const agentCount = bucket.items.filter((i) => i.status === 'edit' || i.status === 'redo').length;
+          const isCustomGroupHeader = groupBy === 'group' && Boolean(bucket.label) && bucket.label !== 'Ungrouped';
+
           return (
-            <div
-              key={it.key}
-              ref={(el) => {
-                if (el) rowRefs.current.set(it.key, el);
-                else rowRefs.current.delete(it.key);
-              }}
-              onClick={() => setSelectedKey(it.key)}
-              onContextMenu={(e) => {
-                setSelectedKey(it.key);
-                ctxMenu.openMenu(
-                  e,
-                  [
-                    {
-                      id: 'approve',
-                      label: 'Approve',
-                      shortcut: 'A',
-                      checked: it.status === 'approved',
-                      onSelect: () => ledgerApi.setAssetVerdict({ key: it.key, status: 'approved' }),
-                    },
-                    {
-                      id: 'edit',
-                      label: 'Tweak',
-                      shortcut: 'E',
-                      checked: it.status === 'edit',
-                      onSelect: () => ledgerApi.setAssetVerdict({ key: it.key, status: 'edit' }),
-                    },
-                    {
-                      id: 'redo',
-                      label: 'Replace',
-                      shortcut: 'R',
-                      checked: it.status === 'redo',
-                      onSelect: () => ledgerApi.setAssetVerdict({ key: it.key, status: 'redo' }),
-                    },
-                    {
-                      id: 'deferred',
-                      label: 'Later',
-                      shortcut: 'D',
-                      checked: it.status === 'deferred',
-                      onSelect: () => ledgerApi.setAssetVerdict({ key: it.key, status: 'deferred' }),
-                    },
-                    ...(it.modality === 'visual'
-                      ? [
-                          {
-                            id: 'fullscreen',
-                            label: 'Open Fullscreen',
-                            shortcut: 'F',
-                            separatorBefore: true,
-                            onSelect: () => {
-                              setSelectedKey(it.key);
-                              setLightboxOpen(true);
-                            },
-                          },
-                        ]
-                      : []),
-                    {
-                      id: 'copy-path',
-                      label: 'Copy Asset Path',
-                      separatorBefore: it.modality !== 'visual',
-                      onSelect: () => void copyClipboardText(it.key),
-                    },
-                    {
-                      id: 'reset',
-                      label: 'Reset to Unreviewed',
-                      separatorBefore: true,
-                      disabled: it.status === 'unreviewed',
-                      onSelect: () => ledgerApi.setAssetVerdict({ key: it.key, status: 'unreviewed' }),
-                    },
-                  ],
-                  it.key
-                );
-              }}
-              style={{
-                padding: '8px 10px',
-                cursor: 'pointer',
-                borderBottom: '1px solid var(--border-subtle)',
-                background: active ? 'var(--bg-hover)' : 'transparent',
-                borderLeft: active ? '3px solid var(--accent)' : '3px solid transparent',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-              }}
-            >
-              {it.modality === 'visual' ? (
-                <img
-                  src={
-                    it.is_new_proposal && it.candidates?.[0]
-                      ? `/api/files/${encodeURIComponent(it.candidates[0].slot)}/${it.candidates[0].rel
-                          .split('/')
-                          .map(encodeURIComponent)
-                          .join('/')}`
-                      : `/api/files/${encodeURIComponent(it.slot)}/${it.rel
-                          .split('/')
-                          .map(encodeURIComponent)
-                          .join('/')}${it.sha256 ? `?t=${encodeURIComponent(it.sha256)}` : ''}`
-                  }
-                  alt=""
-                  className="pixelated backdrop-checker"
-                  style={{ width: 28, height: 28, objectFit: 'contain', borderRadius: 3, flexShrink: 0 }}
-                />
-              ) : (
+            <div key={bucket.id}>
+              {bucket.label && (
                 <div
+                  data-testid={`assets-group-header-${bucket.label}`}
+                  onContextMenu={(e) => {
+                    if (!isCustomGroupHeader || !bucket.label) return;
+                    const groupName = bucket.label;
+                    ctxMenu.openMenu(
+                      e,
+                      [
+                        {
+                          id: 'rename-group',
+                          label: 'Rename Group…',
+                          onSelect: () => {
+                            setGroupDialogInput(groupName);
+                            setGroupDialog({ mode: 'rename', fromGroup: groupName });
+                          },
+                        },
+                        {
+                          id: 'approve-group',
+                          label: `Approve All (${bucket.items.length})`,
+                          onSelect: () => {
+                            for (const item of bucket.items) {
+                              if (item.status !== 'approved') {
+                                void ledgerApi.setAssetVerdict({ key: item.key, status: 'approved' });
+                              }
+                            }
+                          },
+                        },
+                        {
+                          id: 'ungroup-all',
+                          label: 'Ungroup All',
+                          separatorBefore: true,
+                          onSelect: () => void ledgerApi.manageAssetGroups({ action: 'ungroup', group: groupName }),
+                        },
+                      ],
+                      groupName
+                    );
+                  }}
                   style={{
-                    width: 28,
-                    height: 28,
-                    borderRadius: 3,
-                    background: 'var(--bg-elevated)',
+                    position: 'sticky',
+                    top: 0,
+                    zIndex: 5,
                     display: 'flex',
                     alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: 12,
-                    color: 'var(--text-tertiary)',
-                    flexShrink: 0,
+                    justifyContent: 'space-between',
+                    gap: 6,
+                    padding: '4px 10px',
+                    background: 'var(--bg-panel)',
+                    borderBottom: '1px solid var(--border-subtle)',
                   }}
                 >
-                  {it.modality === 'audio' ? '♪' : '◈'}
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() => toggleGroupCollapse(bucket.id)}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      justifyContent: 'flex-start',
+                      padding: '2px 2px',
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                      gap: 5,
+                      color: bucket.label === 'Ungrouped' ? 'var(--text-tertiary)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    <span style={{ fontSize: 9.5 }}>{isCollapsed ? '▸' : '▾'}</span>
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {bucket.label}
+                    </span>
+                    <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)', fontWeight: 400 }}>
+                      ({bucket.items.length})
+                    </span>
+                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                    {verifyCount > 0 && (
+                      <span className="pill pill-re-review" style={{ fontSize: 9.5, padding: '0 5px' }}>
+                        {verifyCount}
+                      </span>
+                    )}
+                    {agentCount > 0 && (
+                      <span className="pill pill-edit" style={{ fontSize: 9.5, padding: '0 5px' }}>
+                        {agentCount}
+                      </span>
+                    )}
+                    {isCustomGroupHeader && bucket.label && (
+                      <button
+                        type="button"
+                        className="ghost"
+                        title={`Rename group "${bucket.label}"`}
+                        onClick={() => {
+                          setGroupDialogInput(bucket.label || '');
+                          setGroupDialog({ mode: 'rename', fromGroup: bucket.label || '' });
+                        }}
+                        style={{ padding: '1px 4px', fontSize: 11, color: 'var(--text-muted)' }}
+                      >
+                        ✎
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ fontSize: 12, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {it.key}
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2, flexWrap: 'wrap' }}>
-                  {it.candidates && it.candidates.length > 0 && it.status !== 'approved' && it.status !== 'redo' ? (
-                    <>
-                      <span
-                        className="badge-neutral num"
-                        style={{ fontSize: 10, padding: '1px 6px', color: 'var(--text-primary)' }}
-                      >
-                        {it.candidates.length} option{it.candidates.length === 1 ? '' : 's'}
-                      </span>
-                      {it.is_new_proposal && (
-                        <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>New</span>
+
+              {!isCollapsed &&
+                bucket.items.map((it) => {
+                  const active = it.key === selected?.key;
+                  const isChecked = checkedKeys.has(it.key);
+                  const targetKeysForRow =
+                    checkedKeys.has(it.key) && checkedKeys.size > 1 ? Array.from(checkedKeys) : [it.key];
+                  const secondaryReadout =
+                    sortBy === 'size'
+                      ? formatAssetBytes(Number(it.meta?.size_bytes || 0))
+                      : formatAssetAge(it.mtimeMs);
+                  return (
+                    <div
+                      key={it.key}
+                      ref={(el) => {
+                        if (el) rowRefs.current.set(it.key, el);
+                        else rowRefs.current.delete(it.key);
+                      }}
+                      onClick={(e) => {
+                        if (e.shiftKey || e.metaKey || e.ctrlKey) {
+                          toggleCheckedKey(it.key);
+                        }
+                        setSelectedKey(it.key);
+                      }}
+                      onContextMenu={(e) => {
+                        setSelectedKey(it.key);
+                        ctxMenu.openMenu(
+                          e,
+                          [
+                            {
+                              id: 'approve',
+                              label: 'Approve',
+                              shortcut: 'A',
+                              checked: it.status === 'approved',
+                              onSelect: () => ledgerApi.setAssetVerdict({ key: it.key, status: 'approved' }),
+                            },
+                            {
+                              id: 'edit',
+                              label: 'Tweak',
+                              shortcut: 'E',
+                              checked: it.status === 'edit',
+                              onSelect: () => ledgerApi.setAssetVerdict({ key: it.key, status: 'edit' }),
+                            },
+                            {
+                              id: 'redo',
+                              label: 'Replace',
+                              shortcut: 'R',
+                              checked: it.status === 'redo',
+                              onSelect: () => ledgerApi.setAssetVerdict({ key: it.key, status: 'redo' }),
+                            },
+                            {
+                              id: 'deferred',
+                              label: 'Later',
+                              shortcut: 'D',
+                              checked: it.status === 'deferred',
+                              onSelect: () => ledgerApi.setAssetVerdict({ key: it.key, status: 'deferred' }),
+                            },
+                            {
+                              id: 'new-group',
+                              label:
+                                targetKeysForRow.length > 1
+                                  ? `Move ${targetKeysForRow.length} Selected to New Group…`
+                                  : 'Assign to New Group…',
+                              separatorBefore: true,
+                              onSelect: () => {
+                                setGroupDialogInput('');
+                                setGroupDialog({ mode: 'create', keys: targetKeysForRow });
+                              },
+                            },
+                            ...availableGroups.slice(0, 8).map((g) => ({
+                              id: `group:${g.name}`,
+                              label: `Group: ${g.name}`,
+                              checked: it.group === g.name,
+                              onSelect: () =>
+                                void ledgerApi.manageAssetGroups({
+                                  action: 'assign',
+                                  keys: targetKeysForRow,
+                                  group: g.name,
+                                }),
+                            })),
+                            ...(it.group
+                              ? [
+                                  {
+                                    id: 'ungroup-item',
+                                    label: 'Remove from Group',
+                                    onSelect: () =>
+                                      void ledgerApi.manageAssetGroups({
+                                        action: 'assign',
+                                        keys: targetKeysForRow,
+                                        group: null,
+                                      }),
+                                  },
+                                ]
+                              : []),
+                            ...(it.modality === 'visual'
+                              ? [
+                                  {
+                                    id: 'fullscreen',
+                                    label: 'Open Fullscreen',
+                                    shortcut: 'F',
+                                    separatorBefore: true,
+                                    onSelect: () => {
+                                      setSelectedKey(it.key);
+                                      setLightboxOpen(true);
+                                    },
+                                  },
+                                ]
+                              : []),
+                            {
+                              id: 'copy-path',
+                              label: 'Copy Asset Path',
+                              separatorBefore: it.modality !== 'visual',
+                              onSelect: () => void copyClipboardText(it.key),
+                            },
+                            {
+                              id: 'reset',
+                              label: 'Reset to Unreviewed',
+                              separatorBefore: true,
+                              disabled: it.status === 'unreviewed',
+                              onSelect: () => ledgerApi.setAssetVerdict({ key: it.key, status: 'unreviewed' }),
+                            },
+                          ],
+                          it.key
+                        );
+                      }}
+                      style={{
+                        padding: '8px 10px',
+                        cursor: 'pointer',
+                        borderBottom: '1px solid var(--border-subtle)',
+                        background: active ? 'var(--bg-hover)' : 'transparent',
+                        borderLeft: active ? '3px solid var(--accent)' : '3px solid transparent',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                      }}
+                    >
+                      {(selectMode || isChecked) && (
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => toggleCheckedKey(it.key)}
+                          onClick={(e) => e.stopPropagation()}
+                          style={{ flexShrink: 0, accentColor: 'var(--accent)' }}
+                        />
                       )}
-                    </>
-                  ) : (
-                    <span className={`pill pill-${it.status}`} style={{ fontSize: 10, padding: '1px 6px' }}>
-                      {formatReviewStatus(it.status)}
-                    </span>
-                  )}
-                  {it.ref_count > 0 && (
-                    <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-                      {it.ref_count} refs
-                    </span>
-                  )}
-                </div>
-              </div>
+                      {it.modality === 'visual' ? (
+                        <img
+                          src={
+                            it.is_new_proposal && it.candidates?.[0]
+                              ? `/api/files/${encodeURIComponent(it.candidates[0].slot)}/${it.candidates[0].rel
+                                  .split('/')
+                                  .map(encodeURIComponent)
+                                  .join('/')}`
+                              : `/api/files/${encodeURIComponent(it.slot)}/${it.rel
+                                  .split('/')
+                                  .map(encodeURIComponent)
+                                  .join('/')}${it.sha256 ? `?t=${encodeURIComponent(it.sha256)}` : ''}`
+                          }
+                          alt=""
+                          className="pixelated backdrop-checker"
+                          style={{ width: 28, height: 28, objectFit: 'contain', borderRadius: 3, flexShrink: 0 }}
+                        />
+                      ) : (
+                        <div
+                          style={{
+                            width: 28,
+                            height: 28,
+                            borderRadius: 3,
+                            background: 'var(--bg-elevated)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontSize: 12,
+                            color: 'var(--text-tertiary)',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {it.modality === 'audio' ? '♪' : '◈'}
+                        </div>
+                      )}
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontSize: 12, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {it.key}
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 2, flexWrap: 'wrap' }}>
+                          {it.candidates && it.candidates.length > 0 && it.status !== 'approved' && it.status !== 'redo' ? (
+                            <>
+                              <span
+                                className="badge-neutral num"
+                                style={{ fontSize: 10, padding: '1px 6px', color: 'var(--text-primary)' }}
+                              >
+                                {it.candidates.length} option{it.candidates.length === 1 ? '' : 's'}
+                              </span>
+                              {it.is_new_proposal && (
+                                <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>New</span>
+                              )}
+                            </>
+                          ) : (
+                            <span className={`pill pill-${it.status}`} style={{ fontSize: 10, padding: '1px 6px' }}>
+                              {formatReviewStatus(it.status)}
+                            </span>
+                          )}
+                          {it.git_changed && (
+                            <span
+                              className="badge-neutral"
+                              title={`Git status: ${it.git_status || 'changed'}`}
+                              style={{ fontSize: 9.5, padding: '0 5px' }}
+                            >
+                              {it.git_status === 'untracked' || it.git_status === 'added' ? 'Git New' : 'Git Mod'}
+                            </span>
+                          )}
+                          {groupBy !== 'group' && it.group && (
+                            <span className="badge-neutral" style={{ fontSize: 9.5, padding: '0 5px' }}>
+                              {it.group}
+                            </span>
+                          )}
+                          {it.ref_count > 0 && (
+                            <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                              {it.ref_count} refs
+                            </span>
+                          )}
+                          <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)', marginLeft: 'auto' }}>
+                            {secondaryReadout}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
             </div>
           );
         })}
@@ -1438,6 +1983,9 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
       note={selected.note}
       targetTier={selected.target_tier}
       tierOptionsOverride={pipelineApi.getTargetTiers(selected.modality)}
+      group={selected.group}
+      availableGroups={availableGroups}
+      onGroupChange={(group) => void ledgerApi.setAssetVerdict({ key: selected.key, group })}
       previousNotes={selected.previous_notes}
       agentFix={(ledgerApi.ledger.assets?.[selected.key]?.agent_fix as import('../shared/types.ts').AgentFixMetadata | undefined)}
       hideAgentFixBanner={Boolean(selectedCandidates)}
@@ -1469,6 +2017,11 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
           <Disclosure title="Technical Details">
             <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: 4 }}>
               <div>Target: {selected.key}</div>
+              {selected.group && <div>Group: {selected.group}</div>}
+              {selected.mtimeMs > 0 && (
+                <div>Modified: {new Date(selected.mtimeMs).toLocaleString()}</div>
+              )}
+              <div>Git: {selected.git_changed ? selected.git_status || 'changed' : 'clean'}</div>
               {selected.sha256 && <div>Hash: {selected.sha256.slice(0, 12)}</div>}
               {activeCandidate && <div>Staged: assets/_staging/{activeCandidate.rel}</div>}
               {selectedProv && (
@@ -1514,6 +2067,122 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
         }}
       />
       <ContextMenu {...ctxMenu.menuProps} />
+      {groupDialog && (
+        <div
+          data-testid="assets-group-modal"
+          onClick={() => setGroupDialog(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 100,
+            background: 'var(--backdrop-scrim)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: 360,
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--border-strong)',
+              borderRadius: 'var(--radius-md)',
+              boxShadow: 'var(--shadow-modal)',
+              padding: 16,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <strong style={{ fontSize: 13.5 }}>
+                {groupDialog.mode === 'rename'
+                  ? `Rename Group "${groupDialog.fromGroup}"`
+                  : groupDialog.keys.length > 1
+                    ? `Group ${groupDialog.keys.length} Selected Assets`
+                    : 'Assign Asset Group'}
+              </strong>
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => setGroupDialog(null)}
+                style={{ padding: '2px 6px', fontSize: 12 }}
+              >
+                ✕
+              </button>
+            </div>
+            <input
+              type="text"
+              data-testid="assets-group-modal-input"
+              autoFocus
+              value={groupDialogInput}
+              onChange={(e) => setGroupDialogInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  const nextName = groupDialogInput.trim();
+                  if (!nextName) return;
+                  if (groupDialog.mode === 'rename') {
+                    void ledgerApi.manageAssetGroups({
+                      action: 'rename',
+                      fromGroup: groupDialog.fromGroup,
+                      toGroup: nextName,
+                    });
+                  } else {
+                    void ledgerApi
+                      .manageAssetGroups({ action: 'assign', keys: groupDialog.keys, group: nextName })
+                      .then(() => {
+                        setCheckedKeys(new Set());
+                        setSelectMode(false);
+                      });
+                  }
+                  setGroupDialog(null);
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setGroupDialog(null);
+                }
+              }}
+              placeholder="e.g. GunSFX, Character Models, Enemies"
+              style={{ width: '100%' }}
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="ghost" onClick={() => setGroupDialog(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="assets-group-modal-save"
+                className="primary"
+                disabled={!groupDialogInput.trim()}
+                onClick={() => {
+                  const nextName = groupDialogInput.trim();
+                  if (!nextName) return;
+                  if (groupDialog.mode === 'rename') {
+                    void ledgerApi.manageAssetGroups({
+                      action: 'rename',
+                      fromGroup: groupDialog.fromGroup,
+                      toGroup: nextName,
+                    });
+                  } else {
+                    void ledgerApi
+                      .manageAssetGroups({ action: 'assign', keys: groupDialog.keys, group: nextName })
+                      .then(() => {
+                        setCheckedKeys(new Set());
+                        setSelectMode(false);
+                      });
+                  }
+                  setGroupDialog(null);
+                }}
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 };

@@ -38,6 +38,8 @@ function formatStackShort(stack?: NewGameEngine): string | null {
   return null;
 }
 
+const HIDE_DEMOS_STORAGE_KEY = 'mise-maker:hide-demos-in-switcher';
+
 export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
   config,
   projectsApi,
@@ -50,9 +52,32 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [hideDemos, setHideDemos] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(HIDE_DEMOS_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   const { refresh } = projectsApi;
+
+  const toggleHideDemos = () => {
+    setHideDemos((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(HIDE_DEMOS_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // ignore storage restrictions
+      }
+      return next;
+    });
+  };
+
+  const userList = projectsApi.projects.filter((p) => !p.isExample);
+  const demoList = projectsApi.projects.filter((p) => p.isExample);
+  const visibleCount = hideDemos ? userList.length : projectsApi.projects.length;
 
   useEffect(() => {
     if (!open) return;
@@ -90,6 +115,8 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
   return (
     <div ref={rootRef} style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
       <button
+        type="button"
+        data-testid="project-switcher-trigger"
         className={open ? 'active' : 'ghost'}
         onClick={() => {
           setLocalError(null);
@@ -113,6 +140,7 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
         <div
           className="popover-surface"
           data-align="left"
+          data-testid="project-switcher-popover"
           style={{
             position: 'absolute',
             top: 'calc(100% + 6px)',
@@ -125,19 +153,51 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
             gap: 8,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 4px 0' }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '4px 4px 0',
+              gap: 6,
+            }}
+          >
             <span className="section-heading num">
-              Game projects ({projectsApi.projects.length})
+              Game projects ({visibleCount})
             </span>
-            <button
-              className="ghost icon-btn"
-              onClick={() => void projectsApi.refresh()}
-              disabled={projectsApi.loading}
-              title="Rescan sibling folders"
-              style={{ fontSize: 12 }}
-            >
-              ↻
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              {demoList.length > 0 && (
+                <button
+                  type="button"
+                  className="ghost"
+                  data-testid="switcher-toggle-demos-btn"
+                  aria-pressed={hideDemos}
+                  onClick={toggleHideDemos}
+                  title={hideDemos ? `Show ${demoList.length} bundled demos` : 'Hide bundled demo games'}
+                  style={{
+                    fontSize: 11,
+                    padding: '3px 7px',
+                    borderRadius: 'var(--radius-sm)',
+                    color: hideDemos ? 'var(--text-primary)' : 'var(--text-tertiary)',
+                    background: hideDemos ? 'var(--surface-tint)' : 'transparent',
+                    border: hideDemos ? '1px solid var(--border-subtle)' : '1px solid transparent',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {hideDemos ? `Show demos (${demoList.length})` : 'Hide demos'}
+                </button>
+              )}
+              <button
+                type="button"
+                className="ghost icon-btn"
+                onClick={() => void projectsApi.refresh()}
+                disabled={projectsApi.loading}
+                title="Rescan sibling folders"
+                style={{ fontSize: 12 }}
+              >
+                ↻
+              </button>
+            </div>
           </div>
 
           <div
@@ -150,8 +210,6 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
             }}
           >
             {(() => {
-              const userList = projectsApi.projects.filter((p) => !p.isExample);
-              const demoList = projectsApi.projects.filter((p) => p.isExample);
               const renderItem = (p: (typeof projectsApi.projects)[number]) => {
                 const stackLabel = formatStackShort(p.demo?.stack);
                 return (
@@ -299,7 +357,7 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
               return (
                 <>
                   {userList.map(renderItem)}
-                  {demoList.length > 0 && (
+                  {!hideDemos && demoList.length > 0 && (
                     <>
                       <div
                         className="section-heading num"
@@ -317,6 +375,31 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
                 </>
               );
             })()}
+
+            {userList.length === 0 && hideDemos && demoList.length > 0 && !projectsApi.loading && (
+              <div
+                data-testid="switcher-demos-hidden-empty"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  fontSize: 11.5,
+                  color: 'var(--text-muted)',
+                  padding: '8px 6px',
+                }}
+              >
+                <span>No user projects yet ({demoList.length} demos hidden).</span>
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={toggleHideDemos}
+                  style={{ fontSize: 11, padding: '2px 7px', color: 'var(--text-secondary)', flexShrink: 0 }}
+                >
+                  Show
+                </button>
+              </div>
+            )}
 
             {projectsApi.projects.length === 0 && !projectsApi.loading && (
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)', padding: '6px 8px' }}>

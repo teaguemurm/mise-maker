@@ -9,6 +9,8 @@ import {
 } from '../src/shared/capabilities.ts';
 import type {
   AssetBudgetReport,
+  AssetItem,
+  AssetModality,
   CaptureGalleryItem,
   CaptureMeta,
   ChangesSummary,
@@ -48,8 +50,12 @@ import { resolveSafeFile } from './files.ts';
 import { listAllTuningFiles, readTuningFile, writeTuningFile } from './gameData.ts';
 import type { GameProcessManager } from './gameProcess.ts';
 import {
+  type AssetGroupSummaryItem,
   buildOpenReviewQueue,
+  listAssetGroups,
   type LedgerStateCache,
+  type ManageAssetGroupsPayload,
+  manageAssetGroups,
   type MarkAddressedPayload,
   markLedgerItemAddressed,
   type OpenReviewQueueResult,
@@ -57,6 +63,7 @@ import {
   proposeAssetOptions,
   readLedgerSync,
 } from './ledger.ts';
+import { scanAssetsNode } from './nodeAssetScanner.ts';
 import {
   auditAssetBudgets,
   listPerfRuns,
@@ -67,6 +74,82 @@ import {
 import { readPipelinePayload, readProvenancePayload } from './pipeline.ts';
 import { discoverProjects } from './projects.ts';
 import { listSimulationRuns, readSimulationRun } from './simulations.ts';
+
+export interface ListAssetsFilters {
+  group?: string;
+  ungroupedOnly?: boolean;
+  modality?: AssetModality;
+  status?: string;
+  gitChangedOnly?: boolean;
+  sort?: 'date_desc' | 'date_asc' | 'name_asc' | 'name_desc' | 'type' | 'size_desc';
+}
+
+export interface ListAssetsAndGroupsResult {
+  totalCount: number;
+  matchedCount: number;
+  ungroupedCount: number;
+  groups: AssetGroupSummaryItem[];
+  assets: Array<{
+    key: string;
+    rel: string;
+    modality: AssetModality;
+    status: string;
+    group: string | null;
+    mtimeMs: number;
+    updated_at: string;
+    size_bytes: number;
+    git_changed: boolean;
+    git_status: string | null;
+    tags: string[];
+    note: string;
+  }>;
+}
+
+function filterAndSortAssetItems(items: AssetItem[], filters: ListAssetsFilters = {}): ListAssetsAndGroupsResult {
+  const { groups, ungroupedCount } = listAssetGroups(items);
+  const groupFilter = filters.group?.trim().toLowerCase();
+  const filtered = items.filter((it) => {
+    if (filters.ungroupedOnly && it.group) return false;
+    if (groupFilter && (it.group || '').toLowerCase() !== groupFilter) return false;
+    if (filters.modality && it.modality !== filters.modality) return false;
+    if (filters.status && it.status !== filters.status) return false;
+    if (filters.gitChangedOnly && !it.git_changed) return false;
+    return true;
+  });
+
+  const sort = filters.sort || 'name_asc';
+  filtered.sort((a, b) => {
+    let cmp = 0;
+    if (sort === 'date_desc') cmp = b.mtimeMs - a.mtimeMs;
+    else if (sort === 'date_asc') cmp = a.mtimeMs - b.mtimeMs;
+    else if (sort === 'name_desc') cmp = b.key.localeCompare(a.key);
+    else if (sort === 'type') cmp = a.modality.localeCompare(b.modality) || a.key.localeCompare(b.key);
+    else if (sort === 'size_desc') cmp = Number(b.meta?.size_bytes || 0) - Number(a.meta?.size_bytes || 0);
+    else cmp = a.key.localeCompare(b.key);
+    return cmp !== 0 ? cmp : a.key.localeCompare(b.key);
+  });
+
+  return {
+    totalCount: items.length,
+    matchedCount: filtered.length,
+    ungroupedCount,
+    groups,
+    assets: filtered.map((it) => ({
+      key: it.key,
+      rel: it.rel,
+      modality: it.modality,
+      status: it.status,
+      group: it.group ?? null,
+      mtimeMs: it.mtimeMs,
+      updated_at: it.updated_at,
+      size_bytes: Number(it.meta?.size_bytes || 0),
+      git_changed: it.git_changed,
+      git_status: it.git_status ?? null,
+      tags: it.tags,
+      note: it.note,
+    })),
+  };
+}
 
 export interface CapabilitiesPayload {
   version: string;
@@ -128,6 +211,12 @@ export interface McpBackend {
     isNewAsset: boolean;
     optionCount: number;
     proposal: unknown;
+  }>;
+  listAssetsAndGroups(filters?: ListAssetsFilters): Promise<ListAssetsAndGroupsResult>;
+  manageAssetGroups(payload: ManageAssetGroupsPayload): Promise<{
+    groups: AssetGroupSummaryItem[];
+    ungroupedCount: number;
+    updatedKeys: string[];
   }>;
   gameControl(
     action: 'start' | 'stop' | 'restart' | 'status' | 'logs',
@@ -430,6 +519,28 @@ export class InProcessSidecarBackend implements McpBackend {
       isNewAsset: out.isNewAsset,
       optionCount: out.optionCount,
       proposal: out.proposal,
+    };
+  }
+
+  async listAssetsAndGroups(filters?: ListAssetsFilters): Promise<ListAssetsAndGroupsResult> {
+    const ctx = this.requireCtx();
+    const cache = this.h.getCache();
+    if (cache.items.length === 0) {
+      const scanned = scanAssetsNode(ctx);
+      cache.ledger = scanned.ledger;
+      cache.items = scanned.items;
+    }
+    return filterAndSortAssetItems(cache.items, filters);
+  }
+
+  async manageAssetGroups(payload: ManageAssetGroupsPayload) {
+    const ctx = this.requireCtx();
+    const out = manageAssetGroups(ctx, this.h.getCache(), payload);
+    this.h.broadcastLedgerUpdate?.();
+    return {
+      groups: out.groups,
+      ungroupedCount: out.ungroupedCount,
+      updatedKeys: out.updatedKeys,
     };
   }
 
@@ -919,6 +1030,44 @@ export class HttpProxyMcpBackend implements McpBackend {
       isNewAsset: out.isNewAsset,
       optionCount: out.optionCount,
       proposal: out.proposal,
+    };
+  }
+
+  async listAssetsAndGroups(filters?: ListAssetsFilters): Promise<ListAssetsAndGroupsResult> {
+    if (await this.ensureProjectSynced()) {
+      const res = await this.fetchSidecar<{ ledger: ReviewLedger; items: AssetItem[] }>('/api/ledger');
+      if (res.online) {
+        return filterAndSortAssetItems(res.data.items || [], filters);
+      }
+    }
+    const ctx = this.getOfflineCtx();
+    const scanned = scanAssetsNode(ctx);
+    return filterAndSortAssetItems(scanned.items, filters);
+  }
+
+  async manageAssetGroups(payload: ManageAssetGroupsPayload) {
+    if (await this.ensureProjectSynced()) {
+      const res = await this.fetchSidecar<{
+        groups: AssetGroupSummaryItem[];
+        ungroupedCount: number;
+        updatedKeys: string[];
+      }>('/api/assets/groups', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      if (res.online) return res.data;
+    }
+    const ctx = this.getOfflineCtx();
+    const cache: LedgerStateCache = {
+      ledger: readLedgerSync(ctx.ledgerPath),
+      items: [],
+      waveformCache: new Map(),
+    };
+    const out = manageAssetGroups(ctx, cache, payload);
+    return {
+      groups: out.groups,
+      ungroupedCount: out.ungroupedCount,
+      updatedKeys: out.updatedKeys,
     };
   }
 

@@ -1,8 +1,10 @@
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type {
+  AssetGitStatus,
   AssetItem,
   AssetModality,
   AssetProposal,
@@ -394,10 +396,62 @@ function scanStagingCandidates(stagingDir: string | null): Map<string, StagingCa
   return byStem;
 }
 
+export function normalizeAssetGroup(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 80);
+  return cleaned || null;
+}
+
+function collectGitAssetChanges(ctx: ResolvedStudioContext): Map<string, AssetGitStatus> {
+  const result = new Map<string, AssetGitStatus>();
+  if (!fs.existsSync(ctx.assetsDir)) return result;
+  try {
+    const realAssets = fs.realpathSync(ctx.assetsDir);
+    const topRaw = execFileSync('git', ['-C', realAssets, 'rev-parse', '--show-toplevel'], {
+      timeout: 1500,
+      encoding: 'utf-8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    if (!topRaw) return result;
+    const realTop = fs.realpathSync(topRaw);
+    const relAssets = path.relative(realTop, realAssets).split(path.sep).join('/');
+    if (relAssets.startsWith('..')) return result;
+    const pathspec = relAssets && relAssets !== '.' ? relAssets : '.';
+    const rawStatus = execFileSync('git', ['-C', realTop, 'status', '--porcelain', '-z', '-uall', '--', pathspec], {
+      timeout: 2000,
+      encoding: 'utf-8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const tokens = rawStatus.split('\0');
+    const prefix = relAssets && relAssets !== '.' ? `${relAssets}/` : '';
+    for (let i = 0; i < tokens.length; i++) {
+      const entry = tokens[i];
+      if (!entry || entry.length < 4) continue;
+      const xy = entry.slice(0, 2);
+      const rawPath = entry.slice(3).replace(/\\/g, '/');
+      if (xy[0] === 'R' || xy[0] === 'C') {
+        i++; // skip old path token in -z rename/copy output
+      }
+      if (xy[0] === 'D' || xy[1] === 'D') continue;
+      const rel = prefix && rawPath.startsWith(prefix) ? rawPath.slice(prefix.length) : prefix ? '' : rawPath;
+      if (!rel || rel.startsWith('_staging/')) continue;
+      let status: AssetGitStatus = 'modified';
+      if (xy === '??') status = 'untracked';
+      else if (xy[0] === 'A' || xy[1] === 'A') status = 'added';
+      else if (xy[0] === 'R' || xy[1] === 'R') status = 'renamed';
+      result.set(`assets/${rel}`, status);
+    }
+  } catch {
+    // Not a git repository or git unavailable — leave git_changed false
+  }
+  return result;
+}
+
 /**
  * Pure-Node fallback asset scanner matching tools/asset_review.py scan-json semantics:
  * - Walks ctx.assetsDir for visual/audio/model assets
  * - Computes SHA-256 and preserves verdicts / flips changed files to `re-review` with `previous_notes`
+ * - Detects uncommitted/untracked git changes (`git_changed` / `git_status`) and preserves `group`
  * - Merges structured agent proposals (including brand-new proposal-only slots) with staging candidates
  * - Persists docs/review_ledger.json atomically
  */
@@ -406,6 +460,7 @@ export function scanAssetsNode(ctx: ResolvedStudioContext): { ledger: ReviewLedg
   const now = new Date().toISOString();
   const files = collectFiles(ctx.assetsDir);
   const stagingByStem = scanStagingCandidates(ctx.stagingDir);
+  const gitChanges = collectGitAssetChanges(ctx);
   const items: AssetItem[] = [];
   const seenKeys = new Set<string>();
   let ledgerDirty = false;
@@ -418,6 +473,8 @@ export function scanAssetsNode(ctx: ResolvedStudioContext): { ledger: ReviewLedg
     const rel = path.relative(ctx.assetsDir, fullPath).replace(/\\/g, '/');
     const key = `assets/${rel}`;
     seenKeys.add(key);
+    const stat = fs.statSync(fullPath);
+    const mtimeMs = stat.mtimeMs;
     const digest = sha256File(fullPath);
 
     const relParts = rel.split('/');
@@ -429,6 +486,7 @@ export function scanAssetsNode(ctx: ResolvedStudioContext): { ledger: ReviewLedg
     const tags = Array.isArray(prevRaw?.tags) ? (prevRaw.tags as string[]) : [];
     let note = typeof prevRaw?.note === 'string' ? prevRaw.note : '';
     const targetTier = typeof prevRaw?.target_tier === 'string' ? prevRaw.target_tier : '';
+    const group = normalizeAssetGroup(prevRaw?.group);
     const winnerCandidate =
       typeof prevRaw?.winner_candidate === 'string' ? prevRaw.winner_candidate : null;
     const previousNotes: PreviousNote[] = Array.isArray(prevRaw?.previous_notes)
@@ -468,6 +526,7 @@ export function scanAssetsNode(ctx: ResolvedStudioContext): { ledger: ReviewLedg
       tags,
       note,
       target_tier: targetTier,
+      ...(group ? { group } : {}),
       winner_candidate: winnerCandidate,
       previous_notes: previousNotes,
       ...(agentFix ? { agent_fix: agentFix } : {}),
@@ -477,6 +536,7 @@ export function scanAssetsNode(ctx: ResolvedStudioContext): { ledger: ReviewLedg
 
     const meta = readAssetFileMeta(fullPath, modality);
     const candidates = resolveProposalCandidates(ctx, proposal, stagingByStem.get(stem));
+    const gitStatus = gitChanges.get(key) ?? null;
     items.push({
       key,
       rel,
@@ -487,11 +547,14 @@ export function scanAssetsNode(ctx: ResolvedStudioContext): { ledger: ReviewLedg
       tags,
       note,
       target_tier: targetTier,
+      group,
       winner_candidate: winnerCandidate,
       previous_notes: previousNotes,
       updated_at: updatedAt,
+      mtimeMs,
       sha256: digest,
-      git_changed: false,
+      git_changed: gitStatus !== null,
+      git_status: gitStatus,
       ref_count: 0,
       refs: [],
       warnings: [],
@@ -525,12 +588,23 @@ export function scanAssetsNode(ctx: ResolvedStudioContext): { ledger: ReviewLedg
     const tags = Array.isArray(prevRaw?.tags) ? (prevRaw.tags as string[]) : [];
     const note = typeof prevRaw?.note === 'string' ? prevRaw.note : '';
     const targetTier = typeof prevRaw?.target_tier === 'string' ? prevRaw.target_tier : '';
+    const group = normalizeAssetGroup(prevRaw?.group);
     const winnerCandidate =
       typeof prevRaw?.winner_candidate === 'string' ? prevRaw.winner_candidate : null;
     const previousNotes: PreviousNote[] = Array.isArray(prevRaw?.previous_notes)
       ? ([...(prevRaw.previous_notes as PreviousNote[])])
       : [];
     const updatedAt = typeof prevRaw?.updated_at === 'string' ? prevRaw.updated_at : now;
+
+    let mtimeMs = Date.parse(proposal.proposed_at || '') || Date.parse(updatedAt) || 0;
+    for (const cand of candidates) {
+      try {
+        const st = fs.statSync(resolveSafeFile(ctx, 'staging', cand.rel));
+        if (st.mtimeMs > mtimeMs) mtimeMs = st.mtimeMs;
+      } catch {
+        // ignore missing staging file stat
+      }
+    }
 
     items.push({
       key,
@@ -542,11 +616,14 @@ export function scanAssetsNode(ctx: ResolvedStudioContext): { ledger: ReviewLedg
       tags,
       note,
       target_tier: targetTier,
+      group,
       winner_candidate: winnerCandidate,
       previous_notes: previousNotes,
       updated_at: updatedAt,
+      mtimeMs,
       sha256: '',
       git_changed: false,
+      git_status: null,
       ref_count: 0,
       refs: [],
       warnings: [],

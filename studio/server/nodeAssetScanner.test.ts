@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,6 +8,7 @@ import { ingestPlaytestCapture } from './captures.ts';
 import { loadStudioContextForDir } from './config.ts';
 import {
   type LedgerStateCache,
+  manageAssetGroups,
   promoteAssetOption,
   proposeAssetOptions,
   readLedgerSync,
@@ -405,6 +407,84 @@ describe('pure-Node asset scanner, local library indexer & browser capture inges
           }),
         /traversal|not found|denied/i
       );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('tracks mtimeMs, real git_changed status, and persists virtual asset groups across scans and operations', async () => {
+    const dir = makeTempGame();
+    try {
+      const heroPath = path.join(dir, 'assets', 'sprites', 'hero.png');
+      const shotPath = path.join(dir, 'assets', 'audio', 'rifle_shot.wav');
+      const reloadPath = path.join(dir, 'assets', 'audio', 'rifle_reload.wav');
+      fs.writeFileSync(heroPath, makeMinimalPng(32, 32, 1));
+      fs.writeFileSync(shotPath, Buffer.from('RIFF....WAVE'));
+      fs.writeFileSync(reloadPath, Buffer.from('RIFF....WAVE'));
+
+      // Initialize git repo and commit hero.png + rifle_reload.wav, leaving rifle_shot.wav untracked
+      execFileSync('git', ['init'], { cwd: dir, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.email', 'test@mise.local'], { cwd: dir, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.name', 'Mise Test'], { cwd: dir, stdio: 'ignore' });
+      execFileSync('git', ['add', 'studio.config.json', 'assets/sprites/hero.png', 'assets/audio/rifle_reload.wav'], {
+        cwd: dir,
+        stdio: 'ignore',
+      });
+      execFileSync('git', ['commit', '-m', 'init'], { cwd: dir, stdio: 'ignore' });
+
+      // Modify hero.png on disk and set distinct mtimes
+      fs.writeFileSync(heroPath, makeMinimalPng(32, 32, 7));
+      const tOld = new Date(Date.now() - 120_000);
+      const tNew = new Date(Date.now() - 5_000);
+      fs.utimesSync(reloadPath, tOld, tOld);
+      fs.utimesSync(shotPath, tNew, tNew);
+
+      const ctx = loadStudioContextForDir(dir);
+      const first = scanAssetsNode(ctx);
+      const cache: LedgerStateCache = {
+        ledger: first.ledger,
+        items: first.items,
+        waveformCache: new Map(),
+      };
+
+      const shot = first.items.find((i) => i.key === 'assets/audio/rifle_shot.wav');
+      const reload = first.items.find((i) => i.key === 'assets/audio/rifle_reload.wav');
+      const hero = first.items.find((i) => i.key === 'assets/sprites/hero.png');
+      assert.ok(shot && reload && hero);
+      assert.ok(shot.mtimeMs > reload.mtimeMs, 'Expected newer file to have larger mtimeMs');
+      assert.equal(shot.git_changed, true);
+      assert.equal(shot.git_status, 'untracked');
+      assert.equal(hero.git_changed, true);
+      assert.equal(hero.git_status, 'modified');
+      assert.equal(reload.git_changed, false);
+      assert.equal(reload.git_status, null);
+
+      // Assign groups, rename, and ensure rescan preserves them
+      manageAssetGroups(ctx, cache, {
+        action: 'assign',
+        keys: ['assets/audio/rifle_shot.wav', 'audio/rifle_reload.wav'],
+        group: 'GunSFX',
+      });
+      manageAssetGroups(ctx, cache, {
+        action: 'assign',
+        keys: ['assets/sprites/hero.png'],
+        group: 'Characters',
+      });
+      manageAssetGroups(ctx, cache, {
+        action: 'rename',
+        fromGroup: 'Characters',
+        toGroup: 'Character Models',
+      });
+
+      const second = scanAssetsNode(ctx);
+      assert.equal(second.items.find((i) => i.key === 'assets/audio/rifle_shot.wav')?.group, 'GunSFX');
+      assert.equal(second.items.find((i) => i.key === 'assets/audio/rifle_reload.wav')?.group, 'GunSFX');
+      assert.equal(second.items.find((i) => i.key === 'assets/sprites/hero.png')?.group, 'Character Models');
+
+      // Ungroup GunSFX clears metadata without touching files on disk
+      manageAssetGroups(ctx, cache, { action: 'ungroup', group: 'GunSFX' });
+      assert.equal(fs.existsSync(shotPath), true);
+      assert.equal(cache.items.find((i) => i.key === 'assets/audio/rifle_shot.wav')?.group, null);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

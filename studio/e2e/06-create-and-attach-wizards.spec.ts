@@ -140,6 +140,30 @@ test.describe('Create New Game & Attach Existing Project Wizards', () => {
 
       await page.getByRole('button', { name: /Open Project in Studio/i }).click();
 
+      // Verify hiding/showing bundled demo games in the Project Switcher dropdown persists across reload
+      await page.getByTestId('project-switcher-trigger').click();
+      const switcherPopover = page.getByTestId('project-switcher-popover');
+      await expect(switcherPopover).toBeVisible();
+      await expect(switcherPopover.getByText(/Bundled demos \(\d+\)/)).toBeVisible();
+      await expect(switcherPopover.getByRole('button', { name: /Cinder Hop/i })).toBeVisible();
+
+      await page.getByTestId('switcher-toggle-demos-btn').click();
+      await expect(page.getByTestId('switcher-toggle-demos-btn')).toHaveAttribute('aria-pressed', 'true');
+      await expect(switcherPopover.getByText(/Bundled demos/)).toHaveCount(0);
+      await expect(switcherPopover.getByRole('button', { name: /Cinder Hop/i })).toHaveCount(0);
+      await expect(switcherPopover.getByRole('button', { name: /Legacy Game/i })).toBeVisible();
+      await expect(switcherPopover.getByRole('button', { name: /Nebula Drift/i })).toBeVisible();
+
+      await page.reload();
+      await page.getByTestId('project-switcher-trigger').click();
+      await expect(page.getByTestId('switcher-toggle-demos-btn')).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByTestId('project-switcher-popover').getByText(/Bundled demos/)).toHaveCount(0);
+
+      await page.getByTestId('switcher-toggle-demos-btn').click();
+      await expect(page.getByTestId('switcher-toggle-demos-btn')).toHaveAttribute('aria-pressed', 'false');
+      await expect(page.getByTestId('project-switcher-popover').getByText(/Bundled demos \(\d+\)/)).toBeVisible();
+      await page.keyboard.press('Escape');
+
       // 3. Remove active attached project via Project Switcher (keep files on disk) -> returns to Welcome Launcher
       await page.getByRole('button', { name: /Legacy Game/i }).first().click();
       await page.getByRole('button', { name: 'Remove Legacy Game' }).click();

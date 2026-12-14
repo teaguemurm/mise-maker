@@ -6,11 +6,11 @@ Generated directly by introspecting [`createMiseMcpServer()`](../../studio/serve
 
 - **Streamable HTTP Endpoint (auto-launched with `npm start`):** `http://127.0.0.1:4174/mcp` (also proxied at `http://127.0.0.1:5173/mcp`)
 - **Standalone `stdio` Transport:** `npm run mcp -- --game-dir /path/to/game` (proxies to live sidecar when online, read-only disk fallback when offline)
-- **Summary:** **15** tools · **5** static resources · **17** auto-discovered agent docs · **2** resource templates · **4** workflow prompts
+- **Summary:** **16** tools · **5** static resources · **17** auto-discovered agent docs · **2** resource templates · **4** workflow prompts
 
 ---
 
-## Tools (15)
+## Tools (16)
 
 | Tool | Description |
 | :--- | :--- |
@@ -18,8 +18,9 @@ Generated directly by introspecting [`createMiseMcpServer()`](../../studio/serve
 | [`mise_switch_project`](#mise_switch_project) | List discovered game projects or switch Mise Maker to a specific game repository path (`gameDir`). Call with no `gameDir` to list known projects. |
 | [`review_get_queue`](#review_get_queue) | Read open items waiting on the coding agent from docs/review_ledger.json (sections: assets, animation_reviews, combat_reviews, level_entity_reviews, data_reviews, design_reviews, simulation_reviews, narrative_reviews, perf_reviews, level_pins, level_general_feedback, capture_reviews, custom_reviews, general_notes, general_feedback, tool_feedback). Excludes items already marked ready for human sign-off (re-review) by default, reporting those counts separately under awaiting_human_verification. Notes are Feedback for Agent—translate critiques into concrete code/data/asset specifications rather than pasting negative prose into generation prompts. |
 | [`review_inspect_capture`](#review_inspect_capture) | Inspect a playtest capture and its region annotations. Returns .meta.json (camera, viewport, world_pos, player, nearby_entities) PLUS inline PNG image blocks for cropped issue cutouts and/or the full capture screenshot so you can see the exact visual issue. |
-| [`review_mark_addressed`](#review_mark_addressed) | Record your fix summary (and optional verification capture ref) on an open review ledger item and transition it to `re-review` for human sign-off. Works for assets, captures (omit `annotationId` for whole-screenshot feedback, or pass `annotationId` for a specific crop), general_notes, level_pins, custom_reviews, and all *_reviews sections. Agents can NEVER approve human verdicts—approval stays strictly with the human in Mise Maker. |
+| [`review_mark_addressed`](#review_mark_addressed) | Record your fix summary (and optional verification capture ref) on a review ledger item and transition it to `re-review` for human sign-off. Works for assets (including brand-new canonical files written straight to `assets/`, transitioning `unreviewed`/`edit`/`redo` -> `re-review`), captures (omit `annotationId` for whole-screenshot feedback, or pass `annotationId` for a specific crop), general_notes, level_pins, custom_reviews, and all *_reviews sections. Agents can NEVER approve human verdicts—approval stays strictly with the human in Mise Maker. |
 | [`asset_propose_options`](#asset_propose_options) | Propose 1–12 staged candidate options (previously written under `assets/_staging/`) for an existing asset replacement or a brand-new asset slot. Transitions the asset to `re-review` so the human can compare options side-by-side in the Assets workspace and pick a winner. Agents can NEVER self-approve. |
+| [`asset_groups`](#asset_groups) | List assets (with dates, git_changed status, and group assignments) or organize assets into virtual groups (e.g. "GunSFX", "Character Models", "Enemies") persisted in docs/review_ledger.json without moving files on disk. |
 | [`game_control`](#game_control) | Start, stop, restart, check status, or tail runtime logs (stdout/stderr + forwarded web-game browser errors on stream="browser") for the active game process managed by Mise Maker (`studio.config.json` -> `commands.play`). |
 | [`capture_snap`](#capture_snap) | Trigger a live verification screenshot + .meta.json capture via the active engine bridge (optionally positioning the camera at a saved pose for Before/After verification) and return the resulting PNG inline. |
 | [`game_live_rpc`](#game_live_rpc) | Call a safe live runtime RPC method on the running game bridge (e.g. `mise/get_snapshot`, `mise/teleport_camera`, `mise/teleport_player`, `mise/set_debug`, `mise/step_frame`, `mise/get_telemetry`, `mise/reload_data`, `bevy/query`). |
@@ -66,7 +67,7 @@ Inspect a playtest capture and its region annotations. Returns .meta.json (camer
 
 ### `review_mark_addressed`
 
-Record your fix summary (and optional verification capture ref) on an open review ledger item and transition it to `re-review` for human sign-off. Works for assets, captures (omit `annotationId` for whole-screenshot feedback, or pass `annotationId` for a specific crop), general_notes, level_pins, custom_reviews, and all *_reviews sections. Agents can NEVER approve human verdicts—approval stays strictly with the human in Mise Maker.
+Record your fix summary (and optional verification capture ref) on a review ledger item and transition it to `re-review` for human sign-off. Works for assets (including brand-new canonical files written straight to `assets/`, transitioning `unreviewed`/`edit`/`redo` -> `re-review`), captures (omit `annotationId` for whole-screenshot feedback, or pass `annotationId` for a specific crop), general_notes, level_pins, custom_reviews, and all *_reviews sections. Agents can NEVER approve human verdicts—approval stays strictly with the human in Mise Maker.
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
@@ -86,7 +87,25 @@ Propose 1–12 staged candidate options (previously written under `assets/_stagi
 | :--- | :--- | :--- | :--- |
 | `targetRel` | `string` | **Yes** | Canonical target path relative to `assets/` (e.g. `sprites/hero_knight.png`, `sfx/sword_clash.wav`, `models/torch.glb`). Works for both existing assets and brand-new asset slots not yet on disk. |
 | `summary` | `string` | **Yes** | Concise overview of what differs across the proposed options. |
+| `group` | `string` | No | Optional logical asset group (e.g. "GunSFX", "Character Models", "Enemies") stored in docs/review_ledger.json. |
 | `options` | `array` | **Yes** | Staged candidate options inside `assets/_staging/` to present to the user. |
+
+### `asset_groups`
+
+List assets (with dates, git_changed status, and group assignments) or organize assets into virtual groups (e.g. "GunSFX", "Character Models", "Enemies") persisted in docs/review_ledger.json without moving files on disk.
+
+| Parameter | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `action` | `"list"` \| `"assign"` \| `"rename"` \| `"ungroup"` | **Yes** | `list` returns groups & filtered/sorted assets; `assign` sets or clears `group` on `keys`; `rename` renames `fromGroup` -> `toGroup`; `ungroup` removes `group` from its assets (never deletes files). |
+| `keys` | `array` | No | For `assign`: asset keys/paths (e.g. `["assets/audio/shot.wav", "audio/reload.wav"]`). |
+| `group` | `string,null` | No | For `assign` (group name, or null/empty to ungroup), `ungroup` (group to dissolve), or `list` (filter by group name). |
+| `fromGroup` | `string` | No | For `rename`: existing group name. |
+| `toGroup` | `string` | No | For `rename`: new group name. |
+| `ungroupedOnly` | `boolean` | No | For `list`: when true, return only assets without a group. |
+| `modality` | `"visual"` \| `"audio"` \| `"model"` | No | For `list`: optional modality filter. |
+| `status` | `string` | No | For `list`: optional status filter (unreviewed, edit, redo, re-review, approved, deferred). |
+| `gitChangedOnly` | `boolean` | No | For `list`: when true, return only assets with uncommitted/untracked git changes. |
+| `sort` | `"date_desc"` \| `"date_asc"` \| `"name_asc"` \| `"name_desc"` \| `"type"` \| `"size_desc"` | No | For `list`: sort order (default name_asc). |
 
 ### `game_control`
 

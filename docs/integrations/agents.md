@@ -68,4 +68,4 @@ If you don't want to configure MCP at all:
 
 ## 4. What Agents Should Read & Call
 
-For the complete auto-generated catalog of all **14 tools**, **resources**, and **4 workflow prompts** (`process_review_queue`, `author_custom_tab`, `run_design_audit`, `triage_performance`), see the **[Bundled MCP Server Reference](../reference/mcp-reference.md)** and [`docs/agent/MCP.md`](../../docs/agent/MCP.md).
+For the complete auto-generated catalog of all **16 tools**, **resources**, and **4 workflow prompts** (`process_review_queue`, `author_custom_tab`, `run_design_audit`, `triage_performance`), see the **[Bundled MCP Server Reference](../reference/mcp-reference.md)** and [`docs/agent/MCP.md`](../../docs/agent/MCP.md).

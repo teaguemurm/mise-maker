@@ -225,6 +225,7 @@ test('buildInboxBuckets separates Open for Agent vs Ready for Re-Verify across a
       winner_candidate: null,
       previous_notes: [],
       updated_at: '',
+      mtimeMs: 0,
       sha256: 'abc',
       git_changed: false,
       ref_count: 0,

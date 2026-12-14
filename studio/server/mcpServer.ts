@@ -87,6 +87,7 @@ export const MCP_TOOL_NAMES = [
   'review_inspect_capture',
   'review_mark_addressed',
   'asset_propose_options',
+  'asset_groups',
   'game_control',
   'capture_snap',
   'game_live_rpc',
@@ -292,7 +293,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   server.registerTool({
     name: 'review_mark_addressed',
     description:
-      'Record your fix summary (and optional verification capture ref) on an open review ledger item and transition it to `re-review` for human sign-off. Works for assets, captures (omit `annotationId` for whole-screenshot feedback, or pass `annotationId` for a specific crop), general_notes, level_pins, custom_reviews, and all *_reviews sections. Agents can NEVER approve human verdicts—approval stays strictly with the human in Mise Maker.',
+      'Record your fix summary (and optional verification capture ref) on a review ledger item and transition it to `re-review` for human sign-off. Works for assets (including brand-new canonical files written straight to `assets/`, transitioning `unreviewed`/`edit`/`redo` -> `re-review`), captures (omit `annotationId` for whole-screenshot feedback, or pass `annotationId` for a specific crop), general_notes, level_pins, custom_reviews, and all *_reviews sections. Agents can NEVER approve human verdicts—approval stays strictly with the human in Mise Maker.',
     inputSchema: {
       type: 'object',
       required: ['section', 'key', 'summary'],
@@ -372,6 +373,10 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
           type: 'string',
           description: 'Concise overview of what differs across the proposed options.',
         },
+        group: {
+          type: 'string',
+          description: 'Optional logical asset group (e.g. "GunSFX", "Character Models", "Enemies") stored in docs/review_ledger.json.',
+        },
         options: {
           type: 'array',
           minItems: 1,
@@ -431,9 +436,115 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
       const res = await backend.proposeAssetOptions({
         targetRel: String(args.targetRel || ''),
         summary: String(args.summary || ''),
+        ...(typeof args.group === 'string' ? { group: args.group } : {}),
         options,
       });
       return jsonText({ ok: true, ...res });
+    },
+  });
+
+  // 5c. asset_groups
+  server.registerTool({
+    name: 'asset_groups',
+    description:
+      'List assets (with dates, git_changed status, and group assignments) or organize assets into virtual groups (e.g. "GunSFX", "Character Models", "Enemies") persisted in docs/review_ledger.json without moving files on disk.',
+    inputSchema: {
+      type: 'object',
+      required: ['action'],
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['list', 'assign', 'rename', 'ungroup'],
+          description:
+            '`list` returns groups & filtered/sorted assets; `assign` sets or clears `group` on `keys`; `rename` renames `fromGroup` -> `toGroup`; `ungroup` removes `group` from its assets (never deletes files).',
+        },
+        keys: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'For `assign`: asset keys/paths (e.g. `["assets/audio/shot.wav", "audio/reload.wav"]`).',
+        },
+        group: {
+          type: ['string', 'null'],
+          description:
+            'For `assign` (group name, or null/empty to ungroup), `ungroup` (group to dissolve), or `list` (filter by group name).',
+        },
+        fromGroup: {
+          type: 'string',
+          description: 'For `rename`: existing group name.',
+        },
+        toGroup: {
+          type: 'string',
+          description: 'For `rename`: new group name.',
+        },
+        ungroupedOnly: {
+          type: 'boolean',
+          description: 'For `list`: when true, return only assets without a group.',
+        },
+        modality: {
+          type: 'string',
+          enum: ['visual', 'audio', 'model'],
+          description: 'For `list`: optional modality filter.',
+        },
+        status: {
+          type: 'string',
+          description: 'For `list`: optional status filter (unreviewed, edit, redo, re-review, approved, deferred).',
+        },
+        gitChangedOnly: {
+          type: 'boolean',
+          description: 'For `list`: when true, return only assets with uncommitted/untracked git changes.',
+        },
+        sort: {
+          type: 'string',
+          enum: ['date_desc', 'date_asc', 'name_asc', 'name_desc', 'type', 'size_desc'],
+          description: 'For `list`: sort order (default name_asc).',
+        },
+      },
+      additionalProperties: false,
+    },
+    handler: async (args) => {
+      const action = String(args.action || 'list');
+      if (action === 'list') {
+        const res = await backend.listAssetsAndGroups({
+          ...(typeof args.group === 'string' && args.group.trim() ? { group: args.group.trim() } : {}),
+          ...(args.ungroupedOnly === true ? { ungroupedOnly: true } : {}),
+          ...(args.modality === 'visual' || args.modality === 'audio' || args.modality === 'model'
+            ? { modality: args.modality }
+            : {}),
+          ...(typeof args.status === 'string' && args.status.trim() ? { status: args.status.trim() } : {}),
+          ...(args.gitChangedOnly === true ? { gitChangedOnly: true } : {}),
+          ...(typeof args.sort === 'string'
+            ? {
+                sort: args.sort as 'date_desc' | 'date_asc' | 'name_asc' | 'name_desc' | 'type' | 'size_desc',
+              }
+            : {}),
+        });
+        return jsonText(res);
+      }
+      if (action === 'assign') {
+        const keys = Array.isArray(args.keys) ? args.keys.map((k) => String(k)) : [];
+        const group = args.group === null ? null : typeof args.group === 'string' ? args.group : null;
+        const res = await backend.manageAssetGroups({ action: 'assign', keys, group });
+        return jsonText({ ok: true, ...res });
+      }
+      if (action === 'rename') {
+        const res = await backend.manageAssetGroups({
+          action: 'rename',
+          fromGroup: String(args.fromGroup || ''),
+          toGroup: String(args.toGroup || ''),
+        });
+        return jsonText({ ok: true, ...res });
+      }
+      if (action === 'ungroup') {
+        const res = await backend.manageAssetGroups({
+          action: 'ungroup',
+          group: String(args.group || ''),
+        });
+        return jsonText({ ok: true, ...res });
+      }
+      return {
+        isError: true,
+        content: [{ type: 'text', text: `Unknown asset_groups action: ${action}` }],
+      };
     },
   });
 
@@ -1029,10 +1140,10 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
                 '3. For any open `capture_reviews`, call `review_inspect_capture` so you visually inspect the cropped PNGs, full screenshot (when `whole_frame_open` is true), and world/camera/entity metadata. Whole-screenshot feedback and each cropped region are separate tasks—mark each fixed crop with `annotationId`, and mark whole-screenshot feedback by omitting `annotationId`.',
                 '4. For any `general_notes`, address each open note independently and mark it addressed with `review_mark_addressed({ section: "general_notes", key: note.id, summary })`.',
                 '5. For any `custom_reviews`, call `custom_tabs_inspect` on that tab to read its `tabMeta.mcp.llmGuidance`, linked `dataFiles`, and any `_<tabId>.mcp.ts` computed summary.',
-                '6. Before sourcing/generating assets, call `pipeline_get_rules` and strictly obey `pipeline.config.json`. When pitching multiple art/SFX/3D takes (for replacements or brand-new assets), stage candidate files under `assets/_staging/` and call `asset_propose_options` so the human can compare and pick a winner in Mise Maker.',
+                '6. Before sourcing/generating assets, call `pipeline_get_rules` and strictly obey `pipeline.config.json`. When pitching multiple art/SFX/3D takes (for replacements or brand-new assets), stage candidate files under `assets/_staging/` and call `asset_propose_options` (with optional `group`). When writing a single brand-new canonical file straight to `assets/`, call `review_mark_addressed({ section: "assets", key: "assets/<rel>", summary })` so it moves from `unreviewed` to `re-review` (`To Verify`), and use `asset_groups` to organize assets into logical collections (e.g., `GunSFX`, `Character Models`, `Enemies`).',
                 '7. Apply fixes inside the game repo (using `game_data` for RON/JSON validation where appropriate).',
                 '8. Verify with `run_studio_action({ action: "linter" })` (and `rescan`, `simulate`, `benchmark`, or `capture_snap` where relevant).',
-                '9. Call `review_mark_addressed` on each fixed item with a concise `summary` (and optional `verificationCapture`). Never attempt to approve human verdicts.',
+                '9. Call `review_mark_addressed` on each fixed or newly added canonical item with a concise `summary` (and optional `verificationCapture`). Never attempt to approve human verdicts.',
               ].join('\n'),
             },
           },
