@@ -49,6 +49,53 @@ export function getProjectsRegistryPath(): string {
   return path.join(getAssetCacheRoot(), 'projects.json');
 }
 
+export function getInstallPointerPath(): string {
+  return path.join(getAssetCacheRoot(), 'install.json');
+}
+
+export interface InstallPointer {
+  toolRoot: string;
+  nodeBin: string;
+  updatedAt: string;
+}
+
+export function writeInstallPointer(
+  toolRoot: string = TOOL_ROOT,
+  pointerPath: string = getInstallPointerPath()
+): void {
+  try {
+    const dir = path.dirname(pointerPath);
+    fs.mkdirSync(dir, { recursive: true });
+    const payload: InstallPointer = {
+      toolRoot: canonicalPathSafe(toolRoot),
+      nodeBin: process.execPath,
+      updatedAt: new Date().toISOString(),
+    };
+    const tmp = `${pointerPath}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(payload, null, 2) + '\n', 'utf-8');
+    fs.renameSync(tmp, pointerPath);
+  } catch {
+    // Non-fatal if cache dir is not writable
+  }
+}
+
+export function readInstallPointer(
+  pointerPath: string = getInstallPointerPath()
+): InstallPointer | null {
+  try {
+    if (!fs.existsSync(pointerPath)) return null;
+    const raw = JSON.parse(fs.readFileSync(pointerPath, 'utf-8')) as Partial<InstallPointer>;
+    if (typeof raw.toolRoot !== 'string' || !raw.toolRoot.trim()) return null;
+    return {
+      toolRoot: raw.toolRoot,
+      nodeBin: typeof raw.nodeBin === 'string' && raw.nodeBin.trim() ? raw.nodeBin : process.execPath,
+      updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
 function canonicalPathSafe(p: string): string {
   try {
     return fs.realpathSync(p);

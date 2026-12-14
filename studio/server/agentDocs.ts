@@ -47,9 +47,54 @@ export function buildMiseMakerReadme(toolRoot: string): string {
   ].join('\n');
 }
 
+export function buildMiseLaunchShim(): string {
+  return [
+    "import { spawnSync } from 'node:child_process';",
+    "import fs from 'node:fs';",
+    "import os from 'node:os';",
+    "import path from 'node:path';",
+    '',
+    'const extraArgs = process.argv.slice(2);',
+    "const args = ['open', ...extraArgs];",
+    "const bin = process.platform === 'win32' ? 'mise-maker.cmd' : 'mise-maker';",
+    'const onPath = spawnSync(bin, args, {',
+    "  stdio: 'inherit',",
+    "  shell: process.platform === 'win32',",
+    '});',
+    "if (!onPath.error || onPath.error.code !== 'ENOENT') {",
+    '  process.exit(onPath.status ?? 0);',
+    '}',
+    '',
+    'const cacheRoot = process.env.MISE_MAKER_CACHE',
+    "  ? path.resolve(process.env.MISE_MAKER_CACHE.replace(/^~(?=\\/|$)/, os.homedir()))",
+    "  : path.join(os.homedir(), '.cache', 'mise-maker');",
+    "const pointerPath = path.join(cacheRoot, 'install.json');",
+    'if (fs.existsSync(pointerPath)) {',
+    '  try {',
+    "    const { toolRoot } = JSON.parse(fs.readFileSync(pointerPath, 'utf-8'));",
+    "    const cliPath = path.join(String(toolRoot || ''), 'bin', 'mise-maker.mjs');",
+    '    if (fs.existsSync(cliPath)) {',
+    "      const res = spawnSync(process.execPath, [cliPath, ...args], { stdio: 'inherit' });",
+    '      process.exit(res.status ?? 0);',
+    '    }',
+    '  } catch {',
+    '    // fall through to install error',
+    '  }',
+    '}',
+    '',
+    'console.error(',
+    "  \"[mise-maker] Mise Maker CLI not found. Clone mise-maker and run 'npm run setup' (or 'npm start' once).\"",
+    ');',
+    'process.exit(1);',
+    '',
+  ].join('\n');
+}
+
 export function buildNewProjectAgentsMd(opts: AgentDocsOptions): string {
   const agentDocsDir = path.join(opts.toolRoot, 'docs', 'agent');
   const stackFile = stackGuideFilename(opts.engine);
+  const isNodeEngine =
+    opts.engine === 'web' || opts.engine === 'phaser' || opts.engine === 'three';
 
   const lines: string[] = [
     `# ${opts.title} — Agent Guide`,
@@ -73,7 +118,8 @@ export function buildNewProjectAgentsMd(opts: AgentDocsOptions): string {
   lines.push(
     '',
     '## Mise Maker MCP (Preferred)',
-    '- Endpoint: `http://127.0.0.1:4174/mcp` (or `stdio` via `npm run mcp`). Follow server instructions: `mise_status` → `review_get_queue` → inspect (`review_inspect_capture`, `game_data` `select`/`patch`, `pipeline_get_rules`, `performance_inspect`, `custom_tabs_inspect`) → verify → batch `review_mark_addressed`.',
+    `- **Launch / Switch Studio:** Run \`${isNodeEngine ? 'npm run mise' : 'mise-maker open'}\` (or \`mise-maker open --no-open\` for headless MCP) if \`http://127.0.0.1:4174/api/health\` is offline or on another game.`,
+    '- Endpoint: `http://127.0.0.1:4174/mcp` (or `stdio` via `npm run mcp`). Loop: `mise_status` → `review_get_queue` → inspect (`review_inspect_capture`, `game_data` `select`/`patch`, `pipeline_get_rules`, `performance_inspect`, `custom_tabs_inspect`) → verify → batch `review_mark_addressed`.',
     '- New canonical files written straight to `assets/` land as `unreviewed` unless moved to `re-review` via `review_mark_addressed` (or staged via `asset_propose_options`). **Never approve human verdicts.** Offline fallback: read `docs/review_ledger.json`.',
     '',
     '## Working Rules',
@@ -119,6 +165,7 @@ export function buildAttachGuideMd(opts: AgentDocsOptions): string {
   lines.push(
     '',
     '## Integration & MCP Rules',
+    '- **Launch / Switch Studio:** Run `mise-maker open` (or `node .mise-maker/launch.mjs`, add `"mise": "node .mise-maker/launch.mjs"` in `package.json` for JS games) if `http://127.0.0.1:4174/api/health` is offline or on another game.',
     '- Keep integration thin and non-invasive—do not rewrite existing game architecture to fit a template.',
     '- MCP (`http://127.0.0.1:4174/mcp` or `stdio`): use `mise_status`, `review_get_queue`, `review_inspect_capture`, `game_data` (`select`/`patch`), `asset_groups`, `asset_propose_options`, `custom_tabs_inspect`, `performance_inspect`, and batch `review_mark_addressed`. New canonical `assets/` files need `review_mark_addressed` to move `unreviewed` → `re-review`. **Never approve human verdicts.**',
     '- Start with Tier 1 bindings (`commands.play` / `commands.linter`, `\\` / `F10` capture hotkey), then propose 1–2 custom tabs with `tabMeta.mcp` (and optional `_<slug>.mcp.ts` `summarize(ctx)`) verified via `custom_tabs_inspect`.',
@@ -170,6 +217,9 @@ export function writeNewProjectAgentDocs(gameDir: string, opts: AgentDocsOptions
   if (writeFileIfMissing(path.join(gameDir, '.mise-maker', 'README.md'), buildMiseMakerReadme(opts.toolRoot))) {
     created.push('.mise-maker/README.md');
   }
+  if (writeFileIfMissing(path.join(gameDir, '.mise-maker', 'launch.mjs'), buildMiseLaunchShim())) {
+    created.push('.mise-maker/launch.mjs');
+  }
 
   return created;
 }
@@ -184,6 +234,9 @@ export function writeAttachProjectAgentDocs(gameDir: string, opts: AgentDocsOpti
   fs.mkdirSync(path.join(gameDir, '.mise-maker', 'tabs'), { recursive: true });
   if (writeFileIfMissing(path.join(gameDir, '.mise-maker', 'README.md'), buildMiseMakerReadme(opts.toolRoot))) {
     touched.push('.mise-maker/README.md');
+  }
+  if (writeFileIfMissing(path.join(gameDir, '.mise-maker', 'launch.mjs'), buildMiseLaunchShim())) {
+    touched.push('.mise-maker/launch.mjs');
   }
 
   if (opts.appendHarnessPointers !== false) {

@@ -1439,6 +1439,7 @@ function scaffoldMinimalWebStarter(
       dev: 'vite --host 127.0.0.1',
       build: 'tsc --noEmit && vite build',
       typecheck: 'tsc --noEmit',
+      mise: 'node .mise-maker/launch.mjs',
     },
     dependencies: isThree ? { three: '^0.174.0' } : { phaser: '^3.88.2' },
     devDependencies: {

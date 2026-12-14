@@ -2,7 +2,12 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { STUDIO_ROOT, tryResolveGameDir } from './config.ts';
+import {
+  STUDIO_ROOT,
+  TOOL_ROOT,
+  tryResolveGameDir,
+  writeInstallPointer,
+} from './config.ts';
 
 function checkNodeVersion(): void {
   const [major, minor] = process.versions.node.split('.').map(Number);
@@ -38,6 +43,7 @@ async function isMiseSidecarHealthy(port: number): Promise<boolean> {
 
 async function main(): Promise<void> {
   checkNodeVersion();
+  writeInstallPointer(TOOL_ROOT);
 
   const viteJs = path.join(STUDIO_ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
   if (!fs.existsSync(viteJs)) {
@@ -48,11 +54,37 @@ async function main(): Promise<void> {
 
   const apiPort = Number(process.env.STUDIO_API_PORT || 4174);
   const uiPort = Number(process.env.VITE_PORT || 5173);
+  const extraArgs = process.argv.slice(2);
+  const hasExplicitGameDir =
+    extraArgs.some((a) => a === '--game-dir' || a.startsWith('--game-dir=')) ||
+    Boolean(process.env.STUDIO_GAME_DIR);
+  const requestedGameDir = hasExplicitGameDir ? tryResolveGameDir(extraArgs) : null;
 
   const apiFree = await isPortAvailable(apiPort);
   const uiFree = await isPortAvailable(uiPort);
   if (!apiFree || !uiFree) {
     if (await isMiseSidecarHealthy(apiPort)) {
+      if (requestedGameDir) {
+        try {
+          const cfgResp = await fetch(`http://127.0.0.1:${apiPort}/api/config`, {
+            signal: AbortSignal.timeout(1200),
+          });
+          const cfg = cfgResp.ok
+            ? ((await cfgResp.json()) as { gameDir?: string })
+            : null;
+          if (!cfg?.gameDir || path.resolve(cfg.gameDir) !== path.resolve(requestedGameDir)) {
+            await fetch(`http://127.0.0.1:${apiPort}/api/projects/switch`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ gameDir: requestedGameDir }),
+              signal: AbortSignal.timeout(10000),
+            });
+            console.log(`[mise-maker] Switched running Studio to ${requestedGameDir}`);
+          }
+        } catch {
+          // non-fatal
+        }
+      }
       console.log(`[mise-maker] Already running!`);
       console.log(`  Studio UI : http://127.0.0.1:${uiPort}`);
       console.log(`  Local MCP : http://127.0.0.1:${apiPort}/mcp`);
@@ -65,7 +97,6 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const extraArgs = process.argv.slice(2);
   // Inspect initial resolution only for the startup banner; never pin it into
   // STUDIO_GAME_DIR / --game-dir so --watch restarts honor runtime project switches.
   const initialGameDir = tryResolveGameDir(extraArgs);

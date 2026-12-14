@@ -48,5 +48,7 @@ Clicking **▶ Play** (`POST /api/game/start`) or calling MCP `game_control({ ac
 ## Local Cache Layout (`~/.cache/mise-maker/`)
 
 Controlled by `MISE_MAKER_CACHE` (default `~/.cache/mise-maker/`):
+- `install.json` — Local `toolRoot` & `nodeBin` pointer written by `npm run setup`, `npm start`, and the `mise-maker` CLI so `.mise-maker/launch.mjs` works from any game repo without committing machine-specific paths.
 - `projects.json` — Known project paths, `lastGameDir`, and user-hidden project directories.
 - `activity/<sha256-16>.json` — Per-project `ProjectActivityStore` feed (up to 80 coalesced events + `lastSeenAt` cursor for the **Home** workspace).
+- `studio.log` — Background stdout/stderr log written when `mise-maker open` launches Studio detached.

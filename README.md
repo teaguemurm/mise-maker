@@ -99,6 +99,12 @@ On a fresh checkout with no projects yet, Mise Maker boots cleanly into the **We
 
 ## Launching Against a Specific Project (Optional)
 ```bash
+# From inside any game repository (starts or switches Mise Maker and opens your browser):
+mise-maker open
+# or in Node/JS games (uses .mise-maker/launch.mjs with zero hardcoded paths):
+npm run mise
+
+# Or from the mise-maker repo directly:
 npm --prefix studio run dev -- --game-dir /path/to/your-game
 # or:
 STUDIO_GAME_DIR=/path/to/your-game npm start

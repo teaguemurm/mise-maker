@@ -6,13 +6,13 @@ Mise Maker is **harness-agnostic**: it works identically with **Claude Code**, *
 
 ## 1. Streamable HTTP MCP *(Recommended — Zero Extra Processes)*
 
-Whenever `npm start` is running, the local MCP server is automatically live at:
+Whenever `npm start` or `mise-maker open` is running, the local MCP server is automatically live at:
 
 ```text
 http://127.0.0.1:4174/mcp
 ```
 
-*(Also proxied via Vite at `http://127.0.0.1:5173/mcp`.)*
+*(Also proxied via Vite at `http://127.0.0.1:5173/mcp`. If an agent opens a game repo while Mise Maker is offline or pointed at another project, it can run `mise-maker open --no-open` — or `npm run mise -- --no-open` in Node games — to start or switch the Studio sidecar.)*
 
 ### Quick Setup Snippets
 

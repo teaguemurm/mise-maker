@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5181",
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vite build"
+    "build": "tsc --noEmit && vite build",
+    "mise": "node ../../bin/mise-maker.mjs open"
   },
   "dependencies": {
     "phaser": "^3.88.2"
