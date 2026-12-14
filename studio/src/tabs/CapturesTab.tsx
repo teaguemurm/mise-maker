@@ -384,6 +384,8 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   });
   const knownRelsRef = useRef<Set<string>>(new Set());
   const autoFocusRef = useRef<boolean>(config.capture?.autoFocusNew ?? true);
+  const recapturingRef = useRef<boolean>(false);
+  const suppressAutoFocusUntilRef = useRef<number>(0);
 
   useEffect(() => {
     autoFocusRef.current = config.capture?.autoFocusNew ?? true;
@@ -614,12 +616,18 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
       es.addEventListener('capture', (ev) => {
         try {
           const payload = JSON.parse((ev as MessageEvent).data) as { type?: string; rel?: string };
+          const suppressAutoFocus =
+            recapturingRef.current || Date.now() < suppressAutoFocusUntilRef.current;
           void fetchCaptures(
-            payload.type === 'added_or_updated' && autoFocusRef.current ? payload.rel : undefined,
-            true
+            !suppressAutoFocus && payload.type === 'added_or_updated' && autoFocusRef.current
+              ? payload.rel
+              : undefined,
+            !suppressAutoFocus
           );
         } catch {
-          void fetchCaptures(undefined, true);
+          const suppressAutoFocus =
+            recapturingRef.current || Date.now() < suppressAutoFocusUntilRef.current;
+          void fetchCaptures(undefined, !suppressAutoFocus);
         }
       });
     } catch {
@@ -851,9 +859,14 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
 
   const handleRecaptureAndCompare = useCallback(async () => {
     if (!selected) return;
+    const beforeRel = selected.rel;
+    const beforeName = selected.name;
+    const beforeCamera = selected.meta?.camera;
+    recapturingRef.current = true;
+    suppressAutoFocusUntilRef.current = Date.now() + 8000;
     setRecapturing(true);
     try {
-      const cam2d = extract2DCameraMeta(selected.meta?.camera);
+      const cam2d = extract2DCameraMeta(beforeCamera);
       if (bevyApi.connected && cam2d) {
         await bevyApi.teleportCamera(cam2d.x, cam2d.y, cam2d.zoom);
       }
@@ -861,7 +874,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          label: `verify_${selected.name.replace(/\.[^.]+$/, '')}`,
+          namePrefix: `verify_${beforeName.replace(/\.[^.]+$/, '')}`,
           pause: false,
         }),
       });
@@ -870,14 +883,17 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         return;
       }
       const data = (await resp.json()) as { rel?: string };
-      await fetchCaptures(selected.rel, false);
+      suppressAutoFocusUntilRef.current = Date.now() + 2500;
+      await fetchCaptures(beforeRel, false);
       if (data.rel) {
         setCompareAfterRel(data.rel);
+        setCompareSwapped(false);
         setCompareMode('swipe');
         setSwipePct(50);
         showBanner(`Captured verification frame: ${data.rel}`);
       }
     } finally {
+      recapturingRef.current = false;
       setRecapturing(false);
     }
   }, [selected, bevyApi, fetchCaptures, showBanner]);
@@ -2706,7 +2722,9 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
               .map(encodeURIComponent)
               .join('/')}`;
             const selectedLabel = stripCaptureExt(selected.name);
-            const partnerLabel = stripCaptureExt(effectiveCompareAfterRel);
+            const partnerLabel = stripCaptureExt(
+              effectiveCompareAfterRel.split('/').pop() || effectiveCompareAfterRel
+            );
             const beforeUrl = compareSwapped ? partnerUrl : imgUrl;
             const afterUrl = compareSwapped ? imgUrl : partnerUrl;
             const beforeLabel = compareSwapped ? partnerLabel : selectedLabel;

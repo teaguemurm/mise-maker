@@ -340,4 +340,136 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
       temp.cleanup();
     }
   });
+
+  test('verifies Before/After comparison (Swipe slider, Swap, Side-by-Side, and Previous agent reply Compare) across two distinct captures', async ({
+    page,
+  }) => {
+    const temp = cloneExampleToTemp('cinder-hop');
+    // 2x2 valid PNGs (distinct bytes)
+    const pngBefore =
+      'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFElEQVR42mP8z8DAwMDAxMDAAAQAAzEBAAH4H1sAAAAASUVORK5CYII=';
+    const pngAfter =
+      'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFElEQVR42mNkYGBgYGBhYGBgAAIAAA0AAQH8f9SAAAAASUVORK5CYII=';
+
+    try {
+      await switchSidecarProject(temp.gameDir);
+      const watcher = attachErrorWatchers(page);
+
+      const beforeResp = await fetch(`${E2E_API_URL}/api/captures/ingest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pngBase64: pngBefore,
+          namePrefix: 'before_shot',
+          session: '2026-12-14_21-00',
+          meta: { level_id: 'stage_01', source: 'studio' },
+        }),
+      });
+      expect(beforeResp.ok).toBe(true);
+      const beforeCap = (await beforeResp.json()) as { rel: string };
+
+      await new Promise((r) => setTimeout(r, 30));
+
+      const afterResp = await fetch(`${E2E_API_URL}/api/captures/ingest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pngBase64: pngAfter,
+          namePrefix: 'after_shot',
+          session: '2026-12-14_21-00',
+          meta: { level_id: 'stage_01', source: 'studio' },
+        }),
+      });
+      expect(afterResp.ok).toBe(true);
+      const afterCap = (await afterResp.json()) as { rel: string };
+
+      // Open whole-screenshot feedback on before_shot, then mark addressed with verificationCapture = after_shot
+      await fetch(`${E2E_API_URL}/api/ledger/capture`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rel: beforeCap.rel,
+          status: 'edit',
+          note: 'Fix reload indicator bar',
+        }),
+      });
+      const markRes = await callMcp<{ content: Array<{ text: string }> }>('tools/call', {
+        name: 'review_mark_addressed',
+        arguments: {
+          section: 'capture_reviews',
+          key: beforeCap.rel,
+          summary: 'Removed extra reload bar and kept radial circle.',
+          verificationCapture: afterCap.rel,
+        },
+      });
+      expect(JSON.parse(markRes.content[0].text).ok).toBe(true);
+
+      await page.goto('/');
+      await page.getByTestId('rail-tab-captures').click();
+      await page.getByText(/before_shot/i).first().click();
+
+      const fixBanner = page.getByTestId('agent-fix-banner').first();
+      await expect(fixBanner).toBeVisible();
+      await fixBanner.getByRole('button', { name: 'Compare Before/After' }).click();
+
+      // Swipe mode: both BEFORE and AFTER images load cleanly with distinct URLs, and slider adjusts clipPath
+      const swipeStage = page.getByTestId('capture-compare-swipe');
+      await expect(swipeStage).toBeVisible();
+      await expect(swipeStage).toContainText(/BEFORE · before_shot/);
+      await expect(swipeStage).toContainText(/AFTER · after_shot/);
+      const swipeImgs = await swipeStage.locator('img').evaluateAll((els) =>
+        els.map((el) => {
+          const img = el as HTMLImageElement;
+          return {
+            src: img.getAttribute('src') || '',
+            complete: img.complete,
+            naturalWidth: img.naturalWidth,
+            clipPath: img.style.clipPath || '',
+          };
+        })
+      );
+      expect(swipeImgs).toHaveLength(2);
+      expect(swipeImgs[0].naturalWidth).toBeGreaterThan(0);
+      expect(swipeImgs[1].naturalWidth).toBeGreaterThan(0);
+      expect(swipeImgs[0].src).not.toBe(swipeImgs[1].src);
+      expect(swipeImgs[1].clipPath).toContain('50%');
+
+      await page.getByTestId('capture-compare-slider').fill('25');
+      await expect(swipeStage).toContainText('After (75%)');
+      const clippedAfter = await swipeStage
+        .locator('img')
+        .nth(1)
+        .evaluate((el) => (el as HTMLImageElement).style.clipPath);
+      expect(clippedAfter).toContain('25%');
+
+      // Swap flips BEFORE and AFTER
+      await page.getByTestId('capture-compare-swap').click();
+      await expect(swipeStage).toContainText(/BEFORE · after_shot/);
+      await expect(swipeStage).toContainText(/AFTER · before_shot/);
+
+      // Side-by-Side mode renders both images
+      await page.getByTestId('capture-compare-mode-side').click();
+      const sideStage = page.getByTestId('capture-compare-side');
+      await expect(sideStage).toBeVisible();
+      await expect(sideStage).toContainText(/BEFORE · after_shot/);
+      await expect(sideStage).toContainText(/AFTER · before_shot/);
+      const sideWidths = await sideStage
+        .locator('img')
+        .evaluateAll((els) => els.map((el) => (el as HTMLImageElement).naturalWidth));
+      expect(sideWidths).toEqual([2, 2]);
+
+      // Exit compare, Re-open, then verify Previous agent reply Compare button still opens comparison
+      await page.getByTestId('capture-compare-toggle').click();
+      await fixBanner.getByRole('button', { name: 'Re-open', exact: true }).click();
+      const prevReply = page.getByTestId('capture-whole-prev-reply');
+      await expect(prevReply).toBeVisible();
+      await prevReply.getByRole('button', { name: 'Compare', exact: true }).click();
+      await expect(page.getByTestId('capture-compare-swipe')).toBeVisible();
+      await expect(page.getByTestId('capture-compare-swipe')).toContainText(/AFTER · after_shot/);
+
+      watcher.assertClean();
+    } finally {
+      temp.cleanup();
+    }
+  });
 });
