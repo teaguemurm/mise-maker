@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AttachProjectRequest,
   CreateProjectRequest,
@@ -20,10 +20,12 @@ export interface ProjectsApi {
   defaultParentDir: string;
   defaultLocalLibraryPath: string;
   toolRoot: string;
+  hideDemos: boolean;
   loading: boolean;
   switching: boolean;
   error: string | null;
   refresh: () => Promise<void>;
+  setHideDemos: (next: boolean) => Promise<void>;
   switchProject: (gameDir: string) => Promise<StudioConfig | null>;
   createProject: (req: CreateProjectRequest) => Promise<CreateProjectResponse>;
   inspectProject: (gameDir: string) => Promise<InspectProjectResponse>;
@@ -156,6 +158,26 @@ async function pickFilesOnDisk(opts?: {
   return data.path ? [data.path] : [];
 }
 
+export const HIDE_DEMOS_STORAGE_KEY = 'mise-maker:hide-demos-in-switcher';
+
+function readStoredHideDemos(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.localStorage.getItem(HIDE_DEMOS_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeStoredHideDemos(next: boolean): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(HIDE_DEMOS_STORAGE_KEY, next ? '1' : '0');
+    }
+  } catch {
+    // ignore storage restrictions
+  }
+}
+
 export function useProjects(): ProjectsApi {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [unattachedSiblings, setUnattachedSiblings] = useState<UnattachedSiblingFolder[]>([]);
@@ -163,18 +185,79 @@ export function useProjects(): ProjectsApi {
   const [defaultParentDir, setDefaultParentDir] = useState('');
   const [defaultLocalLibraryPath, setDefaultLocalLibraryPath] = useState('');
   const [toolRoot, setToolRoot] = useState('');
+  const [hideDemos, setHideDemosState] = useState<boolean>(readStoredHideDemos);
   const [loading, setLoading] = useState(true);
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pendingHideDemosWriteRef = useRef(false);
+  const migratedHideDemosRef = useRef(false);
 
-  const applyList = useCallback((payload: ProjectsListPayload) => {
-    setProjects(payload.projects || []);
-    setUnattachedSiblings(payload.unattachedSiblings || []);
-    setActiveGameDir(payload.activeGameDir || '');
-    setDefaultParentDir(payload.defaultParentDir || '');
-    setDefaultLocalLibraryPath(payload.defaultLocalLibraryPath || '');
-    setToolRoot(payload.toolRoot || '');
+  const persistHideDemos = useCallback(async (next: boolean): Promise<void> => {
+    pendingHideDemosWriteRef.current = true;
+    try {
+      const { resp, data } = await fetchProjectJson<{
+        ok?: boolean;
+        hideDemos?: boolean;
+        projects?: ProjectsListPayload;
+        error?: string;
+      }>(
+        '/api/projects/preferences',
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ hideDemos: next }),
+        },
+        'Failed to save project preferences'
+      );
+      if (resp.ok && data.ok && typeof data.hideDemos === 'boolean') {
+        setHideDemosState(data.hideDemos);
+        writeStoredHideDemos(data.hideDemos);
+        if (data.projects) {
+          setProjects(data.projects.projects || []);
+          setUnattachedSiblings(data.projects.unattachedSiblings || []);
+          setActiveGameDir(data.projects.activeGameDir || '');
+          setDefaultParentDir(data.projects.defaultParentDir || '');
+          setDefaultLocalLibraryPath(data.projects.defaultLocalLibraryPath || '');
+          setToolRoot(data.projects.toolRoot || '');
+        }
+      }
+    } catch {
+      // keep local preference even if sidecar is temporarily unreachable
+    } finally {
+      pendingHideDemosWriteRef.current = false;
+    }
   }, []);
+
+  const applyList = useCallback(
+    (payload: ProjectsListPayload) => {
+      setProjects(payload.projects || []);
+      setUnattachedSiblings(payload.unattachedSiblings || []);
+      setActiveGameDir(payload.activeGameDir || '');
+      setDefaultParentDir(payload.defaultParentDir || '');
+      setDefaultLocalLibraryPath(payload.defaultLocalLibraryPath || '');
+      setToolRoot(payload.toolRoot || '');
+      if (!pendingHideDemosWriteRef.current) {
+        if (typeof payload.hideDemos === 'boolean') {
+          setHideDemosState(payload.hideDemos);
+          writeStoredHideDemos(payload.hideDemos);
+        } else if (!migratedHideDemosRef.current && readStoredHideDemos()) {
+          migratedHideDemosRef.current = true;
+          void persistHideDemos(true);
+        }
+      }
+    },
+    [persistHideDemos]
+  );
+
+  const setHideDemos = useCallback(
+    async (next: boolean): Promise<void> => {
+      migratedHideDemosRef.current = true;
+      setHideDemosState(next);
+      writeStoredHideDemos(next);
+      await persistHideDemos(next);
+    },
+    [persistHideDemos]
+  );
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -418,10 +501,12 @@ export function useProjects(): ProjectsApi {
     defaultParentDir,
     defaultLocalLibraryPath,
     toolRoot,
+    hideDemos,
     loading,
     switching,
     error,
     refresh,
+    setHideDemos,
     switchProject,
     createProject,
     inspectProject,

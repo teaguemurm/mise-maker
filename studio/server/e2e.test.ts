@@ -441,13 +441,12 @@ test('Tier 1 E2E: spawned sidecar + SSE + Streamable HTTP /mcp + stdio mcp.ts + 
     })) as { result: { content: Array<{ text: string }> } };
     const browserLogsJson = JSON.parse(browserLogsResp.result.content[0].text) as {
       errorCount: number;
-      logs: Array<{ stream: string; level: string; text: string }>;
+      logs: string[];
     };
     assert.equal(browserLogsJson.logs.length, 1, 'consecutive identical browser errors should collapse into one line');
-    assert.equal(browserLogsJson.logs[0].stream, 'browser');
-    assert.equal(browserLogsJson.logs[0].level, 'error');
-    assert.ok(browserLogsJson.logs[0].text.includes('hero is not defined'));
-    assert.ok(browserLogsJson.logs[0].text.includes('(×2)'));
+    assert.ok(browserLogsJson.logs[0].includes('error/browser'), `expected error/browser in '${browserLogsJson.logs[0]}'`);
+    assert.ok(browserLogsJson.logs[0].includes('hero is not defined'));
+    assert.ok(browserLogsJson.logs[0].includes('(×2)'));
 
     // Live-state heartbeat without capabilities defaults to [] and rejects unbound RPC commands
     const unboundState = (await (

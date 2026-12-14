@@ -233,8 +233,12 @@ export async function generateMcpReferenceDoc(): Promise<string> {
   );
   const { prompts } = await callRpc<{ prompts: IntrospectedPrompt[] }>('prompts/list');
 
-  const staticResources = resources.filter((r) => !r.uri.startsWith('mise-maker://docs/'));
-  const agentDocResources = resources.filter((r) => r.uri.startsWith('mise-maker://docs/'));
+  const staticResources = resources.filter(
+    (r) => !(r.uri.startsWith('mise-maker://docs/') && r.uri.endsWith('.md'))
+  );
+  const agentDocResources = resources.filter(
+    (r) => r.uri.startsWith('mise-maker://docs/') && r.uri.endsWith('.md')
+  );
 
   const lines: string[] = [
     AUTO_BANNER,

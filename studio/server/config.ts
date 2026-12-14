@@ -57,10 +57,24 @@ function canonicalPathSafe(p: string): string {
   }
 }
 
-function readHiddenGameDirs(): Set<string> {
+export interface ResolveGameDirOptions {
+  registryPath?: string;
+  toolRoot?: string;
+  scanParentDir?: string;
+}
+
+export function isBundledExampleDir(dirPath: string, toolRoot: string = TOOL_ROOT): boolean {
+  const examplesDir = path.join(toolRoot, 'examples');
+  if (!fs.existsSync(examplesDir)) return false;
+  const examplesRoot = canonicalPathSafe(examplesDir);
+  const canon = canonicalPathSafe(dirPath);
+  return canon === examplesRoot || canon.startsWith(examplesRoot + path.sep);
+}
+
+function readHiddenGameDirs(registryPath?: string): Set<string> {
   const hidden = new Set<string>();
   try {
-    const regPath = getProjectsRegistryPath();
+    const regPath = registryPath || getProjectsRegistryPath();
     if (!fs.existsSync(regPath)) return hidden;
     const raw = JSON.parse(fs.readFileSync(regPath, 'utf-8')) as { hidden?: unknown };
     if (Array.isArray(raw.hidden)) {
@@ -76,16 +90,39 @@ function readHiddenGameDirs(): Set<string> {
   return hidden;
 }
 
-function readLastSavedGameDir(): string | null {
+function readLastSavedGameDir(opts: ResolveGameDirOptions = {}): string | null {
+  const toolRoot = opts.toolRoot || TOOL_ROOT;
   try {
-    const regPath = getProjectsRegistryPath();
+    const regPath = opts.registryPath || getProjectsRegistryPath();
     if (!fs.existsSync(regPath)) return null;
-    const raw = JSON.parse(fs.readFileSync(regPath, 'utf-8')) as { lastGameDir?: unknown };
-    if (typeof raw.lastGameDir === 'string' && raw.lastGameDir.trim()) {
-      const candidate = canonicalPathSafe(raw.lastGameDir);
-      const hidden = readHiddenGameDirs();
-      if (!hidden.has(candidate) && fs.existsSync(path.join(candidate, 'studio.config.json'))) {
-        return candidate;
+    const raw = JSON.parse(fs.readFileSync(regPath, 'utf-8')) as {
+      lastGameDir?: unknown;
+      hideDemos?: unknown;
+      recent?: Array<{ gameDir?: unknown }>;
+    };
+    const hideDemos = raw.hideDemos === true;
+    const hidden = readHiddenGameDirs(regPath);
+    const isValidCandidate = (rawPath: unknown): string | null => {
+      if (typeof rawPath !== 'string' || !rawPath.trim()) return null;
+      const candidate = canonicalPathSafe(rawPath);
+      if (hidden.has(candidate)) return null;
+      if (hideDemos && isBundledExampleDir(candidate, toolRoot)) return null;
+      if (!fs.existsSync(path.join(candidate, 'studio.config.json'))) return null;
+      return candidate;
+    };
+    const direct = isValidCandidate(raw.lastGameDir);
+    if (direct) return direct;
+    // If lastGameDir pointed to a bundled demo while demos are hidden, fall back to the most recent non-demo project
+    if (
+      hideDemos &&
+      typeof raw.lastGameDir === 'string' &&
+      raw.lastGameDir.trim() &&
+      isBundledExampleDir(raw.lastGameDir, toolRoot) &&
+      Array.isArray(raw.recent)
+    ) {
+      for (const entry of raw.recent) {
+        const candidate = isValidCandidate(entry?.gameDir);
+        if (candidate) return candidate;
       }
     }
   } catch {
@@ -94,16 +131,17 @@ function readLastSavedGameDir(): string | null {
   return null;
 }
 
-function findFirstSiblingGameDir(): string | null {
-  const parentDir = path.resolve(TOOL_ROOT, '..');
+function findFirstSiblingGameDir(opts: ResolveGameDirOptions = {}): string | null {
+  const toolRoot = opts.toolRoot || TOOL_ROOT;
+  const parentDir = opts.scanParentDir || path.resolve(toolRoot, '..');
   if (!fs.existsSync(parentDir)) return null;
-  const hidden = readHiddenGameDirs();
+  const hidden = readHiddenGameDirs(opts.registryPath);
   try {
     const entries = fs.readdirSync(parentDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
     for (const ent of entries) {
       if (!ent.isDirectory() || ent.name.startsWith('.')) continue;
       const candidate = canonicalPathSafe(path.join(parentDir, ent.name));
-      if (candidate === canonicalPathSafe(TOOL_ROOT)) continue;
+      if (candidate === canonicalPathSafe(toolRoot)) continue;
       if (hidden.has(candidate)) continue;
       if (fs.existsSync(path.join(candidate, 'studio.config.json'))) {
         return candidate;
@@ -115,7 +153,10 @@ function findFirstSiblingGameDir(): string | null {
   return null;
 }
 
-export function tryResolveGameDir(argv: string[] = process.argv.slice(2)): string | null {
+export function tryResolveGameDir(
+  argv: string[] = process.argv.slice(2),
+  opts: ResolveGameDirOptions = {}
+): string | null {
   if (process.env.MISE_MAKER_LAUNCHER_MODE === '1' || argv.includes('--launcher')) {
     return null;
   }
@@ -125,12 +166,12 @@ export function tryResolveGameDir(argv: string[] = process.argv.slice(2)): strin
     return path.resolve(raw.replace(/^~(?=\/|$)/, os.homedir()));
   }
   // Prefer last active project selected in the Studio switcher
-  const lastSaved = readLastSavedGameDir();
+  const lastSaved = readLastSavedGameDir(opts);
   if (lastSaved) {
     return lastSaved;
   }
   // Otherwise pick the first sibling folder with studio.config.json
-  const firstSibling = findFirstSiblingGameDir();
+  const firstSibling = findFirstSiblingGameDir(opts);
   if (firstSibling) {
     return firstSibling;
   }

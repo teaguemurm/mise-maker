@@ -59,52 +59,40 @@ For clients that prefer `stdio` (`command` + `args`), point at `studio/server/mc
 
 ## 2. Standard Agent Loop (Human Taste Stays the Gate)
 
-1. **`mise_status`** — Confirm the active project, enabled modules, open review counts, live perf/bridge status, and **all per-game custom tabs** (including their `whenToUse` hints).
-2. **`review_get_queue`** — Fetch all open actionable items across `docs/review_ledger.json` (filterable by section: `assets`, `captures`, `tuning`, `design`, `simulations`, `narrative`, `perf`, `sprites`, `combat`, `levels`, `custom`, `general`).
-3. **`review_inspect_capture`** — For visual/playtest bugs, receive `.meta.json` (`camera`, `viewport`, `world_pos`, `player`, `nearby_entities`) **plus inline PNG images** of cropped cutouts and/or full frames.
+1. **`mise_status`** — Compact active project summary (tabs, non-zero open counts, bounded git changes, live perf brief, custom tabs + MCP readiness; pass `verbose: true` for full `studio.config.json` & git diff).
+2. **`review_get_queue`** — Open actionable items from `docs/review_ledger.json` (filterable by section; excludes `re-review` by default).
+3. **`review_inspect_capture`** — Capture `.meta.json` + inline PNGs for **open** issue crops and/or full screenshots (pass `includeResolved: true` for resolved crops, `all: true` in list mode to include captures with no open items).
 4. **Apply fixes inside the game repo:**
-   - Use **`game_data`** for schema-validated reads/writes under `data/` (validates Bevy RON through `data_codec`).
-   - Check **`pipeline_get_rules`** before sourcing/generating assets so you obey `allow_ai_generation` and local library reuse rules.
-   - Check **`performance_inspect`** / **`simulations_inspect`** for before/after diffs.
-5. **Verify:** Run **`run_studio_action`** (`linter`, `rescan`, `simulate`, `benchmark`, `capture-views`), **`game_control`** (`start`/`restart`/`logs`), or **`capture_snap`** (with optional saved `camera` pose for visual verification).
-6. **`review_mark_addressed`** — Record a concise `summary` (and optional `verificationCapture`). Eligible items (`assets`—including newly written canonical `assets/...` files transitioning `unreviewed` → `re-review`—`capture_reviews` whole-frame or per-`annotationId`, `general_notes`, `level_pins`, `custom_reviews`, and all `*_reviews`) move to `re-review`. **Agents can never set `approved`**—human approval always stays in Mise Maker.
-7. **`asset_groups` & `asset_propose_options`** — Use `asset_groups` to list assets (sorted by date/name/type/size with `git_changed` flags) and organize them into virtual groups (`GunSFX`, `Character Models`, `Enemies`) without moving files on disk; use `asset_propose_options` when pitching 1–12 staged takes in `assets/_staging/`.
+   - Use **`game_data`** (`list`, `read` with optional `select` path or `format: "raw"`, `patch` with `ops[]` for targeted edits, or `write`). Prefer `patch` over `write` so you don't resend entire files (RON still validates through `data_codec`).
+   - Check **`pipeline_get_rules`** (defaults to compact `summary` with all sourcing flags & license constraints; pass `section: "visual" | "audio" | "tiers" | "provenance" | "full"` for deeper slices).
+   - Check **`performance_inspect`** (`view: "budgets"` returns flagged assets only by default; pass `includeOk: true` or `limit` as needed) and **`simulations_inspect`** for before/after diffs.
+5. **Verify:** Run **`run_studio_action`** (`verify`, `linter`, `rescan`, `simulate`, `benchmark`, `capture-views`; pass `fullOutput: true` if capped logs need full output), **`game_control`** (`start`/`restart`/`logs`), or **`capture_snap`**.
+6. **`review_mark_addressed`** — Record fix summaries and move items to `re-review` (single item or batch `items[]` up to 25 with `runVerify: true` running once at the end). New canonical files written straight to `assets/` transition `unreviewed` → `re-review`. **Agents can never set `approved`**—human approval stays in Mise Maker.
+7. **`asset_groups` & `asset_propose_options`** — List/filter assets (`limit` default 100) or organize virtual groups in `docs/review_ledger.json`; use `asset_propose_options` to pitch 1–12 staged takes in `assets/_staging/`.
 
 ---
 
-## 3. Tool Reference (16 Focused Tools)
+## 3. Token-Efficient Shaping Conventions
 
-| Group | Tool | Purpose |
-|---|---|---|
-| **Context** | `mise_status` | Active project, tabs, custom-tab summary, badge counts, git changes, game process & perf brief. |
-| **Context** | `mise_switch_project` | List discovered projects or switch the sidecar to a specific `gameDir`. |
-| **Review** | `review_get_queue` | Open Agent Queue items from `docs/review_ledger.json` (excludes `re-review` by default and reports `awaiting_human_verification`; pass `include_re_review: true` if needed). |
-| **Review** | `review_inspect_capture` | Capture `.meta.json` + inline PNG `image` blocks for crop cutouts and full frames. |
-| **Review** | `review_mark_addressed` | Attach `agent_fix` summary + optional verification capture and move items (`assets` including newly added canonical files, `capture_reviews` whole-frame or `annotationId`, `general_notes`, `level_pins`, `custom_reviews`, `*_reviews`) → `re-review` (never `approved`). |
-| **Review** | `asset_propose_options` | Stage 1–12 candidate options in `assets/_staging/` (with labels, notes, sources, optional `group` & provenance) for an existing or brand-new asset slot and transition to `re-review` for human selection. |
-| **Review** | `asset_groups` | List assets (with modified dates, `git_changed` flags, and groups) or `assign` / `rename` / `ungroup` virtual asset collections (`GunSFX`, `Character Models`, `Enemies`) in `docs/review_ledger.json`. |
-| **Runtime** | `game_control` | `start \| stop \| restart \| status \| logs` on the managed game process (supports `level` & `stream` filters, including `stream="browser"` for forwarded web-game runtime/asset errors). |
-| **Runtime** | `capture_snap` | Live verification screenshot (optional target `camera` pose) returned inline as PNG. |
-| **Runtime** | `game_live_rpc` | Scoped proxy for `mise/*` and `bevy/query\|get\|list` live runtime RPCs. |
-| **Runtime** | `run_studio_action` | Allowlisted studio actions (`rescan`, `linter`, `simulate`, `benchmark`, `capture-views`, `promote-seed`, `rebuild-credits`, `verify`, `parity-audit`). |
-| **Data & Perf** | `game_data` | List, read, or write `data/**/*.{json,ron,toml,yaml}` (with RON codec validation). |
-| **Data & Perf** | `simulations_inspect` | List/read `docs/simulations/*.json` or diff two runs before/after tuning. |
-| **Data & Perf** | `performance_inspect` | Inspect `docs/perf/*.json` runs (summary/phases/zones/hitches/alerts), before/after diffs, live telemetry buffer, asset/VRAM budgets, and process RSS/CPU. |
-| **Custom Tabs** | `custom_tabs_inspect` | Inspect `.mise-maker/tabs/*.tsx`, `esbuild` compile errors, browser runtime errors, `mcpReadiness` score, `custom_reviews`, and optional `_<id>.mcp.ts` computed summaries. |
-| **Pipeline** | `pipeline_get_rules` | Read `pipeline.config.json`, `assets/provenance.json`, and `docs/local_asset_inventory.json` summary. |
+All 16 tool schemas are returned verbatim via `tools/list`. Default responses use compact JSON, omit empty/zero noise, and include an `omitted` map naming the exact parameter that restores trimmed fields:
+- `mise_status` → `verbose: true`
+- `game_data` (`read`) → `format: "raw"`, `select: "<dot.or[bracket].path>"`
+- `pipeline_get_rules` → `section: "visual" | "audio" | "tiers" | "provenance" | "full"`
+- `performance_inspect` (`view: "budgets"`) → `includeOk: true`, `limit: <n>`
+- `review_inspect_capture` → `includeResolved: true`, `all: true`
+- `custom_tabs_inspect` (list) → `includeSdkExports: true`
+- `asset_groups` (`list`) → `limit: <n>` (or filter by `group`/`modality`/`status`)
+- `run_studio_action` → `fullOutput: true`
 
 ---
 
 ## 4. Resources & Prompts
 
 - **Resources:**
-  - `mise-maker://capabilities` — Live single-source capability manifest.
-  - `mise-maker://project/config` — Active `studio.config.json` + `pipeline.config.json`.
-  - `mise-maker://project/gdd` — Active `docs/GAME_DESIGN.md`.
-  - `mise-maker://review/open` — Compact open review queue JSON.
-  - `mise-maker://sdk/custom-tabs` — `CUSTOM_TABS.md` + exact live `@mise-maker/sdk` export list.
-  - `mise-maker://docs/<filename>` — Any contract doc in `docs/agent/*.md`.
-  - `mise-maker://custom-tabs/<tabId>` — **Auto-registered per `.mise-maker/tabs/*.tsx` file** (emits `notifications/resources/list_changed` on file save!).
+  - `mise-maker://docs/index` — Compact table of contents (headings, `#slug`s, approx tokens) for all `docs/agent/*.md` guides.
+  - `mise-maker://docs/<filename>` or `mise-maker://docs/<filename>#<slug>` — Full contract doc or a single heading slice (e.g. `mise-maker://docs/CUSTOM_TABS.md#recipe-a`).
+  - `mise-maker://capabilities`, `mise-maker://project/config`, `mise-maker://project/gdd`, `mise-maker://review/open`, `mise-maker://sdk/custom-tabs`.
+  - `mise-maker://custom-tabs/<tabId>` — Auto-registered per `.mise-maker/tabs/*.tsx` file (emits `notifications/resources/list_changed` on save).
 - **Prompts:** `process_review_queue`, `author_custom_tab`, `run_design_audit`, `triage_performance`.
 
 ---

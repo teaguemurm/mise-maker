@@ -105,6 +105,7 @@ import {
   rememberDefaultLocalLibraryPath,
   removeProjectFromConsole,
   resetBundledDemo,
+  setProjectsHideDemos,
 } from './projects.ts';
 import type {
   AttachProjectRequest,
@@ -956,6 +957,18 @@ const server = http.createServer(async (req, res) => {
       const body = (await readJsonBody(req)) as unknown as ResetDemoRequest;
       const reset = await resetDemoSerialized(body);
       return sendJson(res, 200, reset);
+    }
+    if (method === 'PUT' && pathname === '/api/projects/preferences') {
+      const body = await readJsonBody(req);
+      if (typeof body.hideDemos !== 'boolean') {
+        return sendJson(res, 400, { error: 'Expected boolean hideDemos' });
+      }
+      const hideDemos = setProjectsHideDemos(body.hideDemos);
+      return sendJson(res, 200, {
+        ok: true,
+        hideDemos,
+        projects: discoverProjects(ctx?.gameDir ?? null),
+      });
     }
 
     // All routes below require an active project context

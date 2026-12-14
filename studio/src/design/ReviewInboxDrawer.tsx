@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { formatReviewStatus } from '../shared/reviewLabels.ts';
 import { GENERAL_NOTE_CATEGORIES, type InboxItem } from '../shared/reviewQueue.ts';
 import type { CommandResult } from '../shared/types.ts';
@@ -51,6 +51,145 @@ function isCaptureInboxItem(item: InboxItem): boolean {
   return item.section === 'capture_reviews' || item.section === 'capture_annotation';
 }
 
+const COLLAPSED_GROUPS_STORAGE_KEY = 'mise-maker:review-queue-collapsed-groups';
+
+function readCollapsedGroups(): Record<string, boolean> {
+  try {
+    const raw = window.localStorage.getItem(COLLAPSED_GROUPS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const next: Record<string, boolean> = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        if (v === true) next[k] = true;
+      }
+      return next;
+    }
+  } catch {
+    // ignore storage restrictions
+  }
+  return {};
+}
+
+interface QueueCategorySectionProps {
+  column: 'reverify' | 'agent';
+  group: { tabId: string; label: string; items: InboxItem[] };
+  collapsed: boolean;
+  onToggle: () => void;
+  onOpenTab: (tabId: string) => void;
+  children: React.ReactNode;
+}
+
+const QueueCategorySection: React.FC<QueueCategorySectionProps> = ({
+  column,
+  group,
+  collapsed,
+  onToggle,
+  onOpenTab,
+  children,
+}) => {
+  const [renderBody, setRenderBody] = useState(!collapsed);
+  const [visualCollapsed, setVisualCollapsed] = useState(collapsed);
+  const isFirstRenderRef = useRef(true);
+
+  useEffect(() => {
+    if (isFirstRenderRef.current) {
+      isFirstRenderRef.current = false;
+      return;
+    }
+    if (!collapsed) {
+      setRenderBody(true);
+      setVisualCollapsed(true);
+      let raf2 = 0;
+      const raf1 = window.requestAnimationFrame(() => {
+        raf2 = window.requestAnimationFrame(() => {
+          setVisualCollapsed(false);
+        });
+      });
+      return () => {
+        window.cancelAnimationFrame(raf1);
+        if (raf2) window.cancelAnimationFrame(raf2);
+      };
+    }
+    setVisualCollapsed(true);
+    const timer = window.setTimeout(() => {
+      setRenderBody(false);
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [collapsed]);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div className="queue-category-header" data-collapsed={collapsed ? 'true' : 'false'}>
+        <button
+          type="button"
+          className="ghost"
+          data-testid={`inbox-category-toggle-${column}-${group.tabId}`}
+          aria-expanded={!collapsed}
+          onClick={onToggle}
+          title={collapsed ? `Expand ${group.label}` : `Collapse ${group.label}`}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            justifyContent: 'flex-start',
+            padding: '2px 4px',
+            marginLeft: -4,
+            gap: 6,
+            textAlign: 'left',
+          }}
+        >
+          <span
+            aria-hidden="true"
+            className="queue-category-chevron"
+            data-collapsed={collapsed ? 'true' : 'false'}
+          >
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
+              <path
+                d="M2.25 3.5L5 6.5L7.75 3.5"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </span>
+          <span
+            className="section-heading num"
+            style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+          >
+            {group.label} ({group.items.length})
+          </span>
+        </button>
+        {group.tabId && group.tabId !== 'general' && (
+          <button
+            type="button"
+            className="ghost"
+            style={{ fontSize: 11, padding: '2px 7px', flexShrink: 0 }}
+            onClick={() => onOpenTab(group.tabId)}
+          >
+            Open Tab
+          </button>
+        )}
+      </div>
+      {renderBody && (
+        <div
+          className="queue-category-collapse"
+          data-collapsed={visualCollapsed ? 'true' : 'false'}
+          onTransitionEnd={(e) => {
+            if (e.target === e.currentTarget && e.propertyName === 'grid-template-rows' && collapsed) {
+              setRenderBody(false);
+            }
+          }}
+        >
+          <div className="queue-category-collapse-inner">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 2 }}>{children}</div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
   open,
   onClose,
@@ -68,7 +207,25 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
   const [noteDraft, setNoteDraft] = useState('');
   const [addingNote, setAddingNote] = useState(false);
   const [migratingLegacy, setMigratingLegacy] = useState(false);
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(readCollapsedGroups);
   const { ledger, inbox } = ledgerApi;
+
+  const toggleGroupCollapsed = (groupKey: string) => {
+    setCollapsedGroups((prev) => {
+      const next = { ...prev };
+      if (next[groupKey]) {
+        delete next[groupKey];
+      } else {
+        next[groupKey] = true;
+      }
+      try {
+        window.localStorage.setItem(COLLAPSED_GROUPS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage restrictions
+      }
+      return next;
+    });
+  };
 
   useHotkeys(
     {
@@ -342,24 +499,18 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                   </div>
                 </div>
               ) : (
-                reVerifyGroups.map((group) => (
-                  <div key={`${group.tabId}:${group.label}`} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span className="section-heading num">
-                        {group.label} ({group.items.length})
-                      </span>
-                      {group.tabId && group.tabId !== 'general' && (
-                        <button
-                          type="button"
-                          className="ghost"
-                          style={{ fontSize: 11, padding: '2px 7px' }}
-                          onClick={() => jumpTo(group.tabId)}
-                        >
-                          Open Tab
-                        </button>
-                      )}
-                    </div>
-                    {group.items.map((item) => {
+                reVerifyGroups.map((group) => {
+                  const groupKey = `reverify:${group.tabId}:${group.label}`;
+                  return (
+                    <QueueCategorySection
+                      key={groupKey}
+                      column="reverify"
+                      group={group}
+                      collapsed={Boolean(collapsedGroups[groupKey])}
+                      onToggle={() => toggleGroupCollapsed(groupKey)}
+                      onOpenTab={(tabId) => jumpTo(tabId)}
+                    >
+                      {group.items.map((item) => {
                       const busy = busyUid === item.uid;
                       return (
                         <div
@@ -537,8 +688,9 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                         </div>
                       );
                     })}
-                  </div>
-                ))
+                    </QueueCategorySection>
+                  );
+                })
               )}
             </div>
           </section>
@@ -759,24 +911,18 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                   </div>
                 </div>
               ) : (
-                agentGroups.map((group) => (
-                  <div key={`${group.tabId}:${group.label}`} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span className="section-heading num">
-                        {group.label} ({group.items.length})
-                      </span>
-                      {group.tabId && group.tabId !== 'general' && (
-                        <button
-                          type="button"
-                          className="ghost"
-                          style={{ fontSize: 11, padding: '2px 7px' }}
-                          onClick={() => jumpTo(group.tabId)}
-                        >
-                          Open Tab
-                        </button>
-                      )}
-                    </div>
-                    {group.items.map((item) => {
+                agentGroups.map((group) => {
+                  const groupKey = `agent:${group.tabId}:${group.label}`;
+                  return (
+                    <QueueCategorySection
+                      key={groupKey}
+                      column="agent"
+                      group={group}
+                      collapsed={Boolean(collapsedGroups[groupKey])}
+                      onToggle={() => toggleGroupCollapsed(groupKey)}
+                      onOpenTab={(tabId) => jumpTo(tabId)}
+                    >
+                      {group.items.map((item) => {
                       const busy = busyUid === item.uid;
                       const confirming = confirmRemoveUid === item.uid;
                       return (
@@ -878,8 +1024,9 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                         </div>
                       );
                     })}
-                  </div>
-                ))
+                    </QueueCategorySection>
+                  );
+                })
               )}
             </div>
           </section>

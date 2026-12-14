@@ -249,6 +249,27 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   );
 };
 
+const LAUNCHER_SESSION_KEY = 'mise-maker:launcher-open';
+
+function readLauncherOpen(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.sessionStorage.getItem(LAUNCHER_SESSION_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeLauncherOpen(next: boolean): void {
+  try {
+    if (typeof window !== 'undefined') {
+      if (next) window.sessionStorage.setItem(LAUNCHER_SESSION_KEY, '1');
+      else window.sessionStorage.removeItem(LAUNCHER_SESSION_KEY);
+    }
+  } catch {
+    // ignore storage restrictions
+  }
+}
+
 export const App: React.FC = () => {
   const [config, setConfig] = useState<StudioConfig | null>(null);
   const [bootLoaded, setBootLoaded] = useState(false);
@@ -258,7 +279,11 @@ export const App: React.FC = () => {
   const [removeTarget, setRemoveTarget] = useState<ProjectSummary | null>(null);
   const [resetDemoTarget, setResetDemoTarget] = useState<ProjectSummary | null>(null);
   const [workspaceResetNonce, setWorkspaceResetNonce] = useState(0);
-  const [launcherOpen, setLauncherOpen] = useState(false);
+  const [launcherOpen, setLauncherOpenState] = useState<boolean>(readLauncherOpen);
+  const setLauncherOpen = useCallback((next: boolean) => {
+    setLauncherOpenState(next);
+    writeLauncherOpen(next);
+  }, []);
   const [welcomeWizardStep, setWelcomeWizardStep] = useState<WizardStep>(1);
   const projectsApi = useProjects();
   const mcpStatusApi = useMcpStatus();
@@ -425,7 +450,7 @@ export const App: React.FC = () => {
         document.title = `${nextCfg.title} — Mise Maker`;
       }
     },
-    [projectsApi, newGameOpen, config]
+    [projectsApi, newGameOpen, config, setLauncherOpen]
   );
 
   const handleStartGuidedDemo = useCallback(
@@ -445,15 +470,16 @@ export const App: React.FC = () => {
       setConfig(nextCfg);
       document.title = `${nextCfg.title} — Mise Maker`;
     },
-    [attachOpen, config]
+    [attachOpen, config, setLauncherOpen]
   );
 
   const handleRemovedProject = useCallback((res: RemoveProjectResponse) => {
     if (res.wasActive) {
+      setLauncherOpen(false);
       setConfig(res.config);
       document.title = res.config ? `${res.config.title} — Mise Maker` : "Mise Maker";
     }
-  }, []);
+  }, [setLauncherOpen]);
 
   const handleResetDemo = useCallback((res: ResetDemoResponse) => {
     if (res.wasActive && res.config) {

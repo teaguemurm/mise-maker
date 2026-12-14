@@ -69,3 +69,10 @@ If you don't want to configure MCP at all:
 ## 4. What Agents Should Read & Call
 
 For the complete auto-generated catalog of all **16 tools**, **resources**, and **4 workflow prompts** (`process_review_queue`, `author_custom_tab`, `run_design_audit`, `triage_performance`), see the **[Bundled MCP Server Reference](../reference/mcp-reference.md)** and [`docs/agent/MCP.md`](../../docs/agent/MCP.md).
+
+### Token-Efficient Agent Tips
+
+- **Patch instead of rewriting data files:** Use `game_data({ operation: "read", path, select: "enemies[0]" })` to inspect a subtree and `game_data({ operation: "patch", path, ops: [{ path: "enemies[0].hp", value: 45 }] })` for targeted edits (RON files still round-trip through `data_codec`).
+- **Batch queue sign-off:** Pass `items: [...]` (up to 25 items) to `review_mark_addressed` with `runVerify: true` so smoke verification runs once after all fixes.
+- **Read only the doc slice you need:** Inspect `mise-maker://docs/index` and fetch a single heading via `mise-maker://docs/<FILE>.md#<slug>` (for example, `mise-maker://docs/CUSTOM_TABS.md#recipe-a`).
+- **Opt into full payloads on demand:** Trimmed tool responses always include an `omitted` map naming the exact flag (`verbose: true`, `format: "raw"`, `section: "full"`, `includeOk: true`, `includeResolved: true`, `fullOutput: true`) when you need the unfiltered dump.

@@ -66,7 +66,9 @@ async function main(): Promise<void> {
   }
 
   const extraArgs = process.argv.slice(2);
-  const gameDir = tryResolveGameDir(extraArgs);
+  // Inspect initial resolution only for the startup banner; never pin it into
+  // STUDIO_GAME_DIR / --game-dir so --watch restarts honor runtime project switches.
+  const initialGameDir = tryResolveGameDir(extraArgs);
   const env: NodeJS.ProcessEnv = { ...process.env };
   const sidecarArgs = [
     '--watch-path=server',
@@ -74,21 +76,15 @@ async function main(): Promise<void> {
     '--watch-preserve-output',
     '--experimental-strip-types',
     'server/index.ts',
+    ...extraArgs,
   ];
-
-  if (gameDir) {
-    env.STUDIO_GAME_DIR = gameDir;
-    sidecarArgs.push('--game-dir', gameDir);
-  } else {
-    delete env.STUDIO_GAME_DIR;
-  }
 
   console.log('');
   console.log('  Mise Maker Studio');
   console.log(`  ├─ Studio UI  : http://127.0.0.1:${uiPort}`);
   console.log(`  ├─ Sidecar API: http://127.0.0.1:${apiPort}`);
   console.log(`  ├─ Local MCP  : http://127.0.0.1:${apiPort}/mcp`);
-  console.log(`  └─ Project    : ${gameDir || 'Welcome Launcher'}`);
+  console.log(`  └─ Project    : ${initialGameDir || 'Welcome Launcher'}`);
   console.log('');
 
   const sidecar = spawn(process.execPath, sidecarArgs, {

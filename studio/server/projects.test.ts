@@ -10,6 +10,7 @@ import {
   slugifyProjectName,
 } from '../src/shared/projectPresets.ts';
 import type { PipelineConfig, StudioConfig } from '../src/shared/types.ts';
+import { tryResolveGameDir } from './config.ts';
 import {
   attachExistingProject,
   createNewProject,
@@ -19,6 +20,7 @@ import {
   recordProjectOpened,
   removeProjectFromConsole,
   resetBundledDemo,
+  setProjectsHideDemos,
 } from './projects.ts';
 
 function makeTempDir(prefix: string): string {
@@ -1046,6 +1048,59 @@ describe('projects server module', () => {
       assert.match(res.kickoffPrompt, /working summary in `docs\/GAME_DESIGN\.md`/);
       assert.equal(res.kickoffPrompt.includes('[DESCRIBE YOUR GAME HERE'), false);
       assert.equal(res.kickoffPrompt.includes('## Additional Focus & Milestone Notes'), false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('skips hidden bundled demos in tryResolveGameDir and preserves lastGameDir when hideDemos is enabled', () => {
+    const root = makeTempDir('dc-hide-demos-test-');
+    const regPath = path.join(root, 'projects.json');
+    const fakeToolRoot = path.join(root, 'mise-maker');
+    const demoDir = path.join(fakeToolRoot, 'examples', 'cinder-hop');
+    const userDir = path.join(root, 'my-game');
+    fs.mkdirSync(demoDir, { recursive: true });
+    fs.mkdirSync(userDir, { recursive: true });
+    fs.writeFileSync(path.join(demoDir, 'studio.config.json'), JSON.stringify({ project: 'cinder-hop', title: 'Cinder Hop' }));
+    fs.writeFileSync(path.join(userDir, 'studio.config.json'), JSON.stringify({ project: 'my-game', title: 'My Game' }));
+
+    try {
+      const realDemo = fs.realpathSync(demoDir);
+      const realUser = fs.realpathSync(userDir);
+      const resolveOpts = { toolRoot: fakeToolRoot, scanParentDir: root, registryPath: regPath };
+
+      // Initially hideDemos is unset -> opening demo sets lastGameDir to demo
+      recordProjectOpened(userDir, { registryPath: regPath, toolRoot: fakeToolRoot });
+      recordProjectOpened(demoDir, { registryPath: regPath, toolRoot: fakeToolRoot });
+      assert.equal(tryResolveGameDir([], resolveOpts), realDemo);
+
+      // Enabling hideDemos moves lastGameDir off the demo onto the most recent non-demo project
+      assert.equal(setProjectsHideDemos(true, { toolRoot: fakeToolRoot, registryPath: regPath }), true);
+      assert.equal(tryResolveGameDir([], resolveOpts), realUser);
+      assert.equal(discoverProjects(null, resolveOpts).hideDemos, true);
+
+      // Opening a demo while hideDemos is enabled does not overwrite lastGameDir back to the demo
+      recordProjectOpened(demoDir, { registryPath: regPath, toolRoot: fakeToolRoot });
+      assert.equal(tryResolveGameDir([], resolveOpts), realUser);
+
+      // Even if projects.json manually has lastGameDir pointing at a demo while hideDemos is true, tryResolveGameDir skips it
+      fs.writeFileSync(
+        regPath,
+        JSON.stringify({
+          lastGameDir: realDemo,
+          hideDemos: true,
+          recent: [
+            { gameDir: realDemo, lastOpenedAt: '2026-12-14T16:50:00.000Z' },
+            { gameDir: realUser, lastOpenedAt: '2026-12-14T16:45:00.000Z' },
+          ],
+        })
+      );
+      assert.equal(tryResolveGameDir([], resolveOpts), realUser);
+
+      // Disabling hideDemos allows lastGameDir demo resolution again
+      assert.equal(setProjectsHideDemos(false, { toolRoot: fakeToolRoot, registryPath: regPath }), false);
+      assert.equal(tryResolveGameDir([], resolveOpts), realDemo);
+      assert.equal(discoverProjects(null, resolveOpts).hideDemos, false);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

@@ -29,169 +29,108 @@ function writeFileIfMissing(filePath: string, content: string): boolean {
   return true;
 }
 
-function buildMiseMakerReadme(toolRoot: string): string {
-  const customTabsDoc = path.join(toolRoot, 'docs', 'agent', 'CUSTOM_TABS.md');
-  const mcpDoc = path.join(toolRoot, 'docs', 'agent', 'MCP.md');
+export function buildMiseMakerReadme(toolRoot: string): string {
+  const agentDocsDir = path.join(toolRoot, 'docs', 'agent');
   return [
     '# Per-Game Custom Tabs (`.mise-maker/tabs/`)',
     '',
-    'Drop game-specific React + TypeScript studio tabs in `.mise-maker/tabs/<tab-id>.tsx`.',
-    'Mise Maker watches this folder, compiles each tab on demand with `esbuild`, hot-reloads it live into the studio, and automatically exposes it to connected LLMs via MCP (`mise-maker://custom-tabs/<tab-id>`).',
+    'Drop game-specific React + TypeScript tabs in `.mise-maker/tabs/<tab-id>.tsx`. Mise Maker compiles them on demand with `esbuild`, hot-reloads them live, and exposes them via MCP (`mise-maker://custom-tabs/<tab-id>`).',
     '',
-    '## Authoring & MCP Discovery Rules',
-    `- Full SDK & template guide: MCP resource \`mise-maker://sdk/custom-tabs\` (or local \`${customTabsDoc}\`)`,
-    `- Bundled MCP server guide: MCP resource \`mise-maker://docs/MCP.md\` (or local \`${mcpDoc}\`)`,
-    '- Export `export const tabMeta = { id, label, description, mcp: { whenToUse, dataFiles, reviewKeys, suggestedActions, llmGuidance } }` and `export default function Tab(ctx)`.',
-    '- Always populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `llmGuidance`) whenever creating or updating a tab so the MCP server knows when to offer this tab to future LLM sessions.',
-    '- Import React from `\'react\'` and Studio primitives/hooks (`SplitInspector`, `CanvasStage`, `VerdictPanel`, `useGameData`, `useCustomReview`, `assetUrl`) from `\'@mise-maker/sdk\'`.',
-    '- Prefix shared helper modules with `_` (e.g. `_helpers.ts`) so they are bundled without appearing as standalone tabs.',
-    '- Optional computed MCP metrics: add `.mise-maker/tabs/_<tab-id>.mcp.ts` exporting `export async function summarize(ctx)` if the tab computes domain outliers, curves, or health metrics that an LLM should inspect directly.',
-    '- Feedback written via `useCustomReview(tabMeta.id, ctx.ledgerApi)` automatically persists in `docs/review_ledger.json` (`custom_reviews`), surfaces in MCP (`review_get_queue`), and appears in **Copy Review Prompt**.',
-    '- After creating or editing a tab, verify zero compile/runtime errors and `mcpReadiness.ready === true` via the MCP tool `custom_tabs_inspect` (or `GET http://127.0.0.1:4174/api/custom-tabs`).',
+    '## Rules',
+    `- Guide & live SDK exports: \`mise-maker://sdk/custom-tabs\` or section index \`mise-maker://docs/index\` (local: \`${agentDocsDir}/CUSTOM_TABS.md\`, \`MCP.md\`).`,
+    '- Import only `\'react\'` and `\'@mise-maker/sdk\'`. Prefix shared helpers with `_` (e.g. `_helpers.ts`).',
+    '- Export `tabMeta` (with `id`, `label`, `description`, and `tabMeta.mcp`: `{ whenToUse, dataFiles, reviewKeys, suggestedActions, llmGuidance }`) and `export default function Tab(ctx)`.',
+    '- Persist feedback via `useCustomReview(tabMeta.id, ctx.ledgerApi)` (`docs/review_ledger.json` → `custom_reviews`).',
+    '- Optional computed MCP metrics: add `.mise-maker/tabs/_<tab-id>.mcp.ts` exporting `export async function summarize(ctx)`.',
+    '- Verify zero compile/runtime errors and `mcpReadiness.ready === true` via `custom_tabs_inspect`.',
     '',
   ].join('\n');
 }
 
-function buildNewProjectAgentsMd(opts: AgentDocsOptions): string {
-  const workflowDoc = path.join(opts.toolRoot, 'docs', 'agent', 'WORKFLOW.md');
-  const mcpDoc = path.join(opts.toolRoot, 'docs', 'agent', 'MCP.md');
-  const assetPipelineDoc = path.join(opts.toolRoot, 'docs', 'agent', 'ASSET_PIPELINE.md');
-  const customTabsDoc = path.join(opts.toolRoot, 'docs', 'agent', 'CUSTOM_TABS.md');
-  const dataFieldsDoc = path.join(opts.toolRoot, 'docs', 'agent', 'DATA_FIELDS.md');
-  const designAuditDoc = path.join(opts.toolRoot, 'docs', 'agent', 'DESIGN_AUDIT.md');
-  const simulationsDoc = path.join(opts.toolRoot, 'docs', 'agent', 'SIMULATIONS.md');
-  const performanceDoc = path.join(opts.toolRoot, 'docs', 'agent', 'PERFORMANCE.md');
-  const actionFeelDoc = path.join(opts.toolRoot, 'docs', 'agent', 'ACTION_FEEL.md');
-  const narrativeDoc = path.join(opts.toolRoot, 'docs', 'agent', 'NARRATIVE.md');
-  const worldGridDoc = path.join(opts.toolRoot, 'docs', 'agent', 'WORLD_GRID.md');
+export function buildNewProjectAgentsMd(opts: AgentDocsOptions): string {
+  const agentDocsDir = path.join(opts.toolRoot, 'docs', 'agent');
   const stackFile = stackGuideFilename(opts.engine);
-  const stackDoc = stackFile ? path.join(opts.toolRoot, 'docs', 'agent', stackFile) : null;
 
   const lines: string[] = [
     `# ${opts.title} — Agent Guide`,
     '',
-    'This game repository is paired with **Mise Maker** (a harness-agnostic local studio for review, tuning, playtest captures, and custom game tools).',
+    'Paired with **Mise Maker** (local studio for review, tuning, captures, and custom game tabs).',
     '',
-    '## Key Files & Contracts',
-    '- `studio.config.json` — project paths, active tabs, capture hotkeys, and `play` / `linter` commands.',
-    '- `pipeline.config.json` — asset sourcing rules, visual/audio style presets, and review tiers.',
-    '- `docs/GAME_DESIGN.md` — living design doc (core loop, controls, readability, current milestone).',
-    '- `docs/review_ledger.json` — unified review queue across assets, tuning, captures, and custom tabs.',
-    `- \`${opts.assetsDir}/\` — game assets (replace revised files in place so SHA-256 tracking works).`,
-    `- \`${opts.dataDir}/\` — declarative \`${opts.dataFormat.toUpperCase()}\` data edited live in Mise Maker.`,
-    '- `docs/captures/<session>/` — playtest screenshots (`*.png`), optional `*.meta.json`, archived sessions (`_archive/`), and issue crops (`_crops/*.png`).',
-    '- `.mise-maker/tabs/*.tsx` — per-game custom Mise Maker tabs hot-reloaded by the studio.',
-    '- `.mise-maker/data-fields.json` — optional game-aware field bindings (cross-file dropdowns, asset pickers, ranges, enums) for **Tuning** and **World & Scene**.',
+    '## Key Files',
+    '- `studio.config.json` / `pipeline.config.json` — studio tabs, play/lint commands, asset sourcing rules.',
+    '- `docs/GAME_DESIGN.md` — living design doc · `docs/review_ledger.json` — unified review queue.',
+    `- \`${opts.assetsDir}/\` — playable assets (replace in place for SHA-256 tracking) · \`${opts.dataDir}/\` — declarative \`${opts.dataFormat.toUpperCase()}\` data.`,
+    '- `docs/captures/<session>/` — playtest PNGs, `.meta.json`, and `_crops/*.png`.',
+    '- `.mise-maker/tabs/*.tsx` — per-game custom tabs · `.mise-maker/data-fields.json` — optional field bindings.',
   ];
 
   if (opts.localLibraryPath?.trim()) {
     lines.push(
-      `- **Local Asset Library:** \`${opts.localLibraryPath.trim()}\` (cataloged in \`docs/local_asset_inventory.json\` — reuse matching assets here before sourcing externally).`
+      `- **Local Asset Library:** \`${opts.localLibraryPath.trim()}\` (catalog: \`docs/local_asset_inventory.json\` — reuse before sourcing externally).`
     );
   }
 
   lines.push(
     '',
-    '## Using Mise Maker MCP (Preferred When Connected)',
-    'Mise Maker launches a local MCP server automatically with the web console (`http://127.0.0.1:4174/mcp`, or via `stdio` with `npm run mcp`). When connected:',
-    '- Start sessions with `mise_status` to check the active project, open review counts, live perf/bridge status, and per-game custom tabs.',
-    '- Pull open human feedback via `review_get_queue`, inspect cropped playtest captures + world metadata via `review_inspect_capture`, check runtime/browser errors via `game_control({ action: "logs" })`, inspect frame budgets via `performance_inspect`, and validate `data/` edits via `game_data`.',
-    '- After verifying fixes (`run_studio_action`, `game_control`, or `capture_snap`), call `review_mark_addressed` with a concise fix summary. When writing a brand-new canonical asset straight to `assets/` (rather than staging multiple options with `asset_propose_options`), it lands in `unreviewed` unless you also call `review_mark_addressed({ section: "assets", key: "assets/<rel>", summary })` to move it to `re-review` (`To Verify`). Use `asset_groups` to organize assets into logical collections (e.g. `GunSFX`, `Character Models`, `Enemies`). **Never attempt to approve human verdicts**—approval stays strictly with the human.',
-    '- If MCP is not connected, fall back cleanly to reading `docs/review_ledger.json` and pasted **Copy Review Prompt** instructions.',
+    '## Mise Maker MCP (Preferred)',
+    '- Endpoint: `http://127.0.0.1:4174/mcp` (or `stdio` via `npm run mcp`). Follow server instructions: `mise_status` → `review_get_queue` → inspect (`review_inspect_capture`, `game_data` `select`/`patch`, `pipeline_get_rules`, `performance_inspect`, `custom_tabs_inspect`) → verify → batch `review_mark_addressed`.',
+    '- New canonical files written straight to `assets/` land as `unreviewed` unless moved to `re-review` via `review_mark_addressed` (or staged via `asset_propose_options`). **Never approve human verdicts.** Offline fallback: read `docs/review_ledger.json`.',
     '',
     '## Working Rules',
-    '1. **Keep edits inside this game repo.** Never modify `mise-maker` core files for game-specific UI—create custom tabs in `.mise-maker/tabs/*.tsx` instead.',
-    '2. **Evaluate MCP discoverability on every custom tab.** Whenever you create or modify `.mise-maker/tabs/<slug>.tsx`, populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `reviewKeys`, `suggestedActions`, `llmGuidance`), optionally add `.mise-maker/tabs/_<slug>.mcp.ts` (`summarize(ctx)`) for computed domain metrics, and verify zero errors + `mcpReadiness.ready === true` via `custom_tabs_inspect`.',
-    '3. **Respect `pipeline.config.json` & keep real assets under `assets/`.** Only use enabled asset sourcing channels, store playable visual/audio/3D files under `assets/` (never inline-only Web Audio synths with 0 audio files), and track external pack licenses in `assets/provenance.json` / `assets/CREDITS.md`.',
-    '4. **Zero World-vs-Scene Drift (Data-Driven Worlds).** Author static world layout and placed entities (e.g. environment geometry, props, lights, characters, interactables, or objectives) in declarative `data/` files rather than hardcoding them in runtime code (annotate ephemeral VFX/base surface helpers `// @mise-fx`, `// @mise-floor`, or `// @mise-decor`). Both `verify` and `parity-audit` enforce this automatically.',
-    '5. **Feedback-for-Agent semantics.** Treat all notes in `docs/review_ledger.json` as engineering/art direction for you—never paste negative critique verbatim into generation prompts.',
-    '6. **Inspect captures visually.** When processing `capture_reviews`, visually inspect both `docs/captures/<rel>` and any crop cutouts in `docs/captures/_crops/*.png` (directly via `review_inspect_capture` when MCP is connected), using attached world/camera metadata to pinpoint the issue.',
-    '7. **Verify before handoff.** Run `verify` / `parity-audit` (or `commands.linter`) and ensure `commands.play` launches cleanly with zero parity errors.',
+    '1. **Keep edits inside this game repo.** Put game-specific UI in `.mise-maker/tabs/*.tsx`, never in `mise-maker` core.',
+    '2. **MCP-ready custom tabs.** Populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `reviewKeys`, `suggestedActions`, `llmGuidance`), add `_<slug>.mcp.ts` (`summarize(ctx)`) if helpful, and verify via `custom_tabs_inspect`.',
+    '3. **Obey `pipeline.config.json` & store real assets.** Keep playable visual/audio/3D files under `assets/` (no inline-only audio synths with 0 audio files) and log licenses in `assets/provenance.json` / `assets/CREDITS.md`.',
+    '4. **Data-driven worlds (zero parity drift).** Put static geometry/entities in `data/` rather than runtime code (annotate ephemeral helpers `// @mise-fx`, `// @mise-floor`, `// @mise-decor`). Enforced by `verify` / `parity-audit`.',
+    '5. **Feedback-for-Agent.** Translate review notes into concrete code/data/positive asset specs—never paste negative critique verbatim into generation prompts.',
+    '6. **Visual capture review.** Inspect captures + `_crops/*.png` + camera/world metadata via `review_inspect_capture`.',
+    '7. **Verify before handoff.** Run `verify` / `parity-audit` (or `commands.linter`) and ensure `commands.play` launches cleanly.',
     '',
-    '## Reference Guides (Read via MCP Resources or Local Paths)',
-    '*(If your agent workspace is sandboxed to this game repo, read these directly via the `mise-maker://` MCP resources.)*',
-    `- Workflow & Ledger Contract: \`mise-maker://docs/WORKFLOW.md\` (local: \`${workflowDoc}\`)`,
-    `- Local Bundled MCP Server Contract: \`mise-maker://docs/MCP.md\` (local: \`${mcpDoc}\`)`,
-    `- Bring-Your-Own Asset Pipeline Contract: \`mise-maker://docs/ASSET_PIPELINE.md\` (local: \`${assetPipelineDoc}\`)`,
-    `- Custom Tab Authoring Kit (\`@mise-maker/sdk\` & \`tabMeta.mcp\`): \`mise-maker://sdk/custom-tabs\` (local: \`${customTabsDoc}\`)`,
-    `- Game-Aware Data Fields (\`.mise-maker/data-fields.json\`): \`mise-maker://docs/DATA_FIELDS.md\` (local: \`${dataFieldsDoc}\`)`,
-    `- Performance Profiler & Asset Budgets Contract: \`mise-maker://docs/PERFORMANCE.md\` (local: \`${performanceDoc}\`)`,
-    `- Optional Design Self-Analysis Contract: \`mise-maker://docs/DESIGN_AUDIT.md\` (local: \`${designAuditDoc}\`)`,
-    `- Optional Lab Contracts: \`mise-maker://docs/SIMULATIONS.md\`, \`mise-maker://docs/ACTION_FEEL.md\`, \`mise-maker://docs/NARRATIVE.md\`, \`mise-maker://docs/WORLD_GRID.md\` (local: \`${simulationsDoc}\`, \`${actionFeelDoc}\`, \`${narrativeDoc}\`, \`${worldGridDoc}\`)`,
+    '## Reference Docs (On Demand)',
+    `- Browse sections first via \`mise-maker://docs/index\` (read single sections with \`#<slug>\`; local dir: \`${agentDocsDir}/\`).`,
+    `- Core: \`mise-maker://docs/WORKFLOW.md\`, \`mise-maker://docs/MCP.md\`, \`mise-maker://docs/ASSET_PIPELINE.md\`, \`mise-maker://sdk/custom-tabs\` (\`CUSTOM_TABS.md\`), \`mise-maker://docs/DATA_FIELDS.md\`, \`mise-maker://docs/PERFORMANCE.md\`.`,
+    `- Optional labs: \`DESIGN_AUDIT.md\`, \`SIMULATIONS.md\`, \`ACTION_FEEL.md\`, \`NARRATIVE.md\`, \`WORLD_GRID.md\`${stackFile ? ` · Stack: \`mise-maker://docs/${stackFile}\`` : ''}.`,
+    ''
   );
 
-  if (stackDoc && stackFile) {
-    lines.push(`- Flagship Stack Blueprint (\`${opts.engine}\`): \`mise-maker://docs/${stackFile}\` (local: \`${stackDoc}\`)`);
-  }
-
-  lines.push('');
   return lines.join('\n');
 }
 
-function buildAttachGuideMd(opts: AgentDocsOptions): string {
-  const workflowDoc = path.join(opts.toolRoot, 'docs', 'agent', 'WORKFLOW.md');
-  const mcpDoc = path.join(opts.toolRoot, 'docs', 'agent', 'MCP.md');
-  const assetPipelineDoc = path.join(opts.toolRoot, 'docs', 'agent', 'ASSET_PIPELINE.md');
-  const existingDoc = path.join(opts.toolRoot, 'docs', 'agent', 'EXISTING_PROJECT.md');
-  const customTabsDoc = path.join(opts.toolRoot, 'docs', 'agent', 'CUSTOM_TABS.md');
-  const dataFieldsDoc = path.join(opts.toolRoot, 'docs', 'agent', 'DATA_FIELDS.md');
-  const designAuditDoc = path.join(opts.toolRoot, 'docs', 'agent', 'DESIGN_AUDIT.md');
-  const simulationsDoc = path.join(opts.toolRoot, 'docs', 'agent', 'SIMULATIONS.md');
-  const performanceDoc = path.join(opts.toolRoot, 'docs', 'agent', 'PERFORMANCE.md');
-  const actionFeelDoc = path.join(opts.toolRoot, 'docs', 'agent', 'ACTION_FEEL.md');
-  const narrativeDoc = path.join(opts.toolRoot, 'docs', 'agent', 'NARRATIVE.md');
-  const worldGridDoc = path.join(opts.toolRoot, 'docs', 'agent', 'WORLD_GRID.md');
+export function buildAttachGuideMd(opts: AgentDocsOptions): string {
+  const agentDocsDir = path.join(opts.toolRoot, 'docs', 'agent');
   const stackFile = stackGuideFilename(opts.engine);
-  const stackDoc = stackFile ? path.join(opts.toolRoot, 'docs', 'agent', stackFile) : null;
 
   const lines: string[] = [
     `# ${opts.title} — Mise Maker Integration`,
     '',
-    'This existing repository is connected to **Mise Maker** via `studio.config.json` and `pipeline.config.json`.',
+    'Connected to **Mise Maker** via `studio.config.json` and `pipeline.config.json`.',
     '',
     '## Active Paths',
-    `- **Assets Directory:** \`${opts.assetsDir}/\``,
-    `- **Data / Tuning Directory:** \`${opts.dataDir}/\``,
-    '- **Playtest Captures:** `docs/captures/<session>/` (session PNGs + optional `.meta.json` + `_crops/*.png`)',
-    '- **Unified Review Ledger:** `docs/review_ledger.json`',
-    '- **Per-Game Custom Studio Tabs:** `.mise-maker/tabs/*.tsx`',
-    '- **Game-Aware Data Field Bindings:** `.mise-maker/data-fields.json`',
+    `- **Assets / Data:** \`${opts.assetsDir}/\` · \`${opts.dataDir}/\` (\`${opts.dataFormat.toUpperCase()}\`)`,
+    '- **Captures & Ledger:** `docs/captures/<session>/` (`_crops/*.png`) · `docs/review_ledger.json`',
+    '- **Custom Tabs & Field Bindings:** `.mise-maker/tabs/*.tsx` · `.mise-maker/data-fields.json`',
   ];
 
   if (opts.localLibraryPath?.trim()) {
     lines.push(
-      `- **Local Asset Library:** \`${opts.localLibraryPath.trim()}\` (inventory in \`docs/local_asset_inventory.json\`)`
+      `- **Local Asset Library:** \`${opts.localLibraryPath.trim()}\` (inventory: \`docs/local_asset_inventory.json\`)`
     );
   }
 
   lines.push(
     '',
     '## Integration & MCP Rules',
-    '- Do **not** rewrite existing game architecture to fit a rigid template; add thin, non-invasive bindings.',
-    '- If connected to Mise Maker MCP (`http://127.0.0.1:4174/mcp` or `stdio`), use `mise_status`, `review_get_queue`, `review_inspect_capture`, `asset_groups`, `asset_propose_options`, `custom_tabs_inspect`, `performance_inspect`, and `review_mark_addressed` directly (never self-approving human verdicts). Remember that brand-new canonical files written straight to `assets/` land as `unreviewed` unless you transition them to `re-review` via `review_mark_addressed`.',
-    '- Start with Tier 1 bindings (verify `commands.play` & `commands.linter`, wire the `\\` / `F10` playtest capture hotkey).',
-    '- Propose 1–2 high-leverage custom tabs in `.mise-maker/tabs/*.tsx` tailored to this game\'s real data files. Populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `llmGuidance`) and optionally add `_<slug>.mcp.ts` (`summarize(ctx)`) + verify via `custom_tabs_inspect` so MCP automatically offers them to future sessions.',
-    '- Keep static world geometry/entities data-driven (`data/`) and real playable visual/audio/3D assets under `assets/` so **World & Scene** and **Assets** match the running game (enforced automatically by `verify` / `parity-audit`).',
-    '- Treat all notes in `docs/review_ledger.json` as **Feedback for Agent** and visually inspect capture screenshots/crops when resolving `capture_reviews`.',
+    '- Keep integration thin and non-invasive—do not rewrite existing game architecture to fit a template.',
+    '- MCP (`http://127.0.0.1:4174/mcp` or `stdio`): use `mise_status`, `review_get_queue`, `review_inspect_capture`, `game_data` (`select`/`patch`), `asset_groups`, `asset_propose_options`, `custom_tabs_inspect`, `performance_inspect`, and batch `review_mark_addressed`. New canonical `assets/` files need `review_mark_addressed` to move `unreviewed` → `re-review`. **Never approve human verdicts.**',
+    '- Start with Tier 1 bindings (`commands.play` / `commands.linter`, `\\` / `F10` capture hotkey), then propose 1–2 custom tabs with `tabMeta.mcp` (and optional `_<slug>.mcp.ts` `summarize(ctx)`) verified via `custom_tabs_inspect`.',
+    '- Keep static world layout data-driven (`data/`) and real playable assets under `assets/` (`verify` / `parity-audit`). Treat ledger notes as Feedback for Agent and visually inspect capture crops.',
     '',
-    '## Reference Guides (Read via MCP Resources or Local Paths)',
-    '*(If your agent workspace is sandboxed to this game repo, read these directly via the `mise-maker://` MCP resources.)*',
-    `- Existing Project Integration Guide: \`mise-maker://docs/EXISTING_PROJECT.md\` (local: \`${existingDoc}\`)`,
-    `- Workflow & Ledger Contract: \`mise-maker://docs/WORKFLOW.md\` (local: \`${workflowDoc}\`)`,
-    `- Local Bundled MCP Server Contract: \`mise-maker://docs/MCP.md\` (local: \`${mcpDoc}\`)`,
-    `- Bring-Your-Own Asset Pipeline Contract: \`mise-maker://docs/ASSET_PIPELINE.md\` (local: \`${assetPipelineDoc}\`)`,
-    `- Custom Tab Authoring Kit (\`@mise-maker/sdk\` & \`tabMeta.mcp\`): \`mise-maker://sdk/custom-tabs\` (local: \`${customTabsDoc}\`)`,
-    `- Game-Aware Data Fields (\`.mise-maker/data-fields.json\`): \`mise-maker://docs/DATA_FIELDS.md\` (local: \`${dataFieldsDoc}\`)`,
-    `- Performance Profiler & Asset Budgets Contract: \`mise-maker://docs/PERFORMANCE.md\` (local: \`${performanceDoc}\`)`,
-    `- Optional Design Self-Analysis Contract: \`mise-maker://docs/DESIGN_AUDIT.md\` (local: \`${designAuditDoc}\`)`,
-    `- Optional Lab Contracts: \`mise-maker://docs/SIMULATIONS.md\`, \`mise-maker://docs/ACTION_FEEL.md\`, \`mise-maker://docs/NARRATIVE.md\`, \`mise-maker://docs/WORLD_GRID.md\` (local: \`${simulationsDoc}\`, \`${actionFeelDoc}\`, \`${narrativeDoc}\`, \`${worldGridDoc}\`)`,
+    '## Reference Docs (On Demand)',
+    `- Section index: \`mise-maker://docs/index\` (read slices via \`#<slug>\`; local dir: \`${agentDocsDir}/\`).`,
+    `- Key guides: \`mise-maker://docs/EXISTING_PROJECT.md\`, \`mise-maker://docs/WORKFLOW.md\`, \`mise-maker://docs/MCP.md\`, \`mise-maker://docs/ASSET_PIPELINE.md\`, \`mise-maker://sdk/custom-tabs\`, \`mise-maker://docs/DATA_FIELDS.md\`, \`mise-maker://docs/PERFORMANCE.md\`${stackFile ? `, \`mise-maker://docs/${stackFile}\`` : ''}.`,
+    '- Optional labs: `DESIGN_AUDIT.md`, `SIMULATIONS.md`, `ACTION_FEEL.md`, `NARRATIVE.md`, `WORLD_GRID.md`.',
+    ''
   );
 
-  if (stackDoc && stackFile) {
-    lines.push(`- Flagship Stack Blueprint (\`${opts.engine}\`): \`mise-maker://docs/${stackFile}\` (local: \`${stackDoc}\`)`);
-  }
-
-  lines.push('');
   return lines.join('\n');
 }
 

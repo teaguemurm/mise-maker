@@ -94,5 +94,5 @@ Companion `.meta.json` (`CaptureMeta`):
 ## 6. User-Level Cache (`~/.cache/mise-maker/`)
 
 Controlled by `MISE_MAKER_CACHE` (never committed to git):
-- `projects.json` — Known projects list, `lastGameDir`, and hidden project paths.
+- `projects.json` — Known projects list, `lastGameDir`, `hideDemos` preference, and hidden project paths.
 - `activity/<sha256-16>.json` — Per-project `ProjectActivityStore` timeline (max 80 coalesced events + `lastSeenAt` cursor).

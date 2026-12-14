@@ -862,6 +862,7 @@ export interface ProjectsListPayload {
   defaultParentDir: string;
   defaultLocalLibraryPath?: string;
   toolRoot: string;
+  hideDemos?: boolean;
   projects: ProjectSummary[];
   unattachedSiblings?: UnattachedSiblingFolder[];
 }

@@ -6,7 +6,7 @@ Generated directly by introspecting [`createMiseMcpServer()`](../../studio/serve
 
 - **Streamable HTTP Endpoint (auto-launched with `npm start`):** `http://127.0.0.1:4174/mcp` (also proxied at `http://127.0.0.1:5173/mcp`)
 - **Standalone `stdio` Transport:** `npm run mcp -- --game-dir /path/to/game` (proxies to live sidecar when online, read-only disk fallback when offline)
-- **Summary:** **16** tools · **5** static resources · **17** auto-discovered agent docs · **2** resource templates · **4** workflow prompts
+- **Summary:** **16** tools · **6** static resources · **17** auto-discovered agent docs · **3** resource templates · **4** workflow prompts
 
 ---
 
@@ -14,186 +14,201 @@ Generated directly by introspecting [`createMiseMcpServer()`](../../studio/serve
 
 | Tool | Description |
 | :--- | :--- |
-| [`mise_status`](#mise_status) | Get the active Mise Maker project, enabled tabs, open review badge counts, git changes, managed game process state, live engine bridge availability, live perf brief, and all discovered per-game custom tabs (.mise-maker/tabs/*.tsx) with their whenToUse hints and MCP readiness. |
-| [`mise_switch_project`](#mise_switch_project) | List discovered game projects or switch Mise Maker to a specific game repository path (`gameDir`). Call with no `gameDir` to list known projects. |
-| [`review_get_queue`](#review_get_queue) | Read open items waiting on the coding agent from docs/review_ledger.json (sections: assets, animation_reviews, combat_reviews, level_entity_reviews, data_reviews, design_reviews, simulation_reviews, narrative_reviews, perf_reviews, level_pins, level_general_feedback, capture_reviews, custom_reviews, general_notes, general_feedback, tool_feedback). Excludes items already marked ready for human sign-off (re-review) by default, reporting those counts separately under awaiting_human_verification. Notes are Feedback for Agent—translate critiques into concrete code/data/asset specifications rather than pasting negative prose into generation prompts. |
-| [`review_inspect_capture`](#review_inspect_capture) | Inspect a playtest capture and its region annotations. Returns .meta.json (camera, viewport, world_pos, player, nearby_entities) PLUS inline PNG image blocks for cropped issue cutouts and/or the full capture screenshot so you can see the exact visual issue. |
-| [`review_mark_addressed`](#review_mark_addressed) | Record your fix summary (and optional verification capture ref) on a review ledger item and transition it to `re-review` for human sign-off. Works for assets (including brand-new canonical files written straight to `assets/`, transitioning `unreviewed`/`edit`/`redo` -> `re-review`), captures (omit `annotationId` for whole-screenshot feedback, or pass `annotationId` for a specific crop), general_notes, level_pins, custom_reviews, and all *_reviews sections. Agents can NEVER approve human verdicts—approval stays strictly with the human in Mise Maker. |
-| [`asset_propose_options`](#asset_propose_options) | Propose 1–12 staged candidate options (previously written under `assets/_staging/`) for an existing asset replacement or a brand-new asset slot. Transitions the asset to `re-review` so the human can compare options side-by-side in the Assets workspace and pick a winner. Agents can NEVER self-approve. |
-| [`asset_groups`](#asset_groups) | List assets (with dates, git_changed status, and group assignments) or organize assets into virtual groups (e.g. "GunSFX", "Character Models", "Enemies") persisted in docs/review_ledger.json without moving files on disk. |
-| [`game_control`](#game_control) | Start, stop, restart, check status, or tail runtime logs (stdout/stderr + forwarded web-game browser errors on stream="browser") for the active game process managed by Mise Maker (`studio.config.json` -> `commands.play`). |
-| [`capture_snap`](#capture_snap) | Trigger a live verification screenshot + .meta.json capture via the active engine bridge (optionally positioning the camera at a saved pose for Before/After verification) and return the resulting PNG inline. |
-| [`game_live_rpc`](#game_live_rpc) | Call a safe live runtime RPC method on the running game bridge (e.g. `mise/get_snapshot`, `mise/teleport_camera`, `mise/teleport_player`, `mise/set_debug`, `mise/step_frame`, `mise/get_telemetry`, `mise/reload_data`, `bevy/query`). |
-| [`run_studio_action`](#run_studio_action) | Run one of Mise Maker's allowlisted local actions: rescan (Rescan Assets), verify (Run Smoke Verification), parity-audit (Audit World & Asset Parity), linter (Run Linter / Tests), capture-views (Capture Views), rebuild-credits (Rebuild CREDITS.md), promote-seed (Promote Staging Seed), simulate (Run Simulation), benchmark (Run Performance Benchmark). Never executes arbitrary shell commands. |
-| [`game_data`](#game_data) | List, read, or write declarative game tuning files under data/ (JSON, RON, TOML, YAML). For Bevy RON projects, structured writes are validated through the game's own `data_codec` binary. |
-| [`simulations_inspect`](#simulations_inspect) | Inspect Monte Carlo simulation snapshots under docs/simulations/*.json: list runs, read a specific run, or compute a before/after diff between two runs. |
-| [`performance_inspect`](#performance_inspect) | Inspect the Performance tab data: list docs/perf/*.json runs, read a run with computed summary/phases/zones/hitches/alerts, diff two runs (before/after optimization), check live telemetry buffer, inspect static asset/VRAM budgets, or read live game process CPU/RSS. |
-| [`custom_tabs_inspect`](#custom_tabs_inspect) | Inspect and evaluate per-game custom tabs (.mise-maker/tabs/*.tsx). Returns tabMeta (including mcp.whenToUse, dataFiles, llmGuidance), esbuild compile errors, browser CustomTabBoundary runtime errors, live custom_reviews[tabId] feedback, an automated mcpReadiness evaluation checklist, and optional computed metrics from _<tab-id>.mcp.ts companions. |
-| [`pipeline_get_rules`](#pipeline_get_rules) | Read pipeline.config.json sourcing rules (including allow_ai_generation, local_library_path, preferred_licenses), visual/audio finishing presets, assets/provenance.json, and docs/local_asset_inventory.json summary so you respect sourcing & Steam disclosure policies. |
+| [`mise_status`](#mise_status) | Active project summary: tabs, open review counts, bounded git changes, game process state, live perf brief, and per-game custom tabs with MCP readiness. |
+| [`mise_switch_project`](#mise_switch_project) | List known game projects (omit `gameDir`) or switch Mise Maker to a project directory (`gameDir`). |
+| [`review_get_queue`](#review_get_queue) | Open human review items from docs/review_ledger.json (excludes `re-review` by default). Notes are Feedback for Agent. |
+| [`review_inspect_capture`](#review_inspect_capture) | List open captures or inspect one capture (.meta.json + inline PNGs for open crops/full frame). |
+| [`review_mark_addressed`](#review_mark_addressed) | Mark one item or batch (`items[]`, max 25) addressed (`re-review`; also moves new canonical `assets/` files from `unreviewed`). Never approves human verdicts. |
+| [`asset_propose_options`](#asset_propose_options) | Propose 1–12 staged candidates (`assets/_staging/`) for an existing or new asset slot (`re-review`). Never approves human verdicts. |
+| [`asset_groups`](#asset_groups) | List/filter assets or organize virtual groups in docs/review_ledger.json (never moves files). |
+| [`game_control`](#game_control) | Start, stop, restart, check status, or tail runtime logs (including forwarded web-game browser errors on stream="browser") for the managed game process. |
+| [`capture_snap`](#capture_snap) | Trigger a live verification screenshot + .meta.json via the engine bridge (optionally teleporting the camera first) and return the PNG inline. |
+| [`game_live_rpc`](#game_live_rpc) | Call a safe live runtime RPC on the running game bridge (`mise/*`, `bevy/query`, `bevy/get`, `bevy/list`). |
+| [`run_studio_action`](#run_studio_action) | Run an allowlisted local action (rescan, verify, parity-audit, linter, capture-views, rebuild-credits, promote-seed, simulate, benchmark). Never executes arbitrary shell commands. |
+| [`game_data`](#game_data) | List, read, patch, or write declarative data/ files (JSON, RON via data_codec, TOML, YAML). Prefer `patch` for targeted edits. |
+| [`simulations_inspect`](#simulations_inspect) | Inspect Monte Carlo simulation snapshots under docs/simulations/*.json: list runs, read one run, or diff two runs. |
+| [`performance_inspect`](#performance_inspect) | Inspect performance runs (docs/perf/*.json), before/after diffs, live frame buffer, static asset/VRAM budgets, or managed process CPU/RSS. |
+| [`custom_tabs_inspect`](#custom_tabs_inspect) | Inspect per-game custom tabs (.mise-maker/tabs/*.tsx): tabMeta.mcp, compile/runtime errors, custom_reviews feedback, mcpReadiness, and _<tabId>.mcp.ts summaries. |
+| [`pipeline_get_rules`](#pipeline_get_rules) | Read pipeline.config.json sourcing rules, style/audio presets, provenance, and local asset inventory summary. Defaults to compact `summary` section. |
 
 ### `mise_status`
 
-Get the active Mise Maker project, enabled tabs, open review badge counts, git changes, managed game process state, live engine bridge availability, live perf brief, and all discovered per-game custom tabs (.mise-maker/tabs/*.tsx) with their whenToUse hints and MCP readiness.
+Active project summary: tabs, open review counts, bounded git changes, game process state, live perf brief, and per-game custom tabs with MCP readiness.
 
-*Parameters:* None (`{}`).
+| Parameter | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `verbose` | `boolean` | No | Return full studio.config.json, all zero counts, and full git diff stat (default false). |
 
 ### `mise_switch_project`
 
-List discovered game projects or switch Mise Maker to a specific game repository path (`gameDir`). Call with no `gameDir` to list known projects.
+List known game projects (omit `gameDir`) or switch Mise Maker to a project directory (`gameDir`).
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `gameDir` | `string` | No | Absolute path to the game directory containing studio.config.json. Omit to list known projects. |
+| `gameDir` | `string` | No | Absolute path to a game directory with studio.config.json. Omit to list projects. |
 
 ### `review_get_queue`
 
-Read open items waiting on the coding agent from docs/review_ledger.json (sections: assets, animation_reviews, combat_reviews, level_entity_reviews, data_reviews, design_reviews, simulation_reviews, narrative_reviews, perf_reviews, level_pins, level_general_feedback, capture_reviews, custom_reviews, general_notes, general_feedback, tool_feedback). Excludes items already marked ready for human sign-off (re-review) by default, reporting those counts separately under awaiting_human_verification. Notes are Feedback for Agent—translate critiques into concrete code/data/asset specifications rather than pasting negative prose into generation prompts.
+Open human review items from docs/review_ledger.json (excludes `re-review` by default). Notes are Feedback for Agent.
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `section` | `string` | No | Optional section filter: all \| assets \| captures \| tuning \| design \| simulations \| narrative \| perf \| sprites \| combat \| levels \| custom \| general (or any raw ledger section key). Default: all. |
-| `include_re_review` | `boolean` | No | When true, also include items already addressed by an agent and waiting on human verification (re-review). Default: false. |
+| `section` | `string` | No | all \| assets \| captures \| tuning \| design \| simulations \| narrative \| perf \| sprites \| combat \| levels \| custom \| general |
+| `include_re_review` | `boolean` | No | Include `re-review` items (default false). |
 
 ### `review_inspect_capture`
 
-Inspect a playtest capture and its region annotations. Returns .meta.json (camera, viewport, world_pos, player, nearby_entities) PLUS inline PNG image blocks for cropped issue cutouts and/or the full capture screenshot so you can see the exact visual issue.
+List open captures or inspect one capture (.meta.json + inline PNGs for open crops/full frame).
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `rel` | `string` | No | Relative capture path inside docs/captures/ (e.g. 2026-12-12_21-45/playtest_20261212.png). Omit to list all captures. |
-| `annotationId` | `string` | No | Optional specific annotation ID to inspect. |
-| `includeFullImage` | `boolean` | No | Include the full screenshot as an inline PNG image block (default true if no crops, false when inspecting specific crops unless requested). |
-| `includeCrops` | `boolean` | No | Include cropped issue cutouts (_crops/*.png) as inline PNG image blocks (default true). |
+| `rel` | `string` | No | Capture rel path (omit to list open captures). |
+| `annotationId` | `string` | No | Specific annotation ID. |
+| `includeFullImage` | `boolean` | No | Include full PNG. |
+| `includeCrops` | `boolean` | No | Include crop PNGs (default true). |
+| `includeResolved` | `boolean` | No | Include resolved annotations (default false). |
+| `all` | `boolean` | No | List all captures, not just open (default false). |
 
 ### `review_mark_addressed`
 
-Record your fix summary (and optional verification capture ref) on a review ledger item and transition it to `re-review` for human sign-off. Works for assets (including brand-new canonical files written straight to `assets/`, transitioning `unreviewed`/`edit`/`redo` -> `re-review`), captures (omit `annotationId` for whole-screenshot feedback, or pass `annotationId` for a specific crop), general_notes, level_pins, custom_reviews, and all *_reviews sections. Agents can NEVER approve human verdicts—approval stays strictly with the human in Mise Maker.
+Mark one item or batch (`items[]`, max 25) addressed (`re-review`; also moves new canonical `assets/` files from `unreviewed`). Never approves human verdicts.
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `section` | `string` | **Yes** | Ledger section: assets \| capture_reviews \| general_notes \| level_pins \| custom_reviews \| animation_reviews \| combat_reviews \| level_entity_reviews \| data_reviews \| design_reviews \| simulation_reviews \| narrative_reviews \| perf_reviews. |
-| `key` | `string` | **Yes** | Item key (asset key, capture rel, general_notes id, pin id, data file key, perf run key, or custom review key). |
-| `summary` | `string` | **Yes** | Concise description of what you fixed and how you verified it. |
-| `tabId` | `string` | No | Required when section is `custom_reviews`. |
-| `annotationId` | `string` | No | Optional annotation ID when section is `capture_reviews`. Omit to mark whole-screenshot feedback addressed; provide to mark a specific cropped region addressed. |
-| `verificationCapture` | `string` | No | Optional relative filename of a post-fix verification capture in docs/captures/. |
-| `runVerify` | `boolean` | No | Optional. When true, runs the project smoke verification command (`commands.verify` or `commands.linter`) and attaches the pass/fail result so the human sees smoke status before re-verifying. |
+| `section` | `string` | No | assets \| capture_reviews \| general_notes \| level_pins \| custom_reviews \| *_reviews. |
+| `key` | `string` | No | Item key / rel / id. |
+| `summary` | `string` | No | Concise fix & verification summary. |
+| `tabId` | `string` | No | For custom_reviews. |
+| `annotationId` | `string` | No | Crop ID for capture_reviews. |
+| `verificationCapture` | `string` | No | Post-fix capture rel. |
+| `items` | `array` | No | Batch array of `{ section, key, summary, tabId?, annotationId?, verificationCapture? }`. |
+| `runVerify` | `boolean` | No | Run project smoke verify once after marking addressed. |
 
 ### `asset_propose_options`
 
-Propose 1–12 staged candidate options (previously written under `assets/_staging/`) for an existing asset replacement or a brand-new asset slot. Transitions the asset to `re-review` so the human can compare options side-by-side in the Assets workspace and pick a winner. Agents can NEVER self-approve.
+Propose 1–12 staged candidates (`assets/_staging/`) for an existing or new asset slot (`re-review`). Never approves human verdicts.
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `targetRel` | `string` | **Yes** | Canonical target path relative to `assets/` (e.g. `sprites/hero_knight.png`, `sfx/sword_clash.wav`, `models/torch.glb`). Works for both existing assets and brand-new asset slots not yet on disk. |
-| `summary` | `string` | **Yes** | Concise overview of what differs across the proposed options. |
-| `group` | `string` | No | Optional logical asset group (e.g. "GunSFX", "Character Models", "Enemies") stored in docs/review_ledger.json. |
-| `options` | `array` | **Yes** | Staged candidate options inside `assets/_staging/` to present to the user. |
+| `targetRel` | `string` | **Yes** | Target path relative to `assets/`. |
+| `summary` | `string` | **Yes** | Overview of how options differ. |
+| `group` | `string` | No | Optional virtual asset group. |
+| `options` | `array` | **Yes** | Items: `{ candidateRel, label?, note?, source?, provenance?: { source_type, license, author, pack_name, source_url, attribution_required, finish_mode } }`. |
 
 ### `asset_groups`
 
-List assets (with dates, git_changed status, and group assignments) or organize assets into virtual groups (e.g. "GunSFX", "Character Models", "Enemies") persisted in docs/review_ledger.json without moving files on disk.
+List/filter assets or organize virtual groups in docs/review_ledger.json (never moves files).
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `action` | `"list"` \| `"assign"` \| `"rename"` \| `"ungroup"` | **Yes** | `list` returns groups & filtered/sorted assets; `assign` sets or clears `group` on `keys`; `rename` renames `fromGroup` -> `toGroup`; `ungroup` removes `group` from its assets (never deletes files). |
-| `keys` | `array` | No | For `assign`: asset keys/paths (e.g. `["assets/audio/shot.wav", "audio/reload.wav"]`). |
-| `group` | `string,null` | No | For `assign` (group name, or null/empty to ungroup), `ungroup` (group to dissolve), or `list` (filter by group name). |
-| `fromGroup` | `string` | No | For `rename`: existing group name. |
-| `toGroup` | `string` | No | For `rename`: new group name. |
-| `ungroupedOnly` | `boolean` | No | For `list`: when true, return only assets without a group. |
-| `modality` | `"visual"` \| `"audio"` \| `"model"` | No | For `list`: optional modality filter. |
-| `status` | `string` | No | For `list`: optional status filter (unreviewed, edit, redo, re-review, approved, deferred). |
-| `gitChangedOnly` | `boolean` | No | For `list`: when true, return only assets with uncommitted/untracked git changes. |
-| `sort` | `"date_desc"` \| `"date_asc"` \| `"name_asc"` \| `"name_desc"` \| `"type"` \| `"size_desc"` | No | For `list`: sort order (default name_asc). |
+| `action` | `"list"` \| `"assign"` \| `"rename"` \| `"ungroup"` | **Yes** |  |
+| `keys` | `array` | No | Asset keys for `assign`. |
+| `group` | `string,null` | No | Group name (`list` filter, `assign`, or `ungroup`). |
+| `fromGroup` | `string` | No | Source group (`rename`). |
+| `toGroup` | `string` | No | Target group (`rename`). |
+| `ungroupedOnly` | `boolean` | No |  |
+| `modality` | `"visual"` \| `"audio"` \| `"model"` | No |  |
+| `status` | `string` | No | unreviewed\|edit\|redo\|re-review\|approved\|deferred. |
+| `gitChangedOnly` | `boolean` | No |  |
+| `sort` | `"date_desc"` \| `"date_asc"` \| `"name_asc"` \| `"name_desc"` \| `"type"` \| `"size_desc"` | No |  |
+| `limit` | `number` | No | Max assets returned (default 100, max 500). |
 
 ### `game_control`
 
-Start, stop, restart, check status, or tail runtime logs (stdout/stderr + forwarded web-game browser errors on stream="browser") for the active game process managed by Mise Maker (`studio.config.json` -> `commands.play`).
+Start, stop, restart, check status, or tail runtime logs (including forwarded web-game browser errors on stream="browser") for the managed game process.
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | `action` | `"start"` \| `"stop"` \| `"restart"` \| `"status"` \| `"logs"` | **Yes** |  |
-| `since` | `number` | No | Optional log cursor ID when action is `logs` or `status`. |
-| `tail` | `number` | No | Maximum number of recent log lines to return (default 80). |
-| `level` | `"info"` \| `"warn"` \| `"error"` | No | Optional log severity filter when action is `logs` or `status`. |
-| `stream` | `"stdout"` \| `"stderr"` \| `"system"` \| `"browser"` | No | Optional log stream filter (use `browser` for forwarded web-game runtime/asset errors). |
+| `since` | `number` | No | Log cursor ID for `logs`/`status`. |
+| `tail` | `number` | No | Max recent log lines (default 80, max 500). |
+| `level` | `"info"` \| `"warn"` \| `"error"` | No |  |
+| `stream` | `"stdout"` \| `"stderr"` \| `"system"` \| `"browser"` | No |  |
 
 ### `capture_snap`
 
-Trigger a live verification screenshot + .meta.json capture via the active engine bridge (optionally positioning the camera at a saved pose for Before/After verification) and return the resulting PNG inline.
+Trigger a live verification screenshot + .meta.json via the engine bridge (optionally teleporting the camera first) and return the PNG inline.
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `pause` | `boolean` | No | Pause the game on capture (default false). |
+| `pause` | `boolean` | No | Pause game on capture (default false). |
 | `namePrefix` | `string` | No | Filename prefix (default "verify"). |
-| `camera` | `object` | No | Optional target camera pose to teleport to before snapping. |
-| `includeImage` | `boolean` | No | Return the newly captured PNG inline as an MCP image block (default true). |
+| `camera` | `object` | No | Optional camera pose before snapping. |
+| `includeImage` | `boolean` | No | Return inline PNG block (default true). |
 
 ### `game_live_rpc`
 
-Call a safe live runtime RPC method on the running game bridge (e.g. `mise/get_snapshot`, `mise/teleport_camera`, `mise/teleport_player`, `mise/set_debug`, `mise/step_frame`, `mise/get_telemetry`, `mise/reload_data`, `bevy/query`).
+Call a safe live runtime RPC on the running game bridge (`mise/*`, `bevy/query`, `bevy/get`, `bevy/list`).
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `method` | `string` | **Yes** | RPC method name (must start with mise/ or bevy/query\|get\|list). |
-| `params` | `unknown` | No | Optional JSON params payload for the RPC method. |
+| `method` | `string` | **Yes** | RPC method starting with mise/ or bevy/query\|get\|list. |
+| `params` | `unknown` | No | Optional JSON params payload. |
 
 ### `run_studio_action`
 
-Run one of Mise Maker's allowlisted local actions: rescan (Rescan Assets), verify (Run Smoke Verification), parity-audit (Audit World & Asset Parity), linter (Run Linter / Tests), capture-views (Capture Views), rebuild-credits (Rebuild CREDITS.md), promote-seed (Promote Staging Seed), simulate (Run Simulation), benchmark (Run Performance Benchmark). Never executes arbitrary shell commands.
+Run an allowlisted local action (rescan, verify, parity-audit, linter, capture-views, rebuild-credits, promote-seed, simulate, benchmark). Never executes arbitrary shell commands.
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `action` | `"rescan"` \| `"verify"` \| `"parity-audit"` \| `"linter"` \| `"capture-views"` \| `"rebuild-credits"` \| `"promote-seed"` \| `"simulate"` \| `"benchmark"` | **Yes** | Allowlisted studio action ID. |
-| `params` | `object` | No | Optional action-specific parameters (e.g. { label, seeds, suite } for simulate, { label, durationS } for benchmark). |
+| `action` | `"rescan"` \| `"verify"` \| `"parity-audit"` \| `"linter"` \| `"capture-views"` \| `"rebuild-credits"` \| `"promote-seed"` \| `"simulate"` \| `"benchmark"` | **Yes** |  |
+| `params` | `object` | No | Action params (e.g. `{ label, seeds, suite }` for simulate, `{ label, durationS }` for benchmark). |
+| `fullOutput` | `boolean` | No | Return uncapped stdout/stderr and full extra metadata (default false). |
 
 ### `game_data`
 
-List, read, or write declarative game tuning files under data/ (JSON, RON, TOML, YAML). For Bevy RON projects, structured writes are validated through the game's own `data_codec` binary.
+List, read, patch, or write declarative data/ files (JSON, RON via data_codec, TOML, YAML). Prefer `patch` for targeted edits.
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `operation` | `"list"` \| `"read"` \| `"write"` | **Yes** |  |
-| `path` | `string` | No | Relative path inside data/ (required for read and write). |
-| `mode` | `"structured"` \| `"raw"` | No | Write mode (default structured when data is provided). |
-| `data` | `unknown` | No | Structured JSON payload for write. |
-| `rawText` | `string` | No | Raw text payload for write when mode is raw. |
-| `codecKind` | `string` | No | Optional RON codec kind override (e.g. level, sprite, weapons, enemies). |
+| `operation` | `"list"` \| `"read"` \| `"write"` \| `"patch"` | **Yes** |  |
+| `path` | `string` | No | Path relative to data/. |
+| `format` | `"structured"` \| `"raw"` | No | Read format (default structured). |
+| `select` | `string` | No | Dot/bracket subtree path (e.g. `enemies[0].hp`). |
+| `ops` | `array` | No | For `patch`: `[{ path, value } \| { path, delete: true }]`. |
+| `mode` | `"structured"` \| `"raw"` | No |  |
+| `data` | `unknown` | No | Structured JSON payload (`write`). |
+| `rawText` | `string` | No | Raw text payload (`write`). |
+| `codecKind` | `string` | No | Optional RON codec kind. |
 
 ### `simulations_inspect`
 
-Inspect Monte Carlo simulation snapshots under docs/simulations/*.json: list runs, read a specific run, or compute a before/after diff between two runs.
+Inspect Monte Carlo simulation snapshots under docs/simulations/*.json: list runs, read one run, or diff two runs.
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `file` | `string` | No | Specific snapshot filename to read. |
-| `baselineFile` | `string` | No | Optional baseline snapshot filename to diff against `file`. |
+| `file` | `string` | No | Snapshot filename to read. |
+| `baselineFile` | `string` | No | Baseline filename to diff against `file`. |
 
 ### `performance_inspect`
 
-Inspect the Performance tab data: list docs/perf/*.json runs, read a run with computed summary/phases/zones/hitches/alerts, diff two runs (before/after optimization), check live telemetry buffer, inspect static asset/VRAM budgets, or read live game process CPU/RSS.
+Inspect performance runs (docs/perf/*.json), before/after diffs, live frame buffer, static asset/VRAM budgets, or managed process CPU/RSS.
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `view` | `"overview"` \| `"run"` \| `"diff"` \| `"live"` \| `"budgets"` \| `"process"` | No | Which performance view to inspect (default: overview). |
-| `file` | `string` | No | Run filename under docs/perf/ (required for view=run or view=diff). |
-| `baselineFile` | `string` | No | Baseline run filename under docs/perf/ (required for view=diff). |
+| `view` | `"overview"` \| `"run"` \| `"diff"` \| `"live"` \| `"budgets"` \| `"process"` | No | Performance view (default: overview). |
+| `file` | `string` | No | Run filename under docs/perf/ (for run/diff). |
+| `baselineFile` | `string` | No | Baseline filename (for diff). |
+| `includeOk` | `boolean` | No | For view="budgets": include severity="ok" assets (default false). |
+| `limit` | `number` | No | For view="budgets": max asset rows returned (default 50, max 500). |
 
 ### `custom_tabs_inspect`
 
-Inspect and evaluate per-game custom tabs (.mise-maker/tabs/*.tsx). Returns tabMeta (including mcp.whenToUse, dataFiles, llmGuidance), esbuild compile errors, browser CustomTabBoundary runtime errors, live custom_reviews[tabId] feedback, an automated mcpReadiness evaluation checklist, and optional computed metrics from _<tab-id>.mcp.ts companions.
+Inspect per-game custom tabs (.mise-maker/tabs/*.tsx): tabMeta.mcp, compile/runtime errors, custom_reviews feedback, mcpReadiness, and _<tabId>.mcp.ts summaries.
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `tabId` | `string` | No | Optional custom tab ID to inspect in detail (omit to list and evaluate all custom tabs). |
-| `includeSummary` | `boolean` | No | Execute the optional _<tab-id>.mcp.ts summarize(ctx) companion hook when present (default true when tabId is specified, false when listing all unless requested). |
+| `tabId` | `string` | No | Custom tab ID to inspect in detail (omit to list all). |
+| `includeSummary` | `boolean` | No | Run _<tabId>.mcp.ts summarize(ctx) (default true when tabId set, false in list mode). |
+| `includeSdkExports` | `boolean` | No | In list mode, include full @mise-maker/sdk export list (default false). |
 
 ### `pipeline_get_rules`
 
-Read pipeline.config.json sourcing rules (including allow_ai_generation, local_library_path, preferred_licenses), visual/audio finishing presets, assets/provenance.json, and docs/local_asset_inventory.json summary so you respect sourcing & Steam disclosure policies.
+Read pipeline.config.json sourcing rules, style/audio presets, provenance, and local asset inventory summary. Defaults to compact `summary` section.
 
-*Parameters:* None (`{}`).
+| Parameter | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `section` | `"summary"` \| `"visual"` \| `"audio"` \| `"tiers"` \| `"provenance"` \| `"full"` | No | Slice to return (default: summary). |
 
 ---
 
@@ -208,12 +223,14 @@ Read pipeline.config.json sourcing rules (including allow_ai_generation, local_l
 | `mise-maker://project/gdd` | `text/markdown` | Living docs/GAME_DESIGN.md anchor for the active game. |
 | `mise-maker://review/open` | `application/json` | All open review items across docs/review_ledger.json. |
 | `mise-maker://sdk/custom-tabs` | `text/markdown` | docs/agent/CUSTOM_TABS.md paired with the exact live @mise-maker/sdk export list. |
+| `mise-maker://docs/index` | `application/json` | Compact table of contents (headings, slugs, approx token counts) for every docs/agent/*.md guide so you can read just one #section. |
 
 ### Resource Templates
 
 | URI Template | MIME Type | Description |
 | :--- | :--- | :--- |
 | `mise-maker://docs/{filename}` | `text/markdown` | Read any contract guide in mise-maker/docs/agent/*.md. |
+| `mise-maker://docs/{filename}#{section}` | `text/markdown` | Read a single heading section from docs/agent/*.md (discover slugs via mise-maker://docs/index). |
 | `mise-maker://custom-tabs/{tabId}` | `application/json` | Manifest, tabMeta.mcp guidance, mcpReadiness, open reviews, and optional _<tabId>.mcp.ts computed summary for a custom tab. |
 
 ### Auto-Registered Agent Contract Docs (`docs/agent/*.md`, 17 files)

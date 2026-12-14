@@ -35,7 +35,7 @@ flowchart LR
 ```
 
 - **Protocol Layer (`studio/server/mcpProtocol.ts`):** Implements MCP protocol versions `2025-03-26` and `2024-11-05`, session management, Streamable HTTP (`GET`/`POST`/`DELETE /mcp`) + SSE notification broadcast (`notifications/resources/list_changed`), `stdio` newline-delimited JSON-RPC, and live client activity telemetry (`GET /api/mcp/status`, `POST /api/mcp/activity`) powering the cyan **`● Agent Connected`** top-bar indicator.
-- **Tool, Resource & Prompt Layer (`studio/server/mcpServer.ts`):** Registers **14 curated tools**, **5 static resources**, **2 resource templates**, **all `docs/agent/*.md` files**, **dynamic per-game `mise-maker://custom-tabs/<id>` resources**, and **4 workflow prompts**. See the auto-generated [MCP Reference](../reference/mcp-reference.md) for exact schemas.
+- **Tool, Resource & Prompt Layer (`studio/server/mcpServer.ts`, `studio/server/mcpShape.ts`):** Registers **16 curated tools**, **6 static resources** (including `mise-maker://docs/index`), **3 resource templates** (including `#section` doc slicing), **all `docs/agent/*.md` files**, **dynamic per-game `mise-maker://custom-tabs/<id>` resources**, and **4 workflow prompts**. See the auto-generated [MCP Reference](../reference/mcp-reference.md) for exact schemas.
 - **Online Proxy + Offline Fallback (`studio/server/mcpBackend.ts`, `studio/server/mcp.ts`):**
   - When `npm start` is running, the sidecar serves `/mcp` directly against live in-memory state (process logs, live telemetry, SSE broadcast).
   - When an agent launches `npm run mcp -- --game-dir /path/to/game` over `stdio`, it checks if the live sidecar is reachable and proxies calls to it; if the Studio is closed, it degrades cleanly to a **read-only disk fallback** so agents can still inspect `studio.config.json`, `docs/review_ledger.json`, `data/`, and captures offline.
@@ -50,7 +50,18 @@ Two MCP design choices are critical to agent reliability:
 
 ---
 
-## 3. The Single-Source Anti-Drift System
+## 3. Response Shaping & Token Budgets
+
+All MCP payload shaping lives strictly in the **MCP presentation layer** (`studio/server/mcpServer.ts` + pure helpers in `studio/server/mcpShape.ts`). Sidecar HTTP routes, `McpBackend`, and Studio Web UI payloads remain unchanged.
+
+- **Compact JSON & shallow envelope pruning:** Every MCP JSON tool/resource response is serialized without indentation, drops empty envelope fields (`null`, `""`, `[]`, zero counts), and **never** recursively strips nested `game_data` or review item payloads.
+- **Bounded defaults with `omitted` hints:** Large responses default to high-signal slices—e.g. `game_data` omits duplicate `rawText` and supports `select`/`patch`, `pipeline_get_rules` defaults to `section: "summary"`, `performance_inspect` (`budgets`) defaults to flagged items sorted critical-first (capped to 50), `asset_groups` (`list`) defaults to `limit: 100`, `review_inspect_capture` defaults to open annotations/crops only (preserving full-resolution screenshots for high-DPI/ultrawide monitors), and `run_studio_action` caps noisy command logs. Every trimmed response includes an `omitted` map pointing to the exact recovery parameter.
+- **Batching & section-addressable docs:** `review_mark_addressed` accepts `items[]` (up to 25) with a single post-batch `runVerify`, and `mise-maker://docs/index` + `mise-maker://docs/<file>#<slug>` let agents load only the heading slice they need.
+- **Automated token regression suite (`studio/server/mcpTokenBudget.test.ts`):** Runs inside `npm test` across all bundled demos to enforce token ceilings and verify that sourcing guardrails, open review notes, and nested empty game-data fields remain intact.
+
+---
+
+## 4. The Single-Source Anti-Drift System
 
 A recurring pitfall in developer tools is silent drift between the UI, backend API, SDK, MCP server, and documentation. Mise Maker prevents this structurally via [`studio/src/shared/capabilities.ts`](../../studio/src/shared/capabilities.ts) and two automated test suites that run on every `npm test`:
 

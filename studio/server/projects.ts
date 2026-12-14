@@ -31,6 +31,7 @@ import { importStarterAssetsIntoProject } from './assetSeedImport.ts';
 import {
   DEFAULT_CAPTURE_CONFIG,
   getProjectsRegistryPath,
+  isBundledExampleDir,
   loadStudioContextForDir,
   normalizeTabsList,
   TOOL_ROOT,
@@ -50,6 +51,7 @@ interface RegistryEntry {
 interface ProjectsRegistry {
   lastGameDir?: string;
   defaultLocalLibraryPath?: string;
+  hideDemos?: boolean;
   recent: RegistryEntry[];
   hidden?: string[];
 }
@@ -435,6 +437,7 @@ function readRegistry(registryPath: string): ProjectsRegistry {
       lastGameDir: typeof parsed.lastGameDir === 'string' ? parsed.lastGameDir : undefined,
       defaultLocalLibraryPath:
         typeof parsed.defaultLocalLibraryPath === 'string' ? parsed.defaultLocalLibraryPath : undefined,
+      ...(typeof parsed.hideDemos === 'boolean' ? { hideDemos: parsed.hideDemos } : {}),
       recent,
       ...(hidden.length > 0 ? { hidden } : {}),
     };
@@ -452,21 +455,56 @@ function writeRegistryAtomic(registryPath: string, data: ProjectsRegistry): void
 
 export function recordProjectOpened(
   gameDir: string,
-  opts: { registryPath?: string; setAsLast?: boolean } = {}
+  opts: { registryPath?: string; setAsLast?: boolean; toolRoot?: string } = {}
 ): void {
   const registryPath = opts.registryPath || getProjectsRegistryPath();
+  const toolRoot = opts.toolRoot || TOOL_ROOT;
   const resolved = canonicalDir(gameDir);
   const reg = readRegistry(registryPath);
   const now = new Date().toISOString();
   const filtered = reg.recent.filter((r) => canonicalDir(r.gameDir) !== resolved);
   const nextHidden = (reg.hidden || []).filter((h) => canonicalDir(h) !== resolved);
+  // While demos are hidden, opening a demo should not hijack lastGameDir away from the user's project
+  const skipLastForHiddenDemo = reg.hideDemos === true && isBundledExampleDir(resolved, toolRoot);
   const next: ProjectsRegistry = {
-    lastGameDir: opts.setAsLast === false ? reg.lastGameDir : resolved,
+    lastGameDir: opts.setAsLast === false || skipLastForHiddenDemo ? reg.lastGameDir : resolved,
     defaultLocalLibraryPath: reg.defaultLocalLibraryPath,
+    ...(typeof reg.hideDemos === 'boolean' ? { hideDemos: reg.hideDemos } : {}),
     recent: [{ gameDir: resolved, lastOpenedAt: now }, ...filtered].slice(0, 24),
     ...(nextHidden.length > 0 ? { hidden: nextHidden } : {}),
   };
   writeRegistryAtomic(registryPath, next);
+}
+
+export function setProjectsHideDemos(
+  hideDemos: boolean,
+  opts: ProjectServiceOptions = {}
+): boolean {
+  const registryPath = opts.registryPath || getProjectsRegistryPath();
+  const toolRoot = opts.toolRoot || TOOL_ROOT;
+  const reg = readRegistry(registryPath);
+  let nextLast = reg.lastGameDir;
+  if (hideDemos && nextLast && isBundledExampleDir(nextLast, toolRoot)) {
+    const hiddenSet = new Set((reg.hidden || []).map((h) => canonicalDir(h)));
+    const fallback = reg.recent.find((r) => {
+      const canon = canonicalDir(r.gameDir);
+      return (
+        !hiddenSet.has(canon) &&
+        !isBundledExampleDir(canon, toolRoot) &&
+        fs.existsSync(path.join(canon, 'studio.config.json'))
+      );
+    });
+    nextLast = fallback ? canonicalDir(fallback.gameDir) : undefined;
+  }
+  const next: ProjectsRegistry = {
+    ...(nextLast ? { lastGameDir: nextLast } : {}),
+    ...(reg.defaultLocalLibraryPath ? { defaultLocalLibraryPath: reg.defaultLocalLibraryPath } : {}),
+    hideDemos: Boolean(hideDemos),
+    recent: reg.recent,
+    ...(reg.hidden && reg.hidden.length > 0 ? { hidden: reg.hidden } : {}),
+  };
+  writeRegistryAtomic(registryPath, next);
+  return Boolean(hideDemos);
 }
 
 export function removeProjectFromConsole(
@@ -514,6 +552,7 @@ export function removeProjectFromConsole(
     const next: ProjectsRegistry = {
       ...(nextLast ? { lastGameDir: nextLast } : {}),
       ...(reg.defaultLocalLibraryPath ? { defaultLocalLibraryPath: reg.defaultLocalLibraryPath } : {}),
+      ...(typeof reg.hideDemos === 'boolean' ? { hideDemos: reg.hideDemos } : {}),
       recent: nextRecent,
       ...(nextHidden.length > 0 ? { hidden: nextHidden } : {}),
     };
@@ -931,6 +970,7 @@ export function discoverProjects(
     defaultParentDir,
     defaultLocalLibraryPath: reg.defaultLocalLibraryPath || '',
     toolRoot,
+    ...(typeof reg.hideDemos === 'boolean' ? { hideDemos: reg.hideDemos } : {}),
     projects,
     unattachedSiblings,
   };

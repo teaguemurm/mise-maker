@@ -271,6 +271,16 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
       await page.getByTestId('general-note-add-btn').click();
       await expect(agentCol).toContainText('Show extraction progress ring around the zone');
 
+      // Categories in the queue are collapsible and remember their collapsed state
+      const generalToggle = page.getByTestId('inbox-category-toggle-agent-general');
+      await expect(generalToggle).toHaveAttribute('aria-expanded', 'true');
+      await generalToggle.click();
+      await expect(generalToggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(agentCol).not.toContainText('Show extraction progress ring around the zone');
+      await generalToggle.click();
+      await expect(generalToggle).toHaveAttribute('aria-expanded', 'true');
+      await expect(agentCol).toContainText('Show extraction progress ring around the zone');
+
       // Fetch open queue via MCP and mark the general note addressed
       const qRes = await callMcp<{ content: Array<{ text: string }> }>('tools/call', {
         name: 'review_get_queue',

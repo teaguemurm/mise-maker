@@ -535,7 +535,7 @@ export function buildKickoffPrompt(
     '## Workspace & Mise Maker Setup (Already Scaffolded)',
     `- **Game Directory:** \`${paths.gameDir}\``,
     `- **Scaffolded Baseline Files:** \`studio.config.json\`, \`pipeline.config.json\`, \`AGENTS.md\`, \`CLAUDE.md\`, and \`.mise-maker/README.md\` are already initialized.`,
-    `- **Read First:** Read \`AGENTS.md\`${stackDocPath ? ` and \`${stackDocPath}\`` : ''} plus \`${paths.toolRoot}/docs/agent/CUSTOM_TABS.md\` before planning.`,
+    `- **Read First:** Read \`AGENTS.md\`${stackDocPath ? ` and \`${stackDocPath}\`` : ''} before planning (read \`CUSTOM_TABS.md\` only in Step 4 when authoring a custom tab).`,
     ...(hasExplicitGenre ? [`- **Genre:** ${genreDisplay}`] : []),
     `- **Engine / Stack:** ${engineDisplay}`,
     `- **Data Format:** \`${req.dataFormat}\`${
@@ -662,7 +662,7 @@ export function buildKickoffPrompt(
   }
 
   lines.push(
-    '- **Step 4 (Tailored Studio Custom Tabs & MCP Discoverability):** As part of your initial plan, propose **1–2 game-specific custom Mise Maker tabs** (to live in `.mise-maker/tabs/*.tsx` using `@mise-maker/sdk`, see `CUSTOM_TABS.md` and `MCP.md`) that will give us the highest leverage for balancing or authoring this game (e.g. Deck/Item Balancer, Wave Designer, Dialogue Inspector, Physics/Feel Tuner). When creating them, always populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `llmGuidance`)—and optionally `_<slug>.mcp.ts` (`summarize(ctx)`)—and ensure every chart has a clear title, 1-line takeaway subtitle, units, and labeled reference lines.',
+    '- **Step 4 (Tailored Studio Custom Tabs & MCP Discoverability):** As part of your initial plan, propose **1–2 game-specific custom Mise Maker tabs** (to live in `.mise-maker/tabs/*.tsx` using `@mise-maker/sdk`) that will give us the highest leverage for balancing or authoring this game (e.g. Deck/Item Balancer, Wave Designer, Dialogue Inspector, Physics/Feel Tuner). When authoring them, read `mise-maker://docs/CUSTOM_TABS.md#2-mise-makersdk-api`, `#5-mcp-discoverability`, and one matching recipe (`#recipe-a`, `#recipe-b`, or `#recipe-c`), populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `llmGuidance`)—and optionally `_<slug>.mcp.ts` (`summarize(ctx)`)—and ensure every chart has a clear title, 1-line takeaway subtitle, units, and labeled reference lines.',
     '- **Step 5 (Playtest Connection & Verify All Tabs):** Before inviting me to playtest, run an explicit end-to-end check and report a concise pass/fail table covering:',
     '  1. **MCP Connection:** `mise_status` confirms active project & zero config errors.',
     '  2. **Build & Play:** Tests/typecheck pass (`run_studio_action({ action: "verify" })` when configured) and the game launches cleanly with `errorCount === 0`.',
@@ -707,8 +707,7 @@ export function buildAttachIntegrationPrompt(
     `- **Files Added/Updated:** ${paths.createdFiles.length ? paths.createdFiles.map((f) => `\`${f}\``).join(', ') : 'none (existing config kept)'}`,
     '',
     '## Read First',
-    '- Read `docs/MISE_MAKER.md` and `studio.config.json` in this repo.',
-    `- Read \`${paths.toolRoot}/docs/agent/EXISTING_PROJECT.md\` and \`${paths.toolRoot}/docs/agent/CUSTOM_TABS.md\`.`,
+    '- Read `docs/MISE_MAKER.md`, `studio.config.json`, and `mise-maker://docs/EXISTING_PROJECT.md` (read `CUSTOM_TABS.md` sections only in Tier 2 when authoring a tab).',
   ];
 
   if (stackDocPath) {
@@ -743,7 +742,7 @@ export function buildAttachIntegrationPrompt(
                 ? ' add `Assets/MiseMaker/MiseBridge.cs` (`ScreenCapture.CaptureScreenshotAsTexture` + `UnityWebRequest` → `http://127.0.0.1:4174/api/captures/ingest` with scene/camera/player/viewport metadata, plus console error & frame-time forwarding — see `STACK_UNITY.md`). Optionally add `MiseTuningSync.cs` to mirror existing ScriptableObjects two-way with JSON under `Assets/StreamingAssets/` so **Tuning** edits them live. Preserve all `.meta` files.'
                 : ' write `docs/captures/playtest_<timestamp>.png` and optional companion `.meta.json` directly on disk.'
     }`,
-    '3. **Tier 2 Studio Mutation (Custom Tabs & MCP Discoverability):** After inspecting the game\'s mechanics and data files, propose **1–2 bespoke custom tabs** (`.mise-maker/tabs/*.tsx` using `@mise-maker/sdk`) tailored to this specific game. Populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `llmGuidance`), ensure every chart includes a clear title, 1-line takeaway subtitle, units, and labeled reference lines, and verify via `custom_tabs_inspect`.',
+    '3. **Tier 2 Studio Mutation (Custom Tabs & MCP Discoverability):** After inspecting the game\'s mechanics and data files, propose **1–2 bespoke custom tabs** (`.mise-maker/tabs/*.tsx` using `@mise-maker/sdk` — when building one, read `mise-maker://docs/CUSTOM_TABS.md#2-mise-makersdk-api`, `#5-mcp-discoverability`, and one recipe `#recipe-a`/`#recipe-b`/`#recipe-c`) tailored to this specific game. Populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `llmGuidance`), ensure every chart includes a clear title, 1-line takeaway subtitle, units, and labeled reference lines, and verify via `custom_tabs_inspect`.',
     '4. **Playtest Connection & Verify Tabs:** Once Tier 0–1 are wired, verify `mise_status`, confirm Assets/Tuning/Captures/Performance (and any custom tabs) populate cleanly, and share a short pass/fail check before we playtest.',
     '',
     'Start by calling `mise_status` (or guiding me to connect MCP), inspecting the repo, and replying with your concise integration plan (Tiers 0–2) and recommended custom tabs.'

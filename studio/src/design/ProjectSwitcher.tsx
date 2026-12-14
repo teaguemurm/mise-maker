@@ -38,8 +38,6 @@ function formatStackShort(stack?: NewGameEngine): string | null {
   return null;
 }
 
-const HIDE_DEMOS_STORAGE_KEY = 'mise-maker:hide-demos-in-switcher';
-
 export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
   config,
   projectsApi,
@@ -52,27 +50,12 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
-  const [hideDemos, setHideDemos] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(HIDE_DEMOS_STORAGE_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
   const rootRef = useRef<HTMLDivElement | null>(null);
 
-  const { refresh } = projectsApi;
+  const { refresh, hideDemos, setHideDemos } = projectsApi;
 
   const toggleHideDemos = () => {
-    setHideDemos((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(HIDE_DEMOS_STORAGE_KEY, next ? '1' : '0');
-      } catch {
-        // ignore storage restrictions
-      }
-      return next;
-    });
+    void setHideDemos(!hideDemos);
   };
 
   const userList = projectsApi.projects.filter((p) => !p.isExample);

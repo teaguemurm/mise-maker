@@ -29,7 +29,7 @@ Mise Maker resolves the active game directory in strict priority order (`studio/
 
 1. **Launcher override:** `--launcher` flag or `MISE_MAKER_LAUNCHER_MODE=1` forces zero-project **Welcome Launcher** boot (`ctx = null`).
 2. **Explicit CLI / env target:** `--game-dir /path/to/game` or `STUDIO_GAME_DIR=/path/to/game`.
-3. **Last active project:** `lastGameDir` persisted in `~/.cache/mise-maker/projects.json` (skipping any directories in `hidden`).
+3. **Last active project:** `lastGameDir` persisted in `~/.cache/mise-maker/projects.json` (skipping any directories in `hidden`, and skipping bundled demos under `examples/` when `hideDemos` is enabled).
 4. **First sibling auto-discovery:** Scans parent directory (`../`) for the first sibling folder containing `studio.config.json`.
 5. **Zero-project boot:** If none exist, the sidecar boots cleanly with `ctx = null` and opens the **Welcome Launcher**, where you can launch any bundled demo, create a new game, or attach an existing repo.
 

@@ -351,142 +351,189 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 
             {/* Right Column: Tour Spotlight + Hairline-Separated Bundled Demos Shelf */}
             <div className="launcher-shelf">
-              {tourDemo && (
+              {projectsApi.hideDemos && bundledDemos.length > 0 ? (
                 <div
-                  data-testid="cinder-hop-quick-tour"
+                  data-testid="welcome-demos-hidden"
                   style={{
-                    padding: 16,
+                    padding: '14px 16px',
                     borderRadius: 'var(--radius-md)',
-                    background: 'var(--accent-soft)',
-                    border: '1px solid var(--accent-border)',
+                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--bg-elevated)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    gap: 16,
-                    flexWrap: 'wrap',
+                    gap: 12,
                   }}
                 >
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: 1 }}>
-                    <strong style={{ fontSize: 13.5, color: 'var(--accent-text)' }}>
-                      60-second guided tour
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <strong style={{ fontSize: 13, color: 'var(--text-primary)' }}>
+                      Bundled demos hidden ({bundledDemos.length})
                     </strong>
-                    <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                      Walk through Play, live capture cropping, and the Review Queue in {tourDemo.title}.
+                    <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                      Demo projects are hidden from the launcher and switcher.
                     </span>
                   </div>
                   <button
                     type="button"
-                    className="primary"
-                    onClick={() => void onStartGuidedDemo(tourDemo)}
-                    style={{
-                      fontSize: 12,
-                      padding: '6px 12px',
-                      whiteSpace: 'nowrap',
-                      flexShrink: 0,
-                    }}
+                    className="ghost"
+                    data-testid="welcome-show-demos-btn"
+                    onClick={() => void projectsApi.setHideDemos(false)}
+                    style={{ fontSize: 12, padding: '6px 10px', flexShrink: 0 }}
                   >
-                    Start Tour
+                    Show demos
                   </button>
                 </div>
-              )}
+              ) : (
+                <>
+                  {tourDemo && (
+                    <div
+                      data-testid="cinder-hop-quick-tour"
+                      style={{
+                        padding: 16,
+                        borderRadius: 'var(--radius-md)',
+                        background: 'var(--accent-soft)',
+                        border: '1px solid var(--accent-border)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 16,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: 1 }}>
+                        <strong style={{ fontSize: 13.5, color: 'var(--accent-text)' }}>
+                          60-second guided tour
+                        </strong>
+                        <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                          Walk through Play, live capture cropping, and the Review Queue in {tourDemo.title}.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="primary"
+                        onClick={() => void onStartGuidedDemo(tourDemo)}
+                        style={{
+                          fontSize: 12,
+                          padding: '6px 12px',
+                          whiteSpace: 'nowrap',
+                          flexShrink: 0,
+                        }}
+                      >
+                        Start Tour
+                      </button>
+                    </div>
+                  )}
 
-              {orderedDemos.length > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'baseline',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                      padding: '0 4px',
-                    }}
-                  >
-                    <span className="section-heading">Bundled demos</span>
-                    <span className="num" style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>
-                      {orderedDemos.length} resettable projects
-                    </span>
-                  </div>
-
-                  <div style={{ borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column' }}>
-                    {orderedDemos.map((p) => {
-                      const stackLabel = formatStackBadge(p.demo?.stack);
-                      const readiness = getDemoReadiness(p.demo?.stack);
-                      const isShowcase = p.project === 'ashenvale-chronicles';
-                      return (
-                        <div key={p.gameDir} className="demo-row-wrap">
+                  {orderedDemos.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          padding: '0 4px',
+                        }}
+                      >
+                        <span className="section-heading">Bundled demos</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span className="num" style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>
+                            {orderedDemos.length} resettable projects
+                          </span>
                           <button
                             type="button"
-                            data-testid={`welcome-demo-${p.project}`}
-                            className="demo-row"
-                            onClick={() => void onSwitchProject(p.gameDir)}
+                            className="ghost"
+                            data-testid="welcome-hide-demos-btn"
+                            onClick={() => void projectsApi.setHideDemos(true)}
+                            style={{ fontSize: 11, padding: '2px 7px', color: 'var(--text-tertiary)' }}
                           >
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: 1 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                                <strong style={{ fontSize: 13.5, color: 'var(--text-primary)' }}>{p.title}</strong>
-                                {stackLabel && (
-                                  <span
-                                    data-testid={`welcome-demo-stack-${p.project}`}
-                                    className="badge-neutral"
-                                  >
-                                    {stackLabel}
-                                  </span>
-                                )}
-                                {readiness && !readiness.ready && (
-                                  <span
-                                    className="badge-neutral"
-                                    title="All Studio tabs work without this runtime; install it to click Play."
-                                    style={{ fontSize: 10.5, gap: 4 }}
-                                  >
-                                    <span
-                                      style={{
-                                        width: 6,
-                                        height: 6,
-                                        borderRadius: '50%',
-                                        background: 'var(--accent)',
-                                      }}
-                                    />
-                                    {readiness.label}
-                                  </span>
-                                )}
-                                {isShowcase && <span className="pill pill-edit">Full showcase</span>}
-                                {p.demoDirty && <span className="pill pill-edit">Modified</span>}
-                              </div>
-                              <span style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                                {p.demo?.tagline || p.genre}
-                              </span>
-                            </div>
-                            <span
-                              className="num"
-                              style={{ fontSize: 11.5, color: 'var(--text-tertiary)', flexShrink: 0 }}
-                            >
-                              {p.tabs.length} tabs
-                            </span>
+                            Hide demos
                           </button>
+                        </div>
+                      </div>
 
-                          {p.demoDirty && onRequestResetDemo && (
-                            <div
-                              style={{
-                                padding: '0 12px 10px',
-                                display: 'flex',
-                                justifyContent: 'flex-end',
-                              }}
-                            >
+                      <div style={{ borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column' }}>
+                        {orderedDemos.map((p) => {
+                          const stackLabel = formatStackBadge(p.demo?.stack);
+                          const readiness = getDemoReadiness(p.demo?.stack);
+                          const isShowcase = p.project === 'ashenvale-chronicles';
+                          return (
+                            <div key={p.gameDir} className="demo-row-wrap">
                               <button
                                 type="button"
-                                className="ghost"
-                                aria-label={`Reset ${p.title}`}
-                                onClick={() => onRequestResetDemo(p)}
-                                style={{ padding: '4px 8px', fontSize: 11.5, color: 'var(--accent-text)' }}
+                                data-testid={`welcome-demo-${p.project}`}
+                                className="demo-row"
+                                onClick={() => void onSwitchProject(p.gameDir)}
                               >
-                                ↺ Reset Demo
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: 1 }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                    <strong style={{ fontSize: 13.5, color: 'var(--text-primary)' }}>{p.title}</strong>
+                                    {stackLabel && (
+                                      <span
+                                        data-testid={`welcome-demo-stack-${p.project}`}
+                                        className="badge-neutral"
+                                      >
+                                        {stackLabel}
+                                      </span>
+                                    )}
+                                    {readiness && !readiness.ready && (
+                                      <span
+                                        className="badge-neutral"
+                                        title="All Studio tabs work without this runtime; install it to click Play."
+                                        style={{ fontSize: 10.5, gap: 4 }}
+                                      >
+                                        <span
+                                          style={{
+                                            width: 6,
+                                            height: 6,
+                                            borderRadius: '50%',
+                                            background: 'var(--accent)',
+                                          }}
+                                        />
+                                        {readiness.label}
+                                      </span>
+                                    )}
+                                    {isShowcase && <span className="pill pill-edit">Full showcase</span>}
+                                    {p.demoDirty && <span className="pill pill-edit">Modified</span>}
+                                  </div>
+                                  <span style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                                    {p.demo?.tagline || p.genre}
+                                  </span>
+                                </div>
+                                <span
+                                  className="num"
+                                  style={{ fontSize: 11.5, color: 'var(--text-tertiary)', flexShrink: 0 }}
+                                >
+                                  {p.tabs.length} tabs
+                                </span>
                               </button>
+
+                              {p.demoDirty && onRequestResetDemo && (
+                                <div
+                                  style={{
+                                    padding: '0 12px 10px',
+                                    display: 'flex',
+                                    justifyContent: 'flex-end',
+                                  }}
+                                >
+                                  <button
+                                    type="button"
+                                    className="ghost"
+                                    aria-label={`Reset ${p.title}`}
+                                    onClick={() => onRequestResetDemo(p)}
+                                    style={{ padding: '4px 8px', fontSize: 11.5, color: 'var(--accent-text)' }}
+                                  >
+                                    ↺ Reset Demo
+                                  </button>
+                                </div>
+                              )}
                             </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </div>

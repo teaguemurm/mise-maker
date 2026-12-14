@@ -91,7 +91,7 @@ export function buildLabSetupBundle(
       `Please connect our combat/attack data to the **Action & Feel Lab** so we can scrub 60fps windup/active/recovery/parry frames, enemy telegraphs, and ranged/ability profiles.`,
       '',
       `## Steps`,
-      `1. Read \`${doc}\` for the supported melee, ranged/projectile, ability, and enemy attack fields.`,
+      `1. Read \`mise-maker://docs/ACTION_FEEL.md#1-combat\` (or \`${doc}\`) for the supported melee, ranged/projectile, ability, and enemy attack fields.`,
       `2. Create or adapt \`${dataDir}/combat/weapons.${ext}\` (and optionally \`${dataDir}/combat/enemies.${ext}\`) so runtime combat reads from those declarative files.${ext === 'ron' ? ' Expose `"weapons"` and `"enemies"` in `data_codec`.' : ''}`,
       `3. Verify both weapons and enemies appear cleanly in Mise Maker **Action & Feel Lab** and run the project linter/tests.`,
     ].join('\n');
@@ -104,7 +104,7 @@ export function buildLabSetupBundle(
       `Please expose our character movement / platforming / dash feel parameters in \`${dataDir}/movement.${ext}\` so we can inspect jump arcs, coyote time, jump buffer, acceleration curves, and dash windows in Mise Maker.`,
       '',
       `## Steps`,
-      `1. Read the Movement & Feel schema section of \`${doc}\`.`,
+      `1. Read \`mise-maker://docs/ACTION_FEEL.md#2-movement\` (or the Movement & Feel section of \`${doc}\`).`,
       `2. Move movement feel constants (e.g. \`move_speed\`, \`accel\`, \`decel\`, \`jump_velocity\` or \`jump_height\`, \`gravity\`, \`fall_gravity_multiplier\`, \`coyote_ms\`, \`jump_buffer_ms\`, \`dash_speed\`, \`dash_duration_ms\`, \`dash_cooldown_ms\`) into \`${dataDir}/movement.${ext}\` and load it at runtime.`,
       `3. Verify the jump-arc and velocity curve render in Mise Maker **Action & Feel Lab → Movement & Feel**.`,
     ].join('\n');
@@ -154,7 +154,7 @@ export function buildLabSetupBundle(
       `Please store our 3D scene object placements in \`${dataDir}/scenes/*.${ext}\` so we can move, rotate, scale, and tweak basic object properties directly in Mise Maker **World & Scene** (with optional live game sync).`,
       '',
       `## Steps`,
-      `1. Read the 3D Scene section of \`${doc}\` (\`dimension: "3d"\`, \`objects[]\` with \`id\`, \`label\`, \`kind\`, \`position: [x, y, z]\`, \`rotation: [rx, ry, rz]\`, \`scale: [sx, sy, sz]\`, optional \`asset\` \`.glb\` path, and basic scalar properties).`,
+      `1. Read \`mise-maker://docs/WORLD_GRID.md#1-3d-scene\` (or \`${doc}\`) for the 3D Scene schema (\`dimension: "3d"\`, \`objects[]\` with \`id\`, \`label\`, \`kind\`, \`position: [x, y, z]\`, \`rotation: [rx, ry, rz]\`, \`scale: [sx, sy, sz]\`, optional \`asset\` \`.glb\` path, and basic scalar properties).`,
       `2. Load the scene JSON at runtime and optionally subscribe to \`GET http://127.0.0.1:4174/api/scene/events\` (or \`mise/set_transform\` in Bevy) for live real-time preview while dragging gizmos.`,
       `3. Verify the 3D scene opens and saves cleanly in Mise Maker **World & Scene**.`,
     ].join('\n');
@@ -167,7 +167,7 @@ export function buildLabSetupBundle(
       `Please wire our 2D levels into \`${dataDir}/levels/\` (or \`${dataDir}/maps/\`) so we can inspect tilemaps, move placed entities directly, test jump-arc clearance, and drop spatial review pins in Mise Maker.`,
       '',
       `## Steps`,
-      `1. Read the Tilemap / Side-Scroller section of \`${doc}\`.`,
+      `1. Read \`mise-maker://docs/WORLD_GRID.md#2-2d-tilemap\` (or \`${doc}\`).`,
       `2. Save levels as Tiled JSON (\`.tmj\` / \`.json\`), LDtk (\`.ldtk\`), or the simple \`{ id, name, tileSize, width, height, layers, entities }\` JSON format under \`${dataDir}/levels/\`.`,
       `3. Optionally include \`${dataDir}/movement.${ext}\` so the jump-arc ruler matches our real jump physics.`,
       `4. Verify the map renders cleanly in Mise Maker **World & Scene**.`,
@@ -181,7 +181,7 @@ export function buildLabSetupBundle(
       `Please expose our board / puzzle / tactics maps under \`${dataDir}/levels/*.json\` so we can inspect square or hex layouts, move units/objectives directly, and leave exact \`(col, row)\` spatial feedback pins in Mise Maker.`,
       '',
       `## Steps`,
-      `1. Read the Tactical / Puzzle Grid section of \`${doc}\` (\`gridType: "square" | "hex"\`, \`cols\`, \`rows\`, \`tiles\`, \`entities\`, \`objectives\`).`,
+      `1. Read \`mise-maker://docs/WORLD_GRID.md#3-tactical\` (or \`${doc}\`) for the Tactical / Puzzle Grid schema (\`gridType: "square" | "hex"\`, \`cols\`, \`rows\`, \`tiles\`, \`entities\`, \`objectives\`).`,
       `2. Store our boards under \`${dataDir}/levels/\` (or \`${dataDir}/boards/\`) and load them at runtime.`,
       `3. Verify coordinates, terrain legend, direct entity moves, and pins work in Mise Maker **World & Scene**.`,
     ].join('\n');
@@ -191,7 +191,7 @@ export function buildLabSetupBundle(
       '',
       `Project: ${hdr}`,
       '',
-      `Please wire our top-down room/dungeon levels to \`${dataDir}/levels/*.${ext}\` matching the Room Blueprint schema in \`${doc}\` (\`rooms\`, \`walls\`, \`gates\`, \`secret_walls\`, \`torches\`, \`spawns\`, \`pickups\`).${ext === 'ron' ? ' Expose `"level"` in `data_codec`.' : ''}`,
+      `Please wire our top-down room/dungeon levels to \`${dataDir}/levels/*.${ext}\` matching \`mise-maker://docs/WORLD_GRID.md#4-top-down\` (or \`${doc}\`: \`rooms\`, \`walls\`, \`gates\`, \`secret_walls\`, \`torches\`, \`spawns\`, \`pickups\`).${ext === 'ron' ? ' Expose `"level"` in `data_codec`.' : ''}`,
     ].join('\n');
 
     return {
@@ -253,7 +253,7 @@ export function buildLabSetupBundle(
       `Please add a lightweight dev-only performance probe to our game loop so Mise Maker's **Performance** tab can monitor real-time frame times, hitch spikes, phase breakdowns, and room/scene hotspots.`,
       '',
       `## Steps`,
-      `1. Read the contract and drop-in helper examples in \`${doc}\`.`,
+      `1. Read \`mise-maker://docs/PERFORMANCE.md#3-live-ingest\` (or \`${doc}\`) for the live ingest contract and drop-in helper examples.`,
       `2. Measure wall-clock \`frame_ms\` and key named \`phases\` (e.g. \`physics\`, \`ai\`, \`particles\`, \`render\`) plus relevant counters (\`entities\`, \`draw_calls\`, \`particles\`, \`mem_mb\`) and the current \`scene\` / \`room_id\`.`,
       `3. Batch samples (~400ms flush interval) and POST to \`http://127.0.0.1:4174/api/perf/ingest\` (failing silently if the sidecar is offline, gated to dev builds only).`,
       `4. Verify live frames stream into Mise Maker **Performance → Live Monitor** and can be saved into \`docs/perf/\`.`,
@@ -267,7 +267,7 @@ export function buildLabSetupBundle(
       `Please add a deterministic stress benchmark script so we can compare before/after optimization snapshots in Mise Maker **Performance → Compare**.`,
       '',
       `## Steps`,
-      `1. Read \`${doc}\` for the \`PerfRunSnapshot\` (\`version: 1\`) schema and \`MISE_MAKER_PERF_*\` env vars.`,
+      `1. Read \`mise-maker://docs/PERFORMANCE.md#2-canonical\` (or \`${doc}\`) for the \`PerfRunSnapshot\` (\`version: 1\`) schema and \`MISE_MAKER_PERF_*\` env vars.`,
       `2. Create a repeatable stress benchmark scenario exercising our heaviest gameplay loop (many entities, particles, AI, or rendering load) and write a \`PerfRunSnapshot\` JSON to \`MISE_MAKER_PERF_OUT\` (or \`docs/perf/<timestamp>_<label>.json\`).`,
       `3. Wire \`studio.config.json\` → \`commands.benchmark\` so clicking **▶ Run Benchmark** in Mise Maker runs the harness cleanly.`,
       `4. Run an initial \`baseline\` snapshot and verify it loads in \`GET http://127.0.0.1:4174/api/perf\`.`,

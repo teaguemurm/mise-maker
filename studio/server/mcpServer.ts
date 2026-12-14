@@ -1,9 +1,8 @@
 import {
   ALLOWLISTED_ACTION_IDS,
   ALLOWLISTED_STUDIO_ACTIONS,
-  MISE_MAKER_VERSION,
   MISE_MAKER_SDK_EXPORTS,
-  LEDGER_ALL_SECTIONS,
+  MISE_MAKER_VERSION,
 } from '../src/shared/capabilities.ts';
 import {
   computePerfSummary,
@@ -13,6 +12,7 @@ import {
   diffPerfRuns,
   extractWorstHitches,
 } from '../src/shared/perfAnalysis.ts';
+import { hasWholeCaptureTask } from '../src/shared/reviewQueue.ts';
 import type { SimRunSnapshot } from '../src/shared/types.ts';
 import type { McpBackend } from './mcpBackend.ts';
 import {
@@ -22,10 +22,22 @@ import {
   type McpResourceDefinition,
   type McpToolResult,
 } from './mcpProtocol.ts';
+import {
+  applyJsonPatches,
+  capList,
+  capTextTail,
+  compactJson,
+  type DataPatchOp,
+  extractMarkdownSection,
+  indexMarkdownSections,
+  nonZeroCounts,
+  pruneShallow,
+  selectPath,
+} from './mcpShape.ts';
 
 function jsonText(obj: unknown): McpToolResult {
   return {
-    content: [{ type: 'text', text: JSON.stringify(obj, null, 2) }],
+    content: [{ type: 'text', text: compactJson(obj) }],
   };
 }
 
@@ -78,6 +90,15 @@ function diffSimulationRuns(current: SimRunSnapshot, baseline: SimRunSnapshot) {
   };
 }
 
+function summarizeDiffStat(diffStat: string): string | undefined {
+  const lines = (diffStat || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return undefined;
+  return lines[lines.length - 1];
+}
+
 const ALLOWED_LIVE_RPC_PREFIXES = ['mise/', 'bevy/query', 'bevy/get', 'bevy/list'];
 
 export const MCP_TOOL_NAMES = [
@@ -109,22 +130,125 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   server.registerTool({
     name: 'mise_status',
     description:
-      'Get the active Mise Maker project, enabled tabs, open review badge counts, git changes, managed game process state, live engine bridge availability, live perf brief, and all discovered per-game custom tabs (.mise-maker/tabs/*.tsx) with their whenToUse hints and MCP readiness.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    handler: async () => jsonText(await backend.getStatus()),
+      'Active project summary: tabs, open review counts, bounded git changes, game process state, live perf brief, and per-game custom tabs with MCP readiness.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        verbose: {
+          type: 'boolean',
+          description: 'Return full studio.config.json, all zero counts, and full git diff stat (default false).',
+        },
+      },
+      additionalProperties: false,
+    },
+    handler: async (args) => {
+      const status = await backend.getStatus();
+      if (args.verbose === true) return jsonText(status);
+      if (!status.active || !status.config) {
+        return jsonText(
+          pruneShallow({
+            mode: status.mode,
+            active: false,
+            hint: status.hint,
+          })
+        );
+      }
+
+      const cfg = status.config;
+      const commands = Object.entries(cfg.commands || {})
+        .filter(([, cmd]) => Array.isArray(cmd) && cmd.length > 0)
+        .map(([k]) => k);
+
+      const open = status.changes
+        ? nonZeroCounts(status.changes.ledgerCounts as unknown as Record<string, number | boolean>)
+        : {};
+
+      let changesOut: Record<string, unknown> | undefined;
+      if (status.changes) {
+        if (status.changes.isGitRepo) {
+          const capped = capList(status.changes.files, 25);
+          const diffSummary = summarizeDiffStat(status.changes.diffStat);
+          changesOut = pruneShallow(
+            {
+              branch: status.changes.branch,
+              files: capped.items.map((f) => `${f.status} ${f.path}`),
+              ...(capped.truncated ? { filesTotal: capped.total } : {}),
+              ...(diffSummary ? { diffSummary } : {}),
+            },
+            new Set(['branch'])
+          );
+        } else {
+          changesOut = { isGitRepo: false };
+        }
+      }
+
+      const proc = status.gameProcess
+        ? pruneShallow({
+            state: status.gameProcess.state,
+            pid: status.gameProcess.pid,
+            url: status.gameProcess.url,
+            exitCode: status.gameProcess.exitCode,
+            errorCount: status.gameProcess.errorCount || undefined,
+            recentLogCount: status.gameProcess.recentLogCount || undefined,
+          })
+        : undefined;
+
+      const customTabs = status.customTabs.map((t) =>
+        pruneShallow(
+          {
+            id: t.id,
+            label: t.label,
+            whenToUse: t.whenToUse,
+            openReviewCount: t.openReviewCount || undefined,
+            hasMcpCompanion: t.hasMcpCompanion || undefined,
+            hasError: t.hasError || undefined,
+            mcpReady: t.mcpReady,
+          },
+          new Set(['id', 'label', 'mcpReady'])
+        )
+      );
+
+      return jsonText(
+        pruneShallow(
+          {
+            active: true,
+            ...(status.mode !== 'in-process' ? { mode: status.mode } : {}),
+            project: pruneShallow({
+              project: cfg.project,
+              title: cfg.title,
+              engine: cfg.engine,
+              genre: cfg.genre,
+              dataFormat: cfg.dataFormat,
+              gameDir: cfg.gameDir,
+              tabs: cfg.tabs,
+            }),
+            commands,
+            open,
+            changes: changesOut,
+            gameProcess: proc,
+            ...(cfg.engine === 'bevy' || status.bevyOnline ? { bevyOnline: status.bevyOnline } : {}),
+            ...(status.livePerf && status.livePerf.frame_count > 0 ? { livePerf: status.livePerf } : {}),
+            customTabs,
+            hint: status.hint,
+            omitted: { fullConfigAndGitDiff: 'verbose:true' },
+          },
+          new Set(['active', 'project', 'open'])
+        )
+      );
+    },
   });
 
   // 2. mise_switch_project
   server.registerTool({
     name: 'mise_switch_project',
     description:
-      'List discovered game projects or switch Mise Maker to a specific game repository path (`gameDir`). Call with no `gameDir` to list known projects.',
+      'List known game projects (omit `gameDir`) or switch Mise Maker to a project directory (`gameDir`).',
     inputSchema: {
       type: 'object',
       properties: {
         gameDir: {
           type: 'string',
-          description: 'Absolute path to the game directory containing studio.config.json. Omit to list known projects.',
+          description: 'Absolute path to a game directory with studio.config.json. Omit to list projects.',
         },
       },
       additionalProperties: false,
@@ -132,63 +256,88 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
     handler: async (args) => {
       const gameDir = typeof args.gameDir === 'string' ? args.gameDir.trim() : '';
       if (!gameDir) {
-        return jsonText(await backend.listProjects());
+        const listed = await backend.listProjects();
+        return jsonText({
+          activeGameDir: listed.activeGameDir,
+          count: listed.projects.length,
+          projects: listed.projects.map((p) =>
+            pruneShallow(
+              {
+                title: p.title,
+                gameDir: p.gameDir,
+                genre: p.genre,
+                dataFormat: p.dataFormat,
+                active: p.active || undefined,
+                isExample: p.isExample || undefined,
+              },
+              new Set(['title', 'gameDir'])
+            )
+          ),
+        });
       }
-      return jsonText(await backend.switchProject(gameDir));
+      const switched = await backend.switchProject(gameDir);
+      return jsonText({
+        ok: true,
+        activeDir: switched.config.gameDir,
+        project: pruneShallow({
+          project: switched.config.project,
+          title: switched.config.title,
+          engine: switched.config.engine,
+          dataFormat: switched.config.dataFormat,
+        }),
+        projectCount: switched.projects.projects.length,
+      });
     },
   });
 
   // 3. review_get_queue
   server.registerTool({
     name: 'review_get_queue',
-    description: `Read open items waiting on the coding agent from docs/review_ledger.json (sections: ${LEDGER_ALL_SECTIONS.join(', ')}). Excludes items already marked ready for human sign-off (re-review) by default, reporting those counts separately under awaiting_human_verification. Notes are Feedback for Agent—translate critiques into concrete code/data/asset specifications rather than pasting negative prose into generation prompts.`,
+    description:
+      'Open human review items from docs/review_ledger.json (excludes `re-review` by default). Notes are Feedback for Agent.',
     inputSchema: {
       type: 'object',
       properties: {
         section: {
           type: 'string',
-          description:
-            'Optional section filter: all | assets | captures | tuning | design | simulations | narrative | perf | sprites | combat | levels | custom | general (or any raw ledger section key). Default: all.',
+          description: 'all | assets | captures | tuning | design | simulations | narrative | perf | sprites | combat | levels | custom | general',
         },
-        include_re_review: {
-          type: 'boolean',
-          description:
-            'When true, also include items already addressed by an agent and waiting on human verification (re-review). Default: false.',
-        },
+        include_re_review: { type: 'boolean', description: 'Include `re-review` items (default false).' },
       },
       additionalProperties: false,
     },
     handler: async (args) => {
       const section = typeof args.section === 'string' && args.section.trim() ? args.section.trim() : 'all';
       const includeReReview = args.include_re_review === true;
-      return jsonText(await backend.getOpenReviewQueue(section, { includeReReview }));
+      const res = await backend.getOpenReviewQueue(section, { includeReReview });
+      return jsonText({
+        feedbackSemantics:
+          'Notes are Feedback for Agent—translate critiques into concrete code/data/positive asset specs; never approve human verdicts.',
+        updatedAt: res.updatedAt,
+        totalOpenCount: res.totalOpenCount,
+        counts: nonZeroCounts(res.counts),
+        awaiting_human_verification: {
+          total: res.awaiting_human_verification.total,
+          counts: nonZeroCounts(res.awaiting_human_verification.counts),
+        },
+        sections: res.sections,
+      });
     },
   });
 
   // 4. review_inspect_capture
   server.registerTool({
     name: 'review_inspect_capture',
-    description:
-      'Inspect a playtest capture and its region annotations. Returns .meta.json (camera, viewport, world_pos, player, nearby_entities) PLUS inline PNG image blocks for cropped issue cutouts and/or the full capture screenshot so you can see the exact visual issue.',
+    description: 'List open captures or inspect one capture (.meta.json + inline PNGs for open crops/full frame).',
     inputSchema: {
       type: 'object',
       properties: {
-        rel: {
-          type: 'string',
-          description: 'Relative capture path inside docs/captures/ (e.g. 2026-12-12_21-45/playtest_20261212.png). Omit to list all captures.',
-        },
-        annotationId: {
-          type: 'string',
-          description: 'Optional specific annotation ID to inspect.',
-        },
-        includeFullImage: {
-          type: 'boolean',
-          description: 'Include the full screenshot as an inline PNG image block (default true if no crops, false when inspecting specific crops unless requested).',
-        },
-        includeCrops: {
-          type: 'boolean',
-          description: 'Include cropped issue cutouts (_crops/*.png) as inline PNG image blocks (default true).',
-        },
+        rel: { type: 'string', description: 'Capture rel path (omit to list open captures).' },
+        annotationId: { type: 'string', description: 'Specific annotation ID.' },
+        includeFullImage: { type: 'boolean', description: 'Include full PNG.' },
+        includeCrops: { type: 'boolean', description: 'Include crop PNGs (default true).' },
+        includeResolved: { type: 'boolean', description: 'Include resolved annotations (default false).' },
+        all: { type: 'boolean', description: 'List all captures, not just open (default false).' },
       },
       additionalProperties: false,
     },
@@ -198,20 +347,40 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
       const annotationId = typeof args.annotationId === 'string' ? args.annotationId.trim() : '';
 
       if (!rel && !annotationId) {
-        return jsonText({
-          count: captures.length,
-          captures: captures.map((c) => ({
-            rel: c.rel,
-            mediaType: c.mediaType || 'image',
-            mtimeMs: c.mtimeMs,
-            status: c.review.status,
-            note: c.review.note,
-            openAnnotationCount: (c.review.annotations || []).filter((a) => a.status === 'open').length,
-            level_id: c.meta?.level_id || c.meta?.scene,
-            room_id: c.meta?.room_id,
-            camera: c.meta?.camera,
-          })),
+        const showAll = args.all === true;
+        const mapped = captures.map((c) => {
+          const openAnnotationCount = (c.review.annotations || []).filter((a) => a.status === 'open').length;
+          const wholeOpen = hasWholeCaptureTask(c.review);
+          return {
+            open: openAnnotationCount > 0 || wholeOpen,
+            entry: pruneShallow(
+              {
+                rel: c.rel,
+                mediaType: c.mediaType && c.mediaType !== 'image' ? c.mediaType : undefined,
+                status: c.review.status,
+                note: c.review.note,
+                openAnnotationCount: openAnnotationCount || undefined,
+                level_id: c.meta?.level_id || c.meta?.scene,
+                room_id: c.meta?.room_id,
+                camera: c.meta?.camera,
+              },
+              new Set(['rel', 'status'])
+            ),
+          };
         });
+        const filtered = showAll ? mapped : mapped.filter((m) => m.open);
+        const hiddenCount = mapped.length - filtered.length;
+        return jsonText(
+          pruneShallow(
+            {
+              count: filtered.length,
+              totalCaptures: captures.length,
+              captures: filtered.map((m) => m.entry),
+              ...(hiddenCount > 0 ? { omitted: { resolvedCaptures: 'all:true' } } : {}),
+            },
+            new Set(['count', 'totalCaptures', 'captures'])
+          )
+        );
       }
 
       const found = rel
@@ -225,9 +394,18 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         };
       }
 
+      const allAnnotations = found.review.annotations || [];
+      const includeResolved = args.includeResolved === true;
       const targetAnnotations = annotationId
-        ? (found.review.annotations || []).filter((a) => a.id === annotationId)
-        : found.review.annotations || [];
+        ? allAnnotations.filter((a) => a.id === annotationId)
+        : includeResolved
+          ? allAnnotations
+          : allAnnotations.filter((a) => a.status === 'open');
+      const resolvedHidden =
+        !annotationId && !includeResolved
+          ? allAnnotations.length - targetAnnotations.length
+          : 0;
+
       const includeCrops = args.includeCrops !== false;
       const includeFull =
         typeof args.includeFullImage === 'boolean'
@@ -237,21 +415,31 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
       const blocks: McpContentBlock[] = [
         {
           type: 'text',
-          text: JSON.stringify(
-            {
-              rel: found.rel,
-              mediaType: found.mediaType || 'image',
-              meta: found.meta,
-              review: {
-                status: found.review.status,
-                tags: found.review.tags,
-                note: found.review.note,
-                agent_fix: found.review.agent_fix,
+          text: compactJson(
+            pruneShallow(
+              {
+                rel: found.rel,
+                mediaType: found.mediaType || 'image',
+                meta: found.meta,
+                review: pruneShallow(
+                  {
+                    status: found.review.status,
+                    tags: found.review.tags,
+                    note: found.review.note,
+                    agent_fix: found.review.agent_fix,
+                  },
+                  new Set(['status'])
+                ),
+                annotations: targetAnnotations,
+                ...(resolvedHidden > 0
+                  ? {
+                      resolvedAnnotationCount: resolvedHidden,
+                      omitted: { resolvedAnnotations: 'includeResolved:true' },
+                    }
+                  : {}),
               },
-              annotations: targetAnnotations,
-            },
-            null,
-            2
+              new Set(['rel', 'mediaType', 'review', 'annotations'])
+            )
           ),
         },
       ];
@@ -293,44 +481,123 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   server.registerTool({
     name: 'review_mark_addressed',
     description:
-      'Record your fix summary (and optional verification capture ref) on a review ledger item and transition it to `re-review` for human sign-off. Works for assets (including brand-new canonical files written straight to `assets/`, transitioning `unreviewed`/`edit`/`redo` -> `re-review`), captures (omit `annotationId` for whole-screenshot feedback, or pass `annotationId` for a specific crop), general_notes, level_pins, custom_reviews, and all *_reviews sections. Agents can NEVER approve human verdicts—approval stays strictly with the human in Mise Maker.',
+      'Mark one item or batch (`items[]`, max 25) addressed (`re-review`; also moves new canonical `assets/` files from `unreviewed`). Never approves human verdicts.',
     inputSchema: {
       type: 'object',
-      required: ['section', 'key', 'summary'],
       properties: {
-        section: {
-          type: 'string',
-          description: `Ledger section: assets | capture_reviews | general_notes | level_pins | custom_reviews | ${LEDGER_ALL_SECTIONS.filter((s) => s.endsWith('_reviews') && s !== 'capture_reviews' && s !== 'custom_reviews').join(' | ')}.`,
+        section: { type: 'string', description: 'assets | capture_reviews | general_notes | level_pins | custom_reviews | *_reviews.' },
+        key: { type: 'string', description: 'Item key / rel / id.' },
+        summary: { type: 'string', description: 'Concise fix & verification summary.' },
+        tabId: { type: 'string', description: 'For custom_reviews.' },
+        annotationId: { type: 'string', description: 'Crop ID for capture_reviews.' },
+        verificationCapture: { type: 'string', description: 'Post-fix capture rel.' },
+        items: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 25,
+          description: 'Batch array of `{ section, key, summary, tabId?, annotationId?, verificationCapture? }`.',
+          items: { type: 'object' },
         },
-        key: {
-          type: 'string',
-          description: 'Item key (asset key, capture rel, general_notes id, pin id, data file key, perf run key, or custom review key).',
-        },
-        summary: {
-          type: 'string',
-          description: 'Concise description of what you fixed and how you verified it.',
-        },
-        tabId: {
-          type: 'string',
-          description: 'Required when section is `custom_reviews`.',
-        },
-        annotationId: {
-          type: 'string',
-          description: 'Optional annotation ID when section is `capture_reviews`. Omit to mark whole-screenshot feedback addressed; provide to mark a specific cropped region addressed.',
-        },
-        verificationCapture: {
-          type: 'string',
-          description: 'Optional relative filename of a post-fix verification capture in docs/captures/.',
-        },
-        runVerify: {
-          type: 'boolean',
-          description:
-            'Optional. When true, runs the project smoke verification command (`commands.verify` or `commands.linter`) and attaches the pass/fail result so the human sees smoke status before re-verifying.',
-        },
+        runVerify: { type: 'boolean', description: 'Run project smoke verify once after marking addressed.' },
       },
       additionalProperties: false,
     },
     handler: async (args) => {
+      const hasBatch = Array.isArray(args.items);
+      const hasSingle = Boolean(args.section || args.key || args.summary);
+
+      const runSmokeVerify = async () => {
+        if (args.runVerify !== true) return undefined;
+        const vr = await backend.runAction('verify', {});
+        const summary = (vr.ok ? vr.stdout : vr.stderr || vr.stdout)
+          .split(/\r?\n/)
+          .filter((l) => l.trim().length > 0)
+          .slice(-4)
+          .join(' | ')
+          .slice(0, 240);
+        return { ok: vr.ok, exitCode: vr.exitCode, summary };
+      };
+
+      if (hasBatch) {
+        if (hasSingle) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: 'Pass either batch `items[]` or single-item (`section`, `key`, `summary`), not both.',
+              },
+            ],
+          };
+        }
+        const batch = args.items as Array<Record<string, unknown>>;
+        if (batch.length === 0 || batch.length > 25) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: '`items` must contain between 1 and 25 entries.' }],
+          };
+        }
+
+        const updated: Array<{ section: string; key: string; status: string }> = [];
+        const failed: Array<{ section: string; key: string; error: string }> = [];
+
+        for (const raw of batch) {
+          const section = String(raw?.section || '');
+          const key = String(raw?.key || '');
+          const summary = String(raw?.summary || '');
+          try {
+            const res = await backend.markAddressed({
+              section,
+              key,
+              summary,
+              tabId: typeof raw?.tabId === 'string' ? raw.tabId : undefined,
+              annotationId: typeof raw?.annotationId === 'string' ? raw.annotationId : undefined,
+              verificationCapture:
+                typeof raw?.verificationCapture === 'string' ? raw.verificationCapture : undefined,
+            });
+            updated.push({
+              section,
+              key,
+              status: String((res.updated as Record<string, unknown>)?.status || 're-review'),
+            });
+          } catch (err) {
+            failed.push({
+              section,
+              key,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+        }
+
+        const verifyResult = await runSmokeVerify();
+        return {
+          ...(failed.length > 0 && updated.length === 0 ? { isError: true } : {}),
+          content: [
+            {
+              type: 'text',
+              text: compactJson({
+                ok: failed.length === 0,
+                updated,
+                ...(failed.length > 0 ? { failed } : {}),
+                ...(verifyResult ? { verify: verifyResult } : {}),
+              }),
+            },
+          ],
+        };
+      }
+
+      if (!args.section || !args.key || !args.summary) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: 'Provide `section`, `key`, and `summary` (or a batch `items[]` array).',
+            },
+          ],
+        };
+      }
+
       const res = await backend.markAddressed({
         section: String(args.section || ''),
         key: String(args.key || ''),
@@ -340,17 +607,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         verificationCapture:
           typeof args.verificationCapture === 'string' ? args.verificationCapture : undefined,
       });
-      let verifyResult: { ok: boolean; exitCode: number; summary: string } | undefined;
-      if (args.runVerify === true) {
-        const vr = await backend.runAction('verify', {});
-        const summary = (vr.ok ? vr.stdout : vr.stderr || vr.stdout)
-          .split(/\r?\n/)
-          .filter((l) => l.trim().length > 0)
-          .slice(-4)
-          .join(' | ')
-          .slice(0, 240);
-        verifyResult = { ok: vr.ok, exitCode: vr.exitCode, summary };
-      }
+      const verifyResult = await runSmokeVerify();
       return jsonText({ ok: true, ...res, ...(verifyResult ? { verify: verifyResult } : {}) });
     },
   });
@@ -359,66 +616,21 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   server.registerTool({
     name: 'asset_propose_options',
     description:
-      'Propose 1–12 staged candidate options (previously written under `assets/_staging/`) for an existing asset replacement or a brand-new asset slot. Transitions the asset to `re-review` so the human can compare options side-by-side in the Assets workspace and pick a winner. Agents can NEVER self-approve.',
+      'Propose 1–12 staged candidates (`assets/_staging/`) for an existing or new asset slot (`re-review`). Never approves human verdicts.',
     inputSchema: {
       type: 'object',
       required: ['targetRel', 'summary', 'options'],
       properties: {
-        targetRel: {
-          type: 'string',
-          description:
-            'Canonical target path relative to `assets/` (e.g. `sprites/hero_knight.png`, `sfx/sword_clash.wav`, `models/torch.glb`). Works for both existing assets and brand-new asset slots not yet on disk.',
-        },
-        summary: {
-          type: 'string',
-          description: 'Concise overview of what differs across the proposed options.',
-        },
-        group: {
-          type: 'string',
-          description: 'Optional logical asset group (e.g. "GunSFX", "Character Models", "Enemies") stored in docs/review_ledger.json.',
-        },
+        targetRel: { type: 'string', description: 'Target path relative to `assets/`.' },
+        summary: { type: 'string', description: 'Overview of how options differ.' },
+        group: { type: 'string', description: 'Optional virtual asset group.' },
         options: {
           type: 'array',
           minItems: 1,
           maxItems: 12,
-          description: 'Staged candidate options inside `assets/_staging/` to present to the user.',
-          items: {
-            type: 'object',
-            required: ['candidateRel'],
-            properties: {
-              candidateRel: {
-                type: 'string',
-                description: 'Relative file path inside `assets/_staging/` (must already exist on disk).',
-              },
-              label: {
-                type: 'string',
-                description: 'Short human-readable option title (e.g. "Crimson Cloak").',
-              },
-              note: {
-                type: 'string',
-                description: 'Brief rationale explaining what makes this option distinct.',
-              },
-              source: {
-                type: 'string',
-                description: 'Optional compact source/seed label (e.g. "AI Fast · seed 4012" or "CC0 Kenney").',
-              },
-              provenance: {
-                type: 'object',
-                description:
-                  'Optional provenance entry automatically merged into `assets/provenance.json` when the user picks this option.',
-                properties: {
-                  source_type: { type: 'string' },
-                  license: { type: 'string' },
-                  author: { type: 'string' },
-                  pack_name: { type: 'string' },
-                  source_url: { type: 'string' },
-                  attribution_required: { type: 'boolean' },
-                  finish_mode: { type: 'string' },
-                },
-              },
-            },
-            additionalProperties: false,
-          },
+          description:
+            'Items: `{ candidateRel, label?, note?, source?, provenance?: { source_type, license, author, pack_name, source_url, attribution_required, finish_mode } }`.',
+          items: { type: 'object', required: ['candidateRel'] },
         },
       },
       additionalProperties: false,
@@ -446,58 +658,22 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   // 5c. asset_groups
   server.registerTool({
     name: 'asset_groups',
-    description:
-      'List assets (with dates, git_changed status, and group assignments) or organize assets into virtual groups (e.g. "GunSFX", "Character Models", "Enemies") persisted in docs/review_ledger.json without moving files on disk.',
+    description: 'List/filter assets or organize virtual groups in docs/review_ledger.json (never moves files).',
     inputSchema: {
       type: 'object',
       required: ['action'],
       properties: {
-        action: {
-          type: 'string',
-          enum: ['list', 'assign', 'rename', 'ungroup'],
-          description:
-            '`list` returns groups & filtered/sorted assets; `assign` sets or clears `group` on `keys`; `rename` renames `fromGroup` -> `toGroup`; `ungroup` removes `group` from its assets (never deletes files).',
-        },
-        keys: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'For `assign`: asset keys/paths (e.g. `["assets/audio/shot.wav", "audio/reload.wav"]`).',
-        },
-        group: {
-          type: ['string', 'null'],
-          description:
-            'For `assign` (group name, or null/empty to ungroup), `ungroup` (group to dissolve), or `list` (filter by group name).',
-        },
-        fromGroup: {
-          type: 'string',
-          description: 'For `rename`: existing group name.',
-        },
-        toGroup: {
-          type: 'string',
-          description: 'For `rename`: new group name.',
-        },
-        ungroupedOnly: {
-          type: 'boolean',
-          description: 'For `list`: when true, return only assets without a group.',
-        },
-        modality: {
-          type: 'string',
-          enum: ['visual', 'audio', 'model'],
-          description: 'For `list`: optional modality filter.',
-        },
-        status: {
-          type: 'string',
-          description: 'For `list`: optional status filter (unreviewed, edit, redo, re-review, approved, deferred).',
-        },
-        gitChangedOnly: {
-          type: 'boolean',
-          description: 'For `list`: when true, return only assets with uncommitted/untracked git changes.',
-        },
-        sort: {
-          type: 'string',
-          enum: ['date_desc', 'date_asc', 'name_asc', 'name_desc', 'type', 'size_desc'],
-          description: 'For `list`: sort order (default name_asc).',
-        },
+        action: { type: 'string', enum: ['list', 'assign', 'rename', 'ungroup'] },
+        keys: { type: 'array', items: { type: 'string' }, description: 'Asset keys for `assign`.' },
+        group: { type: ['string', 'null'], description: 'Group name (`list` filter, `assign`, or `ungroup`).' },
+        fromGroup: { type: 'string', description: 'Source group (`rename`).' },
+        toGroup: { type: 'string', description: 'Target group (`rename`).' },
+        ungroupedOnly: { type: 'boolean' },
+        modality: { type: 'string', enum: ['visual', 'audio', 'model'] },
+        status: { type: 'string', description: 'unreviewed|edit|redo|re-review|approved|deferred.' },
+        gitChangedOnly: { type: 'boolean' },
+        sort: { type: 'string', enum: ['date_desc', 'date_asc', 'name_asc', 'name_desc', 'type', 'size_desc'] },
+        limit: { type: 'number', description: 'Max assets returned (default 100, max 500).' },
       },
       additionalProperties: false,
     },
@@ -518,7 +694,42 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
               }
             : {}),
         });
-        return jsonText(res);
+        const limit =
+          typeof args.limit === 'number' && args.limit > 0
+            ? Math.min(500, Math.round(args.limit))
+            : 100;
+        const capped = capList(res.assets, limit);
+        const slimAssets = capped.items.map((a) =>
+          pruneShallow(
+            {
+              key: a.key,
+              rel: a.rel,
+              modality: a.modality,
+              status: a.status,
+              group: a.group,
+              updated_at: a.updated_at,
+              size_bytes: a.size_bytes,
+              git_changed: a.git_changed || undefined,
+              git_status: a.git_status,
+              tags: a.tags,
+              note: a.note,
+            },
+            new Set(['key', 'rel', 'modality', 'status', 'size_bytes'])
+          )
+        );
+        return jsonText({
+          totalCount: res.totalCount,
+          matchedCount: res.matchedCount,
+          ungroupedCount: res.ungroupedCount,
+          groups: res.groups,
+          assets: slimAssets,
+          ...(capped.truncated
+            ? {
+                truncated: true,
+                omitted: { moreAssets: 'limit:<n> or filter by group/modality/status' },
+              }
+            : {}),
+        });
       }
       if (action === 'assign') {
         const keys = Array.isArray(args.keys) ? args.keys.map((k) => String(k)) : [];
@@ -552,30 +763,16 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   server.registerTool({
     name: 'game_control',
     description:
-      'Start, stop, restart, check status, or tail runtime logs (stdout/stderr + forwarded web-game browser errors on stream="browser") for the active game process managed by Mise Maker (`studio.config.json` -> `commands.play`).',
+      'Start, stop, restart, check status, or tail runtime logs (including forwarded web-game browser errors on stream="browser") for the managed game process.',
     inputSchema: {
       type: 'object',
       required: ['action'],
       properties: {
         action: { type: 'string', enum: ['start', 'stop', 'restart', 'status', 'logs'] },
-        since: {
-          type: 'number',
-          description: 'Optional log cursor ID when action is `logs` or `status`.',
-        },
-        tail: {
-          type: 'number',
-          description: 'Maximum number of recent log lines to return (default 80).',
-        },
-        level: {
-          type: 'string',
-          enum: ['info', 'warn', 'error'],
-          description: 'Optional log severity filter when action is `logs` or `status`.',
-        },
-        stream: {
-          type: 'string',
-          enum: ['stdout', 'stderr', 'system', 'browser'],
-          description: 'Optional log stream filter (use `browser` for forwarded web-game runtime/asset errors).',
-        },
+        since: { type: 'number', description: 'Log cursor ID for `logs`/`status`.' },
+        tail: { type: 'number', description: 'Max recent log lines (default 80, max 500).' },
+        level: { type: 'string', enum: ['info', 'warn', 'error'] },
+        stream: { type: 'string', enum: ['stdout', 'stderr', 'system', 'browser'] },
       },
       additionalProperties: false,
     },
@@ -590,10 +787,28 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
           ? args.stream
           : undefined;
       const status = await backend.gameControl(action, since, { level, stream });
-      return jsonText({
-        ...status,
-        logs: status.logs.slice(-tail),
-      });
+      const slicedLogs = status.logs.slice(-tail);
+      const lastLogId = status.logs.length > 0 ? status.logs[status.logs.length - 1].id : since;
+      const compactLogs = slicedLogs.map(
+        (l) => `#${l.id} ${l.ts} ${l.level}/${l.stream} ${l.text}`
+      );
+      return jsonText(
+        pruneShallow(
+          {
+            state: status.state,
+            pid: status.pid,
+            command: status.command,
+            url: status.url,
+            startedAt: status.startedAt,
+            exitCode: status.exitCode,
+            errorCount: status.errorCount,
+            ...(status.needsInstall ? { needsInstall: true } : {}),
+            lastLogId,
+            logs: compactLogs,
+          },
+          new Set(['state', 'errorCount', 'lastLogId'])
+        )
+      );
     },
   });
 
@@ -601,15 +816,15 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   server.registerTool({
     name: 'capture_snap',
     description:
-      'Trigger a live verification screenshot + .meta.json capture via the active engine bridge (optionally positioning the camera at a saved pose for Before/After verification) and return the resulting PNG inline.',
+      'Trigger a live verification screenshot + .meta.json via the engine bridge (optionally teleporting the camera first) and return the PNG inline.',
     inputSchema: {
       type: 'object',
       properties: {
-        pause: { type: 'boolean', description: 'Pause the game on capture (default false).' },
+        pause: { type: 'boolean', description: 'Pause game on capture (default false).' },
         namePrefix: { type: 'string', description: 'Filename prefix (default "verify").' },
         camera: {
           type: 'object',
-          description: 'Optional target camera pose to teleport to before snapping.',
+          description: 'Optional camera pose before snapping.',
           properties: {
             x: { type: 'number' },
             y: { type: 'number' },
@@ -619,10 +834,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
           required: ['x', 'y'],
           additionalProperties: false,
         },
-        includeImage: {
-          type: 'boolean',
-          description: 'Return the newly captured PNG inline as an MCP image block (default true).',
-        },
+        includeImage: { type: 'boolean', description: 'Return inline PNG block (default true).' },
       },
       additionalProperties: false,
     },
@@ -637,9 +849,9 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         camera,
       });
       if (!res.ok) {
-        return { isError: true, content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
+        return { isError: true, content: [{ type: 'text', text: compactJson(res) }] };
       }
-      const blocks: McpContentBlock[] = [{ type: 'text', text: JSON.stringify(res, null, 2) }];
+      const blocks: McpContentBlock[] = [{ type: 'text', text: compactJson(res) }];
       if (args.includeImage !== false && res.rel) {
         const img = await backend.readCapturePngBase64('full', res.rel);
         if (img) {
@@ -654,13 +866,13 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   server.registerTool({
     name: 'game_live_rpc',
     description:
-      'Call a safe live runtime RPC method on the running game bridge (e.g. `mise/get_snapshot`, `mise/teleport_camera`, `mise/teleport_player`, `mise/set_debug`, `mise/step_frame`, `mise/get_telemetry`, `mise/reload_data`, `bevy/query`).',
+      'Call a safe live runtime RPC on the running game bridge (`mise/*`, `bevy/query`, `bevy/get`, `bevy/list`).',
     inputSchema: {
       type: 'object',
       required: ['method'],
       properties: {
-        method: { type: 'string', description: 'RPC method name (must start with mise/ or bevy/query|get|list).' },
-        params: { description: 'Optional JSON params payload for the RPC method.' },
+        method: { type: 'string', description: 'RPC method starting with mise/ or bevy/query|get|list.' },
+        params: { description: 'Optional JSON params payload.' },
       },
       additionalProperties: false,
     },
@@ -684,7 +896,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   // 9. run_studio_action
   server.registerTool({
     name: 'run_studio_action',
-    description: `Run one of Mise Maker's allowlisted local actions: ${ALLOWLISTED_STUDIO_ACTIONS.map((a) => `${a.id} (${a.label})`).join(', ')}. Never executes arbitrary shell commands.`,
+    description: `Run an allowlisted local action (${ALLOWLISTED_STUDIO_ACTIONS.map((a) => a.id).join(', ')}). Never executes arbitrary shell commands.`,
     inputSchema: {
       type: 'object',
       required: ['action'],
@@ -692,11 +904,14 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         action: {
           type: 'string',
           enum: [...ALLOWLISTED_ACTION_IDS],
-          description: 'Allowlisted studio action ID.',
         },
         params: {
           type: 'object',
-          description: 'Optional action-specific parameters (e.g. { label, seeds, suite } for simulate, { label, durationS } for benchmark).',
+          description: 'Action params (e.g. `{ label, seeds, suite }` for simulate, `{ label, durationS }` for benchmark).',
+        },
+        fullOutput: {
+          type: 'boolean',
+          description: 'Return uncapped stdout/stderr and full extra metadata (default false).',
         },
       },
       additionalProperties: false,
@@ -708,9 +923,50 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
           ? (args.params as Record<string, unknown>)
           : {};
       const res = await backend.runAction(action, params);
+      if (args.fullOutput === true) {
+        return {
+          isError: !res.ok,
+          content: [{ type: 'text', text: compactJson(res) }],
+        };
+      }
+
+      const outCap = capTextTail(res.stdout || '');
+      const errCap = capTextTail(res.stderr || '');
+      const extraCopy =
+        res.extra && typeof res.extra === 'object'
+          ? { ...(res.extra as Record<string, unknown>) }
+          : undefined;
+      let droppedParity = false;
+      if (extraCopy && 'parity' in extraCopy && (action === 'verify' || action === 'parity-audit')) {
+        delete extraCopy.parity;
+        droppedParity = true;
+      }
+      const truncated = outCap.truncated || errCap.truncated || droppedParity;
+      const shaped = pruneShallow(
+        {
+          action: res.action,
+          ok: res.ok,
+          exitCode: res.exitCode,
+          durationMs: res.durationMs,
+          stdout: outCap.text,
+          stderr: errCap.text,
+          extra: extraCopy && Object.keys(extraCopy).length > 0 ? extraCopy : undefined,
+          ...(truncated
+            ? {
+                omitted: {
+                  ...(outCap.truncated || errCap.truncated
+                    ? { fullLogs: 'fullOutput:true' }
+                    : {}),
+                  ...(droppedParity ? { structuredParity: 'fullOutput:true' } : {}),
+                },
+              }
+            : {}),
+        },
+        new Set(['action', 'ok', 'exitCode', 'durationMs'])
+      );
       return {
         isError: !res.ok,
-        content: [{ type: 'text', text: JSON.stringify(res, null, 2) }],
+        content: [{ type: 'text', text: compactJson(shaped) }],
       };
     },
   });
@@ -718,41 +974,186 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   // 10. game_data
   server.registerTool({
     name: 'game_data',
-    description:
-      'List, read, or write declarative game tuning files under data/ (JSON, RON, TOML, YAML). For Bevy RON projects, structured writes are validated through the game\'s own `data_codec` binary.',
+    description: 'List, read, patch, or write declarative data/ files (JSON, RON via data_codec, TOML, YAML). Prefer `patch` for targeted edits.',
     inputSchema: {
       type: 'object',
       required: ['operation'],
       properties: {
-        operation: { type: 'string', enum: ['list', 'read', 'write'] },
-        path: { type: 'string', description: 'Relative path inside data/ (required for read and write).' },
-        mode: { type: 'string', enum: ['structured', 'raw'], description: 'Write mode (default structured when data is provided).' },
-        data: { description: 'Structured JSON payload for write.' },
-        rawText: { type: 'string', description: 'Raw text payload for write when mode is raw.' },
-        codecKind: { type: 'string', description: 'Optional RON codec kind override (e.g. level, sprite, weapons, enemies).' },
+        operation: { type: 'string', enum: ['list', 'read', 'write', 'patch'] },
+        path: { type: 'string', description: 'Path relative to data/.' },
+        format: { type: 'string', enum: ['structured', 'raw'], description: 'Read format (default structured).' },
+        select: { type: 'string', description: 'Dot/bracket subtree path (e.g. `enemies[0].hp`).' },
+        ops: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 50,
+          description: 'For `patch`: `[{ path, value } | { path, delete: true }]`.',
+          items: { type: 'object' },
+        },
+        mode: { type: 'string', enum: ['structured', 'raw'] },
+        data: { description: 'Structured JSON payload (`write`).' },
+        rawText: { type: 'string', description: 'Raw text payload (`write`).' },
+        codecKind: { type: 'string', description: 'Optional RON codec kind.' },
       },
       additionalProperties: false,
     },
     handler: async (args) => {
       const op = String(args.operation || 'list');
-      if (op === 'list') return jsonText(await backend.listGameData());
+      if (op === 'list') {
+        const listed = await backend.listGameData();
+        return jsonText({
+          dataDir: listed.dataDir,
+          files: listed.files.map((f) => ({ rel: f.rel, sizeBytes: f.sizeBytes })),
+        });
+      }
       const rel = String(args.path || '').trim();
       if (!rel) {
         return { isError: true, content: [{ type: 'text', text: 'Missing `path` for game_data operation.' }] };
       }
-      if (op === 'read') return jsonText(await backend.readGameData(rel));
-      if (op === 'write') {
-        const mode = args.mode === 'raw' || (args.data === undefined && typeof args.rawText === 'string')
-          ? 'raw'
-          : 'structured';
+
+      if (op === 'read') {
+        const doc = await backend.readGameData(rel);
+        const wantRaw = args.format === 'raw' || doc.mode === 'raw';
+        const selectExpr = typeof args.select === 'string' && args.select.trim() ? args.select.trim() : '';
+
+        if (wantRaw) {
+          if (selectExpr) {
+            return {
+              isError: true,
+              content: [{ type: 'text', text: `Cannot use \`select\` on raw-mode file '${rel}'.` }],
+            };
+          }
+          return jsonText(
+            pruneShallow(
+              {
+                rel: doc.rel,
+                format: doc.format,
+                mode: doc.mode,
+                warning: doc.warning,
+                rawText: doc.rawText,
+              },
+              new Set(['rel', 'format', 'mode', 'rawText'])
+            )
+          );
+        }
+
+        let body: unknown = doc.data;
+        if (selectExpr) {
+          const picked = selectPath(doc.data, selectExpr);
+          if (!picked.found) {
+            return {
+              isError: true,
+              content: [{ type: 'text', text: `Path '${selectExpr}' not found in '${rel}'.` }],
+            };
+          }
+          body = picked.value;
+        }
+
+        // Build envelope with shallow pruning, then attach `data` untouched so nested empty values survive
+        const env = pruneShallow(
+          {
+            rel: doc.rel,
+            format: doc.format,
+            mode: doc.mode,
+            codecKind: doc.codecKind,
+            warning: doc.warning,
+            ...(selectExpr ? { select: selectExpr } : {}),
+          },
+          new Set(['rel', 'format', 'mode'])
+        );
+        return jsonText({
+          ...env,
+          data: body,
+          ...(doc.rawText !== undefined
+            ? {
+                omitted: {
+                  rawText: "format:'raw'",
+                  ...(selectExpr ? { fullDocument: 'omit select' } : {}),
+                },
+              }
+            : selectExpr
+              ? { omitted: { fullDocument: 'omit select' } }
+              : {}),
+        });
+      }
+
+      if (op === 'patch') {
+        const ops = Array.isArray(args.ops) ? (args.ops as DataPatchOp[]) : [];
+        if (ops.length === 0) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: 'Missing non-empty `ops[]` for game_data patch.' }],
+          };
+        }
+        const doc = await backend.readGameData(rel);
+        if (doc.mode !== 'structured') {
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: `Cannot patch '${rel}' because it opened in raw mode (${doc.warning || doc.format}). Use operation="write" with mode="raw".`,
+              },
+            ],
+          };
+        }
+        const patched = applyJsonPatches(doc.data, ops);
+        const written = await backend.writeGameData({
+          path: rel,
+          mode: 'structured',
+          data: patched,
+          codecKind: typeof args.codecKind === 'string' ? args.codecKind : doc.codecKind,
+        });
+        const bytes = Buffer.byteLength(
+          written.rawText ?? JSON.stringify(written.data ?? patched),
+          'utf8'
+        );
         return jsonText(
-          await backend.writeGameData({
-            path: rel,
-            mode,
-            data: args.data,
-            rawText: typeof args.rawText === 'string' ? args.rawText : undefined,
-            codecKind: typeof args.codecKind === 'string' ? args.codecKind : undefined,
-          })
+          pruneShallow(
+            {
+              ok: true,
+              rel: written.rel,
+              applied: ops.length,
+              format: written.format,
+              mode: written.mode,
+              codecKind: written.codecKind,
+              bytes,
+              warning: written.warning,
+            },
+            new Set(['ok', 'rel', 'applied', 'format', 'mode', 'bytes'])
+          )
+        );
+      }
+
+      if (op === 'write') {
+        const mode =
+          args.mode === 'raw' || (args.data === undefined && typeof args.rawText === 'string')
+            ? 'raw'
+            : 'structured';
+        const written = await backend.writeGameData({
+          path: rel,
+          mode,
+          data: args.data,
+          rawText: typeof args.rawText === 'string' ? args.rawText : undefined,
+          codecKind: typeof args.codecKind === 'string' ? args.codecKind : undefined,
+        });
+        const bytes = Buffer.byteLength(
+          written.rawText ?? JSON.stringify(written.data ?? ''),
+          'utf8'
+        );
+        return jsonText(
+          pruneShallow(
+            {
+              ok: true,
+              rel: written.rel,
+              format: written.format,
+              mode: written.mode,
+              codecKind: written.codecKind,
+              bytes,
+              warning: written.warning,
+            },
+            new Set(['ok', 'rel', 'format', 'mode', 'bytes'])
+          )
         );
       }
       return { isError: true, content: [{ type: 'text', text: `Unknown operation: ${op}` }] };
@@ -763,15 +1164,12 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   server.registerTool({
     name: 'simulations_inspect',
     description:
-      'Inspect Monte Carlo simulation snapshots under docs/simulations/*.json: list runs, read a specific run, or compute a before/after diff between two runs.',
+      'Inspect Monte Carlo simulation snapshots under docs/simulations/*.json: list runs, read one run, or diff two runs.',
     inputSchema: {
       type: 'object',
       properties: {
-        file: { type: 'string', description: 'Specific snapshot filename to read.' },
-        baselineFile: {
-          type: 'string',
-          description: 'Optional baseline snapshot filename to diff against `file`.',
-        },
+        file: { type: 'string', description: 'Snapshot filename to read.' },
+        baselineFile: { type: 'string', description: 'Baseline filename to diff against `file`.' },
       },
       additionalProperties: false,
     },
@@ -798,17 +1196,25 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   server.registerTool({
     name: 'performance_inspect',
     description:
-      'Inspect the Performance tab data: list docs/perf/*.json runs, read a run with computed summary/phases/zones/hitches/alerts, diff two runs (before/after optimization), check live telemetry buffer, inspect static asset/VRAM budgets, or read live game process CPU/RSS.',
+      'Inspect performance runs (docs/perf/*.json), before/after diffs, live frame buffer, static asset/VRAM budgets, or managed process CPU/RSS.',
     inputSchema: {
       type: 'object',
       properties: {
         view: {
           type: 'string',
           enum: ['overview', 'run', 'diff', 'live', 'budgets', 'process'],
-          description: 'Which performance view to inspect (default: overview).',
+          description: 'Performance view (default: overview).',
         },
-        file: { type: 'string', description: 'Run filename under docs/perf/ (required for view=run or view=diff).' },
-        baselineFile: { type: 'string', description: 'Baseline run filename under docs/perf/ (required for view=diff).' },
+        file: { type: 'string', description: 'Run filename under docs/perf/ (for run/diff).' },
+        baselineFile: { type: 'string', description: 'Baseline filename (for diff).' },
+        includeOk: {
+          type: 'boolean',
+          description: 'For view="budgets": include severity="ok" assets (default false).',
+        },
+        limit: {
+          type: 'number',
+          description: 'For view="budgets": max asset rows returned (default 50, max 500).',
+        },
       },
       additionalProperties: false,
     },
@@ -816,7 +1222,54 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
       const view = typeof args.view === 'string' ? args.view : 'overview';
       if (view === 'overview') return jsonText(await backend.getPerfOverview());
       if (view === 'live') return jsonText(await backend.getPerfLive());
-      if (view === 'budgets') return jsonText(await backend.getPerfBudgets());
+      if (view === 'budgets') {
+        const report = await backend.getPerfBudgets();
+        const includeOk = args.includeOk === true;
+        const limit =
+          typeof args.limit === 'number' && args.limit > 0
+            ? Math.min(500, Math.round(args.limit))
+            : 50;
+
+        const severityRank = (s: string) => (s === 'critical' ? 0 : s === 'warn' ? 1 : 2);
+        const sortAssets = <T extends { severity: string; vram_bytes?: number; disk_bytes?: number }>(list: T[]) =>
+          [...list].sort(
+            (a, b) =>
+              severityRank(a.severity) - severityRank(b.severity) ||
+              (b.vram_bytes || b.disk_bytes || 0) - (a.vram_bytes || a.disk_bytes || 0)
+          );
+
+        const shapeItem = (it: (typeof report.items)[number]) =>
+          pruneShallow(it as unknown as Record<string, unknown>, new Set(['rel', 'modality', 'severity', 'disk_bytes']));
+
+        if (includeOk) {
+          const sorted = sortAssets(report.items);
+          const capped = capList(sorted, typeof args.limit === 'number' ? limit : sorted.length);
+          return jsonText({
+            generated_at: report.generated_at,
+            totals: report.totals,
+            build_outputs: report.build_outputs,
+            items: capped.items.map(shapeItem),
+            ...(capped.truncated ? { truncated: true, omitted: { moreItems: 'limit:<n>' } } : {}),
+          });
+        }
+
+        const flaggedAll = sortAssets(report.items.filter((i) => i.severity !== 'ok'));
+        const okCount = report.items.length - flaggedAll.length;
+        const capped = capList(flaggedAll, limit);
+        const omitted: Record<string, string> = {};
+        if (okCount > 0) omitted.okAssets = 'includeOk:true';
+        if (capped.truncated) omitted.moreFlagged = `limit:<n> (showing ${capped.items.length} of ${capped.total})`;
+
+        return jsonText({
+          generated_at: report.generated_at,
+          totals: report.totals,
+          ...(report.build_outputs.length > 0 ? { build_outputs: report.build_outputs } : {}),
+          flagged: capped.items.map(shapeItem),
+          flaggedTotal: flaggedAll.length,
+          okCount,
+          ...(Object.keys(omitted).length > 0 ? { omitted } : {}),
+        });
+      }
       if (view === 'process') return jsonText(await backend.getPerfProcess());
 
       const file = typeof args.file === 'string' ? args.file.trim() : '';
@@ -830,20 +1283,25 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         const zones = computeZoneBreakdown(cur.snapshot);
         const worstHitches = extractWorstHitches(cur.snapshot, 12);
         const alerts = derivePerfAlerts(cur.snapshot);
-        return jsonText({
-          file: cur.file,
-          label: cur.snapshot.label,
-          created_at: cur.snapshot.created_at,
-          source: cur.snapshot.source,
-          engine: cur.snapshot.engine,
-          scene: cur.snapshot.scene,
-          git: cur.snapshot.git,
-          summary,
-          phases,
-          zones,
-          worstHitches,
-          alerts,
-        });
+        return jsonText(
+          pruneShallow(
+            {
+              file: cur.file,
+              label: cur.snapshot.label,
+              created_at: cur.snapshot.created_at,
+              source: cur.snapshot.source,
+              engine: cur.snapshot.engine,
+              scene: cur.snapshot.scene,
+              git: cur.snapshot.git,
+              summary,
+              phases,
+              zones,
+              worstHitches,
+              alerts,
+            },
+            new Set(['file', 'label', 'summary', 'phases', 'alerts'])
+          )
+        );
       }
       if (view === 'diff') {
         const baselineFile = typeof args.baselineFile === 'string' ? args.baselineFile.trim() : '';
@@ -865,17 +1323,21 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   server.registerTool({
     name: 'custom_tabs_inspect',
     description:
-      'Inspect and evaluate per-game custom tabs (.mise-maker/tabs/*.tsx). Returns tabMeta (including mcp.whenToUse, dataFiles, llmGuidance), esbuild compile errors, browser CustomTabBoundary runtime errors, live custom_reviews[tabId] feedback, an automated mcpReadiness evaluation checklist, and optional computed metrics from _<tab-id>.mcp.ts companions.',
+      'Inspect per-game custom tabs (.mise-maker/tabs/*.tsx): tabMeta.mcp, compile/runtime errors, custom_reviews feedback, mcpReadiness, and _<tabId>.mcp.ts summaries.',
     inputSchema: {
       type: 'object',
       properties: {
         tabId: {
           type: 'string',
-          description: 'Optional custom tab ID to inspect in detail (omit to list and evaluate all custom tabs).',
+          description: 'Custom tab ID to inspect in detail (omit to list all).',
         },
         includeSummary: {
           type: 'boolean',
-          description: 'Execute the optional _<tab-id>.mcp.ts summarize(ctx) companion hook when present (default true when tabId is specified, false when listing all unless requested).',
+          description: 'Run _<tabId>.mcp.ts summarize(ctx) (default true when tabId set, false in list mode).',
+        },
+        includeSdkExports: {
+          type: 'boolean',
+          description: 'In list mode, include full @mise-maker/sdk export list (default false).',
         },
       },
       additionalProperties: false,
@@ -912,6 +1374,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
       }
 
       const includeSummary = args.includeSummary === true;
+      const includeSdkExports = args.includeSdkExports === true;
       const detailed = await Promise.all(
         tabs.map(async (tab) => {
           const reviews = ledger.custom_reviews?.[tab.id] || {};
@@ -938,7 +1401,9 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
       return jsonText({
         tabsDir,
         count: detailed.length,
-        sdkExports: MISE_MAKER_SDK_EXPORTS,
+        ...(includeSdkExports
+          ? { sdkExports: MISE_MAKER_SDK_EXPORTS }
+          : { omitted: { sdkExports: "includeSdkExports:true or resource 'mise-maker://sdk/custom-tabs'" } }),
         tabs: detailed,
       });
     },
@@ -948,12 +1413,104 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   server.registerTool({
     name: 'pipeline_get_rules',
     description:
-      'Read pipeline.config.json sourcing rules (including allow_ai_generation, local_library_path, preferred_licenses), visual/audio finishing presets, assets/provenance.json, and docs/local_asset_inventory.json summary so you respect sourcing & Steam disclosure policies.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    handler: async () => jsonText(await backend.getPipelineRules()),
+      'Read pipeline.config.json sourcing rules, style/audio presets, provenance, and local asset inventory summary. Defaults to compact `summary` section.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        section: {
+          type: 'string',
+          enum: ['summary', 'visual', 'audio', 'tiers', 'provenance', 'full'],
+          description: 'Slice to return (default: summary).',
+        },
+      },
+      additionalProperties: false,
+    },
+    handler: async (args) => {
+      const section = typeof args.section === 'string' ? args.section : 'summary';
+      const full = await backend.getPipelineRules();
+      if (section === 'full') return jsonText(full);
+
+      const cfg = full.pipeline.config;
+      if (section === 'visual') {
+        return jsonText({
+          visual: cfg.visual,
+          availableLoras: full.pipeline.availableLoras,
+          availablePalettes: full.pipeline.availablePalettes,
+        });
+      }
+      if (section === 'audio') {
+        return jsonText({ audio: cfg.audio });
+      }
+      if (section === 'tiers') {
+        return jsonText({ target_tiers: cfg.target_tiers });
+      }
+      if (section === 'provenance') {
+        return jsonText({
+          provenance: full.provenance,
+          localInventorySummary: full.localInventorySummary,
+        });
+      }
+
+      // Default compact `summary` — keeps all sourcing guardrails, licenses & attribution requirements
+      const provAssets = full.provenance.assets || {};
+      const byLicense: Record<string, number> = {};
+      const attributionRequired: string[] = [];
+      for (const [assetKey, entry] of Object.entries(provAssets)) {
+        const lic = entry.license || 'Unspecified';
+        byLicense[lic] = (byLicense[lic] || 0) + 1;
+        if (entry.attribution_required) attributionRequired.push(assetKey);
+      }
+
+      const enabledTierList = (tiers: Array<{ value: string; label: string; enabled: boolean }>) =>
+        tiers.filter((t) => t.enabled).map((t) => `${t.value}=${t.label}`);
+
+      return jsonText({
+        sourcing: cfg.sourcing,
+        visual: pruneShallow(
+          {
+            default_tier: cfg.visual.default_tier,
+            local_model: cfg.visual.local_model,
+            style_prefix: cfg.visual.style_prefix,
+            style_suffix: cfg.visual.style_suffix,
+            palette: cfg.visual.palette,
+          },
+          new Set(['default_tier'])
+        ),
+        audio: {
+          default_tier: cfg.audio.default_tier,
+          candidates: cfg.audio.candidates,
+          preset_names: Object.keys(cfg.audio.presets || {}),
+        },
+        enabled_tiers: {
+          visual: enabledTierList(cfg.target_tiers?.visual || []),
+          audio: enabledTierList(cfg.target_tiers?.audio || []),
+          model: enabledTierList(cfg.target_tiers?.model || []),
+        },
+        provenance: {
+          tracked: Object.keys(provAssets).length,
+          by_license: byLicense,
+          attribution_required: attributionRequired,
+        },
+        inventory: pruneShallow(
+          {
+            exists: full.localInventorySummary.exists,
+            totalFiles: full.localInventorySummary.totalFiles,
+            counts: full.localInventorySummary.counts,
+          },
+          new Set(['exists'])
+        ),
+        omitted: {
+          visualDetails: "section:'visual'",
+          audioPresets: "section:'audio'",
+          allTiers: "section:'tiers'",
+          provenanceAssets: "section:'provenance'",
+          creditsMarkdown: "section:'full'",
+        },
+      });
+    },
   });
 
-  // Resources (static + dynamic custom tabs + dynamic agent docs)
+  // Resources (static + dynamic custom tabs + dynamic agent docs + section slicing)
   server.setResourceHandlers({
     templates: [
       {
@@ -963,9 +1520,16 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         mimeType: 'text/markdown',
       },
       {
+        uriTemplate: 'mise-maker://docs/{filename}#{section}',
+        name: 'Mise Maker Agent Contract Doc Section',
+        description: 'Read a single heading section from docs/agent/*.md (discover slugs via mise-maker://docs/index).',
+        mimeType: 'text/markdown',
+      },
+      {
         uriTemplate: 'mise-maker://custom-tabs/{tabId}',
         name: 'Per-Game Custom Tab Context',
-        description: 'Manifest, tabMeta.mcp guidance, mcpReadiness, open reviews, and optional _<tabId>.mcp.ts computed summary for a custom tab.',
+        description:
+          'Manifest, tabMeta.mcp guidance, mcpReadiness, open reviews, and optional _<tabId>.mcp.ts computed summary for a custom tab.',
         mimeType: 'application/json',
       },
     ],
@@ -974,7 +1538,8 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         {
           uri: 'mise-maker://capabilities',
           name: 'Mise Maker Capabilities',
-          description: 'Live single-source capability manifest (tabs, actions, ledger sections, @mise-maker/sdk exports, custom tabs).',
+          description:
+            'Live single-source capability manifest (tabs, actions, ledger sections, @mise-maker/sdk exports, custom tabs).',
           mimeType: 'application/json',
         },
         {
@@ -1000,6 +1565,13 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
           name: 'Custom Tabs Authoring Kit & Live @mise-maker/sdk Exports',
           description: 'docs/agent/CUSTOM_TABS.md paired with the exact live @mise-maker/sdk export list.',
           mimeType: 'text/markdown',
+        },
+        {
+          uri: 'mise-maker://docs/index',
+          name: 'Agent Contract Docs Section Index',
+          description:
+            'Compact table of contents (headings, slugs, approx token counts) for every docs/agent/*.md guide so you can read just one #section.',
+          mimeType: 'application/json',
         },
       ];
 
@@ -1037,7 +1609,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         return {
           uri,
           mimeType: 'application/json',
-          text: JSON.stringify(await backend.getCapabilities(), null, 2),
+          text: compactJson(await backend.getCapabilities()),
         };
       }
       if (uri === 'mise-maker://project/config') {
@@ -1045,11 +1617,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         return {
           uri,
           mimeType: 'application/json',
-          text: JSON.stringify(
-            { studioConfig: status.config, pipelineConfig: rules.pipeline.config },
-            null,
-            2
-          ),
+          text: compactJson({ studioConfig: status.config, pipelineConfig: rules.pipeline.config }),
         };
       }
       if (uri === 'mise-maker://project/gdd') {
@@ -1061,10 +1629,18 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         };
       }
       if (uri === 'mise-maker://review/open') {
+        const res = await backend.getOpenReviewQueue('all');
         return {
           uri,
           mimeType: 'application/json',
-          text: JSON.stringify(await backend.getOpenReviewQueue('all'), null, 2),
+          text: compactJson({
+            ...res,
+            counts: nonZeroCounts(res.counts),
+            awaiting_human_verification: {
+              total: res.awaiting_human_verification.total,
+              counts: nonZeroCounts(res.awaiting_human_verification.counts),
+            },
+          }),
         };
       }
       if (uri === 'mise-maker://sdk/custom-tabs') {
@@ -1072,12 +1648,44 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         const header = `<!-- Live @mise-maker/sdk exports: ${MISE_MAKER_SDK_EXPORTS.join(', ')} -->\n\n`;
         return { uri, mimeType: 'text/markdown', text: header + doc };
       }
+      if (uri === 'mise-maker://docs/index') {
+        const index = backend.listAgentDocs().map((file) => {
+          const content = backend.readAgentDoc(file);
+          return {
+            file,
+            approxTokens: Math.max(1, Math.ceil(content.length / 4)),
+            sections: indexMarkdownSections(content),
+          };
+        });
+        return {
+          uri,
+          mimeType: 'application/json',
+          text: compactJson(index),
+        };
+      }
       if (uri.startsWith('mise-maker://docs/')) {
-        const filename = decodeURIComponent(uri.slice('mise-maker://docs/'.length));
+        const rawRest = uri.slice('mise-maker://docs/'.length);
+        const hashIdx = rawRest.indexOf('#');
+        const filename = decodeURIComponent(hashIdx >= 0 ? rawRest.slice(0, hashIdx) : rawRest);
+        const slug = hashIdx >= 0 ? decodeURIComponent(rawRest.slice(hashIdx + 1)) : '';
+        const doc = backend.readAgentDoc(filename);
+        if (slug) {
+          const slice = extractMarkdownSection(doc, slug);
+          if (!slice) {
+            const available = indexMarkdownSections(doc)
+              .map((s) => s.slug)
+              .join(', ');
+            throw Object.assign(
+              new Error(`Section '#${slug}' not found in ${filename}. Available: ${available || '(none)'}`),
+              { code: -32002 }
+            );
+          }
+          return { uri, mimeType: 'text/markdown', text: slice };
+        }
         return {
           uri,
           mimeType: 'text/markdown',
-          text: backend.readAgentDoc(filename),
+          text: doc,
         };
       }
       if (uri.startsWith('mise-maker://custom-tabs/')) {
@@ -1093,18 +1701,14 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         return {
           uri,
           mimeType: 'application/json',
-          text: JSON.stringify(
-            {
-              tab,
-              effectiveDataFiles: Array.from(
-                new Set([...(tab.mcp?.dataFiles || []), ...(tab.inferredDataFiles || [])])
-              ),
-              reviews: ledger.custom_reviews?.[tab.id] || {},
-              ...(computedSummary ? { computedSummary } : {}),
-            },
-            null,
-            2
-          ),
+          text: compactJson({
+            tab,
+            effectiveDataFiles: Array.from(
+              new Set([...(tab.mcp?.dataFiles || []), ...(tab.inferredDataFiles || [])])
+            ),
+            reviews: ledger.custom_reviews?.[tab.id] || {},
+            ...(computedSummary ? { computedSummary } : {}),
+          }),
         };
       }
       throw Object.assign(new Error(`Unknown Mise Maker MCP resource: ${uri}`), { code: -32002 });
@@ -1133,17 +1737,13 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
             content: {
               type: 'text',
               text: [
-                `Process the open Mise Maker review queue (section: \`${section}\`) using the bundled MCP tools:`,
-                '',
-                '1. Call `mise_status` to confirm the active project and discover any per-game custom tabs.',
-                `2. Call \`review_get_queue({ section: "${section}" })\` and read every open item carefully. Remember Feedback-for-Agent semantics: translate critiques into concrete code, data, or positive asset specifications.`,
-                '3. For any open `capture_reviews`, call `review_inspect_capture` so you visually inspect the cropped PNGs, full screenshot (when `whole_frame_open` is true), and world/camera/entity metadata. Whole-screenshot feedback and each cropped region are separate tasks—mark each fixed crop with `annotationId`, and mark whole-screenshot feedback by omitting `annotationId`.',
-                '4. For any `general_notes`, address each open note independently and mark it addressed with `review_mark_addressed({ section: "general_notes", key: note.id, summary })`.',
-                '5. For any `custom_reviews`, call `custom_tabs_inspect` on that tab to read its `tabMeta.mcp.llmGuidance`, linked `dataFiles`, and any `_<tabId>.mcp.ts` computed summary.',
-                '6. Before sourcing/generating assets, call `pipeline_get_rules` and strictly obey `pipeline.config.json`. When pitching multiple art/SFX/3D takes (for replacements or brand-new assets), stage candidate files under `assets/_staging/` and call `asset_propose_options` (with optional `group`). When writing a single brand-new canonical file straight to `assets/`, call `review_mark_addressed({ section: "assets", key: "assets/<rel>", summary })` so it moves from `unreviewed` to `re-review` (`To Verify`), and use `asset_groups` to organize assets into logical collections (e.g., `GunSFX`, `Character Models`, `Enemies`).',
-                '7. Apply fixes inside the game repo (using `game_data` for RON/JSON validation where appropriate).',
-                '8. Verify with `run_studio_action({ action: "linter" })` (and `rescan`, `simulate`, `benchmark`, or `capture_snap` where relevant).',
-                '9. Call `review_mark_addressed` on each fixed or newly added canonical item with a concise `summary` (and optional `verificationCapture`). Never attempt to approve human verdicts.',
+                `Process the open Mise Maker review queue (section: \`${section}\`) via MCP:`,
+                '1. Call `mise_status` and `review_get_queue({ section: "' + section + '" })`. Treat notes as Feedback for Agent—translate critiques into concrete code, data, or positive asset specs.',
+                '2. For open `capture_reviews`, call `review_inspect_capture` (open crops + metadata). Whole-frame feedback and each crop (`annotationId`) are separate items.',
+                '3. For `custom_reviews`, call `custom_tabs_inspect({ tabId })` to read `tabMeta.mcp.llmGuidance`, `dataFiles`, and any `_<tabId>.mcp.ts` summary.',
+                '4. Before sourcing/generating assets, call `pipeline_get_rules` and follow `pipeline.config.json`. Stage multi-option takes in `assets/_staging/` + `asset_propose_options`, or write canonical files to `assets/` and mark them addressed (`re-review`).',
+                '5. Apply fixes (prefer `game_data({ operation: "patch", ... })` for targeted data edits) and verify (`run_studio_action({ action: "verify" })` or `linter`/`capture_snap`).',
+                '6. Batch all resolved items into a single `review_mark_addressed({ items: [...], runVerify: true })` call. Never approve human verdicts.',
               ].join('\n'),
             },
           },
@@ -1172,30 +1772,13 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
               type: 'text',
               text: [
                 `Create a per-game custom Mise Maker tab named **${label}**.`,
-                '',
                 `**Purpose:** ${purpose}`,
                 '',
-                '## Workflow',
-                '1. Read `mise-maker://sdk/custom-tabs` and call `game_data({ operation: "list" })` to see the exact `@mise-maker/sdk` exports and game data files.',
+                '1. Read `mise-maker://docs/CUSTOM_TABS.md#2-mise-makersdk-api`, `#5-mcp-discoverability`, and ONE matching recipe (`#recipe-a`, `#recipe-b`, or `#recipe-c`; check `mise-maker://docs/index` for slugs), plus `game_data({ operation: "list" })`.',
                 '2. Write `.mise-maker/tabs/<slug>.tsx` importing ONLY from `react` and `@mise-maker/sdk`.',
-                '3. Populate `export const tabMeta` with rich MCP metadata so future LLM sessions automatically discover when to use this tab:',
-                '   ```ts',
-                '   export const tabMeta = {',
-                '     id: "<slug>",',
-                '     label: "<label>",',
-                '     description: "...",',
-                '     mcp: {',
-                '       whenToUse: "When to consult or update this tab...",',
-                '       dataFiles: ["..."],',
-                '       reviewKeys: "What review keys mean in custom_reviews[<slug>]",',
-                '       suggestedActions: ["linter"],',
-                '       llmGuidance: "Domain invariants or balance targets for agents...",',
-                '     },',
-                '   };',
-                '   ```',
-                '4. Wire `useCustomReview(tabMeta.id, ctx.ledgerApi)` so human feedback persists into `docs/review_ledger.json`.',
-                '5. If the tab computes domain outliers, curves, or health metrics that would help an LLM, also create a lightweight pure-TS companion `.mise-maker/tabs/_<slug>.mcp.ts` exporting `export async function summarize(ctx) { ... }`.',
-                '6. Call `custom_tabs_inspect({ tabId: "<slug>", includeSummary: true })` to verify zero compile/runtime errors, `mcpReadiness.ready === true`, and clean companion summary output. Fix any reported errors before finishing.',
+                '3. Populate `export const tabMeta` with `id`, `label`, `description`, and `mcp: { whenToUse, dataFiles, reviewKeys, suggestedActions, llmGuidance }`, and wire `useCustomReview(tabMeta.id, ctx.ledgerApi)`.',
+                '4. If computed domain metrics/outliers help LLMs, add `.mise-maker/tabs/_<slug>.mcp.ts` exporting `export async function summarize(ctx)`.',
+                '5. Verify zero compile/runtime errors and `mcpReadiness.ready === true` via `custom_tabs_inspect({ tabId: "<slug>", includeSummary: true })`.',
               ].join('\n'),
             },
           },

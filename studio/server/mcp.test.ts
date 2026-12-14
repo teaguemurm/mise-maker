@@ -103,12 +103,30 @@ test('MCP Streamable HTTP handles initialize, tools/list, resources/list, and He
       result: { content: Array<{ type: string; text: string }> };
     };
     const status = JSON.parse(statusJson.result.content[0].text);
-    assert.equal(status.config.project, 'hexbound');
+    assert.equal(status.project.project, 'hexbound');
+    assert.equal(status.omitted.fullConfigAndGitDiff, 'verbose:true');
     const deckTab = status.customTabs.find((t: { id: string }) => t.id === 'deck-curve');
     assert.ok(deckTab, 'expected deck-curve custom tab in mise_status');
     assert.equal(deckTab.mcpReady, true);
     assert.equal(deckTab.hasMcpCompanion, true);
     assert.ok(deckTab.whenToUse.includes('card'));
+
+    // mise_status verbose:true returns full legacy config payload
+    const verboseStatusResp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Mcp-Session-Id': sessionId },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 31,
+        method: 'tools/call',
+        params: { name: 'mise_status', arguments: { verbose: true } },
+      }),
+    });
+    const verboseStatusJson = (await verboseStatusResp.json()) as {
+      result: { content: Array<{ type: string; text: string }> };
+    };
+    const verboseStatus = JSON.parse(verboseStatusJson.result.content[0].text);
+    assert.equal(verboseStatus.config.project, 'hexbound');
 
     // custom_tabs_inspect executes _deck-curve.mcp.ts computed summary
     const inspectResp = await fetch(url, {
@@ -143,9 +161,41 @@ test('MCP Streamable HTTP handles initialize, tools/list, resources/list, and He
     const uris = resListJson.result.resources.map((r) => r.uri);
     assert.ok(uris.includes('mise-maker://capabilities'));
     assert.ok(uris.includes('mise-maker://sdk/custom-tabs'));
+    assert.ok(uris.includes('mise-maker://docs/index'));
     assert.ok(uris.includes('mise-maker://docs/MCP.md'));
     assert.ok(uris.includes('mise-maker://docs/PERFORMANCE.md'));
     assert.ok(uris.includes('mise-maker://custom-tabs/deck-curve'));
+
+    // docs/index and #section slicing
+    const idxResp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Mcp-Session-Id': sessionId },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 51,
+        method: 'resources/read',
+        params: { uri: 'mise-maker://docs/index' },
+      }),
+    });
+    const idxJson = (await idxResp.json()) as { result: { contents: Array<{ text: string }> } };
+    const docIndex = JSON.parse(idxJson.result.contents[0].text) as Array<{ file: string; sections: Array<{ slug: string }> }>;
+    const ctEntry = docIndex.find((d) => d.file === 'CUSTOM_TABS.md');
+    assert.ok(ctEntry && ctEntry.sections.length >= 4, 'expected indexed sections for CUSTOM_TABS.md');
+
+    const secResp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Mcp-Session-Id': sessionId },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 52,
+        method: 'resources/read',
+        params: { uri: 'mise-maker://docs/CUSTOM_TABS.md#recipe-a' },
+      }),
+    });
+    const secJson = (await secResp.json()) as { result: { contents: Array<{ text: string }> } };
+    const secText = secJson.result.contents[0].text;
+    assert.ok(secText.includes('Recipe A'), 'expected Recipe A heading in section slice');
+    assert.ok(!secText.includes('Recipe B'), 'section slice should stop before Recipe B');
 
     const resReadResp = await fetch(url, {
       method: 'POST',
@@ -771,5 +821,213 @@ test('MCP asset_groups organizes assets, sorts by date, and review_mark_addresse
     assert.equal(offlineListed.matchedCount, 2);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('MCP token-efficient shaping: game_data select/patch, open-only capture crops, batch mark_addressed, and opt-in recovery', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-shape-test-'));
+  try {
+    fs.cpSync(path.join(TOOL_ROOT, 'examples', 'cinder-hop'), tmpDir, {
+      recursive: true,
+      filter: (p) => !/node_modules|\/dist\/|\.git\//.test(p),
+    });
+
+    // Write a test data file containing intentional empty values (must survive read untouched)
+    fs.writeFileSync(
+      path.join(tmpDir, 'data', 'tuning_test.json'),
+      JSON.stringify(
+        {
+          enemies: [
+            { id: 'slime', hp: 20, note: '', tags: [], bossRef: null },
+            { id: 'bat', hp: 15, note: 'fast', tags: ['flying'], bossRef: null },
+          ],
+          meta: { version: 1, unused: true },
+        },
+        null,
+        2
+      ) + '\n',
+      'utf-8'
+    );
+    fs.writeFileSync(path.join(tmpDir, 'data', 'notes.toml'), 'title = "raw"\n', 'utf-8');
+
+    // Seed a capture with 1 open annotation and 1 resolved annotation
+    const capDir = path.join(tmpDir, 'docs', 'captures');
+    const sessDir = path.join(capDir, '2026-01-02_10-00');
+    const cropDir = path.join(capDir, '_crops');
+    fs.mkdirSync(sessDir, { recursive: true });
+    fs.mkdirSync(cropDir, { recursive: true });
+    fs.writeFileSync(path.join(sessDir, 'frame.png'), Buffer.from(TINY_PNG_BASE64, 'base64'));
+    fs.writeFileSync(path.join(cropDir, 'open_1.png'), Buffer.from(TINY_PNG_BASE64, 'base64'));
+    fs.writeFileSync(path.join(cropDir, 'done_2.png'), Buffer.from(TINY_PNG_BASE64, 'base64'));
+
+    const ledgerPath = path.join(tmpDir, 'docs', 'review_ledger.json');
+    const ledger = readLedgerSync(ledgerPath);
+    ledger.data_reviews['movement.json'] = {
+      status: 'edit',
+      tags: ['feel'],
+      note: 'Slightly snappier acceleration.',
+      updated_at: '2026-01-02T00:00:00.000Z',
+    };
+    ledger.data_reviews['tuning_test.json'] = {
+      status: 'edit',
+      tags: ['balance'],
+      note: 'Buff slime HP to 30.',
+      updated_at: '2026-01-02T00:00:00.000Z',
+    };
+    ledger.capture_reviews['2026-01-02_10-00/frame.png'] = {
+      status: 'edit',
+      tags: [],
+      note: '',
+      updated_at: '2026-01-02T00:00:00.000Z',
+      annotations: [
+        {
+          id: 'open_1',
+          label: '#1',
+          crop: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 },
+          crop_image: '_crops/open_1.png',
+          category: 'visual',
+          tags: [],
+          note: 'Open issue',
+          status: 'open',
+          updated_at: '2026-01-02T00:00:00.000Z',
+        },
+        {
+          id: 'done_2',
+          label: '#2',
+          crop: { x: 0.5, y: 0.5, w: 0.2, h: 0.2 },
+          crop_image: '_crops/done_2.png',
+          category: 'visual',
+          tags: [],
+          note: 'Already fixed',
+          status: 'resolved',
+          updated_at: '2026-01-02T00:00:00.000Z',
+        },
+      ],
+    };
+    writeLedgerAtomic(ledgerPath, ledger);
+
+    const { server: mcp } = makeInProcessMcp(tmpDir);
+    const call = async (name: string, args: Record<string, unknown> = {}) => {
+      const resp = await mcp.handleMessage(
+        { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } },
+        'http'
+      );
+      return resp?.result as {
+        isError?: boolean;
+        content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
+      };
+    };
+
+    try {
+      // 1. game_data read omits rawText, preserves nested empty values, supports format:'raw' and select
+      const rDefault = JSON.parse((await call('game_data', { operation: 'read', path: 'tuning_test.json' })).content[0].text || '{}');
+      assert.equal('rawText' in rDefault, false);
+      assert.equal(rDefault.data.enemies[0].note, '');
+      assert.deepEqual(rDefault.data.enemies[0].tags, []);
+      assert.equal(rDefault.data.enemies[0].bossRef, null);
+      assert.equal(rDefault.omitted.rawText, "format:'raw'");
+
+      const rRaw = JSON.parse((await call('game_data', { operation: 'read', path: 'tuning_test.json', format: 'raw' })).content[0].text || '{}');
+      assert.equal(typeof rRaw.rawText, 'string');
+      assert.equal('data' in rRaw, false);
+
+      const rSelect = JSON.parse((await call('game_data', { operation: 'read', path: 'tuning_test.json', select: 'enemies[0].hp' })).content[0].text || '{}');
+      assert.equal(rSelect.data, 20);
+      assert.equal(rSelect.select, 'enemies[0].hp');
+
+      // 2. game_data patch updates in place, rejects prototype pollution and raw-mode files
+      const pRes = JSON.parse(
+        (
+          await call('game_data', {
+            operation: 'patch',
+            path: 'tuning_test.json',
+            ops: [
+              { path: 'enemies[0].hp', value: 30 },
+              { path: 'meta.unused', delete: true },
+            ],
+          })
+        ).content[0].text || '{}'
+      );
+      assert.equal(pRes.ok, true);
+      assert.equal(pRes.applied, 2);
+      const afterPatch = JSON.parse(fs.readFileSync(path.join(tmpDir, 'data', 'tuning_test.json'), 'utf-8'));
+      assert.equal(afterPatch.enemies[0].hp, 30);
+      assert.equal('unused' in afterPatch.meta, false);
+
+      const protoErr = await call('game_data', {
+        operation: 'patch',
+        path: 'tuning_test.json',
+        ops: [{ path: '__proto__.polluted', value: true }],
+      });
+      assert.equal(protoErr.isError, true);
+
+      const rawPatchErr = await call('game_data', {
+        operation: 'patch',
+        path: 'notes.toml',
+        ops: [{ path: 'title', value: 'x' }],
+      });
+      assert.equal(rawPatchErr.isError, true);
+
+      // 3. review_inspect_capture defaults to open annotations/crops only, includeResolved:true restores resolved
+      const capOpen = await call('review_inspect_capture', { rel: '2026-01-02_10-00/frame.png' });
+      const capOpenMeta = JSON.parse(capOpen.content[0].text || '{}');
+      assert.equal(capOpenMeta.annotations.length, 1);
+      assert.equal(capOpenMeta.annotations[0].id, 'open_1');
+      assert.equal(capOpenMeta.resolvedAnnotationCount, 1);
+      assert.equal(capOpenMeta.omitted.resolvedAnnotations, 'includeResolved:true');
+      assert.equal(capOpen.content.filter((b) => b.type === 'image').length, 1);
+
+      const capAll = await call('review_inspect_capture', {
+        rel: '2026-01-02_10-00/frame.png',
+        includeResolved: true,
+      });
+      const capAllMeta = JSON.parse(capAll.content[0].text || '{}');
+      assert.equal(capAllMeta.annotations.length, 2);
+      assert.equal(capAll.content.filter((b) => b.type === 'image').length, 2);
+
+      // 4. custom_tabs_inspect omits sdkExports by default, includeSdkExports:true restores it
+      const ctDefault = JSON.parse((await call('custom_tabs_inspect', {})).content[0].text || '{}');
+      assert.equal('sdkExports' in ctDefault, false);
+      assert.ok(ctDefault.omitted?.sdkExports);
+      const ctFull = JSON.parse((await call('custom_tabs_inspect', { includeSdkExports: true })).content[0].text || '{}');
+      assert.ok(Array.isArray(ctFull.sdkExports) && ctFull.sdkExports.length > 0);
+
+      // 5. pipeline_get_rules sections
+      const pipeSummary = JSON.parse((await call('pipeline_get_rules', {})).content[0].text || '{}');
+      assert.ok(Array.isArray(pipeSummary.audio.preset_names));
+      assert.equal('presets' in pipeSummary.audio, false);
+      const pipeAudio = JSON.parse((await call('pipeline_get_rules', { section: 'audio' })).content[0].text || '{}');
+      assert.ok(pipeAudio.audio.presets && typeof pipeAudio.audio.presets === 'object');
+
+      // 6. batch review_mark_addressed marks multiple items and reports partial errors cleanly
+      const batchRes = JSON.parse(
+        (
+          await call('review_mark_addressed', {
+            items: [
+              { section: 'data_reviews', key: 'movement.json', summary: 'Tuned acceleration.' },
+              { section: 'data_reviews', key: 'tuning_test.json', summary: 'Buffed slime HP to 30.' },
+              { section: 'capture_reviews', key: '2026-01-02_10-00/frame.png', annotationId: 'open_1', summary: 'Fixed visual bug.' },
+            ],
+          })
+        ).content[0].text || '{}'
+      );
+      assert.equal(batchRes.ok, true);
+      assert.equal(batchRes.updated.length, 3);
+      assert.equal(batchRes.failed, undefined);
+
+      // Reject mixing single + batch args
+      const mixErr = await call('review_mark_addressed', {
+        section: 'data_reviews',
+        key: 'movement.json',
+        summary: 'x',
+        items: [{ section: 'data_reviews', key: 'movement.json', summary: 'x' }],
+      });
+      assert.equal(mixErr.isError, true);
+    } finally {
+      mcp.close();
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
