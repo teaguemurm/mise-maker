@@ -12,6 +12,7 @@ import { callBevyRemote } from './bevyProxy.ts';
 import { probeToolchains } from './toolchains.ts';
 import { scaffoldUnityScriptsForContext } from './unityTemplates.ts';
 import {
+  archiveCapture,
   archiveCaptureSession,
   CaptureWatcher,
   countArchivedSessions,
@@ -1577,6 +1578,15 @@ const server = http.createServer(async (req, res) => {
       captureWatcher.broadcast({ type: 'session_changed', ts: Date.now() });
       broadcastLedgerUpdate('capture_session_archive');
       return sendJson(res, 200, { ok: true, ledger });
+    }
+    if (method === 'POST' && pathname === '/api/captures/archive') {
+      const body = await readJsonBody(req);
+      const rel = String(body.rel || '').trim();
+      const archived = body.archived !== false;
+      const out = archiveCapture(activeCtx, cache, rel, archived);
+      captureWatcher.broadcast({ type: 'session_changed', ts: Date.now() });
+      broadcastLedgerUpdate('capture_archive');
+      return sendJson(res, 200, { ok: true, rel: out.rel, ledger: out.ledger });
     }
     if (method === 'GET' && pathname === '/api/captures/events') {
       captureWatcher.addClient(req, res);

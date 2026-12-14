@@ -47,6 +47,10 @@ function canInspectItem(item: InboxItem): boolean {
   return Boolean(item.tabId && item.tabId !== 'general');
 }
 
+function isCaptureInboxItem(item: InboxItem): boolean {
+  return item.section === 'capture_reviews' || item.section === 'capture_annotation';
+}
+
 export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
   open,
   onClose,
@@ -105,10 +109,10 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
     window.setTimeout(() => setCopied(false), 1800);
   };
 
-  const handleApprove = async (item: InboxItem) => {
+  const handleApprove = async (item: InboxItem, archive = false) => {
     setBusyUid(item.uid);
     try {
-      await ledgerApi.approveInboxItem(item);
+      await ledgerApi.approveInboxItem(item, archive ? { archive: true } : undefined);
     } finally {
       setBusyUid(null);
     }
@@ -498,15 +502,37 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                             >
                               Send back
                             </button>
-                            <button
-                              type="button"
-                              className="btn-approve"
-                              disabled={busy}
-                              onClick={() => void handleApprove(item)}
-                              style={{ fontSize: 11.5, padding: '4px 10px' }}
-                            >
-                              {busy ? 'Saving…' : 'Approve ✓'}
-                            </button>
+                            {isCaptureInboxItem(item) ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleApprove(item, false)}
+                                  style={{ fontSize: 11.5, padding: '4px 9px' }}
+                                >
+                                  {busy ? 'Saving…' : 'Approve'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-approve"
+                                  disabled={busy}
+                                  onClick={() => void handleApprove(item, true)}
+                                  style={{ fontSize: 11.5, padding: '4px 10px' }}
+                                >
+                                  {busy ? 'Saving…' : 'Approve & Archive ✓'}
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                className="btn-approve"
+                                disabled={busy}
+                                onClick={() => void handleApprove(item)}
+                                style={{ fontSize: 11.5, padding: '4px 10px' }}
+                              >
+                                {busy ? 'Saving…' : 'Approve ✓'}
+                              </button>
+                            )}
                           </div>
                         </div>
                       );

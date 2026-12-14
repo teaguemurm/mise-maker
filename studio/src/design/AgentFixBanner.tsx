@@ -6,9 +6,12 @@ export interface AgentFixBannerProps {
   status?: string;
   agentFix?: AgentFixMetadata;
   onApprove: () => void;
+  onApproveAndArchive?: () => void;
   onReopen: () => void;
   onCompareCapture?: (verificationCapture: string) => void;
   approveLabel?: string;
+  approveOnlyLabel?: string;
+  approveArchiveLabel?: string;
   compact?: boolean;
 }
 
@@ -20,9 +23,12 @@ export const AgentFixBanner: React.FC<AgentFixBannerProps> = ({
   status,
   agentFix,
   onApprove,
+  onApproveAndArchive,
   onReopen,
   onCompareCapture,
   approveLabel = 'Approve ✓',
+  approveOnlyLabel = 'Approve',
+  approveArchiveLabel = 'Approve & Archive ✓',
   compact = false,
 }) => {
   const isReReview = status === 're-review' || Boolean(agentFix?.summary);
@@ -57,7 +63,7 @@ export const AgentFixBanner: React.FC<AgentFixBannerProps> = ({
             </span>
           )}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           {agentFix?.verification_capture && onCompareCapture && (
             <button
               type="button"
@@ -81,14 +87,34 @@ export const AgentFixBanner: React.FC<AgentFixBannerProps> = ({
           >
             Re-open
           </button>
-          <button
-            type="button"
-            className="btn-approve"
-            onClick={onApprove}
-            style={{ fontSize: 11.5, padding: '4px 10px' }}
-          >
-            {approveLabel}
-          </button>
+          {onApproveAndArchive ? (
+            <>
+              <button
+                type="button"
+                onClick={onApprove}
+                style={{ fontSize: 11.5, padding: '4px 8px' }}
+              >
+                {approveOnlyLabel}
+              </button>
+              <button
+                type="button"
+                className="btn-approve"
+                onClick={onApproveAndArchive}
+                style={{ fontSize: 11.5, padding: '4px 10px' }}
+              >
+                {approveArchiveLabel}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="btn-approve"
+              onClick={onApprove}
+              style={{ fontSize: 11.5, padding: '4px 10px' }}
+            >
+              {approveLabel}
+            </button>
+          )}
         </div>
       </div>
 

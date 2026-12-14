@@ -161,15 +161,21 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
       await expect(page.getByTestId('capture-compare-side')).toBeVisible();
       await page.getByTestId('capture-compare-toggle').click();
 
-      // Open Human <-> Agent Review Queue drawer (side-by-side split), verify smoke check Passed, and Approve ✓
+      // Open Human <-> Agent Review Queue drawer (side-by-side split), verify smoke check Passed, and Approve & Archive ✓
       await page.getByTestId('topbar-review-queue-btn').click();
       await expect(page.getByTestId('review-inbox-drawer')).toBeVisible();
       await expect(page.getByTestId('inbox-col-reverify')).toBeVisible();
       await expect(page.getByTestId('inbox-col-agent')).toBeVisible();
       await expect(page.getByTestId('inbox-smoke-bar')).toContainText('Passed');
       await expect(page.getByTestId('inbox-col-reverify')).toContainText('Adjusted ledge collider inset by 2px.');
-      await page.getByTestId('inbox-col-reverify').getByRole('button', { name: 'Approve ✓' }).first().click();
+      await expect(page.getByTestId('inbox-col-reverify').getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
+      await page
+        .getByTestId('inbox-col-reverify')
+        .getByRole('button', { name: 'Approve & Archive ✓', exact: true })
+        .first()
+        .click();
       await expect(page.getByTestId('reverify-badge')).toHaveCount(0, { timeout: 8000 });
+      await expect(page.getByTestId('captures-toggle-archived-btn')).toContainText('Archived (1)', { timeout: 8000 });
 
       watcher.assertClean();
     } finally {

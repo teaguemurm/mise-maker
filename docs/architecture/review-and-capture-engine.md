@@ -53,7 +53,7 @@ flowchart LR
 - Captures are grouped into timestamped session folders (`YYYY-MM-DD_HH-MM[_label]`), validated against `SESSION_ID_RE` to block path traversal.
 - Two reserved subfolders under `docs/captures/` are excluded from session listings:
   - `_crops/` — Client-cropped PNG issue cutouts (up to 10 MB per crop).
-  - `_archive/` — Archived playtest sessions moved via `POST /api/captures/session/archive`. Archived sessions remain out of active review queues, tab badges, and MCP `review_get_queue` until explicitly restored.
+  - `_archive/` — Archived playtest captures and sessions moved via `POST /api/captures/archive` or `POST /api/captures/session/archive`. Archived items remain out of active review queues, tab badges, and MCP `review_get_queue` until explicitly restored.
 - Video clips (`.mp4`, `.webm`, `.mov`, up to 100 MB via `POST /api/captures/ingest-media`) support companion `.meta.json` files with `CaptureVideoMarker[]` (`{ t_sec, label, kind? }`) so agents know the exact timestamp and game state of a recorded bug.
 
 ### Screen-to-World Coordinate Projection

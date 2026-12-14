@@ -66,7 +66,7 @@ Session-organized playtest media inbox for `docs/captures/`:
 - **Configurable Playtest Hotkeys:** Defaults to `\` (silent snap) and `F10` (pause + snap), stored in `studio.config.json` via `PUT /api/config/capture`.
 - **Drag-to-Crop & World Projection:** Drag a marquee over any rendering, hitbox, or UI bug. Mise Maker saves a cutout PNG under `docs/captures/_crops/<id>.png` (`POST /api/captures/crop`) and, when `.meta.json` contains `camera` + `viewport` data, projects the 2D crop rectangle back into **game world coordinates** (`world_pos`) and nearby entities.
 - **Video Clips & Timeline Markers:** Scrub playtest clips with `CaptureVideoMarker` timestamps (`t_sec`, `label`, `kind`) and annotate specific moments.
-- **Sessions, Archiving & Before/After Verification:** Organize captures into timestamped sessions (`docs/captures/<session>/`), archive old sessions into `_archive/`, and compare pre-fix vs. post-fix captures side-by-side or with an interactive **Before / After Swipe Slider**.
+- **Sessions, Archiving & Before/After Verification:** Organize captures into timestamped sessions (`docs/captures/<session>/`), archive individual captures (including one-click **Approve & Archive**) or whole sessions into `_archive/`, and compare pre-fix vs. post-fix captures side-by-side or with an interactive **Before / After Swipe Slider**.
 
 ---
 

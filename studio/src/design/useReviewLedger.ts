@@ -161,8 +161,9 @@ export interface ReviewLedgerApi {
     cropPngBase64?: string;
   }) => Promise<CaptureAnnotation | null>;
   removeCaptureAnnotation: (rel: string, id: string) => Promise<void>;
+  archiveCapture: (rel: string, archived?: boolean) => Promise<string | null>;
   setToolFeedback: (text: string) => Promise<void>;
-  approveInboxItem: (item: InboxItem) => Promise<void>;
+  approveInboxItem: (item: InboxItem, opts?: { archive?: boolean }) => Promise<void>;
   reopenInboxItem: (item: InboxItem) => Promise<void>;
   dismissInboxItem: (item: InboxItem) => Promise<void>;
   buildReviewPromptMarkdown: () => string;
@@ -539,6 +540,20 @@ export function useReviewLedger(): ReviewLedgerApi {
     }
   }, []);
 
+  const archiveCapture = useCallback(async (rel: string, archived = true): Promise<string | null> => {
+    const resp = await fetch('/api/captures/archive', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rel, archived }),
+    });
+    if (resp.ok) {
+      const data = (await resp.json()) as { rel?: string; ledger?: ReviewLedger };
+      if (data.ledger) setLedger(data.ledger);
+      return data.rel ?? null;
+    }
+    return null;
+  }, []);
+
   const setLevelEntityVerdict = useCallback(
     async (payload: { key: string; status?: ReviewStatus; tags?: string[]; note?: string }) => {
       const resp = await fetch('/api/ledger/level-entity', {
@@ -848,7 +863,7 @@ export function useReviewLedger(): ReviewLedgerApi {
   }, [items, ledger]);
 
   const approveInboxItem = useCallback(
-    async (item: InboxItem) => {
+    async (item: InboxItem, opts?: { archive?: boolean }) => {
       if (item.section === 'assets') {
         await setAssetVerdict({ key: item.key, status: 'approved' });
       } else if (item.section === 'data_reviews') {
@@ -871,11 +886,17 @@ export function useReviewLedger(): ReviewLedgerApi {
         await setCustomVerdict(item.customTabId, { key: item.key, status: 'approved' });
       } else if (item.section === 'capture_reviews') {
         await setCaptureVerdict({ rel: item.key, status: 'approved' });
+        if (opts?.archive && !item.key.startsWith('_archive/')) {
+          await archiveCapture(item.key, true);
+        }
       } else if (item.section === 'capture_annotation' && item.captureRel && item.annotation) {
         await saveCaptureAnnotation({
           rel: item.captureRel,
           annotation: { ...item.annotation, status: 'resolved' },
         });
+        if (opts?.archive && !item.captureRel.startsWith('_archive/')) {
+          await archiveCapture(item.captureRel, true);
+        }
       } else if (item.section === 'general_notes' && item.generalNote) {
         await saveGeneralNote({
           id: item.generalNote.id,
@@ -898,6 +919,7 @@ export function useReviewLedger(): ReviewLedgerApi {
       setCustomVerdict,
       setCaptureVerdict,
       saveCaptureAnnotation,
+      archiveCapture,
       saveGeneralNote,
       saveLevelPin,
     ]
@@ -1080,6 +1102,7 @@ export function useReviewLedger(): ReviewLedgerApi {
     setCaptureVerdict,
     saveCaptureAnnotation,
     removeCaptureAnnotation,
+    archiveCapture,
     setToolFeedback,
     approveInboxItem,
     reopenInboxItem,

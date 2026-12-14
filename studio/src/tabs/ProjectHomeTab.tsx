@@ -157,10 +157,10 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
   const reVerifyPct = Math.min(100 - approvedPct, Math.round((reVerifyCount / gateDenominator) * 100));
   const openAgentPct = Math.min(100 - approvedPct - reVerifyPct, Math.round((openAgentCount / gateDenominator) * 100));
 
-  const handleApprove = async (item: InboxItem) => {
+  const handleApprove = async (item: InboxItem, archive = false) => {
     setBusyUid(item.uid);
     try {
-      await ledgerApi.approveInboxItem(item);
+      await ledgerApi.approveInboxItem(item, archive ? { archive: true } : undefined);
       await refresh();
     } finally {
       setBusyUid(null);
@@ -469,16 +469,38 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                           </p>
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-                          <button
-                            type="button"
-                            className="btn-approve"
-                            disabled={busyUid === item.uid}
-                            onClick={() => void handleApprove(item)}
-                            style={{ height: 28, padding: '0 10px', fontSize: 12 }}
-                          >
-                            Approve
-                          </button>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, flexWrap: 'wrap' }}>
+                          {item.section === 'capture_reviews' || item.section === 'capture_annotation' ? (
+                            <>
+                              <button
+                                type="button"
+                                className="btn-approve"
+                                disabled={busyUid === item.uid}
+                                onClick={() => void handleApprove(item, true)}
+                                style={{ height: 28, padding: '0 10px', fontSize: 12 }}
+                              >
+                                Approve &amp; Archive
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyUid === item.uid}
+                                onClick={() => void handleApprove(item, false)}
+                                style={{ height: 28, padding: '0 10px', fontSize: 12 }}
+                              >
+                                Approve
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn-approve"
+                              disabled={busyUid === item.uid}
+                              onClick={() => void handleApprove(item)}
+                              style={{ height: 28, padding: '0 10px', fontSize: 12 }}
+                            >
+                              Approve
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => navigate(item.tabId, targetKey)}

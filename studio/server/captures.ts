@@ -749,7 +749,12 @@ export function ingestPlaytestMedia(
   return { ok: true, rel, session: sessionId, mediaType, meta: savedMeta };
 }
 
-function validateCaptureRelForDelete(rel: string): { sessionDirRel: string; fileName: string } {
+function parseCaptureRel(rel: string): {
+  sessionId: string;
+  sessionDirRel: string;
+  fileName: string;
+  archived: boolean;
+} {
   if (!rel || rel.includes('\\') || rel.includes('..') || rel.startsWith('/')) {
     throw Object.assign(new Error('Invalid capture filename'), { statusCode: 400 });
   }
@@ -760,7 +765,7 @@ function validateCaptureRelForDelete(rel: string): { sessionDirRel: string; file
     if (!fileName || !CAPTURE_MEDIA_EXT_RE.test(fileName) || fileName.startsWith('.')) {
       throw Object.assign(new Error('Invalid capture filename'), { statusCode: 400 });
     }
-    return { sessionDirRel: sessionId, fileName };
+    return { sessionId, sessionDirRel: sessionId, fileName, archived: false };
   }
   if (parts.length === 3 && parts[0] === '_archive') {
     const [, sessionId, fileName] = parts;
@@ -768,7 +773,7 @@ function validateCaptureRelForDelete(rel: string): { sessionDirRel: string; file
     if (!fileName || !CAPTURE_MEDIA_EXT_RE.test(fileName) || fileName.startsWith('.')) {
       throw Object.assign(new Error('Invalid capture filename'), { statusCode: 400 });
     }
-    return { sessionDirRel: `_archive/${sessionId}`, fileName };
+    return { sessionId, sessionDirRel: `_archive/${sessionId}`, fileName, archived: true };
   }
   throw Object.assign(new Error('Invalid capture path (expected <session>/<file>.png|.mp4|.webm)'), { statusCode: 400 });
 }
@@ -778,7 +783,7 @@ export function deleteCaptureBundle(
   cache: LedgerStateCache,
   rel: string
 ): ReviewLedger {
-  const { sessionDirRel, fileName } = validateCaptureRelForDelete(rel);
+  const { sessionDirRel, fileName } = parseCaptureRel(rel);
   const fullImg = resolveSafeFile(ctx, 'capture', rel);
 
   const ledger = readLedgerSync(ctx.ledgerPath);
@@ -820,6 +825,69 @@ export function deleteCaptureBundle(
   return removeCaptureReview(ctx, cache, rel);
 }
 
+function pruneEmptyDir(dirAbs: string): void {
+  try {
+    if (fs.existsSync(dirAbs) && fs.readdirSync(dirAbs).length === 0) {
+      fs.rmdirSync(dirAbs);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function archiveCapture(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  relRaw: string,
+  archived: boolean
+): { ledger: ReviewLedger; rel: string } {
+  const parsed = parseCaptureRel(relRaw);
+  const srcPath = resolveSafeFile(ctx, 'capture', relRaw);
+  if (parsed.archived === archived) {
+    const ledger = readLedgerSync(ctx.ledgerPath);
+    cache.ledger = ledger;
+    return { ledger, rel: relRaw };
+  }
+
+  const dstSessionDirRel = archived ? `_archive/${parsed.sessionId}` : parsed.sessionId;
+  const dstRel = `${dstSessionDirRel}/${parsed.fileName}`;
+  const srcDirAbs = path.join(ctx.capturesDir, parsed.sessionDirRel);
+  const dstDirAbs = path.join(ctx.capturesDir, dstSessionDirRel);
+  const dstPath = path.join(dstDirAbs, parsed.fileName);
+
+  if (fs.existsSync(dstPath)) {
+    throw Object.assign(new Error(`Target capture already exists: ${dstRel}`), { statusCode: 409 });
+  }
+
+  fs.mkdirSync(dstDirAbs, { recursive: true });
+  fs.renameSync(srcPath, dstPath);
+
+  const stem = parsed.fileName.replace(/\.[^.]+$/, '');
+  for (const suffix of ['.meta.json', '.repro.json']) {
+    const srcSidecar = path.join(srcDirAbs, `${stem}${suffix}`);
+    if (fs.existsSync(srcSidecar)) {
+      const dstSidecar = path.join(dstDirAbs, `${stem}${suffix}`);
+      if (!fs.existsSync(dstSidecar)) {
+        fs.renameSync(srcSidecar, dstSidecar);
+      }
+    }
+  }
+
+  pruneEmptyDir(srcDirAbs);
+
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  if (ledger.capture_reviews?.[relRaw]) {
+    const entry = ledger.capture_reviews[relRaw];
+    const nextReviews: Record<string, CaptureReviewEntry> = { ...ledger.capture_reviews };
+    delete nextReviews[relRaw];
+    nextReviews[dstRel] = entry;
+    ledger.capture_reviews = nextReviews;
+    writeLedgerAtomic(ctx.ledgerPath, ledger);
+  }
+  cache.ledger = ledger;
+  return { ledger, rel: dstRel };
+}
+
 export function archiveCaptureSession(
   ctx: ResolvedStudioContext,
   cache: LedgerStateCache,
@@ -836,12 +904,22 @@ export function archiveCaptureSession(
   if (!fs.existsSync(srcDir) || !fs.statSync(srcDir).isDirectory()) {
     throw Object.assign(new Error(`Capture session not found: ${sessionId}`), { statusCode: 404 });
   }
-  if (fs.existsSync(dstDir)) {
-    throw Object.assign(new Error(`Target session folder already exists: ${sessionId}`), { statusCode: 409 });
-  }
 
-  fs.mkdirSync(path.dirname(dstDir), { recursive: true });
-  fs.renameSync(srcDir, dstDir);
+  if (fs.existsSync(dstDir)) {
+    const entries = fs.readdirSync(srcDir);
+    for (const name of entries) {
+      if (fs.existsSync(path.join(dstDir, name))) {
+        throw Object.assign(new Error(`Target capture already exists in ${sessionId}: ${name}`), { statusCode: 409 });
+      }
+    }
+    for (const name of entries) {
+      fs.renameSync(path.join(srcDir, name), path.join(dstDir, name));
+    }
+    pruneEmptyDir(srcDir);
+  } else {
+    fs.mkdirSync(path.dirname(dstDir), { recursive: true });
+    fs.renameSync(srcDir, dstDir);
+  }
 
   if (archived && activeSessionByGameDir.get(ctx.gameDir) === sessionId) {
     activeSessionByGameDir.delete(ctx.gameDir);

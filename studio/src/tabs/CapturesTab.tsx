@@ -541,6 +541,56 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     [fetchCaptures, ledgerApi, showBanner]
   );
 
+  const applyCaptureArchiveResult = useCallback(
+    async (rel: string, archived: boolean, nextRel: string | null, labelPrefix: string) => {
+      if (!nextRel) return;
+      showBanner(`${labelPrefix} ${rel.split('/').pop() || rel}`);
+      if (selectedRel === rel) {
+        setSelectedRel(archived && !showArchived ? '' : nextRel);
+      }
+      await fetchCaptures();
+    },
+    [fetchCaptures, selectedRel, showArchived, showBanner]
+  );
+
+  const handleArchiveCapture = useCallback(
+    async (rel: string, archived: boolean) => {
+      try {
+        const nextRel = await ledgerApi.archiveCapture(rel, archived);
+        await applyCaptureArchiveResult(rel, archived, nextRel, archived ? 'Archived' : 'Restored');
+      } catch {
+        // ignore
+      }
+    },
+    [applyCaptureArchiveResult, ledgerApi]
+  );
+
+  const handleApproveAndArchiveWhole = useCallback(
+    async (rel: string) => {
+      try {
+        await ledgerApi.setCaptureVerdict({ rel, status: 'approved' });
+        const nextRel = await ledgerApi.archiveCapture(rel, true);
+        await applyCaptureArchiveResult(rel, true, nextRel, 'Approved & archived');
+      } catch {
+        // ignore
+      }
+    },
+    [applyCaptureArchiveResult, ledgerApi]
+  );
+
+  const handleApproveAndArchiveAnnotation = useCallback(
+    async (rel: string, annotation: CaptureAnnotation) => {
+      try {
+        await ledgerApi.saveCaptureAnnotation({ rel, annotation });
+        const nextRel = await ledgerApi.archiveCapture(rel, true);
+        await applyCaptureArchiveResult(rel, true, nextRel, 'Approved & archived');
+      } catch {
+        // ignore
+      }
+    },
+    [applyCaptureArchiveResult, ledgerApi]
+  );
+
   // Initial load + SSE live feed + focus refresh
   useEffect(() => {
     void fetchCaptures();
@@ -1881,11 +1931,16 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                               onSelect: () => void copyClipboardText(`docs/captures/${cap.rel}`),
                             },
                             {
+                              id: 'archive',
+                              label: cap.archived ? 'Restore from Archive' : 'Archive Capture',
+                              separatorBefore: true,
+                              onSelect: () => void handleArchiveCapture(cap.rel, !cap.archived),
+                            },
+                            {
                               id: 'delete',
                               label: 'Delete Capture',
                               confirmLabel: 'Click again to delete',
                               danger: true,
-                              separatorBefore: true,
                               onSelect: () => handleDeleteCapture(cap.rel),
                             },
                           ],
@@ -3132,14 +3187,26 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
               </button>
             </div>
           ) : (
-            <button
-              className="ghost"
-              onClick={() => setConfirmDeleteRel(selected.rel)}
-              title="Delete screenshot and its crops"
-              style={{ fontSize: 11, padding: '3px 6px', color: 'var(--text-muted)' }}
-            >
-              Delete
-            </button>
+            <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+              <button
+                type="button"
+                className="ghost"
+                data-testid="capture-archive-btn"
+                onClick={() => void handleArchiveCapture(selected.rel, !selected.archived)}
+                title={selected.archived ? 'Restore screenshot from _archive' : 'Move screenshot into _archive'}
+                style={{ fontSize: 11, padding: '3px 6px', color: 'var(--text-muted)' }}
+              >
+                {selected.archived ? 'Restore' : 'Archive'}
+              </button>
+              <button
+                className="ghost"
+                onClick={() => setConfirmDeleteRel(selected.rel)}
+                title="Delete screenshot and its crops"
+                style={{ fontSize: 11, padding: '3px 6px', color: 'var(--text-muted)' }}
+              >
+                Delete
+              </button>
+            </div>
           )}
         </div>
 
@@ -3302,6 +3369,9 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         agentFix={selected.review.agent_fix}
         compact
         onApprove={() => void setWholeStatus('approved')}
+        onApproveAndArchive={
+          !selected.archived ? () => void handleApproveAndArchiveWhole(selected.rel) : undefined
+        }
         onReopen={() => void setWholeStatus('edit')}
         onCompareCapture={(verCap) => openCompare(verCap, 'swipe')}
       />
@@ -3627,6 +3697,15 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                         rel: selected.rel,
                         annotation: mergedAnn({ status: 'resolved' }),
                       })
+                    }
+                    onApproveAndArchive={
+                      !selected.archived
+                        ? () =>
+                            void handleApproveAndArchiveAnnotation(
+                              selected.rel,
+                              mergedAnn({ status: 'resolved' })
+                            )
+                        : undefined
                     }
                     onReopen={() =>
                       void ledgerApi.saveCaptureAnnotation({

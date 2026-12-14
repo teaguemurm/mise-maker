@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
+  archiveCapture,
   archiveCaptureSession,
   clearActiveCaptureSession,
   countArchivedSessions,
@@ -209,6 +210,77 @@ test('captures preserve full Unity/custom metadata, ingest .mp4/.webm videos, an
     // 5. Delete video capture bundle cleanly
     deleteCaptureBundle(ctx, cache, vidCap.rel);
     assert.equal(listRichCaptures(ctx, readLedgerSync(ctx.ledgerPath)).length, 1);
+    clearActiveCaptureSession(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('single capture archive/restore moves media + metadata, remaps ledger, and merges with session archive', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-cap-single-arch-'));
+  try {
+    const ctx = makeCtx(dir);
+    const cache: LedgerStateCache = {
+      ledger: readLedgerSync(ctx.ledgerPath),
+      items: [],
+      waveformCache: new Map(),
+    };
+
+    const s1 = startCaptureSession(ctx, 'combat-pass');
+    const cap1 = ingestPlaytestCapture(ctx, {
+      pngBase64: TINY_PNG_BASE64,
+      namePrefix: 'shot_a',
+      meta: { level_id: 'arena', source: 'hotkey' },
+    });
+    const cap2 = ingestPlaytestCapture(ctx, {
+      pngBase64: TINY_PNG_BASE64,
+      namePrefix: 'shot_b',
+      meta: { level_id: 'arena', source: 'hotkey' },
+    });
+
+    const ledger = readLedgerSync(ctx.ledgerPath);
+    ledger.capture_reviews[cap1.rel] = {
+      status: 're-review',
+      tags: ['lighting'],
+      note: 'Check rim light',
+      annotations: [],
+      updated_at: new Date().toISOString(),
+    };
+    writeLedgerAtomic(ctx.ledgerPath, ledger);
+
+    // Archive only cap1 -> cap2 stays active, cap1 moves to _archive/<session>/ with its .meta.json
+    const archRes = archiveCapture(ctx, cache, cap1.rel, true);
+    assert.equal(archRes.rel, `_archive/${cap1.rel}`);
+    assert.equal(archRes.ledger.capture_reviews[cap1.rel], undefined);
+    assert.equal(archRes.ledger.capture_reviews[archRes.rel]?.note, 'Check rim light');
+    assert.equal(countArchivedSessions(ctx), 1);
+
+    const activeOnly = listRichCaptures(ctx, readLedgerSync(ctx.ledgerPath));
+    assert.deepEqual(
+      activeOnly.map((c) => c.rel),
+      [cap2.rel]
+    );
+
+    const allCaps = listRichCaptures(ctx, readLedgerSync(ctx.ledgerPath), { includeArchived: true });
+    const archivedCap1 = allCaps.find((c) => c.rel === archRes.rel);
+    assert.ok(archivedCap1);
+    assert.equal(archivedCap1?.archived, true);
+    assert.equal(archivedCap1?.meta?.level_id, 'arena');
+
+    // Archiving the remaining session merges cap2 into existing _archive/<session>/ without 409 conflict
+    archiveCaptureSession(ctx, cache, s1, true);
+    assert.equal(listRichCaptures(ctx, readLedgerSync(ctx.ledgerPath)).length, 0);
+    assert.equal(listRichCaptures(ctx, readLedgerSync(ctx.ledgerPath), { includeArchived: true }).length, 2);
+
+    // Restoring single capture moves cap1 back to active session while cap2 stays archived
+    const restRes = archiveCapture(ctx, cache, archRes.rel, false);
+    assert.equal(restRes.rel, cap1.rel);
+    assert.equal(
+      listRichCaptures(ctx, readLedgerSync(ctx.ledgerPath)).map((c) => c.rel).join(','),
+      cap1.rel
+    );
+    assert.equal(countArchivedSessions(ctx), 1);
+
     clearActiveCaptureSession(dir);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
