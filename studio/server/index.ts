@@ -28,7 +28,14 @@ import {
   startCaptureSession,
   summarizeCaptureSessions,
 } from './captures.ts';
-import { classifyFileTarget, getChangesSummary, getRecentGitCommits } from './changes.ts';
+import {
+  classifyFileTarget,
+  getChangesSummary,
+  getRecentGitCommits,
+  isGitWorkingTreeClean,
+  resolveAddressedCommit,
+  resolveGitCommitRef,
+} from './changes.ts';
 import { runAllowlistedCommand } from './commands.ts';
 import {
   getApiPort,
@@ -140,6 +147,8 @@ import {
   readLedgerSync,
   renameSectionReviewKey,
   rescanAssets,
+  restoreCaptureState,
+  restoreGeneralNoteState,
   updateAssetVerdict,
   updateCaptureReview,
   updateCustomSectionVerdict,
@@ -1103,7 +1112,12 @@ const server = http.createServer(async (req, res) => {
     }
     if (method === 'POST' && pathname === '/api/ledger/agent-addressed') {
       const body = (await readJsonBody(req)) as unknown as MarkAddressedPayload;
-      const out = markLedgerItemAddressed(activeCtx, cache, body);
+      const resolvedCommit =
+        body.resolvedCommit || (await resolveAddressedCommit(activeCtx.gameDir, body.commit));
+      const out = markLedgerItemAddressed(activeCtx, cache, {
+        ...body,
+        ...(resolvedCommit ? { resolvedCommit } : {}),
+      });
       const stats = mcpServer.getConnectionStats(`http://127.0.0.1:${apiPort}/mcp`);
       activityStore.record(activeCtx.gameDir, {
         kind: 'agent_fix',
@@ -1241,9 +1255,36 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ledger });
     }
     if (method === 'POST' && pathname === '/api/ledger/general-note') {
-      const body = await readJsonBody(req);
-      const out = upsertGeneralNote(activeCtx, cache, body as Parameters<typeof upsertGeneralNote>[2]);
+      const body = (await readJsonBody(req)) as Record<string, unknown>;
+      const payload = { ...body } as Parameters<typeof upsertGeneralNote>[2];
+      if (typeof body.commit === 'string' && body.commit.trim()) {
+        const resolved = await resolveGitCommitRef(activeCtx.gameDir, body.commit.trim());
+        payload.commit = resolved ?? undefined;
+      } else if (body.status === 'approved' && body.commit === undefined && typeof body.id === 'string') {
+        const existingNote = (readLedgerSync(activeCtx.ledgerPath).general_notes || []).find(
+          (n) => n.id === body.id
+        );
+        if (existingNote && !existingNote.commit) {
+          const clean = await isGitWorkingTreeClean(activeCtx.gameDir);
+          if (clean) {
+            const head = await resolveGitCommitRef(activeCtx.gameDir, 'HEAD');
+            const refIso = existingNote.created_at || existingNote.updated_at;
+            const headMs = head?.at ? Date.parse(head.at) : NaN;
+            const refMs = refIso ? Date.parse(refIso) : NaN;
+            if (head && Number.isFinite(headMs) && Number.isFinite(refMs) && headMs > refMs) {
+              payload.commit = head;
+            }
+          }
+        }
+      }
+      const out = upsertGeneralNote(activeCtx, cache, payload);
       broadcastLedgerUpdate('general_note');
+      return sendJson(res, 200, out);
+    }
+    if (method === 'POST' && pathname === '/api/ledger/general-note/restore') {
+      const body = (await readJsonBody(req)) as Parameters<typeof restoreGeneralNoteState>[2];
+      const out = restoreGeneralNoteState(activeCtx, cache, body);
+      broadcastLedgerUpdate('general_note_restored');
       return sendJson(res, 200, out);
     }
     if (method === 'DELETE' && pathname.startsWith('/api/ledger/general-note/')) {
@@ -1282,6 +1323,13 @@ const server = http.createServer(async (req, res) => {
     if (method === 'POST' && pathname === '/api/ledger/capture') {
       const body = await readJsonBody(req);
       const ledger = updateCaptureReview(activeCtx, cache, body as Parameters<typeof updateCaptureReview>[2]);
+      broadcastLedgerUpdate('capture_verdict');
+      return sendJson(res, 200, { ledger });
+    }
+    if (method === 'POST' && pathname === '/api/ledger/capture/restore') {
+      const body = (await readJsonBody(req)) as Parameters<typeof restoreCaptureState>[2];
+      const ledger = restoreCaptureState(activeCtx, cache, body);
+      broadcastLedgerUpdate('capture_restored');
       return sendJson(res, 200, { ledger });
     }
     if (method === 'POST' && pathname === '/api/ledger/capture/annotation') {
@@ -1289,9 +1337,11 @@ const server = http.createServer(async (req, res) => {
       const rel = String(body.rel || '');
       const annIn = (body.annotation || {}) as Record<string, unknown>;
       const cropPngBase64 = typeof body.cropPngBase64 === 'string' ? body.cropPngBase64 : '';
+      const clearAgentFix = body.clearAgentFix === true;
       const result = upsertCaptureAnnotation(activeCtx, cache, {
         rel,
         annotation: annIn as Parameters<typeof upsertCaptureAnnotation>[2]['annotation'],
+        clearAgentFix,
       });
       if (cropPngBase64) {
         const cropRel = saveCropPng(activeCtx, result.annotation.id, cropPngBase64);
@@ -1299,8 +1349,10 @@ const server = http.createServer(async (req, res) => {
           rel,
           annotation: { ...result.annotation, crop_image: cropRel },
         });
+        broadcastLedgerUpdate('capture_annotation');
         return sendJson(res, 200, savedWithCrop);
       }
+      broadcastLedgerUpdate('capture_annotation');
       return sendJson(res, 200, result);
     }
     if (method === 'DELETE' && pathname === '/api/ledger/capture/annotation') {
@@ -1805,7 +1857,7 @@ const server = http.createServer(async (req, res) => {
       const lastSeenAt = activityStore.getLastSeenAt(activeCtx.gameDir);
       const [changes, recentCommits] = await Promise.all([
         getChangesSummary(activeCtx, cache),
-        getRecentGitCommits(activeCtx.gameDir, 8, lastSeenAt),
+        getRecentGitCommits(activeCtx.gameDir, 25, lastSeenAt),
       ]);
       const allCaptures = listRichCaptures(activeCtx, cache.ledger, { includeArchived: false });
       const latestCaptures = allCaptures.slice(0, 3).map((cap) => {

@@ -15,7 +15,9 @@ import type {
   CaptureAnnotation,
   CaptureCropRect,
   CaptureReviewEntry,
+  FeedbackCommitRef,
   GeneralFeedbackNote,
+  GeneralFeedbackReply,
   GeneralNoteScope,
   LastVerifyStatus,
   LevelPin,
@@ -64,6 +66,22 @@ const VALID_STATUSES: Set<string> = new Set([
   're-review',
   'deferred',
 ]);
+
+function archiveAgentFix(
+  history: AgentFixMetadata[] | undefined,
+  fix: AgentFixMetadata | undefined
+): AgentFixMetadata[] | undefined {
+  const prevList = Array.isArray(history) ? history.filter((h) => Boolean(h?.summary)) : [];
+  if (!fix || !fix.summary?.trim()) {
+    return prevList.length > 0 ? prevList : undefined;
+  }
+  const tail = prevList[prevList.length - 1];
+  if (tail && tail.summary === fix.summary && tail.addressed_at === fix.addressed_at) {
+    return prevList;
+  }
+  const next = [...prevList, fix];
+  return next.slice(-10);
+}
 
 export interface LedgerStateCache {
   ledger: ReviewLedger;
@@ -263,6 +281,11 @@ export function updateAssetVerdict(
   if (payload.status !== undefined) {
     prev.status = payload.status;
     if (payload.status !== 're-review') {
+      const archivedFixes = archiveAgentFix(
+        prev.previous_agent_fixes as AgentFixMetadata[] | undefined,
+        prev.agent_fix as AgentFixMetadata | undefined
+      );
+      if (archivedFixes) prev.previous_agent_fixes = archivedFixes;
       delete prev.agent_fix;
     }
     if (payload.status === 'approved') {
@@ -502,11 +525,16 @@ export function updateSectionVerdict(
   };
   const nextStatus: ReviewStatus = payload.status ?? existing.status;
   const keepAgentFix = nextStatus === 're-review' && existing.agent_fix ? { agent_fix: existing.agent_fix } : {};
+  const prevFixes =
+    nextStatus !== 're-review' && existing.agent_fix
+      ? archiveAgentFix(existing.previous_agent_fixes, existing.agent_fix)
+      : existing.previous_agent_fixes;
   ledger[section][payload.key] = {
     status: nextStatus,
     tags: payload.tags !== undefined ? Array.from(new Set(payload.tags.filter(Boolean))).sort() : existing.tags,
     note: payload.note !== undefined ? String(payload.note) : existing.note,
     ...keepAgentFix,
+    ...(prevFixes?.length ? { previous_agent_fixes: prevFixes } : {}),
     updated_at: now,
   };
   const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
@@ -575,16 +603,24 @@ export function upsertLevelPin(
   const now = new Date().toISOString();
   const id = pin.id || `pin_${Date.now().toString(36)}`;
   const idx = ledger.level_pins.findIndex((p) => p.id === id);
+  const prevPin = idx >= 0 ? ledger.level_pins[idx] : null;
+  const nextStatus = pin.status || 'open';
+  const prevPinFixes =
+    prevPin?.agent_fix
+      ? archiveAgentFix(prevPin.previous_agent_fixes, prevPin.agent_fix)
+      : prevPin?.previous_agent_fixes;
   const nextPin: LevelPin = {
     id,
     level: pin.level,
     room_id: pin.room_id || 'unknown',
     x: Math.round(pin.x * 10) / 10,
     y: Math.round(pin.y * 10) / 10,
+    ...(typeof pin.z === 'number' ? { z: pin.z } : typeof prevPin?.z === 'number' ? { z: prevPin.z } : {}),
     elevation: pin.elevation ?? 0,
-    status: pin.status || 'open',
+    status: nextStatus,
     category: pin.category || 'layout',
     note: pin.note || '',
+    ...(prevPinFixes?.length ? { previous_agent_fixes: prevPinFixes } : {}),
     updated_at: now,
   };
   if (idx >= 0) {
@@ -675,13 +711,19 @@ export function updateCaptureReview(
   cache: LedgerStateCache,
   payload: {
     rel: string;
-    status?: ReviewStatus;
+    status?: ReviewStatus | 'open' | 'resolved';
     tags?: string[];
     note?: string;
   }
 ): ReviewLedger {
   if (!payload.rel) throw new Error('Missing capture rel');
-  if (payload.status && !VALID_STATUSES.has(payload.status)) {
+  const normalizedStatus: ReviewStatus | undefined =
+    payload.status === 'open'
+      ? 'edit'
+      : payload.status === 'resolved'
+        ? 'approved'
+        : payload.status;
+  if (normalizedStatus && !VALID_STATUSES.has(normalizedStatus)) {
     throw new Error(`Invalid status: ${payload.status}`);
   }
   const ledger = readLedgerSync(ctx.ledgerPath);
@@ -693,8 +735,8 @@ export function updateCaptureReview(
       : existing.tags || [];
   const nextNote = payload.note !== undefined ? String(payload.note) : existing.note || '';
 
-  let nextStatus: ReviewStatus = payload.status ?? existing.status;
-  if (payload.status === undefined && payload.note !== undefined) {
+  let nextStatus: ReviewStatus = normalizedStatus ?? existing.status;
+  if (normalizedStatus === undefined && payload.note !== undefined) {
     if (nextNote.trim() && existing.status === 'unreviewed') {
       nextStatus = 'edit';
     } else if (
@@ -709,6 +751,10 @@ export function updateCaptureReview(
 
   const keepAgentFix =
     nextStatus === 're-review' && existing.agent_fix ? { agent_fix: existing.agent_fix } : {};
+  const prevFixes =
+    nextStatus !== 're-review' && existing.agent_fix
+      ? archiveAgentFix(existing.previous_agent_fixes, existing.agent_fix)
+      : existing.previous_agent_fixes;
 
   ledger.capture_reviews[payload.rel] = {
     status: nextStatus,
@@ -716,6 +762,7 @@ export function updateCaptureReview(
     note: nextNote,
     annotations: Array.isArray(existing.annotations) ? existing.annotations : [],
     ...keepAgentFix,
+    ...(prevFixes?.length ? { previous_agent_fixes: prevFixes } : {}),
     updated_at: now,
   };
   const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
@@ -729,6 +776,7 @@ export function upsertCaptureAnnotation(
   payload: {
     rel: string;
     annotation: Partial<CaptureAnnotation> & { crop: CaptureCropRect };
+    clearAgentFix?: boolean;
   }
 ): { ledger: ReviewLedger; annotation: CaptureAnnotation } {
   if (!payload.rel) throw new Error('Missing capture rel');
@@ -744,6 +792,13 @@ export function upsertCaptureAnnotation(
       : `cann_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   const idx = list.findIndex((a) => a.id === id);
   const prev = idx >= 0 ? list[idx] : null;
+  const nextStatus: 'open' | 'resolved' = annIn.status ?? prev?.status ?? 'open';
+  const shouldClearFix = Boolean(payload.clearAgentFix) || nextStatus === 'resolved';
+  const keptAgentFix = !shouldClearFix && prev?.agent_fix ? prev.agent_fix : undefined;
+  const prevFixes =
+    shouldClearFix && prev?.agent_fix
+      ? archiveAgentFix(prev.previous_agent_fixes, prev.agent_fix)
+      : prev?.previous_agent_fixes;
   const nextAnn: CaptureAnnotation = {
     id,
     label: annIn.label ?? prev?.label ?? `#${list.length + 1}`,
@@ -760,12 +815,14 @@ export function upsertCaptureAnnotation(
         ? Array.from(new Set(annIn.tags.map((t) => t.trim()).filter(Boolean))).sort()
         : prev?.tags || [],
     note: annIn.note !== undefined ? String(annIn.note) : prev?.note || '',
-    status: annIn.status ?? prev?.status ?? 'open',
+    status: nextStatus,
     world_pos: annIn.world_pos !== undefined ? annIn.world_pos : (prev?.world_pos ?? null),
     nearby_entities:
       annIn.nearby_entities !== undefined ? annIn.nearby_entities : (prev?.nearby_entities || []),
     linked_pin_id:
       annIn.linked_pin_id !== undefined ? annIn.linked_pin_id : (prev?.linked_pin_id ?? null),
+    ...(keptAgentFix ? { agent_fix: keptAgentFix } : {}),
+    ...(prevFixes?.length ? { previous_agent_fixes: prevFixes } : {}),
     updated_at: now,
   };
   if (idx >= 0) {
@@ -782,6 +839,83 @@ export function upsertCaptureAnnotation(
   const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
   cache.ledger = saved;
   return { ledger: saved, annotation: nextAnn };
+}
+
+export function restoreCaptureState(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  payload: {
+    rel: string;
+    annotationId?: string;
+    whole?: {
+      status: ReviewStatus;
+      tags?: string[];
+      note?: string;
+      agent_fix?: AgentFixMetadata | null;
+      previous_agent_fixes?: AgentFixMetadata[];
+    };
+    annotation?: Omit<Partial<CaptureAnnotation>, 'agent_fix'> & {
+      status: 'open' | 'resolved';
+      agent_fix?: AgentFixMetadata | null;
+      previous_agent_fixes?: AgentFixMetadata[];
+    };
+  }
+): ReviewLedger {
+  if (!payload.rel) throw new Error('Missing capture rel');
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  const now = new Date().toISOString();
+  const existing = ledger.capture_reviews[payload.rel] || defaultCaptureReview(now);
+
+  if (payload.annotationId && payload.annotation) {
+    const list = Array.isArray(existing.annotations) ? [...existing.annotations] : [];
+    const idx = list.findIndex((a) => a.id === payload.annotationId);
+    if (idx >= 0) {
+      const prev = list[idx];
+      const nextAnn: CaptureAnnotation = {
+        ...prev,
+        ...(payload.annotation.category !== undefined ? { category: payload.annotation.category } : {}),
+        ...(payload.annotation.tags !== undefined ? { tags: payload.annotation.tags } : {}),
+        ...(payload.annotation.note !== undefined ? { note: payload.annotation.note } : {}),
+        status: payload.annotation.status,
+        updated_at: now,
+      };
+      if (payload.annotation.agent_fix) {
+        nextAnn.agent_fix = payload.annotation.agent_fix;
+      } else {
+        delete nextAnn.agent_fix;
+      }
+      if (payload.annotation.previous_agent_fixes?.length) {
+        nextAnn.previous_agent_fixes = payload.annotation.previous_agent_fixes;
+      } else {
+        delete nextAnn.previous_agent_fixes;
+      }
+      list[idx] = nextAnn;
+      ledger.capture_reviews[payload.rel] = {
+        ...existing,
+        annotations: list,
+        updated_at: now,
+      };
+    }
+  } else if (payload.whole) {
+    if (!VALID_STATUSES.has(payload.whole.status)) {
+      throw new Error(`Invalid status: ${payload.whole.status}`);
+    }
+    ledger.capture_reviews[payload.rel] = {
+      status: payload.whole.status,
+      tags: payload.whole.tags !== undefined ? payload.whole.tags : existing.tags || [],
+      note: payload.whole.note !== undefined ? payload.whole.note : existing.note || '',
+      annotations: Array.isArray(existing.annotations) ? existing.annotations : [],
+      ...(payload.whole.agent_fix ? { agent_fix: payload.whole.agent_fix } : {}),
+      ...(payload.whole.previous_agent_fixes?.length
+        ? { previous_agent_fixes: payload.whole.previous_agent_fixes }
+        : {}),
+      updated_at: now,
+    };
+  }
+
+  const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+  cache.ledger = saved;
+  return saved;
 }
 
 export function deleteCaptureAnnotation(
@@ -861,6 +995,10 @@ export function updateCustomSectionVerdict(
   };
   const nextStatus: ReviewStatus = payload.status ?? existing.status;
   const keepAgentFix = nextStatus === 're-review' && existing.agent_fix ? { agent_fix: existing.agent_fix } : {};
+  const prevFixes =
+    nextStatus !== 're-review' && existing.agent_fix
+      ? archiveAgentFix(existing.previous_agent_fixes, existing.agent_fix)
+      : existing.previous_agent_fixes;
   ledger.custom_reviews[cleanTab][payload.key] = {
     status: nextStatus,
     tags:
@@ -869,6 +1007,7 @@ export function updateCustomSectionVerdict(
         : existing.tags,
     note: payload.note !== undefined ? String(payload.note) : existing.note,
     ...keepAgentFix,
+    ...(prevFixes?.length ? { previous_agent_fixes: prevFixes } : {}),
     updated_at: now,
   };
   const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
@@ -889,6 +1028,8 @@ export function upsertGeneralNote(
     category?: string;
     note?: string;
     status?: GeneralFeedbackNote['status'];
+    replyText?: string;
+    commit?: FeedbackCommitRef | null;
   }
 ): { ledger: ReviewLedger; note: GeneralFeedbackNote } {
   const ledger = readLedgerSync(ctx.ledgerPath);
@@ -905,8 +1046,12 @@ export function upsertGeneralNote(
   }
   const scope: GeneralNoteScope =
     payload.scope && VALID_GENERAL_SCOPES.has(payload.scope) ? payload.scope : prev?.scope || 'game';
-  const status: GeneralFeedbackNote['status'] =
-    payload.status && VALID_GENERAL_NOTE_STATUSES.has(payload.status) ? payload.status : prev?.status || 'open';
+  const cleanReply = typeof payload.replyText === 'string' ? payload.replyText.trim() : '';
+  const status: GeneralFeedbackNote['status'] = cleanReply
+    ? 'open'
+    : payload.status && VALID_GENERAL_NOTE_STATUSES.has(payload.status)
+      ? payload.status
+      : prev?.status || 'open';
   const category =
     typeof payload.category === 'string' && payload.category.trim()
       ? payload.category.trim().slice(0, 48)
@@ -918,6 +1063,35 @@ export function upsertGeneralNote(
           : prev?.level_id)
       : undefined;
 
+  const keepAgentFix = status === 're-review' && prev?.agent_fix ? prev.agent_fix : undefined;
+  const prevFixes =
+    status !== 're-review' && prev?.agent_fix
+      ? archiveAgentFix(prev.previous_agent_fixes, prev.agent_fix)
+      : prev?.previous_agent_fixes;
+
+  const prevReplies: GeneralFeedbackReply[] = Array.isArray(prev?.replies) ? [...prev.replies] : [];
+  if (cleanReply) {
+    prevReplies.push({
+      id: `grep_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      author: 'human',
+      text: cleanReply,
+      at: now,
+    });
+  }
+
+  const nextCommit =
+    payload.commit === null
+      ? undefined
+      : payload.commit && payload.commit.sha
+        ? payload.commit
+        : prev?.commit;
+
+  const createdAt = prev?.created_at || prev?.updated_at || now;
+  const approvedAt =
+    status === 'approved'
+      ? prev?.approved_at || now
+      : undefined;
+
   const nextNote: GeneralFeedbackNote = {
     id,
     scope,
@@ -925,7 +1099,12 @@ export function upsertGeneralNote(
     category,
     note: text,
     status,
-    ...(status === 're-review' && prev?.agent_fix ? { agent_fix: prev.agent_fix } : {}),
+    created_at: createdAt,
+    ...(approvedAt ? { approved_at: approvedAt } : {}),
+    ...(keepAgentFix ? { agent_fix: keepAgentFix } : {}),
+    ...(prevFixes?.length ? { previous_agent_fixes: prevFixes } : {}),
+    ...(prevReplies.length > 0 ? { replies: prevReplies } : {}),
+    ...(nextCommit ? { commit: nextCommit } : {}),
     updated_at: now,
   };
 
@@ -938,6 +1117,38 @@ export function upsertGeneralNote(
   const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
   cache.ledger = saved;
   return { ledger: saved, note: nextNote };
+}
+
+export function restoreGeneralNoteState(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  payload: {
+    id: string;
+    snapshot: GeneralFeedbackNote;
+  }
+): { ledger: ReviewLedger; note: GeneralFeedbackNote } {
+  const id = String(payload.id || payload.snapshot?.id || '').trim();
+  if (!id || !payload.snapshot) {
+    throw Object.assign(new Error('Missing general note snapshot'), { statusCode: 400 });
+  }
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  const now = new Date().toISOString();
+  const list = Array.isArray(ledger.general_notes) ? [...ledger.general_notes] : [];
+  const idx = list.findIndex((n) => n.id === id);
+  const restored: GeneralFeedbackNote = {
+    ...payload.snapshot,
+    id,
+    updated_at: now,
+  };
+  if (idx >= 0) {
+    list[idx] = restored;
+  } else {
+    list.unshift(restored);
+  }
+  ledger.general_notes = list;
+  const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+  cache.ledger = saved;
+  return { ledger: saved, note: restored };
 }
 
 export function deleteGeneralNote(
@@ -1101,6 +1312,7 @@ export interface OpenReviewQueueResult {
       note: string;
       whole_frame_open: boolean;
       agent_fix?: AgentFixMetadata;
+      previous_agent_fixes?: AgentFixMetadata[];
       open_annotations: CaptureAnnotation[];
     }>;
     general_notes?: GeneralFeedbackNote[];
@@ -1260,6 +1472,9 @@ export function buildOpenReviewQueue(
         note: entry.note || '',
         whole_frame_open: wholeFrameOpen,
         agent_fix: entry.agent_fix,
+        ...(entry.previous_agent_fixes?.length
+          ? { previous_agent_fixes: entry.previous_agent_fixes }
+          : {}),
         open_annotations: actionableAnns,
       });
     }
@@ -1366,6 +1581,8 @@ export interface MarkAddressedPayload {
   tabId?: string;
   annotationId?: string;
   verificationCapture?: string;
+  commit?: string;
+  resolvedCommit?: FeedbackCommitRef;
   status?: string;
 }
 
@@ -1408,6 +1625,7 @@ export function markLedgerItemAddressed(
   const agentFix: AgentFixMetadata = {
     summary,
     ...(cleanVerificationCapture ? { verification_capture: cleanVerificationCapture } : {}),
+    ...(payload.resolvedCommit ? { commit: payload.resolvedCommit } : {}),
     addressed_at: now,
   };
 
@@ -1495,6 +1713,10 @@ export function markLedgerItemAddressed(
           { statusCode: 404 }
         );
       }
+      if (ann.agent_fix) {
+        const archived = archiveAgentFix(ann.previous_agent_fixes, ann.agent_fix);
+        if (archived) ann.previous_agent_fixes = archived;
+      }
       ann.agent_fix = agentFix;
       ann.updated_at = now;
       entry.updated_at = now;
@@ -1510,6 +1732,10 @@ export function markLedgerItemAddressed(
         entry.status === 'edit' || entry.status === 'redo' || entry.status === 'unreviewed'
           ? 're-review'
           : entry.status;
+      if (entry.agent_fix) {
+        const archived = archiveAgentFix(entry.previous_agent_fixes, entry.agent_fix);
+        if (archived) entry.previous_agent_fixes = archived;
+      }
       entry.status = nextStatus;
       entry.agent_fix = agentFix;
       entry.updated_at = now;
@@ -1520,14 +1746,25 @@ export function markLedgerItemAddressed(
     if (!note) {
       throw Object.assign(new Error(`General feedback note not found: ${key}`), { statusCode: 404 });
     }
+    if (note.agent_fix) {
+      const archived = archiveAgentFix(note.previous_agent_fixes, note.agent_fix);
+      if (archived) note.previous_agent_fixes = archived;
+    }
     note.status = 're-review';
     note.agent_fix = agentFix;
+    if (payload.resolvedCommit) {
+      note.commit = payload.resolvedCommit;
+    }
     note.updated_at = now;
     updated = { section: 'general_notes', key, status: note.status, agent_fix: agentFix };
   } else if (rawSec === 'level_pins') {
     const pin = (ledger.level_pins || []).find((p) => p.id === key);
     if (!pin) {
       throw Object.assign(new Error(`Level pin not found: ${key}`), { statusCode: 404 });
+    }
+    if (pin.agent_fix) {
+      const archived = archiveAgentFix(pin.previous_agent_fixes, pin.agent_fix);
+      if (archived) pin.previous_agent_fixes = archived;
     }
     pin.agent_fix = agentFix;
     pin.updated_at = now;

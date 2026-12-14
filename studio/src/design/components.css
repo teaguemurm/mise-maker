@@ -191,6 +191,38 @@ button.verdict-btn[data-selected='true'][data-verdict='deferred'] {
   font-weight: 600;
 }
 
+/* Capture Triage Two-State Buttons (Open / Resolve) */
+button.triage-btn {
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+button.triage-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+button.triage-btn[data-selected='true'][data-verdict='open'] {
+  background: var(--status-edit-soft);
+  border-color: var(--status-edit-border);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+button.triage-btn[data-selected='true'][data-verdict='resolved'] {
+  background: var(--status-approved-soft);
+  border-color: var(--status-approved-border);
+  color: var(--status-approved);
+  font-weight: 600;
+}
+
 /* Compact Icon Button with comfortable hit target */
 button.icon-btn {
   min-width: 28px;
@@ -421,6 +453,8 @@ button.demo-row:hover:not(:disabled) {
  * Project Home — Dailies Feed & Slim Right Index Shelf
  * ========================================================================= */
 .home-scroll {
+  width: 100%;
+  height: 100%;
   flex: 1;
   min-height: 0;
   overflow-y: auto;

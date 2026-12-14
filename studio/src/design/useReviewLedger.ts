@@ -8,9 +8,11 @@ import {
   type TabBadgeBreakdown,
 } from '../shared/reviewQueue.ts';
 import type {
+  AgentFixMetadata,
   AssetItem,
   CaptureAnnotation,
   CaptureCropRect,
+  FeedbackCommitRef,
   GeneralFeedbackNote,
   GeneralNoteScope,
   LevelPin,
@@ -145,6 +147,12 @@ export interface ReviewLedgerApi {
     category?: string;
     note?: string;
     status?: GeneralFeedbackNote['status'];
+    replyText?: string;
+    commit?: FeedbackCommitRef | string | null;
+  }) => Promise<GeneralFeedbackNote | null>;
+  restoreGeneralNoteState: (payload: {
+    id: string;
+    snapshot: GeneralFeedbackNote;
   }) => Promise<GeneralFeedbackNote | null>;
   removeGeneralNote: (noteId: string) => Promise<void>;
   saveLevelPin: (pin: Partial<LevelPin> & { level: string; x: number; y: number }) => Promise<void>;
@@ -155,10 +163,27 @@ export interface ReviewLedgerApi {
     tags?: string[];
     note?: string;
   }) => Promise<void>;
+  restoreCaptureState: (payload: {
+    rel: string;
+    annotationId?: string;
+    whole?: {
+      status: ReviewStatus;
+      tags?: string[];
+      note?: string;
+      agent_fix?: AgentFixMetadata | null;
+      previous_agent_fixes?: AgentFixMetadata[];
+    };
+    annotation?: Omit<Partial<CaptureAnnotation>, 'agent_fix'> & {
+      status: 'open' | 'resolved';
+      agent_fix?: AgentFixMetadata | null;
+      previous_agent_fixes?: AgentFixMetadata[];
+    };
+  }) => Promise<void>;
   saveCaptureAnnotation: (payload: {
     rel: string;
     annotation: Partial<CaptureAnnotation> & { crop: CaptureCropRect };
     cropPngBase64?: string;
+    clearAgentFix?: boolean;
   }) => Promise<CaptureAnnotation | null>;
   removeCaptureAnnotation: (rel: string, id: string) => Promise<void>;
   archiveCapture: (rel: string, archived?: boolean) => Promise<string | null>;
@@ -504,11 +529,42 @@ export function useReviewLedger(): ReviewLedgerApi {
     []
   );
 
+  const restoreCaptureState = useCallback(
+    async (payload: {
+      rel: string;
+      annotationId?: string;
+      whole?: {
+        status: ReviewStatus;
+        tags?: string[];
+        note?: string;
+        agent_fix?: AgentFixMetadata | null;
+        previous_agent_fixes?: AgentFixMetadata[];
+      };
+      annotation?: Omit<Partial<CaptureAnnotation>, 'agent_fix'> & {
+        status: 'open' | 'resolved';
+        agent_fix?: AgentFixMetadata | null;
+        previous_agent_fixes?: AgentFixMetadata[];
+      };
+    }) => {
+      const resp = await fetch('/api/ledger/capture/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as { ledger: ReviewLedger };
+        setLedger(data.ledger);
+      }
+    },
+    []
+  );
+
   const saveCaptureAnnotation = useCallback(
     async (payload: {
       rel: string;
       annotation: Partial<CaptureAnnotation> & { crop: CaptureCropRect };
       cropPngBase64?: string;
+      clearAgentFix?: boolean;
     }): Promise<CaptureAnnotation | null> => {
       const resp = await fetch('/api/ledger/capture/annotation', {
         method: 'POST',
@@ -606,8 +662,27 @@ export function useReviewLedger(): ReviewLedgerApi {
       category?: string;
       note?: string;
       status?: GeneralFeedbackNote['status'];
+      replyText?: string;
+      commit?: FeedbackCommitRef | string | null;
     }): Promise<GeneralFeedbackNote | null> => {
       const resp = await fetch('/api/ledger/general-note', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as { ledger: ReviewLedger; note: GeneralFeedbackNote };
+        setLedger(data.ledger);
+        return data.note;
+      }
+      return null;
+    },
+    []
+  );
+
+  const restoreGeneralNoteState = useCallback(
+    async (payload: { id: string; snapshot: GeneralFeedbackNote }): Promise<GeneralFeedbackNote | null> => {
+      const resp = await fetch('/api/ledger/general-note/restore', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -813,8 +888,10 @@ export function useReviewLedger(): ReviewLedgerApi {
         const wholeOpen = hasWholeCaptureTask(rev) && rev.status !== 're-review';
         lines.push(`- **\`docs/captures/${rel}\`**${rev.tags?.length ? ` (${rev.tags.join(', ')})` : ''}`);
         if (wholeOpen) {
+          const prevFix = rev.previous_agent_fixes?.[rev.previous_agent_fixes.length - 1];
+          const prevRef = prevFix?.summary ? ` (previous agent attempt: ${prevFix.summary})` : '';
           lines.push(
-            `  - **Whole screenshot** [**${rev.status === 'unreviewed' ? 'edit' : rev.status}**]: ${rev.note?.trim() || '(no comment)'}`
+            `  - **Whole screenshot** [**open**]: ${rev.note?.trim() || '(no comment)'}${prevRef}`
           );
         }
         for (const ann of openAnns) {
@@ -825,8 +902,10 @@ export function useReviewLedger(): ReviewLedgerApi {
             ? ` · nearby: ${ann.nearby_entities.join(', ')}`
             : '';
           const tagRef = ann.tags?.length ? ` (${ann.tags.join(', ')})` : '';
+          const prevAnnFix = ann.previous_agent_fixes?.[ann.previous_agent_fixes.length - 1];
+          const prevAnnRef = prevAnnFix?.summary ? ` · previous agent attempt: ${prevAnnFix.summary}` : '';
           lines.push(
-            `  - **Crop ${ann.label}** [${ann.category}]${tagRef}: ${ann.note.trim() || '(no comment)'} — region \`${pct}\`${cropRef}${worldRef}${entityRef}`
+            `  - **Crop ${ann.label}** [${ann.category}]${tagRef}: ${ann.note.trim() || '(no comment)'} — region \`${pct}\`${cropRef}${worldRef}${entityRef}${prevAnnRef}`
           );
         }
       }
@@ -843,6 +922,15 @@ export function useReviewLedger(): ReviewLedgerApi {
       for (const n of openGeneralNotes) {
         const scopeLabel = n.scope === 'level' && n.level_id ? ` · ${n.level_id}` : '';
         lines.push(`- \`${n.id}\` [**${n.category}${scopeLabel}**]: ${n.note.trim()}`);
+        const prevFix = n.previous_agent_fixes?.[n.previous_agent_fixes.length - 1];
+        if (prevFix?.summary) {
+          lines.push(`  - Previous agent attempt: ${prevFix.summary}`);
+        }
+        for (const rep of n.replies || []) {
+          if (rep.text?.trim()) {
+            lines.push(`  - Follow-up (${rep.author}): ${rep.text.trim()}`);
+          }
+        }
       }
       if (ledger.general_feedback?.trim()) {
         lines.push(ledger.general_feedback.trim());
@@ -953,6 +1041,7 @@ export function useReviewLedger(): ReviewLedgerApi {
         await saveCaptureAnnotation({
           rel: item.captureRel,
           annotation: { ...item.annotation, status: 'open' },
+          clearAgentFix: true,
         });
       } else if (item.section === 'general_notes' && item.generalNote) {
         await saveGeneralNote({
@@ -1096,10 +1185,12 @@ export function useReviewLedger(): ReviewLedgerApi {
     setLevelGeneralFeedback,
     setGeneralFeedback,
     saveGeneralNote,
+    restoreGeneralNoteState,
     removeGeneralNote,
     saveLevelPin,
     removeLevelPin,
     setCaptureVerdict,
+    restoreCaptureState,
     saveCaptureAnnotation,
     removeCaptureAnnotation,
     archiveCapture,

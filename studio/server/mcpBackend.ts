@@ -37,7 +37,7 @@ import type {
 } from '../src/shared/types.ts';
 import { type BrpProxyResponse, callBevyRemote } from './bevyProxy.ts';
 import { listRichCaptures, snapLiveCapture } from './captures.ts';
-import { getChangesSummary } from './changes.ts';
+import { getChangesSummary, resolveAddressedCommit } from './changes.ts';
 import { runAllowlistedCommand } from './commands.ts';
 import {
   loadStudioContextForDir,
@@ -504,7 +504,12 @@ export class InProcessSidecarBackend implements McpBackend {
 
   async markAddressed(payload: MarkAddressedPayload) {
     const ctx = this.requireCtx();
-    const { updated } = markLedgerItemAddressed(ctx, this.h.getCache(), payload);
+    const resolvedCommit =
+      payload.resolvedCommit || (await resolveAddressedCommit(ctx.gameDir, payload.commit));
+    const { updated } = markLedgerItemAddressed(ctx, this.h.getCache(), {
+      ...payload,
+      ...(resolvedCommit ? { resolvedCommit } : {}),
+    });
     this.h.broadcastLedgerUpdate?.();
     return { updated };
   }

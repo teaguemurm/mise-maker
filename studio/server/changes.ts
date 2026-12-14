@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import type { ChangesSummary, OverviewCommitSummary } from '../src/shared/types.ts';
+import type { ChangesSummary, FeedbackCommitRef, OverviewCommitSummary } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import { type LedgerStateCache, readLedgerSync } from './ledger.ts';
 
@@ -91,6 +91,66 @@ export async function getRecentGitCommits(
   } catch {
     return [];
   }
+}
+
+export async function isGitWorkingTreeClean(gameDir: string): Promise<boolean> {
+  try {
+    const out = await execFileAsync('git', ['-C', gameDir, 'status', '--porcelain'], {
+      timeout: 3000,
+    });
+    return out.stdout.trim().length === 0;
+  } catch {
+    return false;
+  }
+}
+
+export async function resolveGitCommitRef(
+  gameDir: string,
+  ref = 'HEAD'
+): Promise<FeedbackCommitRef | null> {
+  const cleanRef = String(ref || 'HEAD').trim();
+  if (!cleanRef || !/^[a-zA-Z0-9._/^~-]+$/.test(cleanRef)) {
+    return null;
+  }
+  try {
+    const out = await execFileAsync(
+      'git',
+      ['-C', gameDir, 'log', '-1', '--format=%H%x1f%h%x1f%an%x1f%aI%x1f%s', cleanRef],
+      { timeout: 3000 }
+    );
+    const line = out.stdout.trim();
+    if (!line) return null;
+    const [sha, shortSha, author, at, subject] = line.split('\x1f');
+    if (!sha || !shortSha) return null;
+    return {
+      sha,
+      shortSha,
+      subject: subject || '',
+      ...(author ? { author } : {}),
+      ...(at ? { at } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolves a git commit reference for `review_mark_addressed`:
+ * - If an explicit commit SHA/ref was supplied, resolves it directly.
+ * - Otherwise, only auto-attaches HEAD when the working tree is clean so
+ *   dirty uncommitted edits are never misattributed to an older unrelated commit.
+ */
+export async function resolveAddressedCommit(
+  gameDir: string,
+  explicitCommit?: string
+): Promise<FeedbackCommitRef | undefined> {
+  const trimmed = typeof explicitCommit === 'string' ? explicitCommit.trim() : '';
+  if (trimmed) {
+    return (await resolveGitCommitRef(gameDir, trimmed)) || undefined;
+  }
+  const clean = await isGitWorkingTreeClean(gameDir);
+  if (!clean) return undefined;
+  return (await resolveGitCommitRef(gameDir, 'HEAD')) || undefined;
 }
 
 export async function getChangesSummary(

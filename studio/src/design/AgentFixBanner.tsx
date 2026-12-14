@@ -26,9 +26,9 @@ export const AgentFixBanner: React.FC<AgentFixBannerProps> = ({
   onApproveAndArchive,
   onReopen,
   onCompareCapture,
-  approveLabel = 'Approve ✓',
+  approveLabel = 'Approve',
   approveOnlyLabel = 'Approve',
-  approveArchiveLabel = 'Approve & Archive ✓',
+  approveArchiveLabel = 'Approve & Archive',
   compact = false,
 }) => {
   const isReReview = status === 're-review' || Boolean(agentFix?.summary);

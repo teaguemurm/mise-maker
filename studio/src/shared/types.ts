@@ -85,10 +85,19 @@ export interface AssetItem {
   is_new_proposal?: boolean;
 }
 
+export interface FeedbackCommitRef {
+  sha: string;
+  shortSha: string;
+  subject: string;
+  author?: string;
+  at?: string;
+}
+
 export interface AgentFixMetadata {
   summary: string;
   verification_capture?: string;
   addressed_at: string;
+  commit?: FeedbackCommitRef;
 }
 
 export interface SimpleReviewEntry {
@@ -97,6 +106,7 @@ export interface SimpleReviewEntry {
   note: string;
   updated_at: string;
   agent_fix?: AgentFixMetadata;
+  previous_agent_fixes?: AgentFixMetadata[];
 }
 
 export interface LevelPin {
@@ -112,6 +122,7 @@ export interface LevelPin {
   note: string;
   updated_at: string;
   agent_fix?: AgentFixMetadata;
+  previous_agent_fixes?: AgentFixMetadata[];
 }
 
 export interface LiveSceneTransformPayload {
@@ -216,6 +227,7 @@ export interface CaptureAnnotation {
   linked_pin_id?: string | null;
   updated_at: string;
   agent_fix?: AgentFixMetadata;
+  previous_agent_fixes?: AgentFixMetadata[];
 }
 
 export interface CaptureReviewEntry {
@@ -225,6 +237,7 @@ export interface CaptureReviewEntry {
   annotations: CaptureAnnotation[];
   updated_at: string;
   agent_fix?: AgentFixMetadata;
+  previous_agent_fixes?: AgentFixMetadata[];
 }
 
 export interface CaptureGalleryItem {
@@ -281,6 +294,14 @@ export interface LastVerifyStatus {
 
 export type GeneralNoteScope = 'game' | 'level' | 'studio';
 
+export interface GeneralFeedbackReply {
+  id: string;
+  author: 'human' | 'agent';
+  text: string;
+  at: string;
+  commit?: FeedbackCommitRef;
+}
+
 export interface GeneralFeedbackNote {
   id: string;
   scope: GeneralNoteScope;
@@ -288,8 +309,13 @@ export interface GeneralFeedbackNote {
   category: string;
   note: string;
   status: 'open' | 're-review' | 'approved';
+  created_at?: string;
+  approved_at?: string;
   updated_at: string;
   agent_fix?: AgentFixMetadata;
+  previous_agent_fixes?: AgentFixMetadata[];
+  replies?: GeneralFeedbackReply[];
+  commit?: FeedbackCommitRef;
 }
 
 export interface ReviewLedger {

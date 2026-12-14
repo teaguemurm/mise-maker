@@ -12,10 +12,10 @@ The drawer splits open work into two explicit columns:
    - The agent's **`agent_fix.summary`** explaining what changed and how it was verified.
    - An optional **`verification_capture`** thumbnail/link for instant Before/After visual sign-off.
    - The project's latest **`last_verify`** smoke-check & parity-audit badge (green pass or red fail).
-   - One-click **Approve** (moves to `approved`) or **Send Back** (re-opens to `edit` with follow-up notes).
+   - One-click **Approve** / **Resolve** (moves to `approved`) or **Send Back** (re-opens to `edit` with follow-up notes).
 2. **Agent Queue (`edit` / `redo` / open `general_notes` / open `level_pins` / open capture tasks — Gold / Red Badges):** Every item currently waiting on the coding agent across all 16 ledger sections, complete with:
    - Inline **Add General Feedback** composer (category + note) creating first-class reviewable `general_notes` tasks.
-   - Independent task cards for both **Whole-Screenshot Feedback** and every **Cropped Region** on the same screenshot (archived sessions under `_archive/` are excluded until restored).
+   - Independent task cards for both **Whole-Screenshot Feedback** and every **Cropped Region** on the same screenshot (both formatted with `Open` / `Ready to verify` / `Resolved` capture labels; archived sessions under `_archive/` are excluded until restored).
    - Uniform bottom action rows with **Inspect** (deep-links to the exact capture, asset, or tab item) and two-click **Remove** (`Remove` → `Confirm remove`), which clears the task from the queue without deleting underlying game files or screenshots.
    - **Copy for Agent** (compiles a structured Markdown prompt for zero-MCP workflows).
 
@@ -45,7 +45,8 @@ stateDiagram-v2
 
 - **No Agent Self-Approval:** `POST /api/ledger/agent-addressed` (used by MCP `review_mark_addressed`) **never** writes `status: "approved"`. It only attaches `agent_fix` metadata and transitions items to `re-review` (or resolves spatial pins only after human sign-off).
 - **Live SSE Sync:** Every human click or agent MCP mutation broadcasts over `GET /api/ledger/events`, updating top-bar badge counts, the Home dailies feed, and active workspace `AgentFixBanner`s immediately without refreshing the page.
-- **Persistent Note History:** Asset verdicts preserve prior feedback inside `previous_notes[]` so iterative polish rounds retain context.
+- **Persistent Note & Agent Reply History:** Asset verdicts preserve prior critique inside `previous_notes[]`, and re-opening/resolving/approving captures, crops, or general feedback archives `agent_fix` into `previous_agent_fixes[]` (with one-click **Undo** in Captures, Review Queue, and **Home → General Feedback**).
+- **Persistent General Feedback & Commits (`Home → General Feedback`):** Approved general feedback notes remain browsable, searchable, and re-openable on **Home → General Feedback** with their preserved agent implementation summaries, follow-up replies, and linked git commits.
 
 ---
 

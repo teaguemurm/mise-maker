@@ -427,6 +427,9 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
                     tags: found.review.tags,
                     note: found.review.note,
                     agent_fix: found.review.agent_fix,
+                    ...(found.review.previous_agent_fixes?.length
+                      ? { previous_agent_fixes: found.review.previous_agent_fixes }
+                      : {}),
                   },
                   new Set(['status'])
                 ),
@@ -491,11 +494,12 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         tabId: { type: 'string', description: 'For custom_reviews.' },
         annotationId: { type: 'string', description: 'Crop ID for capture_reviews.' },
         verificationCapture: { type: 'string', description: 'Post-fix capture rel.' },
+        commit: { type: 'string', description: 'Optional git commit SHA that implemented this fix.' },
         items: {
           type: 'array',
           minItems: 1,
           maxItems: 25,
-          description: 'Batch array of `{ section, key, summary, tabId?, annotationId?, verificationCapture? }`.',
+          description: 'Batch array of `{ section, key, summary, tabId?, annotationId?, verificationCapture?, commit? }`.',
           items: { type: 'object' },
         },
         runVerify: { type: 'boolean', description: 'Run project smoke verify once after marking addressed.' },
@@ -554,6 +558,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
               annotationId: typeof raw?.annotationId === 'string' ? raw.annotationId : undefined,
               verificationCapture:
                 typeof raw?.verificationCapture === 'string' ? raw.verificationCapture : undefined,
+              commit: typeof raw?.commit === 'string' ? raw.commit : undefined,
             });
             updated.push({
               section,
@@ -606,6 +611,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         annotationId: typeof args.annotationId === 'string' ? args.annotationId : undefined,
         verificationCapture:
           typeof args.verificationCapture === 'string' ? args.verificationCapture : undefined,
+        commit: typeof args.commit === 'string' ? args.commit : undefined,
       });
       const verifyResult = await runSmokeVerify();
       return jsonText({ ok: true, ...res, ...(verifyResult ? { verify: verifyResult } : {}) });

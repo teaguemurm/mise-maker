@@ -50,7 +50,8 @@ Defined by `ReviewLedger` in [`studio/src/shared/types.ts`](../../studio/src/sha
 - **All 16 review sections:** Registered canonically in `LEDGER_ALL_SECTIONS` — see [Capabilities Reference](capabilities.md#review-ledger-sections-docsreview_ledgerjson).
 - **Asset metadata (`assets[key]`):** Stores `sha256`, `modality`, `status`, `tags`, `note`, `target_tier`, optional virtual `group` (e.g. `"GunSFX"`), `winner_candidate`, `previous_notes`, optional `proposal`, and `updated_at`.
 - **Verdict statuses:** `"unreviewed" | "approved" | "edit" | "redo" | "re-review" | "deferred"`.
-- **Agent fix record (`agent_fix`):** `{ summary: string, verification_capture?: string, addressed_at: string }`.
+- **Agent fix record (`agent_fix` & `previous_agent_fixes[]`):** `{ summary: string, verification_capture?: string, addressed_at: string, commit?: { sha, shortSha, subject, author?, at? } }`. When an item is re-opened, sent back, or resolved/approved, prior agent fixes archive into `previous_agent_fixes[]` instead of being discarded.
+- **Persistent General Feedback (`general_notes[]`):** Stores `created_at`, `approved_at`, `replies[]` (follow-up notes), `previous_agent_fixes[]`, and optional linked git `commit`.
 
 ---
 

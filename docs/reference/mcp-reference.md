@@ -81,7 +81,8 @@ Mark one item or batch (`items[]`, max 25) addressed (`re-review`; also moves ne
 | `tabId` | `string` | No | For custom_reviews. |
 | `annotationId` | `string` | No | Crop ID for capture_reviews. |
 | `verificationCapture` | `string` | No | Post-fix capture rel. |
-| `items` | `array` | No | Batch array of `{ section, key, summary, tabId?, annotationId?, verificationCapture? }`. |
+| `commit` | `string` | No | Optional git commit SHA that implemented this fix. |
+| `items` | `array` | No | Batch array of `{ section, key, summary, tabId?, annotationId?, verificationCapture?, commit? }`. |
 | `runVerify` | `boolean` | No | Run project smoke verify once after marking addressed. |
 
 ### `asset_propose_options`

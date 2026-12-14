@@ -1218,7 +1218,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
         </header>
 
         {/* Active Workspace */}
-        <div style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>{children}</div>
+        <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>{children}</div>
 
         {/* Collapsible Bottom Drawer (Logs or Changes) */}
         {bottomPanel === 'logs' && (

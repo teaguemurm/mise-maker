@@ -1,10 +1,42 @@
 import React, { useMemo, useState } from 'react';
 import { useProjectOverview } from '../design/useProjectOverview.ts';
-import type { InboxItem } from '../shared/reviewQueue.ts';
-import type { ProjectActivityEvent } from '../shared/types.ts';
+import { GENERAL_NOTE_CATEGORIES, type InboxItem } from '../shared/reviewQueue.ts';
+import type {
+  FeedbackCommitRef,
+  GeneralFeedbackNote,
+  OverviewCommitSummary,
+  ProjectActivityEvent,
+} from '../shared/types.ts';
 import { resolveActiveTabs, type StudioTabContext } from './registry.ts';
 
 type ActivityFilter = 'all' | 'agent' | 'files' | 'checks';
+type HomeSubView = 'overview' | 'feedback';
+type FeedbackStatusFilter = 'all' | 'open' | 're-review' | 'approved';
+
+function findSuggestedCommitForNote(
+  note: GeneralFeedbackNote,
+  commits: OverviewCommitSummary[]
+): FeedbackCommitRef | null {
+  if (note.commit || commits.length === 0) return null;
+  const startIso = note.created_at || note.updated_at;
+  const endIso = note.approved_at || note.agent_fix?.addressed_at || note.updated_at;
+  const startMs = Date.parse(startIso || '');
+  const endMs = Date.parse(endIso || '');
+  if (!Number.isFinite(startMs)) return null;
+  const windowEnd = (Number.isFinite(endMs) ? Math.max(startMs, endMs) : startMs) + 30 * 60 * 1000;
+  const match = commits.find((c) => {
+    const cMs = Date.parse(c.at || '');
+    return Number.isFinite(cMs) && cMs >= startMs - 60 * 1000 && cMs <= windowEnd;
+  });
+  if (!match) return null;
+  return {
+    sha: match.sha,
+    shortSha: match.shortSha,
+    subject: match.subject,
+    author: match.author,
+    at: match.at,
+  };
+}
 
 const TAB_LABELS: Record<string, string> = {
   assets: 'Assets',
@@ -73,7 +105,21 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
   onSelectTab,
   onNavigate,
 }) => {
+  const [homeView, setHomeView] = useState<HomeSubView>('overview');
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>('all');
+  const [feedbackFilter, setFeedbackFilter] = useState<FeedbackStatusFilter>('all');
+  const [feedbackSearch, setFeedbackSearch] = useState('');
+  const [newNoteCategory, setNewNoteCategory] = useState<string>(GENERAL_NOTE_CATEGORIES[0]);
+  const [newNoteDraft, setNewNoteDraft] = useState('');
+  const [addingNote, setAddingNote] = useState(false);
+  const [replyingNoteId, setReplyingNoteId] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState('');
+  const [linkingCommitNoteId, setLinkingCommitNoteId] = useState<string | null>(null);
+  const [confirmRemoveNoteId, setConfirmRemoveNoteId] = useState<string | null>(null);
+  const [feedbackUndo, setFeedbackUndo] = useState<{
+    label: string;
+    snapshot: GeneralFeedbackNote;
+  } | null>(null);
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [runningSmoke, setRunningSmoke] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
@@ -145,6 +191,121 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
   const totalFilesModified = overview?.changes.files.length || 0;
   const latestCapture = overview?.latestCaptures[0] || null;
   const lastVerify = ledger.last_verify;
+
+  const allGeneralNotes = useMemo(
+    () => (Array.isArray(ledger.general_notes) ? ledger.general_notes.filter(Boolean) : []),
+    [ledger.general_notes]
+  );
+  const feedbackCounts = useMemo(
+    () => ({
+      all: allGeneralNotes.length,
+      open: allGeneralNotes.filter((n) => n.status === 'open' && !n.agent_fix?.summary).length,
+      reReview: allGeneralNotes.filter(
+        (n) => n.status !== 'approved' && (n.status === 're-review' || Boolean(n.agent_fix?.summary))
+      ).length,
+      approved: allGeneralNotes.filter((n) => n.status === 'approved').length,
+    }),
+    [allGeneralNotes]
+  );
+  const filteredGeneralNotes = useMemo(() => {
+    const q = feedbackSearch.trim().toLowerCase();
+    return allGeneralNotes.filter((n) => {
+      const isReReview = n.status !== 'approved' && (n.status === 're-review' || Boolean(n.agent_fix?.summary));
+      if (feedbackFilter === 'open' && (n.status !== 'open' || isReReview)) return false;
+      if (feedbackFilter === 're-review' && !isReReview) return false;
+      if (feedbackFilter === 'approved' && n.status !== 'approved') return false;
+      if (!q) return true;
+      const hay = [
+        n.category,
+        n.note,
+        n.agent_fix?.summary || '',
+        ...(n.previous_agent_fixes || []).map((f) => `${f.summary} ${f.commit?.shortSha || ''} ${f.commit?.subject || ''}`),
+        ...(n.replies || []).map((r) => r.text),
+        n.commit ? `${n.commit.sha} ${n.commit.shortSha} ${n.commit.subject}` : '',
+      ]
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [allGeneralNotes, feedbackFilter, feedbackSearch]);
+
+  const handleAddFeedbackNote = async () => {
+    const text = newNoteDraft.trim();
+    if (!text || addingNote) return;
+    setAddingNote(true);
+    try {
+      const created = await ledgerApi.saveGeneralNote({
+        scope: 'game',
+        category: newNoteCategory,
+        note: text,
+        status: 'open',
+      });
+      if (created) {
+        setNewNoteDraft('');
+      }
+    } finally {
+      setAddingNote(false);
+    }
+  };
+
+  const handleNoteStatusChange = async (
+    note: GeneralFeedbackNote,
+    nextStatus: 'open' | 'approved',
+    label: string
+  ) => {
+    setBusyUid(note.id);
+    const snap: GeneralFeedbackNote = JSON.parse(JSON.stringify(note));
+    try {
+      await ledgerApi.saveGeneralNote({ id: note.id, status: nextStatus });
+      setFeedbackUndo({ label, snapshot: snap });
+      await refresh();
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  const handleSubmitNoteReply = async (note: GeneralFeedbackNote) => {
+    const text = replyDraft.trim();
+    if (!text) return;
+    setBusyUid(note.id);
+    const snap: GeneralFeedbackNote = JSON.parse(JSON.stringify(note));
+    try {
+      await ledgerApi.saveGeneralNote({ id: note.id, replyText: text });
+      setFeedbackUndo({ label: 'Added follow-up reply and re-opened note', snapshot: snap });
+      setReplyingNoteId(null);
+      setReplyDraft('');
+      await refresh();
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  const handleUndoFeedbackNote = async () => {
+    if (!feedbackUndo) return;
+    const snap = feedbackUndo.snapshot;
+    setFeedbackUndo(null);
+    await ledgerApi.restoreGeneralNoteState({ id: snap.id, snapshot: snap });
+    await refresh();
+  };
+
+  const handleLinkNoteCommit = async (note: GeneralFeedbackNote, commit: FeedbackCommitRef | null) => {
+    setBusyUid(note.id);
+    try {
+      await ledgerApi.saveGeneralNote({ id: note.id, commit });
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  const handleRemoveFeedbackNote = async (noteId: string) => {
+    setBusyUid(noteId);
+    try {
+      await ledgerApi.removeGeneralNote(noteId);
+      setConfirmRemoveNoteId((cur) => (cur === noteId ? null : cur));
+    } finally {
+      setBusyUid(null);
+    }
+  };
 
   // Human Quality Gate progress math
   const assetsTotal = overview?.counts.assetsTotal ?? ledgerApi.items.length;
@@ -300,7 +461,36 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
               </span>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, flexWrap: 'wrap' }}>
+              <div className="seg-track" role="tablist" aria-label="Home workspace view">
+                <button
+                  type="button"
+                  role="tab"
+                  data-testid="home-subtab-overview"
+                  aria-selected={homeView === 'overview'}
+                  className="seg-btn"
+                  data-active={homeView === 'overview' ? 'true' : 'false'}
+                  onClick={() => setHomeView('overview')}
+                >
+                  Overview
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  data-testid="home-subtab-feedback"
+                  aria-selected={homeView === 'feedback'}
+                  className="seg-btn"
+                  data-active={homeView === 'feedback' ? 'true' : 'false'}
+                  onClick={() => setHomeView('feedback')}
+                >
+                  General Feedback
+                  {feedbackCounts.all > 0 && (
+                    <span className="num" style={{ marginLeft: 5, color: 'var(--text-tertiary)' }}>
+                      {feedbackCounts.all}
+                    </span>
+                  )}
+                </button>
+              </div>
               <button
                 type="button"
                 data-testid="home-smoke-btn"
@@ -374,7 +564,600 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
           </div>
         </header>
 
-        {/* Editorial Dailies Column + Slim Right Index Shelf */}
+        {homeView === 'feedback' ? (
+          <div data-testid="home-feedback-view" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            {/* Quick-Add Composer */}
+            <div
+              data-testid="home-feedback-composer"
+              style={{
+                padding: 14,
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--bg-panel)',
+                border: '1px solid var(--border-subtle)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span className="section-heading">Add General Feedback</span>
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  Kept permanently with agent replies and linked commits
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <select
+                  data-testid="home-feedback-category"
+                  aria-label="General feedback category"
+                  value={newNoteCategory}
+                  onChange={(e) => setNewNoteCategory(e.target.value)}
+                  style={{ width: 120, flexShrink: 0, fontSize: 12, padding: '5px 24px 5px 8px' }}
+                >
+                  {GENERAL_NOTE_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  data-testid="home-feedback-input"
+                  value={newNoteDraft}
+                  onChange={(e) => setNewNoteDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      void handleAddFeedbackNote();
+                    }
+                  }}
+                  placeholder="Describe a gameplay change, UI tweak, or bug for the agent…"
+                  style={{ flex: 1, minWidth: 220, fontSize: 12, padding: '6px 9px' }}
+                />
+                <button
+                  type="button"
+                  data-testid="home-feedback-add-btn"
+                  className="primary"
+                  disabled={!newNoteDraft.trim() || addingNote}
+                  onClick={() => void handleAddFeedbackNote()}
+                  style={{ height: 30, padding: '0 12px', fontSize: 12, flexShrink: 0 }}
+                >
+                  {addingNote ? 'Adding…' : 'Add'}
+                </button>
+              </div>
+            </div>
+
+            {/* Inline Undo Bar */}
+            {feedbackUndo && (
+              <div
+                data-testid="home-feedback-undo-bar"
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-strong)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                }}
+              >
+                <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{feedbackUndo.label}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    data-testid="home-feedback-undo-btn"
+                    onClick={() => void handleUndoFeedbackNote()}
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                      padding: '3px 10px',
+                      background: 'var(--accent-soft)',
+                      borderColor: 'var(--accent-border)',
+                      color: 'var(--accent-text)',
+                    }}
+                  >
+                    Undo
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost"
+                    aria-label="Dismiss undo notice"
+                    onClick={() => setFeedbackUndo(null)}
+                    style={{ fontSize: 11, padding: '2px 5px', color: 'var(--text-muted)' }}
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Filter & Search Bar */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <div className="seg-track" role="tablist" aria-label="Filter general feedback">
+                {(
+                  [
+                    ['all', `All (${feedbackCounts.all})`],
+                    ['open', `Open (${feedbackCounts.open})`],
+                    ['re-review', `Ready to verify (${feedbackCounts.reReview})`],
+                    ['approved', `Approved (${feedbackCounts.approved})`],
+                  ] as Array<[FeedbackStatusFilter, string]>
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    data-testid={`home-feedback-filter-${id}`}
+                    aria-selected={feedbackFilter === id}
+                    className="seg-btn"
+                    data-active={feedbackFilter === id ? 'true' : 'false'}
+                    onClick={() => setFeedbackFilter(id)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <input
+                type="search"
+                data-testid="home-feedback-search"
+                value={feedbackSearch}
+                onChange={(e) => setFeedbackSearch(e.target.value)}
+                placeholder="Search feedback, agent replies, or commits…"
+                style={{ width: 260, maxWidth: '100%', fontSize: 12, padding: '5px 9px' }}
+              />
+            </div>
+
+            {/* Persistent Feedback Cards */}
+            {filteredGeneralNotes.length === 0 ? (
+              <div
+                style={{
+                  padding: '22px 16px',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-panel)',
+                  border: '1px dashed var(--border-strong)',
+                  fontSize: 12.5,
+                  color: 'var(--text-tertiary)',
+                  lineHeight: 1.5,
+                }}
+              >
+                {allGeneralNotes.length === 0
+                  ? 'No general feedback recorded yet. Add a note above or in the Review Queue to start tracking work and commits.'
+                  : 'No feedback notes match the current filter.'}
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {filteredGeneralNotes.map((note) => {
+                  const isReReview =
+                    note.status !== 'approved' && (note.status === 're-review' || Boolean(note.agent_fix?.summary));
+                  const statusPillClass =
+                    note.status === 'approved'
+                      ? 'pill-approved'
+                      : isReReview
+                        ? 'pill-re-review'
+                        : 'pill-edit';
+                  const statusLabel =
+                    note.status === 'approved'
+                      ? 'Approved'
+                      : isReReview
+                        ? 'Ready to verify'
+                        : 'Open';
+                  const suggestedCommit = findSuggestedCommitForNote(note, commits);
+                  const busy = busyUid === note.id;
+                  const confirmingRemove = confirmRemoveNoteId === note.id;
+                  const isReplying = replyingNoteId === note.id;
+
+                  return (
+                    <div
+                      key={note.id}
+                      data-testid={`home-feedback-card-${note.id}`}
+                      style={{
+                        padding: 14,
+                        borderRadius: 'var(--radius-md)',
+                        background: 'var(--bg-elevated)',
+                        boxShadow: 'var(--shadow-card)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 10,
+                      }}
+                    >
+                      {/* Header: Category, Status, Commit Link, Time */}
+                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                          <span className="badge-neutral">{note.category || 'Gameplay'}</span>
+                          <span className={`pill ${statusPillClass}`}>{statusLabel}</span>
+                          {note.scope === 'level' && note.level_id && (
+                            <span className="badge-neutral mono">{note.level_id}</span>
+                          )}
+                          {note.commit ? (
+                            <span
+                              data-testid={`home-feedback-commit-${note.id}`}
+                              className="badge-neutral mono"
+                              title={`${note.commit.sha}${note.commit.subject ? ` — ${note.commit.subject}` : ''}`}
+                              style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis' }}
+                            >
+                              <span>
+                                {note.commit.shortSha}
+                                {note.commit.subject ? ` · ${note.commit.subject}` : ''}
+                              </span>
+                              <button
+                                type="button"
+                                className="ghost"
+                                disabled={busy}
+                                aria-label="Unlink commit"
+                                title="Unlink commit"
+                                onClick={() => void handleLinkNoteCommit(note, null)}
+                                style={{ padding: '0 2px', marginLeft: 2, fontSize: 10, color: 'var(--text-muted)' }}
+                              >
+                                ✕
+                              </button>
+                            </span>
+                          ) : note.status === 'approved' || isReReview ? (
+                            <>
+                              {suggestedCommit && (
+                                <button
+                                  type="button"
+                                  className="ghost"
+                                  data-testid={`home-feedback-suggest-commit-${note.id}`}
+                                  disabled={busy}
+                                  onClick={() => void handleLinkNoteCommit(note, suggestedCommit)}
+                                  title={`Pin commit ${suggestedCommit.shortSha}: ${suggestedCommit.subject}`}
+                                  style={{
+                                    fontSize: 11,
+                                    padding: '2px 7px',
+                                    border: '1px solid var(--border-subtle)',
+                                    color: 'var(--text-secondary)',
+                                  }}
+                                >
+                                  <span className="mono">{suggestedCommit.shortSha}</span> · Pin suggested
+                                </button>
+                              )}
+                              {commits.length > 0 &&
+                                (linkingCommitNoteId === note.id ? (
+                                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                    <select
+                                      autoFocus
+                                      data-testid={`home-feedback-link-commit-${note.id}`}
+                                      aria-label="Link git commit"
+                                      disabled={busy}
+                                      value=""
+                                      onBlur={() => setLinkingCommitNoteId(null)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Escape') setLinkingCommitNoteId(null);
+                                      }}
+                                      onChange={(e) => {
+                                        const picked = commits.find((c) => c.sha === e.target.value);
+                                        setLinkingCommitNoteId(null);
+                                        if (!picked) return;
+                                        void handleLinkNoteCommit(note, {
+                                          sha: picked.sha,
+                                          shortSha: picked.shortSha,
+                                          subject: picked.subject,
+                                          author: picked.author,
+                                          at: picked.at,
+                                        });
+                                      }}
+                                      style={{
+                                        fontSize: 11,
+                                        padding: '2px 22px 2px 7px',
+                                        color: 'var(--text-primary)',
+                                        maxWidth: 210,
+                                      }}
+                                    >
+                                      <option value="">Choose commit…</option>
+                                      {commits.map((c) => (
+                                        <option key={c.sha} value={c.sha}>
+                                          {c.shortSha} — {c.subject.slice(0, 48)}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <button
+                                      type="button"
+                                      className="ghost"
+                                      onMouseDown={(e) => e.preventDefault()}
+                                      onClick={() => setLinkingCommitNoteId(null)}
+                                      style={{ fontSize: 10.5, padding: '1px 5px', color: 'var(--text-muted)' }}
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="ghost"
+                                    data-testid={`home-feedback-link-commit-btn-${note.id}`}
+                                    disabled={busy}
+                                    onClick={() => setLinkingCommitNoteId(note.id)}
+                                    style={{
+                                      fontSize: 11,
+                                      padding: '2px 6px',
+                                      color: 'var(--text-muted)',
+                                    }}
+                                  >
+                                    + Link commit
+                                  </button>
+                                ))}
+                            </>
+                          ) : null}
+                        </div>
+                        <span style={{ fontSize: 11, color: 'var(--text-muted)', flexShrink: 0 }}>
+                          {note.status === 'approved' && note.approved_at
+                            ? `Approved ${formatRelativeTime(note.approved_at)}`
+                            : formatRelativeTime(note.created_at || note.updated_at)}
+                        </span>
+                      </div>
+
+                      {/* Original Request */}
+                      <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-primary)', lineHeight: 1.5 }}>
+                        {note.note}
+                      </div>
+
+                      {/* Active Ready to Verify Agent Fix */}
+                      {isReReview && note.agent_fix?.summary && (
+                        <div
+                          style={{
+                            padding: '9px 11px',
+                            borderRadius: 'var(--radius-sm)',
+                            background: 'var(--accent-cyan-soft)',
+                            border: '1px solid var(--accent-cyan-border)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 8,
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <span className="pill pill-re-review">Ready to verify</span>
+                              {note.agent_fix.addressed_at && (
+                                <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-tertiary)' }}>
+                                  {formatRelativeTime(note.agent_fix.addressed_at)}
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <button
+                                type="button"
+                                className="ghost"
+                                disabled={busy}
+                                onClick={() =>
+                                  void handleNoteStatusChange(
+                                    note,
+                                    'open',
+                                    'Sent back to Agent Queue — previous agent reply preserved'
+                                  )
+                                }
+                                style={{ fontSize: 11.5, padding: '3px 8px', color: 'var(--accent-text)' }}
+                              >
+                                Send back
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-approve"
+                                disabled={busy}
+                                onClick={() =>
+                                  void handleNoteStatusChange(
+                                    note,
+                                    'approved',
+                                    'Approved feedback note (kept in history)'
+                                  )
+                                }
+                                style={{ fontSize: 11.5, padding: '3px 10px' }}
+                              >
+                                Approve
+                              </button>
+                            </div>
+                          </div>
+                          <div style={{ fontSize: 12, color: 'var(--text-primary)', lineHeight: 1.5 }}>
+                            <strong style={{ color: 'var(--accent-cyan)', fontSize: 11.5 }}>Agent fix: </strong>
+                            {note.agent_fix.summary}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Preserved Agent Implementation / Previous Agent Replies */}
+                      {note.previous_agent_fixes && note.previous_agent_fixes.length > 0 && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          {note.previous_agent_fixes.map((fx, idx) => (
+                            <div
+                              key={`${fx.addressed_at}-${idx}`}
+                              data-testid={`home-feedback-prev-fix-${note.id}-${idx}`}
+                              style={{
+                                padding: '8px 10px',
+                                borderRadius: 'var(--radius-sm)',
+                                background: 'var(--bg-input)',
+                                border: '1px solid var(--border-subtle)',
+                                borderLeft: '2px solid var(--accent-cyan-border)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 4,
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                                <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                                  {note.status === 'approved' ? 'Agent implementation' : 'Previous agent reply'}
+                                </span>
+                                <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                                  {fx.commit ? `${fx.commit.shortSha} · ` : ''}
+                                  {formatRelativeTime(fx.addressed_at)}
+                                </span>
+                              </div>
+                              <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                                {fx.summary}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Human Follow-up Replies */}
+                      {note.replies && note.replies.length > 0 && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          {note.replies.map((rep) => (
+                            <div
+                              key={rep.id}
+                              style={{
+                                padding: '7px 10px',
+                                borderRadius: 'var(--radius-sm)',
+                                background: 'var(--bg-panel)',
+                                border: '1px solid var(--border-subtle)',
+                                borderLeft: '2px solid var(--accent-border)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 3,
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                                <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--accent-text)' }}>
+                                  Follow-up note
+                                </span>
+                                <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                                  {formatRelativeTime(rep.at)}
+                                </span>
+                              </div>
+                              <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                                {rep.text}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Inline Reply Composer */}
+                      {isReplying && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 2 }}>
+                          <textarea
+                            rows={2}
+                            autoFocus
+                            data-testid={`home-feedback-reply-input-${note.id}`}
+                            value={replyDraft}
+                            onChange={(e) => setReplyDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleSubmitNoteReply(note);
+                              } else if (e.key === 'Escape') {
+                                setReplyingNoteId(null);
+                                setReplyDraft('');
+                              }
+                            }}
+                            placeholder="Write a follow-up note (moves this item back to Open for the agent)…"
+                            style={{ width: '100%', fontSize: 12, resize: 'vertical' }}
+                          />
+                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+                            <button
+                              type="button"
+                              className="ghost"
+                              onClick={() => {
+                                setReplyingNoteId(null);
+                                setReplyDraft('');
+                              }}
+                              style={{ fontSize: 11.5, padding: '4px 9px' }}
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              className="primary"
+                              data-testid={`home-feedback-reply-submit-${note.id}`}
+                              disabled={!replyDraft.trim() || busy}
+                              onClick={() => void handleSubmitNoteReply(note)}
+                              style={{ fontSize: 11.5, padding: '4px 10px' }}
+                            >
+                              Reply &amp; Re-open
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Footer Actions */}
+                      <div className="review-card-actions">
+                        {confirmingRemove ? (
+                          <>
+                            <button
+                              type="button"
+                              className="ghost"
+                              disabled={busy}
+                              onClick={() => setConfirmRemoveNoteId(null)}
+                              style={{ fontSize: 11.5, padding: '4px 9px' }}
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-danger"
+                              disabled={busy}
+                              onClick={() => void handleRemoveFeedbackNote(note.id)}
+                              style={{ fontSize: 11.5, padding: '4px 10px' }}
+                            >
+                              Confirm remove
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            {note.status === 'approved' && (
+                              <button
+                                type="button"
+                                className="ghost"
+                                data-testid={`home-feedback-reopen-${note.id}`}
+                                disabled={busy}
+                                onClick={() =>
+                                  void handleNoteStatusChange(note, 'open', 'Re-opened feedback note')
+                                }
+                                style={{ fontSize: 11.5, padding: '4px 9px' }}
+                              >
+                                Re-open
+                              </button>
+                            )}
+                            {!isReplying && (
+                              <button
+                                type="button"
+                                className="ghost"
+                                data-testid={`home-feedback-reply-btn-${note.id}`}
+                                disabled={busy}
+                                onClick={() => {
+                                  setReplyingNoteId(note.id);
+                                  setReplyDraft('');
+                                }}
+                                style={{ fontSize: 11.5, padding: '4px 9px', color: 'var(--accent-text)' }}
+                              >
+                                {note.status === 'approved' ? 'Reply & Re-open' : 'Reply'}
+                              </button>
+                            )}
+                            {note.status === 'open' && !isReReview && (
+                              <button
+                                type="button"
+                                className="ghost"
+                                disabled={busy}
+                                onClick={() =>
+                                  void handleNoteStatusChange(
+                                    note,
+                                    'approved',
+                                    'Approved feedback note (kept in history)'
+                                  )
+                                }
+                                style={{ fontSize: 11.5, padding: '4px 9px', color: 'var(--status-approved)' }}
+                              >
+                                Approve
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="btn-remove-ghost"
+                              disabled={busy}
+                              onClick={() => setConfirmRemoveNoteId(note.id)}
+                              style={{ fontSize: 11.5, padding: '4px 9px' }}
+                            >
+                              Remove
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : (
         <div className="home-feed-grid">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 32, minWidth: 0 }}>
             {/* 1. Ready to Verify */}
@@ -479,7 +1262,7 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                                 onClick={() => void handleApprove(item, true)}
                                 style={{ height: 28, padding: '0 10px', fontSize: 12 }}
                               >
-                                Approve &amp; Archive
+                                Resolve &amp; Archive
                               </button>
                               <button
                                 type="button"
@@ -487,7 +1270,7 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                                 onClick={() => void handleApprove(item, false)}
                                 style={{ height: 28, padding: '0 10px', fontSize: 12 }}
                               >
-                                Approve
+                                Resolve
                               </button>
                             </>
                           ) : (
@@ -503,7 +1286,13 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                           )}
                           <button
                             type="button"
-                            onClick={() => navigate(item.tabId, targetKey)}
+                            onClick={() => {
+                              if (item.section === 'general_notes') {
+                                setHomeView('feedback');
+                              } else {
+                                navigate(item.tabId, targetKey);
+                              }
+                            }}
                             style={{ height: 28, padding: '0 10px', fontSize: 12 }}
                           >
                             Inspect
@@ -1060,6 +1849,7 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
             ))}
           </aside>
         </div>
+        )}
       </div>
     </div>
   );

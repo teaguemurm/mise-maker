@@ -7,13 +7,15 @@ import { Lightbox } from '../design/Lightbox.tsx';
 import { PopoverMenu } from '../design/PopoverMenu.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { useHotkeys } from '../design/useHotkeys.ts';
-import { formatReviewStatus } from '../shared/reviewLabels.ts';
+import { formatCaptureStatus } from '../shared/reviewLabels.ts';
 import { hasWholeCaptureTask } from '../shared/reviewQueue.ts';
 import type {
+  AgentFixMetadata,
   CaptureAnnotation,
   CaptureCropRect,
   CaptureGalleryItem,
   CaptureMeta,
+  CaptureReviewEntry,
   CaptureSessionSummary,
   CaptureWatchStatus,
   ReviewStatus,
@@ -69,9 +71,11 @@ function deriveEffectiveCaptureStatus(cap: CaptureGalleryItem): ReviewStatus {
   if (cap.review.status === 're-review') return 're-review';
   const openAnns = (cap.review.annotations || []).filter((a) => a.status === 'open');
   if (openAnns.some((a) => Boolean(a.agent_fix?.summary))) return 're-review';
-  if (cap.review.status === 'redo') return 'redo';
-  if (hasWholeCaptureTask(cap.review) || openAnns.length > 0) return 'edit';
-  return cap.review.status;
+  if (hasWholeCaptureTask(cap.review) || openAnns.length > 0 || cap.review.status === 'redo') {
+    return 'edit';
+  }
+  if (cap.review.status === 'approved') return 'approved';
+  return 'unreviewed';
 }
 
 const NEUTRAL_TOGGLE_ACTIVE_STYLE: React.CSSProperties = {
@@ -351,8 +355,17 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   // Local editable drafts for smooth typing
   const [wholeNoteDraft, setWholeNoteDraft] = useState('');
   const [annNoteDrafts, setAnnNoteDrafts] = useState<Record<string, string>>({});
+  const [wholeUndo, setWholeUndo] = useState<{
+    rel: string;
+    label: string;
+    snapshot: CaptureReviewEntry;
+  } | null>(null);
+  const [annUndo, setAnnUndo] = useState<
+    Record<string, { rel: string; label: string; snapshot: CaptureAnnotation }>
+  >({});
 
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const wholeNoteInputRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const imgFrameRef = useRef<HTMLDivElement | null>(null);
@@ -570,7 +583,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
       try {
         await ledgerApi.setCaptureVerdict({ rel, status: 'approved' });
         const nextRel = await ledgerApi.archiveCapture(rel, true);
-        await applyCaptureArchiveResult(rel, true, nextRel, 'Approved & archived');
+        await applyCaptureArchiveResult(rel, true, nextRel, 'Resolved & archived');
       } catch {
         // ignore
       }
@@ -583,7 +596,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
       try {
         await ledgerApi.saveCaptureAnnotation({ rel, annotation });
         const nextRel = await ledgerApi.archiveCapture(rel, true);
-        await applyCaptureArchiveResult(rel, true, nextRel, 'Approved & archived');
+        await applyCaptureArchiveResult(rel, true, nextRel, 'Resolved & archived');
       } catch {
         // ignore
       }
@@ -666,7 +679,6 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         filterMode === 'open' &&
         openAnns === 0 &&
         effStatus !== 'edit' &&
-        effStatus !== 'redo' &&
         effStatus !== 're-review'
       ) {
         return false;
@@ -1018,9 +1030,123 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   );
 
   const setWholeStatus = useCallback(
-    async (status: ReviewStatus) => {
+    async (status: ReviewStatus, undoLabel?: string) => {
       if (!selected) return;
+      const prev = selected.review;
+      const label =
+        undoLabel ||
+        (prev.status === 're-review' && status === 'edit'
+          ? 'Re-opened — moved back to Open'
+          : status === 'approved'
+            ? 'Marked Resolved'
+            : status === 'edit'
+              ? 'Flagged Open'
+              : 'Updated status');
+      setWholeUndo({
+        rel: selected.rel,
+        label,
+        snapshot: {
+          ...prev,
+          tags: [...(prev.tags || [])],
+          annotations: prev.annotations || [],
+          ...(prev.agent_fix ? { agent_fix: { ...prev.agent_fix } } : {}),
+          ...(prev.previous_agent_fixes?.length
+            ? { previous_agent_fixes: prev.previous_agent_fixes.map((f) => ({ ...f })) }
+            : {}),
+        },
+      });
       await ledgerApi.setCaptureVerdict({ rel: selected.rel, status });
+    },
+    [selected, ledgerApi]
+  );
+
+  const handleUndoWhole = useCallback(async () => {
+    if (!wholeUndo) return;
+    const snap = wholeUndo.snapshot;
+    const rel = wholeUndo.rel;
+    setWholeUndo(null);
+    setWholeNoteDraft(snap.note || '');
+    await ledgerApi.restoreCaptureState({
+      rel,
+      whole: {
+        status: snap.status,
+        tags: snap.tags,
+        note: snap.note,
+        agent_fix: snap.agent_fix ?? null,
+        previous_agent_fixes: snap.previous_agent_fixes || [],
+      },
+    });
+  }, [wholeUndo, ledgerApi]);
+
+  const handleRestoreWholeToVerify = useCallback(async () => {
+    if (!selected) return;
+    const prevFixes = selected.review.previous_agent_fixes || [];
+    if (prevFixes.length === 0) return;
+    const lastFix = prevFixes[prevFixes.length - 1];
+    const remaining = prevFixes.slice(0, -1);
+    setWholeUndo(null);
+    await ledgerApi.restoreCaptureState({
+      rel: selected.rel,
+      whole: {
+        status: 're-review',
+        tags: selected.review.tags,
+        note: selected.review.note,
+        agent_fix: lastFix,
+        previous_agent_fixes: remaining,
+      },
+    });
+  }, [selected, ledgerApi]);
+
+  const handleUndoAnnotation = useCallback(
+    async (annId: string) => {
+      const entry = annUndo[annId];
+      if (!entry) return;
+      setAnnUndo((prev) => {
+        const next = { ...prev };
+        delete next[annId];
+        return next;
+      });
+      const snap = entry.snapshot;
+      await ledgerApi.restoreCaptureState({
+        rel: entry.rel,
+        annotationId: annId,
+        annotation: {
+          status: snap.status,
+          note: snap.note,
+          tags: snap.tags,
+          category: snap.category,
+          agent_fix: snap.agent_fix ?? null,
+          previous_agent_fixes: snap.previous_agent_fixes || [],
+        },
+      });
+    },
+    [annUndo, ledgerApi]
+  );
+
+  const handleRestoreAnnotationToVerify = useCallback(
+    async (ann: CaptureAnnotation) => {
+      if (!selected) return;
+      const prevFixes = ann.previous_agent_fixes || [];
+      if (prevFixes.length === 0) return;
+      const lastFix = prevFixes[prevFixes.length - 1];
+      const remaining = prevFixes.slice(0, -1);
+      setAnnUndo((prev) => {
+        const next = { ...prev };
+        delete next[ann.id];
+        return next;
+      });
+      await ledgerApi.restoreCaptureState({
+        rel: selected.rel,
+        annotationId: ann.id,
+        annotation: {
+          status: 'open',
+          note: ann.note,
+          tags: ann.tags,
+          category: ann.category,
+          agent_fix: lastFix,
+          previous_agent_fixes: remaining,
+        },
+      });
     },
     [selected, ledgerApi]
   );
@@ -1032,9 +1158,10 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
       k: () => stepSelection(-1),
       ArrowUp: () => stepSelection(-1),
       a: () => void setWholeStatus('approved'),
-      e: () => void setWholeStatus('edit'),
-      r: () => void setWholeStatus('redo'),
-      d: () => void setWholeStatus('deferred'),
+      e: () => {
+        void setWholeStatus('edit');
+        wholeNoteInputRef.current?.focus();
+      },
       x: () => setTool('crop'),
       h: () => setTool('pan'),
       f: () => {
@@ -1434,6 +1561,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         <div
           style={{
             display: 'flex',
+            flexWrap: 'wrap',
             gap: 2,
             padding: 2,
             borderRadius: 'var(--radius-sm)',
@@ -1447,9 +1575,9 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
               ...(toVerifyCaptureCount > 0 || filterMode === 're-review'
                 ? ([['re-review', `Verify (${toVerifyCaptureCount})`]] as Array<[FilterMode, string]>)
                 : []),
-              ['unreviewed', 'New'],
+              ['unreviewed', 'Unreviewed'],
               ['open', 'Open'],
-              ['approved', 'Clean'],
+              ['approved', 'Resolved'],
             ] as Array<[FilterMode, string]>
           ).map(([mode, label]) => {
             const isActive = filterMode === mode;
@@ -1895,25 +2023,21 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                           e,
                           [
                             {
-                              id: 'approve',
-                              label: 'Approve',
+                              id: 'resolve',
+                              label: 'Mark Resolved',
                               shortcut: 'A',
                               checked: cap.review.status === 'approved',
                               onSelect: () => ledgerApi.setCaptureVerdict({ rel: cap.rel, status: 'approved' }),
                             },
                             {
-                              id: 'edit',
-                              label: 'Tweak',
+                              id: 'open',
+                              label: 'Flag Open',
                               shortcut: 'E',
-                              checked: cap.review.status === 'edit',
-                              onSelect: () => ledgerApi.setCaptureVerdict({ rel: cap.rel, status: 'edit' }),
-                            },
-                            {
-                              id: 'redo',
-                              label: 'Replace',
-                              shortcut: 'R',
-                              checked: cap.review.status === 'redo',
-                              onSelect: () => ledgerApi.setCaptureVerdict({ rel: cap.rel, status: 'redo' }),
+                              checked: cap.review.status === 'edit' || cap.review.status === 'redo',
+                              onSelect: () => {
+                                void ledgerApi.setCaptureVerdict({ rel: cap.rel, status: 'edit' });
+                                wholeNoteInputRef.current?.focus();
+                              },
                             },
                             {
                               id: 'fullscreen',
@@ -2064,7 +2188,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                           {cap.name}
                         </span>
                         <span className={`pill pill-${effStatus}`} style={{ flexShrink: 0 }}>
-                          {formatReviewStatus(effStatus)}
+                          {formatCaptureStatus(effStatus)}
                         </span>
                       </div>
 
@@ -3368,13 +3492,61 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         status={selected.review.status}
         agentFix={selected.review.agent_fix}
         compact
-        onApprove={() => void setWholeStatus('approved')}
+        approveLabel="Resolve"
+        approveOnlyLabel="Resolve"
+        approveArchiveLabel="Resolve & Archive"
+        onApprove={() => void setWholeStatus('approved', 'Marked Resolved')}
         onApproveAndArchive={
           !selected.archived ? () => void handleApproveAndArchiveWhole(selected.rel) : undefined
         }
-        onReopen={() => void setWholeStatus('edit')}
+        onReopen={() => void setWholeStatus('edit', 'Re-opened — moved back to Open')}
         onCompareCapture={(verCap) => openCompare(verCap, 'swipe')}
       />
+
+      {/* Inline Undo Bar for Whole-Capture Actions */}
+      {wholeUndo && wholeUndo.rel === selected.rel && (
+        <div
+          data-testid="capture-whole-undo-bar"
+          style={{
+            padding: '7px 10px',
+            borderRadius: 'var(--radius-md)',
+            background: 'var(--bg-elevated)',
+            border: '1px solid var(--border-strong)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+          }}
+        >
+          <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>{wholeUndo.label}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+            <button
+              type="button"
+              data-testid="capture-whole-undo-btn"
+              onClick={() => void handleUndoWhole()}
+              style={{
+                fontSize: 11,
+                fontWeight: 600,
+                padding: '3px 9px',
+                background: 'var(--accent-soft)',
+                borderColor: 'var(--accent-border)',
+                color: 'var(--accent-text)',
+              }}
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              className="ghost"
+              aria-label="Dismiss undo notice"
+              onClick={() => setWholeUndo(null)}
+              style={{ fontSize: 11, padding: '2px 5px', color: 'var(--text-muted)' }}
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Whole-Frame Status & General Note */}
       <div
@@ -3388,101 +3560,219 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
           gap: 8,
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <span className="section-heading">
-            {isSelectedVideo ? 'Whole-Video Feedback' : 'Whole-Screenshot Feedback'}
-          </span>
-          {(() => {
-            const wholeStatus: ReviewStatus =
-              selected.review.status === 'unreviewed' && hasWholeCaptureTask(selected.review)
+        {(() => {
+          const wholeStatus: ReviewStatus =
+            selected.review.status === 'unreviewed' && hasWholeCaptureTask(selected.review)
+              ? 'edit'
+              : selected.review.status === 'redo'
                 ? 'edit'
-                : selected.review.status;
-            return (
-              <span className={`pill pill-${wholeStatus}`}>{formatReviewStatus(wholeStatus)}</span>
-            );
-          })()}
-        </div>
+                : selected.review.status === 'deferred'
+                  ? 'unreviewed'
+                  : selected.review.status;
+          const openCropCount = annotations.filter((a) => a.status === 'open').length;
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(60px, 1fr))', gap: 4 }}>
-          {(
-            [
-              ['approved', 'Clean', 'A'],
-              ['edit', 'Edit', 'E'],
-              ['redo', 'Redo', 'R'],
-              ['deferred', 'Defer', 'D'],
-            ] as Array<[ReviewStatus, string, string]>
-          ).map(([st, label, key]) => (
-            <button
-              key={st}
-              className={selected.review.status === st ? 'active' : ''}
-              onClick={() => void setWholeStatus(st)}
-              style={{ justifyContent: 'center', fontSize: 11, padding: '4px 4px' }}
-            >
-              {label} <span className="kbd">{key}</span>
-            </button>
-          ))}
-        </div>
+          return (
+            <>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <span className="section-heading">
+                  {isSelectedVideo ? 'Whole-Video Feedback' : 'Whole-Screenshot Feedback'}
+                </span>
+                <span className={`pill pill-${wholeStatus}`}>{formatCaptureStatus(wholeStatus)}</span>
+              </div>
 
-        <textarea
-          rows={2}
-          data-testid="capture-whole-note-input"
-          value={wholeNoteDraft}
-          onChange={(e) => {
-            const nextVal = e.target.value;
-            setWholeNoteDraft(nextVal);
-            if (wholeNoteSaveTimerRef.current !== null) {
-              window.clearTimeout(wholeNoteSaveTimerRef.current);
-            }
-            const targetRel = selected.rel;
-            wholeNoteSaveTimerRef.current = window.setTimeout(() => {
-              wholeNoteSaveTimerRef.current = null;
-              void ledgerApi.setCaptureVerdict({ rel: targetRel, note: nextVal });
-            }, 400);
-          }}
-          onBlur={() => {
-            if (wholeNoteSaveTimerRef.current !== null) {
-              window.clearTimeout(wholeNoteSaveTimerRef.current);
-              wholeNoteSaveTimerRef.current = null;
-            }
-            if (wholeNoteDraft !== (selected.review.note || '')) {
-              void ledgerApi.setCaptureVerdict({ rel: selected.rel, note: wholeNoteDraft });
-            }
-          }}
-          placeholder={
-            isSelectedVideo
-              ? 'Feedback for the whole video clip (separate task from cropped regions)…'
-              : 'Feedback for the whole screenshot (separate task from cropped regions)…'
-          }
-          style={{ width: '100%', fontSize: 12, resize: 'vertical' }}
-        />
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                <button
+                  type="button"
+                  className="triage-btn"
+                  data-verdict="open"
+                  data-selected={wholeStatus === 'edit' ? 'true' : 'false'}
+                  onClick={() => {
+                    void setWholeStatus('edit');
+                    wholeNoteInputRef.current?.focus();
+                  }}
+                >
+                  <span>Open</span>
+                  <span className="kbd">E</span>
+                </button>
+                <button
+                  type="button"
+                  className="triage-btn"
+                  data-verdict="resolved"
+                  data-selected={wholeStatus === 'approved' ? 'true' : 'false'}
+                  onClick={() => void setWholeStatus('approved')}
+                >
+                  <span>{wholeStatus === 'approved' ? 'Resolved' : 'Resolve'}</span>
+                  <span className="kbd">A</span>
+                </button>
+              </div>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-            Tracked as its own task alongside cropped regions
-          </span>
-          {(wholeNoteDraft.trim() || hasWholeCaptureTask(selected.review)) && (
-            <button
-              type="button"
-              className="btn-remove-ghost"
-              onClick={() => {
-                if (wholeNoteSaveTimerRef.current !== null) {
-                  window.clearTimeout(wholeNoteSaveTimerRef.current);
-                  wholeNoteSaveTimerRef.current = null;
+              <textarea
+                ref={wholeNoteInputRef}
+                rows={2}
+                data-testid="capture-whole-note-input"
+                value={wholeNoteDraft}
+                onChange={(e) => {
+                  const nextVal = e.target.value;
+                  setWholeNoteDraft(nextVal);
+                  if (wholeNoteSaveTimerRef.current !== null) {
+                    window.clearTimeout(wholeNoteSaveTimerRef.current);
+                  }
+                  const targetRel = selected.rel;
+                  wholeNoteSaveTimerRef.current = window.setTimeout(() => {
+                    wholeNoteSaveTimerRef.current = null;
+                    void ledgerApi.setCaptureVerdict({ rel: targetRel, note: nextVal });
+                  }, 400);
+                }}
+                onBlur={() => {
+                  if (wholeNoteSaveTimerRef.current !== null) {
+                    window.clearTimeout(wholeNoteSaveTimerRef.current);
+                    wholeNoteSaveTimerRef.current = null;
+                  }
+                  if (wholeNoteDraft !== (selected.review.note || '')) {
+                    void ledgerApi.setCaptureVerdict({ rel: selected.rel, note: wholeNoteDraft });
+                  }
+                }}
+                placeholder={
+                  isSelectedVideo
+                    ? 'Feedback for the whole video clip (opens a task for the agent)…'
+                    : 'Feedback for the whole screenshot (opens a task for the agent)…'
                 }
-                setWholeNoteDraft('');
-                void ledgerApi.setCaptureVerdict({
-                  rel: selected.rel,
-                  status: 'unreviewed',
-                  note: '',
-                  tags: [],
-                });
-              }}
-              style={{ fontSize: 11, padding: '2px 7px' }}
-            >
-              Clear note
-            </button>
-          )}
-        </div>
+                style={{ width: '100%', fontSize: 12, resize: 'vertical' }}
+              />
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  {wholeStatus === 'approved' && openCropCount > 0
+                    ? `Whole-frame resolved · ${openCropCount} cropped region${openCropCount === 1 ? '' : 's'} still open`
+                    : 'Tracked as its own task alongside cropped regions'}
+                </span>
+                {(wholeNoteDraft.trim() || hasWholeCaptureTask(selected.review)) && (
+                  <button
+                    type="button"
+                    className="btn-remove-ghost"
+                    onClick={() => {
+                      if (wholeNoteSaveTimerRef.current !== null) {
+                        window.clearTimeout(wholeNoteSaveTimerRef.current);
+                        wholeNoteSaveTimerRef.current = null;
+                      }
+                      setWholeUndo({
+                        rel: selected.rel,
+                        label: 'Cleared whole-screenshot note',
+                        snapshot: {
+                          ...selected.review,
+                          tags: [...(selected.review.tags || [])],
+                          annotations: selected.review.annotations || [],
+                          ...(selected.review.agent_fix ? { agent_fix: { ...selected.review.agent_fix } } : {}),
+                          ...(selected.review.previous_agent_fixes?.length
+                            ? { previous_agent_fixes: selected.review.previous_agent_fixes.map((f) => ({ ...f })) }
+                            : {}),
+                        },
+                      });
+                      setWholeNoteDraft('');
+                      void ledgerApi.setCaptureVerdict({
+                        rel: selected.rel,
+                        status: 'unreviewed',
+                        note: '',
+                        tags: [],
+                      });
+                    }}
+                    style={{ fontSize: 11, padding: '2px 7px' }}
+                  >
+                    Clear note
+                  </button>
+                )}
+              </div>
+
+              {/* Preserved Previous Agent Reply (remains visible after Re-open / Resolve) */}
+              {wholeStatus !== 're-review' &&
+                selected.review.previous_agent_fixes &&
+                selected.review.previous_agent_fixes.length > 0 && (() => {
+                  const history = selected.review.previous_agent_fixes!;
+                  const latest: AgentFixMetadata = history[history.length - 1];
+                  const older = history.slice(0, -1).reverse();
+                  const latestTime = latest.addressed_at
+                    ? new Date(latest.addressed_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                    : '';
+                  return (
+                    <div
+                      data-testid="capture-whole-prev-reply"
+                      style={{
+                        padding: '8px 10px',
+                        borderRadius: 'var(--radius-sm)',
+                        background: 'var(--bg-input)',
+                        border: '1px solid var(--border-subtle)',
+                        borderLeft: '2px solid var(--accent-cyan-border)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 5,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                            Previous agent reply
+                          </span>
+                          {latestTime && (
+                            <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                              {latestTime}
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                          {latest.verification_capture && (
+                            <button
+                              type="button"
+                              className="ghost"
+                              onClick={() => openCompare(latest.verification_capture!, 'swipe')}
+                              style={{ fontSize: 10.5, padding: '1px 6px', color: 'var(--accent-cyan)' }}
+                            >
+                              Compare
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="ghost"
+                            data-testid="capture-whole-restore-verify"
+                            onClick={() => void handleRestoreWholeToVerify()}
+                            style={{ fontSize: 10.5, padding: '1px 6px', color: 'var(--text-tertiary)' }}
+                          >
+                            Restore to verify
+                          </button>
+                        </div>
+                      </div>
+                      <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                        {latest.summary}
+                      </div>
+                      {older.length > 0 && (
+                        <Disclosure title={`Earlier replies (${older.length})`} defaultOpen={false}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4 }}>
+                            {older.map((fx, idx) => (
+                              <div
+                                key={`${fx.addressed_at}-${idx}`}
+                                style={{
+                                  fontSize: 11,
+                                  color: 'var(--text-tertiary)',
+                                  paddingTop: idx > 0 ? 4 : 0,
+                                  borderTop: idx > 0 ? '1px solid var(--border-subtle)' : undefined,
+                                }}
+                              >
+                                {fx.addressed_at && (
+                                  <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)', marginRight: 6 }}>
+                                    {new Date(fx.addressed_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                  </span>
+                                )}
+                                {fx.summary}
+                              </div>
+                            ))}
+                          </div>
+                        </Disclosure>
+                      )}
+                    </div>
+                  );
+                })()}
+            </>
+          );
+        })()}
       </div>
 
       {/* Cropped Region Annotations */}
@@ -3669,7 +3959,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                             : 'var(--status-edit)',
                       }}
                     >
-                      {ann.status === 'resolved' ? '✓ Resolved' : 'Open'}
+                      {ann.status === 'resolved' ? 'Resolved' : 'Open'}
                     </button>
                     <button
                       className="ghost"
@@ -3691,13 +3981,23 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                     status="re-review"
                     agentFix={ann.agent_fix}
                     compact
-                    approveLabel="Resolve ✓"
-                    onApprove={() =>
+                    approveLabel="Resolve"
+                    approveOnlyLabel="Resolve"
+                    approveArchiveLabel="Resolve & Archive"
+                    onApprove={() => {
+                      setAnnUndo((prev) => ({
+                        ...prev,
+                        [ann.id]: {
+                          rel: selected.rel,
+                          label: `Marked ${ann.label} Resolved`,
+                          snapshot: { ...ann },
+                        },
+                      }));
                       void ledgerApi.saveCaptureAnnotation({
                         rel: selected.rel,
                         annotation: mergedAnn({ status: 'resolved' }),
-                      })
-                    }
+                      });
+                    }}
                     onApproveAndArchive={
                       !selected.archived
                         ? () =>
@@ -3707,15 +4007,147 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                             )
                         : undefined
                     }
-                    onReopen={() =>
+                    onReopen={() => {
+                      setAnnUndo((prev) => ({
+                        ...prev,
+                        [ann.id]: {
+                          rel: selected.rel,
+                          label: `Re-opened ${ann.label} — moved back to Open`,
+                          snapshot: { ...ann },
+                        },
+                      }));
                       void ledgerApi.saveCaptureAnnotation({
                         rel: selected.rel,
                         annotation: mergedAnn({ status: 'open' }),
-                      })
-                    }
+                        clearAgentFix: true,
+                      });
+                    }}
                     onCompareCapture={(verCap) => openCompare(verCap, 'swipe')}
                   />
                 )}
+
+                {annUndo[ann.id] && annUndo[ann.id].rel === selected.rel && (
+                  <div
+                    data-testid={`capture-crop-undo-bar-${ann.id}`}
+                    onClick={(e) => e.stopPropagation()}
+                    style={{
+                      padding: '6px 8px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-input)',
+                      border: '1px solid var(--border-strong)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 6,
+                    }}
+                  >
+                    <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{annUndo[ann.id].label}</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        data-testid={`capture-crop-undo-btn-${ann.id}`}
+                        onClick={() => void handleUndoAnnotation(ann.id)}
+                        style={{
+                          fontSize: 10.5,
+                          fontWeight: 600,
+                          padding: '2px 8px',
+                          background: 'var(--accent-soft)',
+                          borderColor: 'var(--accent-border)',
+                          color: 'var(--accent-text)',
+                        }}
+                      >
+                        Undo
+                      </button>
+                      <button
+                        type="button"
+                        className="ghost"
+                        onClick={() =>
+                          setAnnUndo((prev) => {
+                            const next = { ...prev };
+                            delete next[ann.id];
+                            return next;
+                          })
+                        }
+                        style={{ fontSize: 10.5, padding: '1px 4px', color: 'var(--text-muted)' }}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {!(ann.status === 'open' && ann.agent_fix?.summary) &&
+                  ann.previous_agent_fixes &&
+                  ann.previous_agent_fixes.length > 0 && (() => {
+                    const history = ann.previous_agent_fixes!;
+                    const latest = history[history.length - 1];
+                    const older = history.slice(0, -1).reverse();
+                    const latestTime = latest.addressed_at
+                      ? new Date(latest.addressed_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                      : '';
+                    return (
+                      <div
+                        data-testid={`capture-crop-prev-reply-${ann.id}`}
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                          padding: '7px 9px',
+                          borderRadius: 'var(--radius-sm)',
+                          background: 'var(--bg-input)',
+                          border: '1px solid var(--border-subtle)',
+                          borderLeft: '2px solid var(--accent-cyan-border)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 4,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                            Previous agent reply
+                            {latestTime && (
+                              <span className="mono" style={{ fontWeight: 400, fontSize: 10, color: 'var(--text-muted)', marginLeft: 5 }}>
+                                {latestTime}
+                              </span>
+                            )}
+                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                            {latest.verification_capture && (
+                              <button
+                                type="button"
+                                className="ghost"
+                                onClick={() => openCompare(latest.verification_capture!, 'swipe')}
+                                style={{ fontSize: 10, padding: '1px 5px', color: 'var(--accent-cyan)' }}
+                              >
+                                Compare
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="ghost"
+                              data-testid={`capture-crop-restore-verify-${ann.id}`}
+                              onClick={() => void handleRestoreAnnotationToVerify(ann)}
+                              style={{ fontSize: 10, padding: '1px 5px', color: 'var(--text-tertiary)' }}
+                            >
+                              Restore to verify
+                            </button>
+                          </div>
+                        </div>
+                        <div style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                          {latest.summary}
+                        </div>
+                        {older.length > 0 && (
+                          <Disclosure title={`Earlier replies (${older.length})`} defaultOpen={false}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingTop: 4 }}>
+                              {older.map((fx, idx) => (
+                                <div key={`${fx.addressed_at}-${idx}`} style={{ fontSize: 10.5, color: 'var(--text-tertiary)' }}>
+                                  {fx.summary}
+                                </div>
+                              ))}
+                            </div>
+                          </Disclosure>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                 {/* Cropped Cutout Thumbnail */}
                 {ann.crop_image && (

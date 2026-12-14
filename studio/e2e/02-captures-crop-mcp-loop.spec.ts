@@ -154,6 +154,16 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
       await expect(page.getByTestId('reverify-badge')).toBeVisible({ timeout: 8000 });
       await expect(page.getByTestId('agent-fix-banner').first()).toBeVisible();
 
+      // Re-open on crop preserves the previous agent reply and exposes an inline Undo button
+      await page.getByTestId('agent-fix-banner').first().getByRole('button', { name: 'Re-open', exact: true }).click();
+      await expect(page.getByTestId(`capture-crop-prev-reply-${annId}`)).toContainText(
+        'Adjusted ledge collider inset by 2px.',
+        { timeout: 8000 }
+      );
+      await expect(page.getByTestId(`capture-crop-undo-bar-${annId}`)).toBeVisible();
+      await page.getByTestId(`capture-crop-undo-btn-${annId}`).click();
+      await expect(page.getByTestId('agent-fix-banner').first()).toBeVisible({ timeout: 8000 });
+
       // Open Before / After Swipe Comparison and toggle Side-by-Side
       await page.getByTestId('agent-fix-banner').first().getByRole('button', { name: 'Compare Before/After' }).click();
       await expect(page.getByTestId('capture-compare-swipe')).toBeVisible();
@@ -161,17 +171,17 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
       await expect(page.getByTestId('capture-compare-side')).toBeVisible();
       await page.getByTestId('capture-compare-toggle').click();
 
-      // Open Human <-> Agent Review Queue drawer (side-by-side split), verify smoke check Passed, and Approve & Archive ✓
+      // Open Human <-> Agent Review Queue drawer (side-by-side split), verify smoke check Passed, and Resolve & Archive
       await page.getByTestId('topbar-review-queue-btn').click();
       await expect(page.getByTestId('review-inbox-drawer')).toBeVisible();
       await expect(page.getByTestId('inbox-col-reverify')).toBeVisible();
       await expect(page.getByTestId('inbox-col-agent')).toBeVisible();
       await expect(page.getByTestId('inbox-smoke-bar')).toContainText('Passed');
       await expect(page.getByTestId('inbox-col-reverify')).toContainText('Adjusted ledge collider inset by 2px.');
-      await expect(page.getByTestId('inbox-col-reverify').getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
+      await expect(page.getByTestId('inbox-col-reverify').getByRole('button', { name: 'Resolve', exact: true })).toBeVisible();
       await page
         .getByTestId('inbox-col-reverify')
-        .getByRole('button', { name: 'Approve & Archive ✓', exact: true })
+        .getByRole('button', { name: 'Resolve & Archive', exact: true })
         .first()
         .click();
       await expect(page.getByTestId('reverify-badge')).toHaveCount(0, { timeout: 8000 });
@@ -230,6 +240,16 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
 
       await page.goto('/');
       await page.getByTestId('rail-tab-captures').click();
+      // Whole-Screenshot Feedback uses Open/Resolve triage (no Redo/Defer/Clean buttons or R/D hotkeys)
+      await expect(page.getByRole('button', { name: /^Redo\b/ })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /^Defer\b/ })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /^Clean\b/ })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /^Open\s+E$/ })).toBeVisible();
+      await expect(page.getByRole('button', { name: /^Resolve\s+A$/ })).toBeVisible();
+      await page.keyboard.press('r');
+      await page.keyboard.press('d');
+      await expect(page.getByText('Replace')).toHaveCount(0);
+
       const wholeInput = page.getByTestId('capture-whole-note-input');
       await expect(wholeInput).toBeVisible();
       await wholeInput.fill('Overall arena lighting is too dim');
@@ -242,6 +262,9 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
       await expect(agentCol).toContainText('Whole screenshot');
       await expect(agentCol).toContainText('Overall arena lighting is too dim');
       await expect(agentCol).toContainText('Cannot shoot barrels');
+      const wholeCaptureCard = page.getByTestId(`agent-item-capture:${ingested.rel}`);
+      await expect(wholeCaptureCard).toContainText('Open');
+      await expect(wholeCaptureCard).not.toContainText('Needs edit');
 
       // Two-click inline Remove on the crop task (Cancel first, then Confirm remove)
       const cropUid = `capture_ann:${ingested.rel}:${annData.annotation.id}`;
@@ -304,12 +327,12 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
       });
       expect(JSON.parse(markRes.content[0].text).ok).toBe(true);
 
-      // Live SSE moves the General Feedback note to Your Review -> Approve ✓
+      // Live SSE moves the General Feedback note to Your Review -> Approve
       const reverifyCol = page.getByTestId('inbox-col-reverify');
       await expect(reverifyCol).toContainText('Added radial shader fill + countdown ring on extraction beacon.', {
         timeout: 8000,
       });
-      await reverifyCol.getByRole('button', { name: 'Approve ✓' }).first().click();
+      await reverifyCol.getByRole('button', { name: 'Approve', exact: true }).first().click();
       await expect(reverifyCol).not.toContainText('extraction progress ring', { timeout: 8000 });
 
       watcher.assertClean();

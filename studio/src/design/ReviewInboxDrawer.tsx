@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { formatReviewStatus } from '../shared/reviewLabels.ts';
+import { formatCaptureStatus, formatReviewStatus } from '../shared/reviewLabels.ts';
 import { GENERAL_NOTE_CATEGORIES, type InboxItem } from '../shared/reviewQueue.ts';
 import type { CommandResult } from '../shared/types.ts';
 import { Disclosure } from './Disclosure.tsx';
@@ -208,6 +208,10 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
   const [addingNote, setAddingNote] = useState(false);
   const [migratingLegacy, setMigratingLegacy] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(readCollapsedGroups);
+  const [undoEntry, setUndoEntry] = useState<{
+    label: string;
+    restore: () => Promise<void>;
+  } | null>(null);
   const { ledger, inbox } = ledgerApi;
 
   const toggleGroupCollapsed = (groupKey: string) => {
@@ -266,22 +270,102 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
     window.setTimeout(() => setCopied(false), 1800);
   };
 
+  const buildUndoRestore = (item: InboxItem): (() => Promise<void>) | null => {
+    if (item.section === 'capture_reviews') {
+      const prev = ledger.capture_reviews?.[item.key];
+      if (!prev) return null;
+      const snap = {
+        ...prev,
+        tags: [...(prev.tags || [])],
+        ...(prev.agent_fix ? { agent_fix: { ...prev.agent_fix } } : {}),
+        ...(prev.previous_agent_fixes?.length
+          ? { previous_agent_fixes: prev.previous_agent_fixes.map((f) => ({ ...f })) }
+          : {}),
+      };
+      return () =>
+        ledgerApi.restoreCaptureState({
+          rel: item.key,
+          whole: {
+            status: snap.status,
+            tags: snap.tags,
+            note: snap.note,
+            agent_fix: snap.agent_fix ?? null,
+            previous_agent_fixes: snap.previous_agent_fixes || [],
+          },
+        });
+    }
+    if (item.section === 'capture_annotation' && item.captureRel && item.annotation) {
+      const snap = {
+        ...item.annotation,
+        tags: [...(item.annotation.tags || [])],
+        ...(item.annotation.agent_fix ? { agent_fix: { ...item.annotation.agent_fix } } : {}),
+        ...(item.annotation.previous_agent_fixes?.length
+          ? { previous_agent_fixes: item.annotation.previous_agent_fixes.map((f) => ({ ...f })) }
+          : {}),
+      };
+      const rel = item.captureRel;
+      return () =>
+        ledgerApi.restoreCaptureState({
+          rel,
+          annotationId: snap.id,
+          annotation: {
+            status: snap.status,
+            note: snap.note,
+            tags: snap.tags,
+            category: snap.category,
+            agent_fix: snap.agent_fix ?? null,
+            previous_agent_fixes: snap.previous_agent_fixes || [],
+          },
+        });
+    }
+    if (item.section === 'general_notes' && item.generalNote) {
+      const snap = JSON.parse(JSON.stringify(item.generalNote));
+      return async () => {
+        await ledgerApi.restoreGeneralNoteState({ id: snap.id, snapshot: snap });
+      };
+    }
+    return null;
+  };
+
   const handleApprove = async (item: InboxItem, archive = false) => {
+    const restoreFn = !archive ? buildUndoRestore(item) : null;
     setBusyUid(item.uid);
     try {
       await ledgerApi.approveInboxItem(item, archive ? { archive: true } : undefined);
+      if (restoreFn) {
+        setUndoEntry({
+          label: isCaptureInboxItem(item)
+            ? `Resolved ${item.taskBadge || item.title}`
+            : `Approved ${item.title}`,
+          restore: restoreFn,
+        });
+      }
     } finally {
       setBusyUid(null);
     }
   };
 
   const handleReopen = async (item: InboxItem) => {
+    const restoreFn = buildUndoRestore(item);
     setBusyUid(item.uid);
     try {
       await ledgerApi.reopenInboxItem(item);
+      if (restoreFn) {
+        setUndoEntry({
+          label: `Sent back to Agent Queue — previous agent reply preserved`,
+          restore: restoreFn,
+        });
+      }
     } finally {
       setBusyUid(null);
     }
+  };
+
+  const handleRunUndo = async () => {
+    if (!undoEntry) return;
+    const fn = undoEntry.restore;
+    setUndoEntry(null);
+    await fn();
   };
 
   const handleDismiss = async (item: InboxItem) => {
@@ -431,6 +515,51 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Inline Undo Bar for Send back / Resolve / Approve */}
+        {undoEntry && (
+          <div
+            data-testid="inbox-undo-bar"
+            style={{
+              padding: '8px 16px',
+              background: 'var(--bg-elevated)',
+              borderBottom: '1px solid var(--border-strong)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              flexShrink: 0,
+            }}
+          >
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{undoEntry.label}</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+              <button
+                type="button"
+                data-testid="inbox-undo-btn"
+                onClick={() => void handleRunUndo()}
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  padding: '3px 10px',
+                  background: 'var(--accent-soft)',
+                  borderColor: 'var(--accent-border)',
+                  color: 'var(--accent-text)',
+                }}
+              >
+                Undo
+              </button>
+              <button
+                type="button"
+                className="ghost"
+                aria-label="Dismiss undo notice"
+                onClick={() => setUndoEntry(null)}
+                style={{ fontSize: 11, padding: '2px 5px', color: 'var(--text-muted)' }}
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Side-by-Side Two-Column Split: Left = Your Review | Right = Agent Queue */}
         <div className="review-split-columns">
@@ -661,7 +790,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                                   onClick={() => void handleApprove(item, false)}
                                   style={{ fontSize: 11.5, padding: '4px 9px' }}
                                 >
-                                  {busy ? 'Saving…' : 'Approve'}
+                                  {busy ? 'Saving…' : 'Resolve'}
                                 </button>
                                 <button
                                   type="button"
@@ -670,7 +799,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                                   onClick={() => void handleApprove(item, true)}
                                   style={{ fontSize: 11.5, padding: '4px 10px' }}
                                 >
-                                  {busy ? 'Saving…' : 'Approve & Archive ✓'}
+                                  {busy ? 'Saving…' : 'Resolve & Archive'}
                                 </button>
                               </>
                             ) : (
@@ -681,7 +810,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                                 onClick={() => void handleApprove(item)}
                                 style={{ fontSize: 11.5, padding: '4px 10px' }}
                               >
-                                {busy ? 'Saving…' : 'Approve ✓'}
+                                {busy ? 'Saving…' : 'Approve'}
                               </button>
                             )}
                           </div>
@@ -961,13 +1090,49 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                               className={`pill pill-${item.status === 'open' ? 'edit' : item.status}`}
                               style={{ flexShrink: 0 }}
                             >
-                              {formatReviewStatus(item.status)}
+                              {isCaptureInboxItem(item)
+                                ? formatCaptureStatus(item.status)
+                                : formatReviewStatus(item.status)}
                             </span>
                           </div>
 
                           {item.note && (
                             <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
                               {item.note}
+                            </div>
+                          )}
+
+                          {item.previousAgentFixes && item.previousAgentFixes.length > 0 && (
+                            <div
+                              style={{
+                                fontSize: 11.5,
+                                color: 'var(--text-tertiary)',
+                                borderLeft: '2px solid var(--accent-cyan-border)',
+                                padding: '2px 0 2px 8px',
+                                lineHeight: 1.4,
+                              }}
+                            >
+                              <strong style={{ color: 'var(--text-secondary)', fontSize: 11 }}>
+                                Previous agent reply:{' '}
+                              </strong>
+                              {item.previousAgentFixes[item.previousAgentFixes.length - 1].summary}
+                            </div>
+                          )}
+
+                          {item.generalNote?.replies && item.generalNote.replies.length > 0 && (
+                            <div
+                              style={{
+                                fontSize: 11.5,
+                                color: 'var(--text-secondary)',
+                                borderLeft: '2px solid var(--accent-border)',
+                                padding: '2px 0 2px 8px',
+                                lineHeight: 1.4,
+                              }}
+                            >
+                              <strong style={{ color: 'var(--accent-text)', fontSize: 11 }}>
+                                Follow-up:{' '}
+                              </strong>
+                              {item.generalNote.replies[item.generalNote.replies.length - 1].text}
                             </div>
                           )}
 

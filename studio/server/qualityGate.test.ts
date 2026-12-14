@@ -10,6 +10,7 @@ import {
   GENRE_PRESETS,
   getStackGuideFilename,
 } from '../src/shared/projectPresets.ts';
+import { formatCaptureStatus, formatReviewStatus } from '../src/shared/reviewLabels.ts';
 import { buildInboxBuckets } from '../src/shared/reviewQueue.ts';
 import type { AssetItem, ReviewLedger } from '../src/shared/types.ts';
 import { deleteCaptureBundle, ingestPlaytestCapture, listRichCaptures } from './captures.ts';
@@ -22,6 +23,8 @@ import {
   markLedgerItemAddressed,
   readLedgerSync,
   rescanAssets,
+  restoreCaptureState,
+  restoreGeneralNoteState,
   updateCaptureReview,
   upsertCaptureAnnotation,
   upsertGeneralNote,
@@ -476,6 +479,155 @@ test('general_notes first-class review loop and dismissLedgerQueueItem across se
     // 5. Delete helper works cleanly on remaining approved history if requested
     deleteGeneralNote(env.ctx, env.cache, g1.note.id);
     assert.equal(readLedgerSync(env.ctx.ledgerPath).general_notes.length, 0);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('capture triage uses Open/Resolved vocabulary and normalizes open/resolved aliases', () => {
+  assert.equal(formatCaptureStatus('unreviewed'), 'Unreviewed');
+  assert.equal(formatCaptureStatus('edit'), 'Open');
+  assert.equal(formatCaptureStatus('redo'), 'Open');
+  assert.equal(formatCaptureStatus('open'), 'Open');
+  assert.equal(formatCaptureStatus('re-review'), 'Ready to verify');
+  assert.equal(formatCaptureStatus('approved'), 'Resolved');
+  assert.equal(formatCaptureStatus('resolved'), 'Resolved');
+  assert.equal(formatCaptureStatus('deferred'), 'Unreviewed');
+  assert.equal(formatReviewStatus('redo'), 'Replace');
+
+  const env = makeTempCtx();
+  try {
+    const rel = '2026-12-14_19-39/shot_ui.png';
+    updateCaptureReview(env.ctx, env.cache, { rel, status: 'open', note: 'Reload ring has duplicate bar' });
+    assert.equal(env.cache.ledger.capture_reviews[rel].status, 'edit');
+
+    const inbox = buildInboxBuckets(readLedgerSync(env.ctx.ledgerPath), []);
+    assert.equal(inbox.forAgent.length, 1);
+    assert.equal(inbox.forAgent[0].section, 'capture_reviews');
+    assert.equal(inbox.forAgent[0].status, 'open');
+
+    updateCaptureReview(env.ctx, env.cache, { rel, status: 'resolved' });
+    assert.equal(env.cache.ledger.capture_reviews[rel].status, 'approved');
+    const afterResolve = buildInboxBuckets(readLedgerSync(env.ctx.ledgerPath), []);
+    assert.equal(afterResolve.counts.total, 0);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('re-opening captures and approving general notes preserves previous_agent_fixes, replies, commits, and Undo restore', () => {
+  const env = makeTempCtx();
+  try {
+    const rel = '2026-12-14_20-00/shot_reopen.png';
+    updateCaptureReview(env.ctx, env.cache, { rel, note: 'Remove extra reload bar' });
+    const c1 = upsertCaptureAnnotation(env.ctx, env.cache, {
+      rel,
+      annotation: { crop: { x: 0.3, y: 0.3, w: 0.2, h: 0.2 }, category: 'ui', note: 'Align radial ring' },
+    });
+
+    // Agent addresses both whole-frame and crop
+    markLedgerItemAddressed(env.ctx, env.cache, {
+      section: 'capture_reviews',
+      key: rel,
+      summary: 'Removed secondary reload bar.',
+    });
+    markLedgerItemAddressed(env.ctx, env.cache, {
+      section: 'capture_reviews',
+      key: rel,
+      annotationId: c1.annotation.id,
+      summary: 'Offset radial ring by +6px.',
+    });
+
+    const preReopenWhole = structuredClone(readLedgerSync(env.ctx.ledgerPath).capture_reviews[rel]);
+    const preReopenCrop = structuredClone(preReopenWhole.annotations[0]);
+
+    // Human re-opens whole-frame and crop -> active agent_fix archived into previous_agent_fixes
+    updateCaptureReview(env.ctx, env.cache, { rel, status: 'edit' });
+    upsertCaptureAnnotation(env.ctx, env.cache, {
+      rel,
+      annotation: { ...preReopenCrop, status: 'open' },
+      clearAgentFix: true,
+    });
+
+    const afterReopen = readLedgerSync(env.ctx.ledgerPath).capture_reviews[rel];
+    assert.equal(afterReopen.status, 'edit');
+    assert.equal(afterReopen.agent_fix, undefined);
+    assert.equal(afterReopen.previous_agent_fixes?.length, 1);
+    assert.equal(afterReopen.previous_agent_fixes?.[0].summary, 'Removed secondary reload bar.');
+    assert.equal(afterReopen.annotations[0].agent_fix, undefined);
+    assert.equal(afterReopen.annotations[0].previous_agent_fixes?.length, 1);
+    assert.equal(afterReopen.annotations[0].previous_agent_fixes?.[0].summary, 'Offset radial ring by +6px.');
+
+    // Open review queue surfaces previous_agent_fixes for agent context
+    const queue = buildOpenReviewQueue(readLedgerSync(env.ctx.ledgerPath), 'captures');
+    assert.equal(queue.sections.capture_reviews?.[0].previous_agent_fixes?.[0].summary, 'Removed secondary reload bar.');
+
+    // Undo restores exact Ready-to-verify state for both whole-frame and crop
+    restoreCaptureState(env.ctx, env.cache, {
+      rel,
+      whole: {
+        status: preReopenWhole.status,
+        tags: preReopenWhole.tags,
+        note: preReopenWhole.note,
+        agent_fix: preReopenWhole.agent_fix ?? null,
+        previous_agent_fixes: preReopenWhole.previous_agent_fixes || [],
+      },
+    });
+    restoreCaptureState(env.ctx, env.cache, {
+      rel,
+      annotationId: c1.annotation.id,
+      annotation: {
+        status: preReopenCrop.status,
+        note: preReopenCrop.note,
+        tags: preReopenCrop.tags,
+        category: preReopenCrop.category,
+        agent_fix: preReopenCrop.agent_fix ?? null,
+        previous_agent_fixes: preReopenCrop.previous_agent_fixes || [],
+      },
+    });
+    const restored = readLedgerSync(env.ctx.ledgerPath).capture_reviews[rel];
+    assert.equal(restored.status, 're-review');
+    assert.equal(restored.agent_fix?.summary, 'Removed secondary reload bar.');
+    assert.equal(restored.previous_agent_fixes, undefined);
+    assert.equal(restored.annotations[0].agent_fix?.summary, 'Offset radial ring by +6px.');
+
+    // General note: approve preserves previous_agent_fixes & commit, replyText re-opens with thread, restore undoes
+    const created = upsertGeneralNote(env.ctx, env.cache, {
+      scope: 'game',
+      category: 'Gameplay',
+      note: 'Add solo pause menu',
+    });
+    const fakeCommit = { sha: '9e4c11a000000000', shortSha: '9e4c11a', subject: 'feat: solo pause menu' };
+    markLedgerItemAddressed(env.ctx, env.cache, {
+      section: 'general_notes',
+      key: created.note.id,
+      summary: 'Added Escape/P solo pause modal.',
+      resolvedCommit: fakeCommit,
+    });
+    const approved = upsertGeneralNote(env.ctx, env.cache, { id: created.note.id, status: 'approved' });
+    assert.equal(approved.note.status, 'approved');
+    assert.equal(approved.note.previous_agent_fixes?.length, 1);
+    assert.equal(approved.note.previous_agent_fixes?.[0].summary, 'Added Escape/P solo pause modal.');
+    assert.equal(approved.note.commit?.shortSha, '9e4c11a');
+    assert.ok(approved.note.approved_at);
+
+    const snapBeforeReply = structuredClone(approved.note);
+    const replied = upsertGeneralNote(env.ctx, env.cache, {
+      id: created.note.id,
+      replyText: 'Also add sensitivity slider inside pause menu.',
+    });
+    assert.equal(replied.note.status, 'open');
+    assert.equal(replied.note.replies?.length, 1);
+    assert.equal(replied.note.replies?.[0].text, 'Also add sensitivity slider inside pause menu.');
+    assert.equal(replied.note.previous_agent_fixes?.length, 1);
+
+    const undone = restoreGeneralNoteState(env.ctx, env.cache, {
+      id: created.note.id,
+      snapshot: snapBeforeReply,
+    });
+    assert.equal(undone.note.status, 'approved');
+    assert.equal(undone.note.replies, undefined);
+    assert.equal(undone.note.previous_agent_fixes?.length, 1);
   } finally {
     env.cleanup();
   }

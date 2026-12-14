@@ -40,6 +40,7 @@ export interface InboxItem {
   note: string;
   tags: string[];
   agentFix?: AgentFixMetadata;
+  previousAgentFixes?: AgentFixMetadata[];
   /** Compact neutral context badge (e.g. 'Whole screenshot', 'Crop #1 · collision', 'Gameplay') */
   taskBadge?: string;
   /** True when the title is a workspace file/asset path suitable for monospace styling */
@@ -70,11 +71,12 @@ export function isArchivedCaptureRel(rel: string): boolean {
  */
 export function hasWholeCaptureTask(rev: CaptureReviewEntry | undefined): boolean {
   if (!rev) return false;
-  if (rev.status === 're-review') return true;
-  if (rev.status === 'approved' || rev.status === 'deferred') return false;
+  const st = String(rev.status || 'unreviewed');
+  if (st === 're-review') return true;
+  if (st === 'approved' || st === 'resolved' || st === 'deferred') return false;
   if (rev.note?.trim()) return true;
-  if (rev.status === 'redo') return true;
-  if (rev.status === 'edit') {
+  if (st === 'redo' || st === 'open') return true;
+  if (st === 'edit') {
     const hasAnns = Array.isArray(rev.annotations) && rev.annotations.length > 0;
     return !hasAnns || Boolean(rev.tags?.length);
   }
@@ -234,6 +236,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
         note: ann.note || '',
         tags: ann.tags || [],
         agentFix: ann.agent_fix,
+        ...(ann.previous_agent_fixes?.length ? { previousAgentFixes: ann.previous_agent_fixes } : {}),
         captureRel: rel,
         annotation: ann,
       });
@@ -255,6 +258,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
           note: rev.note || '',
           tags: rev.tags || [],
           agentFix: rev.agent_fix,
+          ...(rev.previous_agent_fixes?.length ? { previousAgentFixes: rev.previous_agent_fixes } : {}),
           captureRel: rel,
         });
       } else {
@@ -268,9 +272,10 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
           title: rel,
           isPathTitle: true,
           taskBadge: 'Whole screenshot',
-          status: rev.status === 'unreviewed' ? 'edit' : rev.status,
+          status: 'open',
           note: rev.note || '',
           tags: rev.tags || [],
+          ...(rev.previous_agent_fixes?.length ? { previousAgentFixes: rev.previous_agent_fixes } : {}),
           captureRel: rel,
         });
       }
@@ -296,6 +301,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
       note: gnote.note || '',
       tags: [],
       agentFix: gnote.agent_fix,
+      ...(gnote.previous_agent_fixes?.length ? { previousAgentFixes: gnote.previous_agent_fixes } : {}),
       generalNote: gnote,
     });
   }

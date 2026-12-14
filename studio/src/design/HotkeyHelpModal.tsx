@@ -24,10 +24,10 @@ const SECTIONS = [
     rows: [
       ['J / ↓', 'Next item'],
       ['K / ↑', 'Previous item'],
-      ['A', 'Mark Approved'],
-      ['E', 'Mark Edit'],
-      ['R', 'Mark Redo'],
-      ['D', 'Mark Deferred'],
+      ['A', 'Mark Approved (or Resolved in Captures)'],
+      ['E', 'Mark Edit (or Flag Open in Captures)'],
+      ['R', 'Mark Redo (Assets, Tuning & Labs)'],
+      ['D', 'Mark Deferred (Assets, Tuning & Labs)'],
     ],
   },
   {
