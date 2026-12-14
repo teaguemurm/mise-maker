@@ -145,14 +145,14 @@ test.describe('Create New Game & Attach Existing Project Wizards', () => {
       const switcherPopover = page.getByTestId('project-switcher-popover');
       await expect(switcherPopover).toBeVisible();
       await expect(switcherPopover.getByText(/Bundled demos \(\d+\)/)).toBeVisible();
-      await expect(switcherPopover.getByRole('button', { name: /Cinder Hop/i })).toBeVisible();
+      await expect(switcherPopover.getByRole('button', { name: /^Cinder Hop/i })).toBeVisible();
 
       await page.getByTestId('switcher-toggle-demos-btn').click();
       await expect(page.getByTestId('switcher-toggle-demos-btn')).toHaveAttribute('aria-pressed', 'true');
       await expect(switcherPopover.getByText(/Bundled demos/)).toHaveCount(0);
       await expect(switcherPopover.getByRole('button', { name: /Cinder Hop/i })).toHaveCount(0);
-      await expect(switcherPopover.getByRole('button', { name: /Legacy Game/i })).toBeVisible();
-      await expect(switcherPopover.getByRole('button', { name: /Nebula Drift/i })).toBeVisible();
+      await expect(switcherPopover.getByRole('button', { name: /^Legacy Game/i })).toBeVisible();
+      await expect(switcherPopover.getByRole('button', { name: /^Nebula Drift/i })).toBeVisible();
 
       await page.reload();
       await page.getByTestId('project-switcher-trigger').click();
