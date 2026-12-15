@@ -3,6 +3,10 @@ name: Deploy Docs & Site to GitHub Pages
 on:
   push:
     branches: [main]
+    paths:
+      - 'docs/**'
+      - 'site/**'
+      - '.github/workflows/pages.yml'
   pull_request:
     paths:
       - 'docs/**'

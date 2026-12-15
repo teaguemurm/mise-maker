@@ -1,14 +1,26 @@
 <script setup lang="ts">
-defineProps<{
-  size?: 'nav' | 'hero';
-}>();
+import { computed } from 'vue';
+
+const props = withDefaults(
+  defineProps<{
+    size?: 'nav' | 'editorial' | 'hero';
+    showMaker?: boolean;
+  }>(),
+  {
+    size: 'nav',
+    showMaker: true,
+  }
+);
+
+const svgWidth = computed(() => (props.size === 'hero' ? 96 : props.size === 'editorial' ? 78 : 52));
+const svgHeight = computed(() => (props.size === 'hero' ? 40 : props.size === 'editorial' ? 34 : 22));
 </script>
 
 <template>
-  <span class="mise-wordmark" :data-size="size || 'nav'">
+  <span class="mise-wordmark" :data-size="size">
     <svg
-      :width="size === 'hero' ? 96 : 52"
-      :height="size === 'hero' ? 40 : 22"
+      :width="svgWidth"
+      :height="svgHeight"
       viewBox="0 0 102 44"
       fill="none"
       aria-label="Mise"
@@ -37,7 +49,7 @@ defineProps<{
       <path d="M44.2 12.6 C45.8 7.6 55.6 7 59.4 11.4 C55.6 13.8 47.6 14.3 44.2 12.6 Z" fill="var(--status-redo)" />
       <path d="M51.4 8.3 L52.4 5.5" stroke="var(--status-redo)" stroke-width="2" stroke-linecap="round" />
     </svg>
-    <span class="mise-wordmark-maker">MAKER</span>
+    <span v-if="showMaker" class="mise-wordmark-maker">MAKER</span>
   </span>
 </template>
 

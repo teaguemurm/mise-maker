@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { withBase } from 'vitepress';
 import MiseMascot, { type MiseMood } from './MiseMascot.vue';
+import MiseWordmark from './MiseWordmark.vue';
 
 const CLONE_CMD =
   'git clone https://github.com/teaguemurm/mise-maker.git && cd mise-maker && npm run setup && npm start';
@@ -331,6 +332,50 @@ const demos = [
                 <button type="button" class="lp-mini-btn" @click="wipePercent = 82">Before</button>
                 <button type="button" class="lp-mini-btn" @click="wipePercent = 18">After</button>
               </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- SECTION 1.5: WHY MISE — DIRECTOR'S NOTE STRIP                       -->
+    <!-- =================================================================== -->
+    <section class="lp-section lp-bordered lp-mise-strip">
+      <div class="lp-container lp-mise-grid">
+        <div class="lp-mise-copy">
+          <div class="lp-mise-lockup">
+            <MiseWordmark size="editorial" :show-maker="false" />
+            <span class="lp-mise-phonetic lp-mono">/miːz/ · from <em>mise-en-scène</em></span>
+          </div>
+          <h2 class="lp-h2 lp-h2-sm">"Placing on stage" — everything inside the frame.</h2>
+          <p class="lp-body">
+            In theatre and cinema, <em>mise-en-scène</em> is the director's craft: composition, props, lighting, sound,
+            and pacing. Coding agents can set the stage fast, but they can't see whether a frame actually works.
+          </p>
+        </div>
+
+        <div class="lp-mise-pillars">
+          <div class="lp-mise-row">
+            <div class="lp-mise-label">Stage the Frame</div>
+            <div class="lp-mise-desc">
+              Inspect 3D geometry, drag gizmos, and crop playtest screenshots in <strong>World &amp; Scene</strong> and
+              <strong>Captures</strong> instead of describing coordinates in a chat prompt.
+            </div>
+          </div>
+          <div class="lp-mise-row">
+            <div class="lp-mise-label">Audition the Craft</div>
+            <div class="lp-mise-desc">
+              Check sprites, <code class="lp-inline-code">.glb</code> turntables, pitch-shifted foley, and declarative
+              tuning in <strong>Assets</strong> and <strong>Tuning</strong> so feel and polish stay tactile.
+            </div>
+          </div>
+          <div class="lp-mise-row">
+            <div class="lp-mise-label">Call the Final Cut</div>
+            <div class="lp-mise-desc">
+              Agents act as the crew — fixing code and submitting takes to
+              <span class="lp-c-verify lp-mise-review-ref">Your Review</span> — while only the human director approves
+              what ships.
             </div>
           </div>
         </div>
@@ -1659,13 +1704,84 @@ const demos = [
   color: var(--text-secondary);
 }
 
+/* Director's Note Strip (Mise-en-scène) */
+.lp-mise-strip {
+  padding: 52px 0;
+}
+
+.lp-mise-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 44px;
+  align-items: start;
+}
+
+.lp-mise-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.lp-mise-lockup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.lp-mise-phonetic {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.lp-mise-pillars {
+  border-top: 1px solid var(--border-subtle);
+  min-width: 0;
+}
+
+.lp-mise-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 4fr) minmax(0, 8fr);
+  gap: 16px;
+  align-items: baseline;
+  padding: 15px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.lp-mise-label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.lp-mise-desc {
+  font-size: 13.5px;
+  line-height: 1.58;
+  color: var(--text-secondary);
+}
+
+.lp-mise-desc strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.lp-mise-review-ref {
+  font-weight: 500;
+}
+
 /* Responsive */
 @media (max-width: 960px) {
   .lp-hero-grid,
+  .lp-mise-grid,
   .lp-gate-columns,
   .lp-ws-grid,
   .lp-mutate-grid {
     grid-template-columns: 1fr;
+  }
+
+  .lp-mise-grid {
+    gap: 28px;
   }
 
   .lp-gate-col-right {
@@ -1693,6 +1809,11 @@ const demos = [
 
   .lp-demos-grid {
     grid-template-columns: 1fr;
+  }
+
+  .lp-mise-row {
+    grid-template-columns: 1fr;
+    gap: 4px;
   }
 
   .lp-wipe-hint {

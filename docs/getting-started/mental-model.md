@@ -2,6 +2,8 @@
 
 Mise Maker is a **local studio companion** for agent-native game development. Rather than acting as a monolithic engine or forcing proprietary runtime plugins into your game, it runs alongside your game repository as an inspectable web console, local API sidecar, and bundled MCP server.
 
+> **Why *Mise*?** From theatre and cinema's ***mise-en-scène*** ("placing on stage")—everything arranged inside the frame: spatial composition, lighting, sound, timing, and feel. Coding agents can set the stage fast, while Mise Maker keeps you in the director's booth to frame the shot, audition takes, and call the final cut.
+
 ---
 
 ## 1. The Two-Repo Boundary
