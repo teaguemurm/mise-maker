@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "files": {
+    "Tuning/VehicleHandlingConfig.json": {
+      "topSpeedKmh": { "widget": "range", "label": "Top Speed", "min": 80, "max": 260, "step": 5, "unit": "km/h" },
+      "acceleration": { "widget": "range", "label": "Acceleration", "min": 8, "max": 45, "step": 1, "unit": "m/s²" },
+      "brakeForce": { "widget": "range", "label": "Brake Force", "min": 10, "max": 60, "step": 1, "unit": "m/s²" },
+      "steerResponsiveness": { "widget": "range", "label": "Steer Responsiveness", "min": 1.5, "max": 8, "step": 0.25 },
+      "driftGrip": { "widget": "range", "label": "Drift Lateral Grip", "min": 0.15, "max": 0.95, "step": 0.05 },
+      "boostMultiplier": { "widget": "range", "label": "Boost Speed Multiplier", "min": 1.1, "max": 1.8, "step": 0.05, "unit": "x" },
+      "boostDurationSeconds": { "widget": "range", "label": "Boost Duration", "min": 0.5, "max": 4.0, "step": 0.1, "unit": "s" },
+      "chaseCameraFov": { "widget": "range", "label": "Chase Camera FOV", "min": 45, "max": 85, "step": 1, "unit": "°" },
+      "liveryAccentHex": { "widget": "color", "label": "Car Livery Accent" },
+      "engineLoopAudio": { "widget": "asset", "label": "Engine Loop SFX", "modality": "audio", "prefix": "Audio/" },
+      "boostSfxAudio": { "widget": "asset", "label": "Boost Pad SFX", "modality": "audio", "prefix": "Audio/" }
+    },
+    "Tracks/*.track.json": {
+      "waypoints[*].width": { "widget": "range", "min": 8, "max": 22, "step": 1, "unit": "m" },
+      "waypoints[*].bankingDeg": { "widget": "range", "min": -12, "max": 18, "step": 1, "unit": "°" },
+      "waypoints[*].surface": { "widget": "enum", "options": ["asphalt", "curb", "gravel"] }
+    }
+  }
+}

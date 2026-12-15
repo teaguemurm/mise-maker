@@ -55,7 +55,7 @@ function copyExampleToTemp(slug: string): { dir: string; cleanup: () => void } {
 }
 
 describe('bundled demo & test games (examples/)', () => {
-  it('discovers all 5 bundled examples tagged isExample with distinct asset strategies', () => {
+  it('discovers all 6 bundled examples tagged isExample with distinct asset strategies', () => {
     const tmpReg = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dc-ex-reg-')), 'projects.json');
     try {
       const list = discoverProjects(null, {
@@ -64,12 +64,14 @@ describe('bundled demo & test games (examples/)', () => {
         registryPath: tmpReg,
       });
       const examples = list.projects.filter((p) => p.isExample);
-      assert.equal(examples.length, 5);
+      assert.equal(examples.length, 6);
       const bySlug = Object.fromEntries(examples.map((p) => [p.project, p]));
       assert.equal(bySlug['ashenvale-chronicles']?.demo?.assetStrategy, 'generated');
       assert.equal(bySlug['ashenvale-chronicles']?.demo?.stack, 'phaser');
       assert.equal(bySlug['cinder-hop']?.demo?.assetStrategy, 'open-source');
       assert.equal(bySlug['cinder-hop']?.demo?.stack, 'phaser');
+      assert.equal(bySlug['driftline']?.demo?.assetStrategy, 'open-source');
+      assert.equal(bySlug['driftline']?.demo?.stack, 'unity');
       assert.equal(bySlug['hexbound']?.demo?.assetStrategy, 'generated');
       assert.equal(bySlug['hexbound']?.demo?.stack, 'monogame');
       assert.equal(bySlug['lantern-ward']?.demo?.assetStrategy, 'mixed');
@@ -79,6 +81,7 @@ describe('bundled demo & test games (examples/)', () => {
 
       assert.equal(inspectExistingProject(path.join(TOOL_ROOT, 'examples', 'ashenvale-chronicles')).detectedEngine, 'phaser');
       assert.equal(inspectExistingProject(path.join(TOOL_ROOT, 'examples', 'cinder-hop')).detectedEngine, 'phaser');
+      assert.equal(inspectExistingProject(path.join(TOOL_ROOT, 'examples', 'driftline')).detectedEngine, 'unity');
       assert.equal(inspectExistingProject(path.join(TOOL_ROOT, 'examples', 'sunstone-keep')).detectedEngine, 'three');
       assert.equal(inspectExistingProject(path.join(TOOL_ROOT, 'examples', 'hexbound')).detectedEngine, 'monogame');
       assert.equal(inspectExistingProject(path.join(TOOL_ROOT, 'examples', 'lantern-ward')).detectedEngine, 'bevy');
@@ -393,8 +396,8 @@ describe('bundled demo & test games (examples/)', () => {
       const courtyardFields = await resolveDataFieldContext(ctx, 'scenes/courtyard.json', items);
       assert.ok((courtyardFields.resolvedOptions['objects[*].loot']?.length ?? 0) >= 4);
 
-      // Verify all 5 bundled examples ship valid .mise-maker/data-fields.json schemas
-      for (const slug of ['ashenvale-chronicles', 'cinder-hop', 'hexbound', 'lantern-ward', 'sunstone-keep']) {
+      // Verify all 6 bundled examples ship valid .mise-maker/data-fields.json schemas
+      for (const slug of ['ashenvale-chronicles', 'cinder-hop', 'driftline', 'hexbound', 'lantern-ward', 'sunstone-keep']) {
         const exCtx = loadStudioContextForDir(path.join(TOOL_ROOT, 'examples', slug));
         const exDf = loadDataFieldsConfig(exCtx);
         assert.equal(exDf.hasConfig, true, `${slug} should include .mise-maker/data-fields.json`);
@@ -463,6 +466,73 @@ describe('bundled demo & test games (examples/)', () => {
       assert.ok(caps.length >= 2, 'Ashenvale should ship starter session captures');
       const parity = auditProjectParity(ctx);
       assert.equal(parity.ok, true, `Ashenvale parity errors: ${JSON.stringify(parity.errors)}`);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('validates Driftline (Unity 6 CC0 Kenney Racer): Read-Only 3D World Mirror, Track Designer custom tab, ScriptableObject tuning & .meta filtering', async () => {
+    const { dir, cleanup } = copyExampleToTemp('driftline');
+    try {
+      const ctx = loadStudioContextForDir(dir);
+      const inspected = inspectExistingProject(dir);
+      assert.equal(inspected.detectedEngine, 'unity');
+      assert.equal(inspected.detectedEngineVersion, 'Unity 6000.3.10f1');
+
+      const prov = readProvenancePayload(ctx);
+      assert.ok(Object.keys(prov.assets).length >= 16);
+      assert.ok(Object.values(prov.assets).every((e) => e.source_type === 'cc0' && e.license === 'CC0-1.0'));
+      assert.match(prov.creditsMarkdown, /Kenney/);
+
+      // Asset scanner discovers real Kenney .glb/.fbx/.png/.ogg assets and skips all .meta sidecars
+      const { ledger, items } = scanAssetsNode(ctx);
+      assert.ok(items.filter((i) => i.modality === 'model').length >= 12);
+      assert.ok(items.filter((i) => i.modality === 'audio').length >= 4);
+      assert.ok(items.every((i) => !i.rel.endsWith('.meta')), 'Unity .meta files must never appear in Assets tab');
+      const boostSfx = items.find((i) => i.rel === 'Audio/boost_whoosh.ogg');
+      assert.ok(boostSfx, 'boost_whoosh.ogg should be discovered');
+      assert.equal(boostSfx.candidates?.length, 2, 'boost_whoosh.ogg should link 2 staging candidates');
+
+      // Read-Only Unity 3D World Mirror
+      const sceneFile = await readTuningFile(ctx, 'Scenes/CoastalCircuit.scene.json');
+      const parsedScene = parseSceneDocument('Scenes/CoastalCircuit.scene.json', sceneFile.data);
+      assert.ok(parsedScene);
+      assert.equal(parsedScene.dimension, '3d');
+      assert.equal(parsedScene.editable, false);
+      assert.equal(parsedScene.coordinateSystem, 'left-handed');
+      assert.equal(parsedScene.sourceEngine, 'unity');
+      assert.equal(parsedScene.sourceScene, 'Assets/Scenes/CoastalCircuit.unity');
+      assert.ok(parsedScene.objects.length >= 15);
+      assert.ok(parsedScene.objects.some((o) => o.hierarchyPath === 'Circuit/Landmarks/StartFinishGantry'));
+
+      // Custom Track Designer tab compiles cleanly + MCP companion computes circuit telemetry
+      const { tabs: customTabs } = await listCustomTabs(ctx);
+      const trackTab = customTabs.find((t) => t.id === 'track-designer');
+      assert.ok(trackTab, 'track-designer custom tab should be discovered');
+      assert.equal(trackTab.compileError, undefined);
+      assert.equal(trackTab.hasMcpCompanion, true);
+      const bundle = await getCompiledCustomTabBundle(ctx, 'track-designer');
+      assert.ok(bundle && bundle.code.length > 200);
+
+      // Unity captures, Before/After perf runs, bridge scripts & parity audit
+      const caps = listRichCaptures(ctx, ledger);
+      assert.ok(caps.length >= 2);
+      assert.match(String(caps[0].meta?.engine || ''), /Unity 6000/);
+
+      const perfRuns = listPerfRuns(ctx);
+      assert.equal(perfRuns.length, 2);
+      const pooledRun = perfRuns.find((r) => r.label === 'pooled_skid_trails');
+      const baselineRun = perfRuns.find((r) => r.label === 'baseline_skid_particles');
+      assert.ok(pooledRun && baselineRun);
+      const perfDiff = diffPerfRuns(readPerfRun(ctx, pooledRun.file), readPerfRun(ctx, baselineRun.file));
+      assert.ok(perfDiff.deltas.p95_ms < 0, 'pooled_skid_trails should improve P95 over baseline');
+
+      assert.ok(fs.existsSync(path.join(dir, 'Assets', 'MiseMaker', 'MiseBridge.cs')));
+      assert.ok(fs.existsSync(path.join(dir, 'Assets', 'MiseMaker', 'Editor', 'MiseTuningSync.cs')));
+      assert.ok(fs.existsSync(path.join(dir, 'Assets', 'MiseMaker', 'Editor', 'MiseSceneSync.cs')));
+
+      const parity = auditProjectParity(ctx);
+      assert.equal(parity.ok, true, `Driftline parity errors: ${JSON.stringify(parity.errors)}`);
     } finally {
       cleanup();
     }

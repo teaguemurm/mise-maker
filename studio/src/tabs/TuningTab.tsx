@@ -520,7 +520,13 @@ export const TuningTab: React.FC<StudioTabContext> = ({
       const json = (await resp.json()) as { files?: TuningFileSummary[] };
       const list = json.files || [];
       setFiles(list);
-      setSelectedRel((prev) => (prev && list.some((f) => f.rel === prev) ? prev : list[0]?.rel || ''));
+      setSelectedRel((prev) => {
+        if (prev && list.some((f) => f.rel === prev)) return prev;
+        const preferred =
+          list.find((f) => /(^|\/)tuning(\/|\.)/i.test(f.rel)) ||
+          list.find((f) => !/(^|\/)scenes\/|\.scene\.json$/i.test(f.rel));
+        return preferred?.rel || list[0]?.rel || '';
+      });
     } finally {
       setLoadingList(false);
     }
@@ -615,9 +621,17 @@ export const TuningTab: React.FC<StudioTabContext> = ({
     setSaveError(null);
   }, [doc]);
 
+  const isReadOnlyDoc = useMemo(() => {
+    const raw = (draftData ?? doc?.data) as Record<string, unknown> | null | undefined;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+    if (raw.readOnly === true || raw.read_only === true || raw.editable === false) return true;
+    if (raw.engine === 'unity' && doc && /(^|\/)scenes\/|\.scene\.json$/i.test(doc.rel)) return true;
+    return false;
+  }, [draftData, doc]);
+
   const handleSave = useCallback(
     async (reloadGame = false) => {
-      if (!doc) return;
+      if (!doc || isReadOnlyDoc) return;
       setSaving(true);
       setSaveMsg('');
       setSaveError(null);
@@ -653,7 +667,7 @@ export const TuningTab: React.FC<StudioTabContext> = ({
         setSaving(false);
       }
     },
-    [doc, viewMode, draftData, draftRaw, bevyApi]
+    [doc, isReadOnlyDoc, viewMode, draftData, draftRaw, bevyApi]
   );
 
   // Cmd/Ctrl+S save shortcut
@@ -1101,8 +1115,8 @@ export const TuningTab: React.FC<StudioTabContext> = ({
           flexShrink: 0,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          <strong className="mono" style={{ fontSize: 13 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flexWrap: 'wrap', flex: '1 1 260px' }}>
+          <strong className="mono" style={{ fontSize: 13, wordBreak: 'break-word' }}>
             {config.dataDir}/{doc.rel}
           </strong>
           {selectedRecord && (
@@ -1117,6 +1131,11 @@ export const TuningTab: React.FC<StudioTabContext> = ({
             {doc.format.toUpperCase()}
             {doc.codecKind ? ` · ${doc.codecKind}` : doc.mode === 'raw' ? ' · raw' : ''}
           </span>
+          {isReadOnlyDoc && (
+            <span className="pill pill-unreviewed" data-testid="tuning-readonly-pill" style={{ fontSize: 10 }}>
+              Read-Only
+            </span>
+          )}
           {fieldContext?.hasConfig && (
             <span
               className="pill pill-unreviewed"
@@ -1126,7 +1145,7 @@ export const TuningTab: React.FC<StudioTabContext> = ({
               Smart Fields
             </span>
           )}
-          {isDirty && (
+          {isDirty && !isReadOnlyDoc && (
             <span className="pill pill-edit" style={{ fontSize: 10 }}>
               Unsaved
             </span>
@@ -1183,21 +1202,23 @@ export const TuningTab: React.FC<StudioTabContext> = ({
             </div>
           )}
 
-          {isDirty && (
+          {isDirty && !isReadOnlyDoc && (
             <button type="button" className="ghost" onClick={handleRevert} style={{ fontSize: 11.5, padding: '4px 9px' }}>
               Revert
             </button>
           )}
-          <button
-            type="button"
-            className="primary"
-            disabled={!isDirty || saving || Boolean(rawJsonError)}
-            onClick={() => void handleSave(false)}
-            style={{ fontSize: 11.5, padding: '4px 11px' }}
-          >
-            {saving ? 'Saving…' : 'Save'}
-          </button>
-          {bevyApi.connected && (
+          {!isReadOnlyDoc && (
+            <button
+              type="button"
+              className="primary"
+              disabled={!isDirty || saving || Boolean(rawJsonError)}
+              onClick={() => void handleSave(false)}
+              style={{ fontSize: 11.5, padding: '4px 11px' }}
+            >
+              {saving ? 'Saving…' : 'Save'}
+            </button>
+          )}
+          {bevyApi.connected && !isReadOnlyDoc && (
             <button
               type="button"
               disabled={saving || Boolean(rawJsonError)}
@@ -1210,6 +1231,23 @@ export const TuningTab: React.FC<StudioTabContext> = ({
           )}
         </div>
       </div>
+
+      {isReadOnlyDoc && (
+        <div
+          data-testid="tuning-readonly-banner"
+          style={{
+            padding: '7px 16px',
+            background: 'var(--bg-elevated)',
+            borderBottom: '1px solid var(--border-subtle)',
+            fontSize: 11.5,
+            color: 'var(--text-secondary)',
+            flexShrink: 0,
+          }}
+        >
+          <strong style={{ color: 'var(--text-primary)' }}>Read-only engine snapshot</strong> — edits here would be overwritten on the next Unity scene save. Inspect &amp; drop pins in{' '}
+          <strong>World &amp; Scene</strong>, or edit directly in Unity.
+        </div>
+      )}
 
       <ExternalEditBanner guard={externalGuard} fileLabel={doc.rel} />
 

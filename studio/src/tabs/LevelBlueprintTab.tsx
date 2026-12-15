@@ -264,8 +264,50 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
   const [zoom, setZoom] = useState(1);
   const [activeCaptureUrl, setActiveCaptureUrl] = useState<string | null>(null);
   const [statusNote, setStatusNote] = useState('');
+  const [unityScaffoldMsg, setUnityScaffoldMsg] = useState<string | null>(null);
+  const [unityScaffolding, setUnityScaffolding] = useState(false);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const ctxMenu = useContextMenu();
+
+  const isUnityProject = config.engine === 'unity';
+
+  const handleOpenUnityEditor = useCallback(() => {
+    void fetch('/api/unity/open-editor', { method: 'POST' })
+      .then((r) => r.json())
+      .then((res: { message?: string }) => {
+        if (res?.message) {
+          setStatusNote(res.message);
+          window.setTimeout(() => setStatusNote(''), 3000);
+        }
+      })
+      .catch(() => {
+        // ignore network errors
+      });
+  }, []);
+
+  const handleScaffoldUnitySceneSync = useCallback(async () => {
+    setUnityScaffolding(true);
+    setUnityScaffoldMsg(null);
+    try {
+      const resp = await fetch('/api/unity/scaffold-bridge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bridge: false, tuningSync: false, sceneSync: true }),
+      });
+      const json = (await resp.json()) as { created?: string[]; skipped?: string[]; error?: string };
+      if (!resp.ok) {
+        setUnityScaffoldMsg(json.error || `Failed (${resp.status})`);
+      } else if (json.created?.length) {
+        setUnityScaffoldMsg(`Created ${json.created.join(', ')} — save any scene in Unity (or run Mise Maker → Export Scene Snapshot) to view it here.`);
+      } else if (json.skipped?.length) {
+        setUnityScaffoldMsg(`${json.skipped.join(', ')} already exists — save your scene in Unity to refresh the snapshot.`);
+      }
+    } catch (err) {
+      setUnityScaffoldMsg(err instanceof Error ? err.message : 'Failed to scaffold MiseSceneSync.cs');
+    } finally {
+      setUnityScaffolding(false);
+    }
+  }, []);
 
   const setupBundle = useMemo(
     () => buildLabSetupBundle('levels', config, toolRoot),
@@ -894,6 +936,9 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
             bevyApi={bevyApi}
             onCopySetupPrompt={() => void handleCopySetup()}
             copiedPrompt={copiedPrompt}
+            forceReadOnly={isUnityProject}
+            engine={config.engine}
+            onOpenUnityEditor={isUnityProject ? handleOpenUnityEditor : undefined}
           />
         </React.Suspense>
       );
@@ -911,6 +956,9 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
         bevyApi={bevyApi}
         onCopySetupPrompt={() => void handleCopySetup()}
         copiedPrompt={copiedPrompt}
+        forceReadOnly={isUnityProject}
+        engine={config.engine}
+        onOpenUnityEditor={isUnityProject ? handleOpenUnityEditor : undefined}
       />
     );
   }
@@ -1133,14 +1181,52 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
   if (loaded && levels.length === 0 && gridDocs.length === 0 && sceneDocs.length === 0) {
     return (
       <LabEmptyState
-        title="World & Scene — No Scenes or Maps Found"
-        description="Edit object positions, rotations, scales, and basic properties directly in 2D (tilemaps, hex/square grids, room blueprints, freeform 2D) or 3D scenes (.glb + transform gizmos) with optional live preview in your running game."
-        expectedPath={setupBundle.expectedPath}
-        contractDoc={setupBundle.contractDocRel}
+        title={isUnityProject ? 'World & Scene — No Unity Scene Snapshots Yet' : 'World & Scene — No Scenes or Maps Found'}
+        description={
+          isUnityProject
+            ? 'Export a lightweight 1-way JSON mirror from Unity so you can orbit your level in Mise Maker, inspect GameObject hierarchy paths and Unity coordinates, overlay live MiseBridge camera telemetry, and drop 3D Spatial Pins for your coding agent.'
+            : 'Edit object positions, rotations, scales, and basic properties directly in 2D (tilemaps, hex/square grids, room blueprints, freeform 2D) or 3D scenes (.glb + transform gizmos) with optional live preview in your running game.'
+        }
+        expectedPath={isUnityProject ? `${config.dataDir || 'Assets/StreamingAssets'}/Scenes/*.scene.json` : setupBundle.expectedPath}
+        contractDoc={isUnityProject ? 'docs/agent/STACK_UNITY.md' : setupBundle.contractDocRel}
         hint={loadHint}
         wiringPrompt={setupBundle.primaryPrompt}
-        promptActions={setupBundle.actions}
+        promptActions={isUnityProject ? setupBundle.actions.map((a) => ({ ...a, primary: false })) : setupBundle.actions}
         isCore
+        extraContent={
+          isUnityProject ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                <button
+                  type="button"
+                  className="primary"
+                  data-testid="levels-scaffold-unity-scene-sync-btn"
+                  disabled={unityScaffolding}
+                  onClick={() => void handleScaffoldUnitySceneSync()}
+                >
+                  {unityScaffolding ? 'Scaffolding…' : 'Scaffold MiseSceneSync.cs'}
+                </button>
+                <button type="button" onClick={handleOpenUnityEditor}>
+                  Open in Unity ↗
+                </button>
+              </div>
+              {unityScaffoldMsg && (
+                <div
+                  style={{
+                    fontSize: 11.5,
+                    color: 'var(--status-approved)',
+                    padding: '6px 9px',
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'var(--status-approved-soft)',
+                    border: '1px solid var(--status-approved-border)',
+                  }}
+                >
+                  {unityScaffoldMsg}
+                </div>
+              )}
+            </div>
+          ) : undefined
+        }
         onOpenTuning={() => onSelectTab('tuning')}
         onOpenSettings={() => onSelectTab('pipeline')}
       />

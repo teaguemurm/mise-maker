@@ -11,6 +11,9 @@ import {
   patchSceneObjectTransform,
   pushUndoState,
   redoStep,
+  scenePosToThree,
+  sceneRotDegToThreeEuler,
+  threePosToScene,
   undoStep,
 } from '../src/shared/sceneModel.ts';
 
@@ -183,5 +186,59 @@ describe('Unified 2D/3D Scene Model & Non-Destructive Path Patching', () => {
     assert.equal(newId, 'camera_1');
     assert.equal(nextDoc.objects.length, 2);
     assert.equal(nextDoc.camera.fov, 48);
+  });
+
+  it('parses read-only Unity mirrors with hierarchy metadata and left-handed coordinate helpers', () => {
+    const raw = {
+      id: 'coastal_circuit',
+      name: 'Coastal Circuit (Unity)',
+      dimension: '3d',
+      engine: 'unity',
+      readOnly: true,
+      coordinateSystem: 'left-handed',
+      sourceScene: 'Assets/Scenes/CoastalCircuit.unity',
+      exportedAt: '2026-12-15T20:00:00Z',
+      objects: [
+        {
+          id: 'start_gantry',
+          label: 'Start/Finish Gantry',
+          kind: 'architecture',
+          asset: 'Art/Models/overheadLights.fbx',
+          hierarchyPath: 'Circuit/Landmarks/StartFinishGantry',
+          prefabPath: 'Assets/Prefabs/StartGantry.prefab',
+          tag: 'Checkpoint',
+          layer: 'Environment',
+          components: ['MeshRenderer', 'BoxCollider'],
+          position: [12.5, 0, 28.0],
+          rotation: [0, 90, 0],
+          scale: [1, 1, 1],
+        },
+      ],
+    };
+
+    const doc = parseSceneDocument('Scenes/CoastalCircuit.scene.json', raw)!;
+    assert.equal(doc.dimension, '3d');
+    assert.equal(doc.editable, false);
+    assert.equal(doc.coordinateSystem, 'left-handed');
+    assert.equal(doc.sourceEngine, 'unity');
+    assert.equal(doc.sourceScene, 'Assets/Scenes/CoastalCircuit.unity');
+    assert.match(doc.readOnlyReason || '', /Unity/i);
+    assert.equal(doc.objects[0].hierarchyPath, 'Circuit/Landmarks/StartFinishGantry');
+    assert.equal(doc.objects[0].prefabPath, 'Assets/Prefabs/StartGantry.prefab');
+    assert.equal(doc.objects[0].tag, 'Checkpoint');
+    assert.equal(doc.objects[0].layer, 'Environment');
+    assert.deepEqual(doc.objects[0].components, ['MeshRenderer', 'BoxCollider']);
+
+    // Coordinate helpers flip Z cleanly and round-trip without drift
+    const threePos = scenePosToThree([12.5, 2, 28.0], 'left-handed');
+    assert.deepEqual(threePos, [12.5, 2, -28.0]);
+    assert.deepEqual(threePosToScene(threePos, 'left-handed'), [12.5, 2, 28.0]);
+    assert.deepEqual(scenePosToThree([12.5, 2, 28.0], 'right-handed'), [12.5, 2, 28.0]);
+
+    const unityEuler = sceneRotDegToThreeEuler([15, 90, -10], 'left-handed');
+    assert.equal(unityEuler.order, 'YXZ');
+    assert.ok(Math.abs(unityEuler.x - (-15 * Math.PI) / 180) < 1e-6);
+    assert.ok(Math.abs(unityEuler.y - (-90 * Math.PI) / 180) < 1e-6);
+    assert.ok(Math.abs(unityEuler.z - (-10 * Math.PI) / 180) < 1e-6);
   });
 });

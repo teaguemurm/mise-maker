@@ -42,6 +42,7 @@ Games represent levels in wildly different schemas—Tiled `.tmj`, LDtk `.ldtk`,
 - Unified selection, multi-select, duplicate, delete, and batch transform operations (tested in `sceneModel.test.ts` and `sceneModelBatch.test.ts`).
 - Undo/Redo command snapshots.
 - **Non-destructive write-back:** Only mutated entity transforms/properties are patched back into the original JSON structure so game-specific custom fields, metadata, and ordering remain intact.
+- **Read-only engine mirrors & handedness:** Scene documents can declare `"readOnly": true`, `"engine": "unity"`, `"coordinateSystem": "left-handed"`, and `"sourceScene"` (plus per-object `hierarchyPath`, `prefabPath`, `tag`, `layer`, `components`). Pure helpers (`scenePosToThree`, `threePosToScene`, `sceneRotDegToThreeEuler`) flip Z and convert Unity `YXZ` Euler order strictly inside the 3D render/raycast layer so Inspector readouts and 3D Spatial Pins remain 1:1 with Unity’s native `(X, Y, Z)` coordinates.
 
 ---
 

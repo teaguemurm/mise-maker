@@ -1,0 +1,16 @@
+{
+  "vehicleName": "Apex GT",
+  "topSpeedKmh": 185,
+  "acceleration": 26,
+  "brakeForce": 34,
+  "steerResponsiveness": 4.25,
+  "driftGrip": 0.45,
+  "boostMultiplier": 1.35,
+  "boostDurationSeconds": 1.8,
+  "downforce": 12.0,
+  "chaseCameraFov": 62,
+  "boostCameraFovDelta": 10,
+  "liveryAccentHex": "#e63946",
+  "engineLoopAudio": "Audio/engine_loop.ogg",
+  "boostSfxAudio": "Audio/boost_whoosh.ogg"
+}

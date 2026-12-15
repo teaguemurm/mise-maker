@@ -14,7 +14,7 @@ Whenever you add, rename, or remove a capability in Mise Maker:
 6. **Always run `npm test && npm run typecheck && npm run build` (and `npm run test:e2e` for UI/workflow changes).** `studio/server/mcpSync.test.ts` enforces items 1–5 automatically, `studio/server/e2e.test.ts` verifies the full spawned sidecar + SSE + MCP process loop, and `studio/e2e/*.spec.ts` runs real Chromium Playwright E2E journeys against isolated ports (`4274`/`5273`).
 
 ## 2. Two-Repo Boundary
-Never commit game-specific assets or game logic into `mise-maker` outside the five bundled demo fixtures under `examples/` (TypeScript + Phaser `cinder-hop` & full-scale 2D JRPG `ashenvale-chronicles`, TypeScript + Three.js `sunstone-keep`, C# + MonoGame `hexbound`, Rust + Bevy `lantern-ward`).
+Never commit game-specific assets or game logic into `mise-maker` outside the six bundled demo fixtures under `examples/` (TypeScript + Phaser `cinder-hop` & full-scale 2D JRPG `ashenvale-chronicles`, TypeScript + Three.js `sunstone-keep`, C# + MonoGame `hexbound`, Rust + Bevy `lantern-ward`, Unity 6 C# `driftline`).
 
 ## 3. Example Microgame World & Asset Parity (Zero Drift)
 Every flagship demo under `examples/` must pass Mise Maker's stack-aware parity auditor (`studio/server/sceneParity.ts`, enforced in `studio/server/examples.test.ts` and `verify` / `parity-audit`):

@@ -4,7 +4,7 @@
 
 ## 1. Two-Repo Boundary (`mise-maker` vs. Game Repo)
 
-`mise-maker` is strictly game-agnostic (with five demo/fixture micro-games bundled under `examples/` — `cinder-hop`, `ashenvale-chronicles`, `sunstone-keep`, `hexbound`, and `lantern-ward` — surfaced in the Welcome Launcher and Project Switcher). Every game connects to it via a single declarative `<game-dir>/studio.config.json` file:
+`mise-maker` is strictly game-agnostic (with six demo/fixture micro-games bundled under `examples/` — `cinder-hop`, `ashenvale-chronicles`, `sunstone-keep`, `hexbound`, `lantern-ward`, and `driftline` — surfaced in the Welcome Launcher and Project Switcher). Every game connects to it via a single declarative `<game-dir>/studio.config.json` file:
 
 ```json
 {

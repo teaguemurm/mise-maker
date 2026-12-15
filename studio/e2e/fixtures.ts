@@ -41,10 +41,10 @@ export interface TempProjectHandle {
  * Copies one of the bundled demo games into an isolated temp directory so E2E
  * tests never mutate `examples/`.
  */
-const SKIP_EXAMPLE_COPY_DIRS = new Set(['node_modules', 'dist', 'bin', 'obj', 'target', '.vite']);
+const SKIP_EXAMPLE_COPY_DIRS = new Set(['node_modules', 'dist', 'bin', 'obj', 'Obj', 'Library', 'Temp', 'Logs', 'UserSettings', 'target', '.vite']);
 
 export function cloneExampleToTemp(
-  slug: 'ashenvale-chronicles' | 'cinder-hop' | 'hexbound' | 'lantern-ward' | 'sunstone-keep'
+  slug: 'ashenvale-chronicles' | 'cinder-hop' | 'driftline' | 'hexbound' | 'lantern-ward' | 'sunstone-keep'
 ): TempProjectHandle {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `dc-pw-${slug}-`));
   const gameDir = path.join(tmpRoot, slug);

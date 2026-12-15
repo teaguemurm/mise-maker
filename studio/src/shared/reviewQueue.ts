@@ -365,7 +365,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
       key: pin.id,
       title:
         typeof pin.z === 'number'
-          ? `3D Pin · ${pin.room_id.startsWith('pt_') ? `(${pin.x}, ${pin.y}, ${pin.z})` : `${pin.room_id} (${pin.x}, ${pin.y}, ${pin.z})`} (${pin.category})`
+          ? `3D Pin · ${!pin.room_id || pin.room_id.startsWith('pt_') || pin.room_id.startsWith('world (') ? `(${pin.x}, ${pin.y}, ${pin.z})` : `${pin.room_id} (${pin.x}, ${pin.y}, ${pin.z})`} (${pin.category})`
           : `Pin in ${pin.room_id} (${pin.category})`,
       isPathTitle: false,
       taskBadge: `Pin · ${pin.category}`,

@@ -52,6 +52,9 @@ export interface Scene2DViewProps {
   bevyApi: BevyRemoteApi;
   onCopySetupPrompt: () => void;
   copiedPrompt: boolean;
+  forceReadOnly?: boolean;
+  engine?: string;
+  onOpenUnityEditor?: () => void;
 }
 
 export const Scene2DView: React.FC<Scene2DViewProps> = ({
@@ -66,6 +69,9 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
   bevyApi,
   onCopySetupPrompt,
   copiedPrompt,
+  forceReadOnly = false,
+  engine,
+  onOpenUnityEditor,
 }) => {
   const [undo, setUndo] = useState<UndoState<unknown>>(() => createUndoState(initialRawDoc));
   const [savedSnapshot, setSavedSnapshot] = useState<unknown>(initialRawDoc);
@@ -145,7 +151,25 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
     isDirty,
     onReload: reloadSceneFromDisk,
   });
-  const sceneDoc = useMemo(() => parseSceneDocument(fileRel, rawDoc), [fileRel, rawDoc]);
+  const sceneDoc = useMemo(() => {
+    const parsed = parseSceneDocument(fileRel, rawDoc);
+    if (!parsed) return null;
+    if (forceReadOnly || engine === 'unity') {
+      const isUnity = engine === 'unity' || parsed.sourceEngine === 'unity';
+      return {
+        ...parsed,
+        editable: false,
+        sourceEngine: parsed.sourceEngine || (isUnity ? 'unity' : undefined),
+        readOnlyReason:
+          parsed.readOnlyReason ||
+          (isUnity
+            ? 'Read-only Unity scene mirror — inspect, drop pins, and leave notes for your agent, or edit directly in Unity.'
+            : 'This scene snapshot is read-only. Drop pins or verdicts for your agent to request edits.'),
+      };
+    }
+    return parsed;
+  }, [fileRel, rawDoc, forceReadOnly, engine]);
+  const isUnityMirror = sceneDoc?.sourceEngine === 'unity' || engine === 'unity';
   const objects = sceneDoc?.objects ?? [];
   const snapStep = Math.max(1, Math.round((sceneDoc?.unitSize ?? 32) / 2));
 
@@ -1274,17 +1298,19 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minWidth: 0 }}>
           <strong style={{ fontSize: 13 }}>{sceneDoc?.name || fileRel}</strong>
+          {sceneDoc?.editable && (
+            <button
+              type="button"
+              className={!pinMode ? 'active' : 'ghost'}
+              onClick={() => setPinMode(false)}
+              style={{ fontSize: 11.5, padding: '3px 8px' }}
+            >
+              Move (W)
+            </button>
+          )}
           <button
             type="button"
-            className={!pinMode ? 'active' : 'ghost'}
-            onClick={() => setPinMode(false)}
-            style={{ fontSize: 11.5, padding: '3px 8px' }}
-          >
-            Move (W)
-          </button>
-          <button
-            type="button"
-            className={pinMode ? 'primary' : 'ghost'}
+            className={pinMode || !sceneDoc?.editable ? 'primary' : 'ghost'}
             onClick={() => setPinMode((v) => !v)}
             style={{ fontSize: 11.5, padding: '3px 8px' }}
           >
@@ -1417,14 +1443,16 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
               })()}
             </PopoverMenu>
           )}
-          <button
-            type="button"
-            className={snapOn ? 'active' : 'ghost'}
-            onClick={() => setSnapOn((v) => !v)}
-            style={{ fontSize: 11, padding: '3px 7px' }}
-          >
-            Snap {snapOn ? `${snapStep}px` : 'Off'}
-          </button>
+          {sceneDoc?.editable && (
+            <button
+              type="button"
+              className={snapOn ? 'active' : 'ghost'}
+              onClick={() => setSnapOn((v) => !v)}
+              style={{ fontSize: 11, padding: '3px 7px' }}
+            >
+              Snap {snapOn ? `${snapStep}px` : 'Off'}
+            </button>
+          )}
           <button
             type="button"
             data-testid="scene2d-toggle-gamecam"
@@ -1502,29 +1530,74 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           {statusMsg && <span style={{ fontSize: 11, color: 'var(--status-approved)' }}>{statusMsg}</span>}
-          <button type="button" className="ghost" disabled={undo.past.length === 0} onClick={() => setUndo((p) => undoStep(p))} style={{ fontSize: 11, padding: '3px 6px' }}>
-            Undo
-          </button>
-          <button type="button" className="ghost" disabled={undo.future.length === 0} onClick={() => setUndo((p) => redoStep(p))} style={{ fontSize: 11, padding: '3px 6px' }}>
-            Redo
-          </button>
-          {isDirty && (
-            <button type="button" className="ghost" onClick={() => setUndo(createUndoState(savedSnapshot))} style={{ fontSize: 11, padding: '3px 6px' }}>
-              Revert
-            </button>
+          {sceneDoc?.editable && (
+            <>
+              <button type="button" className="ghost" disabled={undo.past.length === 0} onClick={() => setUndo((p) => undoStep(p))} style={{ fontSize: 11, padding: '3px 6px' }}>
+                Undo
+              </button>
+              <button type="button" className="ghost" disabled={undo.future.length === 0} onClick={() => setUndo((p) => redoStep(p))} style={{ fontSize: 11, padding: '3px 6px' }}>
+                Redo
+              </button>
+              {isDirty && (
+                <button type="button" className="ghost" onClick={() => setUndo(createUndoState(savedSnapshot))} style={{ fontSize: 11, padding: '3px 6px' }}>
+                  Revert
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="scene-save-btn"
+                className={isDirty ? 'primary' : ''}
+                disabled={!isDirty || saving}
+                onClick={() => void handleSave()}
+                style={{ fontSize: 11.5, padding: '3px 10px' }}
+              >
+                {saving ? 'Saving…' : isDirty ? 'Save*' : 'Saved'}
+              </button>
+            </>
           )}
-          <button
-            type="button"
-            data-testid="scene-save-btn"
-            className={isDirty ? 'primary' : ''}
-            disabled={!isDirty || saving}
-            onClick={() => void handleSave()}
-            style={{ fontSize: 11.5, padding: '3px 10px' }}
-          >
-            {saving ? 'Saving…' : isDirty ? 'Save*' : 'Saved'}
-          </button>
         </div>
       </div>
+
+      {sceneDoc && !sceneDoc.editable && (
+        <div
+          data-testid="scene-readonly-banner"
+          style={{
+            padding: '7px 12px',
+            background: 'var(--bg-elevated)',
+            borderBottom: '1px solid var(--border-subtle)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+            fontSize: 11.5,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flexWrap: 'wrap' }}>
+            <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+              {isUnityMirror ? 'Read-only Unity mirror' : 'Read-only scene mirror'}
+            </span>
+            <span style={{ color: 'var(--text-tertiary)' }}>
+              {sceneDoc.sourceScene ? (
+                <>
+                  Snapshot of <span className="mono" style={{ color: 'var(--text-secondary)' }}>{sceneDoc.sourceScene}</span> ·{' '}
+                </>
+              ) : null}
+              Drop pins or verdicts for your agent{isUnityMirror ? ', or edit directly in Unity.' : '.'}
+            </span>
+          </div>
+          {isUnityMirror && onOpenUnityEditor && (
+            <button
+              type="button"
+              data-testid="scene-open-unity-btn"
+              onClick={onOpenUnityEditor}
+              style={{ fontSize: 11.5, padding: '3px 9px', flexShrink: 0 }}
+            >
+              Open in Unity ↗
+            </button>
+          )}
+        </div>
+      )}
 
       <ExternalEditBanner guard={externalGuard} fileLabel={fileRel} />
 
@@ -2152,6 +2225,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
             subtitle={`${selectedObject.kind} · ${fileRel}`}
             dimension="2d"
             editable={sceneDoc.editable}
+            readOnlyReason={sceneDoc.readOnlyReason}
             position={[selectedObject.position[0], selectedObject.position[1]]}
             rotationDeg={[selectedObject.rotationDeg[2]]}
             scale={[selectedObject.scale[0], selectedObject.scale[1]]}
@@ -2174,7 +2248,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
             onDuplicate={() => handleDuplicate(selectedObject)}
             onDelete={() => handleDelete(selectedObject)}
           />
-          <Disclosure title="Review Verdict & Notes for Agent">
+          <Disclosure title="Review Verdict & Notes for Agent" defaultOpen={!sceneDoc.editable}>
             <VerdictPanel
               title={selectedObject.label}
               modality="level_entity"

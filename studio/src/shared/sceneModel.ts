@@ -9,6 +9,8 @@ export type JsonPath = Array<string | number>;
 
 export type SceneDimension = '2d' | '3d';
 
+export type SceneCoordinateSystem = 'right-handed' | 'left-handed';
+
 export type SceneProxyShape =
   | 'box'
   | 'sphere'
@@ -41,6 +43,12 @@ export interface SceneObject {
   shape: SceneProxyShape;
   size?: [number, number, number];
   locked?: boolean;
+  /** Optional engine-mirror metadata (e.g. Unity GameObject hierarchy, prefab, tag, layer, components). */
+  hierarchyPath?: string;
+  prefabPath?: string;
+  tag?: string;
+  layer?: string;
+  components?: string[];
   position: [number, number, number];
   rotationDeg: [number, number, number];
   scale: [number, number, number];
@@ -54,6 +62,10 @@ export interface SceneDocument {
   id: string;
   name: string;
   dimension: SceneDimension;
+  coordinateSystem?: SceneCoordinateSystem;
+  sourceEngine?: string;
+  sourceScene?: string;
+  exportedAt?: string;
   unitSize: number;
   rotationUnit: 'deg' | 'rad';
   bounds?: { width: number; height: number };
@@ -62,6 +74,59 @@ export interface SceneDocument {
   objects: SceneObject[];
   editable: boolean;
   readOnlyReason?: string;
+}
+
+/**
+ * Convert a scene-space 3D position into Three.js right-handed render coordinates.
+ * For Unity (left-handed Y-up, +Z forward), reflects Z so Inspector values and pins
+ * remain in Unity-native (X, Y, Z) while Three.js renders with faithful chirality.
+ */
+export function scenePosToThree(
+  pos: [number, number, number],
+  coordSys: SceneCoordinateSystem = 'right-handed'
+): [number, number, number] {
+  if (coordSys === 'left-handed') {
+    return [pos[0], pos[1], -pos[2]];
+  }
+  return [pos[0], pos[1], pos[2]];
+}
+
+/**
+ * Inverse of `scenePosToThree` — converts a Three.js raycast hit back into scene-native coordinates.
+ */
+export function threePosToScene(
+  pos: [number, number, number],
+  coordSys: SceneCoordinateSystem = 'right-handed'
+): [number, number, number] {
+  if (coordSys === 'left-handed') {
+    return [pos[0], pos[1], -pos[2]];
+  }
+  return [pos[0], pos[1], pos[2]];
+}
+
+/**
+ * Convert scene-space Euler degrees into Three.js Euler radians + rotation order.
+ * Unity applies extrinsic Z -> X -> Y (intrinsic YXZ); under Z-reflection into Three.js
+ * right-handed space, Unity (rx, ry, rz) maps to Three.js Euler(-rx, -ry, +rz, 'YXZ').
+ */
+export function sceneRotDegToThreeEuler(
+  rotDeg: [number, number, number],
+  coordSys: SceneCoordinateSystem = 'right-handed'
+): { x: number; y: number; z: number; order: 'XYZ' | 'YXZ' } {
+  if (coordSys === 'left-handed') {
+    return {
+      x: -rotDeg[0] * DEG_TO_RAD,
+      y: -rotDeg[1] * DEG_TO_RAD,
+      z: rotDeg[2] * DEG_TO_RAD,
+      order: 'YXZ',
+    };
+  }
+  return {
+    x: rotDeg[0] * DEG_TO_RAD,
+    y: rotDeg[1] * DEG_TO_RAD,
+    z: rotDeg[2] * DEG_TO_RAD,
+    order: 'XYZ',
+  };
 }
 
 export interface TransformPatch {
@@ -180,7 +245,7 @@ function looks3DObject(obj: Record<string, unknown>): boolean {
   if (isPlainObj(pos) && typeof pos.z === 'number') return true;
   if (typeof obj.z === 'number') return true;
   const asset = extractAssetRel(obj);
-  if (asset && /\.(glb|gltf)$/i.test(asset)) return true;
+  if (asset && /\.(glb|gltf|fbx|obj)$/i.test(asset)) return true;
   const rot = obj.rotation ?? obj.rot;
   if (isNumArray(rot, 3)) return true;
   const scale = obj.scale;
@@ -339,6 +404,23 @@ function parseSingleObject(
   const tiledTexture = raw.tiled === true || raw.textureMode === 'tile';
 
   const groupName = typeof raw.group === 'string' && raw.group.trim() ? raw.group.trim() : undefined;
+  const hierarchyPath =
+    typeof raw.hierarchyPath === 'string' && raw.hierarchyPath.trim()
+      ? raw.hierarchyPath.trim()
+      : typeof raw.hierarchy_path === 'string' && raw.hierarchy_path.trim()
+        ? raw.hierarchy_path.trim()
+        : undefined;
+  const prefabPath =
+    typeof raw.prefabPath === 'string' && raw.prefabPath.trim()
+      ? raw.prefabPath.trim()
+      : typeof raw.prefab_path === 'string' && raw.prefab_path.trim()
+        ? raw.prefab_path.trim()
+        : undefined;
+  const tag = typeof raw.tag === 'string' && raw.tag.trim() ? raw.tag.trim() : undefined;
+  const layer = typeof raw.layer === 'string' && raw.layer.trim() ? raw.layer.trim() : undefined;
+  const components = Array.isArray(raw.components)
+    ? raw.components.filter((c): c is string => typeof c === 'string' && c.trim().length > 0).map((c) => c.trim())
+    : undefined;
 
   return {
     id,
@@ -353,6 +435,11 @@ function parseSingleObject(
     shape,
     size,
     locked: raw.locked === true,
+    ...(hierarchyPath ? { hierarchyPath } : {}),
+    ...(prefabPath ? { prefabPath } : {}),
+    ...(tag ? { tag } : {}),
+    ...(layer ? { layer } : {}),
+    ...(components && components.length > 0 ? { components } : {}),
     position,
     rotationDeg,
     scale,
@@ -470,18 +557,58 @@ export function parseSceneDocument(fileRel: string, rawData: unknown): SceneDocu
   const tileSizeRaw = Number(rawData.tileSize ?? rawData.tile_size);
   const tileSize = Number.isFinite(tileSizeRaw) && tileSizeRaw >= 8 ? Math.round(tileSizeRaw) : undefined;
 
+  const sourceEngine =
+    typeof rawData.engine === 'string' && rawData.engine.trim()
+      ? rawData.engine.trim().toLowerCase()
+      : undefined;
+  const rawCoordSys = typeof rawData.coordinateSystem === 'string' ? rawData.coordinateSystem.trim().toLowerCase() : '';
+  const coordinateSystem: SceneCoordinateSystem =
+    rawCoordSys === 'left-handed' || rawCoordSys === 'unity' || sourceEngine === 'unity'
+      ? 'left-handed'
+      : 'right-handed';
+  const sourceScene =
+    typeof rawData.sourceScene === 'string' && rawData.sourceScene.trim()
+      ? rawData.sourceScene.trim()
+      : typeof rawData.source_scene === 'string' && rawData.source_scene.trim()
+        ? rawData.source_scene.trim()
+        : undefined;
+  const exportedAt =
+    typeof rawData.exportedAt === 'string' && rawData.exportedAt.trim()
+      ? rawData.exportedAt.trim()
+      : typeof rawData.exported_at === 'string' && rawData.exported_at.trim()
+        ? rawData.exported_at.trim()
+        : undefined;
+  const isReadOnly =
+    rawData.readOnly === true ||
+    rawData.read_only === true ||
+    rawData.editable === false ||
+    sourceEngine === 'unity';
+  const readOnlyReason =
+    typeof rawData.readOnlyReason === 'string' && rawData.readOnlyReason.trim()
+      ? rawData.readOnlyReason.trim()
+      : isReadOnly
+        ? sourceEngine === 'unity'
+          ? 'Read-only Unity scene mirror — inspect, drop pins, and leave notes for your agent, or edit directly in Unity.'
+          : 'This scene snapshot is read-only. Drop pins or verdicts for your agent to request edits.'
+        : undefined;
+
   return {
     fileRel,
     id: baseId,
     name: baseName,
     dimension,
+    coordinateSystem,
+    ...(sourceEngine ? { sourceEngine } : {}),
+    ...(sourceScene ? { sourceScene } : {}),
+    ...(exportedAt ? { exportedAt } : {}),
     unitSize,
     rotationUnit,
     ...(bounds ? { bounds } : {}),
     ...(backgroundTexture ? { backgroundTexture } : {}),
     ...(tileSize ? { tileSize } : {}),
     objects,
-    editable: true,
+    editable: !isReadOnly,
+    ...(readOnlyReason ? { readOnlyReason } : {}),
   };
 }
 

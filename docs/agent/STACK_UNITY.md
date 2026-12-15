@@ -20,7 +20,7 @@ Unity projects typically launch Play Mode directly inside the **Unity Editor** r
   "ledgerPath": "docs/review_ledger.json",
   "stagingDir": "Assets/_Staging",
   "dataFormat": "json",
-  "tabs": ["assets", "tuning", "captures", "performance", "pipeline"]
+  "tabs": ["assets", "tuning", "levels", "captures", "performance", "pipeline"]
 }
 ```
 
@@ -192,9 +192,18 @@ namespace MiseMaker
 
 ---
 
-## 4. Tier 2 — Two-Way ScriptableObject ↔ JSON Mirroring (`MiseTuningSync.cs`)
+## 4. Tier 2 — Read-Only 3D World Mirror (`MiseSceneSync.cs`) & Two-Way Tuning (`MiseTuningSync.cs`)
 
-Because **World & Scene** is off by default for Unity (Unity's Scene View handles worlds natively), **Tuning** is your highest-leverage data workflow. Most Unity studios store balance tables in `ScriptableObject` `.asset` files; rather than editing fragile Unity YAML directly, mirror chosen `ScriptableObject` assets two-way with clean JSON files under `Assets/StreamingAssets/Tuning/`:
+### 1-Way Read-Only Unity World Mirror (`Assets/MiseMaker/Editor/MiseSceneSync.cs`)
+Rather than parsing fragile `.unity` YAML outside Unity, `MiseSceneSync.cs` hooks `EditorSceneManager.sceneSaved` (plus **Mise Maker → Export Scene Snapshot**) and exports a lightweight JSON snapshot to `Assets/StreamingAssets/Scenes/<SceneName>.scene.json` with:
+- `"readOnly": true`, `"engine": "unity"`, `"coordinateSystem": "left-handed"`, and `"sourceScene": "Assets/Scenes/..."`.
+- Per-object Unity `hierarchyPath`, `prefabPath`, `tag`, `layer`, `components`, world bounds, and `.glb`/`.fbx`/`.obj` model references.
+- **World & Scene** opens Unity snapshots in a dedicated **Read-Only Unity Mirror** mode (hiding edit gizmos/save controls, displaying a clear read-only banner with `Open Unity ↗`, and keeping Inspector coordinates and **3D Spatial Pins** in exact Unity `(X, Y, Z)` so coding agents receive unambiguous GameObject paths and Unity coordinates via MCP `review_get_queue`).
+- Scaffold `MiseSceneSync.cs` with one click from **World & Scene → Scaffold `MiseSceneSync.cs`** or `POST /api/unity/scaffold-bridge` (`{ "sceneSync": true }`).
+
+### Two-Way ScriptableObject ↔ JSON Mirroring (`MiseTuningSync.cs`)
+
+Most Unity studios store balance tables in `ScriptableObject` `.asset` files; rather than editing fragile Unity YAML directly, mirror chosen `ScriptableObject` assets two-way with clean JSON files under `Assets/StreamingAssets/Tuning/`:
 
 1. **Export:** `EditorJsonUtility.ToJson(so, prettyPrint: true)` writes readable JSON into `Assets/StreamingAssets/Tuning/<AssetName>.json`.
 2. **Edit in Mise Maker:** Open **Tuning**, tweak values or leave agent feedback, and press Save.

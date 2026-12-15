@@ -354,12 +354,17 @@ textarea {
 select {
   appearance: none;
   -webkit-appearance: none;
+  -moz-appearance: none;
   background-image: var(--select-chevron);
   background-repeat: no-repeat;
   background-position: right 8px center;
   background-size: 12px 12px;
   padding: 6px 28px 6px 8px;
   cursor: pointer;
+}
+
+select::picker-icon {
+  display: none;
 }
 
 select:disabled {

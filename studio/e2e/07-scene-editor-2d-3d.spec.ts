@@ -339,4 +339,46 @@ test.describe('Direct 2D & 3D World & Scene Editing (Zero-LLM Tweaks)', () => {
       temp.cleanup();
     }
   });
+
+  test('renders Driftline (Unity) World & Scene as a clear read-only Unity mirror and edits circuit splines in Track Designer', async ({
+    page,
+  }) => {
+    const watcher = attachErrorWatchers(page);
+    const temp = cloneExampleToTemp('driftline');
+    try {
+      await switchSidecarProject(temp.gameDir);
+      await page.goto('/');
+      await page.getByTestId('rail-tab-levels').click();
+
+      // 1. Read-only Unity mirror banner & Open Unity CTA are visible; transform/save controls are hidden
+      await expect(page.getByTestId('scene-readonly-banner')).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByTestId('scene-readonly-banner')).toContainText('Read-only Unity mirror');
+      await expect(page.getByTestId('scene-open-unity-btn')).toBeVisible();
+      await expect(page.getByTestId('scene3d-tool-pin')).toBeVisible();
+      await expect(page.getByTestId('scene3d-tool-translate')).toHaveCount(0);
+      await expect(page.getByTestId('scene-save-btn')).toHaveCount(0);
+
+      // 2. Selecting a Unity object displays its Hierarchy Path, Prefab, and read-only transform fields
+      await page.getByTestId('scene-outliner-start_finish_gantry').click();
+      await expect(page.getByTestId('scene-unity-object-meta')).toBeVisible();
+      await expect(page.getByTestId('scene-unity-object-meta')).toContainText('Circuit/Landmarks/StartFinishGantry');
+
+      // 3. Switch to Track Designer custom tab, edit Quay Hairpin width, and save back to coastal_circuit.track.json
+      await page.getByTestId('rail-tab-track-designer').click();
+      await expect(page.getByTestId('track-designer-svg')).toBeVisible({ timeout: 10_000 });
+      await page.getByTestId('track-wp-quay_hairpin').click();
+      await page.getByTestId('track-wp-width-range').fill('15');
+      await page.getByTestId('track-save-btn').click();
+      await expect(page.getByTestId('track-save-btn')).toHaveText('Saved');
+
+      const diskTrack = JSON.parse(
+        fs.readFileSync(path.join(temp.gameDir, 'Assets/StreamingAssets/Tracks/coastal_circuit.track.json'), 'utf-8')
+      ) as { waypoints: Array<{ id: string; width: number }> };
+      expect(diskTrack.waypoints.find((w) => w.id === 'quay_hairpin')?.width).toBe(15);
+
+      watcher.assertClean();
+    } finally {
+      temp.cleanup();
+    }
+  });
 });

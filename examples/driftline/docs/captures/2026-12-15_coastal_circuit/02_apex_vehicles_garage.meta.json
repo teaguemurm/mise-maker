@@ -1,0 +1,21 @@
+{
+  "engine": "Unity 6000.3.10f1",
+  "source": "studio",
+  "paused_on_capture": true,
+  "scene": "CoastalCircuit",
+  "level_id": "coastal_circuit",
+  "viewport": { "width": 1280, "height": 720 },
+  "camera": {
+    "position": [-11.0, 3.4, -38.0],
+    "rotation": [12.0, -52.0, 0.0],
+    "fov": 58.0
+  },
+  "player": {
+    "world_pos": [-2.5, 0.25, -34.0]
+  },
+  "extra": {
+    "fps": 60,
+    "time_scale": 0.0,
+    "speed_kmh": 0
+  }
+}

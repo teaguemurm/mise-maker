@@ -92,7 +92,7 @@ For example, if you annotate a cropped capture with *"Slash VFX spawns behind th
 
 ## 4. Bundled Demos Feature Map
 
-Mise Maker ships with **5 self-contained demo micro-games** under `examples/` (all resettable to defaults in one click via **↺ Reset Demo**). Each demo exercises a different engine stack, asset strategy, and slice of Mise Maker's capabilities:
+Mise Maker ships with **6 self-contained demo micro-games** under `examples/` (all resettable to defaults in one click via **↺ Reset Demo**). Each demo exercises a different engine stack, asset strategy, and slice of Mise Maker's capabilities:
 
 | Demo (`examples/<dir>`) | Engine & Runtime | Asset Strategy | Primary Mise Maker Features Demonstrated |
 | :--- | :--- | :--- | :--- |
@@ -101,8 +101,9 @@ Mise Maker ships with **5 self-contained demo micro-games** under `examples/` (a
 | **`sunstone-keep`** (*Sunstone Keep 3D*) | TypeScript + Three.js (Vite) | 100% Open-Source CC0 | Playable 3D low-poly courtyard diorama: 3D **World & Scene** editor (`W`/`E`/`R` transform gizmos, property inspector, live real-time SSE transform sync into the running 3D game window), interactive `.glb` asset inspection, and `\` captures. |
 | **`hexbound`** (*Hexbound*) | C# + MonoGame (`.NET`) | 100% Generated | Turn-based hex tactics & deckbuilder: raw `assets/` + `data/` loading (no MGCB lock-in), live SSE unit sync, native `docs/captures/`, `dotnet test`, Balance & Curves outliers, Simulations Before/After diffing + `▶ Run Sim`, TOML tuning, and an MCP-ready custom tab (`.mise-maker/tabs/deck-curve.tsx` + `_deck-curve.mcp.ts`). |
 | **`lantern-ward`** (*Lantern Ward*) | Rust + Bevy | Mixed CC0 + Generated + 3D | Top-down sanctuary mystery: Narrative Graph (with WIP linter warnings), Room Blueprint editing, native Bevy `\` captures + `--capture-views` + optional `bevy_remote` (`brp`), 3D `.glb` turntable + seamless audio loops, custom Design Audit rubric, and mixed `assets/provenance.json` / `CREDITS.md`. |
+| **`driftline`** (*Driftline (Unity)*) | Unity 6 (`6000.3.10f1` C#) | 100% Open-Source CC0 (Kenney) | 3D Arcade Circuit Racer: **1-way Read-Only 3D Unity World Mirror** (`MiseSceneSync.cs` + Unity-native `(X, Y, Z)` 3D Spatial Pins & hierarchy metadata), interactive **Track Designer** custom tab (`.mise-maker/tabs/track-designer.tsx` + `_track-designer.mcp.ts`), two-way `ScriptableObject` vehicle handling tuning (`MiseTuningSync.cs`), `MiseBridge.cs` captures/perf, and `.meta`-safe Kenney `.glb`/`.fbx`/`.ogg` asset triage. |
 
-All five demos pass Mise Maker's stack-aware parity auditor ([`studio/server/sceneParity.ts`](../../studio/server/sceneParity.ts)) inside `npm test` (`studio/server/examples.test.ts`), and each demo ships pre-populated Home dailies (Human Quality Gate progress, **Ready to verify** & **Open for agent** items, General Feedback threads, seeded `.mise-maker/seed-activity.json` timelines, capture crops, and multi-option asset proposals) so every closed-loop workflow can be explored immediately.
+All six demos pass Mise Maker's stack-aware parity auditor ([`studio/server/sceneParity.ts`](../../studio/server/sceneParity.ts)) inside `npm test` (`studio/server/examples.test.ts`), and each demo ships pre-populated Home dailies (Human Quality Gate progress, **Ready to verify** & **Open for agent** items, General Feedback threads, seeded `.mise-maker/seed-activity.json` timelines, capture crops, and multi-option asset proposals) so every closed-loop workflow can be explored immediately.
 
 ---
 

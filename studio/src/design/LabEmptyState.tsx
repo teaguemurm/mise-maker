@@ -11,6 +11,7 @@ export interface LabEmptyStateProps {
   wiringPrompt: string;
   promptActions?: SetupPromptAction[];
   isCore?: boolean;
+  extraContent?: React.ReactNode;
   onOpenTuning: () => void;
   onOpenSettings: () => void;
 }
@@ -24,6 +25,7 @@ export const LabEmptyState: React.FC<LabEmptyStateProps> = ({
   wiringPrompt,
   promptActions,
   isCore = false,
+  extraContent,
   onOpenTuning,
   onOpenSettings,
 }) => {
@@ -106,12 +108,14 @@ export const LabEmptyState: React.FC<LabEmptyStateProps> = ({
           )}
         </div>
 
+        {extraContent}
+
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
           {actions.map((act, idx) => (
             <button
               key={act.id}
               type="button"
-              className={act.primary || idx === 0 ? 'primary' : ''}
+              className={act.primary === true || (act.primary !== false && idx === 0) ? 'primary' : ''}
               onClick={() => void handleCopyPrompt(act.id, act.prompt)}
             >
               {copiedId === act.id ? 'Prompt copied' : act.label}

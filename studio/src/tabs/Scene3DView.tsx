@@ -37,7 +37,10 @@ import {
   type SceneDocument,
   type SceneObject,
   type SceneObjectGroup,
+  scenePosToThree,
+  sceneRotDegToThreeEuler,
   type SceneProxyShape,
+  threePosToScene,
   type UndoState,
   undoStep,
 } from '../shared/sceneModel.ts';
@@ -55,6 +58,9 @@ export interface Scene3DViewProps {
   bevyApi: BevyRemoteApi;
   onCopySetupPrompt: () => void;
   copiedPrompt: boolean;
+  forceReadOnly?: boolean;
+  engine?: string;
+  onOpenUnityEditor?: () => void;
 }
 
 type ToolMode = 'translate' | 'rotate' | 'scale' | 'pin';
@@ -62,6 +68,15 @@ type ToolMode = 'translate' | 'rotate' | 'scale' | 'pin';
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
 const PIN_CATEGORIES = ['layout', 'sightline', 'lighting', 'clearance', 'encounter', 'polish'];
+const UNITY_META_EXCLUDE = new Set([
+  'hierarchyPath',
+  'hierarchy_path',
+  'prefabPath',
+  'prefab_path',
+  'tag',
+  'layer',
+  'components',
+]);
 
 function assetUrl(relPath: string): string {
   const clean = relPath.replace(/^\/+/, '').replace(/^assets\//, '');
@@ -231,6 +246,9 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
   bevyApi,
   onCopySetupPrompt,
   copiedPrompt,
+  forceReadOnly = false,
+  engine,
+  onOpenUnityEditor,
 }) => {
   const [undo, setUndo] = useState<UndoState<unknown>>(() => createUndoState(initialRawDoc));
   const [savedSnapshot, setSavedSnapshot] = useState<unknown>(initialRawDoc);
@@ -254,6 +272,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [webglError, setWebglError] = useState<string | null>(null);
+  const [rendererEpoch, setRendererEpoch] = useState(0);
   const pendingUndoBaseRef = useRef<unknown | null>(null);
   const ctxMenu = useContextMenu();
 
@@ -292,7 +311,27 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
     onReload: reloadSceneFromDisk,
   });
 
-  const sceneDoc = useMemo<SceneDocument | null>(() => parseSceneDocument(fileRel, rawDoc), [fileRel, rawDoc]);
+  const sceneDoc = useMemo<SceneDocument | null>(() => {
+    const parsed = parseSceneDocument(fileRel, rawDoc);
+    if (!parsed) return null;
+    if (forceReadOnly || engine === 'unity') {
+      const isUnity = engine === 'unity' || parsed.sourceEngine === 'unity';
+      return {
+        ...parsed,
+        editable: false,
+        sourceEngine: parsed.sourceEngine || (isUnity ? 'unity' : undefined),
+        coordinateSystem: parsed.coordinateSystem || (isUnity ? 'left-handed' : 'right-handed'),
+        readOnlyReason:
+          parsed.readOnlyReason ||
+          (isUnity
+            ? 'Read-only Unity scene mirror — inspect, drop pins, and leave notes for your agent, or edit directly in Unity.'
+            : 'This scene snapshot is read-only. Drop pins or verdicts for your agent to request edits.'),
+      };
+    }
+    return parsed;
+  }, [fileRel, rawDoc, forceReadOnly, engine]);
+  const coordSys = sceneDoc?.coordinateSystem || 'right-handed';
+  const isUnityMirror = sceneDoc?.sourceEngine === 'unity' || engine === 'unity';
   const objects = sceneDoc?.objects ?? [];
 
   const scenePins = useMemo(
@@ -681,22 +720,24 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
       if (grp) {
         box.expandByObject(grp);
       } else {
-        box.expandByPoint(new THREE.Vector3(obj.position[0], obj.position[1], obj.position[2]));
+        const [rx, ry, rz] = scenePosToThree(obj.position, coordSys);
+        box.expandByPoint(new THREE.Vector3(rx, ry, rz));
       }
     }
-    const center = new THREE.Vector3(targets[0].position[0], targets[0].position[1] + 0.5, targets[0].position[2]);
+    const [tx, ty, tz] = scenePosToThree(targets[0].position, coordSys);
+    const center = new THREE.Vector3(tx, ty + 0.5, tz);
     let radius = 2.2;
     if (!box.isEmpty()) {
       box.getCenter(center);
       const sphere = new THREE.Sphere();
       box.getBoundingSphere(sphere);
-      radius = Math.max(1.4, Math.min(22, sphere.radius));
+      radius = Math.max(1.4, Math.min(36, sphere.radius));
     }
     const dist = Math.max(4, radius * 2.6);
     t.orbit.target.copy(center);
     t.camera.position.set(center.x + dist * 0.72, center.y + dist * 0.58, center.z + dist * 0.72);
     t.orbit.update();
-  }, []);
+  }, [coordSys]);
 
   const focusObject = useCallback((obj: SceneObject) => focusObjects([obj]), [focusObjects]);
 
@@ -802,11 +843,13 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
         target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        if (!sceneDoc?.editable) return;
         e.preventDefault();
         void handleSave();
         return;
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !inInput) {
+        if (!sceneDoc?.editable) return;
         e.preventDefault();
         setUndo((prev) => (e.shiftKey ? redoStep(prev) : undoStep(prev)));
         return;
@@ -819,7 +862,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
         setSelectionAnchorId(allIds[allIds.length - 1] || null);
         return;
       }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd' && !inInput && selectedObjects.length > 0) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd' && !inInput && selectedObjects.length > 0 && sceneDoc?.editable) {
         e.preventDefault();
         handleBatchDuplicate(selectedObjects);
         return;
@@ -827,16 +870,17 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
       if (inInput || e.metaKey || e.ctrlKey || e.altKey) return;
 
       const k = e.key.toLowerCase();
-      if (k === 'w') setToolMode('translate');
-      else if (k === 'e') setToolMode('rotate');
-      else if (k === 'r') setToolMode('scale');
-      else if (k === 'p') setToolMode('pin');
-      else if (k === 'g') setSnapOn((v) => !v);
-      else if (k === 'l') setLocalSpace((v) => !v);
+      if (k === 'w' && sceneDoc?.editable) setToolMode('translate');
+      else if (k === 'e' && sceneDoc?.editable) setToolMode('rotate');
+      else if (k === 'r' && sceneDoc?.editable) setToolMode('scale');
+      else if (k === 'p') setToolMode((m) => (m === 'pin' ? 'translate' : 'pin'));
+      else if (k === 'g' && sceneDoc?.editable) setSnapOn((v) => !v);
+      else if (k === 'l' && sceneDoc?.editable) setLocalSpace((v) => !v);
       else if (k === 'c' && activeGameCameraSpec) toggleGameCamPreview();
       else if (k === 'f') setCameraPreset('frame');
       else if (k === 'escape') {
         if (gameCamPreview) toggleGameCamPreview();
+        else if (toolMode === 'pin') setToolMode('translate');
         else clearSelection();
       } else if ((k === 'backspace' || k === 'delete') && selectedObjects.length > 0 && sceneDoc?.editable) {
         e.preventDefault();
@@ -857,6 +901,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
     activeGameCameraSpec,
     toggleGameCamPreview,
     gameCamPreview,
+    toolMode,
     clearSelection,
   ]);
 
@@ -889,7 +934,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
       50,
       Math.max(container.clientWidth, 300) / Math.max(container.clientHeight, 240),
       0.1,
-      500
+      800
     );
     camera.position.set(10, 9, 12);
 
@@ -960,6 +1005,8 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
       rafId: 0,
     };
     threeRef.current = ctx;
+    framedSceneKeyRef.current = '';
+    setRendererEpoch((n) => n + 1);
 
     // Gizmo dragging lifecycle (supports single object AND multi-select selectionPivot)
     const onDraggingChanged = (event: { value: unknown }) => {
@@ -1180,9 +1227,11 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
       const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
       const pt = new THREE.Vector3();
       const hitGround = raycaster.ray.intersectPlane(groundPlane, pt);
-      const worldPos: [number, number, number] = hitGround
+      const curCoordSys = latestRef.current.sceneDoc?.coordinateSystem || 'right-handed';
+      const rawPt: [number, number, number] = hitGround
         ? [Math.round(pt.x * 2) / 2, 0, Math.round(pt.z * 2) / 2]
         : [Math.round(orbit.target.x * 2) / 2, 0, Math.round(orbit.target.z * 2) / 2];
+      const worldPos = threePosToScene(rawPt, curCoordSys);
       viewportMenuHandlersRef.current.openEmpty(e, worldPos);
     };
 
@@ -1205,23 +1254,25 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
           if (raycaster.ray.intersectPlane(groundPlane, pt)) hitPt = pt;
         }
         if (hitPt) {
+          const curCoordSys = curDoc.coordinateSystem || 'right-handed';
+          const [sx, sy, sz] = threePosToScene([hitPt.x, hitPt.y, hitPt.z], curCoordSys);
           const pinId = `pin_${Date.now().toString(36)}`;
           let nearestLabel = '';
           let nearestDist = 4.5;
           for (const o of latestRef.current.objects) {
-            const d = Math.hypot(o.position[0] - hitPt.x, o.position[2] - hitPt.z);
+            const d = Math.hypot(o.position[0] - sx, o.position[2] - sz);
             if (d < nearestDist) {
               nearestDist = d;
               nearestLabel = o.label;
             }
           }
-          const px = Math.round(hitPt.x * 100) / 100;
-          const py = Math.round(hitPt.y * 100) / 100;
-          const pz = Math.round(hitPt.z * 100) / 100;
+          const px = Math.round(sx * 100) / 100;
+          const py = Math.round(sy * 100) / 100;
+          const pz = Math.round(sz * 100) / 100;
           const newPin: LevelPin = {
             id: pinId,
             level: curDoc.id,
-            room_id: nearestLabel ? `near ${nearestLabel}` : `world (${px}, ${py}, ${pz})`,
+            room_id: nearestLabel ? `near ${nearestLabel}` : '',
             x: px,
             y: py,
             z: pz,
@@ -1315,6 +1366,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
       disposeObject3D(selectionHelpersRoot);
       renderer.dispose();
       threeRef.current = null;
+      framedSceneKeyRef.current = '';
     };
   }, []);
 
@@ -1345,9 +1397,9 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
 
     for (const obj of objects) {
       let grp = t.groupById.get(obj.id);
-      const assetKey = obj.assetRel && /\.(glb|gltf)$/i.test(obj.assetRel) ? obj.assetRel : '';
+      const assetKey = obj.assetRel && /\.(glb|gltf|fbx|obj)$/i.test(obj.assetRel) ? obj.assetRel : '';
       const fovSig = obj.shape === 'camera' ? String(obj.rawObject.fov ?? 50) : '';
-      const visualSig = `${assetKey}|${obj.shape}|${obj.color}|${(obj.size || []).join(',')}|${fovSig}`;
+      const visualSig = `${assetKey}|${obj.shape}|${obj.color}|${(obj.size || []).join(',')}|${fovSig}|${coordSys}`;
 
       if (!grp) {
         grp = new THREE.Group();
@@ -1385,29 +1437,76 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
         if (assetKey) {
           let cached = t.glbCache.get(assetKey);
           if (!cached) {
-            cached = t.loader
-              .loadAsync(assetUrl(assetKey))
-              .then((gltf) => {
-                gltf.scene.traverse((child) => {
-                  const m = child as THREE.Mesh;
-                  if (m.isMesh) {
-                    m.castShadow = true;
-                    m.receiveShadow = true;
+            const url = assetUrl(assetKey);
+            const ext = assetKey.toLowerCase();
+            if (ext.endsWith('.fbx')) {
+              cached = import('three/examples/jsm/loaders/FBXLoader.js')
+                .then(({ FBXLoader }) => new FBXLoader().loadAsync(url))
+                .then((fbx) => {
+                  // Normalize FBX centimeter units to Unity/Three.js meters when oversized
+                  const rawBox = new THREE.Box3().setFromObject(fbx);
+                  const rawSize = new THREE.Vector3();
+                  rawBox.getSize(rawSize);
+                  if (Math.max(rawSize.x, rawSize.y, rawSize.z) > 40) {
+                    fbx.scale.multiplyScalar(0.01);
                   }
-                });
-                return gltf.scene;
-              })
-              .catch(() => null);
+                  fbx.traverse((child) => {
+                    const m = child as THREE.Mesh;
+                    if (m.isMesh) {
+                      m.castShadow = true;
+                      m.receiveShadow = true;
+                    }
+                  });
+                  return fbx;
+                })
+                .catch(() => null);
+            } else if (ext.endsWith('.obj')) {
+              cached = import('three/examples/jsm/loaders/OBJLoader.js')
+                .then(({ OBJLoader }) => new OBJLoader().loadAsync(url))
+                .then((objScene) => {
+                  objScene.traverse((child) => {
+                    const m = child as THREE.Mesh;
+                    if (m.isMesh) {
+                      if (!m.material) {
+                        m.material = new THREE.MeshStandardMaterial({ color: '#9aa6bc', roughness: 0.72, metalness: 0.12 });
+                      }
+                      m.castShadow = true;
+                      m.receiveShadow = true;
+                    }
+                  });
+                  return objScene;
+                })
+                .catch(() => null);
+            } else {
+              cached = t.loader
+                .loadAsync(url)
+                .then((gltf) => {
+                  gltf.scene.traverse((child) => {
+                    const m = child as THREE.Mesh;
+                    if (m.isMesh) {
+                      m.castShadow = true;
+                      m.receiveShadow = true;
+                    }
+                  });
+                  return gltf.scene;
+                })
+                .catch(() => null);
+            }
             t.glbCache.set(assetKey, cached);
           }
 
           const targetGrp = grp;
           const expectedSig = visualSig;
+          const shouldFlipForward = coordSys === 'left-handed' && obj.shape !== 'camera';
           void cached.then((loadedScene) => {
             if (!loadedScene || targetGrp.userData.visualSig !== expectedSig) return;
             targetGrp.remove(proxy);
             disposeObject3D(proxy);
-            targetGrp.add(loadedScene.clone(true));
+            const clone = loadedScene.clone(true);
+            if (shouldFlipForward) {
+              clone.rotation.y += Math.PI;
+            }
+            targetGrp.add(clone);
           });
         }
       }
@@ -1420,7 +1519,8 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
 
       // Update transform unless currently dragging this exact object with gizmo
       if (!t.isDraggingGizmo || t.transform.object !== grp) {
-        grp.position.set(obj.position[0], obj.position[1], obj.position[2]);
+        const [rx, ry, rz] = scenePosToThree(obj.position, coordSys);
+        grp.position.set(rx, ry, rz);
         const targetRaw = obj.shape === 'camera' ? obj.rawObject.target : null;
         if (
           obj.shape === 'camera' &&
@@ -1430,20 +1530,60 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
           obj.rotationDeg[1] === 0 &&
           obj.rotationDeg[2] === 0
         ) {
-          grp.lookAt(Number(targetRaw[0]) || 0, Number(targetRaw[1]) || 0, Number(targetRaw[2]) || 0);
+          const [tx, ty, tz] = scenePosToThree(
+            [Number(targetRaw[0]) || 0, Number(targetRaw[1]) || 0, Number(targetRaw[2]) || 0],
+            coordSys
+          );
+          grp.lookAt(tx, ty, tz);
           // Three.js Object3D.lookAt points +Z toward target, while camera frustum points -Z
           grp.rotateY(Math.PI);
         } else {
-          grp.rotation.set(
-            obj.rotationDeg[0] * DEG_TO_RAD,
-            obj.rotationDeg[1] * DEG_TO_RAD,
-            obj.rotationDeg[2] * DEG_TO_RAD
-          );
+          const eul = sceneRotDegToThreeEuler(obj.rotationDeg, coordSys);
+          grp.rotation.set(eul.x, eul.y, eul.z, eul.order);
         }
         grp.scale.set(obj.scale[0], obj.scale[1], obj.scale[2]);
       }
     }
-  }, [objects, hiddenKinds, hiddenIds, showGameCam, gameCamPreview, activeGameCameraSpec?.id]);
+  }, [objects, hiddenKinds, hiddenIds, showGameCam, gameCamPreview, activeGameCameraSpec?.id, coordSys]);
+
+  // Auto-frame initial camera & size the ground grid to fit the active scene cleanly
+  const framedSceneKeyRef = useRef<string>('');
+  useEffect(() => {
+    const t = threeRef.current;
+    if (!t || objects.length === 0) return;
+    const key = `${fileRel}::${coordSys}`;
+    if (framedSceneKeyRef.current === key) return;
+    framedSceneKeyRef.current = key;
+
+    const nonLightObjs = objects.filter((o) => o.kind !== 'light');
+    const frameSet = nonLightObjs.length > 0 ? nonLightObjs : objects;
+    const box = new THREE.Box3();
+    for (const o of frameSet) {
+      const [rx, ry, rz] = scenePosToThree(o.position, coordSys);
+      box.expandByPoint(new THREE.Vector3(rx, ry, rz));
+    }
+    if (box.isEmpty()) return;
+
+    const center = new THREE.Vector3();
+    const size = new THREE.Vector3();
+    box.getCenter(center);
+    box.getSize(size);
+    const maxSpan = Math.max(size.x, size.z, 12);
+    const gridSize = Math.min(260, Math.max(32, Math.ceil((maxSpan * 1.45) / 8) * 8));
+    const gridDivs = Math.min(64, Math.max(16, Math.round(gridSize / 2)));
+
+    t.scene.remove(t.grid);
+    disposeObject3D(t.grid);
+    const nextGrid = new THREE.GridHelper(gridSize, gridDivs, '#3b4559', '#1e2430');
+    nextGrid.position.set(Math.round(center.x), 0, Math.round(center.z));
+    t.scene.add(nextGrid);
+    t.grid = nextGrid;
+
+    const dist = Math.max(12, Math.min(180, maxSpan * 0.95));
+    t.orbit.target.set(center.x, Math.max(0.5, center.y * 0.5), center.z);
+    t.camera.position.set(center.x + dist * 0.65, Math.max(8, center.y + dist * 0.55), center.z + dist * 0.72);
+    t.orbit.update();
+  }, [fileRel, coordSys, objects, rendererEpoch]);
 
   // Sync live running-game 3D camera ghost frustum & Game Camera Preview mode
   useEffect(() => {
@@ -1463,51 +1603,44 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
         '#3fb950',
         0.72
       );
-      ghost.position.set(liveCam.position[0], liveCam.position[1], liveCam.position[2]);
+      const [lcx, lcy, lcz] = scenePosToThree(
+        [liveCam.position[0], liveCam.position[1], liveCam.position[2]],
+        coordSys
+      );
+      ghost.position.set(lcx, lcy, lcz);
       if (liveCam.target && liveCam.target.length >= 3) {
-        ghost.lookAt(liveCam.target[0], liveCam.target[1], liveCam.target[2]);
+        const [ltx, lty, ltz] = scenePosToThree(
+          [liveCam.target[0], liveCam.target[1], liveCam.target[2]],
+          coordSys
+        );
+        ghost.lookAt(ltx, lty, ltz);
         ghost.rotateY(Math.PI);
       } else if (liveCam.rotation && liveCam.rotation.length >= 3) {
-        ghost.rotation.set(
-          liveCam.rotation[0] * DEG_TO_RAD,
-          liveCam.rotation[1] * DEG_TO_RAD,
-          liveCam.rotation[2] * DEG_TO_RAD
+        const eul = sceneRotDegToThreeEuler(
+          [liveCam.rotation[0], liveCam.rotation[1], liveCam.rotation[2]],
+          coordSys
         );
+        ghost.rotation.set(eul.x, eul.y, eul.z, eul.order);
       }
       t.liveCamRoot.add(ghost);
     }
 
     if (gameCamPreview && activeGameCameraSpec) {
-      t.camera.position.set(
-        activeGameCameraSpec.position[0],
-        activeGameCameraSpec.position[1],
-        activeGameCameraSpec.position[2]
-      );
+      const [cpx, cpy, cpz] = scenePosToThree(activeGameCameraSpec.position, coordSys);
+      t.camera.position.set(cpx, cpy, cpz);
       t.camera.fov = activeGameCameraSpec.fov;
       t.camera.updateProjectionMatrix();
       if (activeGameCameraSpec.target) {
-        t.orbit.target.set(
-          activeGameCameraSpec.target[0],
-          activeGameCameraSpec.target[1],
-          activeGameCameraSpec.target[2]
-        );
+        const [ctx, cty, ctz] = scenePosToThree(activeGameCameraSpec.target, coordSys);
+        t.orbit.target.set(ctx, cty, ctz);
       } else {
-        const fwd = new THREE.Vector3(0, 0, -6).applyEuler(
-          new THREE.Euler(
-            activeGameCameraSpec.rotationDeg[0] * DEG_TO_RAD,
-            activeGameCameraSpec.rotationDeg[1] * DEG_TO_RAD,
-            activeGameCameraSpec.rotationDeg[2] * DEG_TO_RAD
-          )
-        );
-        t.orbit.target.set(
-          activeGameCameraSpec.position[0] + fwd.x,
-          activeGameCameraSpec.position[1] + fwd.y,
-          activeGameCameraSpec.position[2] + fwd.z
-        );
+        const eul = sceneRotDegToThreeEuler(activeGameCameraSpec.rotationDeg, coordSys);
+        const fwd = new THREE.Vector3(0, 0, -6).applyEuler(new THREE.Euler(eul.x, eul.y, eul.z, eul.order));
+        t.orbit.target.set(cpx + fwd.x, cpy + fwd.y, cpz + fwd.z);
       }
       t.orbit.update();
     }
-  }, [bevyApi.connected, bevyApi.snapshot?.camera, showGameCam, gameCamPreview, activeGameCameraSpec]);
+  }, [bevyApi.connected, bevyApi.snapshot?.camera, showGameCam, gameCamPreview, activeGameCameraSpec, coordSys]);
 
   // Sync 3D spatial pins
   useEffect(() => {
@@ -1533,10 +1666,11 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
       );
       stem.position.y = 0.425;
       pGrp.add(head, stem);
-      pGrp.position.set(pin.x, pin.y, pin.z ?? 0);
+      const [px, py, pz] = scenePosToThree([pin.x, pin.y, pin.z ?? 0], coordSys);
+      pGrp.position.set(px, py, pz);
       t.pinsRoot.add(pGrp);
     }
-  }, [scenePins]);
+  }, [scenePins, coordSys]);
 
   // Sync TransformControls attachment (single object OR multi-select selectionPivot) + Canary BoxHelper outlines
   useEffect(() => {
@@ -2209,39 +2343,44 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+          {sceneDoc?.editable && (
+            <>
+              <button
+                type="button"
+                data-testid="scene3d-tool-translate"
+                className={toolMode === 'translate' ? 'active' : 'ghost'}
+                onClick={() => setToolMode('translate')}
+                style={{ fontSize: 11.5, padding: '3px 8px' }}
+                title="Move Gizmo (W)"
+              >
+                Move (W)
+              </button>
+              <button
+                type="button"
+                data-testid="scene3d-tool-rotate"
+                className={toolMode === 'rotate' ? 'active' : 'ghost'}
+                onClick={() => setToolMode('rotate')}
+                style={{ fontSize: 11.5, padding: '3px 8px' }}
+                title="Rotate Gizmo (E)"
+              >
+                Rotate (E)
+              </button>
+              <button
+                type="button"
+                data-testid="scene3d-tool-scale"
+                className={toolMode === 'scale' ? 'active' : 'ghost'}
+                onClick={() => setToolMode('scale')}
+                style={{ fontSize: 11.5, padding: '3px 8px' }}
+                title="Scale Gizmo (R)"
+              >
+                Scale (R)
+              </button>
+            </>
+          )}
           <button
             type="button"
-            data-testid="scene3d-tool-translate"
-            className={toolMode === 'translate' ? 'active' : 'ghost'}
-            onClick={() => setToolMode('translate')}
-            style={{ fontSize: 11.5, padding: '3px 8px' }}
-            title="Move Gizmo (W)"
-          >
-            Move (W)
-          </button>
-          <button
-            type="button"
-            data-testid="scene3d-tool-rotate"
-            className={toolMode === 'rotate' ? 'active' : 'ghost'}
-            onClick={() => setToolMode('rotate')}
-            style={{ fontSize: 11.5, padding: '3px 8px' }}
-            title="Rotate Gizmo (E)"
-          >
-            Rotate (E)
-          </button>
-          <button
-            type="button"
-            data-testid="scene3d-tool-scale"
-            className={toolMode === 'scale' ? 'active' : 'ghost'}
-            onClick={() => setToolMode('scale')}
-            style={{ fontSize: 11.5, padding: '3px 8px' }}
-            title="Scale Gizmo (R)"
-          >
-            Scale (R)
-          </button>
-          <button
-            type="button"
-            className={toolMode === 'pin' ? 'primary' : 'ghost'}
+            data-testid="scene3d-tool-pin"
+            className={toolMode === 'pin' || !sceneDoc?.editable ? 'primary' : 'ghost'}
             onClick={() => setToolMode((m) => (m === 'pin' ? 'translate' : 'pin'))}
             style={{ fontSize: 11.5, padding: '3px 8px' }}
             title="Click ground or object to place a 3D Spatial Pin (P)"
@@ -2399,26 +2538,30 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
             </PopoverMenu>
           )}
 
-          <span style={{ width: 1, height: 16, background: 'var(--border-subtle)', margin: '0 2px' }} />
+          {sceneDoc?.editable && (
+            <>
+              <span style={{ width: 1, height: 16, background: 'var(--border-subtle)', margin: '0 2px' }} />
 
-          <button
-            type="button"
-            className={snapOn ? 'active' : 'ghost'}
-            onClick={() => setSnapOn((v) => !v)}
-            style={{ fontSize: 11, padding: '3px 7px' }}
-            title="Toggle Grid/Angle Snap (G)"
-          >
-            Snap {snapOn ? 'On' : 'Off'}
-          </button>
-          <button
-            type="button"
-            className={localSpace ? 'active' : 'ghost'}
-            onClick={() => setLocalSpace((v) => !v)}
-            style={{ fontSize: 11, padding: '3px 7px' }}
-            title="Toggle Local / World Transform Space (L)"
-          >
-            {localSpace ? 'Local' : 'World'}
-          </button>
+              <button
+                type="button"
+                className={snapOn ? 'active' : 'ghost'}
+                onClick={() => setSnapOn((v) => !v)}
+                style={{ fontSize: 11, padding: '3px 7px' }}
+                title="Toggle Grid/Angle Snap (G)"
+              >
+                Snap {snapOn ? 'On' : 'Off'}
+              </button>
+              <button
+                type="button"
+                className={localSpace ? 'active' : 'ghost'}
+                onClick={() => setLocalSpace((v) => !v)}
+                style={{ fontSize: 11, padding: '3px 7px' }}
+                title="Toggle Local / World Transform Space (L)"
+              >
+                {localSpace ? 'Local' : 'World'}
+              </button>
+            </>
+          )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
@@ -2468,51 +2611,108 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
             </button>
           </div>
 
-          <span style={{ width: 1, height: 16, background: 'var(--border-subtle)', margin: '0 2px' }} />
+          {sceneDoc?.editable && (
+            <>
+              <span style={{ width: 1, height: 16, background: 'var(--border-subtle)', margin: '0 2px' }} />
 
-          <button
-            type="button"
-            className="ghost"
-            disabled={undo.past.length === 0}
-            onClick={() => setUndo((prev) => undoStep(prev))}
-            style={{ fontSize: 11, padding: '3px 6px' }}
-            title="Undo (Cmd+Z)"
-          >
-            Undo
-          </button>
-          <button
-            type="button"
-            className="ghost"
-            disabled={undo.future.length === 0}
-            onClick={() => setUndo((prev) => redoStep(prev))}
-            style={{ fontSize: 11, padding: '3px 6px' }}
-            title="Redo (Cmd+Shift+Z)"
-          >
-            Redo
-          </button>
-          {isDirty && (
-            <button
-              type="button"
-              className="ghost"
-              onClick={() => setUndo(createUndoState(savedSnapshot))}
-              style={{ fontSize: 11, padding: '3px 6px' }}
-            >
-              Revert
-            </button>
+              <button
+                type="button"
+                className="ghost"
+                disabled={undo.past.length === 0}
+                onClick={() => setUndo((prev) => undoStep(prev))}
+                style={{ fontSize: 11, padding: '3px 6px' }}
+                title="Undo (Cmd+Z)"
+              >
+                Undo
+              </button>
+              <button
+                type="button"
+                className="ghost"
+                disabled={undo.future.length === 0}
+                onClick={() => setUndo((prev) => redoStep(prev))}
+                style={{ fontSize: 11, padding: '3px 6px' }}
+                title="Redo (Cmd+Shift+Z)"
+              >
+                Redo
+              </button>
+              {isDirty && (
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => setUndo(createUndoState(savedSnapshot))}
+                  style={{ fontSize: 11, padding: '3px 6px' }}
+                >
+                  Revert
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="scene-save-btn"
+                className={isDirty ? 'primary' : ''}
+                disabled={!isDirty || saving}
+                onClick={() => void handleSave()}
+                style={{ fontSize: 11.5, padding: '3px 10px' }}
+                title="Save changes directly to data file (Cmd+S)"
+              >
+                {saving ? 'Saving…' : isDirty ? 'Save*' : 'Saved'}
+              </button>
+            </>
           )}
-          <button
-            type="button"
-            data-testid="scene-save-btn"
-            className={isDirty ? 'primary' : ''}
-            disabled={!isDirty || saving}
-            onClick={() => void handleSave()}
-            style={{ fontSize: 11.5, padding: '3px 10px' }}
-            title="Save changes directly to data file (Cmd+S)"
-          >
-            {saving ? 'Saving…' : isDirty ? 'Save*' : 'Saved'}
-          </button>
         </div>
       </div>
+
+      {sceneDoc && !sceneDoc.editable && (
+        <div
+          data-testid="scene-readonly-banner"
+          style={{
+            padding: '6px 12px',
+            background: 'var(--bg-elevated)',
+            borderBottom: '1px solid var(--border-subtle)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+            fontSize: 11.5,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0, flex: '1 1 260px', flexWrap: 'wrap' }}>
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                color: 'var(--text-primary)',
+                fontWeight: 600,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="7" width="10" height="7" rx="1.5" />
+                <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+              </svg>
+              <span>{isUnityMirror ? 'Read-only Unity mirror' : 'Read-only scene mirror'}</span>
+            </span>
+            <span style={{ color: 'var(--text-tertiary)' }}>
+              {sceneDoc.sourceScene ? (
+                <span className="mono" style={{ color: 'var(--text-secondary)' }}>{sceneDoc.sourceScene}</span>
+              ) : (
+                'Drop pins or verdicts for your agent.'
+              )}
+            </span>
+          </div>
+          {isUnityMirror && onOpenUnityEditor && (
+            <button
+              type="button"
+              data-testid="scene-open-unity-btn"
+              onClick={onOpenUnityEditor}
+              style={{ fontSize: 11.5, padding: '3px 9px', flexShrink: 0, whiteSpace: 'nowrap' }}
+            >
+              Open in Unity ↗
+            </button>
+          )}
+        </div>
+      )}
 
       <ExternalEditBanner guard={externalGuard} fileLabel={fileRel} />
 
@@ -2596,24 +2796,40 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
 
         {/* HUD status overlay */}
         <div
+          data-testid="scene3d-hud"
           style={{
             position: 'absolute',
             left: 10,
             bottom: 10,
+            right: 10,
             padding: '4px 9px',
             borderRadius: 6,
-            background: 'rgba(13, 17, 23, 0.82)',
+            background: 'var(--bg-panel)',
+            opacity: 0.94,
             border: '1px solid var(--border-subtle)',
+            boxShadow: 'var(--shadow-card)',
             fontSize: 11,
             color: 'var(--text-secondary)',
             pointerEvents: 'none',
             display: 'flex',
-            gap: 10,
+            flexWrap: 'wrap',
+            gap: '4px 10px',
             alignItems: 'center',
+            width: 'fit-content',
+            maxWidth: 'calc(100% - 20px)',
           }}
         >
-          <span className="mono">{sceneDoc?.name || fileRel}</span>
-          <span style={{ color: 'var(--text-muted)' }}>LMB Orbit · RMB Pan · Wheel Zoom · W/E/R Gizmo · F Frame</span>
+          <span className="mono" style={{ color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>{sceneDoc?.name || fileRel}</span>
+          {coordSys === 'left-handed' && (
+            <span className="mono" style={{ color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
+              Unity (X, Y, Z)
+            </span>
+          )}
+          <span style={{ color: 'var(--text-tertiary)' }}>
+            {sceneDoc?.editable
+              ? 'LMB Orbit · RMB Pan · Wheel Zoom · W/E/R Gizmo · F Frame'
+              : 'LMB Orbit · RMB Pan · Wheel Zoom · P Pin · F Frame'}
+          </span>
           {statusMsg && <span style={{ color: 'var(--status-approved)' }}>{statusMsg}</span>}
         </div>
       </div>
@@ -2716,8 +2932,93 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
         note: '',
         updated_at: '',
       };
+      const hasUnityMeta = Boolean(
+        selectedObject.hierarchyPath ||
+          selectedObject.prefabPath ||
+          selectedObject.tag ||
+          selectedObject.layer ||
+          selectedObject.components?.length
+      );
+      const verdictSection = (
+        <Disclosure title="Review Verdict & Notes for Agent" defaultOpen={!sceneDoc.editable}>
+          <VerdictPanel
+            title={selectedObject.label}
+            subtitle={isUnityMirror ? 'Agent handoff note (includes Unity hierarchy & XYZ)' : 'Optional agent handoff note'}
+            modality="level_entity"
+            showTargetTier={false}
+            status={rev.status}
+            tags={rev.tags}
+            note={rev.note}
+            onChange={(patch) => void ledgerApi.setLevelEntityVerdict({ key: revKey, ...patch })}
+          />
+        </Disclosure>
+      );
       return (
         <div style={{ display: 'flex', flexDirection: 'column' }}>
+          {hasUnityMeta && (
+            <div
+              data-testid="scene-unity-object-meta"
+              style={{
+                padding: '10px 14px',
+                borderBottom: '1px solid var(--border-subtle)',
+                background: 'var(--bg-elevated)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                fontSize: 11.5,
+              }}
+            >
+              {selectedObject.hierarchyPath && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                  <span className="mono" style={{ fontSize: 11, color: 'var(--text-primary)', wordBreak: 'break-all' }}>
+                    {selectedObject.hierarchyPath}
+                  </span>
+                  <button
+                    type="button"
+                    className="ghost"
+                    style={{ fontSize: 10.5, padding: '2px 6px', flexShrink: 0 }}
+                    onClick={() => {
+                      void copyClipboardText(selectedObject.hierarchyPath || '');
+                      setStatusMsg('Copied Unity hierarchy path');
+                      window.setTimeout(() => setStatusMsg(''), 1800);
+                    }}
+                  >
+                    Copy
+                  </button>
+                </div>
+              )}
+              {selectedObject.prefabPath && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ color: 'var(--text-muted)' }}>Prefab</span>
+                  <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {selectedObject.prefabPath}
+                  </span>
+                </div>
+              )}
+              {(selectedObject.tag || selectedObject.layer) && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ color: 'var(--text-muted)' }}>Tag / Layer</span>
+                  <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
+                    {[selectedObject.tag, selectedObject.layer].filter(Boolean).join(' · ')}
+                  </span>
+                </div>
+              )}
+              {selectedObject.components && selectedObject.components.length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
+                  {selectedObject.components.map((comp) => (
+                    <span key={comp} className="pill pill-unreviewed mono" style={{ fontSize: 10, padding: '1px 6px' }}>
+                      {comp}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {!sceneDoc.editable && (
+            <div style={{ padding: '0 14px 10px', borderBottom: '1px solid var(--border-subtle)' }}>
+              {verdictSection}
+            </div>
+          )}
           <ObjectPropertyEditor
             title={selectedObject.label}
             subtitle={`${selectedObject.kind} · ${fileRel}`}
@@ -2727,7 +3028,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
             position={selectedObject.position}
             rotationDeg={selectedObject.rotationDeg}
             scale={selectedObject.scale}
-            basicProps={extractBasicProperties(selectedObject.rawObject)}
+            basicProps={extractBasicProperties(selectedObject.rawObject, hasUnityMeta ? UNITY_META_EXCLUDE : undefined)}
             rawObject={selectedObject.rawObject}
             fieldContext={fieldContext}
             draftData={rawDoc}
@@ -2746,18 +3047,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
             onDuplicate={() => handleDuplicate(selectedObject)}
             onDelete={() => handleDelete(selectedObject)}
           />
-          <Disclosure title="Review Verdict & Notes for Agent">
-            <VerdictPanel
-              title={selectedObject.label}
-              subtitle="Optional agent handoff note"
-              modality="level_entity"
-              showTargetTier={false}
-              status={rev.status}
-              tags={rev.tags}
-              note={rev.note}
-              onChange={(patch) => void ledgerApi.setLevelEntityVerdict({ key: revKey, ...patch })}
-            />
-          </Disclosure>
+          {sceneDoc.editable && verdictSection}
         </div>
       );
     }
@@ -2771,10 +3061,21 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
           </button>
         </div>
         <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-          Click any object in the 3D viewport or Outliner to move (<strong>W</strong>), rotate (<strong>E</strong>),
-          scale (<strong>R</strong>), or edit its basic properties directly without calling an LLM. Changes stream live
-          to connected game windows and write cleanly back to <span className="mono">{fileRel}</span> on{' '}
-          <strong>Save</strong>.
+          {sceneDoc?.editable ? (
+            <>
+              Click any object in the 3D viewport or Outliner to move (<strong>W</strong>), rotate (<strong>E</strong>),
+              scale (<strong>R</strong>), or edit its basic properties directly without calling an LLM. Changes stream live
+              to connected game windows and write cleanly back to <span className="mono">{fileRel}</span> on{' '}
+              <strong>Save</strong>.
+            </>
+          ) : (
+            <>
+              This 3D scene is a <strong>read-only mirror</strong>
+              {isUnityMirror ? ' exported from Unity' : ''}. Click any object to inspect its hierarchy path and
+              Unity-native coordinates, or press <strong>+ Pin (P)</strong> to leave spatial feedback for your coding
+              agent.
+            </>
+          )}
         </p>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5 }}>
           General Scene Notes for Agent

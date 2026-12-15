@@ -1,0 +1,31 @@
+{
+  "project": "driftline",
+  "title": "Driftline (Unity)",
+  "genre": "3d-arcade-racer",
+  "engine": "unity",
+  "defaultLevel": "coastal_circuit",
+  "assetsDir": "Assets",
+  "dataDir": "Assets/StreamingAssets",
+  "capturesDir": "docs/captures",
+  "ledgerPath": "docs/review_ledger.json",
+  "stagingDir": "Assets/_Staging",
+  "dataFormat": "json",
+  "tabs": [
+    "assets",
+    "tuning",
+    "levels",
+    "captures",
+    "performance",
+    "pipeline"
+  ],
+  "capture": {
+    "silentHotkey": "Backslash",
+    "pauseHotkey": "F10",
+    "autoFocusNew": true
+  },
+  "demo": {
+    "assetStrategy": "open-source",
+    "stack": "unity",
+    "tagline": "Unity 6 (C#) · Read-Only 3D World Mirror & Pins, Custom Track Designer Tab, ScriptableObject Tuning & Kenney CC0"
+  }
+}

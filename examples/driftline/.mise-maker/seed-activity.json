@@ -1,0 +1,29 @@
+[
+  {
+    "kind": "file_changed",
+    "actor": { "kind": "system", "name": "Unity Editor" },
+    "title": "Exported CoastalCircuit.scene.json (18 objects)",
+    "detail": "MiseSceneSync.cs synced Assets/Scenes/CoastalCircuit.unity on save",
+    "tabId": "levels",
+    "status": "ok",
+    "relativeMinutesAgo": 12
+  },
+  {
+    "kind": "agent_fix",
+    "actor": { "kind": "agent", "name": "Mise Agent", "transport": "http" },
+    "title": "Pooled tire skid trails in ArcadeCarController.cs",
+    "detail": "Cut Unity Editor P95 frame time from 20.5ms to 10.1ms (0 hitches)",
+    "tabId": "performance",
+    "status": "ok",
+    "relativeMinutesAgo": 28
+  },
+  {
+    "kind": "file_changed",
+    "actor": { "kind": "system", "name": "Unity Editor" },
+    "title": "Mirrored VehicleHandlingConfig.asset -> JSON",
+    "detail": "MiseTuningSync.cs preserved .meta GUIDs across 2-way ScriptableObject sync",
+    "tabId": "tuning",
+    "status": "ok",
+    "relativeMinutesAgo": 41
+  }
+]

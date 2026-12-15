@@ -904,7 +904,7 @@ describe('projects server module', () => {
       assert.equal(inspected.detectedTitle, 'Starlight Siege');
       assert.equal(inspected.detectedAssetsDir, 'Assets');
       assert.equal(inspected.detectedDataDir, 'Assets/StreamingAssets');
-      assert.equal(inspected.detectedTabs.includes('levels'), false, 'Unity should default World & Scene (levels) OFF');
+      assert.equal(inspected.detectedTabs.includes('levels'), true, 'Unity should include Read-Only World & Scene (levels) by default');
       assert.equal(inspected.detectedTabs.includes('tuning'), true, 'Unity should keep Tuning ON');
 
       const attached = attachExistingProject(
@@ -922,7 +922,7 @@ describe('projects server module', () => {
         { skipRegistryWrite: true, registryPath: regPath }
       );
       assert.equal(attached.config.engine, 'unity');
-      assert.equal(attached.config.tabs.includes('levels'), false);
+      assert.equal(attached.config.tabs.includes('levels'), true);
       assert.match(attached.integrationPrompt, /Connect & Verify Mise Maker MCP/i);
       assert.match(attached.integrationPrompt, /Playtest Connection & Verify Tabs/i);
       assert.match(attached.integrationPrompt, /STACK_UNITY\.md/);
@@ -943,12 +943,11 @@ describe('projects server module', () => {
       assert.equal(createdCfg.engine, 'unity');
       assert.equal(createdCfg.assetsDir, 'Assets');
       assert.equal(createdCfg.dataDir, 'Assets/StreamingAssets');
-      assert.equal(createdCfg.tabs.includes('levels'), false, 'New Unity project should omit World & Scene by default');
+      assert.equal(createdCfg.tabs.includes('levels'), true, 'New Unity project should include Read-Only World & Scene by default');
       assert.equal(createdCfg.tabs.includes('tuning'), true);
       assert.match(created.kickoffPrompt, /Connect & Verify Mise Maker MCP/i);
       assert.match(created.kickoffPrompt, /Playtest Connection & Verify All Tabs/i);
       assert.match(created.kickoffPrompt, /STACK_UNITY\.md/);
-      assert.equal(created.kickoffPrompt.includes('WORLD_GRID.md'), false, 'Unity kickoff prompt should not list WORLD_GRID.md when levels is off');
 
       // Godot also defaults World & Scene OFF and Tuning ON
       const godotDir = path.join(root, 'moss-godot');

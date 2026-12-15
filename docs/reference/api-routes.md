@@ -111,8 +111,8 @@ For behavioral architecture, see [Real-Time Sync & Live Engine Bridge](../archit
 | `POST` | `/api/game/setup` | — | [`index.ts#L1839`](../../studio/server/index.ts#L1839) |
 | `POST` | `/api/game/install` | — | [`index.ts#L1843`](../../studio/server/index.ts#L1843) |
 | `POST` | `/api/game/live-state` | `Localhost CORS` | [`index.ts#L2138`](../../studio/server/index.ts#L2138) |
-| `GET` | `/api/bevy/status` | — | [`index.ts#L2249`](../../studio/server/index.ts#L2249) |
-| `POST` | `/api/bevy/rpc` | — | [`index.ts#L2260`](../../studio/server/index.ts#L2260) |
+| `GET` | `/api/bevy/status` | — | [`index.ts#L2250`](../../studio/server/index.ts#L2250) |
+| `POST` | `/api/bevy/rpc` | — | [`index.ts#L2261`](../../studio/server/index.ts#L2261) |
 
 ## World & Scene
 
@@ -226,4 +226,4 @@ For behavioral architecture, see [Real-Time Sync & Live Engine Bridge](../archit
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/actions/run` | — | [`index.ts#L2269`](../../studio/server/index.ts#L2269) |
+| `POST` | `/api/actions/run` | — | [`index.ts#L2270`](../../studio/server/index.ts#L2270) |

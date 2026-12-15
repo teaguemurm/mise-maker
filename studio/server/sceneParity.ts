@@ -41,8 +41,25 @@ const ASSET_REF_KEYS = new Set([
   'mesh',
 ]);
 
-const ASSET_EXT_RE = /\.(png|jpg|jpeg|webp|svg|gif|wav|ogg|mp3|flac|m4a|glb|gltf)$/i;
-const SKIP_DIRS = new Set(['node_modules', 'dist', 'target', 'bin', 'obj', '.git', '.vite', '__pycache__', 'tests']);
+const ASSET_EXT_RE = /\.(png|jpg|jpeg|webp|svg|gif|wav|ogg|mp3|flac|m4a|glb|gltf|fbx|obj)$/i;
+const SKIP_DIRS = new Set([
+  'node_modules',
+  'dist',
+  'target',
+  'bin',
+  'obj',
+  'Obj',
+  'Library',
+  'Temp',
+  'Logs',
+  'UserSettings',
+  'Builds',
+  'Build',
+  '.git',
+  '.vite',
+  '__pycache__',
+  'tests',
+]);
 const OPT_OUT_RE = /@mise-(fx|floor|decor|allow-inline)\b/i;
 
 function walkFiles(dir: string, exts: Set<string>, out: string[] = [], depth = 0): string[] {
@@ -137,7 +154,11 @@ function detectStack(ctx: ResolvedStudioContext, sourceFiles: string[]): string 
  */
 export function auditProjectParity(ctx: ResolvedStudioContext): ParityAuditReport {
   const srcDir = path.join(ctx.gameDir, 'src');
-  const sourceFiles = walkFiles(srcDir, new Set(['.ts', '.tsx', '.js', '.mjs', '.rs', '.cs']));
+  const unityScriptsDir = path.join(ctx.gameDir, 'Assets', 'Scripts');
+  const sourceFiles = [
+    ...walkFiles(srcDir, new Set(['.ts', '.tsx', '.js', '.mjs', '.rs', '.cs'])),
+    ...walkFiles(unityScriptsDir, new Set(['.cs'])),
+  ];
   const stack = detectStack(ctx, sourceFiles);
   const errors: ParityIssue[] = [];
   const warnings: ParityIssue[] = [];

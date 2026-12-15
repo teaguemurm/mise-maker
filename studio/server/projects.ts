@@ -1886,6 +1886,7 @@ export async function createNewProject(
       dataDir: studioConfigObj.dataDir,
       bridge: true,
       tuningSync: false,
+      sceneSync: true,
     });
     createdFiles.push(...unityCreated.created);
   }

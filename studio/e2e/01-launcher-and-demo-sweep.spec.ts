@@ -61,9 +61,11 @@ test.describe('Welcome Launcher & 3-Demo Full Tab Smoke Sweep', () => {
     await expect(page.getByTestId('welcome-demo-stack-lantern-ward')).toHaveText('Rust + Bevy');
     await expect(page.getByTestId('welcome-demo-sunstone-keep')).toBeVisible();
     await expect(page.getByTestId('welcome-demo-stack-sunstone-keep')).toHaveText('TS + Three.js');
+    await expect(page.getByTestId('welcome-demo-driftline')).toBeVisible();
+    await expect(page.getByTestId('welcome-demo-stack-driftline')).toHaveText('Unity (C#)');
 
     const demos: Array<{
-      slug: 'cinder-hop' | 'hexbound' | 'lantern-ward' | 'sunstone-keep';
+      slug: 'cinder-hop' | 'hexbound' | 'lantern-ward' | 'sunstone-keep' | 'driftline';
       expectedTabs: string[];
     }> = [
       {
@@ -81,6 +83,10 @@ test.describe('Welcome Launcher & 3-Demo Full Tab Smoke Sweep', () => {
       {
         slug: 'sunstone-keep',
         expectedTabs: ['home', 'assets', 'tuning', 'levels', 'captures', 'performance', 'pipeline'],
+      },
+      {
+        slug: 'driftline',
+        expectedTabs: ['home', 'assets', 'tuning', 'levels', 'track-designer', 'captures', 'performance', 'pipeline'],
       },
     ];
 

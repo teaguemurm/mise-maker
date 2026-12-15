@@ -1195,8 +1195,19 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                   }}
                 >
                   <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                    <strong style={{ color: 'var(--status-approved)', fontWeight: 600 }}>All fixes signed off.</strong>{' '}
-                    Press Play to test the latest build or open Captures to annotate a new frame.
+                    {openAgentCount > 0 ? (
+                      <>
+                        <strong style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
+                          Nothing waiting for your sign-off.
+                        </strong>{' '}
+                        {openAgentCount} open {openAgentCount === 1 ? 'item is' : 'items are'} queued for your coding agent.
+                      </>
+                    ) : (
+                      <>
+                        <strong style={{ color: 'var(--status-approved)', fontWeight: 600 }}>All fixes signed off.</strong>{' '}
+                        Press Play to test the latest build or open Captures to annotate a new frame.
+                      </>
+                    )}
                   </span>
                   <button
                     type="button"

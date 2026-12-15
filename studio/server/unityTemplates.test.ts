@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   buildMiseBridgeCs,
+  buildMiseSceneSyncCs,
   buildMiseTuningSyncCs,
   scaffoldUnityScripts,
 } from './unityTemplates.ts';
@@ -41,6 +42,18 @@ describe('unity bridge & tuning sync templates', () => {
     assert.ok(src.includes('ExportSingleAsset'));
   });
 
+  it('generates MiseSceneSync.cs for 1-way read-only Unity World Mirror snapshots', () => {
+    const src = buildMiseSceneSyncCs('Assets/StreamingAssets');
+    assert.ok(src.includes('Assets/StreamingAssets/Scenes'));
+    assert.ok(src.includes('EditorSceneManager.sceneSaved'));
+    assert.ok(src.includes('ExportActiveSceneBatch'));
+    assert.ok(src.includes('\\"readOnly\\": true'));
+    assert.ok(src.includes('\\"coordinateSystem\\": \\"left-handed\\"'));
+    assert.ok(src.includes('\\"engine\\": \\"unity\\"'));
+    assert.ok(src.includes('PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot'));
+    assert.ok(src.includes('CultureInfo.InvariantCulture'));
+  });
+
   it('scaffolds Unity scripts non-destructively by default and supports explicit overwrite', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-unity-tpl-'));
     try {
@@ -50,10 +63,12 @@ describe('unity bridge & tuning sync templates', () => {
         apiPort: 4174,
         bridge: true,
         tuningSync: true,
+        sceneSync: true,
       });
       assert.deepEqual(first.created, [
         'Assets/MiseMaker/MiseBridge.cs',
         'Assets/MiseMaker/Editor/MiseTuningSync.cs',
+        'Assets/MiseMaker/Editor/MiseSceneSync.cs',
       ]);
       assert.deepEqual(first.skipped, []);
 
@@ -67,11 +82,13 @@ describe('unity bridge & tuning sync templates', () => {
         apiPort: 4174,
         bridge: true,
         tuningSync: true,
+        sceneSync: true,
       });
       assert.deepEqual(second.created, []);
       assert.deepEqual(second.skipped, [
         'Assets/MiseMaker/MiseBridge.cs',
         'Assets/MiseMaker/Editor/MiseTuningSync.cs',
+        'Assets/MiseMaker/Editor/MiseSceneSync.cs',
       ]);
       assert.equal(fs.readFileSync(bridgePath, 'utf-8'), '// user-customized bridge\n');
 

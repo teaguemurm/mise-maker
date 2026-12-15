@@ -165,6 +165,8 @@ export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, ext, label,
         const rawMsg = err instanceof Error ? err.message : 'Failed to load 3D model';
         if (/outside the bounds of the DataView/i.test(rawMsg)) {
           setErrorMsg(`file appears truncated or invalid .${modelExt} data`);
+        } else if (modelExt === 'fbx' && /reading 'a'|Cannot read properties of undefined|FBX/i.test(rawMsg)) {
+          setErrorMsg('ASCII or legacy FBX variant is not supported by WebGL FBXLoader — export .glb or binary FBX 7.4+ for live 3D preview');
         } else {
           setErrorMsg(rawMsg);
         }

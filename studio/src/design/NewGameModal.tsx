@@ -956,7 +956,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                   </span>
                   <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
                     <strong>Assets</strong> · <strong>Tuning</strong>
-                    {!ENGINE_PRESETS[form.engine]?.nativeSceneEditor && (
+                    {(!ENGINE_PRESETS[form.engine]?.defaultTabs || ENGINE_PRESETS[form.engine].defaultTabs!.includes('levels')) && (
                       <>
                         {' '}
                         · <strong>World &amp; Scene</strong>
@@ -965,7 +965,12 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                     · <strong>Captures</strong> · <strong>Performance</strong> · <strong>Settings</strong>
                   </span>
                 </div>
-                {ENGINE_PRESETS[form.engine]?.nativeSceneEditor && (
+                {form.engine === 'unity' && (
+                  <span style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                    <strong>World &amp; Scene</strong> opens as a <strong>1-way Read-Only Unity Mirror</strong> (<span className="mono">MiseSceneSync.cs</span>) for 3D inspection, hierarchy paths &amp; spatial pins while Unity stays your scene editor.
+                  </span>
+                )}
+                {ENGINE_PRESETS[form.engine]?.nativeSceneEditor && form.engine !== 'unity' && (
                   <span style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
                     <strong>World &amp; Scene</strong> is off by default for {ENGINE_PRESETS[form.engine].label} since your engine editor handles scenes natively (re-enable anytime in Settings).
                   </span>

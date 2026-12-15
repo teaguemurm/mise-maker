@@ -1,0 +1,206 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-15T20:00:00Z",
+  "assets": {
+    "Art/Models/race.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Car Kit",
+      "source_url": "https://kenney.nl/assets/car-kit",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-15T20:00:00Z"
+    },
+    "Art/Models/race-future.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Car Kit",
+      "source_url": "https://kenney.nl/assets/car-kit",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-15T20:00:00Z"
+    },
+    "Art/Models/cone.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Car Kit",
+      "source_url": "https://kenney.nl/assets/car-kit",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-15T20:00:00Z"
+    },
+    "Art/Models/overheadLights.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Racing Kit",
+      "source_url": "https://kenney.nl/assets/racing-kit",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-15T20:00:00Z"
+    },
+    "Art/Models/grandStandCovered.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Racing Kit",
+      "source_url": "https://kenney.nl/assets/racing-kit",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-15T20:00:00Z"
+    },
+    "Art/Models/barrierRed.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Racing Kit",
+      "source_url": "https://kenney.nl/assets/racing-kit",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-15T20:00:00Z"
+    },
+    "Art/Models/barrierWhite.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Racing Kit",
+      "source_url": "https://kenney.nl/assets/racing-kit",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-15T20:00:00Z"
+    },
+    "Art/Models/flagCheckers.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Racing Kit",
+      "source_url": "https://kenney.nl/assets/racing-kit",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-15T20:00:00Z"
+    },
+    "Art/Models/pylon.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Racing Kit",
+      "source_url": "https://kenney.nl/assets/racing-kit",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-15T20:00:00Z"
+    },
+    "Art/Models/lightPostLarge.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Racing Kit",
+      "source_url": "https://kenney.nl/assets/racing-kit",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-15T20:00:00Z"
+    },
+    "Art/Models/pitsGarage.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Racing Kit",
+      "source_url": "https://kenney.nl/assets/racing-kit",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-15T20:00:00Z"
+    },
+    "Art/Models/treeLarge.glb": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Racing Kit",
+      "source_url": "https://kenney.nl/assets/racing-kit",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-15T20:00:00Z"
+    },
+    "Art/Textures/car_colormap.png": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Car Kit",
+      "source_url": "https://kenney.nl/assets/car-kit",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-15T20:00:00Z"
+    },
+    "Art/Models/Textures/colormap.png": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Car Kit",
+      "source_url": "https://kenney.nl/assets/car-kit",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-15T20:00:00Z"
+    },
+    "Art/Models/Textures/checkers.png": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Racing Kit",
+      "source_url": "https://kenney.nl/assets/racing-kit",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-15T20:00:00Z"
+    },
+    "Art/Models/Textures/tankco.png": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Racing Kit",
+      "source_url": "https://kenney.nl/assets/racing-kit",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-15T20:00:00Z"
+    },
+    "Audio/engine_loop.ogg": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Sci-Fi Sounds",
+      "source_url": "https://kenney.nl/assets/sci-fi-sounds",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-15T20:00:00Z"
+    },
+    "Audio/boost_whoosh.ogg": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Sci-Fi Sounds",
+      "source_url": "https://kenney.nl/assets/sci-fi-sounds",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-15T20:00:00Z"
+    },
+    "Audio/lap_chime.ogg": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Interface Sounds",
+      "source_url": "https://kenney.nl/assets/interface-sounds",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-15T20:00:00Z"
+    },
+    "Audio/checkpoint_ping.ogg": {
+      "source_type": "cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney",
+      "pack_name": "Interface Sounds",
+      "source_url": "https://kenney.nl/assets/interface-sounds",
+      "attribution_required": false,
+      "finish_mode": "none",
+      "ingested_at": "2026-12-15T20:00:00Z"
+    }
+  }
+}

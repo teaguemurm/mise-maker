@@ -2224,12 +2224,13 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, connected: true, commands, snapshot: buildLiveBridgeSnapshot() });
     }
 
-    // Unity 1-Click Non-Destructive Bridge & Tuning Sync Scaffolding
+    // Unity 1-Click Non-Destructive Bridge, Tuning Sync & Scene Mirror Scaffolding
     if (method === 'POST' && pathname === '/api/unity/scaffold-bridge') {
       const body = await readJsonBody(req);
       const resPayload = scaffoldUnityScriptsForContext(activeCtx, {
         bridge: body.bridge !== false,
         tuningSync: Boolean(body.tuningSync),
+        sceneSync: Boolean(body.sceneSync),
         overwrite: Boolean(body.overwrite),
       });
       if (resPayload.created.length > 0) {
@@ -2238,7 +2239,7 @@ const server = http.createServer(async (req, res) => {
           actor: { kind: 'system', name: 'Studio' },
           title: `Scaffolded ${resPayload.created.join(', ')}`,
           detail: 'Unity Mise Maker bridge scripts added non-destructively',
-          tabId: 'captures',
+          tabId: body.sceneSync && body.bridge === false ? 'levels' : 'captures',
           status: 'ok',
         });
       }

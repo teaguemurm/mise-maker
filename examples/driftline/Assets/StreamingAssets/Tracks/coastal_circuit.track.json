@@ -1,0 +1,118 @@
+{
+  "id": "coastal_circuit",
+  "name": "Coastal Circuit",
+  "description": "Fast harbor straightaway into the Lighthouse Sweeper, tight Quay Hairpin, and high-speed Cliff Chicane.",
+  "laps": 3,
+  "closedLoop": true,
+  "defaultWidth": 13,
+  "waypoints": [
+    {
+      "id": "harbor_straight",
+      "name": "Harbor Straight",
+      "x": 0,
+      "y": 0,
+      "z": -34,
+      "width": 14,
+      "bankingDeg": 0,
+      "surface": "asphalt",
+      "isBoostPad": false,
+      "isCheckpoint": true
+    },
+    {
+      "id": "pier_entry",
+      "name": "Pier Entry",
+      "x": -34,
+      "y": 0,
+      "z": -30,
+      "width": 14,
+      "bankingDeg": 4,
+      "surface": "asphalt",
+      "isBoostPad": false,
+      "isCheckpoint": false
+    },
+    {
+      "id": "lighthouse_sweeper",
+      "name": "Lighthouse Sweeper",
+      "x": -48,
+      "y": 1.2,
+      "z": 4,
+      "width": 14,
+      "bankingDeg": 8,
+      "surface": "asphalt",
+      "isBoostPad": false,
+      "isCheckpoint": true
+    },
+    {
+      "id": "north_causeway",
+      "name": "North Causeway",
+      "x": -18,
+      "y": 1.5,
+      "z": 36,
+      "width": 14,
+      "bankingDeg": 2,
+      "surface": "asphalt",
+      "isBoostPad": true,
+      "isCheckpoint": false
+    },
+    {
+      "id": "marina_crest",
+      "name": "Marina Crest",
+      "x": 24,
+      "y": 1.0,
+      "z": 34,
+      "width": 13,
+      "bankingDeg": 4,
+      "surface": "asphalt",
+      "isBoostPad": false,
+      "isCheckpoint": false
+    },
+    {
+      "id": "quay_hairpin",
+      "name": "Quay Hairpin",
+      "x": 52,
+      "y": 0.4,
+      "z": 12,
+      "width": 11,
+      "bankingDeg": 10,
+      "surface": "asphalt",
+      "isBoostPad": false,
+      "isCheckpoint": true
+    },
+    {
+      "id": "quay_exit",
+      "name": "Quay Exit",
+      "x": 38,
+      "y": 0.2,
+      "z": -10,
+      "width": 12,
+      "bankingDeg": 4,
+      "surface": "asphalt",
+      "isBoostPad": false,
+      "isCheckpoint": false
+    },
+    {
+      "id": "cliff_chicane",
+      "name": "Cliff Chicane",
+      "x": 18,
+      "y": 0,
+      "z": -4,
+      "width": 12,
+      "bankingDeg": -4,
+      "surface": "curb",
+      "isBoostPad": true,
+      "isCheckpoint": false
+    },
+    {
+      "id": "final_apex",
+      "name": "Final Apex",
+      "x": 24,
+      "y": 0,
+      "z": -32,
+      "width": 14,
+      "bankingDeg": 6,
+      "surface": "asphalt",
+      "isBoostPad": false,
+      "isCheckpoint": true
+    }
+  ]
+}
