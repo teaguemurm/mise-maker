@@ -519,6 +519,8 @@ test('new and attached project agent docs include MCP workflow and tabMeta.mcp e
     assert.ok(customReadme.includes('mise-maker://sdk/custom-tabs'));
     assert.ok(customReadme.includes('tabMeta.mcp'));
     assert.ok(customReadme.includes('summarize(ctx)'));
+    assert.ok(!agentsMd.includes(TOOL_ROOT), 'Generated AGENTS.md must not leak local toolRoot path');
+    assert.ok(!customReadme.includes(TOOL_ROOT), 'Generated .mise-maker/README.md must not leak local toolRoot path');
 
     writeAttachProjectAgentDocs(attachDir, {
       title: 'Legacy Quest',
@@ -535,6 +537,7 @@ test('new and attached project agent docs include MCP workflow and tabMeta.mcp e
     assert.ok(attachDoc.includes('custom_tabs_inspect'));
     assert.ok(attachDoc.includes('mise-maker://docs/MCP.md'));
     assert.ok(attachDoc.includes('mise-maker://docs/STACK_BEVY.md'));
+    assert.ok(!attachDoc.includes(TOOL_ROOT), 'Generated docs/MISE_MAKER.md must not leak local toolRoot path');
   } finally {
     fs.rmSync(newDir, { recursive: true, force: true });
     fs.rmSync(attachDir, { recursive: true, force: true });

@@ -23,6 +23,6 @@ Paired with **Mise Maker** (local studio for review, tuning, captures, and custo
 7. **Verify before handoff.** Run `verify` / `parity-audit` (or `commands.linter`) and ensure `commands.play` launches cleanly.
 
 ## Reference Docs (On Demand)
-- Browse sections first via `mise-maker://docs/index` (read single sections with `#<slug>`; local dir: `/Users/teaguemm/Documents/Programming/mise-maker/docs/agent/`).
+- Browse sections first via `mise-maker://docs/index` (read single sections with `#<slug>`; offline fallback: `docs/agent/` in your Mise Maker install).
 - Core: `mise-maker://docs/WORKFLOW.md`, `mise-maker://docs/MCP.md`, `mise-maker://docs/ASSET_PIPELINE.md`, `mise-maker://sdk/custom-tabs` (`CUSTOM_TABS.md`), `mise-maker://docs/DATA_FIELDS.md`, `mise-maker://docs/PERFORMANCE.md`.
 - Optional labs: `DESIGN_AUDIT.md`, `SIMULATIONS.md`, `ACTION_FEEL.md`, `NARRATIVE.md`, `WORLD_GRID.md`.

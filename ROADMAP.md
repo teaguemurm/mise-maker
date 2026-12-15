@@ -8,14 +8,14 @@ This document tracks planned evolutions and high-leverage ideas for `mise-maker`
 
 ## 1. Local Bundled MCP Server (`mise-maker-mcp`) *(Shipped)*
 
-Today, Mise Maker bridges back to coding agents via **Copy Review Prompt** and `docs/review_ledger.json`. Keeping clipboard prompts as the zero-setup fallback is great for onboarding, while bundling a thin local **Model Context Protocol (MCP)** server on top of the existing sidecar API (`127.0.0.1:4174`) turns Mise Maker into a closed-loop teammate across **Claude Code**, **Cursor**, **Codex**, **Antigravity**, and any other MCP client.
+Mise Maker bundles a zero-dependency **Model Context Protocol (MCP)** server directly on top of the local sidecar API (`http://127.0.0.1:4174/mcp` over Streamable HTTP, plus standalone `stdio` via `npm run mcp`), while keeping **Copy for Agent** clipboard prompts as a zero-setup fallback across **Claude Code**, **Cursor**, **Codex**, **Antigravity**, and any other MCP client.
 
-### Core Capabilities
-- **Semantic Review Queue Tools:** `review_get_open_items` (returning cropped cutout image paths/buffers, full screenshot paths, `world_pos`, `camera`, `level_id`, `nearby_entities`, and open git context), `review_get_asset`, `review_get_design_audit`, and `review_mark_ready_for_verification` (transitions items to `re-review` / needs verification with a fix summary — never allowing an agent to auto-approve human verdicts).
-- **Self-Healing Custom Tabs:** Expose `console_get_custom_tab_errors` so when an agent authors or edits `<game-dir>/.mise-maker/tabs/*.tsx`, it can read `esbuild` compilation and runtime boundary errors directly and self-heal broken tabs in a single turn.
-- **Live Data, Simulation & Regression Execution:** Expose allowlisted wrappers around `/api/data/*`, `/api/simulations/*`, and `/api/commands/*` (`run_linter`, `run_simulation`, `rescan_assets`, `promote_seed`) so agents can tune, run Monte Carlo regressions, and diff outcomes in one loop.
-- **Autonomous Verification & Capture Loop:** Expose `capture_request_verification_snap` / `capture_views` / `get_telemetry` (via `bevy_remote`, Playwright/Phaser scripts, or future engine bridges) so coding agents can boot to a saved camera pose or repro state, verify their own visual fixes, and queue Before/After comparisons for asynchronous human review.
-- **Zero-Friction Setup:** Bundled right inside the repo (`npm run mcp` / `stdio` entrypoint) with one-click MCP config snippets inside **Settings** for Claude Code, Cursor, Codex, and Antigravity.
+### Shipped Capabilities
+- **Semantic Review Queue & Asset Tools:** `mise_status`, `review_get_queue`, `review_inspect_capture` (returning inline PNG crop buffers, full screenshot paths, `world_pos`, `camera`, `level_id`, `nearby_entities`, and repro state), `asset_propose_options`, `asset_groups`, and `review_mark_addressed` (transitions items to `re-review` with a fix summary — never allowing an agent to auto-approve human verdicts).
+- **Self-Healing Custom Tabs:** `custom_tabs_inspect` exposes `esbuild` compile errors, browser runtime boundary errors, and `mcpReadiness` so agents authoring `<game-dir>/.mise-maker/tabs/*.tsx` can self-heal in a single turn.
+- **Live Data, Simulation & Action Execution:** Allowlisted tools (`game_data`, `simulations_inspect`, `performance_inspect`, `pipeline_get_rules`, `run_studio_action`) let agents patch structured data, run verification/parity checks, and diff simulation runs in one loop.
+- **Autonomous Verification & Capture Loop:** `game_control`, `capture_snap`, and `game_live_rpc` let agents launch/stop the game, inspect runtime logs, capture verification screenshots, and attach Before/After proof for human sign-off.
+- **Zero-Friction Setup:** Auto-launched with `npm start` / `mise-maker open`, with one-click MCP config snippets inside the **Welcome Launcher**, **Quickstart** drawer, and **Settings (`,`)**.
 
 ---
 

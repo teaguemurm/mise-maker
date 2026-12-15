@@ -35,9 +35,3 @@ npm-debug.log*
 *.bak
 *.log
 
-# Local-only personal asset generation / cloud sync scripts
-tools/colab/
-tools/colab_*.py
-tools/drive_sync.py
-tools/gen_tex.py
-

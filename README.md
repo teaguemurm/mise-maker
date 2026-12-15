@@ -2,11 +2,12 @@
 
 A harness-agnostic, AI-extensible **local game studio companion** for agent-native game development. Works seamlessly with **Claude Code**, **Cursor**, **Codex**, **Antigravity**, or any coding agent — with **zero mandatory plugins or Python dependencies** and a **local bundled MCP server** that launches automatically with the web console.
 
-Four built-in engine presets are supported out of the box with full playtest capture, live telemetry, World & Scene sync, and tuning parity:
+Four flagship engine presets ship with runnable bundled demos — plus built-in **Unity** Editor & C# bridge support — with playtest capture, live telemetry, World & Scene sync, and tuning parity:
 - **TypeScript + Phaser (Vite)** — 2D web engine: instant browser hot-reload, JSON tuning, live `\` / `F10` screenshot + metadata capture (`POST /api/captures/ingest`), and live SSE scene sync — needs only Node.js.
 - **TypeScript + Three.js (Vite)** — 3D web engine: `.glb` assets, 3D **World & Scene** live SSE transform sync, and `\` / `F10` captures (`POST /api/captures/ingest`).
 - **C# + MonoGame** — mature native 2D/3D engine: stable cross-platform desktop API, fast `dotnet` builds/tests, raw `assets/` + JSON tuning, native `docs/captures/`, and live SSE scene sync.
 - **Rust + Bevy** — systems native 2D/3D engine: native window, validated JSON/RON tuning via `data_codec`, native `docs/captures/` screenshots, and optional `--capture-views` + `bevy_remote` live RPC.
+- **Unity (C#)** — non-destructive `.meta`-safe integration: Unity Hub version detection, one-click `MiseBridge.cs` scaffolding for live Play Mode captures/logs/telemetry, and `Assets/` provenance tracking (`docs/agent/STACK_UNITY.md`).
 
 ---
 
@@ -37,7 +38,7 @@ On a fresh checkout with no projects yet, Mise Maker boots cleanly into the **We
   ```bash
   claude mcp add --transport http mise-maker http://127.0.0.1:4174/mcp
   ```
-  Your agent gets 14 focused tools (`mise_status`, `review_get_queue`, `review_inspect_capture` with inline PNG crops + world coordinates, `review_mark_addressed`, `performance_inspect`, `simulations_inspect`, `custom_tabs_inspect`, `game_data`, `game_control`, `capture_snap`, `run_studio_action`, `pipeline_get_rules`, etc.) — while **never being allowed to self-approve human verdicts**.
+  Your agent gets 16 focused tools (`mise_status`, `review_get_queue`, `review_inspect_capture` with inline PNG crops + world coordinates, `review_mark_addressed`, `asset_propose_options`, `asset_groups`, `performance_inspect`, `simulations_inspect`, `custom_tabs_inspect`, `game_data`, `game_control`, `capture_snap`, `run_studio_action`, `pipeline_get_rules`, etc.) — while **never being allowed to self-approve human verdicts**.
 - **Zero-Setup Fallback:** Prefer not to wire MCP yet? Open **Review Queue** from the top bar and click **Copy for Agent** to copy a structured Markdown prompt compiled directly from `docs/review_ledger.json`.
 
 ### 3. Create or Attach a Game & Mutate the Studio Per Game
@@ -149,9 +150,9 @@ npm run test:all
 - **Agent Contract Specs (`docs/agent/` — served over MCP via `mise-maker://docs/<file>`):**
   - **[MCP.md](docs/agent/MCP.md)**, **[WORKFLOW.md](docs/agent/WORKFLOW.md)**, **[CUSTOM_TABS.md](docs/agent/CUSTOM_TABS.md)**, **[PERFORMANCE.md](docs/agent/PERFORMANCE.md)**, **[ASSET_PIPELINE.md](docs/agent/ASSET_PIPELINE.md)**, **[DATA_FIELDS.md](docs/agent/DATA_FIELDS.md)**, **[DESIGN_AUDIT.md](docs/agent/DESIGN_AUDIT.md)**, **[SIMULATIONS.md](docs/agent/SIMULATIONS.md)**, **[ACTION_FEEL.md](docs/agent/ACTION_FEEL.md)**, **[NARRATIVE.md](docs/agent/NARRATIVE.md)**, **[WORLD_GRID.md](docs/agent/WORLD_GRID.md)**, **[STACK_PHASER.md](docs/agent/STACK_PHASER.md)**, **[STACK_THREE.md](docs/agent/STACK_THREE.md)**, **[STACK_MONOGAME.md](docs/agent/STACK_MONOGAME.md)**, **[STACK_BEVY.md](docs/agent/STACK_BEVY.md)**, **[STACK_UNITY.md](docs/agent/STACK_UNITY.md)**, & **[EXISTING_PROJECT.md](docs/agent/EXISTING_PROJECT.md)**.
 - **[ARCHITECTURE.md](ARCHITECTURE.md):** Concise executive architecture summary at repo root.
-- **[PIPELINE.md](PIPELINE.md):** Universal visual/audio finishing, pack ingest, and `CREDITS.md` tools (`uv` / Python).
+- **[PIPELINE.md](PIPELINE.md):** Source-agnostic asset sourcing, provenance tracking, and pure-Node `CREDITS.md` pipeline.
 - **[ROADMAP.md](ROADMAP.md):** Planned future capabilities and stabilization discipline.
-- **Optional Antigravity Plugin:** `./scripts/install_plugin.sh` installs the optional Antigravity skill pack into `~/.gemini/config/plugins/indie-game-studio`.
+- **[CONTRIBUTING.md](CONTRIBUTING.md) & [SECURITY.md](SECURITY.md):** Contributor workflow, anti-drift checks, and local-first security model.
 
 ---
 

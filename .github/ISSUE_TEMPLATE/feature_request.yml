@@ -1,0 +1,24 @@
+name: Feature Request
+description: Propose a new workflow, engine integration, or Studio improvement.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or workflow friction
+      description: What part of your game development or human ↔ agent loop is awkward or missing today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe how you envision this working (and whether it belongs in core Studio or as a per-game `.mise-maker/tabs/*.tsx` recipe).
+    validations:
+      required: true
+  - type: input
+    id: stack
+    attributes:
+      label: Engine / Agent Harness (optional)
+      placeholder: "Unity 6 + Claude Code, Rust + Bevy + Cursor, etc."

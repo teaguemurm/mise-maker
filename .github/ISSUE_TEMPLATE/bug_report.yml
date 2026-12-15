@@ -1,0 +1,43 @@
+name: Bug Report
+description: Report a bug in Mise Maker Studio, the sidecar API, bundled MCP server, or a bundled demo.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear, concise description of the bug.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Exact steps to trigger the issue (include which demo or engine stack you used).
+      placeholder: |
+        1. Run `npm start`
+        2. Open Cinder Hop
+        3. Click ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen instead?
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Node.js version (`node -v`), browser, and game engine stack (if applicable).
+      placeholder: "macOS 15, Node v22.14.0, Chrome, TypeScript + Phaser"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or screenshots
+      description: Paste any terminal/sidecar logs, browser console errors, or drag-and-drop screenshots.

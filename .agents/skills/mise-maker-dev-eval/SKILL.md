@@ -21,7 +21,7 @@ and exercising the Studio UI like a human developer.
    - Reuse the active `browser` subagent via `send_message` across consecutive steps of the same evaluation run so the user's open browser tab stays continuous.
    - **Do NOT silently fall back to headless Playwright scripts.** If the `browser` subagent runtime errors or times out, stop and report the block to the user before taking any workaround.
 2. **Keep test games strictly outside `mise-maker` (Two-Repo Boundary):**
-   - Always create the test game in a sibling directory (e.g., `/Users/.../Programming/<slug>`), never inside `mise-maker`.
+   - Always create the test game in a sibling directory (`../<slug>`), never inside `mise-maker`.
    - Never commit test-game assets or logic into `mise-maker`.
 3. **Evaluate honestly like a human developer:**
    - Note every console error, layout clip/wrap at typical laptop viewports (`1280×800`), confusing label, broken shortcut, missing affordance, or clunky workflow as you go.
@@ -33,7 +33,7 @@ and exercising the Studio UI like a human developer.
 1. Stop any running managed game (`POST http://127.0.0.1:4174/api/game/stop`).
 2. If cleaning up previous test games:
    - Remove the old sibling game directory (`rm -rf ../<old-slug>`).
-   - Prune its entry from `~/.cache/mise-maker/projects.json` (and `~/.cache/dungeon-assets/projects.json` if present) and clear `lastActive` if it pointed there.
+   - Prune its entry from `~/.cache/mise-maker/projects.json` and clear `lastActive` if it pointed there.
 3. Ensure Mise Maker is running:
    - Check `http://127.0.0.1:4174/api/health`. If offline, start `npm start` as a daemon (`IsDaemon: true`) and confirm the clean startup banner prints Studio UI (`:5173`), Sidecar API (`:4174`), and MCP (`:4174/mcp`).
 

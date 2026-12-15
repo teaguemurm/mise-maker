@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -223,4 +224,42 @@ test('anti-drift: human technical handbook stays isolated from docs/agent/ MCP s
     );
   }
   assert.ok(!agentDocs.includes('README.md'), 'docs/README.md must never leak into docs/agent/ MCP resources');
+});
+
+test('repo hygiene: tracked text files must not leak personal home-directory paths', () => {
+  let tracked: string[] = [];
+  try {
+    tracked = execFileSync('git', ['ls-files'], { cwd: TOOL_ROOT, encoding: 'utf-8' })
+      .split(/\r?\n/)
+      .filter(Boolean);
+  } catch {
+    return;
+  }
+
+  const TEXT_EXTS = new Set([
+    '.md', '.ts', '.tsx', '.mts', '.js', '.mjs', '.cjs',
+    '.json', '.yml', '.yaml', '.toml', '.ron', '.sh', '.css', '.html', '.rs', '.cs',
+  ]);
+  const PLACEHOLDER_USERS = new Set(['user', 'username', 'yourname', 'alice', 'bob', 'runner']);
+  const HOME_PATH_RE = /(?:\/Users\/|\/home\/|[A-Za-z]:\\Users\\)([A-Za-z0-9_][A-Za-z0-9._-]*)[\\/]/g;
+  const leaks: string[] = [];
+
+  for (const rel of tracked) {
+    if (rel === 'studio/server/docsSync.test.ts') continue;
+    if (rel.endsWith('package-lock.json') || rel.endsWith('Cargo.lock')) continue;
+    if (!TEXT_EXTS.has(path.extname(rel).toLowerCase())) continue;
+
+    const abs = path.join(TOOL_ROOT, rel);
+    if (!fs.existsSync(abs)) continue;
+    const lines = fs.readFileSync(abs, 'utf-8').split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      for (const match of lines[i].matchAll(HOME_PATH_RE)) {
+        const user = match[1].toLowerCase();
+        if (PLACEHOLDER_USERS.has(user)) continue;
+        leaks.push(`${rel}:${i + 1} -> ${match[0]}`);
+      }
+    }
+  }
+
+  assert.deepEqual(leaks, [], `Found personal home-directory paths in tracked files:\n${leaks.join('\n')}`);
 });

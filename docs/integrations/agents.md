@@ -37,7 +37,7 @@ One-click copy buttons are always available inside the **Welcome Launcher**, **Q
   [mcp_servers.mise-maker]
   url = "http://127.0.0.1:4174/mcp"
   ```
-- **Antigravity:** Point an HTTP MCP entry at `http://127.0.0.1:4174/mcp` (optional skill pack installable via `./scripts/install_plugin.sh`).
+- **Antigravity:** Point an HTTP MCP entry at `http://127.0.0.1:4174/mcp`.
 
 As soon as the client completes an MCP handshake, Mise Maker's top-bar status indicator transitions to cyan **`● Agent Connected`** (backed by `GET /api/mcp/status`).
 

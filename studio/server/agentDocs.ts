@@ -29,15 +29,14 @@ function writeFileIfMissing(filePath: string, content: string): boolean {
   return true;
 }
 
-export function buildMiseMakerReadme(toolRoot: string): string {
-  const agentDocsDir = path.join(toolRoot, 'docs', 'agent');
+export function buildMiseMakerReadme(_toolRoot?: string): string {
   return [
     '# Per-Game Custom Tabs (`.mise-maker/tabs/`)',
     '',
     'Drop game-specific React + TypeScript tabs in `.mise-maker/tabs/<tab-id>.tsx`. Mise Maker compiles them on demand with `esbuild`, hot-reloads them live, and exposes them via MCP (`mise-maker://custom-tabs/<tab-id>`).',
     '',
     '## Rules',
-    `- Guide & live SDK exports: \`mise-maker://sdk/custom-tabs\` or section index \`mise-maker://docs/index\` (local: \`${agentDocsDir}/CUSTOM_TABS.md\`, \`MCP.md\`).`,
+    '- Guide & live SDK exports: `mise-maker://sdk/custom-tabs` or section index `mise-maker://docs/index` (offline fallback: `docs/agent/CUSTOM_TABS.md`, `MCP.md` in your Mise Maker install).',
     '- Import only `\'react\'` and `\'@mise-maker/sdk\'`. Prefix shared helpers with `_` (e.g. `_helpers.ts`).',
     '- Export `tabMeta` (with `id`, `label`, `description`, and `tabMeta.mcp`: `{ whenToUse, dataFiles, reviewKeys, suggestedActions, llmGuidance }`) and `export default function Tab(ctx)`.',
     '- Persist feedback via `useCustomReview(tabMeta.id, ctx.ledgerApi)` (`docs/review_ledger.json` → `custom_reviews`).',
@@ -115,7 +114,6 @@ export function buildMiseLaunchShim(): string {
 }
 
 export function buildNewProjectAgentsMd(opts: AgentDocsOptions): string {
-  const agentDocsDir = path.join(opts.toolRoot, 'docs', 'agent');
   const stackFile = stackGuideFilename(opts.engine);
   const isNodeEngine =
     opts.engine === 'web' || opts.engine === 'phaser' || opts.engine === 'three';
@@ -156,7 +154,7 @@ export function buildNewProjectAgentsMd(opts: AgentDocsOptions): string {
     '7. **Verify before handoff.** Run `verify` / `parity-audit` (or `commands.linter`) and ensure `commands.play` launches cleanly.',
     '',
     '## Reference Docs (On Demand)',
-    `- Browse sections first via \`mise-maker://docs/index\` (read single sections with \`#<slug>\`; local dir: \`${agentDocsDir}/\`).`,
+    '- Browse sections first via `mise-maker://docs/index` (read single sections with `#<slug>`; offline fallback: `docs/agent/` in your Mise Maker install).',
     `- Core: \`mise-maker://docs/WORKFLOW.md\`, \`mise-maker://docs/MCP.md\`, \`mise-maker://docs/ASSET_PIPELINE.md\`, \`mise-maker://sdk/custom-tabs\` (\`CUSTOM_TABS.md\`), \`mise-maker://docs/DATA_FIELDS.md\`, \`mise-maker://docs/PERFORMANCE.md\`.`,
     `- Optional labs: \`DESIGN_AUDIT.md\`, \`SIMULATIONS.md\`, \`ACTION_FEEL.md\`, \`NARRATIVE.md\`, \`WORLD_GRID.md\`${stackFile ? ` · Stack: \`mise-maker://docs/${stackFile}\`` : ''}.`,
     ''
@@ -166,7 +164,6 @@ export function buildNewProjectAgentsMd(opts: AgentDocsOptions): string {
 }
 
 export function buildAttachGuideMd(opts: AgentDocsOptions): string {
-  const agentDocsDir = path.join(opts.toolRoot, 'docs', 'agent');
   const stackFile = stackGuideFilename(opts.engine);
 
   const lines: string[] = [
@@ -196,7 +193,7 @@ export function buildAttachGuideMd(opts: AgentDocsOptions): string {
     '- Keep static world layout data-driven (`data/`) and real playable assets under `assets/` (`verify` / `parity-audit`). Treat ledger notes as Feedback for Agent and visually inspect capture crops.',
     '',
     '## Reference Docs (On Demand)',
-    `- Section index: \`mise-maker://docs/index\` (read slices via \`#<slug>\`; local dir: \`${agentDocsDir}/\`).`,
+    '- Section index: `mise-maker://docs/index` (read slices via `#<slug>`; offline fallback: `docs/agent/` in your Mise Maker install).',
     `- Key guides: \`mise-maker://docs/EXISTING_PROJECT.md\`, \`mise-maker://docs/WORKFLOW.md\`, \`mise-maker://docs/MCP.md\`, \`mise-maker://docs/ASSET_PIPELINE.md\`, \`mise-maker://sdk/custom-tabs\`, \`mise-maker://docs/DATA_FIELDS.md\`, \`mise-maker://docs/PERFORMANCE.md\`${stackFile ? `, \`mise-maker://docs/${stackFile}\`` : ''}.`,
     '- Optional labs: `DESIGN_AUDIT.md`, `SIMULATIONS.md`, `ACTION_FEEL.md`, `NARRATIVE.md`, `WORLD_GRID.md`.',
     ''
