@@ -2,6 +2,9 @@
 
 A harness-agnostic, AI-extensible **local game studio companion** for agent-native game development. Works seamlessly with **Claude Code**, **Cursor**, **Codex**, **Antigravity**, or any coding agent — with **zero mandatory plugins or Python dependencies** and a **local bundled MCP server** that launches automatically with the web console.
 
+![Mise Maker Studio — Project Home & Human Quality Gate](docs/images/home-quality-gate.png)
+*Project Home showing the Human Quality Gate, live MCP agent status, items ready for human sign-off, latest playtest frame, and smoke checks.*
+
 Four flagship engine presets ship with runnable bundled demos — plus built-in **Unity** Editor & C# bridge support — with playtest capture, live telemetry, World & Scene sync, and tuning parity:
 - **TypeScript + Phaser (Vite)** — 2D web engine: instant browser hot-reload, JSON tuning, live `\` / `F10` screenshot + metadata capture (`POST /api/captures/ingest`), and live SSE scene sync — needs only Node.js.
 - **TypeScript + Three.js (Vite)** — 3D web engine: `.glb` assets, 3D **World & Scene** live SSE transform sync, and `\` / `F10` captures (`POST /api/captures/ingest`).
@@ -75,6 +78,16 @@ On a fresh checkout with no projects yet, Mise Maker boots cleanly into the **We
 ---
 
 ## Workspaces Overview
+
+| Human ↔ Agent Review Queue | Playtest Captures & Crop Triage |
+| :---: | :---: |
+| ![Two-Bucket Human and Agent Review Queue](docs/images/review-queue.png) | ![Captures tab with crop regions, repro state, and agent fixes](docs/images/captures-triage.png) |
+| *Two-bucket sign-off: **Your Review** (agent fixes ready to verify) alongside **Agent Queue** — agents can never self-approve.* | *Annotate playtest frames with marquee crops, world coordinates, repro seeds, and Before/After verification.* |
+
+| 2D / 3D World & Scene Editor | Assets & Audio Triage |
+| :---: | :---: |
+| ![World and Scene 3D editor in Sunstone Keep](docs/images/world-3d-scene.png) | ![Assets tab audio waveform and pitch-shift stress-tester](docs/images/assets-audio-triage.png) |
+| *Move, rotate, scale, and tweak placed objects directly without calling an LLM — with live sync back to the running game.* | *Pure-Node 2D, 3D `.glb`, and Web Audio triage with pitch-shift stress-testing, SHA-256 re-review, and provenance tracking.* |
 
 - **7 Core Workspaces (Default for Every New Project):**
   - **Home (`0`):** Project dailies feed, Human Quality Gate overview, recent agent activity, and git changed files mapped back to workspaces.
