@@ -326,10 +326,11 @@ p {
   border-radius: 10px;
 }
 
-/* Tables */
+/* Tables — keep scrollable block behavior so wide tables stay inside .vp-doc */
 .vp-doc table {
-  display: table;
-  width: 100%;
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
   border-collapse: collapse;
   font-size: 13.5px;
 }
@@ -338,6 +339,7 @@ p {
   background: var(--booth-panel);
   color: var(--text-primary);
   font-weight: 600;
+  white-space: nowrap;
   border-color: var(--border-subtle);
 }
 
