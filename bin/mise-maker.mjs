@@ -22,7 +22,22 @@ child.on('error', (err) => {
   process.exit(1);
 });
 
+const forwardSignal = (sig) => {
+  if (child.exitCode === null && child.signalCode === null) {
+    try {
+      child.kill(sig);
+    } catch {
+      // ignore
+    }
+  }
+};
+process.on('SIGINT', () => forwardSignal('SIGINT'));
+process.on('SIGTERM', () => forwardSignal('SIGTERM'));
+
 child.on('exit', (code, signal) => {
+  if (signal === 'SIGINT' || signal === 'SIGTERM') {
+    process.exit(0);
+  }
   if (signal) {
     process.kill(process.pid, signal);
     return;

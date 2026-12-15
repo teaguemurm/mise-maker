@@ -34,11 +34,19 @@ Mise Maker resolves the active game directory in strict priority order (`studio/
 5. **Zero-project boot:** If none exist, the sidecar boots cleanly with `ctx = null` and opens the **Welcome Launcher**, where you can launch any bundled demo, create a new game, or attach an existing repo.
 
 ```bash
-# From inside any game repo (starts or switches Mise Maker and opens your browser;
-# pass --no-open for headless/agent startup):
+# From inside any game repo (runs attached in the foreground; press Ctrl+C to stop,
+# or pass -d / --detach for background startup and --no-open for headless agents):
 mise-maker open
-# or in Node/JS games (uses .mise-maker/launch.mjs without hardcoded paths):
+mise-maker open -d --no-open
+mise-maker status
+mise-maker logs -f
+mise-maker stop
+mise-maker restart
+
+# Or in Node/JS games (uses .mise-maker/launch.mjs without hardcoded paths):
 npm run mise
+npm run mise -- -d --no-open
+npm run mise -- stop
 
 # Or launch directly from the mise-maker repo:
 npm --prefix studio run dev -- --game-dir /path/to/your-game

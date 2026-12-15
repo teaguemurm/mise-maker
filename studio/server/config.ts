@@ -53,6 +53,87 @@ export function getInstallPointerPath(): string {
   return path.join(getAssetCacheRoot(), 'install.json');
 }
 
+export function getRuntimeStatePath(apiPort = 4174): string {
+  return path.join(getAssetCacheRoot(), `runtime-${apiPort}.json`);
+}
+
+export function getStudioLogPath(apiPort = 4174): string {
+  return path.join(
+    getAssetCacheRoot(),
+    apiPort === 4174 ? 'studio.log' : `studio-${apiPort}.log`
+  );
+}
+
+export interface StudioRuntimeState {
+  pid: number;
+  apiPort: number;
+  uiPort: number;
+  detached: boolean;
+  logPath?: string;
+  startedAt: string;
+}
+
+export function writeRuntimeState(
+  state: StudioRuntimeState,
+  runtimePath: string = getRuntimeStatePath(state.apiPort)
+): void {
+  try {
+    const dir = path.dirname(runtimePath);
+    fs.mkdirSync(dir, { recursive: true });
+    const tmp = `${runtimePath}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(state, null, 2) + '\n', 'utf-8');
+    fs.renameSync(tmp, runtimePath);
+  } catch {
+    // Non-fatal if cache dir is not writable
+  }
+}
+
+export function readRuntimeState(
+  apiPort = 4174,
+  runtimePath: string = getRuntimeStatePath(apiPort)
+): StudioRuntimeState | null {
+  try {
+    if (!fs.existsSync(runtimePath)) return null;
+    const raw = JSON.parse(fs.readFileSync(runtimePath, 'utf-8')) as Partial<StudioRuntimeState>;
+    if (
+      typeof raw.pid !== 'number' ||
+      !Number.isInteger(raw.pid) ||
+      raw.pid <= 0 ||
+      typeof raw.apiPort !== 'number' ||
+      typeof raw.uiPort !== 'number'
+    ) {
+      return null;
+    }
+    return {
+      pid: raw.pid,
+      apiPort: raw.apiPort,
+      uiPort: raw.uiPort,
+      detached: Boolean(raw.detached),
+      ...(typeof raw.logPath === 'string' && raw.logPath.trim() ? { logPath: raw.logPath } : {}),
+      startedAt: typeof raw.startedAt === 'string' ? raw.startedAt : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearRuntimeState(
+  apiPort = 4174,
+  expectedPid?: number,
+  runtimePath: string = getRuntimeStatePath(apiPort)
+): void {
+  try {
+    if (!fs.existsSync(runtimePath)) return;
+    if (expectedPid !== undefined) {
+      const current = readRuntimeState(apiPort, runtimePath);
+      if (current && current.pid !== expectedPid) return;
+    }
+    fs.unlinkSync(runtimePath);
+  } catch {
+    // ignore cleanup failure
+  }
+}
+
 export interface InstallPointer {
   toolRoot: string;
   nodeBin: string;

@@ -99,8 +99,11 @@ On a fresh checkout with no projects yet, Mise Maker boots cleanly into the **We
 
 ## Launching Against a Specific Project (Optional)
 ```bash
-# From inside any game repository (starts or switches Mise Maker and opens your browser):
+# From inside any game repository (runs in the foreground with Ctrl+C to stop,
+# or pass -d / --detach to run in the background and manage with stop/status/logs):
 mise-maker open
+mise-maker open -d && mise-maker status
+mise-maker stop
 # or in Node/JS games (uses .mise-maker/launch.mjs with zero hardcoded paths):
 npm run mise
 

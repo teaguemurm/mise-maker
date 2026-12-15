@@ -1,12 +1,14 @@
-import { spawn } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import {
+  clearRuntimeState,
   STUDIO_ROOT,
   TOOL_ROOT,
   tryResolveGameDir,
   writeInstallPointer,
+  writeRuntimeState,
 } from './config.ts';
 
 function checkNodeVersion(): void {
@@ -100,7 +102,12 @@ async function main(): Promise<void> {
   // Inspect initial resolution only for the startup banner; never pin it into
   // STUDIO_GAME_DIR / --game-dir so --watch restarts honor runtime project switches.
   const initialGameDir = tryResolveGameDir(extraArgs);
-  const env: NodeJS.ProcessEnv = { ...process.env };
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    STUDIO_API_PORT: String(apiPort),
+    VITE_PORT: String(uiPort),
+    MISE_MAKER_RUNNER_PID: String(process.pid),
+  };
   const sidecarArgs = [
     '--watch-path=server',
     '--watch-path=src/shared',
@@ -131,24 +138,73 @@ async function main(): Promise<void> {
     stdio: 'inherit',
   });
 
-  function shutdown() {
-    sidecar.kill('SIGTERM');
-    ui.kill('SIGTERM');
-    process.exit(0);
+  writeRuntimeState({
+    pid: process.pid,
+    apiPort,
+    uiPort,
+    detached: process.env.MISE_MAKER_DETACHED === '1',
+    ...(process.env.MISE_MAKER_LOG_PATH ? { logPath: process.env.MISE_MAKER_LOG_PATH } : {}),
+    startedAt: new Date().toISOString(),
+  });
+
+  const terminateChild = async (child: ChildProcess, timeoutMs = 3500): Promise<void> => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      child.once('exit', done);
+      try {
+        child.kill('SIGTERM');
+      } catch {
+        done();
+        return;
+      }
+      const timer = setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null) {
+          if (process.platform === 'win32' && child.pid) {
+            spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
+          } else {
+            try {
+              child.kill('SIGKILL');
+            } catch {
+              // ignore
+            }
+          }
+        }
+        done();
+      }, timeoutMs);
+      timer.unref();
+    });
+  };
+
+  let shuttingDown = false;
+  async function shutdown(exitCode = 0): Promise<void> {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    await Promise.allSettled([terminateChild(sidecar), terminateChild(ui)]);
+    clearRuntimeState(apiPort, process.pid);
+    process.exit(exitCode);
   }
 
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', () => void shutdown(0));
+  process.on('SIGTERM', () => void shutdown(0));
+  process.on('SIGHUP', () => void shutdown(0));
+  process.on('exit', () => clearRuntimeState(apiPort, process.pid));
 
   sidecar.on('exit', (code) => {
-    if (code && code !== 0) {
-      ui.kill('SIGTERM');
-      process.exit(code);
+    if (!shuttingDown) {
+      void shutdown(code ?? 0);
     }
   });
   ui.on('exit', (code) => {
-    sidecar.kill('SIGTERM');
-    process.exit(code ?? 0);
+    if (!shuttingDown) {
+      void shutdown(code ?? 0);
+    }
   });
 }
 

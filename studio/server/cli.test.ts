@@ -1,16 +1,42 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { buildMiseLaunchShim, writeNewProjectAgentDocs } from './agentDocs.ts';
 import { findEnclosingGameDir, parseCliArgs, runCli } from './cli.ts';
-import { readInstallPointer, TOOL_ROOT, writeInstallPointer } from './config.ts';
+import {
+  getRuntimeStatePath,
+  getStudioLogPath,
+  readInstallPointer,
+  readRuntimeState,
+  TOOL_ROOT,
+  writeInstallPointer,
+  writeRuntimeState,
+} from './config.ts';
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+function getFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      if (!addr || typeof addr === 'string') {
+        srv.close(() => reject(new Error('Failed to bind ephemeral port')));
+        return;
+      }
+      const { port } = addr;
+      srv.close(() => resolve(port));
+    });
+  });
 }
 
 describe('mise-maker CLI and launch shim', () => {
@@ -18,7 +44,9 @@ describe('mise-maker CLI and launch shim', () => {
     const def = parseCliArgs([]);
     assert.equal(def.command, 'open');
     assert.equal(def.noOpen, false);
-    assert.equal(def.foreground, false);
+    assert.equal(def.detach, false);
+    assert.equal(def.follow, false);
+    assert.equal(def.lines, 80);
     assert.equal(def.launcher, false);
     assert.equal(def.apiPort, 4174);
     assert.equal(def.uiPort, 5173);
@@ -27,7 +55,7 @@ describe('mise-maker CLI and launch shim', () => {
       'open',
       '/tmp/my-game',
       '--no-open',
-      '--fg',
+      '-d',
       '--api-port=4274',
       '--ui-port',
       '5273',
@@ -35,13 +63,36 @@ describe('mise-maker CLI and launch shim', () => {
     assert.equal(custom.command, 'open');
     assert.equal(custom.targetDir, path.resolve('/tmp/my-game'));
     assert.equal(custom.noOpen, true);
-    assert.equal(custom.foreground, true);
+    assert.equal(custom.detach, true);
     assert.equal(custom.apiPort, 4274);
     assert.equal(custom.uiPort, 5273);
     assert.equal(custom.error, undefined);
 
+    const fgOverride = parseCliArgs(['-d', '--fg']);
+    assert.equal(fgOverride.detach, false);
+
+    const stopCmd = parseCliArgs(['stop', '--api-port', '4274']);
+    assert.equal(stopCmd.command, 'stop');
+    assert.equal(stopCmd.apiPort, 4274);
+
+    const statusCmd = parseCliArgs(['status']);
+    assert.equal(statusCmd.command, 'status');
+
+    const logsCmd = parseCliArgs(['logs', '-f', '-n', '25']);
+    assert.equal(logsCmd.command, 'logs');
+    assert.equal(logsCmd.follow, true);
+    assert.equal(logsCmd.lines, 25);
+
+    const restartCmd = parseCliArgs(['restart', '/tmp/my-game', '--detach']);
+    assert.equal(restartCmd.command, 'restart');
+    assert.equal(restartCmd.targetDir, path.resolve('/tmp/my-game'));
+    assert.equal(restartCmd.detach, true);
+
     const bad = parseCliArgs(['--bogus']);
     assert.match(bad.error || '', /Unknown option/);
+
+    const badLines = parseCliArgs(['logs', '-n', '0']);
+    assert.match(badLines.error || '', /Invalid line count/);
   });
 
   it('finds enclosing studio.config.json from nested directories and skips TOOL_ROOT', () => {
@@ -187,6 +238,180 @@ describe('mise-maker CLI and launch shim', () => {
       assert.equal(activeDir, fs.realpathSync(gameB));
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (prevCache === undefined) delete process.env.MISE_MAKER_CACHE;
+      else process.env.MISE_MAKER_CACHE = prevCache;
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('status, logs, and stop manage tracked Studio PIDs and refuse mismatched runnerPid', async () => {
+    const root = makeTempDir('mise-cli-lifecycle-');
+    const prevCache = process.env.MISE_MAKER_CACHE;
+    const cacheDir = path.join(root, 'cache');
+    process.env.MISE_MAKER_CACHE = cacheDir;
+
+    const dummy = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+      stdio: 'ignore',
+    });
+    assert.ok(dummy.pid);
+
+    let healthRunnerPid: number | undefined = dummy.pid + 1; // intentionally mismatched first
+    let healthAlive = true;
+    const server = http.createServer((req, res) => {
+      if (req.method === 'GET' && req.url === '/api/health') {
+        if (!healthAlive) {
+          res.writeHead(503);
+          res.end();
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, active: false, runnerPid: healthRunnerPid }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address();
+    assert.ok(addr && typeof addr === 'object');
+    const port = addr.port;
+
+    try {
+      const logPath = getStudioLogPath(port);
+      fs.mkdirSync(path.dirname(logPath), { recursive: true });
+
+      // Missing log returns 1; existing log returns 0
+      assert.equal(await runCli(['logs', '--api-port', String(port)]), 1);
+      fs.writeFileSync(logPath, 'line 1\nline 2\n', 'utf-8');
+      assert.equal(await runCli(['logs', '-n', '1', '--api-port', String(port)]), 0);
+
+      writeRuntimeState({
+        pid: dummy.pid,
+        apiPort: port,
+        uiPort: port + 1,
+        detached: true,
+        logPath,
+        startedAt: new Date().toISOString(),
+      });
+
+      // status succeeds while healthy
+      assert.equal(await runCli(['status', '--api-port', String(port)]), 0);
+
+      // Mismatched runnerPid must refuse to kill dummy
+      assert.equal(await runCli(['stop', '--api-port', String(port)]), 1);
+      assert.equal(dummy.exitCode, null);
+
+      // Matching runnerPid cleanly terminates dummy and clears runtime state
+      healthRunnerPid = dummy.pid;
+      const closeServerOnExit = new Promise<void>((resolve) => {
+        dummy.once('exit', () => {
+          healthAlive = false;
+          resolve();
+        });
+      });
+      const stopPromise = runCli(['stop', '--api-port', String(port)]);
+      await closeServerOnExit;
+      assert.equal(await stopPromise, 0);
+      assert.equal(readRuntimeState(port), null);
+      assert.equal(fs.existsSync(getRuntimeStatePath(port)), false);
+
+      // status returns 1 when offline
+      assert.equal(await runCli(['status', '--api-port', String(port)]), 1);
+    } finally {
+      if (dummy.exitCode === null) {
+        dummy.kill('SIGKILL');
+      }
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (prevCache === undefined) delete process.env.MISE_MAKER_CACHE;
+      else process.env.MISE_MAKER_CACHE = prevCache;
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('cleanly shuts down foreground Studio on SIGINT and manages detached start/stop via bin/mise-maker.mjs', async () => {
+    const root = makeTempDir('mise-cli-e2e-');
+    const prevCache = process.env.MISE_MAKER_CACHE;
+    const cacheDir = path.join(root, 'cache');
+    process.env.MISE_MAKER_CACHE = cacheDir;
+    const binPath = path.join(TOOL_ROOT, 'bin', 'mise-maker.mjs');
+    const apiPort = await getFreePort();
+    const uiPort = await getFreePort();
+
+    const env = {
+      ...process.env,
+      MISE_MAKER_CACHE: cacheDir,
+    };
+
+    let fgChild: ReturnType<typeof spawn> | null = null;
+    const detApiPort = await getFreePort();
+    const detUiPort = await getFreePort();
+
+    try {
+      // 1. Foreground launch (default) -> wait for /api/health + runtime file -> SIGINT -> clean exit 0
+      fgChild = spawn(
+        process.execPath,
+        [binPath, '--launcher', '--no-open', '--api-port', String(apiPort), '--ui-port', String(uiPort)],
+        { cwd: root, env, stdio: 'pipe' }
+      );
+
+      let fgReady = false;
+      const fgDeadline = Date.now() + 15000;
+      while (Date.now() < fgDeadline) {
+        if (fgChild.exitCode !== null) break;
+        try {
+          const resp = await fetch(`http://127.0.0.1:${apiPort}/api/health`, {
+            signal: AbortSignal.timeout(500),
+          });
+          if (resp.ok && fs.existsSync(getRuntimeStatePath(apiPort))) {
+            fgReady = true;
+            break;
+          }
+        } catch {
+          // wait
+        }
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      assert.equal(fgReady, true, 'Foreground Studio should become healthy and write runtime state');
+
+      const fgExit = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+        fgChild!.once('exit', (code, signal) => resolve({ code, signal }));
+      });
+      fgChild.kill('SIGINT');
+      const fgRes = await Promise.race([
+        fgExit,
+        new Promise<never>((_, rej) => setTimeout(() => rej(new Error('Foreground SIGINT timed out')), 7000)),
+      ]);
+      assert.equal(fgRes.code, 0);
+      assert.equal(fs.existsSync(getRuntimeStatePath(apiPort)), false);
+
+      // 2. Detached launch (-d) -> status -> stop
+      execFileSync(
+        process.execPath,
+        [binPath, 'open', '-d', '--launcher', '--no-open', '--api-port', String(detApiPort), '--ui-port', String(detUiPort)],
+        { cwd: root, env, encoding: 'utf-8' }
+      );
+      assert.equal(fs.existsSync(getRuntimeStatePath(detApiPort)), true);
+      assert.equal(fs.existsSync(getStudioLogPath(detApiPort)), true);
+
+      execFileSync(
+        process.execPath,
+        [binPath, 'status', '--api-port', String(detApiPort)],
+        { cwd: root, env, encoding: 'utf-8' }
+      );
+
+      execFileSync(
+        process.execPath,
+        [binPath, 'stop', '--api-port', String(detApiPort)],
+        { cwd: root, env, encoding: 'utf-8' }
+      );
+      assert.equal(fs.existsSync(getRuntimeStatePath(detApiPort)), false);
+    } finally {
+      if (fgChild && fgChild.exitCode === null) {
+        fgChild.kill('SIGTERM');
+      }
+      await runCli(['stop', '--api-port', String(apiPort)]).catch(() => {});
+      await runCli(['stop', '--api-port', String(detApiPort)]).catch(() => {});
       if (prevCache === undefined) delete process.env.MISE_MAKER_CACHE;
       else process.env.MISE_MAKER_CACHE = prevCache;
       fs.rmSync(root, { recursive: true, force: true });

@@ -796,11 +796,15 @@ const server = http.createServer(async (req, res) => {
 
     // Health, System Capabilities, Config & Multi-Project Management (always active, even in zero-project mode)
     if (method === 'GET' && pathname === '/api/health') {
+      const rawRunnerPid = Number(process.env.MISE_MAKER_RUNNER_PID);
+      const rawUiPort = Number(process.env.VITE_PORT);
       return sendJson(res, 200, {
         ok: true,
         active: Boolean(ctx),
         project: ctx?.config.project ?? null,
         gameDir: ctx?.gameDir ?? null,
+        ...(Number.isInteger(rawRunnerPid) && rawRunnerPid > 0 ? { runnerPid: rawRunnerPid } : {}),
+        ...(Number.isInteger(rawUiPort) && rawUiPort > 0 ? { uiPort: rawUiPort } : {}),
       });
     }
     if (method === 'GET' && pathname === '/api/mcp/status') {
@@ -2343,8 +2347,20 @@ server.listen(apiPort, '127.0.0.1', () => {
   }
 });
 
+let cleaningUp = false;
 const cleanup = async () => {
-  mcpServer.close();
+  if (cleaningUp) return;
+  cleaningUp = true;
+  const forceTimer = setTimeout(() => {
+    process.exit(0);
+  }, 3000);
+  forceTimer.unref();
+
+  try {
+    mcpServer.close();
+  } catch {
+    // ignore
+  }
   captureWatcher.close();
   externalCaptureWatcher.close();
   customTabsWatcher.close();
@@ -2352,7 +2368,14 @@ const cleanup = async () => {
   simulationsWatcher.close();
   perfWatcher.close();
   rebindDataDirWatcher(null);
+  try {
+    server.close();
+    server.closeAllConnections?.();
+  } catch {
+    // ignore
+  }
   if (gameProc) await gameProc.stop();
+  clearTimeout(forceTimer);
   process.exit(0);
 };
 process.on('SIGINT', () => void cleanup());

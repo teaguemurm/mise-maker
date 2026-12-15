@@ -12,7 +12,7 @@ Whenever `npm start` or `mise-maker open` is running, the local MCP server is au
 http://127.0.0.1:4174/mcp
 ```
 
-*(Also proxied via Vite at `http://127.0.0.1:5173/mcp`. If an agent opens a game repo while Mise Maker is offline or pointed at another project, it can run `mise-maker open --no-open` — or `npm run mise -- --no-open` in Node games — to start or switch the Studio sidecar.)*
+*(Also proxied via Vite at `http://127.0.0.1:5173/mcp`. If an agent opens a game repo while Mise Maker is offline or pointed at another project, it can run `mise-maker open -d --no-open` — or `npm run mise -- -d --no-open` in Node games — to start or switch the Studio sidecar in the background, and `mise-maker stop` / `mise-maker status` to manage it.)*
 
 ### Quick Setup Snippets
 

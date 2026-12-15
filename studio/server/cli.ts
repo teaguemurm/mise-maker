@@ -5,18 +5,25 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  clearRuntimeState,
   getAssetCacheRoot,
+  getStudioLogPath,
+  readRuntimeState,
   STUDIO_ROOT,
   TOOL_ROOT,
   writeInstallPointer,
 } from './config.ts';
 
+export type CliCommand = 'open' | 'stop' | 'status' | 'logs' | 'restart' | 'help' | 'version';
+
 export interface ParsedCliArgs {
-  command: 'open' | 'help' | 'version';
+  command: CliCommand;
   targetDir?: string;
   explicitGameDir?: string;
   noOpen: boolean;
-  foreground: boolean;
+  detach: boolean;
+  follow: boolean;
+  lines: number;
   launcher: boolean;
   apiPort: number;
   uiPort: number;
@@ -40,15 +47,29 @@ export function parseCliArgs(
   argv: string[],
   env: NodeJS.ProcessEnv = process.env
 ): ParsedCliArgs {
-  let command: ParsedCliArgs['command'] = 'open';
+  let command: CliCommand = 'open';
   let noOpen = false;
-  let foreground = false;
+  let detach = false;
+  let follow = false;
+  let lines = 80;
   let launcher = false;
   let explicitGameDir: string | undefined;
   let positionalDir: string | undefined;
   let apiPort = Number(env.STUDIO_API_PORT || 4174);
   let uiPort = Number(env.VITE_PORT || 5173);
   let sawSubcommand = false;
+
+  const fail = (error: string): ParsedCliArgs => ({
+    command: 'open',
+    noOpen,
+    detach,
+    follow,
+    lines: Number.isInteger(lines) && lines > 0 ? lines : 80,
+    launcher,
+    apiPort: Number.isInteger(apiPort) && apiPort > 0 && apiPort <= 65535 ? apiPort : 4174,
+    uiPort: Number.isInteger(uiPort) && uiPort > 0 && uiPort <= 65535 ? uiPort : 5173,
+    error,
+  });
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -64,15 +85,35 @@ export function parseCliArgs(
       noOpen = true;
       continue;
     }
+    if (arg === '-d' || arg === '--detach' || arg === '--bg') {
+      detach = true;
+      continue;
+    }
     if (arg === '--foreground' || arg === '--fg') {
-      foreground = true;
+      detach = false;
+      continue;
+    }
+    if (arg === '-f' || arg === '--follow') {
+      follow = true;
+      continue;
+    }
+    if (arg === '-n' || arg === '--lines') {
+      const next = argv[i + 1];
+      if (!next) return fail(`Missing value for ${arg}`);
+      lines = Number(argv[++i]);
+      continue;
+    }
+    if (arg.startsWith('--lines=')) {
+      lines = Number(arg.slice('--lines='.length));
       continue;
     }
     if (arg === '--launcher') {
       launcher = true;
       continue;
     }
-    if (arg === '--game-dir' && argv[i + 1]) {
+    if (arg === '--game-dir') {
+      const next = argv[i + 1];
+      if (!next) return fail('Missing value for --game-dir');
       explicitGameDir = resolveUserPath(argv[++i]);
       continue;
     }
@@ -80,7 +121,9 @@ export function parseCliArgs(
       explicitGameDir = resolveUserPath(arg.slice('--game-dir='.length));
       continue;
     }
-    if (arg === '--api-port' && argv[i + 1]) {
+    if (arg === '--api-port') {
+      const next = argv[i + 1];
+      if (!next) return fail('Missing value for --api-port');
       apiPort = Number(argv[++i]);
       continue;
     }
@@ -88,7 +131,9 @@ export function parseCliArgs(
       apiPort = Number(arg.slice('--api-port='.length));
       continue;
     }
-    if (arg === '--ui-port' && argv[i + 1]) {
+    if (arg === '--ui-port') {
+      const next = argv[i + 1];
+      if (!next) return fail('Missing value for --ui-port');
       uiPort = Number(argv[++i]);
       continue;
     }
@@ -100,58 +145,32 @@ export function parseCliArgs(
       continue;
     }
     if (arg.startsWith('-')) {
-      return {
-        command: 'open',
-        noOpen,
-        foreground,
-        launcher,
-        apiPort,
-        uiPort,
-        error: `Unknown option: ${arg}`,
-      };
+      return fail(`Unknown option: ${arg}`);
     }
-    if (!sawSubcommand && arg === 'open') {
+    if (
+      !sawSubcommand &&
+      (arg === 'open' || arg === 'stop' || arg === 'status' || arg === 'logs' || arg === 'restart')
+    ) {
       sawSubcommand = true;
-      command = 'open';
+      command = arg;
       continue;
     }
-    if (!positionalDir) {
+    if (!positionalDir && (command === 'open' || command === 'restart')) {
       positionalDir = resolveUserPath(arg);
       sawSubcommand = true;
       continue;
     }
-    return {
-      command: 'open',
-      noOpen,
-      foreground,
-      launcher,
-      apiPort,
-      uiPort,
-      error: `Unexpected argument: ${arg}`,
-    };
+    return fail(`Unexpected argument: ${arg}`);
   }
 
   if (!Number.isInteger(apiPort) || apiPort <= 0 || apiPort > 65535) {
-    return {
-      command: 'open',
-      noOpen,
-      foreground,
-      launcher,
-      apiPort: 4174,
-      uiPort,
-      error: `Invalid API port: ${apiPort}`,
-    };
+    return fail(`Invalid API port: ${apiPort}`);
   }
   if (!Number.isInteger(uiPort) || uiPort <= 0 || uiPort > 65535) {
-    return {
-      command: 'open',
-      noOpen,
-      foreground,
-      launcher,
-      apiPort,
-      uiPort: 5173,
-      error: `Invalid UI port: ${uiPort}`,
-    };
+    return fail(`Invalid UI port: ${uiPort}`);
+  }
+  if (!Number.isInteger(lines) || lines <= 0) {
+    return fail(`Invalid line count: ${lines}`);
   }
 
   return {
@@ -159,7 +178,9 @@ export function parseCliArgs(
     ...(positionalDir ? { targetDir: positionalDir } : {}),
     ...(explicitGameDir ? { explicitGameDir } : {}),
     noOpen,
-    foreground,
+    detach,
+    follow,
+    lines,
     launcher,
     apiPort,
     uiPort,
@@ -210,16 +231,38 @@ async function isUrlReachable(url: string, timeoutMs = 1000): Promise<boolean> {
   }
 }
 
-async function isSidecarHealthy(apiPort: number): Promise<boolean> {
+interface HealthInfo {
+  ok: boolean;
+  active?: boolean;
+  gameDir?: string | null;
+  runnerPid?: number;
+  uiPort?: number;
+}
+
+async function fetchSidecarHealth(apiPort: number): Promise<HealthInfo | null> {
   try {
     const resp = await fetch(`http://127.0.0.1:${apiPort}/api/health`, {
       signal: AbortSignal.timeout(1200),
     });
-    if (!resp.ok) return false;
-    const json = (await resp.json()) as { ok?: boolean };
-    return Boolean(json.ok);
+    if (!resp.ok) return null;
+    const json = (await resp.json()) as HealthInfo;
+    return json.ok ? json : null;
   } catch {
-    return false;
+    return null;
+  }
+}
+
+async function isSidecarHealthy(apiPort: number): Promise<boolean> {
+  const health = await fetchSidecarHealth(apiPort);
+  return Boolean(health?.ok);
+}
+
+function isPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException)?.code === 'EPERM';
   }
 }
 
@@ -310,15 +353,27 @@ Mise Maker CLI
 
 Usage:
   mise-maker [open] [dir] [options]
+  mise-maker stop [--api-port <port>]
+  mise-maker status [--api-port <port>] [--ui-port <port>]
+  mise-maker logs [-f] [-n <lines>] [--api-port <port>]
+  mise-maker restart [dir] [options]
 
-Starts Mise Maker Studio (or switches the already-running Studio) to the game
-at [dir] (defaults to the current directory) and opens it in your browser.
+Commands:
+  open [dir]          Start Mise Maker in the foreground (default) or switch the
+                      running Studio to [dir], then open your browser
+  stop                Stop a running Mise Maker Studio instance
+  status              Show running status, PID, ports, and active project
+  logs                Print or follow background Studio logs
+  restart [dir]       Stop any running Studio and start a fresh instance
 
 Options:
+  -d, --detach        Run Mise Maker in the background and exit once ready
+  --fg, --foreground  Run Mise Maker attached to this terminal (default)
   --game-dir <path>   Explicit game directory containing studio.config.json
   --launcher          Open the Welcome Launcher instead of a specific game
   --no-open           Start/switch Mise Maker without opening a browser tab
-  --foreground, --fg  Run Mise Maker attached to this terminal
+  -f, --follow        Stream new log lines continuously (with 'logs')
+  -n, --lines <num>   Number of trailing log lines to show (default: 80)
   --api-port <port>   Sidecar API/MCP port (default: 4174 or STUDIO_API_PORT)
   --ui-port <port>    Web Studio UI port (default: 5173 or VITE_PORT)
   -v, --version       Print version
@@ -330,16 +385,24 @@ function printReadyBanner(opts: {
   uiUrl: string;
   apiPort: number;
   projectLabel: string;
+  pid?: number;
   logPath?: string;
+  hint?: string;
 }): void {
   console.log('');
   console.log('  Mise Maker Studio');
   console.log(`  ├─ Studio UI  : ${opts.uiUrl}`);
   console.log(`  ├─ Sidecar API: http://127.0.0.1:${opts.apiPort}`);
   console.log(`  ├─ Local MCP  : http://127.0.0.1:${opts.apiPort}/mcp`);
+  if (opts.pid) {
+    console.log(`  ├─ PID        : ${opts.pid}`);
+  }
   console.log(`  ├─ Project    : ${opts.projectLabel}`);
   if (opts.logPath) {
-    console.log(`  └─ Logs       : ${opts.logPath}`);
+    console.log(`  ├─ Logs       : ${opts.logPath}`);
+  }
+  if (opts.hint) {
+    console.log(`  └─ Lifecycle  : ${opts.hint}`);
   }
   console.log('');
 }
@@ -364,6 +427,208 @@ async function waitForStudioReady(
   return false;
 }
 
+async function stopStudio(apiPort: number, quietIfStopped = false): Promise<number> {
+  const [health, runtime] = await Promise.all([
+    fetchSidecarHealth(apiPort),
+    Promise.resolve(readRuntimeState(apiPort)),
+  ]);
+
+  if (!health?.ok && (!runtime || !isPidAlive(runtime.pid))) {
+    if (runtime) clearRuntimeState(apiPort, runtime.pid);
+    if (!quietIfStopped) {
+      console.log(`[mise-maker] Mise Maker Studio is not running on port ${apiPort}.`);
+    }
+    return 0;
+  }
+
+  if (runtime && health?.runnerPid && runtime.pid !== health.runnerPid) {
+    console.error(
+      `[mise-maker] Refusing to stop PID ${runtime.pid}: live sidecar on port ${apiPort} reports runner PID ${health.runnerPid}.`
+    );
+    return 1;
+  }
+
+  const targetPid = health?.runnerPid ?? runtime?.pid;
+  if (!targetPid) {
+    console.error(
+      `[mise-maker] Mise Maker is running on port ${apiPort}, but no PID metadata was found (it may have been started externally). Stop it from its terminal with Ctrl+C.`
+    );
+    return 1;
+  }
+
+  // If sidecar is offline but a runtime file exists, ensure the port isn't free (avoids signaling a recycled PID).
+  if (!health?.ok && (await isPortAvailable(apiPort))) {
+    clearRuntimeState(apiPort, targetPid);
+    if (!quietIfStopped) {
+      console.log(`[mise-maker] Cleared stale runtime file (port ${apiPort} is not active).`);
+    }
+    return 0;
+  }
+
+  if (!isPidAlive(targetPid)) {
+    clearRuntimeState(apiPort, targetPid);
+    if (!quietIfStopped) {
+      console.log(`[mise-maker] Mise Maker Studio is not running on port ${apiPort}.`);
+    }
+    return 0;
+  }
+
+  try {
+    process.kill(targetPid, 'SIGTERM');
+  } catch (err) {
+    console.error(
+      `[mise-maker] Failed to stop PID ${targetPid}: ${err instanceof Error ? err.message : String(err)}`
+    );
+    return 1;
+  }
+
+  const deadline = Date.now() + 4500;
+  while (Date.now() < deadline) {
+    const alive = isPidAlive(targetPid);
+    const healthy = await isSidecarHealthy(apiPort);
+    if (!alive && !healthy) {
+      clearRuntimeState(apiPort, targetPid);
+      console.log(`[mise-maker] Stopped Mise Maker Studio (PID ${targetPid}).`);
+      return 0;
+    }
+    await new Promise((r) => setTimeout(r, 120));
+  }
+
+  // Escalate if graceful shutdown hung
+  if (isPidAlive(targetPid)) {
+    if (process.platform === 'win32') {
+      spawn('taskkill', ['/pid', String(targetPid), '/t', '/f'], { stdio: 'ignore' });
+    } else {
+      try {
+        process.kill(targetPid, 'SIGKILL');
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  const killDeadline = Date.now() + 1500;
+  while (Date.now() < killDeadline) {
+    if (!isPidAlive(targetPid) && !(await isSidecarHealthy(apiPort))) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+
+  clearRuntimeState(apiPort, targetPid);
+  if (isPidAlive(targetPid) || (await isSidecarHealthy(apiPort))) {
+    console.error(`[mise-maker] Timed out waiting for PID ${targetPid} to exit.`);
+    return 1;
+  }
+
+  console.log(`[mise-maker] Stopped Mise Maker Studio (PID ${targetPid}).`);
+  return 0;
+}
+
+async function statusStudio(apiPort: number, defaultUiPort: number): Promise<number> {
+  const [health, runtime] = await Promise.all([
+    fetchSidecarHealth(apiPort),
+    Promise.resolve(readRuntimeState(apiPort)),
+  ]);
+
+  if (!health?.ok) {
+    if (runtime && !isPidAlive(runtime.pid)) {
+      clearRuntimeState(apiPort, runtime.pid);
+    }
+    console.log(`[mise-maker] Mise Maker Studio is stopped (API port ${apiPort}).`);
+    return 1;
+  }
+
+  const active = await getActiveGameDir(apiPort);
+  const uiPort = runtime?.uiPort || health.uiPort || defaultUiPort;
+  const pid = health.runnerPid ?? runtime?.pid;
+  const mode = runtime ? (runtime.detached ? 'detached' : 'foreground') : 'external';
+  const logPath = runtime?.logPath || (runtime?.detached ? getStudioLogPath(apiPort) : undefined);
+  const projectLabel = active
+    ? active.title
+      ? `${active.title} (${active.gameDir})`
+      : active.gameDir
+    : health.active === false
+      ? 'Welcome Launcher'
+      : 'Active Project';
+
+  console.log('');
+  console.log(`  Mise Maker Studio (running · ${mode})`);
+  console.log(`  ├─ Studio UI  : http://127.0.0.1:${uiPort}`);
+  console.log(`  ├─ Sidecar API: http://127.0.0.1:${apiPort}`);
+  console.log(`  ├─ Local MCP  : http://127.0.0.1:${apiPort}/mcp`);
+  if (pid) {
+    console.log(`  ├─ PID        : ${pid}`);
+  }
+  console.log(`  ├─ Project    : ${projectLabel}`);
+  if (logPath) {
+    console.log(`  ├─ Logs       : ${logPath}`);
+  }
+  console.log(`  └─ Stop       : mise-maker stop${apiPort !== 4174 ? ` --api-port ${apiPort}` : ''}`);
+  console.log('');
+  return 0;
+}
+
+async function logsStudio(apiPort: number, follow: boolean, lines: number): Promise<number> {
+  const runtime = readRuntimeState(apiPort);
+  const logPath = runtime?.logPath || getStudioLogPath(apiPort);
+  if (!fs.existsSync(logPath)) {
+    console.error(`[mise-maker] No background log file found at ${logPath}.`);
+    console.error(
+      `[mise-maker] Foreground runs stream logs directly to the terminal; detached runs ('mise-maker -d') write to ${logPath}.`
+    );
+    return 1;
+  }
+
+  const content = fs.readFileSync(logPath, 'utf-8');
+  const split = content.split(/\r?\n/);
+  if (split.length > 0 && split[split.length - 1] === '') split.pop();
+  const tail = split.slice(-lines);
+  if (tail.length > 0) {
+    process.stdout.write(tail.join('\n') + '\n');
+  }
+
+  if (!follow) return 0;
+
+  let offset = fs.statSync(logPath).size;
+  const drainNewBytes = () => {
+    try {
+      const stat = fs.statSync(logPath);
+      if (stat.size < offset) offset = 0;
+      if (stat.size === offset) return;
+      const fd = fs.openSync(logPath, 'r');
+      try {
+        const len = stat.size - offset;
+        const buf = Buffer.alloc(len);
+        fs.readSync(fd, buf, 0, len, offset);
+        offset = stat.size;
+        process.stdout.write(buf.toString('utf-8'));
+      } finally {
+        fs.closeSync(fd);
+      }
+    } catch {
+      // ignore transient log rotation
+    }
+  };
+
+  return await new Promise<number>((resolve) => {
+    let watcher: fs.FSWatcher | null = null;
+    try {
+      watcher = fs.watch(logPath, drainNewBytes);
+    } catch {
+      // fallback to polling
+    }
+    const poll = setInterval(drainNewBytes, 300);
+    const finish = () => {
+      clearInterval(poll);
+      watcher?.close();
+      process.off('SIGINT', finish);
+      process.off('SIGTERM', finish);
+      resolve(0);
+    };
+    process.on('SIGINT', finish);
+    process.on('SIGTERM', finish);
+  });
+}
+
 export async function runCli(argv: string[] = process.argv.slice(2)): Promise<number> {
   const parsed = parseCliArgs(argv);
   if (parsed.error) {
@@ -381,6 +646,16 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
   }
 
   writeInstallPointer(TOOL_ROOT);
+
+  if (parsed.command === 'stop') {
+    return await stopStudio(parsed.apiPort);
+  }
+  if (parsed.command === 'status') {
+    return await statusStudio(parsed.apiPort, parsed.uiPort);
+  }
+  if (parsed.command === 'logs') {
+    return await logsStudio(parsed.apiPort, parsed.follow, parsed.lines);
+  }
 
   const cwd = process.cwd();
   const uiUrl = `http://127.0.0.1:${parsed.uiPort}`;
@@ -410,8 +685,18 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
     }
   }
 
+  if (parsed.command === 'restart') {
+    const stopCode = await stopStudio(parsed.apiPort, true);
+    if (stopCode !== 0) return stopCode;
+  }
+
   // 1. If Mise Maker is already running, switch projects if needed and open the browser.
-  if (await isSidecarHealthy(parsed.apiPort)) {
+  const existingHealth = await fetchSidecarHealth(parsed.apiPort);
+  if (existingHealth?.ok) {
+    const runtime = readRuntimeState(parsed.apiPort);
+    const activePid = existingHealth.runnerPid ?? runtime?.pid;
+    const effectiveUiPort = runtime?.uiPort || existingHealth.uiPort || parsed.uiPort;
+    const effectiveUiUrl = `http://127.0.0.1:${effectiveUiPort}`;
     let projectLabel = 'Active Project';
     if (targetGameDir) {
       const current = await getActiveGameDir(parsed.apiPort);
@@ -431,14 +716,18 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
       console.log(`[mise-maker] Already running.`);
     }
 
+    const portFlag = parsed.apiPort !== 4174 ? ` --api-port ${parsed.apiPort}` : '';
     printReadyBanner({
-      uiUrl,
+      uiUrl: effectiveUiUrl,
       apiPort: parsed.apiPort,
+      pid: activePid,
       projectLabel: targetGameDir ? projectLabel : 'Running Studio',
+      logPath: runtime?.logPath,
+      hint: `Already running — use 'mise-maker stop${portFlag}' or 'mise-maker restart${portFlag}'`,
     });
 
     if (!parsed.noOpen) {
-      openUrlInBrowser(uiUrl);
+      openUrlInBrowser(effectiveUiUrl);
     }
     return 0;
   }
@@ -478,13 +767,28 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
     VITE_PORT: String(parsed.uiPort),
   };
 
-  if (parsed.foreground) {
+  if (!parsed.detach) {
     let exitCode: number | null = null;
     const child = spawn(process.execPath, runnerArgs, {
       cwd: STUDIO_ROOT,
       env: childEnv,
       stdio: 'inherit',
     });
+
+    const forwardSignal = (sig: NodeJS.Signals) => {
+      if (child.exitCode === null && child.signalCode === null) {
+        try {
+          child.kill(sig);
+        } catch {
+          // ignore
+        }
+      }
+    };
+    const onSigint = () => forwardSignal('SIGINT');
+    const onSigterm = () => forwardSignal('SIGTERM');
+    process.on('SIGINT', onSigint);
+    process.on('SIGTERM', onSigterm);
+
     child.on('exit', (code) => {
       exitCode = code ?? 0;
     });
@@ -496,21 +800,39 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
     }
 
     return await new Promise<number>((resolve) => {
-      child.on('exit', (code) => resolve(code ?? 0));
-      child.on('error', () => resolve(1));
+      const cleanupListeners = () => {
+        process.off('SIGINT', onSigint);
+        process.off('SIGTERM', onSigterm);
+      };
+      child.on('exit', (code, signal) => {
+        cleanupListeners();
+        if (signal === 'SIGINT' || signal === 'SIGTERM') {
+          resolve(0);
+          return;
+        }
+        resolve(code ?? 0);
+      });
+      child.on('error', () => {
+        cleanupListeners();
+        resolve(1);
+      });
     });
   }
 
-  // Detached background launch (ideal for game-repo terminals & coding agents).
+  // Detached background launch (-d / --detach, ideal for coding agents).
   const cacheRoot = getAssetCacheRoot();
   fs.mkdirSync(cacheRoot, { recursive: true });
-  const logPath = path.join(cacheRoot, 'studio.log');
+  const logPath = getStudioLogPath(parsed.apiPort);
   const logFd = fs.openSync(logPath, 'w');
 
   let earlyExitCode: number | null = null;
   const child = spawn(process.execPath, runnerArgs, {
     cwd: STUDIO_ROOT,
-    env: childEnv,
+    env: {
+      ...childEnv,
+      MISE_MAKER_DETACHED: '1',
+      MISE_MAKER_LOG_PATH: logPath,
+    },
     detached: true,
     stdio: ['ignore', logFd, logFd],
   });
@@ -541,11 +863,14 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
     return 1;
   }
 
+  const portFlag = parsed.apiPort !== 4174 ? ` --api-port ${parsed.apiPort}` : '';
   printReadyBanner({
     uiUrl,
     apiPort: parsed.apiPort,
+    pid: child.pid,
     projectLabel: targetGameDir || 'Welcome Launcher',
     logPath,
+    hint: `Stop with 'mise-maker stop${portFlag}' · Tail logs with 'mise-maker logs -f${portFlag}'`,
   });
 
   if (!parsed.noOpen) {

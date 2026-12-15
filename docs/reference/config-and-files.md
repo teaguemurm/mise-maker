@@ -97,6 +97,7 @@ Companion `.meta.json` (`CaptureMeta`):
 
 Controlled by `MISE_MAKER_CACHE` (never committed to git):
 - `install.json` — Machine-local `toolRoot` and `nodeBin` pointer so `.mise-maker/launch.mjs` finds Mise Maker without hardcoding paths in game repos.
+- `runtime-<apiPort>.json` — Active `dev-runner.ts` PID, ports, and log path used by `mise-maker status`, `mise-maker stop`, and `mise-maker restart`.
 - `projects.json` — Known projects list, `lastGameDir`, `hideDemos` preference, and hidden project paths.
 - `activity/<sha256-16>.json` — Per-project `ProjectActivityStore` timeline (max 80 coalesced events + `lastSeenAt` cursor).
-- `studio.log` — Background log output when Studio is started detached via `mise-maker open`.
+- `studio.log` (or `studio-<apiPort>.log` on custom ports) — Background log output when Studio is started detached via `mise-maker open -d` (viewable with `mise-maker logs`).
