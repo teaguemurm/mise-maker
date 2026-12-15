@@ -69,3 +69,4 @@ When a capture has a companion `<filename>.meta.json` containing `camera` (2D `x
 - Keeps the latest **80** events per project.
 - Coalesces rapid file edits within a 10-second window (`FILE_COALESCE_WINDOW_MS`) and deduplicates identical events within 2 seconds (`DUPLICATE_COALESCE_WINDOW_MS`) so noisy saves don't flood the dailies feed.
 - Tracks actor identity (`agent` vs. `human` vs. `studio`, plus MCP transport `http`/`stdio`) and a `lastSeenAt` watermark (`POST /api/overview/seen`).
+- Hydrates initial demo/template timelines from optional `.mise-maker/seed-activity.json` when no cached activity file exists yet, and clears cached state during **↺ Reset Demo** so seeded timelines restore cleanly.

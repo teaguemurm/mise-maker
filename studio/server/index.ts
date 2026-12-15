@@ -685,6 +685,7 @@ async function resetDemoSerialized(reqBody: ResetDemoRequest): Promise<ResetDemo
       await gameProc.stop();
     }
     const reset = resetBundledDemo(targetDir);
+    activityStore.clear(reset.gameDir);
     if (wasActive) {
       const nextCtx = loadStudioContextForDir(reset.gameDir);
       ctx = nextCtx;

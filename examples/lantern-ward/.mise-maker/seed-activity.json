@@ -1,0 +1,84 @@
+[
+  {
+    "kind": "verify_run",
+    "actor": {
+      "kind": "agent",
+      "name": "Mise Agent",
+      "transport": "http"
+    },
+    "title": "Ran cargo test and parity audit",
+    "detail": "2 passed \u00b7 sanctuary.json, dialogue conditions & 3D .glb assets verified",
+    "tabId": "levels",
+    "status": "ok",
+    "relativeMinutesAgo": 18
+  },
+  {
+    "kind": "agent_fix",
+    "actor": {
+      "kind": "agent",
+      "name": "Mise Agent",
+      "transport": "http"
+    },
+    "title": "Marked 2026-12-12_sanctuary/lantern_ward_view.png addressed",
+    "detail": "Tuned outer_nave torch attenuation radius and cool teal crypt rim fill",
+    "tabId": "captures",
+    "targetKey": "2026-12-12_sanctuary/lantern_ward_view.png",
+    "status": "re-review",
+    "relativeMinutesAgo": 32
+  },
+  {
+    "kind": "agent_fix",
+    "actor": {
+      "kind": "agent",
+      "name": "Mise Agent",
+      "transport": "http"
+    },
+    "title": "Marked dialogue/innkeeper.json::signet_reward addressed",
+    "detail": "Added stealth reward response when returning the Relic Signet undetected",
+    "tabId": "narrative",
+    "targetKey": "dialogue/innkeeper.json::signet_reward",
+    "status": "re-review",
+    "relativeMinutesAgo": 47
+  },
+  {
+    "kind": "agent_fix",
+    "actor": {
+      "kind": "agent",
+      "name": "Mise Agent",
+      "transport": "http"
+    },
+    "title": "Marked assets/portraits/mara_innkeeper.png addressed",
+    "detail": "Applied 64x64 pixelize cutout finish harmonizing with Tiny Dungeon tiles",
+    "tabId": "assets",
+    "targetKey": "assets/portraits/mara_innkeeper.png",
+    "status": "re-review",
+    "relativeMinutesAgo": 64
+  },
+  {
+    "kind": "agent_fix",
+    "actor": {
+      "kind": "agent",
+      "name": "Mise Agent",
+      "transport": "http"
+    },
+    "title": "Marked assets/models/relic_chest.glb addressed",
+    "detail": "Verified GLB bounds sit flush at y=0 for Bevy pedestal placement",
+    "tabId": "assets",
+    "targetKey": "assets/models/relic_chest.glb",
+    "status": "re-review",
+    "relativeMinutesAgo": 82
+  },
+  {
+    "kind": "capture_added",
+    "actor": {
+      "kind": "human",
+      "name": "Director"
+    },
+    "title": "Captured native Bevy view",
+    "detail": "2026-12-12_sanctuary/lantern_ward_view.png (sanctuary)",
+    "tabId": "captures",
+    "targetKey": "2026-12-12_sanctuary/lantern_ward_view.png",
+    "status": "ok",
+    "relativeMinutesAgo": 120
+  }
+]

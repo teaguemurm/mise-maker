@@ -177,14 +177,12 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
       await expect(page.getByTestId('inbox-col-reverify')).toBeVisible();
       await expect(page.getByTestId('inbox-col-agent')).toBeVisible();
       await expect(page.getByTestId('inbox-smoke-bar')).toContainText('Passed');
-      await expect(page.getByTestId('inbox-col-reverify')).toContainText('Adjusted ledge collider inset by 2px.');
-      await expect(page.getByTestId('inbox-col-reverify').getByRole('button', { name: 'Resolve', exact: true })).toBeVisible();
-      await page
-        .getByTestId('inbox-col-reverify')
-        .getByRole('button', { name: 'Resolve & Archive', exact: true })
-        .first()
-        .click();
-      await expect(page.getByTestId('reverify-badge')).toHaveCount(0, { timeout: 8000 });
+      const cropReverifyCard = page.getByTestId(`reverify-item-capture_ann:${capRel}:${annId}`);
+      await expect(cropReverifyCard).toBeVisible();
+      await expect(cropReverifyCard).toContainText('Adjusted ledge collider inset by 2px.');
+      await expect(cropReverifyCard.getByRole('button', { name: 'Resolve', exact: true })).toBeVisible();
+      await cropReverifyCard.getByRole('button', { name: 'Resolve & Archive', exact: true }).click();
+      await expect(cropReverifyCard).toHaveCount(0, { timeout: 8000 });
       await expect(page.getByTestId('captures-toggle-archived-btn')).toContainText('Archived (1)', { timeout: 8000 });
 
       watcher.assertClean();
@@ -329,10 +327,12 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
 
       // Live SSE moves the General Feedback note to Your Review -> Approve
       const reverifyCol = page.getByTestId('inbox-col-reverify');
-      await expect(reverifyCol).toContainText('Added radial shader fill + countdown ring on extraction beacon.', {
+      const noteReverifyCard = page.getByTestId(`reverify-item-general_notes:${note!.id}`);
+      await expect(noteReverifyCard).toContainText('Added radial shader fill + countdown ring on extraction beacon.', {
         timeout: 8000,
       });
-      await reverifyCol.getByRole('button', { name: 'Approve', exact: true }).first().click();
+      await noteReverifyCard.getByRole('button', { name: 'Approve', exact: true }).click();
+      await expect(noteReverifyCard).toHaveCount(0, { timeout: 8000 });
       await expect(reverifyCol).not.toContainText('extraction progress ring', { timeout: 8000 });
 
       watcher.assertClean();

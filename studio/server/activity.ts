@@ -75,6 +75,84 @@ export interface RecordActivityInput {
   at?: string;
 }
 
+interface SeedActivityEntry {
+  id?: string;
+  at?: string;
+  relativeMinutesAgo?: number;
+  kind: ProjectActivityKind;
+  actor: {
+    kind: ActivityActorKind;
+    name: string;
+    transport?: 'http' | 'stdio';
+  };
+  title: string;
+  detail?: string;
+  tabId?: string;
+  targetKey?: string;
+  status?: 'ok' | 'warn' | 'error' | 're-review';
+  meta?: Record<string, string>;
+}
+
+function loadSeedActivityEvents(gameDir: string): ProjectActivityEvent[] {
+  const seedPath = path.join(gameDir, '.mise-maker', 'seed-activity.json');
+  try {
+    if (!fs.existsSync(seedPath)) return [];
+    const parsed = JSON.parse(fs.readFileSync(seedPath, 'utf-8')) as
+      | SeedActivityEntry[]
+      | { events?: SeedActivityEntry[] };
+    const rawList = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.events) ? parsed.events : [];
+    const nowMs = Date.now();
+    const events: ProjectActivityEvent[] = [];
+    for (let i = 0; i < rawList.length; i++) {
+      const entry = rawList[i];
+      if (!entry || typeof entry.title !== 'string' || !entry.kind || !entry.actor?.name) continue;
+      const offsetMin =
+        typeof entry.relativeMinutesAgo === 'number' && Number.isFinite(entry.relativeMinutesAgo)
+          ? Math.max(0, entry.relativeMinutesAgo)
+          : (i + 1) * 15;
+      const at =
+        typeof entry.at === 'string' && entry.at.trim()
+          ? entry.at.trim()
+          : new Date(nowMs - offsetMin * 60_000).toISOString();
+      events.push({
+        id:
+          typeof entry.id === 'string' && entry.id.trim()
+            ? entry.id.trim()
+            : `act_seed_${i}_${crypto.createHash('sha1').update(`${entry.kind}:${entry.title}:${i}`).digest('hex').slice(0, 6)}`,
+        at,
+        kind: entry.kind,
+        actor: {
+          kind: entry.actor.kind === 'human' ? 'human' : 'agent',
+          name: entry.actor.name,
+          ...(entry.actor.transport ? { transport: entry.actor.transport } : {}),
+        },
+        title: entry.title,
+        ...(entry.detail ? { detail: entry.detail } : {}),
+        ...(entry.tabId ? { tabId: entry.tabId } : {}),
+        ...(entry.targetKey ? { targetKey: entry.targetKey } : {}),
+        ...(entry.status ? { status: entry.status } : {}),
+        ...(entry.meta ? { meta: entry.meta } : {}),
+      });
+    }
+    return events.slice(0, MAX_EVENTS_PER_PROJECT);
+  } catch {
+    return [];
+  }
+}
+
+function readOrSeedState(filePath: string, gameDir: string): PersistedActivityFile {
+  if (fs.existsSync(filePath)) {
+    return readPersistedFile(filePath);
+  }
+  const seeded = loadSeedActivityEvents(gameDir);
+  if (seeded.length === 0) {
+    return { version: 1, lastSeenAt: null, events: [] };
+  }
+  const state: PersistedActivityFile = { version: 1, lastSeenAt: null, events: seeded };
+  writePersistedFileAtomic(filePath, state);
+  return state;
+}
+
 export class ProjectActivityStore {
   private readonly cacheRoot?: string;
 
@@ -84,7 +162,7 @@ export class ProjectActivityStore {
 
   record(gameDir: string, input: RecordActivityInput): ProjectActivityEvent {
     const filePath = projectActivityFilePath(gameDir, this.cacheRoot);
-    const state = readPersistedFile(filePath);
+    const state = readOrSeedState(filePath, gameDir);
     const nowIso = input.at || new Date().toISOString();
     const nowMs = Date.parse(nowIso) || Date.now();
 
@@ -144,8 +222,19 @@ export class ProjectActivityStore {
 
   list(gameDir: string, limit = 40): ProjectActivityEvent[] {
     const filePath = projectActivityFilePath(gameDir, this.cacheRoot);
-    const state = readPersistedFile(filePath);
+    const state = readOrSeedState(filePath, gameDir);
     return state.events.slice(0, Math.max(1, limit));
+  }
+
+  clear(gameDir: string): void {
+    const filePath = projectActivityFilePath(gameDir, this.cacheRoot);
+    try {
+      if (fs.existsSync(filePath)) {
+        fs.unlinkSync(filePath);
+      }
+    } catch {
+      // ignore cache cleanup error
+    }
   }
 
   getLastSeenAt(gameDir: string): string | null {

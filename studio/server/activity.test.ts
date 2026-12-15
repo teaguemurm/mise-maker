@@ -205,3 +205,60 @@ test('getRecentGitCommits parses commit history and marks commits newer than las
     fs.rmSync(gitDir, { recursive: true, force: true });
   }
 });
+
+test('ProjectActivityStore seeds from .mise-maker/seed-activity.json when cache is empty and restores on clear()', () => {
+  const cacheRoot = makeTempDir('mise-activity-seed-cache-');
+  const gameDir = makeTempDir('mise-activity-seed-game-');
+  try {
+    fs.mkdirSync(path.join(gameDir, '.mise-maker'), { recursive: true });
+    fs.writeFileSync(
+      path.join(gameDir, '.mise-maker', 'seed-activity.json'),
+      JSON.stringify([
+        {
+          kind: 'agent_fix',
+          actor: { kind: 'agent', name: 'Mise Agent', transport: 'http' },
+          title: 'Marked assets/audio/jump.ogg addressed',
+          detail: 'Proposed 2 staging candidates',
+          tabId: 'assets',
+          targetKey: 'assets/audio/jump.ogg',
+          status: 're-review',
+          relativeMinutesAgo: 20,
+        },
+        {
+          kind: 'verify_run',
+          actor: { kind: 'agent', name: 'Mise Agent' },
+          title: 'Ran smoke check and parity audit',
+          tabId: 'levels',
+          status: 'ok',
+          relativeMinutesAgo: 45,
+        },
+      ]),
+      'utf-8'
+    );
+
+    const store = new ProjectActivityStore({ cacheRoot });
+    const seeded = store.list(gameDir);
+    assert.equal(seeded.length, 2);
+    assert.equal(seeded[0].title, 'Marked assets/audio/jump.ogg addressed');
+    assert.ok(Date.parse(seeded[0].at) > Date.parse(seeded[1].at));
+
+    // Live record() prepends above seeded events
+    store.record(gameDir, {
+      kind: 'mcp_tool',
+      actor: { kind: 'agent', name: 'Playwright Agent', transport: 'http' },
+      title: 'Read open review queue',
+    });
+    const afterRecord = store.list(gameDir);
+    assert.equal(afterRecord.length, 3);
+    assert.equal(afterRecord[0].actor.name, 'Playwright Agent');
+
+    // clear() removes local cache so next list() re-seeds cleanly
+    store.clear(gameDir);
+    const afterClear = store.list(gameDir);
+    assert.equal(afterClear.length, 2);
+    assert.equal(afterClear[0].title, 'Marked assets/audio/jump.ogg addressed');
+  } finally {
+    fs.rmSync(cacheRoot, { recursive: true, force: true });
+    fs.rmSync(gameDir, { recursive: true, force: true });
+  }
+});

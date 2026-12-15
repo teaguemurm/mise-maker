@@ -31,5 +31,20 @@
       "y": 332,
       "hp": 54
     }
-  ]
+  ],
+  "repro": {
+    "seed": "cinder-parry-01",
+    "url_params": {
+      "scene": "stage_01",
+      "spawnX": "440",
+      "enemyState": "windup"
+    },
+    "replay_cmd": "npm run dev -- --port 5181",
+    "state": {
+      "level": "stage_01",
+      "player_hp": 80,
+      "weapon": "ember_blade",
+      "enemy": "ash_knight_1"
+    }
+  }
 }

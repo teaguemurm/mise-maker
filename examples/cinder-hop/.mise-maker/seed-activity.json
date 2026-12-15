@@ -1,0 +1,97 @@
+[
+  {
+    "kind": "verify_run",
+    "actor": {
+      "kind": "agent",
+      "name": "Mise Agent",
+      "transport": "http"
+    },
+    "title": "Ran smoke check and parity audit",
+    "detail": "tsc --noEmit passed (0 errors) \u00b7 10/10 CC0 assets verified",
+    "tabId": "levels",
+    "status": "ok",
+    "relativeMinutesAgo": 14
+  },
+  {
+    "kind": "agent_fix",
+    "actor": {
+      "kind": "agent",
+      "name": "Mise Agent",
+      "transport": "http"
+    },
+    "title": "Marked 2026-04-01_playtest/playtest_20260401_parry_spacing.png addressed",
+    "detail": "Expanded ember_blade hitbox reach from 28px to 32px and verified parry spacing",
+    "tabId": "captures",
+    "targetKey": "2026-04-01_playtest/playtest_20260401_parry_spacing.png",
+    "status": "re-review",
+    "relativeMinutesAgo": 22
+  },
+  {
+    "kind": "agent_fix",
+    "actor": {
+      "kind": "agent",
+      "name": "Mise Agent",
+      "transport": "http"
+    },
+    "title": "Marked assets/audio/jump.ogg addressed",
+    "detail": "Proposed 2 CC0 staging variants (Option 1 \u00b7 Crisp Thump vs Option 2 \u00b7 Airy Spring)",
+    "tabId": "assets",
+    "targetKey": "assets/audio/jump.ogg",
+    "status": "re-review",
+    "relativeMinutesAgo": 31
+  },
+  {
+    "kind": "file_changed",
+    "actor": {
+      "kind": "agent",
+      "name": "Mise Agent",
+      "transport": "http"
+    },
+    "title": "Updated data/combat/weapons.json",
+    "detail": "Reduced heavy_cleave recovery frames from 18 to 15",
+    "tabId": "combat",
+    "targetKey": "combat/weapons.json",
+    "status": "ok",
+    "relativeMinutesAgo": 46
+  },
+  {
+    "kind": "agent_fix",
+    "actor": {
+      "kind": "agent",
+      "name": "Mise Agent",
+      "transport": "http"
+    },
+    "title": "Marked hero::run addressed",
+    "detail": "Shifted hero::run foot anchor to (12, 23) in data/sprites/hero.json",
+    "tabId": "sprites",
+    "targetKey": "hero::run",
+    "status": "re-review",
+    "relativeMinutesAgo": 63
+  },
+  {
+    "kind": "capture_added",
+    "actor": {
+      "kind": "human",
+      "name": "Director"
+    },
+    "title": "Captured live game screenshot",
+    "detail": "2026-04-01_playtest/playtest_20260401_parry_spacing.png (stage_01)",
+    "tabId": "captures",
+    "targetKey": "2026-04-01_playtest/playtest_20260401_parry_spacing.png",
+    "status": "ok",
+    "relativeMinutesAgo": 95
+  },
+  {
+    "kind": "mcp_tool",
+    "actor": {
+      "kind": "agent",
+      "name": "Mise Agent",
+      "transport": "http"
+    },
+    "title": "Inspected performance telemetry",
+    "detail": "Compared batched_particles (-42% P95) against baseline",
+    "tabId": "performance",
+    "status": "ok",
+    "relativeMinutesAgo": 140
+  }
+]

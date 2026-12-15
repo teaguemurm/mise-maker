@@ -16,5 +16,17 @@
   "viewport": {
     "height": 640,
     "width": 1120
+  },
+  "repro": {
+    "seed": "sanctuary-alcove-7",
+    "replay_cmd": "cargo run -- --level sanctuary",
+    "state": {
+      "level": "sanctuary",
+      "room": "outer_nave",
+      "flags": {
+        "knows_secret_wall": true,
+        "alerted_guards": false
+      }
+    }
   }
 }

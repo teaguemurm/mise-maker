@@ -1,19 +1,20 @@
 {
   "version": 1,
-  "updated_at": "2026-12-12T16:32:39.273Z",
+  "updated_at": "2026-12-14T18:30:00.000Z",
   "tool_feedback": "",
   "general_feedback": "",
   "assets": {
     "assets/audio/coin_pickup.ogg": {
       "sha256": "8a91f969e932df709df80ee124d86a51389eed9b67f22e5e716bc2bbf60d8dab",
       "modality": "audio",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T12:36:00.904Z"
+      "updated_at": "2026-12-12T12:36:00.904Z",
+      "group": "Audio"
     },
     "assets/audio/gate_open.ogg": {
       "sha256": "4ab93bab96522d8eb109ff96dc57cb6765deb02448fe14c10472084be5bb2a0b",
@@ -24,7 +25,8 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T12:36:00.904Z"
+      "updated_at": "2026-12-12T12:36:00.904Z",
+      "group": "Audio"
     },
     "assets/audio/impact_hit.ogg": {
       "sha256": "f0e982611e97512fee5f777986b67e8b435434b601f94992ec044f7e89fb5acb",
@@ -35,18 +37,22 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T12:36:00.904Z"
+      "updated_at": "2026-12-12T12:36:00.904Z",
+      "group": "Audio"
     },
     "assets/audio/sword_slash.ogg": {
       "sha256": "276403e72c3b71c47bc24db3083970c23f8e5551ffa78f436f83483c56f3f0bb",
       "modality": "audio",
-      "status": "unreviewed",
-      "tags": [],
-      "note": "",
+      "status": "edit",
+      "tags": [
+        "reverb"
+      ],
+      "note": "Trim tail by 40ms so rapid combo swings don't stack.",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T12:36:00.904Z"
+      "updated_at": "2026-12-14T17:14:00.000Z",
+      "group": "Audio"
     },
     "assets/models/Textures/colormap.png": {
       "sha256": "2acae7ff27edbb52417c92beb6a741628b18c2052ca4a77741d70bc84b5bd5e9",
@@ -57,7 +63,8 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T16:32:39.273Z"
+      "updated_at": "2026-12-12T16:32:39.273Z",
+      "group": "Props"
     },
     "assets/models/banner.glb": {
       "sha256": "4bf81fe57be35c39a7307444f4735781598425dfb32fa9377c41306db84dc2f1",
@@ -68,7 +75,8 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T09:59:28.320Z"
+      "updated_at": "2026-12-12T09:59:28.320Z",
+      "group": "Props"
     },
     "assets/models/barrel.glb": {
       "sha256": "ca735e8eb8f9170b3d9413ee9e30a51cb275e9597b87e0b70dd5c02f404cea4d",
@@ -79,51 +87,76 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T09:59:28.320Z"
+      "updated_at": "2026-12-12T09:59:28.320Z",
+      "group": "Props"
     },
     "assets/models/character-human.glb": {
       "sha256": "f4d2e223bb8c42c12fd9ecf68d78e41bcbda136b1214fada76d40bd499e58095",
       "modality": "model",
-      "status": "unreviewed",
-      "tags": [],
+      "status": "approved",
+      "tags": [
+        "clean-rig"
+      ],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T09:59:28.320Z"
+      "updated_at": "2026-12-12T09:59:28.320Z",
+      "group": "Characters"
     },
     "assets/models/character-orc.glb": {
       "sha256": "f14cf4b2c484969b2ab4cf848a210c6e2f566e739b8e8685eb37a384e7242574",
       "modality": "model",
-      "status": "unreviewed",
-      "tags": [],
-      "note": "",
+      "status": "edit",
+      "tags": [
+        "scale-check"
+      ],
+      "note": "Check pauldrons silhouette at 1.05 scale so sentry reads distinctly larger than hero.",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T09:59:28.320Z"
+      "updated_at": "2026-12-14T17:12:00.000Z",
+      "group": "Characters"
     },
     "assets/models/chest.glb": {
       "sha256": "5f66c05e59c893c9411ad061914f2490fb11e8bcbff8fe63be652166f2c54e07",
       "modality": "model",
-      "status": "unreviewed",
-      "tags": [],
+      "status": "re-review",
+      "tags": [
+        "material"
+      ],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
-      "previous_notes": [],
-      "updated_at": "2026-12-12T09:59:28.320Z"
+      "previous_notes": [
+        {
+          "status": "edit",
+          "tags": [
+            "material"
+          ],
+          "note": "Ensure chest lid metallic rim catches courtyard sunlight cleanly.",
+          "target_tier": "",
+          "updated_at": "2026-12-14T15:15:00.000Z"
+        }
+      ],
+      "updated_at": "2026-12-14T18:01:00.000Z",
+      "group": "Props",
+      "agent_fix": {
+        "summary": "Enabled warm gold emissive accent (#e3b341) on Sunstone Relic Chest highlight in courtyard.json.",
+        "addressed_at": "2026-12-14T18:01:00.000Z"
+      }
     },
     "assets/models/coin.glb": {
       "sha256": "364ee0ee0019daf0a34079ba82a685f8fd292b67c7e73f652f1e9854892ae1f0",
       "modality": "model",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T09:59:28.320Z"
+      "updated_at": "2026-12-12T09:59:28.320Z",
+      "group": "Props"
     },
     "assets/models/column.glb": {
       "sha256": "c214208b90950c964820cf7fa636767cb2de3a2e51f196df451e543b19f761c5",
@@ -134,18 +167,20 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T09:59:28.320Z"
+      "updated_at": "2026-12-12T09:59:28.320Z",
+      "group": "Architecture"
     },
     "assets/models/floor.glb": {
       "sha256": "1f4e4c6edcb86c5e19fbe97390160c2e844e13a776e0ad3f1c97f001c540fcb5",
       "modality": "model",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T09:59:28.320Z"
+      "updated_at": "2026-12-12T09:59:28.320Z",
+      "group": "Architecture"
     },
     "assets/models/gate.glb": {
       "sha256": "50dd5a912d6cb2cb7bf9f1f5c2e0ec721d5265626ce7c16ac8a7eaba3c7cbc13",
@@ -156,7 +191,8 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T09:59:28.320Z"
+      "updated_at": "2026-12-12T09:59:28.320Z",
+      "group": "Architecture"
     },
     "assets/models/rocks.glb": {
       "sha256": "9ebf00ac3d8666a1019b10845a93252c39fe50d9cee68f188d0ce61a90d9eaec",
@@ -167,41 +203,229 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T09:59:28.320Z"
+      "updated_at": "2026-12-12T09:59:28.320Z",
+      "group": "Props"
     },
     "assets/models/stairs.glb": {
       "sha256": "1b954aa217f3f40e1fc97569ee71d9729927afc89c14a6a5a7f7293062b149b2",
       "modality": "model",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T09:59:28.320Z"
+      "updated_at": "2026-12-12T09:59:28.320Z",
+      "group": "Architecture"
     },
     "assets/models/wall.glb": {
       "sha256": "6c74c80556ebba2143a9c9e2570862791e8bfd7f3bc1308f6fbaeba312911cf7",
       "modality": "model",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T09:59:28.320Z"
+      "updated_at": "2026-12-12T09:59:28.320Z",
+      "group": "Architecture"
     }
   },
   "animation_reviews": {},
-  "level_pins": [],
-  "level_entity_reviews": {},
-  "level_general_feedback": {},
+  "level_pins": [
+    {
+      "id": "pin_sun_north_gate",
+      "level": "scenes/courtyard.json",
+      "room_id": "courtyard",
+      "x": 0,
+      "y": 1.6,
+      "z": -5.05,
+      "elevation": 0,
+      "status": "open",
+      "category": "lighting",
+      "note": "Add two brazier point lights flanking Keep Arch Gate so the northern exit beckons across the courtyard.",
+      "updated_at": "2026-12-14T17:32:00.000Z"
+    },
+    {
+      "id": "pin_sun_entry_stairs",
+      "level": "scenes/courtyard.json",
+      "room_id": "courtyard",
+      "x": 0,
+      "y": 0.45,
+      "z": 4.0,
+      "elevation": 0,
+      "status": "resolved",
+      "category": "collision",
+      "note": "Verified stair ramp height interpolation (0 -> 0.9m) and cheek colliders.",
+      "updated_at": "2026-12-13T16:10:00.000Z"
+    }
+  ],
+  "level_entity_reviews": {
+    "courtyard::orc_sentry": {
+      "status": "edit",
+      "tags": [
+        "patrol-arc"
+      ],
+      "note": "Rotate Courtyard Sentry patrol start angle -15 deg so players spot him immediately from top of stairs.",
+      "updated_at": "2026-12-14T17:36:00.000Z"
+    },
+    "courtyard::relic_chest": {
+      "status": "re-review",
+      "tags": [
+        "loot-signpost"
+      ],
+      "note": "",
+      "updated_at": "2026-12-14T18:03:00.000Z",
+      "agent_fix": {
+        "summary": "Scaled Sunstone Relic Chest to 1.15x and verified Sunstone Signet loot reference.",
+        "addressed_at": "2026-12-14T18:03:00.000Z"
+      }
+    }
+  },
+  "level_general_feedback": {
+    "courtyard": "3D courtyard diorama reads clearly from south stairs; focus next pass on north gate lighting."
+  },
   "combat_reviews": {},
-  "capture_reviews": {},
-  "data_reviews": {},
+  "capture_reviews": {
+    "2026-12-12_courtyard/sunstone_keep_20261212_174548_193.png": {
+      "status": "edit",
+      "tags": [
+        "3d-composition"
+      ],
+      "note": "Inspect Relic Chest prompt visibility and south stair collider seam.",
+      "annotations": [
+        {
+          "id": "cann_sun_stair_seam",
+          "label": "#1",
+          "crop": {
+            "x": 0.36,
+            "y": 0.52,
+            "w": 0.28,
+            "h": 0.32
+          },
+          "crop_image": "_crops/crop_stair_collider.png",
+          "category": "collision",
+          "tags": [
+            "ramp"
+          ],
+          "note": "Verify hero feet stay planted on the mid-stair step without sinking into floor.glb.",
+          "status": "open",
+          "world_pos": {
+            "x": 0,
+            "y": 4
+          },
+          "nearby_entities": [
+            "hero_spawn",
+            "entry_stairs"
+          ],
+          "updated_at": "2026-12-14T18:05:00.000Z",
+          "agent_fix": {
+            "summary": "Clamped sampleGroundY() slope offset by +0.02m in src/collision.ts so boots stay cleanly above step bevels.",
+            "verification_capture": "2026-12-12_courtyard/sunstone_keep_20261212_174548_193.png",
+            "addressed_at": "2026-12-14T18:05:00.000Z"
+          }
+        },
+        {
+          "id": "cann_sun_relic_chest",
+          "label": "#2",
+          "crop": {
+            "x": 0.42,
+            "y": 0.24,
+            "w": 0.2,
+            "h": 0.24
+          },
+          "crop_image": "_crops/crop_relic_chest.png",
+          "category": "visual",
+          "tags": [
+            "silhouette"
+          ],
+          "note": "Add a subtle floating interact glyph above Sunstone Relic Chest when within 2.5m.",
+          "status": "open",
+          "world_pos": {
+            "x": 0,
+            "y": -3.4
+          },
+          "nearby_entities": [
+            "relic_chest",
+            "orc_sentry"
+          ],
+          "updated_at": "2026-12-14T17:42:00.000Z"
+        }
+      ],
+      "updated_at": "2026-12-14T18:05:00.000Z"
+    }
+  },
+  "data_reviews": {
+    "scenes/courtyard.json": {
+      "status": "edit",
+      "tags": [
+        "patrol-tuning"
+      ],
+      "note": "Verify orc_sentry patrolRadius stays inside the central cobble ring (<= 2.0).",
+      "updated_at": "2026-12-14T17:38:00.000Z"
+    },
+    "tuning.json": {
+      "status": "approved",
+      "tags": [
+        "controls"
+      ],
+      "note": "Sprint multiplier and attack cooldown feel responsive.",
+      "updated_at": "2026-12-14T14:50:00.000Z"
+    }
+  },
   "design_reviews": {},
   "simulation_reviews": {},
   "narrative_reviews": {},
   "perf_reviews": {},
-  "custom_reviews": {}
+  "custom_reviews": {},
+  "last_verify": {
+    "ok": true,
+    "command": "npm run typecheck",
+    "exit_code": 0,
+    "duration_ms": 1340,
+    "summary": "tsc --noEmit passed (0 errors) \u00b7 [Parity Audit] 12/12 .glb models & courtyard.json verified.",
+    "ran_at": "2026-12-14T18:18:00.000Z"
+  },
+  "general_notes": [
+    {
+      "id": "gnote_sun_orbit_damp",
+      "scope": "game",
+      "category": "Game Feel",
+      "note": "Smooth third-person camera yaw follow slightly when sprinting up the south stairs.",
+      "status": "re-review",
+      "created_at": "2026-12-14T16:05:00.000Z",
+      "updated_at": "2026-12-14T17:58:00.000Z",
+      "agent_fix": {
+        "summary": "Added exponential camera yaw damping (lerp factor 0.14) in src/main.ts during stair elevation transitions.",
+        "addressed_at": "2026-12-14T17:58:00.000Z"
+      }
+    },
+    {
+      "id": "gnote_sun_torch_shadow",
+      "scope": "level",
+      "level_id": "courtyard",
+      "category": "Visual",
+      "note": "Warm up directional key light slightly so the courtyard banner colors pop against grey stone walls.",
+      "status": "open",
+      "created_at": "2026-12-14T17:25:00.000Z",
+      "updated_at": "2026-12-14T17:25:00.000Z"
+    },
+    {
+      "id": "gnote_sun_stair_ramp",
+      "scope": "level",
+      "level_id": "courtyard",
+      "category": "Gameplay",
+      "note": "Prevent walking laterally through the upper stair cheek walls from the courtyard floor.",
+      "status": "approved",
+      "created_at": "2026-12-12T18:10:00.000Z",
+      "approved_at": "2026-12-12T20:40:00.000Z",
+      "updated_at": "2026-12-12T20:40:00.000Z",
+      "previous_agent_fixes": [
+        {
+          "summary": "Added yaw-aware stair cheek colliders in src/collision.ts and unit test in examples.test.ts.",
+          "addressed_at": "2026-12-12T19:30:00.000Z"
+        }
+      ]
+    }
+  ]
 }

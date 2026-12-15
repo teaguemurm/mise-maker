@@ -1,0 +1,971 @@
+{
+  "version": 1,
+  "label": "tile_culling",
+  "created_at": "2026-12-12T18:30:00.000Z",
+  "source": "benchmark",
+  "target_fps": 60,
+  "engine": "phaser",
+  "scene": "ashenvale_town",
+  "frames": [
+    {
+      "t_ms": 0.0,
+      "frame_ms": 7.2,
+      "phases": {
+        "physics": 1.3,
+        "ai": 0.95,
+        "particles": 0.65,
+        "render": 4.3
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 16.7,
+      "frame_ms": 7.46,
+      "phases": {
+        "physics": 1.38,
+        "ai": 1.01,
+        "particles": 0.65,
+        "render": 4.42
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 33.3,
+      "frame_ms": 7.71,
+      "phases": {
+        "physics": 1.46,
+        "ai": 1.07,
+        "particles": 0.65,
+        "render": 4.53
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 50.0,
+      "frame_ms": 7.68,
+      "phases": {
+        "physics": 1.3,
+        "ai": 1.13,
+        "particles": 0.65,
+        "render": 4.6
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 66.7,
+      "frame_ms": 7.62,
+      "phases": {
+        "physics": 1.38,
+        "ai": 0.95,
+        "particles": 0.65,
+        "render": 4.64
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 83.4,
+      "frame_ms": 7.76,
+      "phases": {
+        "physics": 1.46,
+        "ai": 1.01,
+        "particles": 0.65,
+        "render": 4.64
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 100.0,
+      "frame_ms": 7.62,
+      "phases": {
+        "physics": 1.3,
+        "ai": 1.07,
+        "particles": 0.65,
+        "render": 4.6
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 116.7,
+      "frame_ms": 7.68,
+      "phases": {
+        "physics": 1.38,
+        "ai": 1.13,
+        "particles": 0.65,
+        "render": 4.52
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 133.4,
+      "frame_ms": 7.48,
+      "phases": {
+        "physics": 1.46,
+        "ai": 0.95,
+        "particles": 0.65,
+        "render": 4.42
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 150.0,
+      "frame_ms": 7.26,
+      "phases": {
+        "physics": 1.3,
+        "ai": 1.01,
+        "particles": 0.65,
+        "render": 4.3
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 166.7,
+      "frame_ms": 7.28,
+      "phases": {
+        "physics": 1.38,
+        "ai": 1.07,
+        "particles": 0.65,
+        "render": 4.18
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 183.4,
+      "frame_ms": 7.31,
+      "phases": {
+        "physics": 1.46,
+        "ai": 1.13,
+        "particles": 0.65,
+        "render": 4.07
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 200.0,
+      "frame_ms": 6.89,
+      "phases": {
+        "physics": 1.3,
+        "ai": 0.95,
+        "particles": 0.65,
+        "render": 3.99
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 216.7,
+      "frame_ms": 6.99,
+      "phases": {
+        "physics": 1.38,
+        "ai": 1.01,
+        "particles": 0.65,
+        "render": 3.95
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 233.4,
+      "frame_ms": 7.14,
+      "phases": {
+        "physics": 1.46,
+        "ai": 1.07,
+        "particles": 0.65,
+        "render": 3.96
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 250.1,
+      "frame_ms": 7.08,
+      "phases": {
+        "physics": 1.3,
+        "ai": 1.13,
+        "particles": 0.65,
+        "render": 4.0
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 266.7,
+      "frame_ms": 7.06,
+      "phases": {
+        "physics": 1.38,
+        "ai": 0.95,
+        "particles": 0.65,
+        "render": 4.08
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 283.4,
+      "frame_ms": 7.31,
+      "phases": {
+        "physics": 1.46,
+        "ai": 1.01,
+        "particles": 0.65,
+        "render": 4.19
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 300.1,
+      "frame_ms": 7.33,
+      "phases": {
+        "physics": 1.3,
+        "ai": 1.07,
+        "particles": 0.65,
+        "render": 4.31
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 316.7,
+      "frame_ms": 7.59,
+      "phases": {
+        "physics": 1.38,
+        "ai": 1.13,
+        "particles": 0.65,
+        "render": 4.43
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 333.4,
+      "frame_ms": 7.59,
+      "phases": {
+        "physics": 1.46,
+        "ai": 0.95,
+        "particles": 0.65,
+        "render": 4.53
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 350.1,
+      "frame_ms": 7.57,
+      "phases": {
+        "physics": 1.3,
+        "ai": 1.01,
+        "particles": 0.65,
+        "render": 4.61
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 366.7,
+      "frame_ms": 7.75,
+      "phases": {
+        "physics": 1.38,
+        "ai": 1.07,
+        "particles": 0.65,
+        "render": 4.65
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 383.4,
+      "frame_ms": 7.88,
+      "phases": {
+        "physics": 1.46,
+        "ai": 1.13,
+        "particles": 0.65,
+        "render": 4.64
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 400.1,
+      "frame_ms": 7.5,
+      "phases": {
+        "physics": 1.3,
+        "ai": 0.95,
+        "particles": 0.65,
+        "render": 4.6
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 416.8,
+      "frame_ms": 7.56,
+      "phases": {
+        "physics": 1.38,
+        "ai": 1.01,
+        "particles": 0.65,
+        "render": 4.52
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 433.4,
+      "frame_ms": 7.59,
+      "phases": {
+        "physics": 1.46,
+        "ai": 1.07,
+        "particles": 0.65,
+        "render": 4.41
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 450.1,
+      "frame_ms": 7.37,
+      "phases": {
+        "physics": 1.3,
+        "ai": 1.13,
+        "particles": 0.65,
+        "render": 4.29
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 466.8,
+      "frame_ms": 7.15,
+      "phases": {
+        "physics": 1.38,
+        "ai": 0.95,
+        "particles": 0.65,
+        "render": 4.17
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 483.4,
+      "frame_ms": 7.19,
+      "phases": {
+        "physics": 1.46,
+        "ai": 1.01,
+        "particles": 0.65,
+        "render": 4.07
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 500.1,
+      "frame_ms": 7.01,
+      "phases": {
+        "physics": 1.3,
+        "ai": 1.07,
+        "particles": 0.65,
+        "render": 3.99
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 516.8,
+      "frame_ms": 7.11,
+      "phases": {
+        "physics": 1.38,
+        "ai": 1.13,
+        "particles": 0.65,
+        "render": 3.95
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 533.4,
+      "frame_ms": 7.02,
+      "phases": {
+        "physics": 1.46,
+        "ai": 0.95,
+        "particles": 0.65,
+        "render": 3.96
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 550.1,
+      "frame_ms": 6.96,
+      "phases": {
+        "physics": 1.3,
+        "ai": 1.01,
+        "particles": 0.65,
+        "render": 4.0
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 566.8,
+      "frame_ms": 7.18,
+      "phases": {
+        "physics": 1.38,
+        "ai": 1.07,
+        "particles": 0.65,
+        "render": 4.08
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 583.5,
+      "frame_ms": 7.43,
+      "phases": {
+        "physics": 1.46,
+        "ai": 1.13,
+        "particles": 0.65,
+        "render": 4.19
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 600.1,
+      "frame_ms": 7.21,
+      "phases": {
+        "physics": 1.3,
+        "ai": 0.95,
+        "particles": 0.65,
+        "render": 4.31
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 616.8,
+      "frame_ms": 7.47,
+      "phases": {
+        "physics": 1.38,
+        "ai": 1.01,
+        "particles": 0.65,
+        "render": 4.43
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 633.5,
+      "frame_ms": 7.71,
+      "phases": {
+        "physics": 1.46,
+        "ai": 1.07,
+        "particles": 0.65,
+        "render": 4.53
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 650.1,
+      "frame_ms": 7.69,
+      "phases": {
+        "physics": 1.3,
+        "ai": 1.13,
+        "particles": 0.65,
+        "render": 4.61
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 666.8,
+      "frame_ms": 7.63,
+      "phases": {
+        "physics": 1.38,
+        "ai": 0.95,
+        "particles": 0.65,
+        "render": 4.65
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 683.5,
+      "frame_ms": 7.76,
+      "phases": {
+        "physics": 1.46,
+        "ai": 1.01,
+        "particles": 0.65,
+        "render": 4.64
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 700.1,
+      "frame_ms": 7.62,
+      "phases": {
+        "physics": 1.3,
+        "ai": 1.07,
+        "particles": 0.65,
+        "render": 4.6
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 716.8,
+      "frame_ms": 7.67,
+      "phases": {
+        "physics": 1.38,
+        "ai": 1.13,
+        "particles": 0.65,
+        "render": 4.51
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 733.5,
+      "frame_ms": 7.47,
+      "phases": {
+        "physics": 1.46,
+        "ai": 0.95,
+        "particles": 0.65,
+        "render": 4.41
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 750.2,
+      "frame_ms": 7.25,
+      "phases": {
+        "physics": 1.3,
+        "ai": 1.01,
+        "particles": 0.65,
+        "render": 4.29
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 766.8,
+      "frame_ms": 7.27,
+      "phases": {
+        "physics": 1.38,
+        "ai": 1.07,
+        "particles": 0.65,
+        "render": 4.17
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 783.5,
+      "frame_ms": 7.3,
+      "phases": {
+        "physics": 1.46,
+        "ai": 1.13,
+        "particles": 0.65,
+        "render": 4.06
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 800.2,
+      "frame_ms": 6.89,
+      "phases": {
+        "physics": 1.3,
+        "ai": 0.95,
+        "particles": 0.65,
+        "render": 3.99
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 816.8,
+      "frame_ms": 6.99,
+      "phases": {
+        "physics": 1.38,
+        "ai": 1.01,
+        "particles": 0.65,
+        "render": 3.95
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 833.5,
+      "frame_ms": 7.14,
+      "phases": {
+        "physics": 1.46,
+        "ai": 1.07,
+        "particles": 0.65,
+        "render": 3.96
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 850.2,
+      "frame_ms": 7.09,
+      "phases": {
+        "physics": 1.3,
+        "ai": 1.13,
+        "particles": 0.65,
+        "render": 4.01
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 866.8,
+      "frame_ms": 7.07,
+      "phases": {
+        "physics": 1.38,
+        "ai": 0.95,
+        "particles": 0.65,
+        "render": 4.09
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 883.5,
+      "frame_ms": 7.32,
+      "phases": {
+        "physics": 1.46,
+        "ai": 1.01,
+        "particles": 0.65,
+        "render": 4.2
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 900.2,
+      "frame_ms": 7.34,
+      "phases": {
+        "physics": 1.3,
+        "ai": 1.07,
+        "particles": 0.65,
+        "render": 4.32
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 916.9,
+      "frame_ms": 7.6,
+      "phases": {
+        "physics": 1.38,
+        "ai": 1.13,
+        "particles": 0.65,
+        "render": 4.44
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 933.5,
+      "frame_ms": 7.6,
+      "phases": {
+        "physics": 1.46,
+        "ai": 0.95,
+        "particles": 0.65,
+        "render": 4.54
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 950.2,
+      "frame_ms": 7.57,
+      "phases": {
+        "physics": 1.3,
+        "ai": 1.01,
+        "particles": 0.65,
+        "render": 4.61
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 966.9,
+      "frame_ms": 7.75,
+      "phases": {
+        "physics": 1.38,
+        "ai": 1.07,
+        "particles": 0.65,
+        "render": 4.65
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    },
+    {
+      "t_ms": 983.5,
+      "frame_ms": 7.88,
+      "phases": {
+        "physics": 1.46,
+        "ai": 1.13,
+        "particles": 0.65,
+        "render": 4.64
+      },
+      "entities": 28,
+      "draw_calls": 22,
+      "particles": 18,
+      "mem_mb": 48.2,
+      "room_id": "ashenvale_town",
+      "scene": "ashenvale_town"
+    }
+  ]
+}

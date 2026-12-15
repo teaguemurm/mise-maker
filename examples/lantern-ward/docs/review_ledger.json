@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-12T17:51:39.567Z",
+  "updated_at": "2026-12-14T18:30:00.000Z",
   "tool_feedback": "",
   "general_feedback": "",
   "last_verify": {
@@ -15,13 +15,16 @@
     "assets/audio/crypt_ambience.wav": {
       "sha256": "fb46ebcfc03127e8d24710deed4ac7ed84d0fd9dc45b9620895cb91d00d61c90",
       "modality": "audio",
-      "status": "unreviewed",
-      "tags": [],
+      "status": "approved",
+      "tags": [
+        "seamless-loop"
+      ],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00"
+      "updated_at": "2026-12-10T13:48:42+00:00",
+      "group": "Audio"
     },
     "assets/audio/door_unlock.ogg": {
       "sha256": "4ab93bab96522d8eb109ff96dc57cb6765deb02448fe14c10472084be5bb2a0b",
@@ -32,29 +35,48 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00"
+      "updated_at": "2026-12-10T13:48:42+00:00",
+      "group": "Audio"
     },
     "assets/audio/pickup_signet.ogg": {
       "sha256": "8a91f969e932df709df80ee124d86a51389eed9b67f22e5e716bc2bbf60d8dab",
       "modality": "audio",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00"
+      "updated_at": "2026-12-10T13:48:42+00:00",
+      "group": "Audio"
     },
     "assets/models/relic_chest.glb": {
       "sha256": "5f66c05e59c893c9411ad061914f2490fb11e8bcbff8fe63be652166f2c54e07",
       "modality": "model",
-      "status": "unreviewed",
-      "tags": [],
+      "status": "re-review",
+      "tags": [
+        "3d-scale"
+      ],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
-      "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00"
+      "previous_notes": [
+        {
+          "status": "edit",
+          "tags": [
+            "3d-scale"
+          ],
+          "note": "Confirm relic_chest.glb origin sits flush at y=0 for Bevy pedestal placement.",
+          "target_tier": "",
+          "updated_at": "2026-12-14T14:50:00.000Z"
+        }
+      ],
+      "updated_at": "2026-12-14T18:05:00.000Z",
+      "group": "Portraits & 3D",
+      "agent_fix": {
+        "summary": "Verified relic_chest.glb bounding box base sits at y=0 and inspected turntable mesh normals.",
+        "addressed_at": "2026-12-14T18:05:00.000Z"
+      }
     },
     "assets/portraits/mara_innkeeper.png": {
       "sha256": "f80f07cf03742f61f2b8bd548f91ae86a0d8e995da2da0250910e9ce986f6d2a",
@@ -77,18 +99,24 @@
           "updated_at": "2026-04-02T11:20:00.000Z"
         }
       ],
-      "updated_at": "2026-12-12T12:27:28.962Z"
+      "updated_at": "2026-12-12T12:27:28.962Z",
+      "group": "Portraits & 3D",
+      "agent_fix": {
+        "summary": "Applied 64x64 pixelize cutout finish and matched warm hearth rim tones to Tiny Dungeon tiles.",
+        "addressed_at": "2026-12-14T18:04:00.000Z"
+      }
     },
     "assets/portraits/relic_lantern.png": {
       "sha256": "386b46f564241d2956bd6c2db39f2720af36a1aae4e635ced43095f1c6630d0d",
       "modality": "visual",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:43+00:00"
+      "updated_at": "2026-12-10T13:48:43+00:00",
+      "group": "Portraits & 3D"
     },
     "assets/textures/chest_icon.png": {
       "sha256": "0b9fa753068061e816246437466d0c9d3100375ff12b77fe9459a801265c83c1",
@@ -99,29 +127,34 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:43+00:00"
+      "updated_at": "2026-12-10T13:48:43+00:00",
+      "group": "Dungeon Tiles & Actors"
     },
     "assets/textures/explorer.png": {
       "sha256": "377b35acbce5129e8167df1f5d1d0420805990962a37a30f5784b88b81a40ec2",
       "modality": "visual",
-      "status": "unreviewed",
-      "tags": [],
-      "note": "",
+      "status": "edit",
+      "tags": [
+        "rim-light"
+      ],
+      "note": "Boost lantern warm rim on explorer cloak for dark crypt rooms.",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:43+00:00"
+      "updated_at": "2026-12-14T17:16:00.000Z",
+      "group": "Dungeon Tiles & Actors"
     },
     "assets/textures/floor_stone.png": {
       "sha256": "0d4f0c82ffb4c4158342fc0d7fc95cef22ff509003d711e84ec3b5ba3cee21f6",
       "modality": "visual",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:43+00:00"
+      "updated_at": "2026-12-10T13:48:43+00:00",
+      "group": "Dungeon Tiles & Actors"
     },
     "assets/textures/guard.png": {
       "sha256": "b8a0a9376c1c3398a059a1e3226e8f8d6839c1d73ac53ea37425340d762055fd",
@@ -132,7 +165,8 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:43+00:00"
+      "updated_at": "2026-12-10T13:48:43+00:00",
+      "group": "Dungeon Tiles & Actors"
     },
     "assets/textures/mara_sprite.png": {
       "sha256": "61af4b9f1f67aa761e89e516ac6d60371175875b78b073b7f6a8415517c66181",
@@ -143,29 +177,32 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:43+00:00"
+      "updated_at": "2026-12-10T13:48:43+00:00",
+      "group": "Dungeon Tiles & Actors"
     },
     "assets/textures/signet_icon.png": {
       "sha256": "35af44a6fc76a09e7fe625c0becfeac809360774c6a845ec8024dd8db6f5fc3f",
       "modality": "visual",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:43+00:00"
+      "updated_at": "2026-12-10T13:48:43+00:00",
+      "group": "Dungeon Tiles & Actors"
     },
     "assets/textures/wall_brick.png": {
       "sha256": "7541f8325e46dc4d5f0707819c0b6cbf48dab832727c2bca54a4380991b6cf10",
       "modality": "visual",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:43+00:00"
+      "updated_at": "2026-12-10T13:48:43+00:00",
+      "group": "Dungeon Tiles & Actors"
     }
   },
   "animation_reviews": {},
@@ -193,10 +230,96 @@
       "updated_at": "2026-04-02T11:22:00.000Z"
     }
   },
-  "level_general_feedback": {},
+  "level_general_feedback": {
+    "sanctuary": "Tavern-to-crypt lighting contrast works well; finish signposting on the cracked east alcove."
+  },
   "combat_reviews": {},
-  "capture_reviews": {},
-  "data_reviews": {},
+  "capture_reviews": {
+    "2026-12-12_sanctuary/lantern_ward_view.png": {
+      "status": "edit",
+      "tags": [],
+      "note": "",
+      "annotations": [
+        {
+          "id": "cann_lw_nave_lighting",
+          "label": "#1",
+          "crop": {
+            "x": 0.42,
+            "y": 0.24,
+            "w": 0.28,
+            "h": 0.32
+          },
+          "crop_image": "_crops/crop_nave_lighting.png",
+          "category": "lighting",
+          "tags": [
+            "mood"
+          ],
+          "note": "Balance teal crypt ambient spill against warm tavern torch falloff near the inner doorway.",
+          "status": "open",
+          "world_pos": {
+            "x": 384,
+            "y": 210
+          },
+          "nearby_entities": [
+            "outer_nave_torch",
+            "nave_guard"
+          ],
+          "updated_at": "2026-12-14T18:09:00.000Z",
+          "agent_fix": {
+            "summary": "Tuned outer_nave torch attenuation radius and cool teal rim fill in src/main.rs.",
+            "verification_capture": "2026-12-12_sanctuary/lantern_ward_view.png",
+            "addressed_at": "2026-12-14T18:09:00.000Z"
+          }
+        }
+      ],
+      "updated_at": "2026-12-14T18:09:00.000Z"
+    },
+    "2026-12-12_sanctuary/lantern_ward_20261211_131458_347.png": {
+      "status": "edit",
+      "tags": [
+        "signposting"
+      ],
+      "note": "Inspect east alcove cracked mortar visibility.",
+      "annotations": [
+        {
+          "id": "cann_lw_east_alcove",
+          "label": "#1",
+          "crop": {
+            "x": 0.56,
+            "y": 0.26,
+            "w": 0.28,
+            "h": 0.32
+          },
+          "crop_image": "_crops/crop_east_alcove.png",
+          "category": "visual",
+          "tags": [
+            "secret-wall"
+          ],
+          "note": "Add faint cyan dust shimmer on cracked_east_alcove once knows_secret_wall is active.",
+          "status": "open",
+          "world_pos": {
+            "x": 504,
+            "y": 168
+          },
+          "nearby_entities": [
+            "cracked_east_alcove"
+          ],
+          "updated_at": "2026-12-14T17:46:00.000Z"
+        }
+      ],
+      "updated_at": "2026-12-14T17:46:00.000Z"
+    }
+  },
+  "data_reviews": {
+    "quests/crypt_seal.json": {
+      "status": "edit",
+      "tags": [
+        "broken-link"
+      ],
+      "note": "Resolve missing_boss_chamber broken target and connect locked_door_wip.",
+      "updated_at": "2026-12-14T17:30:00.000Z"
+    }
+  },
   "design_reviews": {
     "sug_lantern_secret_wall_glint": {
       "status": "edit",
@@ -214,7 +337,7 @@
       "tags": [
         "broken-link"
       ],
-      "note": "Fix missing_boss_chamber target — wire to a new vault_entered end node.",
+      "note": "Fix missing_boss_chamber target \u2014 wire to a new vault_entered end node.",
       "updated_at": "2026-04-02T11:23:00.000Z"
     },
     "dialogue/innkeeper.json::quiet_hint": {
@@ -224,8 +347,62 @@
       ],
       "note": "Strong stealth reward branch when !alerted_guards is true.",
       "updated_at": "2026-04-02T11:24:00.000Z"
+    },
+    "dialogue/innkeeper.json::signet_reward": {
+      "status": "re-review",
+      "tags": [
+        "flag-gating"
+      ],
+      "note": "",
+      "updated_at": "2026-12-14T18:08:00.000Z",
+      "agent_fix": {
+        "summary": "Added extra dialogue acknowledgment when returning the Relic Signet without alerting guards.",
+        "addressed_at": "2026-12-14T18:08:00.000Z"
+      }
     }
   },
   "perf_reviews": {},
-  "custom_reviews": {}
+  "custom_reviews": {},
+  "general_notes": [
+    {
+      "id": "gnote_lw_lantern_flicker",
+      "scope": "game",
+      "category": "Visual",
+      "note": "Soften warm hearth light pulse frequency by 30% so sanctuary shadows stay calm while reading dialogue.",
+      "status": "re-review",
+      "created_at": "2026-12-14T15:40:00.000Z",
+      "updated_at": "2026-12-14T18:01:00.000Z",
+      "agent_fix": {
+        "summary": "Lowered lantern PointLight sine modulation rate in src/main.rs from 3.4Hz to 2.2Hz.",
+        "addressed_at": "2026-12-14T18:01:00.000Z"
+      }
+    },
+    {
+      "id": "gnote_lw_guard_footstep",
+      "scope": "level",
+      "level_id": "sanctuary",
+      "category": "Audio",
+      "note": "Trigger soft stone footstep cue when the Outer Nave guard pivots at his patrol waypoint.",
+      "status": "open",
+      "created_at": "2026-12-14T17:22:00.000Z",
+      "updated_at": "2026-12-14T17:22:00.000Z"
+    },
+    {
+      "id": "gnote_lw_secret_carve",
+      "scope": "level",
+      "level_id": "sanctuary",
+      "category": "Gameplay",
+      "note": "Allow secret north alcove passage to open cleanly once knows_secret_wall flag is earned from Mara.",
+      "status": "approved",
+      "created_at": "2026-12-12T16:10:00.000Z",
+      "approved_at": "2026-12-12T17:50:00.000Z",
+      "updated_at": "2026-12-12T17:50:00.000Z",
+      "previous_agent_fixes": [
+        {
+          "summary": "Verified dialogue_conditions_and_secret_wall_carving_work in src/level_data.rs via cargo test.",
+          "addressed_at": "2026-12-12T17:15:00.000Z"
+        }
+      ]
+    }
+  ]
 }

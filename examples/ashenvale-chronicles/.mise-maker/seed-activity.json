@@ -1,0 +1,84 @@
+[
+  {
+    "kind": "verify_run",
+    "actor": {
+      "kind": "agent",
+      "name": "Mise Agent",
+      "transport": "http"
+    },
+    "title": "Ran smoke check and parity audit",
+    "detail": "tsc --noEmit passed \u00b7 3 maps (68 objects) & 25 assets verified",
+    "tabId": "levels",
+    "status": "ok",
+    "relativeMinutesAgo": 12
+  },
+  {
+    "kind": "agent_fix",
+    "actor": {
+      "kind": "agent",
+      "name": "Mise Agent",
+      "transport": "http"
+    },
+    "title": "Proposed options for assets/icons/royal_seal.png",
+    "detail": "Staged 2 32x32 Royal Seal icon candidates for Quest Ledger q_lost_charter",
+    "tabId": "assets",
+    "targetKey": "assets/icons/royal_seal.png",
+    "status": "re-review",
+    "relativeMinutesAgo": 24
+  },
+  {
+    "kind": "agent_fix",
+    "actor": {
+      "kind": "agent",
+      "name": "Mise Agent",
+      "transport": "http"
+    },
+    "title": "Marked dialogue/crypt_warden.json::warden_challenge addressed",
+    "detail": "Tightened Crypt Warden intro and added Pip fire sigil hint",
+    "tabId": "narrative",
+    "targetKey": "dialogue/crypt_warden.json::warden_challenge",
+    "status": "re-review",
+    "relativeMinutesAgo": 38
+  },
+  {
+    "kind": "agent_fix",
+    "actor": {
+      "kind": "agent",
+      "name": "Mise Agent",
+      "transport": "http"
+    },
+    "title": "Marked q_moonleaf_brew addressed",
+    "detail": "Balanced Moonleaf Brew reward in data/quests/quests.json",
+    "tabId": "quest-ledger",
+    "targetKey": "q_moonleaf_brew",
+    "status": "re-review",
+    "relativeMinutesAgo": 55
+  },
+  {
+    "kind": "file_changed",
+    "actor": {
+      "kind": "agent",
+      "name": "Mise Agent",
+      "transport": "http"
+    },
+    "title": "Updated data/tuning/jrpg_balance.json",
+    "detail": "Smoothed Level 2 -> 3 XP threshold to 195",
+    "tabId": "tuning",
+    "targetKey": "tuning/jrpg_balance.json",
+    "status": "ok",
+    "relativeMinutesAgo": 74
+  },
+  {
+    "kind": "capture_added",
+    "actor": {
+      "kind": "human",
+      "name": "Director"
+    },
+    "title": "Captured live game screenshot",
+    "detail": "2026-12-12_23-02/ashenvale_town_20261212.png (ashenvale_town)",
+    "tabId": "captures",
+    "targetKey": "2026-12-12_23-02/ashenvale_town_20261212.png",
+    "status": "ok",
+    "relativeMinutesAgo": 115
+  }
+]

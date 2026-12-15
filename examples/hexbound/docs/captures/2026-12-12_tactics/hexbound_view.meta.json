@@ -63,5 +63,19 @@
       "x": 618,
       "y": 357
     }
-  ]
+  ],
+  "repro": {
+    "seed": 4096,
+    "replay_cmd": "dotnet run --project Hexbound.csproj -- --board bridge_ambush --seed 4096",
+    "state": {
+      "board": "bridge_ambush",
+      "turn": 1,
+      "energy": 4,
+      "deck": [
+        "ember_lance",
+        "iron_aegis",
+        "gale_step"
+      ]
+    }
+  }
 }

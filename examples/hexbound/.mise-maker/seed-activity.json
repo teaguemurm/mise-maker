@@ -1,0 +1,84 @@
+[
+  {
+    "kind": "verify_run",
+    "actor": {
+      "kind": "agent",
+      "name": "Mise Agent",
+      "transport": "http"
+    },
+    "title": "Ran dotnet test and parity audit",
+    "detail": "6 passed, 0 failed \u00b7 Hex/Square boards & generated assets verified",
+    "tabId": "levels",
+    "status": "ok",
+    "relativeMinutesAgo": 15
+  },
+  {
+    "kind": "agent_fix",
+    "actor": {
+      "kind": "agent",
+      "name": "Mise Agent",
+      "transport": "http"
+    },
+    "title": "Proposed options for assets/cards/ember_lance.png",
+    "detail": "Staged Molten Pike & Solar Flare 128x128 card art options",
+    "tabId": "assets",
+    "targetKey": "assets/cards/ember_lance.png",
+    "status": "re-review",
+    "relativeMinutesAgo": 26
+  },
+  {
+    "kind": "agent_fix",
+    "actor": {
+      "kind": "agent",
+      "name": "Mise Agent",
+      "transport": "http"
+    },
+    "title": "Marked assets/audio/card_play.wav addressed",
+    "detail": "Prepared card_play_seed1.wav & card_play_seed2.wav for Contact Sheet audition",
+    "tabId": "assets",
+    "targetKey": "assets/audio/card_play.wav",
+    "status": "re-review",
+    "relativeMinutesAgo": 39
+  },
+  {
+    "kind": "agent_fix",
+    "actor": {
+      "kind": "agent",
+      "name": "Mise Agent",
+      "transport": "http"
+    },
+    "title": "Marked entity::iron_aegis addressed",
+    "detail": "Increased Iron Aegis armor grant to 10 and re-ran 100-seed Monte Carlo sim",
+    "tabId": "simulations",
+    "targetKey": "entity::iron_aegis",
+    "status": "re-review",
+    "relativeMinutesAgo": 52
+  },
+  {
+    "kind": "agent_fix",
+    "actor": {
+      "kind": "agent",
+      "name": "Mise Agent",
+      "transport": "http"
+    },
+    "title": "Marked deck-curve::iron_aegis addressed",
+    "detail": "Updated efficiency curve target to 5.0 block/energy",
+    "tabId": "deck-curve",
+    "targetKey": "iron_aegis",
+    "status": "re-review",
+    "relativeMinutesAgo": 68
+  },
+  {
+    "kind": "mcp_tool",
+    "actor": {
+      "kind": "agent",
+      "name": "Mise Agent",
+      "transport": "http"
+    },
+    "title": "Inspected simulation runs",
+    "detail": "Compared v2_current against baseline_balanced (Ember Lance outlier flagged)",
+    "tabId": "simulations",
+    "status": "ok",
+    "relativeMinutesAgo": 105
+  }
+]

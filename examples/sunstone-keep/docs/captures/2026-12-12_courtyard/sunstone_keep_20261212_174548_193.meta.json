@@ -15,5 +15,18 @@
   "player": {
     "x": -4.5,
     "y": 0.8
+  },
+  "repro": {
+    "seed": "courtyard-3d-01",
+    "url_params": {
+      "scene": "courtyard",
+      "cam": "south_stair"
+    },
+    "replay_cmd": "npm run dev -- --port 5184",
+    "state": {
+      "scene": "courtyard",
+      "coins_collected": 1,
+      "chest_opened": false
+    }
   }
 }

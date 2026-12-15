@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-12T22:04:26.646Z",
+  "updated_at": "2026-12-14T18:30:00.000Z",
   "tool_feedback": "",
   "general_feedback": "",
   "assets": {
@@ -13,29 +13,48 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:05.437Z"
+      "updated_at": "2026-12-12T21:57:05.437Z",
+      "group": "Audio"
     },
     "assets/audio/fire_bolt.wav": {
       "sha256": "95018541a5fe969170c604674c8d94b9ad17fbafd32fb7182aa8f38021574334",
       "modality": "audio",
-      "status": "unreviewed",
-      "tags": [],
+      "status": "re-review",
+      "tags": [
+        "warm-mix"
+      ],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
-      "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:05.437Z"
+      "previous_notes": [
+        {
+          "status": "edit",
+          "tags": [
+            "too-sharp"
+          ],
+          "note": "Soften 4kHz crackle slightly so repeated Fire Bolt casts stay pleasant.",
+          "target_tier": "",
+          "updated_at": "2026-12-13T16:00:00.000Z"
+        }
+      ],
+      "updated_at": "2026-12-14T17:45:00.000Z",
+      "group": "Audio",
+      "agent_fix": {
+        "summary": "Applied -3dB high-shelf rolloff above 3.8kHz on assets/audio/fire_bolt.wav.",
+        "addressed_at": "2026-12-14T17:45:00.000Z"
+      }
     },
     "assets/audio/heal_chime.wav": {
       "sha256": "32f1b877dc94ebd9f8a2e1eb2bc7b2aebf426eb390a763283eceb742e38ce949",
       "modality": "audio",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:05.437Z"
+      "updated_at": "2026-12-12T21:57:05.437Z",
+      "group": "Audio"
     },
     "assets/audio/quest_complete.wav": {
       "sha256": "5e37d64d2ecae48d356948f1e4dad6fb1a292785afba449812a624880ce9a9cd",
@@ -46,7 +65,8 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:05.437Z"
+      "updated_at": "2026-12-12T21:57:05.437Z",
+      "group": "Audio"
     },
     "assets/audio/sword_slash.wav": {
       "sha256": "ed39a9d3483884554967ec152b2367fcb0b24100e5a31d2baa81ab322ac09dd9",
@@ -57,29 +77,32 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:05.437Z"
+      "updated_at": "2026-12-12T21:57:05.437Z",
+      "group": "Audio"
     },
     "assets/audio/town_theme_loop.wav": {
       "sha256": "240ba5c9e7ff771d5f790ad94aa875216a2fa6e43cca1e202d0fe82170ccc77c",
       "modality": "audio",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:05.437Z"
+      "updated_at": "2026-12-12T21:57:05.437Z",
+      "group": "Audio"
     },
     "assets/icons/crypt_key.png": {
       "sha256": "ddea526be1088101299dfc1a5fe325ba219f523ebef6adbd84d90ecf85d3bf71",
       "modality": "visual",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:05.437Z"
+      "updated_at": "2026-12-12T21:57:05.437Z",
+      "group": "RPG Icons"
     },
     "assets/icons/ether_blue.png": {
       "sha256": "7de9aae6a3d0283e2e5e5534606abcd879a758085fcad1c3913661fb66f3b471",
@@ -90,7 +113,8 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:05.437Z"
+      "updated_at": "2026-12-12T21:57:05.437Z",
+      "group": "RPG Icons"
     },
     "assets/icons/fire_sigil.png": {
       "sha256": "7e2aa445336071f866da2048872471cb5743e8177af124d961481826ece4b07d",
@@ -101,7 +125,8 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:05.437Z"
+      "updated_at": "2026-12-12T21:57:05.437Z",
+      "group": "RPG Icons"
     },
     "assets/icons/iron_blade.png": {
       "sha256": "ab7676b105b465bd348245f591eb87a1f14b118310845ca6250f649811b9d437",
@@ -112,18 +137,20 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:05.437Z"
+      "updated_at": "2026-12-12T21:57:05.437Z",
+      "group": "RPG Icons"
     },
     "assets/icons/moonleaf_herb.png": {
       "sha256": "b3e861f54fbcb95a2c94d1db0cdcfe8c48041a8070d292c42fef1a2bbcd76536",
       "modality": "visual",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:05.437Z"
+      "updated_at": "2026-12-12T21:57:05.437Z",
+      "group": "RPG Icons"
     },
     "assets/icons/potion_red.png": {
       "sha256": "eade9d1a2f5f59d3bc70e71b5fde701478c28d5691ba5c5337f0ecd9f8e826cd",
@@ -134,18 +161,22 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:05.437Z"
+      "updated_at": "2026-12-12T21:57:05.437Z",
+      "group": "RPG Icons"
     },
     "assets/portraits/aria.png": {
       "sha256": "1917dad6fda885806216ef7feb96983fd94dff0d99f8425ad3a0a8e5ddcba8fb",
       "modality": "visual",
-      "status": "unreviewed",
-      "tags": [],
+      "status": "approved",
+      "tags": [
+        "expressive"
+      ],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:05.437Z"
+      "updated_at": "2026-12-12T21:57:05.437Z",
+      "group": "Party Portraits"
     },
     "assets/portraits/blacksmith_orin.png": {
       "sha256": "e8086e5123d141cb4f9c00f650d31b5d652cff1fcec17048c0dffd44abd03b28",
@@ -156,7 +187,8 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:05.437Z"
+      "updated_at": "2026-12-12T21:57:05.437Z",
+      "group": "NPC Portraits"
     },
     "assets/portraits/herbalist_mira.png": {
       "sha256": "88b9d7386dccb73f29167947954e47f166771c3e679f051c443549d02d510891",
@@ -167,18 +199,22 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:05.437Z"
+      "updated_at": "2026-12-12T21:57:05.437Z",
+      "group": "NPC Portraits"
     },
     "assets/portraits/kael.png": {
       "sha256": "1ee9dc5751950fe31bd61057dab1a3f4929d28087761999487f70c1b7408928b",
       "modality": "visual",
-      "status": "unreviewed",
-      "tags": [],
+      "status": "approved",
+      "tags": [
+        "heroic"
+      ],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:05.437Z"
+      "updated_at": "2026-12-12T21:57:05.437Z",
+      "group": "Party Portraits"
     },
     "assets/portraits/mayor_rowan.png": {
       "sha256": "7292d6becd3c7a51225e6b735fa2036d13e7424b9528ac9ea1798f55de9124bf",
@@ -189,18 +225,20 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:21.876Z"
+      "updated_at": "2026-12-12T21:57:21.876Z",
+      "group": "NPC Portraits"
     },
     "assets/portraits/pip.png": {
       "sha256": "9ad0712181f97d22c4f224b46023cb07cbfca8a1119d1f5543fcee124d6580af",
       "modality": "visual",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:05.437Z"
+      "updated_at": "2026-12-12T21:57:05.437Z",
+      "group": "Party Portraits"
     },
     "assets/sprites/enemies_sheet.png": {
       "sha256": "1fa63a790ae34473b6019c35553246855fc5c6cc4483dc935009b2d697a6fc01",
@@ -211,7 +249,8 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:05.437Z"
+      "updated_at": "2026-12-12T21:57:05.437Z",
+      "group": "NPC Portraits"
     },
     "assets/sprites/hero_sheet.png": {
       "sha256": "d8ab4d6339c0223f53e47e2ebad80420c3aca571294fe3ce038fb3c1f7f6b4b3",
@@ -222,7 +261,8 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:05.437Z"
+      "updated_at": "2026-12-12T21:57:05.437Z",
+      "group": "Party Portraits"
     },
     "assets/textures/ashenvale_relic_icon.png": {
       "sha256": "33a9565583248c62f86eec3d31ea0b6b6ee905295c06bfcdf5aa4f4d2b6458b7",
@@ -233,7 +273,8 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:56.817Z"
+      "updated_at": "2026-12-12T21:57:56.817Z",
+      "group": "RPG Icons"
     },
     "assets/tiles/crypt_stone.png": {
       "sha256": "b12e5f33432f37f7588dd933bf4978a3a91142a083ea74754ea5c6f91a7bee88",
@@ -244,7 +285,8 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:05.437Z"
+      "updated_at": "2026-12-12T21:57:05.437Z",
+      "group": "World Tiles"
     },
     "assets/tiles/fountain_water.png": {
       "sha256": "42d019dcb7a2460b4697b54bf11de2569f8225b0ee8d3359404c2ffaa8032b39",
@@ -255,42 +297,248 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:05.437Z"
+      "updated_at": "2026-12-12T21:57:05.437Z",
+      "group": "World Tiles"
     },
     "assets/tiles/meadow_grass.png": {
       "sha256": "37d2a33d25d9ffab3bd8d25d4cfd9ab78d7eb36337d7eb5599c3dfa0d1af4a26",
       "modality": "visual",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:05.437Z"
+      "updated_at": "2026-12-12T21:57:05.437Z",
+      "group": "World Tiles"
     },
     "assets/tiles/town_cobble.png": {
       "sha256": "cf61d26a187c4f4bad7d149d496abad4213e8840212464346fe2df06c97f3f4e",
       "modality": "visual",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-12T21:57:05.437Z"
+      "updated_at": "2026-12-12T21:57:05.437Z",
+      "group": "World Tiles"
+    },
+    "assets/icons/royal_seal.png": {
+      "sha256": "",
+      "modality": "visual",
+      "status": "re-review",
+      "tags": [
+        "quest-item"
+      ],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-14T18:10:00.000Z",
+      "group": "RPG Icons",
+      "proposal": {
+        "summary": "Two 32x32 Royal Seal icon directions to resolve missing_royal_seal in q_lost_charter.",
+        "proposed_at": "2026-12-14T18:10:00.000Z",
+        "options": [
+          {
+            "candidateRel": "icons/royal_seal_seed1.png",
+            "label": "Crimson Wax & Gold Crown",
+            "note": "Warm crimson seal matching Mayor Rowan's cloak palette.",
+            "source": "Generated 32x32 pixel pass"
+          },
+          {
+            "candidateRel": "icons/royal_seal_seed2.png",
+            "label": "Sapphire Signet Ring",
+            "note": "Cool silver-and-sapphire crest contrasting against town cobble.",
+            "source": "Generated 32x32 pixel pass"
+          }
+        ]
+      },
+      "agent_fix": {
+        "summary": "Staged 2 candidate icons (royal_seal_seed1.png & royal_seal_seed2.png) for the Lost Charter quest item.",
+        "addressed_at": "2026-12-14T18:10:00.000Z"
+      }
     }
   },
-  "animation_reviews": {},
-  "level_pins": [],
-  "level_entity_reviews": {},
-  "level_general_feedback": {},
+  "animation_reviews": {
+    "hero::walk_south": {
+      "status": "approved",
+      "tags": [
+        "smooth"
+      ],
+      "note": "4-frame cape sway reads cleanly at 8 FPS.",
+      "updated_at": "2026-12-14T14:20:00.000Z"
+    }
+  },
+  "level_pins": [
+    {
+      "id": "pin_ash_meadow_signpost",
+      "level": "scenes/sunlit_meadow.json",
+      "room_id": "sunlit_meadow",
+      "x": 620,
+      "y": 410,
+      "elevation": 0,
+      "status": "open",
+      "category": "signposting",
+      "note": "Place a mossy trail marker here pointing south toward Sunken Crypt.",
+      "updated_at": "2026-12-14T17:15:00.000Z"
+    },
+    {
+      "id": "pin_ash_town_fountain",
+      "level": "scenes/ashenvale_town.json",
+      "room_id": "ashenvale_town",
+      "x": 640,
+      "y": 464,
+      "elevation": 0,
+      "status": "open",
+      "category": "visual",
+      "note": "Center Town Fountain collision box to match the cobblestone basin.",
+      "updated_at": "2026-12-14T18:02:00.000Z",
+      "agent_fix": {
+        "summary": "Aligned town_fountain collider and water tile bounds in data/scenes/ashenvale_town.json.",
+        "addressed_at": "2026-12-14T18:02:00.000Z"
+      }
+    }
+  ],
+  "level_entity_reviews": {
+    "ashenvale_town::mayor_rowan": {
+      "status": "edit",
+      "tags": [
+        "dialogue"
+      ],
+      "note": "Give Mayor Rowan a brief idle turn animation when Kael approaches within 64px.",
+      "updated_at": "2026-12-14T17:18:00.000Z"
+    }
+  },
+  "level_general_feedback": {
+    "ashenvale_town": "Town square spacing feels cozy and readable; NPC patrols stay clear of the fountain."
+  },
   "combat_reviews": {},
-  "capture_reviews": {},
-  "data_reviews": {},
+  "capture_reviews": {
+    "2026-12-12_23-02/ashenvale_town_20261212.png": {
+      "status": "edit",
+      "tags": [],
+      "note": "",
+      "annotations": [
+        {
+          "id": "cann_ash_fountain_crop",
+          "label": "#1",
+          "crop": {
+            "x": 0.22,
+            "y": 0.45,
+            "w": 0.3,
+            "h": 0.35
+          },
+          "crop_image": "_crops/crop_town_fountain.png",
+          "category": "visual",
+          "tags": [
+            "alignment"
+          ],
+          "note": "Nudge player spawn 16px south of the fountain rim so shadows don't overlap the basin edge.",
+          "status": "open",
+          "world_pos": {
+            "x": 372,
+            "y": 604
+          },
+          "nearby_entities": [
+            "kael",
+            "town_fountain"
+          ],
+          "updated_at": "2026-12-14T18:00:00.000Z",
+          "agent_fix": {
+            "summary": "Moved Kael's town spawn to (372, 620) in data/scenes/ashenvale_town.json.",
+            "verification_capture": "2026-12-12_23-02/ashenvale_town_20261212.png",
+            "addressed_at": "2026-12-14T18:00:00.000Z"
+          }
+        }
+      ],
+      "updated_at": "2026-12-14T18:00:00.000Z"
+    },
+    "2026-12-12_23-02/ashenvale_meadow_20261212.png": {
+      "status": "edit",
+      "tags": [
+        "encounter"
+      ],
+      "note": "Check enemy patrol visibility in Sunlit Meadow.",
+      "annotations": [
+        {
+          "id": "cann_ash_meadow_crop",
+          "label": "#1",
+          "crop": {
+            "x": 0.48,
+            "y": 0.35,
+            "w": 0.28,
+            "h": 0.32
+          },
+          "crop_image": "_crops/crop_meadow_encounter.png",
+          "category": "gameplay",
+          "tags": [
+            "pacing"
+          ],
+          "note": "Give slimes a subtle grass shadow circle so they pop against meadow_grass tiles.",
+          "status": "open",
+          "world_pos": {
+            "x": 740,
+            "y": 390
+          },
+          "nearby_entities": [
+            "meadow_slime_1"
+          ],
+          "updated_at": "2026-12-14T17:35:00.000Z"
+        }
+      ],
+      "updated_at": "2026-12-14T17:35:00.000Z"
+    }
+  },
+  "data_reviews": {
+    "tuning/jrpg_balance.json": {
+      "status": "re-review",
+      "tags": [
+        "xp-curve"
+      ],
+      "note": "",
+      "updated_at": "2026-12-14T18:04:00.000Z",
+      "agent_fix": {
+        "summary": "Smoothed Level 2 -> 3 XP threshold from 240 to 195 so meadow encounters pace naturally.",
+        "addressed_at": "2026-12-14T18:04:00.000Z"
+      }
+    }
+  },
   "design_reviews": {},
   "simulation_reviews": {},
-  "narrative_reviews": {},
-  "perf_reviews": {},
+  "narrative_reviews": {
+    "dialogue/crypt_warden.json::warden_challenge": {
+      "status": "re-review",
+      "tags": [
+        "tone"
+      ],
+      "note": "",
+      "updated_at": "2026-12-14T18:06:00.000Z",
+      "agent_fix": {
+        "summary": "Tightened the Crypt Warden's opening challenge lines and added a lore hint for Pip's fire sigil.",
+        "addressed_at": "2026-12-14T18:06:00.000Z"
+      }
+    },
+    "dialogue/town_square.json::mira_start": {
+      "status": "approved",
+      "tags": [
+        "clear-hook"
+      ],
+      "note": "Quest hook for Moonleaf Brew introduces herb gathering cleanly.",
+      "updated_at": "2026-12-14T14:40:00.000Z"
+    }
+  },
+  "perf_reviews": {
+    "20261212_1830_tile_culling.json": {
+      "status": "approved",
+      "tags": [
+        "60fps"
+      ],
+      "note": "Viewport tile culling eliminated both frame hitches and cut draw calls nearly in half.",
+      "updated_at": "2026-12-14T16:40:00.000Z"
+    }
+  },
   "custom_reviews": {
     "quest-ledger": {
       "q_lost_charter": {
@@ -298,9 +546,78 @@
         "tags": [
           "broken-ref"
         ],
-        "note": "Demo showcase audit: replace missing_royal_seal with sunsteel_mail or create a royal_seal item.",
+        "note": "Demo showcase audit: replace missing_royal_seal with sunsteel_mail or approve the staged royal_seal.png proposal.",
         "updated_at": "2026-12-12T22:17:09.849Z"
+      },
+      "q_moonleaf_brew": {
+        "status": "re-review",
+        "tags": [
+          "reward-balance"
+        ],
+        "note": "",
+        "updated_at": "2026-12-14T18:07:00.000Z",
+        "agent_fix": {
+          "summary": "Balanced Moonleaf Brew reward to 2x Potion + 80g and linked herb drop count in data/quests/quests.json.",
+          "addressed_at": "2026-12-14T18:07:00.000Z"
+        }
       }
     }
-  }
+  },
+  "last_verify": {
+    "ok": true,
+    "command": "npm run typecheck",
+    "exit_code": 0,
+    "duration_ms": 1680,
+    "summary": "tsc --noEmit passed (0 errors) \u00b7 [Parity Audit] 3 maps (68 objects) & 25 assets verified.",
+    "ran_at": "2026-12-14T18:20:00.000Z"
+  },
+  "general_notes": [
+    {
+      "id": "gnote_ash_minimap_banner",
+      "scope": "game",
+      "category": "UI / HUD",
+      "note": "Show current region subtitle ('Ashenvale Town \u00b7 Day') briefly when entering a new map.",
+      "status": "re-review",
+      "created_at": "2026-12-14T15:30:00.000Z",
+      "updated_at": "2026-12-14T17:55:00.000Z",
+      "agent_fix": {
+        "summary": "Added a 2.2s fade-in area banner on scene transitions in src/main.ts using each scene's name.",
+        "addressed_at": "2026-12-14T17:55:00.000Z"
+      }
+    },
+    {
+      "id": "gnote_ash_crypt_torch",
+      "scope": "level",
+      "level_id": "sunken_crypt",
+      "category": "Visual",
+      "note": "Boost warm brazier flicker radius near the Sunken Crypt entrance so the doorway doesn't feel flat.",
+      "status": "open",
+      "created_at": "2026-12-14T17:20:00.000Z",
+      "updated_at": "2026-12-14T17:20:00.000Z"
+    },
+    {
+      "id": "gnote_ash_turn_order",
+      "scope": "game",
+      "category": "Gameplay",
+      "note": "Highlight the active party member portrait in battle so Aria's heal turns are unmistakable.",
+      "status": "approved",
+      "created_at": "2026-12-13T10:15:00.000Z",
+      "approved_at": "2026-12-13T13:10:00.000Z",
+      "updated_at": "2026-12-13T13:10:00.000Z",
+      "previous_agent_fixes": [
+        {
+          "summary": "Added Canary Gold turn-indicator ring around active battle portraits in src/main.ts.",
+          "addressed_at": "2026-12-13T11:45:00.000Z"
+        }
+      ],
+      "replies": [
+        {
+          "id": "rep_ash_turn_1",
+          "author": "human",
+          "text": "Reads clearly even during fast battle animations.",
+          "at": "2026-12-13T13:09:00.000Z"
+        }
+      ]
+    }
+  ]
 }

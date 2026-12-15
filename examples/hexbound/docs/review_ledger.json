@@ -1,32 +1,66 @@
 {
   "version": 1,
-  "updated_at": "2026-12-12T12:15:58.309Z",
+  "updated_at": "2026-12-14T18:30:00.000Z",
   "tool_feedback": "",
   "general_feedback": "",
   "assets": {
     "assets/audio/attack_hit.wav": {
       "sha256": "26911af5d2ea4121d7c93c5333c82e65d8fe6f0536094caca724fd09e0d84e14",
       "modality": "audio",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00"
+      "updated_at": "2026-12-10T13:48:42+00:00",
+      "group": "Audio"
     },
     "assets/audio/card_play.wav": {
       "sha256": "9a7d20b4598a382cadb1c1481c5650223d0924ec7ba952d6645df0f20ee3b865",
       "modality": "audio",
-      "status": "edit",
+      "status": "re-review",
       "tags": [
         "pitch-check"
       ],
-      "note": "Audition card_play_seed1 vs card_play_seed2 in staging — seed1 has a snappier attack transient.",
+      "note": "",
       "target_tier": "tier1-dsp",
       "winner_candidate": "card_play_seed1.wav",
-      "previous_notes": [],
-      "updated_at": "2026-04-02T10:12:00.000Z"
+      "previous_notes": [
+        {
+          "status": "edit",
+          "tags": [
+            "pitch-check"
+          ],
+          "note": "Audition card_play_seed1 vs card_play_seed2 in staging \u2014 seed1 has a snappier attack transient.",
+          "target_tier": "tier1-dsp",
+          "updated_at": "2026-04-02T10:12:00.000Z"
+        }
+      ],
+      "updated_at": "2026-12-14T18:11:00.000Z",
+      "group": "Audio",
+      "proposal": {
+        "summary": "Compare two DSP-shaped card draw/play SFX options in staging.",
+        "proposed_at": "2026-12-14T18:11:00.000Z",
+        "options": [
+          {
+            "candidateRel": "card_play_seed1.wav",
+            "label": "Option 1 \u00b7 Snappy Parchment",
+            "note": "Crisp transient peak suited for rapid card combos.",
+            "source": "Generated DSP \u00b7 seed 1"
+          },
+          {
+            "candidateRel": "card_play_seed2.wav",
+            "label": "Option 2 \u00b7 Heavy Sigil",
+            "note": "Deeper resonant thud for high-cost spells.",
+            "source": "Generated DSP \u00b7 seed 2"
+          }
+        ]
+      },
+      "agent_fix": {
+        "summary": "Staged card_play_seed1.wav & card_play_seed2.wav for Contact Sheet audio audition.",
+        "addressed_at": "2026-12-14T18:11:00.000Z"
+      }
     },
     "assets/audio/hex_move.wav": {
       "sha256": "0ec449c12f958c823bdba2d29ed61be1012011cc03ae8ca7752b49c2dd10cb13",
@@ -37,29 +71,56 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00"
+      "updated_at": "2026-12-10T13:48:42+00:00",
+      "group": "Audio"
     },
     "assets/cards/ember_lance.png": {
       "sha256": "3fa66a05f6e1bfad0d75324504a755f85a378704769918d04134fd24db8f8634",
       "modality": "visual",
-      "status": "unreviewed",
-      "tags": [],
+      "status": "re-review",
+      "tags": [
+        "card-art"
+      ],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00"
+      "updated_at": "2026-12-14T18:09:00.000Z",
+      "group": "Cards",
+      "proposal": {
+        "summary": "Two 128x128 card art iterations for Ember Lance (Molten Pike vs. Solar Flare) ready to compare.",
+        "proposed_at": "2026-12-14T18:09:00.000Z",
+        "options": [
+          {
+            "candidateRel": "ember_lance_seed1.png",
+            "label": "Option 1 \u00b7 Molten Pike",
+            "note": "Diagonal spear beam with high dark-frame contrast at card-hand scale.",
+            "source": "Generated \u00b7 seed 101"
+          },
+          {
+            "candidateRel": "ember_lance_seed2.png",
+            "label": "Option 2 \u00b7 Solar Flare",
+            "note": "Cruciform lance emblem with warm gold core.",
+            "source": "Generated \u00b7 seed 202"
+          }
+        ]
+      },
+      "agent_fix": {
+        "summary": "Proposed 2 high-contrast 128x128 card art options in assets/_staging/ for Ember Lance.",
+        "addressed_at": "2026-12-14T18:09:00.000Z"
+      }
     },
     "assets/cards/gale_step.png": {
       "sha256": "c5647a75930c23ea6f8db84a4c5c4130084a56feb227d589c0ad1b0f677898e8",
       "modality": "visual",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00"
+      "updated_at": "2026-12-10T13:48:42+00:00",
+      "group": "Cards"
     },
     "assets/cards/iron_aegis.png": {
       "sha256": "238de456cfa4ff3e87d95d34ee12969adcff55ee399049c552cb6d6eb468c169",
@@ -70,18 +131,20 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00"
+      "updated_at": "2026-12-10T13:48:42+00:00",
+      "group": "Cards"
     },
     "assets/textures/hex_stone.png": {
       "sha256": "d1cf298a3a18d432a70aa626d95af64ba7e14f81b95decfada6454c45f5b9ca7",
       "modality": "visual",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00"
+      "updated_at": "2026-12-10T13:48:42+00:00",
+      "group": "Environment"
     },
     "assets/units/arcanist.png": {
       "sha256": "9474fb4ee404709a55038b9f5d1537158dc34c5d65695382843ca18bbc80971a",
@@ -92,29 +155,34 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00"
+      "updated_at": "2026-12-10T13:48:42+00:00",
+      "group": "Units"
     },
     "assets/units/skirmisher.png": {
       "sha256": "44f7b746a88ba7ad4bd93b91965b35b65552484fda698e4a5579c00d07fb85ff",
       "modality": "visual",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00"
+      "updated_at": "2026-12-10T13:48:42+00:00",
+      "group": "Units"
     },
     "assets/units/vanguard.png": {
       "sha256": "249ddc79d91f4c967a796128b44847449d006344a08fe3f03537aeb9ee6f6d0a",
       "modality": "visual",
-      "status": "unreviewed",
-      "tags": [],
+      "status": "approved",
+      "tags": [
+        "readable"
+      ],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00"
+      "updated_at": "2026-12-10T13:48:42+00:00",
+      "group": "Units"
     },
     "staging/card_play_seed1": {
       "sha256": "b567c4b419f841bc64a8793d5d812820b71ac63ccb6f68cc03da05dc6479ec0d",
@@ -150,22 +218,109 @@
       "elevation": 0,
       "status": "open",
       "category": "balance",
-      "note": "Stone Bridge (+2 Def) is the only crossing — test adding a fordable shallow hex at (4, 5).",
+      "note": "Stone Bridge (+2 Def) is the only crossing \u2014 test adding a fordable shallow hex at (4, 5).",
       "updated_at": "2026-04-02T10:13:00.000Z"
     }
   ],
-  "level_entity_reviews": {},
-  "level_general_feedback": {},
+  "level_entity_reviews": {
+    "bridge_ambush::e_halberd": {
+      "status": "edit",
+      "tags": [
+        "threat-zone"
+      ],
+      "note": "Highlight enemy Halberdier's 2-hex spear reach on hover so players don't walk into first-strike.",
+      "updated_at": "2026-12-14T17:34:00.000Z"
+    }
+  },
+  "level_general_feedback": {
+    "bridge_ambush": "Single bridge choke makes vanguard positioning tense; test a shallow ford hex next."
+  },
   "combat_reviews": {},
-  "capture_reviews": {},
+  "capture_reviews": {
+    "2026-12-12_tactics/hexbound_view.png": {
+      "status": "edit",
+      "tags": [
+        "tactical-hud"
+      ],
+      "note": "Inspect bridge choke hex readability and enemy spear threat indicators.",
+      "annotations": [
+        {
+          "id": "cann_hex_bridge_choke",
+          "label": "#1",
+          "crop": {
+            "x": 0.34,
+            "y": 0.28,
+            "w": 0.28,
+            "h": 0.3
+          },
+          "crop_image": "_crops/crop_bridge_choke.png",
+          "category": "visual",
+          "tags": [
+            "contrast"
+          ],
+          "note": "Brighten bridge stone tile rim so the +2 Def choke hex stands out from water hexes.",
+          "status": "open",
+          "world_pos": {
+            "x": 450,
+            "y": 300
+          },
+          "nearby_entities": [
+            "p_vanguard",
+            "e_halberd"
+          ],
+          "updated_at": "2026-12-14T18:07:00.000Z",
+          "agent_fix": {
+            "summary": "Boosted bridge tile highlight outline alpha to 0.85 in src/HexboundGame.cs.",
+            "verification_capture": "2026-12-12_tactics/hexbound_view.png",
+            "addressed_at": "2026-12-14T18:07:00.000Z"
+          }
+        },
+        {
+          "id": "cann_hex_enemy_formation",
+          "label": "#2",
+          "crop": {
+            "x": 0.45,
+            "y": 0.26,
+            "w": 0.26,
+            "h": 0.32
+          },
+          "crop_image": "_crops/crop_enemy_formation.png",
+          "category": "ui",
+          "tags": [
+            "telegraph"
+          ],
+          "note": "Show enemy crossbow range arc overlay when hovering e_crossbow.",
+          "status": "open",
+          "world_pos": {
+            "x": 618,
+            "y": 243
+          },
+          "nearby_entities": [
+            "e_crossbow",
+            "e_halberd"
+          ],
+          "updated_at": "2026-12-14T17:44:00.000Z"
+        }
+      ],
+      "updated_at": "2026-12-14T18:07:00.000Z"
+    }
+  },
   "data_reviews": {
     "cards.json::ember_lance": {
       "status": "edit",
       "tags": [
         "overpowered"
       ],
-      "note": "Ember Lance at cost 1 / power 15 is 2.4x above curve — try cost 2 / power 12 and re-run simulations.",
+      "note": "Ember Lance at cost 1 / power 15 is 2.4x above curve \u2014 try cost 2 / power 12 and re-run simulations.",
       "updated_at": "2026-04-02T10:14:00.000Z"
+    },
+    "rules.toml": {
+      "status": "approved",
+      "tags": [
+        "toml-config"
+      ],
+      "note": "Base energy per turn (4) and hand size (5) match tactical pacing targets.",
+      "updated_at": "2026-12-14T14:45:00.000Z"
     }
   },
   "design_reviews": {},
@@ -177,6 +332,26 @@
       ],
       "note": "Pyre school dominates all matchups in v2_current because Ember Lance jumped to 15 pwr/energy.",
       "updated_at": "2026-04-02T10:14:30.000Z"
+    },
+    "entity::iron_aegis": {
+      "status": "re-review",
+      "tags": [
+        "block-value"
+      ],
+      "note": "",
+      "updated_at": "2026-12-14T18:05:00.000Z",
+      "agent_fix": {
+        "summary": "Increased Iron Aegis armor grant from 8 to 10 in v2_current and re-ran 100-seed Monte Carlo sim.",
+        "addressed_at": "2026-12-14T18:05:00.000Z"
+      }
+    },
+    "entity::gale_step": {
+      "status": "approved",
+      "tags": [
+        "mobility"
+      ],
+      "note": "Win-rate delta (+1.2%) sits squarely inside healthy 48-54% band.",
+      "updated_at": "2026-12-14T15:00:00.000Z"
     }
   },
   "narrative_reviews": {},
@@ -191,7 +366,67 @@
         ],
         "note": "Raise cost to 2 or trim power to 10 in data/cards.json.",
         "updated_at": "2026-04-02T10:15:00.000Z"
+      },
+      "iron_aegis": {
+        "status": "re-review",
+        "tags": [
+          "curve-fit"
+        ],
+        "note": "",
+        "updated_at": "2026-12-14T18:06:00.000Z",
+        "agent_fix": {
+          "summary": "Updated Iron Aegis block efficiency to 5.0/energy to anchor 2-cost defensive turns.",
+          "addressed_at": "2026-12-14T18:06:00.000Z"
+        }
       }
     }
-  }
+  },
+  "last_verify": {
+    "ok": true,
+    "command": "dotnet test tests/Hexbound.Tests.csproj",
+    "exit_code": 0,
+    "duration_ms": 2840,
+    "summary": "Passed! - Failed: 0, Passed: 6, Skipped: 0 \u00b7 [Parity Audit] Hex/Square boards & generated assets verified.",
+    "ran_at": "2026-12-14T18:16:00.000Z"
+  },
+  "general_notes": [
+    {
+      "id": "gnote_hex_tile_hover",
+      "scope": "game",
+      "category": "UI / HUD",
+      "note": "Display defense modifier (+2 Def) directly inside the hovered bridge hex tooltip.",
+      "status": "re-review",
+      "created_at": "2026-12-14T15:50:00.000Z",
+      "updated_at": "2026-12-14T18:02:00.000Z",
+      "agent_fix": {
+        "summary": "Rendered terrain defense pill inside the hex hover HUD in src/HexboundGame.cs.",
+        "addressed_at": "2026-12-14T18:02:00.000Z"
+      }
+    },
+    {
+      "id": "gnote_hex_undo_move",
+      "scope": "game",
+      "category": "Gameplay",
+      "note": "Allow right-click to cancel a queued unit move before committing an attack card.",
+      "status": "open",
+      "created_at": "2026-12-14T17:28:00.000Z",
+      "updated_at": "2026-12-14T17:28:00.000Z"
+    },
+    {
+      "id": "gnote_hex_energy_pips",
+      "scope": "game",
+      "category": "UI / HUD",
+      "note": "Preview energy pip deduction when hovering an expensive card like Iron Aegis.",
+      "status": "approved",
+      "created_at": "2026-12-13T09:30:00.000Z",
+      "approved_at": "2026-12-13T12:15:00.000Z",
+      "updated_at": "2026-12-13T12:15:00.000Z",
+      "previous_agent_fixes": [
+        {
+          "summary": "Added pulsing gold cost preview on active energy pips in src/HexboundGame.cs.",
+          "addressed_at": "2026-12-13T11:00:00.000Z"
+        }
+      ]
+    }
+  ]
 }

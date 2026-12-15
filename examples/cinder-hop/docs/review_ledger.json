@@ -1,16 +1,55 @@
 {
   "version": 1,
-  "updated_at": "2026-12-14T16:19:00.130Z",
+  "updated_at": "2026-12-14T18:30:00.000Z",
   "tool_feedback": "",
   "general_feedback": "",
   "general_notes": [
     {
-      "id": "gnote_mxnh9dia_6dea",
+      "id": "gnote_cinder_dash_buffer",
+      "scope": "game",
+      "category": "Game Feel",
+      "note": "Queue dash inputs pressed in the final 90ms of a melee recovery so follow-up dodges never feel dropped.",
+      "status": "re-review",
+      "created_at": "2026-12-14T16:10:00.000Z",
+      "updated_at": "2026-12-14T18:05:00.000Z",
+      "agent_fix": {
+        "summary": "Added a 90ms dash input buffer in src/main.ts and tightened light_slash_1 cancel window check.",
+        "addressed_at": "2026-12-14T18:05:00.000Z"
+      }
+    },
+    {
+      "id": "gnote_cinder_shrine_beacon",
+      "scope": "level",
+      "level_id": "stage_01",
+      "category": "Visual",
+      "note": "Add an upward ember spark pulse on Cinder Shrine when the player gets within 180px so the goal reads cleanly.",
+      "status": "open",
+      "created_at": "2026-12-14T17:45:00.000Z",
+      "updated_at": "2026-12-14T17:45:00.000Z"
+    },
+    {
+      "id": "gnote_cinder_coyote_time",
       "scope": "game",
       "category": "Gameplay",
-      "note": "Constant laser clicking from enemies is annoying. Doesn't need a sound effect",
-      "status": "open",
-      "updated_at": "2026-12-14T16:19:00.130Z"
+      "note": "Slightly increase coyote time from 90ms to 110ms for Stage 01 cliff jumps.",
+      "status": "approved",
+      "created_at": "2026-12-13T11:20:00.000Z",
+      "approved_at": "2026-12-13T14:05:00.000Z",
+      "updated_at": "2026-12-13T14:05:00.000Z",
+      "previous_agent_fixes": [
+        {
+          "summary": "Updated coyote_time_ms to 110 in data/movement.json and verified jump arc in Action & Feel Lab.",
+          "addressed_at": "2026-12-13T12:40:00.000Z"
+        }
+      ],
+      "replies": [
+        {
+          "id": "rep_cinder_coyote_1",
+          "author": "human",
+          "text": "Tested across all three spike gaps \u2014 feels spot on now.",
+          "at": "2026-12-13T14:04:00.000Z"
+        }
+      ]
     }
   ],
   "assets": {
@@ -30,67 +69,110 @@
         "sample_rate": 44100,
         "channels": 2,
         "peak_db": null
-      }
+      },
+      "group": "Combat Audio"
     },
     "assets/audio/jump.ogg": {
       "sha256": "c60069ed7108678dd6a1306404d168a93cc2575cda37b06add9dd6c4d46352a3",
       "modality": "audio",
-      "status": "edit",
+      "status": "re-review",
       "tags": [
         "too-bright"
       ],
-      "note": "Compare jump_seed1 and jump_seed2 in staging — jump_seed1 feels punchier at 1.12x pitch.",
+      "note": "",
       "target_tier": "tier0-opensource",
       "winner_candidate": "jump_seed1.ogg",
-      "previous_notes": [],
-      "updated_at": "2026-04-01T14:38:00.000Z",
+      "previous_notes": [
+        {
+          "status": "edit",
+          "tags": [
+            "too-bright"
+          ],
+          "note": "Compare jump_seed1 and jump_seed2 in staging \u2014 jump_seed1 feels punchier at 1.12x pitch.",
+          "target_tier": "tier0-opensource",
+          "updated_at": "2026-04-01T14:38:00.000Z"
+        }
+      ],
+      "updated_at": "2026-12-14T18:08:00.000Z",
       "cached_meta": {
         "size_bytes": 6733,
         "duration_sec": 0.47,
         "sample_rate": 44100,
         "channels": 2,
         "peak_db": null
+      },
+      "group": "Combat Audio",
+      "proposal": {
+        "summary": "Audition two CC0 jump SFX passes (Crisp Thump vs. Airy Hop) in Contact Sheet or Focus view.",
+        "proposed_at": "2026-12-14T18:08:00.000Z",
+        "options": [
+          {
+            "candidateRel": "jump_seed1.ogg",
+            "label": "Option 1 \u00b7 Crisp Thump (1.12x)",
+            "note": "Tighter low-mid transient that cuts cleanly under melee SFX.",
+            "source": "Kenney CC0 \u00b7 pitch +12%"
+          },
+          {
+            "candidateRel": "jump_seed2.ogg",
+            "label": "Option 2 \u00b7 Airy Spring",
+            "note": "Longer upward sweep with softer attack.",
+            "source": "Kenney CC0 \u00b7 formant lift"
+          }
+        ]
+      },
+      "agent_fix": {
+        "summary": "Prepared 2 CC0 staging variants (jump_seed1.ogg and jump_seed2.ogg) for side-by-side waveform audition.",
+        "addressed_at": "2026-12-14T18:08:00.000Z"
       }
     },
     "assets/audio/slash.ogg": {
       "sha256": "276403e72c3b71c47bc24db3083970c23f8e5551ffa78f436f83483c56f3f0bb",
       "modality": "audio",
-      "status": "unreviewed",
-      "tags": [],
+      "status": "approved",
+      "tags": [
+        "punchy"
+      ],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00",
+      "updated_at": "2026-12-14T15:10:00.000Z",
       "cached_meta": {
         "size_bytes": 11134,
         "duration_sec": 0.4,
         "sample_rate": 48000,
         "channels": 2,
         "peak_db": null
-      }
+      },
+      "group": "Combat Audio"
     },
     "assets/sprites/hero_sheet.png": {
       "sha256": "c5b75d242373086df7d65076506abfa238385bf075b5169f5c63b60e5f2e698a",
       "modality": "visual",
-      "status": "unreviewed",
-      "tags": [],
-      "note": "",
+      "status": "approved",
+      "tags": [
+        "crisp-silhouette"
+      ],
+      "note": "Clean 24x24 silhouette against stone tiles.",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00"
+      "updated_at": "2026-12-14T15:00:00.000Z",
+      "group": "Platformer Core"
     },
     "assets/sprites/knight_sheet.png": {
       "sha256": "809a7884f11cd75657d2aad92aa20b38862cc41afb08cb762ddf0254648a234a",
       "modality": "visual",
-      "status": "unreviewed",
-      "tags": [],
+      "status": "approved",
+      "tags": [
+        "readable"
+      ],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00"
+      "updated_at": "2026-12-14T15:02:00.000Z",
+      "group": "Platformer Core"
     },
     "assets/textures/cinder_shrine.png": {
       "sha256": "c958abb4618f9b670006b3baff4cc96937762e4d022065c4fde8656d54e033bd",
@@ -101,18 +183,20 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00"
+      "updated_at": "2026-12-10T13:48:42+00:00",
+      "group": "Environment"
     },
     "assets/textures/grass_tile.png": {
       "sha256": "6b9d8accdcbdf4f972680b1ed73a789a615ae77800ee4512fd81d1f806901063",
       "modality": "visual",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00"
+      "updated_at": "2026-12-14T15:04:00.000Z",
+      "group": "Environment"
     },
     "assets/textures/platform_tile.png": {
       "sha256": "a98ee90c7a5543f9b68842079cb51896300356daa65f5ab8d8ba0e0cb24e7418",
@@ -123,29 +207,34 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00"
+      "updated_at": "2026-12-10T13:48:42+00:00",
+      "group": "Environment"
     },
     "assets/textures/spikes.png": {
       "sha256": "0cfd92ad99927634fae1d853a02214c121ab75c4b7566a4f8b5b0897e84af564",
       "modality": "visual",
-      "status": "unreviewed",
-      "tags": [],
-      "note": "",
+      "status": "redo",
+      "tags": [
+        "low-contrast"
+      ],
+      "note": "Brighten metallic tip highlights so spikes read instantly over dark brick.",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00"
+      "updated_at": "2026-12-14T17:10:00.000Z",
+      "group": "Environment"
     },
     "assets/textures/stone_tile.png": {
       "sha256": "d6afda40bb4be0c33975d0a460ef0ad7b784e2124a8b4aaca86c287ebe26ebdc",
       "modality": "visual",
-      "status": "unreviewed",
+      "status": "approved",
       "tags": [],
       "note": "",
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-10T13:48:42+00:00"
+      "updated_at": "2026-12-14T15:05:00.000Z",
+      "group": "Environment"
     },
     "staging/jump_seed1": {
       "sha256": "ba05824140aa5965ea980cd12a52c3a021bb10ffafce648a7aae75c3c62187c6",
@@ -178,6 +267,18 @@
       ],
       "note": "Extend frame 3 slash hitbox 2px forward so hitting Ash Patrol from max comfortable spacing never whiffs.",
       "updated_at": "2026-04-01T14:38:00.000Z"
+    },
+    "hero::run": {
+      "status": "re-review",
+      "tags": [
+        "foot-anchor"
+      ],
+      "note": "Centered run cycle foot anchor at (12, 23) so dust puffs align with stone ledge.",
+      "updated_at": "2026-12-14T18:10:00.000Z",
+      "agent_fix": {
+        "summary": "Shifted hero::run anchor to (12, 23) in data/sprites/hero.json and matched hurtbox height.",
+        "addressed_at": "2026-12-14T18:10:00.000Z"
+      }
     }
   },
   "level_pins": [
@@ -190,12 +291,23 @@
       "elevation": 0,
       "status": "open",
       "category": "pacing",
-      "note": "Check 3-tile spike gap with Jump Ruler — consider adding a small torch cue right before col 9.",
+      "note": "Check 3-tile spike gap with Jump Ruler \u2014 consider adding a small torch cue right before col 9.",
       "updated_at": "2026-04-01T14:39:00.000Z"
     }
   ],
-  "level_entity_reviews": {},
-  "level_general_feedback": {},
+  "level_entity_reviews": {
+    "stage_01::ash_knight_1": {
+      "status": "edit",
+      "tags": [
+        "pacing"
+      ],
+      "note": "Shift Ash Knight spawn 24px right so players have breathing room after landing the spike gap.",
+      "updated_at": "2026-12-14T17:30:00.000Z"
+    }
+  },
+  "level_general_feedback": {
+    "stage_01": "First two platform jumps flow smoothly; focus tuning on the post-gap knight spacing."
+  },
   "combat_reviews": {
     "ember_blade::light_slash_1": {
       "status": "edit",
@@ -208,16 +320,102 @@
   },
   "capture_reviews": {
     "2026-04-01_playtest/playtest_20260401_gap_clearance.png": {
-      "status": "approved",
+      "status": "edit",
       "tags": [
         "readability"
       ],
-      "note": "Spike pit silhouette and landing platform are super clear in motion.",
-      "annotations": [],
-      "updated_at": "2026-04-01T14:40:00.000Z"
+      "note": "Spike pit silhouette is clear; inspect landing shrine ledge contrast in Crop #1.",
+      "annotations": [
+        {
+          "id": "cann_cinder_shrine_ledge",
+          "label": "#1",
+          "crop": {
+            "x": 0.76,
+            "y": 0.66,
+            "w": 0.22,
+            "h": 0.28
+          },
+          "crop_image": "_crops/crop_shrine_ledge.png",
+          "category": "visual",
+          "tags": [
+            "contrast"
+          ],
+          "note": "Add a subtle warm torch rim around the Cinder Shrine plinth so the goal stands out from stone bricks.",
+          "status": "open",
+          "world_pos": {
+            "x": 688,
+            "y": 336
+          },
+          "nearby_entities": [
+            "cinder_shrine"
+          ],
+          "updated_at": "2026-12-14T17:40:00.000Z"
+        }
+      ],
+      "updated_at": "2026-12-14T17:40:00.000Z"
+    },
+    "2026-04-01_playtest/playtest_20260401_parry_spacing.png": {
+      "status": "edit",
+      "tags": [],
+      "note": "",
+      "annotations": [
+        {
+          "id": "cann_cinder_parry_box",
+          "label": "#1",
+          "crop": {
+            "x": 0.48,
+            "y": 0.65,
+            "w": 0.28,
+            "h": 0.28
+          },
+          "crop_image": "_crops/crop_parry_spacing.png",
+          "category": "collision",
+          "tags": [
+            "hitbox"
+          ],
+          "note": "Extend ember_blade active reach by 4px so parry-counter hits cleanly from mid-stance.",
+          "status": "open",
+          "world_pos": {
+            "x": 472,
+            "y": 332
+          },
+          "nearby_entities": [
+            "player",
+            "ash_knight_1"
+          ],
+          "updated_at": "2026-12-14T18:15:00.000Z",
+          "agent_fix": {
+            "summary": "Expanded ember_blade hitbox reach from 28px to 32px and verified parry spacing.",
+            "verification_capture": "2026-04-01_playtest/playtest_20260401_parry_spacing.png",
+            "addressed_at": "2026-12-14T18:15:00.000Z"
+          }
+        }
+      ],
+      "updated_at": "2026-12-14T18:15:00.000Z"
     }
   },
-  "data_reviews": {},
+  "data_reviews": {
+    "movement.json": {
+      "status": "approved",
+      "tags": [
+        "snappy"
+      ],
+      "note": "Rise vs. fall gravity ratio feels crisp.",
+      "updated_at": "2026-12-14T15:20:00.000Z"
+    },
+    "combat/weapons.json": {
+      "status": "re-review",
+      "tags": [
+        "cancel-window"
+      ],
+      "note": "",
+      "updated_at": "2026-12-14T18:12:00.000Z",
+      "agent_fix": {
+        "summary": "Updated heavy_cleave recovery frames from 18 to 15 in data/combat/weapons.json.",
+        "addressed_at": "2026-12-14T18:12:00.000Z"
+      }
+    }
+  },
   "design_reviews": {
     "sug_cinder_telegraph_flash": {
       "status": "edit",
@@ -230,6 +428,23 @@
   },
   "simulation_reviews": {},
   "narrative_reviews": {},
-  "perf_reviews": {},
-  "custom_reviews": {}
+  "perf_reviews": {
+    "budget::total": {
+      "status": "edit",
+      "tags": [
+        "budget"
+      ],
+      "note": "Keep total asset footprint under 512 KB as we add Stage 03 tiles.",
+      "updated_at": "2026-12-14T17:50:00.000Z"
+    }
+  },
+  "custom_reviews": {},
+  "last_verify": {
+    "ok": true,
+    "command": "npm run typecheck",
+    "exit_code": 0,
+    "duration_ms": 1420,
+    "summary": "tsc --noEmit passed (0 errors) \u00b7 [Parity Audit] 10/10 CC0 assets verified, 0 inline drift.",
+    "ran_at": "2026-12-14T18:22:00.000Z"
+  }
 }

@@ -18,5 +18,24 @@
   "player": {
     "x": 372,
     "y": 604
+  },
+  "repro": {
+    "seed": "town-sq-2026",
+    "url_params": {
+      "scene": "ashenvale_town",
+      "quest": "q_moonleaf_brew"
+    },
+    "replay_cmd": "npm run dev -- --port 5184",
+    "state": {
+      "scene": "ashenvale_town",
+      "party": [
+        "kael",
+        "aria",
+        "pip"
+      ],
+      "flags": [
+        "quest_herbs_active"
+      ]
+    }
   }
 }

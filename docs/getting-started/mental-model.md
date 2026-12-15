@@ -102,7 +102,7 @@ Mise Maker ships with **5 self-contained demo micro-games** under `examples/` (a
 | **`hexbound`** (*Hexbound*) | C# + MonoGame (`.NET`) | 100% Generated | Turn-based hex tactics & deckbuilder: raw `assets/` + `data/` loading (no MGCB lock-in), live SSE unit sync, native `docs/captures/`, `dotnet test`, Balance & Curves outliers, Simulations Before/After diffing + `▶ Run Sim`, TOML tuning, and an MCP-ready custom tab (`.mise-maker/tabs/deck-curve.tsx` + `_deck-curve.mcp.ts`). |
 | **`lantern-ward`** (*Lantern Ward*) | Rust + Bevy | Mixed CC0 + Generated + 3D | Top-down sanctuary mystery: Narrative Graph (with WIP linter warnings), Room Blueprint editing, native Bevy `\` captures + `--capture-views` + optional `bevy_remote` (`brp`), 3D `.glb` turntable + seamless audio loops, custom Design Audit rubric, and mixed `assets/provenance.json` / `CREDITS.md`. |
 
-All five demos pass Mise Maker's stack-aware parity auditor ([`studio/server/sceneParity.ts`](../../studio/server/sceneParity.ts)) inside `npm test` (`studio/server/examples.test.ts`).
+All five demos pass Mise Maker's stack-aware parity auditor ([`studio/server/sceneParity.ts`](../../studio/server/sceneParity.ts)) inside `npm test` (`studio/server/examples.test.ts`), and each demo ships pre-populated Home dailies (Human Quality Gate progress, **Ready to verify** & **Open for agent** items, General Feedback threads, seeded `.mise-maker/seed-activity.json` timelines, capture crops, and multi-option asset proposals) so every closed-loop workflow can be explored immediately.
 
 ---
 
