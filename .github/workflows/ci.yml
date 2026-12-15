@@ -22,10 +22,18 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: studio/package-lock.json
+          cache-dependency-path: |
+            studio/package-lock.json
+            examples/cinder-hop/package-lock.json
+            examples/ashenvale-chronicles/package-lock.json
+            examples/sunstone-keep/package-lock.json
 
-      - name: Install studio dependencies
-        run: npm --prefix studio ci
+      - name: Install studio & Node example dependencies
+        run: |
+          npm --prefix studio ci
+          npm --prefix examples/cinder-hop ci
+          npm --prefix examples/ashenvale-chronicles ci
+          npm --prefix examples/sunstone-keep ci
 
       - name: Check generated reference docs
         run: npm run docs:check
