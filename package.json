@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "license": "Apache-2.0",
   "description": "Harness-agnostic, AI-extensible local studio companion for game development",
-  "homepage": "https://github.com/teaguemurm/mise-maker#readme",
+  "homepage": "https://teaguemurm.github.io/mise-maker/",
   "repository": {
     "type": "git",
     "url": "https://github.com/teaguemurm/mise-maker.git"
@@ -41,6 +41,10 @@
     "test": "npm --prefix studio test",
     "docs:generate": "node --experimental-strip-types scripts/generate-docs.mts",
     "docs:check": "node --experimental-strip-types scripts/generate-docs.mts --check",
+    "site:install": "npm --prefix site install",
+    "site:dev": "npm --prefix site run dev",
+    "site:build": "npm --prefix site run build",
+    "site:preview": "npm --prefix site run preview",
     "e2e:install": "npm --prefix studio run e2e:install",
     "test:e2e": "npm --prefix studio run test:e2e",
     "test:e2e:ui": "npm --prefix studio run test:e2e:ui",

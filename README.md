@@ -2,6 +2,8 @@
 
 A harness-agnostic, AI-extensible **local game studio companion** for agent-native game development. Works seamlessly with **Claude Code**, **Cursor**, **Codex**, **Antigravity**, or any coding agent — with **zero mandatory plugins or Python dependencies** and a **local bundled MCP server** that launches automatically with the web console.
 
+**[Website & Technical Handbook](https://teaguemurm.github.io/mise-maker/)** · **[Documentation Hub (`docs/README.md`)](docs/README.md)** · **[MCP Server Reference](docs/reference/mcp-reference.md)**
+
 ![Mise Maker Studio — Project Home & Human Quality Gate](docs/images/home-quality-gate.png)
 *Project Home showing the Human Quality Gate, live MCP agent status, items ready for human sign-off, latest playtest frame, and smoke checks.*
 

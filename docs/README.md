@@ -36,7 +36,7 @@ This handbook explains **what Mise Maker does** (every workspace, workflow, and 
 
 ### 5. Technical Reference
 - **[Capabilities & Single-Source Registry](reference/capabilities.md)** *(auto-generated)* — Built-in tabs, all 15 ledger sections, allowlisted actions, and `@mise-maker/sdk` exports.
-- **[Bundled MCP Server Reference](reference/mcp-reference.md)** *(auto-generated)* — All 14 MCP tools with input schemas, resources, resource templates, and workflow prompts.
+- **[Bundled MCP Server Reference](reference/mcp-reference.md)** *(auto-generated)* — All 16 MCP tools with input schemas, resources, resource templates, and workflow prompts.
 - **[Sidecar HTTP & SSE API Reference](reference/api-routes.md)** *(auto-generated)* — Complete catalog of all sidecar HTTP endpoints, SSE streams, and localhost CORS routes.
 - **[Configuration & On-Disk File Contracts](reference/config-and-files.md)** — Field-by-field schemas for `studio.config.json`, `pipeline.config.json`, `docs/review_ledger.json`, `docs/captures/*.meta.json`, `docs/perf/*.json`, `assets/provenance.json`, and `~/.cache/mise-maker/`.
 
