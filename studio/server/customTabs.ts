@@ -608,6 +608,14 @@ export class CustomTabsWatcher {
         this.watcher = fs.watch(tabsDir, () => {
           this.scheduleBroadcast();
         });
+        this.watcher.on('error', () => {
+          try {
+            this.watcher?.close();
+          } catch {
+            // ignore
+          }
+          this.watcher = null;
+        });
       } catch {
         this.watcher = null;
       }
@@ -622,6 +630,14 @@ export class CustomTabsWatcher {
             attachTabsWatcher();
             this.scheduleBroadcast();
           }
+        });
+        this.parentWatcher.on('error', () => {
+          try {
+            this.parentWatcher?.close();
+          } catch {
+            // ignore
+          }
+          this.parentWatcher = null;
         });
       } catch {
         this.parentWatcher = null;

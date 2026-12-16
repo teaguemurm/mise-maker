@@ -316,6 +316,9 @@ export class PerfWatcher {
           this.broadcast({ type: 'changed', file: filename ? String(filename) : '', ts: Date.now() });
         }, 160);
       });
+      this.watcher.on('error', () => {
+        this.stopWatcher();
+      });
     } catch {
       // non-fatal
     }

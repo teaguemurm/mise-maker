@@ -78,6 +78,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         mcpStatusApi={mcpStatusApi}
         toolRoot={projectsApi.toolRoot}
         bundledDemos={bundledDemos}
+        projectsLoading={projectsApi.loading}
+        projectsError={projectsApi.error}
+        onRetryProjects={() => void projectsApi.refresh()}
         step={wizardStep}
         onStepChange={onWizardStepChange}
         onStartGuidedDemo={onStartGuidedDemo}
@@ -178,6 +181,46 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               </button>
             </div>
           </header>
+
+          {projectsApi.error && (
+            <div
+              data-testid="welcome-projects-error"
+              style={{
+                padding: '12px 14px',
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--status-redo-soft)',
+                border: '1px solid var(--status-redo-border)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, flex: 1 }}>
+                <strong style={{ fontSize: 12.5, color: 'var(--status-redo)' }}>
+                  Could not load local projects or bundled demos
+                </strong>
+                <span style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                  {projectsApi.error}
+                </span>
+              </div>
+              <button
+                type="button"
+                data-testid="welcome-projects-retry-btn"
+                className="ghost"
+                onClick={() => void projectsApi.refresh()}
+                style={{
+                  fontSize: 12,
+                  padding: '6px 12px',
+                  border: '1px solid var(--border-strong)',
+                  flexShrink: 0,
+                }}
+              >
+                Retry
+              </button>
+            </div>
+          )}
 
           {/* Asymmetrical 2-Column Studio Desk */}
           <div className="launcher-grid">

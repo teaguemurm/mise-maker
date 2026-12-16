@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { subscribeSse } from './sseHub.ts';
 import {
   buildInboxBuckets,
   hasWholeCaptureTask,
@@ -252,30 +253,24 @@ export function useReviewLedger(): ReviewLedgerApi {
 
   useEffect(() => {
     void refresh();
-    let es: EventSource | null = null;
-    try {
-      es = new EventSource('/api/ledger/events');
-      es.onmessage = (ev) => {
-        try {
-          const msg = JSON.parse(ev.data) as { type?: string };
-          if (msg.type === 'logs_updated') {
-            window.dispatchEvent(new CustomEvent('mise:logs-updated', { detail: msg }));
-          } else if (msg.type && msg.type !== 'connected' && msg.type !== 'project_switched') {
-            void refresh();
-          }
-        } catch {
-          // ignore keepalive
+    const unsubscribe = subscribeSse('/api/ledger/events', (ev) => {
+      try {
+        const msg = JSON.parse(ev.data) as { type?: string };
+        if (msg.type === 'logs_updated') {
+          window.dispatchEvent(new CustomEvent('mise:logs-updated', { detail: msg }));
+        } else if (msg.type && msg.type !== 'connected' && msg.type !== 'project_switched') {
+          void refresh();
         }
-      };
-    } catch {
-      // ignore if EventSource unavailable
-    }
+      } catch {
+        // ignore keepalive
+      }
+    });
     const onFocus = () => {
       void refresh();
     };
     window.addEventListener('focus', onFocus);
     return () => {
-      es?.close();
+      unsubscribe();
       window.removeEventListener('focus', onFocus);
     };
   }, [refresh]);

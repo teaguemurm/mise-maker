@@ -14,6 +14,7 @@ import {
   isAllowedLiveRpcMethod,
   isAllowedLoopbackHost,
   isAllowedLoopbackOrigin,
+  isPathWithinRoot,
   resolveContainedPath,
   sanitizePathSlug,
   validateLoopbackHttpUrl,
@@ -161,6 +162,12 @@ test('security primitives: loopback Host, Origin, URL, slug, and RPC prefix vali
   assert.equal(isAllowedLiveRpcMethod('bevy/list'), true);
   assert.equal(isAllowedLiveRpcMethod('bevy/destroy'), false);
   assert.equal(isAllowedLiveRpcMethod('bevy/spawn'), false);
+
+  const root = path.resolve('/tmp/mise-root');
+  assert.equal(isPathWithinRoot(path.join(root, 'data', 'quests.json'), root, false), true);
+  assert.equal(isPathWithinRoot(root, root, true), true);
+  assert.equal(isPathWithinRoot(root, root, false), false);
+  assert.equal(isPathWithinRoot(`${root}-sibling`, root, true), false);
 });
 
 test('config.ts & bevyProxy.ts enforce path containment, slug sanitization, and loopback SSRF defense', async () => {

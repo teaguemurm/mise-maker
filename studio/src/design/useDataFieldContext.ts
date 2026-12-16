@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { subscribeSse } from './sseHub.ts';
 import type { DataFieldContextPayload } from '../shared/dataFields.ts';
 
 /**
@@ -45,26 +46,17 @@ export function useDataFieldContext(fileRel: string | null | undefined): {
 
   // Keep cross-file ref dropdowns fresh when any data file is saved
   useEffect(() => {
-    if (!fileRel || typeof EventSource === 'undefined') return;
-    let es: EventSource | null = null;
-    try {
-      es = new EventSource('/api/scene/events');
-      es.onmessage = (ev) => {
-        try {
-          const msg = JSON.parse(ev.data) as { type?: string };
-          if (msg.type === 'data_saved') {
-            setReloadTick((t) => t + 1);
-          }
-        } catch {
-          // ignore malformed SSE payloads
+    if (!fileRel) return;
+    return subscribeSse('/api/scene/events', (ev) => {
+      try {
+        const msg = JSON.parse(ev.data) as { type?: string };
+        if (msg.type === 'data_saved') {
+          setReloadTick((t) => t + 1);
         }
-      };
-    } catch {
-      // ignore if SSE unavailable
-    }
-    return () => {
-      es?.close();
-    };
+      } catch {
+        // ignore malformed SSE payloads
+      }
+    });
   }, [fileRel]);
 
   return { fieldContext, loading, refresh };

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
 import type { ResolvedStudioContext } from './config.ts';
+import { isPathWithinRoot } from './security.ts';
 
 const MIME_BY_EXT: Record<string, string> = {
   '.png': 'image/png',
@@ -52,14 +53,14 @@ export function resolveSafeFile(
   }
   const resolvedRoot = fs.realpathSync(root);
   const candidate = path.resolve(resolvedRoot, relPath);
-  if (candidate !== resolvedRoot && !candidate.startsWith(resolvedRoot + path.sep)) {
+  if (!isPathWithinRoot(candidate, resolvedRoot, true)) {
     throw Object.assign(new Error('Path traversal denied'), { statusCode: 403 });
   }
   if (!fs.existsSync(candidate) || !fs.statSync(candidate).isFile()) {
     throw Object.assign(new Error('File not found'), { statusCode: 404 });
   }
   const realCandidate = fs.realpathSync(candidate);
-  if (realCandidate !== resolvedRoot && !realCandidate.startsWith(resolvedRoot + path.sep)) {
+  if (!isPathWithinRoot(realCandidate, resolvedRoot, true)) {
     throw Object.assign(new Error('Symlink escape denied'), { statusCode: 403 });
   }
   return realCandidate;
@@ -105,10 +106,24 @@ export function streamFileWithRange(
       'Content-Range': `bytes ${start}-${end}/${total}`,
       'Content-Length': String(end - start + 1),
     });
-    fs.createReadStream(filePath, { start, end }).pipe(res);
+    const stream = fs.createReadStream(filePath, { start, end });
+    stream.on('error', () => {
+      if (!res.writableEnded) res.destroy();
+    });
+    res.on('close', () => {
+      if (!stream.destroyed) stream.destroy();
+    });
+    stream.pipe(res);
     return;
   }
 
   res.writeHead(200, { 'Content-Length': String(total) });
-  fs.createReadStream(filePath).pipe(res);
+  const stream = fs.createReadStream(filePath);
+  stream.on('error', () => {
+    if (!res.writableEnded) res.destroy();
+  });
+  res.on('close', () => {
+    if (!stream.destroyed) stream.destroy();
+  });
+  stream.pipe(res);
 }

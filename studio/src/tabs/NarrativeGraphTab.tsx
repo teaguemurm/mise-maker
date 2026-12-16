@@ -3,6 +3,7 @@ import type { StageBackdrop } from '../design/CanvasStage.tsx';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { LabEmptyState } from '../design/LabEmptyState.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
+import { subscribeSse } from '../design/sseHub.ts';
 import { ExternalEditBanner, useExternalFileGuard } from '../design/useExternalFileGuard.tsx';
 import { buildLabSetupBundle, copyPromptText } from '../shared/labSetupPrompts.ts';
 import { saveStructuredDataFile } from '../shared/liveSceneSync.ts';
@@ -364,25 +365,16 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
   useEffect(() => {
     if (!activeFile) return;
     const rel = activeFile.rel;
-    let es: EventSource | null = null;
-    try {
-      es = new EventSource('/api/scene/events');
-      es.onmessage = (ev) => {
-        try {
-          const msg = JSON.parse(ev.data) as { type?: string; path?: string };
-          if (msg.type === 'data_saved' && msg.path === rel && !isDirtyRef.current) {
-            void loadFiles({ preserveSelection: true });
-          }
-        } catch {
-          // ignore
+    return subscribeSse('/api/scene/events', (ev) => {
+      try {
+        const msg = JSON.parse(ev.data) as { type?: string; path?: string };
+        if (msg.type === 'data_saved' && msg.path === rel && !isDirtyRef.current) {
+          void loadFiles({ preserveSelection: true });
         }
-      };
-    } catch {
-      // EventSource unavailable
-    }
-    return () => {
-      es?.close();
-    };
+      } catch {
+        // ignore
+      }
+    });
   }, [activeFile?.rel, loadFiles]);
 
   const nodeMap = useMemo(() => {

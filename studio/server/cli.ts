@@ -315,21 +315,19 @@ async function switchRunningProject(
 
 export function openUrlInBrowser(url: string): void {
   try {
-    if (process.platform === 'darwin') {
-      const child = spawn('open', [url], { detached: true, stdio: 'ignore' });
-      child.unref();
-      return;
-    }
-    if (process.platform === 'win32') {
-      const child = spawn('cmd', ['/c', 'start', '', url], {
-        detached: true,
-        stdio: 'ignore',
-        windowsHide: true,
-      });
-      child.unref();
-      return;
-    }
-    const child = spawn('xdg-open', [url], { detached: true, stdio: 'ignore' });
+    const child =
+      process.platform === 'darwin'
+        ? spawn('open', [url], { detached: true, stdio: 'ignore' })
+        : process.platform === 'win32'
+          ? spawn('cmd', ['/c', 'start', '', url], {
+              detached: true,
+              stdio: 'ignore',
+              windowsHide: true,
+            })
+          : spawn('xdg-open', [url], { detached: true, stdio: 'ignore' });
+    child.on('error', () => {
+      // non-fatal if browser opener is missing on headless Linux
+    });
     child.unref();
   } catch {
     // non-fatal if headless
@@ -613,6 +611,14 @@ async function logsStudio(apiPort: number, follow: boolean, lines: number): Prom
     let watcher: fs.FSWatcher | null = null;
     try {
       watcher = fs.watch(logPath, drainNewBytes);
+      watcher.on('error', () => {
+        try {
+          watcher?.close();
+        } catch {
+          // ignore
+        }
+        watcher = null;
+      });
     } catch {
       // fallback to polling
     }

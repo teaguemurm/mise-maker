@@ -316,6 +316,14 @@ function rebindDataDirWatcher(nextCtx: ResolvedStudioContext | null): void {
       // ignore watcher unavailability
     }
   }
+  dataDirWatcher?.on('error', () => {
+    try {
+      dataDirWatcher?.close();
+    } catch {
+      // ignore
+    }
+    dataDirWatcher = null;
+  });
 }
 rebindDataDirWatcher(ctx);
 
@@ -762,6 +770,11 @@ async function resetDemoSerialized(reqBody: ResetDemoRequest): Promise<ResetDemo
 }
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
+  if (res.writableEnded || res.destroyed) return;
+  if (res.headersSent) {
+    res.end();
+    return;
+  }
   const data = JSON.stringify(body);
   const headers: Record<string, string> = {
     'Content-Type': 'application/json; charset=utf-8',
@@ -979,14 +992,20 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 403, { error: 'Symlink escape denied' });
       }
       try {
-        if (process.platform === 'darwin') {
-          spawn('open', ['-R', realTarget], { detached: true, stdio: 'ignore' }).unref();
-        } else if (process.platform === 'win32') {
-          spawn('explorer', [`/select,${realTarget}`], { detached: true, stdio: 'ignore' }).unref();
-        } else {
-          const dir = fs.statSync(realTarget).isDirectory() ? realTarget : path.dirname(realTarget);
-          spawn('xdg-open', [dir], { detached: true, stdio: 'ignore' }).unref();
-        }
+        const child =
+          process.platform === 'darwin'
+            ? spawn('open', ['-R', realTarget], { detached: true, stdio: 'ignore' })
+            : process.platform === 'win32'
+              ? spawn('explorer', [`/select,${realTarget}`], { detached: true, stdio: 'ignore' })
+              : spawn(
+                  'xdg-open',
+                  [fs.statSync(realTarget).isDirectory() ? realTarget : path.dirname(realTarget)],
+                  { detached: true, stdio: 'ignore' }
+                );
+        child.on('error', () => {
+          // ignore missing opener on headless Linux
+        });
+        child.unref();
       } catch (err) {
         return sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
       }
@@ -2513,8 +2532,26 @@ const server = http.createServer(async (req, res) => {
   } catch (err) {
     const status = (err as { statusCode?: number })?.statusCode || 500;
     const message = err instanceof Error ? err.message : String(err);
+    if (res.headersSent) {
+      if (!res.writableEnded && !res.destroyed) res.end();
+      return;
+    }
     return sendJson(res, status, { error: message });
   }
+});
+
+server.on('error', (err) => {
+  console.error('[mise-maker sidecar] HTTP server error:', err instanceof Error ? err.message : err);
+  if ((err as NodeJS.ErrnoException)?.code === 'EADDRINUSE') {
+    process.exit(1);
+  }
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[mise-maker sidecar] Uncaught exception (kept alive):', err);
+});
+process.on('unhandledRejection', (reason) => {
+  console.error('[mise-maker sidecar] Unhandled rejection (kept alive):', reason);
 });
 
 // Initial background scan so first UI paint is instant when a project is active

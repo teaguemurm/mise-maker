@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { subscribeSse } from './sseHub.ts';
 import type { CustomTabManifest } from '../shared/types.ts';
 import type { StudioTabContext, StudioTabDefinition } from '../tabs/registry.ts';
 import { CustomTabBoundary, CustomTabErrorCard } from './CustomTabBoundary.tsx';
@@ -123,8 +124,7 @@ export function useCustomTabs(): CustomTabsApi {
 
   useEffect(() => {
     void loadAll();
-    const es = new EventSource('/api/custom-tabs/events');
-    es.onmessage = (evt) => {
+    return subscribeSse('/api/custom-tabs/events', (evt) => {
       try {
         const parsed = JSON.parse(evt.data) as { type?: string };
         if (parsed.type === 'changed') {
@@ -133,10 +133,7 @@ export function useCustomTabs(): CustomTabsApi {
       } catch {
         // ignore heartbeat/malformed
       }
-    };
-    return () => {
-      es.close();
-    };
+    });
   }, [loadAll]);
 
   return { manifests, tabs, loading, refresh: loadAll };

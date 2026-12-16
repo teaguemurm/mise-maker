@@ -262,14 +262,37 @@ export function useProjects(): ProjectsApi {
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
+    const maxAttempts = 3;
     try {
-      const { resp, data } = await fetchProjectJson<ProjectsListPayload & { error?: string }>(
-        '/api/projects',
-        undefined,
-        'Failed to load projects'
-      );
-      if (!resp.ok) throw new Error(data.error || `Failed to load projects (${resp.status})`);
-      applyList(data);
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        try {
+          const { resp, data } = await fetchProjectJson<ProjectsListPayload & { error?: string }>(
+            '/api/projects',
+            undefined,
+            'Failed to load projects'
+          );
+          if (resp.ok) {
+            applyList(data);
+            return;
+          }
+          const retryable =
+            resp.status === 500 || resp.status === 502 || resp.status === 503 || resp.status === 504;
+          if (retryable && attempt < maxAttempts - 1) {
+            await new Promise((resolve) => window.setTimeout(resolve, 350 * (attempt + 1)));
+            continue;
+          }
+          throw new Error(data.error || `Failed to load projects (${resp.status})`);
+        } catch (err) {
+          const isTransientNetwork =
+            err instanceof Error &&
+            /unreachable|Could not reach|HTTP 50[0234]|ECONNREFUSED|Failed to fetch/i.test(err.message);
+          if (isTransientNetwork && attempt < maxAttempts - 1) {
+            await new Promise((resolve) => window.setTimeout(resolve, 350 * (attempt + 1)));
+            continue;
+          }
+          throw err;
+        }
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {

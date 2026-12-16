@@ -4,6 +4,7 @@ import { HotkeyHelpModal } from './design/HotkeyHelpModal.tsx';
 import { NewGameModal } from './design/NewGameModal.tsx';
 import { RemoveProjectModal } from './design/RemoveProjectModal.tsx';
 import { ResetDemoModal } from './design/ResetDemoModal.tsx';
+import { subscribeSse } from './design/sseHub.ts';
 import { StudioShell } from './design/StudioShell.tsx';
 import { TabErrorBoundary } from './design/TabErrorBoundary.tsx';
 import { useBevyRemote } from './design/useBevyRemote.ts';
@@ -322,35 +323,56 @@ export const App: React.FC = () => {
   const refreshProjects = projectsApi.refresh;
 
   const syncConfigFromServer = useCallback(async (forceResetOnChange = false) => {
+    const maxAttempts = forceResetOnChange ? 1 : 3;
     try {
-      const r = await fetch('/api/config');
-      const payload = (r.ok ? await r.json() : null) as
-        | StudioConfig
-        | { active?: boolean; config?: StudioConfig | null }
-        | null;
-      if (payload && 'active' in payload && payload.active === false) {
-        if (activeGameDirRef.current !== null) {
-          setWorkspaceResetNonce((n) => n + 1);
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        let r: Response | null = null;
+        try {
+          r = await fetch('/api/config');
+        } catch {
+          r = null;
+        }
+        if (r && r.ok) {
+          const payload = (await r.json()) as
+            | StudioConfig
+            | { active?: boolean; config?: StudioConfig | null }
+            | null;
+          if (payload && 'active' in payload && payload.active === false) {
+            if (activeGameDirRef.current !== null) {
+              setWorkspaceResetNonce((n) => n + 1);
+              setConfig(null);
+              document.title = 'Mise Maker';
+            } else if (!forceResetOnChange) {
+              setConfig(null);
+              document.title = 'Mise Maker';
+            }
+          } else if (payload && 'project' in payload) {
+            const nextDir = payload.gameDir || null;
+            const changed = activeGameDirRef.current !== nextDir;
+            if (!forceResetOnChange || changed) {
+              setConfig(payload);
+              document.title = `${payload.title} — Mise Maker`;
+            }
+            if (forceResetOnChange && activeGameDirRef.current !== null && changed) {
+              setWorkspaceResetNonce((n) => n + 1);
+              void refreshProjects();
+            }
+          } else if (!forceResetOnChange) {
+            setConfig(null);
+            document.title = 'Mise Maker';
+          }
+          return;
+        }
+        const retryable = !r || r.status === 500 || r.status === 502 || r.status === 503 || r.status === 504;
+        if (retryable && attempt < maxAttempts - 1) {
+          await new Promise((resolve) => window.setTimeout(resolve, 350 * (attempt + 1)));
+          continue;
+        }
+        if (!forceResetOnChange && !activeGameDirRef.current) {
           setConfig(null);
           document.title = 'Mise Maker';
-        } else if (!forceResetOnChange) {
-          setConfig(null);
-          document.title = 'Mise Maker';
         }
-      } else if (payload && 'project' in payload) {
-        const nextDir = payload.gameDir || null;
-        const changed = activeGameDirRef.current !== nextDir;
-        if (!forceResetOnChange || changed) {
-          setConfig(payload);
-          document.title = `${payload.title} — Mise Maker`;
-        }
-        if (forceResetOnChange && activeGameDirRef.current !== null && changed) {
-          setWorkspaceResetNonce((n) => n + 1);
-          void refreshProjects();
-        }
-      } else if (!forceResetOnChange) {
-        setConfig(null);
-        document.title = 'Mise Maker';
+        return;
       }
     } catch {
       if (!activeGameDirRef.current) setConfig(null);
@@ -367,8 +389,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!config) return;
     let disposed = false;
-    const es = new EventSource('/api/ledger/events');
-    es.onmessage = (ev) => {
+    const unsubscribe = subscribeSse('/api/ledger/events', (ev) => {
       if (disposed) return;
       try {
         const msg = JSON.parse(ev.data) as { type?: string; gameDir?: string | null };
@@ -381,14 +402,14 @@ export const App: React.FC = () => {
       } catch {
         // ignore malformed event
       }
-    };
+    });
     const onFocus = () => {
       if (!disposed) void syncConfigFromServer(true);
     };
     window.addEventListener('focus', onFocus);
     return () => {
       disposed = true;
-      es.close();
+      unsubscribe();
       window.removeEventListener('focus', onFocus);
     };
   }, [config?.gameDir, syncConfigFromServer]);

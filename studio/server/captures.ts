@@ -1027,6 +1027,14 @@ export class CaptureWatcher {
         );
       }
     }
+    this.watcher?.on('error', () => {
+      try {
+        this.watcher?.close();
+      } catch {
+        // ignore
+      }
+      this.watcher = null;
+    });
   }
 
   public broadcast(payload: { type: string; rel?: string; ts: number }): void {
@@ -1234,6 +1242,15 @@ export class ExternalCaptureFolderWatcher {
         if (!rawName) return;
         const base = path.basename(String(rawName));
         onFileSeen(base);
+      });
+      this.watcher.on('error', (err) => {
+        this.lastError = err instanceof Error ? err.message : 'Folder watcher interrupted';
+        try {
+          this.watcher?.close();
+        } catch {
+          // ignore
+        }
+        this.watcher = null;
       });
     } catch (err) {
       this.lastError = err instanceof Error ? err.message : 'Folder watcher unavailable';

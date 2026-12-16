@@ -173,9 +173,24 @@ export interface ResolveContainedPathOptions {
   statusCode?: number;
 }
 
+function normalizeForContainment(p: string): string {
+  return process.platform === 'win32' ? p.toLowerCase() : p;
+}
+
+export function isPathWithinRoot(
+  candidate: string,
+  resolvedRoot: string,
+  allowRoot: boolean
+): boolean {
+  const normCandidate = normalizeForContainment(candidate);
+  const normRoot = normalizeForContainment(resolvedRoot);
+  if (normCandidate === normRoot) return allowRoot;
+  const rootPrefix = normRoot.endsWith(path.sep) ? normRoot : normRoot + path.sep;
+  return normCandidate.startsWith(rootPrefix);
+}
+
 function isWithinRoot(candidate: string, resolvedRoot: string, allowRoot: boolean): boolean {
-  if (allowRoot && candidate === resolvedRoot) return true;
-  return candidate.startsWith(resolvedRoot + path.sep);
+  return isPathWithinRoot(candidate, resolvedRoot, allowRoot);
 }
 
 export function resolveContainedPath(

@@ -43,6 +43,24 @@ async function isMiseSidecarHealthy(port: number): Promise<boolean> {
   }
 }
 
+async function waitForSidecarReady(
+  port: number,
+  sidecar: ChildProcess,
+  timeoutMs = 15_000
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (sidecar.exitCode !== null || sidecar.signalCode !== null) {
+      return false;
+    }
+    if (await isMiseSidecarHealthy(port)) {
+      return true;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return false;
+}
+
 async function main(): Promise<void> {
   checkNodeVersion();
   writeInstallPointer(TOOL_ROOT);
@@ -108,10 +126,11 @@ async function main(): Promise<void> {
     VITE_PORT: String(uiPort),
     MISE_MAKER_RUNNER_PID: String(process.pid),
   };
+  const watchEnabled =
+    process.env.MISE_MAKER_WATCH_SERVER !== '0' &&
+    (process.platform === 'darwin' || process.platform === 'win32');
   const sidecarArgs = [
-    '--watch-path=server',
-    '--watch-path=src/shared',
-    '--watch-preserve-output',
+    ...(watchEnabled ? ['--watch-path=server', '--watch-path=src/shared', '--watch-preserve-output'] : []),
     '--experimental-strip-types',
     'server/index.ts',
     ...extraArgs,
@@ -125,30 +144,17 @@ async function main(): Promise<void> {
   console.log(`  └─ Project    : ${initialGameDir || 'Welcome Launcher'}`);
   console.log('');
 
+  let ui: ChildProcess | null = null;
+  let shuttingDown = false;
+
   const sidecar = spawn(process.execPath, sidecarArgs, {
     cwd: STUDIO_ROOT,
     env,
     stdio: 'inherit',
   });
 
-  // Spawn Vite via node + vite.js so macOS, Linux, and Windows all work identically
-  const ui = spawn(process.execPath, [viteJs, '--host', '127.0.0.1', '--port', String(uiPort)], {
-    cwd: STUDIO_ROOT,
-    env,
-    stdio: 'inherit',
-  });
-
-  writeRuntimeState({
-    pid: process.pid,
-    apiPort,
-    uiPort,
-    detached: process.env.MISE_MAKER_DETACHED === '1',
-    ...(process.env.MISE_MAKER_LOG_PATH ? { logPath: process.env.MISE_MAKER_LOG_PATH } : {}),
-    startedAt: new Date().toISOString(),
-  });
-
-  const terminateChild = async (child: ChildProcess, timeoutMs = 3500): Promise<void> => {
-    if (child.exitCode !== null || child.signalCode !== null) return;
+  const terminateChild = async (child: ChildProcess | null, timeoutMs = 3500): Promise<void> => {
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
     await new Promise<void>((resolve) => {
       let settled = false;
       const done = () => {
@@ -182,7 +188,6 @@ async function main(): Promise<void> {
     });
   };
 
-  let shuttingDown = false;
   async function shutdown(exitCode = 0): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
@@ -201,6 +206,36 @@ async function main(): Promise<void> {
       void shutdown(code ?? 0);
     }
   });
+
+  writeRuntimeState({
+    pid: process.pid,
+    apiPort,
+    uiPort,
+    detached: process.env.MISE_MAKER_DETACHED === '1',
+    ...(process.env.MISE_MAKER_LOG_PATH ? { logPath: process.env.MISE_MAKER_LOG_PATH } : {}),
+    startedAt: new Date().toISOString(),
+  });
+
+  // Wait for the sidecar API to bind before starting Vite so the first browser load never hits ECONNREFUSED.
+  const sidecarReady = await waitForSidecarReady(apiPort, sidecar, 15_000);
+  if (shuttingDown) return;
+  if (!sidecarReady) {
+    if (sidecar.exitCode !== null || sidecar.signalCode !== null) {
+      await shutdown(sidecar.exitCode ?? 1);
+      return;
+    }
+    console.warn(
+      `[mise-maker] Sidecar on http://127.0.0.1:${apiPort} is taking longer than expected; starting Studio UI anyway.`
+    );
+  }
+
+  // Spawn Vite via node + vite.js so macOS, Linux, and Windows all work identically
+  ui = spawn(process.execPath, [viteJs, '--host', '127.0.0.1', '--port', String(uiPort)], {
+    cwd: STUDIO_ROOT,
+    env,
+    stdio: 'inherit',
+  });
+
   ui.on('exit', (code) => {
     if (!shuttingDown) {
       void shutdown(code ?? 0);

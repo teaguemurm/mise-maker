@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { subscribeSse } from './sseHub.ts';
 
 export interface ExternalFileGuardState {
   hasConflict: boolean;
@@ -32,35 +33,29 @@ export function useExternalFileGuard(opts: {
   useEffect(() => {
     if (!fileRel) return;
     const normTarget = fileRel.replace(/\\/g, '/').replace(/^\/+/, '');
-    let es: EventSource | null = null;
     let toastTimer: number | null = null;
-    try {
-      es = new EventSource('/api/scene/events');
-      es.onmessage = (ev) => {
-        try {
-          const msg = JSON.parse(ev.data) as { type?: string; path?: string };
-          if (msg.type !== 'external_file_changed' || typeof msg.path !== 'string') return;
-          const changedPath = msg.path.replace(/\\/g, '/').replace(/^\/+/, '');
-          if (changedPath !== normTarget) return;
-          if (isDirtyRef.current) {
-            setHasConflict(true);
-          } else {
-            void Promise.resolve(onReloadRef.current()).then(() => {
-              setSyncedMessage('Updated from disk');
-              if (toastTimer) window.clearTimeout(toastTimer);
-              toastTimer = window.setTimeout(() => setSyncedMessage(null), 4000);
-            });
-          }
-        } catch {
-          // ignore malformed SSE payloads
+    const unsubscribe = subscribeSse('/api/scene/events', (ev) => {
+      try {
+        const msg = JSON.parse(ev.data) as { type?: string; path?: string };
+        if (msg.type !== 'external_file_changed' || typeof msg.path !== 'string') return;
+        const changedPath = msg.path.replace(/\\/g, '/').replace(/^\/+/, '');
+        if (changedPath !== normTarget) return;
+        if (isDirtyRef.current) {
+          setHasConflict(true);
+        } else {
+          void Promise.resolve(onReloadRef.current()).then(() => {
+            setSyncedMessage('Updated from disk');
+            if (toastTimer) window.clearTimeout(toastTimer);
+            toastTimer = window.setTimeout(() => setSyncedMessage(null), 4000);
+          });
         }
-      };
-    } catch {
-      // ignore offline EventSource
-    }
+      } catch {
+        // ignore malformed SSE payloads
+      }
+    });
     return () => {
       if (toastTimer) window.clearTimeout(toastTimer);
-      es?.close();
+      unsubscribe();
     };
   }, [fileRel]);
 

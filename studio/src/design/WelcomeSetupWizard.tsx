@@ -15,6 +15,9 @@ export interface WelcomeSetupWizardProps {
   mcpStatusApi: McpStatusApi;
   toolRoot?: string;
   bundledDemos: ProjectSummary[];
+  projectsLoading?: boolean;
+  projectsError?: string | null;
+  onRetryProjects?: () => void;
   step: WizardStep;
   onStepChange: (step: WizardStep) => void;
   onStartGuidedDemo: (project: ProjectSummary) => Promise<void>;
@@ -79,6 +82,9 @@ function formatStackShort(stack?: NewGameEngine): string | null {
 export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
   onboarding,
   bundledDemos,
+  projectsLoading = false,
+  projectsError = null,
+  onRetryProjects,
   step,
   onStepChange,
   onStartGuidedDemo,
@@ -340,6 +346,63 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
                     Take a 2-minute guided tour in a resettable demo, or jump straight into your own repository (including Unity, Phaser, Three.js, MonoGame, Bevy, or Godot).
                   </p>
                 </div>
+
+                {projectsError && (
+                  <div
+                    data-testid="welcome-projects-error"
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 'var(--radius-md)',
+                      background: 'var(--status-redo-soft)',
+                      border: '1px solid var(--status-redo-border)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, flex: 1 }}>
+                      <strong style={{ fontSize: 12.5, color: 'var(--status-redo)' }}>
+                        Could not load local projects or bundled demos
+                      </strong>
+                      <span style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                        {projectsError}
+                      </span>
+                    </div>
+                    {onRetryProjects && (
+                      <button
+                        type="button"
+                        data-testid="welcome-projects-retry-btn"
+                        className="ghost"
+                        onClick={onRetryProjects}
+                        style={{
+                          fontSize: 12,
+                          padding: '6px 12px',
+                          border: '1px solid var(--border-strong)',
+                          flexShrink: 0,
+                        }}
+                      >
+                        Retry
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {!projectsError && projectsLoading && bundledDemos.length === 0 && (
+                  <div
+                    style={{
+                      padding: '14px 16px',
+                      borderRadius: 'var(--radius-md)',
+                      background: 'var(--bg-elevated)',
+                      border: '1px solid var(--border-subtle)',
+                      fontSize: 12.5,
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    Loading local projects and bundled demos…
+                  </div>
+                )}
 
                 {/* Primary Recommended Demo Card */}
                 {cinderHopDemo && (

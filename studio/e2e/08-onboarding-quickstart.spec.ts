@@ -92,4 +92,72 @@ test.describe('Developer Onboarding & Non-Blocking Quickstart Drawer', () => {
       temp.cleanup();
     }
   });
+
+  test('Welcome Setup Wizard retries transient /api/projects boot failures and surfaces persistent errors with Retry', async ({
+    page,
+  }) => {
+    // Force zero-project launcher view and fresh wizard state
+    await page.route('**/api/config', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ active: false, config: null }),
+      });
+    });
+
+    // 1. Transient 503 on first attempt -> auto-retry succeeds without manual refresh
+    let transientCalls = 0;
+    await page.route('**/api/projects', async (route) => {
+      transientCalls += 1;
+      if (transientCalls === 1) {
+        await route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'Sidecar still starting' }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.goto('/');
+    await page.evaluate(() => {
+      window.localStorage.removeItem('mise-maker:onboarding:v1');
+      window.sessionStorage.removeItem('mise-maker:launcher-open');
+    });
+    await page.reload();
+
+    await expect(page.getByTestId('welcome-setup-wizard')).toBeVisible();
+    await page.getByTestId('wizard-nav-step-2').click();
+    await expect(page.getByTestId('welcome-start-guided-btn')).toBeVisible();
+    expect(transientCalls).toBeGreaterThanOrEqual(2);
+    await page.unroute('**/api/projects');
+
+    // 2. Persistent 503 across all auto-retries -> surfaces error banner and Retry recovers
+    let failAll = true;
+    await page.route('**/api/projects', async (route) => {
+      if (failAll) {
+        await route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'Mise Maker sidecar API is unreachable on http://127.0.0.1:4274' }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.reload();
+    await page.getByTestId('wizard-nav-step-2').click();
+    await expect(page.getByTestId('welcome-projects-error')).toBeVisible();
+    await expect(page.getByTestId('welcome-projects-error')).toContainText(/unreachable/i);
+
+    failAll = false;
+    await page.getByTestId('welcome-projects-retry-btn').click();
+    await expect(page.getByTestId('welcome-projects-error')).toHaveCount(0);
+    await expect(page.getByTestId('welcome-start-guided-btn')).toBeVisible();
+
+    await page.unroute('**/api/projects');
+    await page.unroute('**/api/config');
+  });
 });
