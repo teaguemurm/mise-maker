@@ -70,11 +70,76 @@ export async function runAllowlistedCommand(
     };
   }
 
+  const validateDataJsonFiles = (): { ok: boolean; checkedCount: number; errors: string[] } => {
+    const errors: string[] = [];
+    let checkedCount = 0;
+    const walk = (dir: string) => {
+      if (!fs.existsSync(dir)) return;
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (ent.name.startsWith('.') || ent.name === '_meshes') continue;
+        const full = path.join(dir, ent.name);
+        if (ent.isDirectory()) {
+          walk(full);
+          continue;
+        }
+        if (ent.isFile() && ent.name.toLowerCase().endsWith('.json')) {
+          checkedCount += 1;
+          try {
+            JSON.parse(fs.readFileSync(full, 'utf-8'));
+          } catch (err) {
+            const rel = path.relative(ctx.gameDir, full).replace(/\\/g, '/');
+            errors.push(`${rel}: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        }
+      }
+    };
+    walk(ctx.dataDir);
+    return { ok: errors.length === 0, checkedCount, errors };
+  };
+
   const runVerifyLike = async (kind: 'verify' | 'linter'): Promise<CommandResult> => {
     const configured =
       kind === 'verify'
         ? ctx.config.commands?.verify || ctx.config.commands?.linter
         : ctx.config.commands?.linter || ctx.config.commands?.verify;
+    const hasCargo = fs.existsSync(path.join(ctx.gameDir, 'Cargo.toml'));
+
+    if (!configured && !hasCargo) {
+      const jsonCheck = validateDataJsonFiles();
+      const parity = kind === 'verify' ? auditProjectParity(ctx) : null;
+      const parityText = parity ? `\n${formatParityReport(parity)}` : '';
+      const ok = jsonCheck.ok && (parity ? parity.ok : true);
+      const commandLabel = `mise-maker ${kind} (data JSON + parity)`;
+      const outMsg = `Checked ${jsonCheck.checkedCount} data JSON file(s)${parity && parity.ok ? parityText : ''}`;
+      const errParts = [...jsonCheck.errors, ...(parity && !parity.ok ? [formatParityReport(parity)] : [])];
+      const combinedOut = ok ? outMsg : '';
+      const combinedErr = ok ? '' : errParts.join('\n');
+      const durationMs = Date.now() - t0;
+      const summaryText = (ok ? outMsg : combinedErr || outMsg)
+        .split(/\r?\n/)
+        .filter((l) => l.trim().length > 0)
+        .slice(-4)
+        .join(' | ')
+        .slice(0, 280);
+      recordLastVerify(ctx, cache, {
+        ok,
+        command: commandLabel,
+        exit_code: ok ? 0 : 1,
+        duration_ms: durationMs,
+        summary: summaryText || (ok ? 'Smoke verification passed' : 'Verification failed'),
+        ran_at: new Date().toISOString(),
+      });
+      return {
+        action: kind,
+        ok,
+        exitCode: ok ? 0 : 1,
+        stdout: combinedOut,
+        stderr: combinedErr,
+        durationMs,
+        ...(parity ? { extra: { parity, jsonChecked: jsonCheck.checkedCount } } : { extra: { jsonChecked: jsonCheck.checkedCount } }),
+      };
+    }
+
     const [cmd, ...args] = configured || ['cargo', 'test', '-p', 'game_data'];
     const r = await runSpawn(cmd, args, ctx.gameDir);
     const parity = kind === 'verify' ? auditProjectParity(ctx) : null;

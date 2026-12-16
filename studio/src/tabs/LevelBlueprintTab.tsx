@@ -213,6 +213,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
   const [gridDocs, setGridDocs] = useState<GridDocRecord[]>([]);
   const [sceneDocs, setSceneDocs] = useState<SceneDocRecord[]>([]);
   const [activeMapKey, setActiveMapKey] = useState('');
+  const [childNavTarget, setChildNavTarget] = useState<{ target: string; nonce: number } | null>(null);
   const [jumpDefaults, setJumpDefaults] = useState<{ peakPx: number; spanPx: number } | undefined>(undefined);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -339,8 +340,9 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
         if (roomLevels.length && !selectedPath) {
           setSelectedPath(roomLevels[0].path);
         }
-        if (json.captures?.length && !activeCaptureUrl) {
-          setActiveCaptureUrl(`/api/files/capture/${encodeURIComponent(json.captures[0].rel)}`);
+        if (json.captures?.length) {
+          const fallbackCaptureUrl = `/api/files/capture/${encodeURIComponent(json.captures[0].rel)}`;
+          setActiveCaptureUrl((prev) => prev || fallbackCaptureUrl);
         }
       }
 
@@ -427,7 +429,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
     } finally {
       setLoaded(true);
     }
-  }, [selectedPath, activeCaptureUrl]);
+  }, [selectedPath]);
 
   useEffect(() => {
     void loadLevels();
@@ -436,29 +438,55 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
   useEffect(() => {
     if (!navigationTarget || navigationTarget.tabId !== 'levels' || !navigationTarget.key) return;
     const raw = navigationTarget.key;
-    const underData = raw.replace(/^data\//, '');
+    const parts = raw.split('::');
+    const levelPrefix = parts[0] || raw;
+    const restTarget = parts.length >= 2 ? parts.slice(1).join('::') : '';
+    const underData = levelPrefix.replace(/^data\//, '');
     const sceneMatch = sceneDocs.find(
-      (s) => s.fileRel === underData || s.fileRel === raw || `data/${s.fileRel}` === raw || s.scene.id === raw
+      (s) =>
+        s.fileRel === underData ||
+        s.fileRel === levelPrefix ||
+        `data/${s.fileRel}` === levelPrefix ||
+        s.scene.id === levelPrefix
     );
     if (sceneMatch) {
       setActiveMapKey(`scene::${sceneMatch.fileRel}`);
+      if (restTarget) {
+        setChildNavTarget({ target: restTarget, nonce: navigationTarget.nonce });
+      }
       return;
     }
     const gridMatch = gridDocs.find(
-      (g) => g.fileRel === underData || g.fileRel === raw || `data/${g.fileRel}` === raw || g.map.id === raw
+      (g) =>
+        g.fileRel === underData ||
+        g.fileRel === levelPrefix ||
+        `data/${g.fileRel}` === levelPrefix ||
+        g.map.id === levelPrefix
     );
     if (gridMatch) {
       setActiveMapKey(`grid::${gridMatch.fileRel}`);
       return;
     }
     const roomMatch = levels.find(
-      (l) => l.path === raw || l.path === underData || l.data.id === raw || raw.endsWith(`/${l.path}`)
+      (l) =>
+        l.path === levelPrefix ||
+        l.path === underData ||
+        l.data.id === levelPrefix ||
+        levelPrefix.endsWith(`/${l.path}`)
     );
     if (roomMatch) {
       setSelectedPath(roomMatch.path);
       setActiveMapKey(`room::${roomMatch.path}`);
+      if (parts.length === 3 && parts[1] === 'pin') {
+        const matchPin = (ledgerApi.ledger.level_pins || []).find(
+          (p) => p.level === roomMatch.data.id && p.id === parts[2]
+        );
+        if (matchPin) setSelected({ kind: 'pin', id: matchPin.id, pin: matchPin });
+      } else if (parts.length >= 3) {
+        setSelected({ kind: 'entity', entityKind: parts[1] as EntityKind, id: parts.slice(2).join('::') });
+      }
     }
-  }, [navigationTarget, sceneDocs, gridDocs, levels]);
+  }, [navigationTarget, sceneDocs, gridDocs, levels, ledgerApi.ledger.level_pins]);
 
   const activeLevelRec = useMemo(
     () => levels.find((l) => l.path === selectedPath) || levels[0] || null,
@@ -939,6 +967,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
             forceReadOnly={isUnityProject}
             engine={config.engine}
             onOpenUnityEditor={isUnityProject ? handleOpenUnityEditor : undefined}
+            navigationTarget={childNavTarget}
           />
         </React.Suspense>
       );
@@ -959,6 +988,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
         forceReadOnly={isUnityProject}
         engine={config.engine}
         onOpenUnityEditor={isUnityProject ? handleOpenUnityEditor : undefined}
+        navigationTarget={childNavTarget}
       />
     );
   }

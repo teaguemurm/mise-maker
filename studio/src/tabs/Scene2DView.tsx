@@ -59,6 +59,7 @@ export interface Scene2DViewProps {
   forceReadOnly?: boolean;
   engine?: string;
   onOpenUnityEditor?: () => void;
+  navigationTarget?: { target: string; nonce: number } | null;
 }
 
 export const Scene2DView: React.FC<Scene2DViewProps> = ({
@@ -76,6 +77,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
   forceReadOnly = false,
   engine,
   onOpenUnityEditor,
+  navigationTarget,
 }) => {
   const [undo, setUndo] = useState<UndoState<unknown>>(() => createUndoState(initialRawDoc));
   const [savedSnapshot, setSavedSnapshot] = useState<unknown>(initialRawDoc);
@@ -366,6 +368,33 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
     () => (sceneDoc ? (ledgerApi.ledger.level_pins || []).filter((p) => p.level === sceneDoc.id) : []),
     [ledgerApi.ledger.level_pins, sceneDoc]
   );
+
+  const lastHandledNavRef = useRef<number>(0);
+  useEffect(() => {
+    if (!navigationTarget || !navigationTarget.target || navigationTarget.nonce === lastHandledNavRef.current) return;
+    const raw = navigationTarget.target.trim();
+    if (!raw) return;
+    if (raw.startsWith('pin::')) {
+      const pinId = raw.slice('pin::'.length);
+      const pinMatch = scenePins.find((p) => p.id === pinId);
+      if (pinMatch) {
+        lastHandledNavRef.current = navigationTarget.nonce;
+        setSelectedIds([]);
+        setSelectionAnchorId(null);
+        setSelectedPinId(pinMatch.id);
+      }
+      return;
+    }
+    const parts = raw.split('::');
+    const entityId = parts.length >= 2 ? parts[parts.length - 1] : raw;
+    const objMatch = objects.find((o) => o.id === entityId || o.id === raw);
+    if (objMatch) {
+      lastHandledNavRef.current = navigationTarget.nonce;
+      setSelectedPinId(null);
+      setSelectedIds([objMatch.id]);
+      setSelectionAnchorId(objMatch.id);
+    }
+  }, [navigationTarget, objects, scenePins]);
 
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const selectedObjects = useMemo(

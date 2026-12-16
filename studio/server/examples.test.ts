@@ -17,6 +17,7 @@ import type {
 import { parseSceneDocument } from '../src/shared/sceneModel.ts';
 import { parseWorldGrid } from '../src/shared/worldGrid.ts';
 import { listRichCaptures } from './captures.ts';
+import { runAllowlistedCommand } from './commands.ts';
 import { loadStudioContextForDir, TOOL_ROOT } from './config.ts';
 import { getCompiledCustomTabBundle, listCustomTabs } from './customTabs.ts';
 import { loadDataFieldsConfig, resolveDataFieldContext } from './dataFields.ts';
@@ -545,6 +546,14 @@ describe('bundled demo & test games (examples/)', () => {
 
       const parity = auditProjectParity(ctx);
       assert.equal(parity.ok, true, `Driftline parity errors: ${JSON.stringify(parity.errors)}`);
+
+      const verifyRes = await runAllowlistedCommand(
+        ctx,
+        { ledger, items, waveformCache: new Map() },
+        'verify'
+      );
+      assert.equal(verifyRes.ok, true, `Driftline verify check should pass without Cargo: ${verifyRes.stderr}`);
+      assert.equal(verifyRes.exitCode, 0);
     } finally {
       cleanup();
     }

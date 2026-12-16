@@ -259,7 +259,9 @@ describe('pure-Node asset scanner, local library indexer & browser capture inges
       const ctx = loadStudioContextForDir(dir);
       const { items } = scanAssetsNode(ctx);
       assert.equal(items.find((i) => i.rel.endsWith('crate.fbx'))?.modality, 'model');
-      assert.equal(items.find((i) => i.rel.endsWith('pillar.obj'))?.modality, 'model');
+      const objItem = items.find((i) => i.rel.endsWith('pillar.obj'));
+      assert.equal(objItem?.modality, 'model');
+      assert.equal(objItem?.meta?.has_bbmodel, false, '.obj models must never report has_bbmodel=true');
       assert.equal(items.some((i) => i.rel.endsWith('.meta')), false, 'Unity .meta files must be ignored');
       assert.equal(items.some((i) => i.rel.includes('Library/')), false, 'Unity Library/ dir must be ignored');
     } finally {

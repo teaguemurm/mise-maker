@@ -289,7 +289,7 @@ export function readAssetFileMeta(fullPath: string, modality: AssetModality): Re
       meta.meshes = stats.meshCount;
     }
     const bbCandidate = fullPath.replace(/\.(glb|gltf)$/i, '.bbmodel');
-    meta.has_bbmodel = fs.existsSync(bbCandidate);
+    meta.has_bbmodel = /\.(glb|gltf)$/i.test(fullPath) && fs.existsSync(bbCandidate);
   }
   return meta;
 }

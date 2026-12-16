@@ -5,6 +5,7 @@ import {
   applyAutoDetectedSteps,
   defaultOnboardingState,
   getOnboardingProgress,
+  getOnboardingStepCopy,
   isStepAutoDetected,
   isStepCompleted,
   ONBOARDING_STEPS,
@@ -82,4 +83,19 @@ test('buildMcpSnippets generates dynamic endpoint snippets and stdio args', () =
     '--game-dir',
     '/tmp/my-game',
   ]);
+});
+
+test('getOnboardingStepCopy adapts workspace summary and Unity launch step dynamically', () => {
+  const openStep = ONBOARDING_STEPS.find((s) => s.id === 'open-project')!;
+  const playStep = ONBOARDING_STEPS.find((s) => s.id === 'play-game')!;
+
+  const unityCopy = getOnboardingStepCopy(openStep, { project: 'driftline', title: 'Driftline (Unity)', engine: 'unity' });
+  assert.match(unityCopy.summary, /Driftline \(Unity\)/);
+  assert.ok(!unityCopy.summary.includes('Cinder Hop'));
+
+  const unityPlay = getOnboardingStepCopy(playStep, { project: 'driftline', engine: 'unity' });
+  assert.match(unityPlay.title, /Unity Editor/);
+
+  const webPlay = getOnboardingStepCopy(playStep, { project: 'cinder-hop', engine: 'phaser', commands: { play: ['npm', 'run', 'dev'] } });
+  assert.equal(webPlay.title, playStep.title);
 });

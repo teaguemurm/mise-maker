@@ -61,6 +61,7 @@ export interface Scene3DViewProps {
   forceReadOnly?: boolean;
   engine?: string;
   onOpenUnityEditor?: () => void;
+  navigationTarget?: { target: string; nonce: number } | null;
 }
 
 type ToolMode = 'translate' | 'rotate' | 'scale' | 'pin';
@@ -249,6 +250,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
   forceReadOnly = false,
   engine,
   onOpenUnityEditor,
+  navigationTarget,
 }) => {
   const [undo, setUndo] = useState<UndoState<unknown>>(() => createUndoState(initialRawDoc));
   const [savedSnapshot, setSavedSnapshot] = useState<unknown>(initialRawDoc);
@@ -277,13 +279,27 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
   const ctxMenu = useContextMenu();
 
   // Reset undo state when switching files
+  const lastFileRelRef = useRef<string>('');
+  const lastInitialJsonRef = useRef<string>('');
+  const lastHandledNavRef = useRef<number>(0);
+  const lastFocusedNavNonceRef = useRef<number>(0);
+  const framedSceneKeyRef = useRef<string>('');
   useEffect(() => {
-    setUndo(createUndoState(initialRawDoc));
-    setSavedSnapshot(initialRawDoc);
-    setSelectedIds([]);
-    setSelectionAnchorId(null);
-    setSelectedPinId(null);
-    setStatusMsg('');
+    const nextJson = JSON.stringify(initialRawDoc);
+    if (fileRel !== lastFileRelRef.current || nextJson !== lastInitialJsonRef.current) {
+      const fileChanged = fileRel !== lastFileRelRef.current;
+      lastFileRelRef.current = fileRel;
+      lastInitialJsonRef.current = nextJson;
+      setUndo(createUndoState(initialRawDoc));
+      setSavedSnapshot(initialRawDoc);
+      if (fileChanged) {
+        setSelectedIds([]);
+        setSelectionAnchorId(null);
+        setSelectedPinId(null);
+        lastHandledNavRef.current = 0;
+      }
+      setStatusMsg('');
+    }
   }, [fileRel, initialRawDoc]);
 
   const rawDoc = undo.present;
@@ -740,6 +756,50 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
   }, [coordSys]);
 
   const focusObject = useCallback((obj: SceneObject) => focusObjects([obj]), [focusObjects]);
+
+  useEffect(() => {
+    if (!navigationTarget || !navigationTarget.target) return;
+    const raw = navigationTarget.target.trim();
+    if (!raw) return;
+    const needsSelect = navigationTarget.nonce !== lastHandledNavRef.current;
+    const needsCameraFocus = Boolean(threeRef.current) && navigationTarget.nonce !== lastFocusedNavNonceRef.current;
+    if (!needsSelect && !needsCameraFocus) return;
+
+    if (raw.startsWith('pin::')) {
+      const pinId = raw.slice('pin::'.length);
+      const pinMatch = scenePins.find((p) => p.id === pinId);
+      if (pinMatch) {
+        lastHandledNavRef.current = navigationTarget.nonce;
+        setSelectedIds([]);
+        setSelectionAnchorId(null);
+        setSelectedPinId(pinMatch.id);
+        const t = threeRef.current;
+        if (t && needsCameraFocus) {
+          lastFocusedNavNonceRef.current = navigationTarget.nonce;
+          framedSceneKeyRef.current = `${fileRel}::${coordSys}`;
+          const [px, py, pz] = scenePosToThree([pinMatch.x, pinMatch.y, pinMatch.z ?? 0], coordSys);
+          t.orbit.target.set(px, py + 0.5, pz);
+          t.camera.position.set(px + 9, py + 7, pz + 9);
+          t.orbit.update();
+        }
+      }
+      return;
+    }
+    const parts = raw.split('::');
+    const entityId = parts.length >= 2 ? parts[parts.length - 1] : raw;
+    const objMatch = objects.find((o) => o.id === entityId || o.id === raw);
+    if (objMatch) {
+      lastHandledNavRef.current = navigationTarget.nonce;
+      setSelectedPinId(null);
+      setSelectedIds([objMatch.id]);
+      setSelectionAnchorId(objMatch.id);
+      if (threeRef.current && needsCameraFocus) {
+        lastFocusedNavNonceRef.current = navigationTarget.nonce;
+        framedSceneKeyRef.current = `${fileRel}::${coordSys}`;
+        focusObjects([objMatch]);
+      }
+    }
+  }, [navigationTarget, objects, scenePins, fileRel, coordSys, rendererEpoch, focusObjects]);
 
   // Resolve primary authored or live 3D game camera for previewing
   const activeGameCameraSpec = useMemo(() => {
@@ -1575,7 +1635,6 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
   }, [objects, hiddenKinds, hiddenIds, showGameCam, gameCamPreview, activeGameCameraSpec?.id, coordSys]);
 
   // Auto-frame initial camera & size the ground grid to fit the active scene cleanly
-  const framedSceneKeyRef = useRef<string>('');
   useEffect(() => {
     const t = threeRef.current;
     if (!t || objects.length === 0) return;
@@ -3084,7 +3143,12 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
       <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <strong style={{ fontSize: 13 }}>3D Scene — {sceneDoc?.name || fileRel}</strong>
-          <button type="button" className="ghost" style={{ fontSize: 11 }} onClick={onCopySetupPrompt}>
+          <button
+            type="button"
+            className="ghost"
+            style={{ fontSize: 11, whiteSpace: 'nowrap', flexShrink: 0 }}
+            onClick={onCopySetupPrompt}
+          >
             {copiedPrompt ? 'Copied!' : 'Setup Prompt'}
           </button>
         </div>

@@ -1,5 +1,5 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { SplitInspector, VerdictPanel, useCustomReview, useGameData } from '@mise-maker/sdk';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { SplitInspector, VerdictPanel, useCustomReview, useGameData, useHotkeys } from '@mise-maker/sdk';
 import type { StudioTabContext } from '@mise-maker/sdk';
 
 export const tabMeta = {
@@ -103,7 +103,54 @@ export default function TrackDesignerTab(ctx: StudioTabContext) {
   const waypoints = data?.waypoints || [];
   const [selectedId, setSelectedId] = useState<string>('');
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [pastHistory, setPastHistory] = useState<TrackDoc[]>([]);
+  const [futureHistory, setFutureHistory] = useState<TrackDoc[]>([]);
+  const dragSnapshotRef = useRef<TrackDoc | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
+
+  useEffect(() => {
+    const nav = ctx.navigationTarget;
+    if (!nav || nav.tabId !== 'track-designer' || !nav.key) return;
+    if (waypoints.some((w) => w.id === nav.key)) {
+      setSelectedId(nav.key);
+    }
+  }, [ctx.navigationTarget, waypoints]);
+
+  const commitData = useCallback(
+    (next: TrackDoc, recordHistory = true) => {
+      if (recordHistory && data) {
+        setPastHistory((prev) => [...prev.slice(-39), data]);
+        setFutureHistory([]);
+      }
+      setData(next);
+    },
+    [data, setData]
+  );
+
+  const handleUndo = useCallback(() => {
+    if (pastHistory.length === 0 || !data) return;
+    const prev = pastHistory[pastHistory.length - 1];
+    setPastHistory((h) => h.slice(0, -1));
+    setFutureHistory((f) => [data, ...f.slice(0, 39)]);
+    setData(prev);
+  }, [pastHistory, data, setData]);
+
+  const handleRedo = useCallback(() => {
+    if (futureHistory.length === 0 || !data) return;
+    const next = futureHistory[0];
+    setFutureHistory((f) => f.slice(1));
+    if (data) setPastHistory((h) => [...h.slice(-39), data]);
+    setData(next);
+  }, [futureHistory, data, setData]);
+
+  useHotkeys(
+    {
+      'Mod+z': handleUndo,
+      'Mod+Shift+z': handleRedo,
+      'Mod+y': handleRedo,
+    },
+    true
+  );
 
   const selected = useMemo(
     () => waypoints.find((w) => w.id === selectedId) || waypoints[0] || null,
@@ -177,12 +224,15 @@ export default function TrackDesignerTab(ctx: StudioTabContext) {
     ];
   };
 
-  const patchWaypoint = (id: string, patch: Partial<TrackWaypoint>) => {
+  const patchWaypoint = (id: string, patch: Partial<TrackWaypoint>, recordHistory = true) => {
     if (!data) return;
-    setData({
-      ...data,
-      waypoints: data.waypoints.map((w) => (w.id === id ? { ...w, ...patch } : w)),
-    });
+    commitData(
+      {
+        ...data,
+        waypoints: data.waypoints.map((w) => (w.id === id ? { ...w, ...patch } : w)),
+      },
+      recordHistory
+    );
   };
 
   const handleSplitSegment = () => {
@@ -208,14 +258,14 @@ export default function TrackDesignerTab(ctx: StudioTabContext) {
     };
     const nextWps = [...waypoints];
     nextWps.splice(idx + 1, 0, inserted);
-    setData({ ...data, waypoints: nextWps });
+    commitData({ ...data, waypoints: nextWps });
     setSelectedId(newId);
   };
 
   const handleDeleteSelected = () => {
     if (!data || !selected || waypoints.length <= 4) return;
     const nextWps = waypoints.filter((w) => w.id !== selected.id);
-    setData({ ...data, waypoints: nextWps });
+    commitData({ ...data, waypoints: nextWps });
     setSelectedId(nextWps[0]?.id || '');
   };
 
@@ -225,7 +275,17 @@ export default function TrackDesignerTab(ctx: StudioTabContext) {
     const svgX = ((e.clientX - rect.left) / rect.width) * 720;
     const svgY = ((e.clientY - rect.top) / rect.height) * 460;
     const [wx, wz] = fromSvg(svgX, svgY);
-    patchWaypoint(draggingId, { x: wx, z: wz });
+    patchWaypoint(draggingId, { x: wx, z: wz }, false);
+  };
+
+  const finishDrag = () => {
+    if (draggingId && dragSnapshotRef.current && data && JSON.stringify(dragSnapshotRef.current) !== JSON.stringify(data)) {
+      const snap = dragSnapshotRef.current;
+      setPastHistory((prev) => [...prev.slice(-39), snap]);
+      setFutureHistory([]);
+    }
+    dragSnapshotRef.current = null;
+    setDraggingId(null);
   };
 
   const roadPathD = useMemo(() => {
@@ -378,6 +438,26 @@ export default function TrackDesignerTab(ctx: StudioTabContext) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <button
             type="button"
+            className="ghost"
+            disabled={pastHistory.length === 0}
+            onClick={handleUndo}
+            title="Undo (Cmd/Ctrl+Z)"
+            style={{ fontSize: 11, padding: '3px 8px' }}
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            className="ghost"
+            disabled={futureHistory.length === 0}
+            onClick={handleRedo}
+            title="Redo (Cmd/Ctrl+Shift+Z)"
+            style={{ fontSize: 11, padding: '3px 8px' }}
+          >
+            Redo
+          </button>
+          <button
+            type="button"
             data-testid="track-save-btn"
             className={dirty ? 'primary' : ''}
             disabled={!dirty || saving}
@@ -389,15 +469,15 @@ export default function TrackDesignerTab(ctx: StudioTabContext) {
         </div>
       </div>
 
-      <div style={{ flex: 1, minHeight: 0, position: 'relative', background: 'var(--bg-input)', overflow: 'hidden' }}>
+      <div style={{ flex: 1, minHeight: 0, position: 'relative', background: 'var(--bg-input)', overflow: 'hidden', userSelect: 'none' }}>
         <svg
           ref={svgRef}
           data-testid="track-designer-svg"
           viewBox="0 0 720 460"
-          style={{ width: '100%', height: '100%', display: 'block', userSelect: 'none' }}
+          style={{ width: '100%', height: '100%', display: 'block', userSelect: 'none', WebkitUserSelect: 'none' }}
           onPointerMove={onSvgPointerMove}
-          onPointerUp={() => setDraggingId(null)}
-          onPointerLeave={() => setDraggingId(null)}
+          onPointerUp={finishDrag}
+          onPointerLeave={finishDrag}
         >
           <defs>
             <pattern id="td-grid" width="32" height="32" patternUnits="userSpaceOnUse">
@@ -440,7 +520,9 @@ export default function TrackDesignerTab(ctx: StudioTabContext) {
                 key={wp.id}
                 style={{ cursor: 'grab' }}
                 onPointerDown={(e) => {
+                  e.preventDefault();
                   e.stopPropagation();
+                  dragSnapshotRef.current = data;
                   setSelectedId(wp.id);
                   setDraggingId(wp.id);
                 }}
@@ -460,7 +542,7 @@ export default function TrackDesignerTab(ctx: StudioTabContext) {
                   fontSize="10"
                   fontWeight="700"
                   fill={active || wp.isBoostPad ? '#141312' : 'var(--text-primary)'}
-                  style={{ pointerEvents: 'none' }}
+                  style={{ pointerEvents: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}
                 >
                   {idx + 1}
                 </text>
@@ -471,7 +553,7 @@ export default function TrackDesignerTab(ctx: StudioTabContext) {
                   fontSize="11"
                   fill={active ? 'var(--text-primary)' : 'var(--text-secondary)'}
                   fontWeight={active ? 600 : 400}
-                  style={{ pointerEvents: 'none' }}
+                  style={{ pointerEvents: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}
                 >
                   {wp.name}
                 </text>

@@ -263,7 +263,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
 }) => {
   const [inboxOpen, setInboxOpen] = useState(false);
   const [bottomPanel, setBottomPanel] = useState<'none' | 'logs' | 'changes'>('none');
-  const [logLevelFilter, setLogLevelFilter] = useState<'all' | 'error' | 'warn' | 'info'>('all');
+  const [logLevelFilter, setLogLevelFilter] = useState<'all' | 'error' | 'warn' | 'info' | 'unity'>('all');
   const [copiedLogs, setCopiedLogs] = useState(false);
   const [logScaffoldMsg, setLogScaffoldMsg] = useState('');
   const [scaffoldingLogs, setScaffoldingLogs] = useState(false);
@@ -1230,8 +1230,14 @@ export const StudioShell: React.FC<StudioShellProps> = ({
           const errCount = allLogs.filter((l) => l.level === 'error').length;
           const warnCount = allLogs.filter((l) => l.level === 'warn').length;
           const infoCount = allLogs.filter((l) => l.level === 'info').length;
-          const visibleLogs = logLevelFilter === 'all' ? allLogs : allLogs.filter((l) => l.level === logLevelFilter);
+          const unityCount = allLogs.filter((l) => l.stream === 'unity').length;
           const isUnityProj = config?.engine === 'unity';
+          const visibleLogs =
+            logLevelFilter === 'all'
+              ? allLogs
+              : logLevelFilter === 'unity'
+                ? allLogs.filter((l) => l.stream === 'unity')
+                : allLogs.filter((l) => l.level === logLevelFilter);
 
           const handleCopyLogs = async () => {
             try {
@@ -1346,6 +1352,17 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                   >
                     Info ({infoCount})
                   </button>
+                  {isUnityProj && (
+                    <button
+                      type="button"
+                      data-testid="logs-filter-unity"
+                      className={logLevelFilter === 'unity' ? 'active' : 'ghost'}
+                      onClick={() => setLogLevelFilter('unity')}
+                      style={{ padding: '1px 6px', fontSize: 10.5 }}
+                    >
+                      Unity ({unityCount})
+                    </button>
+                  )}
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
@@ -1359,17 +1376,16 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                     {gameProcApi.busy ? 'Running Setup…' : preflight.setupLabel || 'Install Dependencies'}
                   </button>
                 )}
-                {visibleLogs.length > 0 && (
-                  <button
-                    type="button"
-                    data-testid="logs-copy-btn"
-                    className="ghost"
-                    onClick={() => void handleCopyLogs()}
-                    style={{ padding: '2px 7px', fontSize: 11 }}
-                  >
-                    {copiedLogs ? 'Copied ✓' : 'Copy'}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  data-testid="logs-copy-btn"
+                  className="ghost"
+                  disabled={visibleLogs.length === 0}
+                  onClick={() => void handleCopyLogs()}
+                  style={{ padding: '2px 7px', fontSize: 11 }}
+                >
+                  {copiedLogs ? 'Copied ✓' : 'Copy'}
+                </button>
                 <button className="ghost" onClick={() => void gameProcApi.clearLogs()} style={{ padding: '2px 7px', fontSize: 11 }}>
                   Clear
                 </button>
@@ -1775,6 +1791,8 @@ export const StudioShell: React.FC<StudioShellProps> = ({
         mcpStatusApi={mcpStatusApi}
         isGameRunning={isRunning}
         onPlayGame={handlePlay}
+        onOpenUnityEditor={isUnityProject ? () => void handleOpenInUnity() : undefined}
+        openingUnity={openingUnity}
         onSelectTab={onSelectTab}
         onOpenReviewQueue={() => {
           onboarding.closeDrawer();

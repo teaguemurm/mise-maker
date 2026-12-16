@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ONBOARDING_STEPS, type OnboardingStepId } from '../shared/onboarding.ts';
+import { getOnboardingStepCopy, ONBOARDING_STEPS, type OnboardingStepId } from '../shared/onboarding.ts';
 import type { StudioConfig } from '../shared/types.ts';
 import { McpConnectPanel } from './McpConnectPanel.tsx';
 import { MiseMascot } from './MiseMascot.tsx';
@@ -13,6 +13,8 @@ export interface OnboardingDrawerProps {
   mcpStatusApi: McpStatusApi;
   isGameRunning: boolean;
   onPlayGame: () => Promise<void>;
+  onOpenUnityEditor?: () => void;
+  openingUnity?: boolean;
   onSelectTab: (tabId: string) => void;
   onOpenReviewQueue: () => void;
   onOpenNewGame: () => void;
@@ -27,6 +29,8 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
   mcpStatusApi,
   isGameRunning,
   onPlayGame,
+  onOpenUnityEditor,
+  openingUnity = false,
   onSelectTab,
   onOpenReviewQueue,
   onOpenNewGame,
@@ -151,6 +155,22 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
     }
 
     if (stepId === 'play-game') {
+      if (config.engine === 'unity' && !config.commands?.play?.length && onOpenUnityEditor) {
+        return (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+            <button
+              type="button"
+              data-testid="onboarding-action-open-unity"
+              className="primary"
+              disabled={openingUnity}
+              onClick={onOpenUnityEditor}
+              style={{ fontSize: 11, padding: '3px 9px' }}
+            >
+              {openingUnity ? 'Opening Unity…' : 'Open in Unity ↗'}
+            </button>
+          </div>
+        );
+      }
       return (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
           <button
@@ -398,6 +418,7 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
           {ONBOARDING_STEPS.map((step, index) => {
             const done = onboarding.isCompleted(step.id);
             const auto = onboarding.isAutoDetected(step.id);
+            const copy = getOnboardingStepCopy(step, config);
             return (
               <div
                 key={step.id}
@@ -447,7 +468,7 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
                         opacity: done ? 0.85 : 1,
                       }}
                     >
-                      {step.title}
+                      {copy.title}
                     </strong>
                     {auto && (
                       <span
@@ -464,7 +485,7 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
                     )}
                   </div>
                   <span style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                    {step.summary}
+                    {copy.summary}
                   </span>
                   {renderStepActions(step.id)}
                 </div>

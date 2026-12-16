@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import { CanvasStage } from '../design/CanvasStage.tsx';
 import { ContextMenu, useContextMenu } from '../design/ContextMenu.tsx';
@@ -80,6 +80,7 @@ export function useGameData<T = unknown>(initialPath = ''): UseGameDataResult<T>
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const savedDataJsonRef = useRef<string | null>(null);
 
   useEffect(() => {
     fetch('/api/data/all')
@@ -109,6 +110,7 @@ export function useGameData<T = unknown>(initialPath = ''): UseGameDataResult<T>
       const loaded = (await resp.json()) as TuningFileDocument;
       setDoc(loaded);
       setDataState((loaded.data as T) ?? null);
+      savedDataJsonRef.current = loaded.mode === 'structured' ? JSON.stringify(loaded.data ?? null) : null;
       setRawTextState(loaded.rawText || '');
       setDirty(false);
     } catch (err) {
@@ -128,7 +130,8 @@ export function useGameData<T = unknown>(initialPath = ''): UseGameDataResult<T>
 
   const setData = useCallback((next: T) => {
     setDataState(next);
-    setDirty(true);
+    const nextJson = JSON.stringify(next ?? null);
+    setDirty(savedDataJsonRef.current === null ? true : nextJson !== savedDataJsonRef.current);
   }, []);
 
   const setRawText = useCallback((next: string) => {
@@ -168,6 +171,7 @@ export function useGameData<T = unknown>(initialPath = ''): UseGameDataResult<T>
         setDoc(saved);
         if (saved.mode === 'structured') {
           setDataState((saved.data as T) ?? null);
+          savedDataJsonRef.current = JSON.stringify(saved.data ?? null);
         }
         setRawTextState(saved.rawText || '');
         setDirty(false);

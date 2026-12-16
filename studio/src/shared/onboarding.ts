@@ -19,7 +19,7 @@ export const ONBOARDING_STEPS: readonly OnboardingStepDef[] = [
   {
     id: 'open-project',
     title: 'Open a demo or project workspace',
-    summary: 'Cinder Hop runs on Node.js alone and showcases captures, tuning, world sync, and perf.',
+    summary: 'Open any bundled demo or your own game repo to inspect assets, scenes, tuning, and captures.',
     autoHint: 'Auto-checked when a workspace is open',
   },
   {
@@ -53,6 +53,33 @@ export const ONBOARDING_STEPS: readonly OnboardingStepDef[] = [
     autoHint: 'Auto-checked once a non-demo project is registered',
   },
 ] as const;
+
+export function getOnboardingStepCopy(
+  step: OnboardingStepDef,
+  config?: { title?: string; project?: string; engine?: string; commands?: { play?: string[] } } | null
+): { title: string; summary: string } {
+  const isUnityNoPlay = config?.engine === 'unity' && !config.commands?.play?.length;
+  if (step.id === 'open-project' && config?.project) {
+    const label = config.title || config.project;
+    return {
+      title: step.title,
+      summary: `${label} is open and synced for asset review, tuning, scenes, captures, and agent handoff.`,
+    };
+  }
+  if (step.id === 'play-game' && isUnityNoPlay) {
+    return {
+      title: 'Launch Unity Editor & Press Play',
+      summary: 'Open the project in Unity to edit scenes, press Play, and stream logs & captures via MiseBridge.',
+    };
+  }
+  if (step.id === 'capture-and-annotate' && isUnityNoPlay) {
+    return {
+      title: 'Snap a capture (\\ or F10) or flag a review item',
+      summary: 'Capture from Unity Play Mode to ingest a screenshot + world coords, then drag-crop or leave a verdict.',
+    };
+  }
+  return { title: step.title, summary: step.summary };
+}
 
 const VALID_STEP_IDS = new Set<OnboardingStepId>(ONBOARDING_STEPS.map((s) => s.id));
 

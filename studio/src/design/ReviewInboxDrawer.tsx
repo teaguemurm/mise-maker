@@ -35,7 +35,9 @@ function resolveTargetKey(item: InboxItem): string | undefined {
     return item.captureRel || item.key;
   }
   if (item.section === 'level_pins') {
-    return item.pin?.level || item.key;
+    const lvl = item.pin?.level || item.key;
+    if (lvl && item.pin?.id) return `${lvl}::pin::${item.pin.id}`;
+    return lvl;
   }
   if (item.section === 'general_notes') {
     return item.generalNote?.level_id || undefined;

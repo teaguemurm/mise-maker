@@ -266,7 +266,9 @@ function rebindDataDirWatcher(nextCtx: ResolvedStudioContext | null): void {
   const handleChange = (_event: string, fileName: string | Buffer | null) => {
     if (!fileName) return;
     const rel = String(fileName).replace(/\\/g, '/').replace(/^\/+/, '');
-    if (!rel || rel.startsWith('.') || rel.endsWith('.tmp')) return;
+    if (!rel || rel.startsWith('.') || rel.endsWith('.tmp') || rel.endsWith('.meta') || /(?:^|\/)_meshes(?:\/|$)/i.test(rel)) {
+      return;
+    }
     const lastStudioWrite = recentStudioDataWrites.get(rel);
     if (lastStudioWrite && Date.now() - lastStudioWrite < 750) return;
     const prev = dataChangeTimers.get(rel);
