@@ -14,14 +14,14 @@ This handbook explains **what Mise Maker does** (every workspace, workflow, and 
 - **[Mental Model & Core Loop](getting-started/mental-model.md)** — The Two-Repo Boundary, the Human ↔ Agent closed loop, why agents can never self-approve verdicts, and the 5 bundled demos feature map.
 - **[Setup & Daily Workflows](getting-started/setup-and-workflows.md)** — Installation, ports, zero-project Welcome Launcher boot, creating/attaching projects, and closed-loop MCP vs. clipboard workflows.
 
-### 2. Workspaces ("What Mise Maker Does")
+### 2. Workspaces
 - **[Workspaces Overview](workspaces/README.md)** — The 3-layer workspace system (Core Workspaces, Optional Starter Labs, Custom Tabs), shared UI primitives, keyboard grammar, and semantic color system.
 - **[Core Workspaces](workspaces/core-workspaces.md)** — Deep dive into **Home**, **Assets**, **Tuning** (+ Data Fields), **World & Scene**, **Captures** (images + video clips), **Performance**, and **Settings**.
 - **[Human ↔ Agent Review Queue](workspaces/review-queue.md)** — The dual-column Review Queue drawer, verdict lifecycle, `agent_fix` summaries, verification captures, and smoke-check gating.
 - **[Optional Starter Labs](workspaces/starter-labs.md)** — **Design Audit**, **Balance & Curves**, **Simulations**, **Narrative Graph**, **2D Sprite Lab**, and **Action & Feel Lab**.
 - **[Per-Game Custom Tabs](workspaces/custom-tabs.md)** — Building game-specific tools in `.mise-maker/tabs/*.tsx` with `@mise-maker/sdk`, `tabMeta.mcp`, and `_<id>.mcp.ts` summary companions.
 
-### 3. Under the Hood ("How Mise Maker Works")
+### 3. Under the Hood
 - **[System Overview & Process Topology](architecture/system-overview.md)** — Vite UI (`5173`), Node Sidecar (`4174`), detached POSIX game process manager, toolchain preflight, and zero-project launcher state.
 - **[Real-Time Sync & Live Engine Bridge](architecture/realtime-and-live-bridge.md)** — All 8 SSE channels, localhost CORS ingest, honest capability-gated Live Controls, live scene sync, Bevy Remote (`bevy_remote`), and Unity Editor bridge.
 - **[Data Formats, Scene Model & Parity Engine](architecture/data-and-parity.md)** — Schema-agnostic JSON/TOML/YAML editing, Rust `data_codec` RON delegation, `dataFields` smart widgets, unified 2D/3D `sceneModel`, and `sceneParity` static auditing.

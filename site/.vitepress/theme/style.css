@@ -379,6 +379,22 @@ p {
   color: var(--text-secondary);
 }
 
+.vp-doc .mise-callout-mcp a {
+  color: var(--accent-cyan);
+  text-decoration-color: var(--accent-cyan-border);
+}
+
+.vp-doc .mise-callout-mcp a:hover {
+  color: var(--accent-cyan);
+  text-decoration-color: var(--accent-cyan);
+}
+
+.vp-doc .mise-callout-mcp a > code {
+  color: var(--accent-cyan);
+  background-color: var(--accent-cyan-soft);
+  border-color: transparent;
+}
+
 /* Crisp 1px inset image frame for doc screenshots */
 .vp-doc img {
   border-radius: 10px;

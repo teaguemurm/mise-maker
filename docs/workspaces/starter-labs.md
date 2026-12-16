@@ -2,7 +2,7 @@
 
 In addition to the 7 Core Workspaces, Mise Maker ships **6 Optional Starter Labs** (`tier: "lab"` in `studio/src/tabs/registry.ts`). They are **off by default** on new projects and can be toggled on at any time from **Settings (`,`)** (`PUT /api/config/tabs`), which updates `studio.config.json` → `tabs`.
 
-Built-in tabs are intentionally feature-frozen as reference workbenches: use Starter Labs when their data contracts fit your game, and build [Per-Game Custom Tabs](custom-tabs.md) whenever you need bespoke domain tooling.
+Built-in tabs are intentionally feature-frozen as reference workbenches: use Starter Labs when their data contracts fit your game, and build [Per-Game Custom Tabs](custom-tabs.md) whenever you need custom domain tooling.
 
 ---
 

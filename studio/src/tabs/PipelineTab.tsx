@@ -635,7 +635,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
               >
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 10 }}>
                   <span style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 2 }}>
-                    Toggleable workspaces &amp; reference labs (auto-saved to <span className="mono">studio.config.json</span>). Prefer bespoke{' '}
+                    Toggleable workspaces &amp; reference labs (auto-saved to <span className="mono">studio.config.json</span>). Prefer custom{' '}
                     <span className="mono">.mise-maker/tabs/*.tsx</span> tabs whenever a game outgrows a generic schema.
                   </span>
                   {TOGGLEABLE_WORKSPACE_TABS.map((lab) => {

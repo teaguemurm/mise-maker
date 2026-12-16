@@ -266,7 +266,7 @@ namespace MiseMaker.Editor
 ```
 
 - **Playtest Video Clips:** Drop `.mp4`, `.webm`, or `.mov` clips recorded with **Unity Recorder** or OBS into `docs/captures/<session>/` (or click **+ Import Media** / drag-and-drop in **Captures**). Pause on any frame and drag-to-crop — Mise Maker saves a timestamped PNG crop so your coding agent sees the exact frame via MCP `review_inspect_capture`.
-- **Bespoke Custom Tabs:** Pair your mirrored JSON tables with a custom tab in `.mise-maker/tabs/*.tsx` using `@mise-maker/sdk` (`useGameData`, `useCustomReview`).
+- **Custom Tabs:** Pair your mirrored JSON tables with a custom tab in `.mise-maker/tabs/*.tsx` using `@mise-maker/sdk` (`useGameData`, `useCustomReview`).
 
 ---
 

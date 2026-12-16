@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { withBase } from 'vitepress';
 import MiseMascot, { type MiseMood } from './MiseMascot.vue';
 import MiseWordmark from './MiseWordmark.vue';
 
-const CLONE_CMD =
-  'git clone https://github.com/teaguemurm/mise-maker.git && cd mise-maker && npm run setup && npm start';
+const CLONE_URL = 'https://github.com/teaguemurm/mise-maker.git';
+const SETUP_CMD = 'cd mise-maker && npm run setup && npm start';
+const CLONE_CMD = `git clone ${CLONE_URL} && ${SETUP_CMD}`;
 
 const copied = ref(false);
 function copyQuickstart() {
@@ -20,7 +21,7 @@ function copyQuickstart() {
 const wipePercent = ref(52);
 const heroMascotMood = computed<MiseMood>(() => (wipePercent.value < 35 ? 'approve' : 'inspect'));
 
-// Interactive Two-Bucket Human Quality Gate
+// Interactive Review & Sign-Off Queue
 interface GateItem {
   id: string;
   bucket: 'verify' | 'agent';
@@ -103,21 +104,19 @@ function resetGate() {
 
 // Workspaces Filmstrip showcasing real Studio screenshots from docs/images/
 type WorkspaceKey = 'world' | 'captures' | 'assets' | 'home';
+interface WorkspaceItem {
+  tab: string;
+  title: string;
+  body: string;
+  bullets: string[];
+  image: string;
+  alt: string;
+  caption: string;
+  docHref: string;
+}
 const activeWs = ref<WorkspaceKey>('world');
 
-const workspaces: Record<
-  WorkspaceKey,
-  {
-    tab: string;
-    title: string;
-    body: string;
-    bullets: string[];
-    image: string;
-    alt: string;
-    caption: string;
-    docHref: string;
-  }
-> = {
+const workspaces: Record<WorkspaceKey, WorkspaceItem> = {
   world: {
     tab: 'World & Scene',
     title: 'Direct 2D & 3D World Editing',
@@ -176,6 +175,41 @@ const workspaces: Record<
   },
 };
 
+// Screenshot zoom lightbox
+const lightboxWs = ref<WorkspaceItem | null>(null);
+const lightboxCloseRef = ref<HTMLButtonElement | null>(null);
+let lastLightboxTrigger: HTMLElement | null = null;
+
+function openLightbox(ws: WorkspaceItem, event: MouseEvent) {
+  lastLightboxTrigger = event.currentTarget as HTMLElement | null;
+  lightboxWs.value = ws;
+  nextTick(() => {
+    lightboxCloseRef.value?.focus();
+  });
+}
+
+function closeLightbox() {
+  lightboxWs.value = null;
+  nextTick(() => {
+    lastLightboxTrigger?.focus();
+    lastLightboxTrigger = null;
+  });
+}
+
+function onWindowKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && lightboxWs.value) {
+    closeLightbox();
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onWindowKeydown);
+});
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', onWindowKeydown);
+});
+
 const demos = [
   {
     name: 'Cinder Hop',
@@ -199,8 +233,8 @@ const demos = [
   },
   {
     name: 'Lantern Ward',
-    stack: 'Rust + Bevy (+ Unity)',
-    desc: 'RON data_codec, native captures, bevy_remote RPC & non-destructive Unity bridge.',
+    stack: 'Rust + Bevy',
+    desc: 'RON data_codec, native GPU captures, and live bevy_remote RPC.',
   },
 ];
 </script>
@@ -235,12 +269,11 @@ const demos = [
             <a href="#quality-gate" class="lp-btn lp-btn-secondary">Try the Quality Gate</a>
           </div>
 
-          <div class="lp-quickstart">
+          <div id="quickstart-cmd" class="lp-quickstart">
             <div class="lp-terminal-pill">
-              <code class="lp-terminal-code">
-                <span class="lp-prompt">$</span> {{ CLONE_CMD }}
-              </code>
-              <button type="button" class="lp-copy-btn" :data-copied="copied" @click="copyQuickstart">
+              <code class="lp-terminal-code lp-terminal-line1"><span class="lp-prompt">$</span>git clone {{ CLONE_URL }}</code>
+              <code class="lp-terminal-code lp-terminal-line2"><span class="lp-prompt" aria-hidden="true"></span>{{ SETUP_CMD }}</code>
+              <button type="button" class="lp-copy-btn lp-terminal-copy" :data-copied="copied" @click="copyQuickstart">
                 {{ copied ? 'Copied' : 'Copy' }}
               </button>
             </div>
@@ -279,10 +312,6 @@ const demos = [
                   alt="Sunstone Keep 3D courtyard after fix: aligned pillars, open lit keep arch, centered chest, and clear hero path"
                   class="lp-wipe-img"
                 />
-                <div class="lp-verified-callout">
-                  <span class="lp-verified-dot" />
-                  <span>courtyard.json · verified</span>
-                </div>
               </div>
 
               <!-- BEFORE Layer: Clipped by slider, showing real clipping/lighting bugs & marquee crops -->
@@ -306,8 +335,18 @@ const demos = [
                 <div class="lp-wipe-knob" aria-hidden="true">↔</div>
               </div>
 
-              <div class="lp-corner-badge lp-corner-left">Before · Capture #14</div>
-              <div class="lp-corner-badge lp-corner-right">After · Verification shot</div>
+              <div class="lp-corner-badge lp-corner-left">
+                Before<span class="lp-badge-detail"> · Capture #14</span>
+              </div>
+              <div class="lp-corner-badge lp-corner-right">
+                After<span class="lp-badge-detail"> · Verification shot</span>
+              </div>
+
+              <!-- Unclipped above the wipe layer; dims when slider is mostly showing Before -->
+              <div class="lp-verified-callout" :class="{ 'is-dimmed': wipePercent > 68 }">
+                <span class="lp-verified-dot" />
+                <span>courtyard.json · verified</span>
+              </div>
 
               <input
                 v-model.number="wipePercent"
@@ -383,13 +422,13 @@ const demos = [
     </section>
 
     <!-- =================================================================== -->
-    <!-- SECTION 2: THE TWO-BUCKET HUMAN QUALITY GATE (Open Canvas Layout)   -->
+    <!-- SECTION 2: AGENTS FIX, YOU SIGN OFF. (Open Canvas Layout)           -->
     <!-- =================================================================== -->
     <section id="quality-gate" class="lp-section lp-bordered">
       <div class="lp-container lp-stack-lg">
         <div class="lp-section-header">
           <div class="lp-section-intro">
-            <h2 class="lp-h2">The Two-Bucket Human Quality Gate</h2>
+            <h2 class="lp-h2">Agents Fix, You Sign Off.</h2>
             <p class="lp-body">
               Your coding agent reads open feedback over MCP, edits code or assets, attaches verification proof, and
               moves items into <strong>Your Review</strong>. Agents can never self-approve human verdicts.
@@ -494,7 +533,7 @@ const demos = [
     <!-- =================================================================== -->
     <section class="lp-section lp-bordered">
       <div class="lp-container lp-stack-lg">
-        <div class="lp-section-header">
+        <div class="lp-ws-header">
           <div class="lp-section-intro">
             <h2 class="lp-h2">Seven core workspaces, built for real game assets</h2>
             <p class="lp-body">
@@ -530,9 +569,15 @@ const demos = [
           </div>
 
           <figure class="lp-ws-figure">
-            <div class="lp-screenshot-frame">
+            <button
+              type="button"
+              class="lp-screenshot-frame lp-screenshot-trigger"
+              :aria-label="`Expand screenshot: ${workspaces[activeWs].caption}`"
+              @click="openLightbox(workspaces[activeWs], $event)"
+            >
               <img :src="withBase(workspaces[activeWs].image)" :alt="workspaces[activeWs].alt" class="lp-screenshot-img" />
-            </div>
+              <span class="lp-zoom-pill" aria-hidden="true">Click to expand ⤢</span>
+            </button>
             <figcaption class="lp-figcaption">{{ workspaces[activeWs].caption }}</figcaption>
           </figure>
         </div>
@@ -547,7 +592,7 @@ const demos = [
         <div class="lp-mutate-copy">
           <h2 class="lp-h2">A studio that mutates for your game — and resets cleanly</h2>
           <p class="lp-body">
-            Every game needs bespoke tools. Ask your coding agent to write a React tab right inside your game repo; Mise
+            Every game needs custom tools. Ask your coding agent to write a React tab right inside your game repo; Mise
             Maker bundles it on demand with esbuild and exposes its summary back over MCP.
           </p>
 
@@ -621,8 +666,72 @@ const demos = [
             <div class="lp-demo-desc">{{ d.desc }}</div>
           </div>
         </div>
+
+        <div class="lp-unity-strip">
+          <div class="lp-unity-copy">
+            <strong>Already in Unity?</strong> Keep your editor and drop in the non-destructive
+            <code class="lp-inline-code">MiseBridge.cs</code> companion — or explore the
+            <code class="lp-inline-code">driftline</code> Unity 6 demo.
+          </div>
+          <a :href="withBase('/handbook/integrations/engines')" class="lp-inline-link lp-unity-link">
+            Unity integration guide →
+          </a>
+        </div>
       </div>
     </section>
+
+    <!-- =================================================================== -->
+    <!-- SECTION 6: QUIET CLOSING CTA                                        -->
+    <!-- =================================================================== -->
+    <section class="lp-section lp-bordered lp-closing">
+      <div class="lp-container lp-closing-row">
+        <div class="lp-closing-copy">
+          <h2 class="lp-h2 lp-h2-sm">Local-first. Open-source. Zero runtime lock-in.</h2>
+          <p class="lp-body">
+            Clone the repo, connect your coding agent over MCP, and keep final sign-off in your hands.
+          </p>
+        </div>
+        <div class="lp-closing-actions">
+          <a :href="withBase('/handbook/')" class="lp-btn lp-btn-primary">Read the Handbook</a>
+          <a
+            href="https://github.com/teaguemurm/mise-maker"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="lp-btn lp-btn-secondary"
+          >
+            Star on GitHub
+          </a>
+          <a href="#quickstart-cmd" class="lp-inline-link">Get Quickstart ↑</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Screenshot Zoom Lightbox -->
+    <Teleport to="body">
+      <div
+        v-if="lightboxWs"
+        class="lp-lightbox-backdrop"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="lightboxWs.caption"
+        @click.self="closeLightbox"
+      >
+        <div class="lp-lightbox-dialog">
+          <div class="lp-lightbox-bar">
+            <span class="lp-lightbox-caption">{{ lightboxWs.caption }}</span>
+            <button
+              ref="lightboxCloseRef"
+              type="button"
+              class="lp-mini-btn lp-lightbox-close"
+              @click="closeLightbox"
+            >
+              Close (Esc)
+            </button>
+          </div>
+          <img :src="withBase(lightboxWs.image)" :alt="lightboxWs.alt" class="lp-lightbox-img" />
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -815,11 +924,11 @@ const demos = [
 }
 
 .lp-terminal-pill {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 10px 8px 12px;
+  gap: 4px 10px;
+  padding: 10px 10px 10px 12px;
   border-radius: 6px;
   background: var(--booth-inset);
   border: 1px solid var(--border-subtle);
@@ -828,19 +937,34 @@ const demos = [
 }
 
 .lp-terminal-code {
-  flex: 1 1 0;
+  display: block;
   min-width: 0;
   font-family: var(--vp-font-family-mono);
-  font-size: 12px;
+  font-size: 11.5px;
+  line-height: 1.5;
   color: var(--text-secondary);
-  white-space: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.lp-terminal-line1 {
+  grid-column: 1 / -1;
+}
+
+.lp-terminal-line2 {
+  grid-column: 1;
+}
+
+.lp-terminal-copy {
+  grid-column: 2;
+  justify-self: end;
 }
 
 .lp-prompt {
+  display: inline-block;
+  width: 14px;
   color: var(--text-muted);
-  margin-right: 4px;
+  user-select: none;
 }
 
 .lp-copy-btn {
@@ -905,6 +1029,9 @@ const demos = [
   font-size: 13px;
   font-weight: 600;
   color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .lp-stage-meta {
@@ -978,18 +1105,24 @@ const demos = [
   position: absolute;
   right: 14px;
   bottom: 14px;
+  z-index: 3;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 5px 10px;
   border-radius: 6px;
-  background: rgba(20, 19, 18, 0.86);
+  background: rgba(20, 19, 18, 0.88);
   border: 1px solid rgba(82, 196, 125, 0.48);
   color: #52c47d;
   font-family: var(--vp-font-family-mono);
   font-size: 11.5px;
   font-weight: 500;
   pointer-events: none;
+  transition: opacity 160ms var(--ease-out);
+}
+
+.lp-verified-callout.is-dimmed {
+  opacity: 0.28;
 }
 
 .lp-verified-dot {
@@ -1357,6 +1490,12 @@ const demos = [
   border-top: 1px solid var(--border-subtle);
 }
 
+.lp-card-verify .lp-card-foot {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
 .lp-card-meta {
   font-family: var(--vp-font-family-mono);
   font-size: 11.5px;
@@ -1367,6 +1506,11 @@ const demos = [
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.lp-card-verify .lp-card-actions {
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .lp-mini-btn {
@@ -1428,6 +1572,13 @@ const demos = [
 }
 
 /* Workspaces Filmstrip */
+.lp-ws-header {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 18px;
+}
+
 .lp-seg-track {
   display: inline-flex;
   align-items: center;
@@ -1532,6 +1683,48 @@ const demos = [
   overflow: hidden;
   background: #101014;
   box-shadow: var(--shadow-card);
+}
+
+.lp-screenshot-trigger {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  cursor: zoom-in;
+  text-align: left;
+  transition: transform 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
+}
+
+.lp-screenshot-trigger:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-popover);
+}
+
+.lp-screenshot-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.lp-zoom-pill {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 2;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(20, 19, 18, 0.86);
+  border: 1px solid rgba(244, 239, 230, 0.22);
+  color: #f4efe6;
+  font-size: 11.5px;
+  font-weight: 500;
+  opacity: 0.88;
+  transition: opacity 120ms var(--ease-out), border-color 120ms var(--ease-out);
+}
+
+.lp-screenshot-trigger:hover .lp-zoom-pill,
+.lp-screenshot-trigger:focus-visible .lp-zoom-pill {
+  opacity: 1;
+  border-color: var(--accent-border);
 }
 
 .lp-screenshot-frame::after {
@@ -1704,6 +1897,115 @@ const demos = [
   color: var(--text-secondary);
 }
 
+/* Dedicated Unity Companion Callout Strip */
+.lp-unity-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding: 14px 18px;
+  border-radius: 10px;
+  background: var(--booth-elevated);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+
+.lp-unity-copy {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.lp-unity-copy strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.lp-unity-link {
+  flex-shrink: 0;
+}
+
+/* Quiet Closing CTA Band */
+.lp-closing {
+  padding: 52px 0;
+}
+
+.lp-closing-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px 32px;
+}
+
+.lp-closing-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 56ch;
+}
+
+.lp-closing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+/* Screenshot Zoom Lightbox */
+.lp-lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(12, 11, 10, 0.84);
+  backdrop-filter: blur(4px);
+}
+
+.lp-lightbox-dialog {
+  width: 100%;
+  max-width: min(94vw, 1280px);
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--booth-panel);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-popover);
+}
+
+.lp-lightbox-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.lp-lightbox-caption {
+  font-family: var(--vp-font-family-mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.lp-lightbox-close {
+  flex-shrink: 0;
+}
+
+.lp-lightbox-img {
+  width: 100%;
+  max-height: calc(92vh - 50px);
+  object-fit: contain;
+  display: block;
+  background: #101014;
+}
+
 /* Director's Note Strip (Mise-en-scène) */
 .lp-mise-strip {
   padding: 52px 0;
@@ -1818,6 +2120,52 @@ const demos = [
 
   .lp-wipe-hint {
     display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .lp-stage-bar {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .lp-stage-name {
+    font-size: 12.5px;
+  }
+
+  .lp-stage-bar .lp-pill-cyan {
+    flex-shrink: 0;
+    padding: 2px 7px;
+    font-size: 11px;
+  }
+
+  .lp-badge-detail {
+    display: none;
+  }
+
+  .lp-corner-badge {
+    top: 8px;
+    padding: 3px 8px;
+    font-size: 11px;
+  }
+
+  .lp-corner-left {
+    left: 8px;
+  }
+
+  .lp-corner-right {
+    right: 8px;
+  }
+
+  .lp-verified-callout {
+    right: 8px;
+    bottom: 8px;
+    padding: 3px 8px;
+    font-size: 10.5px;
+  }
+
+  .lp-lightbox-backdrop {
+    padding: 12px;
   }
 }
 </style>

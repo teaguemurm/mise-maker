@@ -157,7 +157,7 @@ export default function ItemTriageTab(ctx: StudioTabContext) {
 ```
 
 ### Recipe B: Interactive Canvas / Grid Inspector (`CanvasStage` + `assetUrl` + `VerdictPanel`)
-Best for bespoke boards, room layouts, shader/sprite previews, or spatial hitboxes:
+Best for custom boards, room layouts, shader/sprite previews, or spatial hitboxes:
 
 ```tsx
 import React, { useState } from 'react';

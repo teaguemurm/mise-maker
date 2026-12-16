@@ -10,7 +10,7 @@ Mise Maker organizes game inspection, editing, and review into a **three-layer p
 | :--- | :--- | :--- | :--- |
 | **1. Core Workspaces** | Always on (default for every project; `World & Scene` is toggleable) | Essential daily game-dev loop: dailies, asset review, data tuning, scene editing, playtest captures, performance, and settings. | **Home**, **Assets**, **Tuning**, **World & Scene**, **Captures**, **Performance**, **Settings** |
 | **2. Optional Starter Labs** | Off by default; toggleable in **Settings** (`studio.config.json` → `tabs`) | Genre-specific reference workbenches for common RPG, platformer, tactics, and action-game workflows. | **Design Audit**, **Balance & Curves**, **Simulations**, **Narrative Graph**, **2D Sprite Lab**, **Action & Feel Lab** |
-| **3. Per-Game Custom Tabs** | Unlimited; auto-discovered from `<game-dir>/.mise-maker/tabs/*.tsx` | Bespoke tools tailored to your game's unique mechanics, authored by you or your agent and hot-reloaded live. | e.g., `hexbound`'s `deck-curve.tsx` + `_deck-curve.mcp.ts` |
+| **3. Per-Game Custom Tabs** | Unlimited; auto-discovered from `<game-dir>/.mise-maker/tabs/*.tsx` | Custom tools tailored to your game's unique mechanics, authored by you or your agent and hot-reloaded live. | e.g., `hexbound`'s `deck-curve.tsx` + `_deck-curve.mcp.ts` |
 
 See the auto-generated [Capabilities Reference](../reference/capabilities.md#built-in-workspaces) for exact tab IDs, schema hints, and contract docs.
 
