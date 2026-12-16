@@ -258,6 +258,21 @@ function collectFiles(rootDir: string, maxFiles = 5000): string[] {
   return results;
 }
 
+export function readUnitySpriteMode(fullPath: string): 'single' | 'multiple' | null {
+  try {
+    const metaPath = `${fullPath}.meta`;
+    if (!fs.existsSync(metaPath)) return null;
+    const raw = fs.readFileSync(metaPath, 'utf-8');
+    const m = raw.match(/^\s*spriteMode:\s*(\d+)\s*$/m);
+    if (!m) return null;
+    if (m[1] === '2') return 'multiple';
+    if (m[1] === '1') return 'single';
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function readAssetFileMeta(fullPath: string, modality: AssetModality): Record<string, unknown> {
   const ext = path.extname(fullPath).toLowerCase();
   const stat = fs.statSync(fullPath);
@@ -271,6 +286,10 @@ export function readAssetFileMeta(fullPath: string, modality: AssetModality): Re
     if (dims) {
       meta.width = dims.width;
       meta.height = dims.height;
+    }
+    const unitySpriteMode = readUnitySpriteMode(fullPath);
+    if (unitySpriteMode) {
+      meta.unity_sprite_mode = unitySpriteMode;
     }
   } else if (modality === 'audio') {
     const wav = readWavMetadata(fullPath);
@@ -287,6 +306,8 @@ export function readAssetFileMeta(fullPath: string, modality: AssetModality): Re
       meta.triangles = stats.triangleCount;
       meta.nodes = stats.nodeCount;
       meta.meshes = stats.meshCount;
+      if (stats.skinCount > 0) meta.skins = stats.skinCount;
+      if (stats.animations.length > 0) meta.animations = stats.animations;
     }
     const bbCandidate = fullPath.replace(/\.(glb|gltf)$/i, '.bbmodel');
     meta.has_bbmodel = /\.(glb|gltf)$/i.test(fullPath) && fs.existsSync(bbCandidate);

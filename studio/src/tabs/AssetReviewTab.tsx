@@ -9,8 +9,31 @@ import { SplitInspector } from '../design/SplitInspector.tsx';
 import { useHotkeys } from '../design/useHotkeys.ts';
 import { VerdictPanel } from '../design/VerdictPanel.tsx';
 import { formatReviewStatus } from '../shared/reviewLabels.ts';
-import type { AssetItem, ReviewStatus, StagingCandidate } from '../shared/types.ts';
+import type {
+  AssetItem,
+  AssetModality,
+  ReplaceAssetConfirmationResponse,
+  ReviewStatus,
+  StagingCandidate,
+} from '../shared/types.ts';
 import type { StudioTabContext } from './registry.ts';
+
+function acceptForModality(modality: AssetModality): string {
+  if (modality === 'audio') return '.wav,.ogg,.mp3,.flac,.m4a';
+  if (modality === 'model') return '.glb,.gltf,.fbx,.obj';
+  return '.png,.jpg,.jpeg,.webp,.svg,.gif';
+}
+
+function getUnityReplaceBlockReason(engine: string | undefined, item: AssetItem | null): string | null {
+  if (engine !== 'unity' || !item) return null;
+  if (item.modality === 'model') {
+    return 'Unity 3D models carry .meta sub-asset links (Mesh, Material, Avatar, AnimationClip). Replace inside Unity Editor (or via Reveal in OS ↗) to keep prefab and Animator references intact.';
+  }
+  if (item.modality === 'visual' && item.meta?.unity_sprite_mode === 'multiple') {
+    return 'This Unity texture uses Multiple sprite mode (spriteMode: 2 in .meta). Replace or re-slice it inside Unity Editor to preserve sub-sprite references.';
+  }
+  return null;
+}
 
 type AssetSortBy = 'date' | 'name' | 'type' | 'status' | 'size';
 type AssetSortDir = 'asc' | 'desc';
@@ -98,10 +121,11 @@ const AudioPlayerStage: React.FC<{
 }> = ({ item, overrideSlot, overrideRel, overrideTitle, onDecodedAudioMeta }) => {
   const activeSlot = overrideSlot || item.slot;
   const activeRel = overrideRel || item.rel;
+  const cacheBust = !overrideRel && item.sha256 ? `?t=${encodeURIComponent(item.sha256)}` : '';
   const fileUrl = `/api/files/${encodeURIComponent(activeSlot)}/${activeRel
     .split('/')
     .map(encodeURIComponent)
-    .join('/')}`;
+    .join('/')}${cacheBust}`;
 
   const [waveform, setWaveform] = useState<number[]>([]);
   const [duration, setDuration] = useState<number>(Number(item.meta?.duration_sec || 0));
@@ -143,13 +167,14 @@ const AudioPlayerStage: React.FC<{
   // Decode AudioBuffer in-browser via Web Audio API for waveform peaks + pitch-shifted stress testing
   useEffect(() => {
     let cancelled = false;
+    const ac = new AbortController();
     stopPlayback();
     offsetRef.current = 0;
     setProgress(0);
     setWaveform([]);
     bufferRef.current = null;
 
-    fetch(fileUrl)
+    fetch(fileUrl, { signal: ac.signal })
       .then((r) => r.arrayBuffer())
       .then(async (buf) => {
         if (cancelled) return;
@@ -191,6 +216,7 @@ const AudioPlayerStage: React.FC<{
 
     return () => {
       cancelled = true;
+      ac.abort();
       stopPlayback();
     };
   }, [fileUrl, activeSlot, activeRel, stopPlayback]);
@@ -482,10 +508,41 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [lightboxOverride, setLightboxOverride] = useState<{ url: string; title: string } | null>(null);
   const [dragOverImport, setDragOverImport] = useState(false);
+  const [dragOverReplace, setDragOverReplace] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importMsg, setImportMsg] = useState<string | null>(null);
+  const [replacing, setReplacing] = useState(false);
+  const [undoingReplace, setUndoingReplace] = useState(false);
+  const [replaceConfirm, setReplaceConfirm] = useState<{
+    item: AssetItem;
+    fileName: string;
+    dataBase64: string;
+    confirmation: ReplaceAssetConfirmationResponse;
+    queueIntegration: boolean;
+  } | null>(null);
+  const [replaceBanner, setReplaceBanner] = useState<
+    | {
+        kind: 'success';
+        text: string;
+        backupId: string;
+        suggestedIntegrationPrompt?: string | null;
+        integrationQueued?: boolean;
+      }
+    | {
+        kind: 'error';
+        text: string;
+        mismatchFile?: File;
+      }
+    | {
+        kind: 'undone';
+        text: string;
+      }
+    | null
+  >(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceTargetRef = useRef<AssetItem | null>(null);
   const noteInputRef = useRef<HTMLTextAreaElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const ctxMenu = useContextMenu();
@@ -498,6 +555,9 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
     setCollapsedGroups(new Set(loaded.collapsedGroups));
     setCheckedKeys(new Set());
     setSelectMode(false);
+    setReplaceConfirm(null);
+    setReplaceBanner(null);
+    setDragOverReplace(false);
   }, [config.project]);
 
   useEffect(() => {
@@ -580,6 +640,186 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
       // ignore
     }
   }, []);
+
+  const readFileAsDataUrl = useCallback(
+    (file: File): Promise<string> =>
+      new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to read replacement file'));
+        reader.readAsDataURL(file);
+      }),
+    []
+  );
+
+  const finalizeReplaceSuccess = useCallback(
+    (
+      fileName: string,
+      res: Extract<import('../shared/types.ts').ReplaceAssetResponse, { ok: true }>
+    ) => {
+      if (res.key) setSelectedKey(res.key);
+      void pipelineApi.refresh();
+      const extraBits: string[] = [];
+      if (res.convertedFrom) {
+        const dstExt = res.targetRel.includes('.') ? `.${res.targetRel.split('.').pop()}` : '';
+        extraBits.push(`converted ${res.convertedFrom} → ${dstExt}`);
+      }
+      extraBits.push(res.approved ? 'Approved' : 'Ready to verify');
+      if (res.integrationNote) {
+        extraBits.push('Integration check queued for agent');
+      }
+      if (res.unityReimportHint) {
+        extraBits.push('Focus Unity Editor to re-import');
+      }
+      setReplaceBanner({
+        kind: 'success',
+        text: `Replaced ${res.repoRel} with ${fileName} · ${extraBits.join(' · ')}`,
+        backupId: res.backupId,
+        suggestedIntegrationPrompt: res.suggestedIntegrationPrompt,
+        integrationQueued: Boolean(res.integrationNote),
+      });
+    },
+    [pipelineApi]
+  );
+
+  const handleReplaceFile = useCallback(
+    async (targetItem: AssetItem, file: File) => {
+      const unityBlock = getUnityReplaceBlockReason(config.engine, targetItem);
+      if (unityBlock) {
+        setReplaceBanner({ kind: 'error', text: unityBlock });
+        return;
+      }
+      setReplacing(true);
+      setReplaceBanner(null);
+      try {
+        const dataBase64 = await readFileAsDataUrl(file);
+        const res = await ledgerApi.replaceAssetFile({
+          targetRel: targetItem.rel,
+          key: targetItem.key,
+          fileName: file.name,
+          dataBase64,
+          approve: true,
+          confirmDestructive: false,
+          queueIntegrationCheck: 'auto',
+        });
+        if (!res.ok && res.requiresConfirmation) {
+          setReplaceConfirm({
+            item: targetItem,
+            fileName: file.name,
+            dataBase64,
+            confirmation: res,
+            queueIntegration: res.recommendedIntegrationCheck,
+          });
+          return;
+        }
+        if (res.ok) {
+          finalizeReplaceSuccess(file.name, res);
+        }
+      } catch (err) {
+        const typedErr = err as Error & { code?: string };
+        setReplaceBanner({
+          kind: 'error',
+          text: typedErr?.message || 'Failed to replace asset file.',
+          mismatchFile: typedErr?.code === 'extension_mismatch' ? file : undefined,
+        });
+      } finally {
+        setReplacing(false);
+      }
+    },
+    [config.engine, finalizeReplaceSuccess, ledgerApi, readFileAsDataUrl]
+  );
+
+  const handleConfirmDestructiveReplace = useCallback(async () => {
+    if (!replaceConfirm) return;
+    setReplacing(true);
+    try {
+      const res = await ledgerApi.replaceAssetFile({
+        targetRel: replaceConfirm.item.rel,
+        key: replaceConfirm.item.key,
+        fileName: replaceConfirm.fileName,
+        dataBase64: replaceConfirm.dataBase64,
+        approve: true,
+        confirmDestructive: true,
+        queueIntegrationCheck: replaceConfirm.queueIntegration ? 'always' : 'never',
+      });
+      setReplaceConfirm(null);
+      if (res.ok) {
+        finalizeReplaceSuccess(replaceConfirm.fileName, res);
+      }
+    } catch (err) {
+      setReplaceConfirm(null);
+      setReplaceBanner({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Failed to replace asset file.',
+      });
+    } finally {
+      setReplacing(false);
+    }
+  }, [finalizeReplaceSuccess, ledgerApi, replaceConfirm]);
+
+  const handleUndoReplace = useCallback(
+    async (backupId: string) => {
+      setUndoingReplace(true);
+      try {
+        const res = await ledgerApi.undoReplaceAssetFile(backupId);
+        void pipelineApi.refresh();
+        setReplaceBanner({
+          kind: 'undone',
+          text: `Restored previous ${res.repoRel}${
+            res.removedIntegrationNoteId ? ' and removed auto-queued Integration check' : ''
+          }.`,
+        });
+      } catch (err) {
+        setReplaceBanner({
+          kind: 'error',
+          text: err instanceof Error ? err.message : 'Failed to undo replacement.',
+        });
+      } finally {
+        setUndoingReplace(false);
+      }
+    },
+    [ledgerApi, pipelineApi]
+  );
+
+  const handleQueueOptionalIntegrationCheck = useCallback(async () => {
+    if (!replaceBanner || replaceBanner.kind !== 'success' || !replaceBanner.suggestedIntegrationPrompt) return;
+    try {
+      await ledgerApi.saveGeneralNote({
+        scope: 'game',
+        category: 'Integration',
+        note: replaceBanner.suggestedIntegrationPrompt,
+        status: 'open',
+      });
+      setReplaceBanner((prev) =>
+        prev && prev.kind === 'success'
+          ? {
+              ...prev,
+              integrationQueued: true,
+              suggestedIntegrationPrompt: null,
+              text: `${prev.text} · Integration check queued`,
+            }
+          : prev
+      );
+    } catch (err) {
+      setReplaceBanner({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Failed to queue integration check.',
+      });
+    }
+  }, [ledgerApi, replaceBanner]);
+
+  const triggerReplacePicker = useCallback((targetItem: AssetItem) => {
+    const unityBlock = getUnityReplaceBlockReason(config.engine, targetItem);
+    if (unityBlock) {
+      setReplaceBanner({ kind: 'error', text: unityBlock });
+      return;
+    }
+    replaceTargetRef.current = targetItem;
+    if (replaceInputRef.current) {
+      replaceInputRef.current.accept = acceptForModality(targetItem.modality);
+      replaceInputRef.current.click();
+    }
+  }, [config.engine]);
 
   const availableGroups = useMemo(() => {
     const counts = new Map<string, number>();
@@ -880,7 +1120,7 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
       },
       '/': () => searchRef.current?.focus(),
     },
-    !lightboxOpen && !groupDialog
+    !lightboxOpen && !groupDialog && !replaceConfirm
   );
 
   const assetImageUrl = selected
@@ -924,13 +1164,27 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
         ref={importInputRef}
         type="file"
         multiple
-        accept=".png,.jpg,.jpeg,.webp,.svg,.glb,.gltf,.wav,.ogg,.mp3,.flac"
+        accept=".png,.jpg,.jpeg,.webp,.svg,.gif,.glb,.gltf,.fbx,.obj,.wav,.ogg,.mp3,.flac,.m4a"
         style={{ display: 'none' }}
         onChange={(e) => {
           if (e.target.files?.length) {
             void uploadFiles(e.target.files);
             e.target.value = '';
           }
+        }}
+      />
+      <input
+        ref={replaceInputRef}
+        type="file"
+        data-testid="asset-replace-input"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          const target = replaceTargetRef.current || selected;
+          if (file && target) {
+            void handleReplaceFile(target, file);
+          }
+          e.target.value = '';
         }}
       />
       {dragOverImport && (
@@ -1399,9 +1653,20 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
                                 ]
                               : []),
                             {
+                              id: 'replace-file',
+                              label: getUnityReplaceBlockReason(config.engine, it)
+                                ? 'Replace File… (Use Unity Editor)'
+                                : 'Replace File…',
+                              separatorBefore: it.modality !== 'visual',
+                              disabled: Boolean(getUnityReplaceBlockReason(config.engine, it)),
+                              onSelect: () => {
+                                setSelectedKey(it.key);
+                                triggerReplacePicker(it);
+                              },
+                            },
+                            {
                               id: 'copy-path',
                               label: 'Copy Asset Path',
-                              separatorBefore: it.modality !== 'visual',
                               onSelect: () => void copyClipboardText(it.key),
                             },
                             {
@@ -1858,8 +2123,149 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
     </div>
   );
 
+  const replaceFeedbackBanner = replaceBanner ? (
+    <div
+      data-testid="asset-replace-feedback"
+      style={{
+        padding: '8px 14px',
+        fontSize: 12,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 10,
+        flexWrap: 'wrap',
+        flexShrink: 0,
+        background:
+          replaceBanner.kind === 'error'
+            ? 'var(--status-redo-soft)'
+            : replaceBanner.kind === 'undone'
+              ? 'var(--surface-tint)'
+              : 'var(--status-approved-soft)',
+        borderBottom: `1px solid ${
+          replaceBanner.kind === 'error'
+            ? 'var(--status-redo-border)'
+            : replaceBanner.kind === 'undone'
+              ? 'var(--border-subtle)'
+              : 'var(--status-approved-border)'
+        }`,
+        color:
+          replaceBanner.kind === 'error'
+            ? 'var(--status-redo)'
+            : replaceBanner.kind === 'undone'
+              ? 'var(--text-secondary)'
+              : 'var(--status-approved)',
+      }}
+    >
+      <span style={{ flex: 1, minWidth: 200 }}>{replaceBanner.text}</span>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+        {replaceBanner.kind === 'success' && replaceBanner.suggestedIntegrationPrompt && !replaceBanner.integrationQueued && (
+          <button
+            type="button"
+            data-testid="asset-replace-queue-check-btn"
+            className="ghost"
+            onClick={() => void handleQueueOptionalIntegrationCheck()}
+            style={{ padding: '2px 8px', fontSize: 11 }}
+          >
+            Queue integration check
+          </button>
+        )}
+        {replaceBanner.kind === 'success' && (
+          <button
+            type="button"
+            data-testid="asset-replace-undo-btn"
+            className="ghost"
+            disabled={undoingReplace}
+            onClick={() => void handleUndoReplace(replaceBanner.backupId)}
+            style={{ padding: '2px 8px', fontSize: 11, fontWeight: 600 }}
+          >
+            {undoingReplace ? 'Undoing…' : 'Undo'}
+          </button>
+        )}
+        {replaceBanner.kind === 'error' && replaceBanner.mismatchFile && (
+          <button
+            type="button"
+            data-testid="asset-replace-import-new-btn"
+            className="ghost"
+            onClick={() => {
+              const file = replaceBanner.mismatchFile;
+              setReplaceBanner(null);
+              if (file) void uploadFiles([file]);
+            }}
+            style={{ padding: '2px 8px', fontSize: 11, fontWeight: 600 }}
+          >
+            Import as New File
+          </button>
+        )}
+        <button
+          type="button"
+          className="ghost"
+          onClick={() => setReplaceBanner(null)}
+          style={{ padding: '2px 6px', fontSize: 11 }}
+        >
+          Dismiss
+        </button>
+      </div>
+    </div>
+  ) : null;
+
+  const selectedUnityReplaceBlock = getUnityReplaceBlockReason(config.engine, selected);
+
   const centerPane = (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+    <div
+      data-testid="assets-center-stage"
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        height: '100%',
+        minHeight: 0,
+        position: 'relative',
+      }}
+      onDragOver={(e) => {
+        if (selected && !selectedUnityReplaceBlock && e.dataTransfer.types.includes('Files')) {
+          e.preventDefault();
+          setDragOverReplace(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragOverReplace(false);
+      }}
+      onDrop={(e) => {
+        if (!selected || selectedUnityReplaceBlock) return;
+        e.preventDefault();
+        setDragOverReplace(false);
+        const file = e.dataTransfer.files?.[0];
+        if (file) {
+          void handleReplaceFile(selected, file);
+        }
+      }}
+    >
+      {dragOverReplace && selected && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 8,
+            zIndex: 25,
+            borderRadius: 'var(--radius-md)',
+            background: 'rgba(20, 19, 18, 0.88)',
+            border: '2px dashed var(--accent)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+            pointerEvents: 'none',
+            color: 'var(--accent-text)',
+            fontSize: 13,
+            fontWeight: 600,
+          }}
+        >
+          <div>Drop file to replace {selected.rel} in place</div>
+          <div style={{ fontSize: 11.5, fontWeight: 400, color: 'var(--text-secondary)' }}>
+            Replaces target directly without calling an LLM · Undo backup saved automatically
+          </div>
+        </div>
+      )}
+      {replaceFeedbackBanner}
       {promoteFeedbackBanner}
       <div style={{ flex: 1, minHeight: 0 }}>{centerStage}</div>
     </div>
@@ -2000,8 +2406,22 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
       onChange={(patch) => void ledgerApi.setAssetVerdict({ key: selected.key, ...patch })}
       extra={
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {!selected.is_new_proposal && (
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              data-testid="asset-replace-btn"
+              className="ghost"
+              disabled={replacing || Boolean(selectedUnityReplaceBlock)}
+              onClick={() => triggerReplacePicker(selected)}
+              title={
+                selectedUnityReplaceBlock ||
+                `Replace ${selected.rel} in place with a local file (no LLM required)`
+              }
+              style={{ fontSize: 11, padding: '3px 8px' }}
+            >
+              {replacing ? 'Replacing…' : 'Replace File…'}
+            </button>
+            {!selected.is_new_proposal && (
               <button
                 type="button"
                 data-testid="asset-reveal-btn"
@@ -2012,6 +2432,22 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
               >
                 Reveal in OS ↗
               </button>
+            )}
+          </div>
+          {selectedUnityReplaceBlock && (
+            <div
+              data-testid="asset-unity-replace-hint"
+              style={{
+                fontSize: 11,
+                lineHeight: 1.4,
+                color: 'var(--text-muted)',
+                background: 'var(--surface-tint)',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: 'var(--radius-sm)',
+                padding: '6px 8px',
+              }}
+            >
+              {selectedUnityReplaceBlock}
             </div>
           )}
           <Disclosure title="Technical Details">
@@ -2067,6 +2503,157 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
         }}
       />
       <ContextMenu {...ctxMenu.menuProps} />
+      {replaceConfirm && (
+        <div
+          data-testid="asset-replace-confirm-dialog"
+          onClick={() => !replacing && setReplaceConfirm(null)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && !replacing) {
+              e.preventDefault();
+              setReplaceConfirm(null);
+            }
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 110,
+            background: 'var(--backdrop-scrim)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: 480,
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--border-strong)',
+              borderRadius: 'var(--radius-md)',
+              boxShadow: 'var(--shadow-modal)',
+              padding: 18,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <strong style={{ fontSize: 14 }}>Confirm Asset Replacement</strong>
+              <button
+                type="button"
+                className="ghost"
+                disabled={replacing}
+                onClick={() => setReplaceConfirm(null)}
+                style={{ padding: '2px 6px', fontSize: 12 }}
+              >
+                ✕
+              </button>
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+              Replacing <span className="mono">{replaceConfirm.confirmation.repoRel}</span> with{' '}
+              <span className="mono">{replaceConfirm.fileName}</span> may affect existing in-game bindings:
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {replaceConfirm.confirmation.warnings.map((w) => (
+                <div
+                  key={w.code}
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: 'var(--radius-sm)',
+                    background: w.severity === 'high' ? 'var(--status-redo-soft)' : 'var(--accent-soft)',
+                    border: `1px solid ${w.severity === 'high' ? 'var(--status-redo-border)' : 'var(--accent-border)'}`,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 3,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600 }}>
+                    <span
+                      style={{
+                        fontSize: 10.5,
+                        padding: '1px 5px',
+                        borderRadius: 4,
+                        background: w.severity === 'high' ? 'var(--status-redo)' : 'var(--accent)',
+                        color: w.severity === 'high' ? '#fff' : '#141312',
+                        fontWeight: 700,
+                      }}
+                    >
+                      {w.severity === 'high' ? 'High risk' : 'Heads up'}
+                    </span>
+                    <span style={{ color: w.severity === 'high' ? 'var(--status-redo)' : 'var(--accent-text)' }}>
+                      {w.title}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                    {w.detail}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 8,
+                fontSize: 12,
+                color: 'var(--text-primary)',
+                cursor: 'pointer',
+                padding: '6px 8px',
+                borderRadius: 'var(--radius-sm)',
+                background: 'var(--surface-tint)',
+                border: '1px solid var(--border-subtle)',
+              }}
+            >
+              <input
+                type="checkbox"
+                data-testid="asset-replace-queue-integration-checkbox"
+                checked={replaceConfirm.queueIntegration}
+                onChange={(e) =>
+                  setReplaceConfirm((prev) =>
+                    prev ? { ...prev, queueIntegration: e.target.checked } : prev
+                  )
+                }
+                style={{ marginTop: 2 }}
+              />
+              <span>
+                <strong>Queue Integration Check for agent</strong>{' '}
+                <span style={{ color: 'var(--text-secondary)' }}>
+                  — keeps this asset <em>Approved</em> (do not overwrite) while asking the coding agent to verify
+                  code/data bindings, slicing, animations, and colliders.
+                </span>
+              </span>
+            </label>
+            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+              A local backup is saved automatically so you can Undo immediately after replacing.
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button
+                type="button"
+                className="ghost"
+                disabled={replacing}
+                onClick={() => setReplaceConfirm(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="asset-replace-confirm-btn"
+                className={
+                  replaceConfirm.confirmation.warnings.some((w) => w.severity === 'high')
+                    ? 'btn-danger'
+                    : 'primary'
+                }
+                disabled={replacing}
+                onClick={() => void handleConfirmDestructiveReplace()}
+              >
+                {replacing ? 'Replacing…' : 'Replace Anyway'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {groupDialog && (
         <div
           data-testid="assets-group-modal"

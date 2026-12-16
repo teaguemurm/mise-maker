@@ -126,6 +126,12 @@ import type {
   StudioConfig,
 } from '../src/shared/types.ts';
 import {
+  AssetReplaceHttpError,
+  replaceAssetFile,
+  undoReplaceAssetFile,
+} from './assetReplace.ts';
+import type { ReplaceAssetPayload } from '../src/shared/types.ts';
+import {
   buildOpenReviewQueue,
   deleteCaptureAnnotation,
   deleteGeneralNote,
@@ -1519,9 +1525,9 @@ const server = http.createServer(async (req, res) => {
       const rawName = path.basename(String(body.fileName || '').trim());
       const ext = path.extname(rawName).toLowerCase();
       const ALLOWED_EXTS = new Set([
-        '.png', '.jpg', '.jpeg', '.webp', '.svg',
-        '.glb', '.gltf',
-        '.wav', '.ogg', '.mp3', '.flac',
+        '.png', '.jpg', '.jpeg', '.webp', '.svg', '.gif',
+        '.glb', '.gltf', '.fbx', '.obj',
+        '.wav', '.ogg', '.mp3', '.flac', '.m4a',
       ]);
       if (!rawName || !ALLOWED_EXTS.has(ext) || rawName.startsWith('.') || rawName.includes('..')) {
         return sendJson(res, 400, { error: `Unsupported or invalid asset filename: ${rawName || '(empty)'}` });
@@ -1529,9 +1535,9 @@ const server = http.createServer(async (req, res) => {
       const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_');
       const rawSubdir = typeof body.subdir === 'string' ? body.subdir.trim().replace(/^\/+|\/+$/g, '') : '';
       const defaultSubdir =
-        ext === '.glb' || ext === '.gltf'
+        ext === '.glb' || ext === '.gltf' || ext === '.fbx' || ext === '.obj'
           ? 'models'
-          : ext === '.wav' || ext === '.ogg' || ext === '.mp3' || ext === '.flac'
+          : ext === '.wav' || ext === '.ogg' || ext === '.mp3' || ext === '.flac' || ext === '.m4a'
             ? 'audio'
             : 'textures';
       const subdir = rawSubdir || defaultSubdir;
@@ -1541,8 +1547,8 @@ const server = http.createServer(async (req, res) => {
       const rawB64 = String(body.dataBase64 || '').replace(/^data:[^;]+;base64,/, '').trim();
       if (!rawB64) return sendJson(res, 400, { error: 'Empty file payload' });
       const buf = Buffer.from(rawB64, 'base64');
-      if (buf.length === 0 || buf.length > 25 * 1024 * 1024) {
-        return sendJson(res, 400, { error: 'Asset file size out of bounds (max 25 MB)' });
+      if (buf.length === 0 || buf.length > 50 * 1024 * 1024) {
+        return sendJson(res, 400, { error: 'Asset file size out of bounds (max 50 MB)' });
       }
       fs.mkdirSync(activeCtx.assetsDir, { recursive: true });
       const resolvedAssets = fs.realpathSync(activeCtx.assetsDir);
@@ -1560,6 +1566,63 @@ const server = http.createServer(async (req, res) => {
       const rel = `${subdir}/${safeName}`;
       const item = cache.items.find((i) => i.rel === rel) || null;
       return sendJson(res, 200, { ok: true, rel, item });
+    }
+
+    if (method === 'POST' && pathname === '/api/assets/replace') {
+      try {
+        const body = (await readJsonBody(req)) as unknown as ReplaceAssetPayload;
+        const out = await replaceAssetFile(activeCtx, cache, body);
+        if (out.requiresConfirmation) {
+          return sendJson(res, 200, out);
+        }
+        activityStore.record(activeCtx.gameDir, {
+          kind: 'mcp_tool',
+          actor: { kind: 'human', name: 'Studio User' },
+          title: `Replaced ${out.repoRel} manually`,
+          detail: `${body.fileName ? `Source: ${path.basename(String(body.fileName))}` : 'In-place override'}${
+            out.convertedFrom ? ` (converted ${out.convertedFrom} → ${path.extname(out.targetRel)})` : ''
+          }${out.integrationNote ? ' · queued Integration check' : ''}`,
+          tabId: 'assets',
+          targetKey: out.key,
+          status: out.approved ? 'ok' : 're-review',
+        });
+        broadcastLedgerUpdate('asset_replaced');
+        broadcastSceneEvent({ type: 'asset_replaced', rel: out.targetRel, repoRel: out.repoRel, ts: Date.now() });
+        return sendJson(res, 200, out);
+      } catch (err) {
+        if (err instanceof AssetReplaceHttpError) {
+          return sendJson(res, err.statusCode, err.payload);
+        }
+        throw err;
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/assets/undo-replace') {
+      try {
+        const body = await readJsonBody(req);
+        const out = await undoReplaceAssetFile(activeCtx, cache, {
+          backupId: String(body.backupId || ''),
+        });
+        activityStore.record(activeCtx.gameDir, {
+          kind: 'mcp_tool',
+          actor: { kind: 'human', name: 'Studio User' },
+          title: `Undid manual replace of ${out.repoRel}`,
+          detail: out.removedIntegrationNoteId
+            ? 'Restored previous asset, provenance, ledger status, and removed queued Integration check'
+            : 'Restored previous asset, provenance, and ledger status',
+          tabId: 'assets',
+          targetKey: out.key,
+          status: 'ok',
+        });
+        broadcastLedgerUpdate('asset_replace_undone');
+        broadcastSceneEvent({ type: 'asset_replaced', rel: out.targetRel, repoRel: out.repoRel, ts: Date.now() });
+        return sendJson(res, 200, out);
+      } catch (err) {
+        if (err instanceof AssetReplaceHttpError) {
+          return sendJson(res, err.statusCode, err.payload);
+        }
+        throw err;
+      }
     }
 
     if (method === 'POST' && pathname === '/api/assets/propose-options') {

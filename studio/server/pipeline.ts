@@ -338,3 +338,56 @@ export function upsertAssetProvenance(
   }
   return { provPath, entry: merged, rebuiltCredits: autoCredits };
 }
+
+/**
+ * Restores (or removes, when `prevEntry` is null/undefined) a single asset entry in
+ * `assets/provenance.json` and rebuilds `CREDITS.md` when auto-generation is enabled.
+ */
+export function restoreAssetProvenance(
+  ctx: ResolvedStudioContext,
+  rel: string,
+  prevEntry: ProvenanceEntry | null | undefined
+): { provPath: string; rebuiltCredits: boolean } {
+  const cleanRel = rel.replace(/^assets\//i, '').replace(/^\/+/, '').replace(/\\/g, '/');
+  const provPath = path.join(ctx.assetsDir, 'provenance.json');
+  if (!fs.existsSync(provPath)) {
+    if (!prevEntry) return { provPath, rebuiltCredits: false };
+    const res = upsertAssetProvenance(ctx, cleanRel, prevEntry);
+    return { provPath: res.provPath, rebuiltCredits: res.rebuiltCredits };
+  }
+
+  let doc: { version?: number; assets: Record<string, ProvenanceEntry> } = { version: 1, assets: {} };
+  try {
+    const parsed = JSON.parse(fs.readFileSync(provPath, 'utf-8')) as {
+      version?: number;
+      assets?: Record<string, ProvenanceEntry>;
+    };
+    doc = {
+      version: parsed.version ?? 1,
+      assets: parsed.assets && typeof parsed.assets === 'object' ? { ...parsed.assets } : {},
+    };
+  } catch {
+    doc = { version: 1, assets: {} };
+  }
+
+  if (prevEntry) {
+    doc.assets[cleanRel] = prevEntry;
+  } else {
+    delete doc.assets[cleanRel];
+  }
+
+  const sortedAssets: Record<string, ProvenanceEntry> = {};
+  for (const k of Object.keys(doc.assets).sort((a, b) => a.localeCompare(b))) {
+    sortedAssets[k] = doc.assets[k];
+  }
+  const tmp = `${provPath}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ version: doc.version ?? 1, assets: sortedAssets }, null, 2) + '\n', 'utf-8');
+  fs.renameSync(tmp, provPath);
+
+  const pipe = readPipelinePayload(ctx);
+  const autoCredits = pipe.config.sourcing?.auto_generate_credits !== false;
+  if (autoCredits) {
+    rebuildCreditsMarkdown(ctx);
+  }
+  return { provPath, rebuiltCredits: autoCredits };
+}

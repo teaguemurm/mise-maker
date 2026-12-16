@@ -16,8 +16,11 @@ import type {
   GeneralFeedbackNote,
   GeneralNoteScope,
   LevelPin,
+  ReplaceAssetPayload,
+  ReplaceAssetResponse,
   ReviewLedger,
   ReviewStatus,
+  UndoReplaceAssetResponse,
 } from '../shared/types.ts';
 
 const EMPTY_LEDGER: ReviewLedger = {
@@ -78,6 +81,8 @@ export interface ReviewLedgerApi {
     cleanedFiles: string[];
     provenanceUpdated: boolean;
   }>;
+  replaceAssetFile: (payload: ReplaceAssetPayload) => Promise<ReplaceAssetResponse>;
+  undoReplaceAssetFile: (backupId: string) => Promise<UndoReplaceAssetResponse>;
   setAnimationVerdict: (payload: {
     key: string;
     status?: ReviewStatus;
@@ -1139,6 +1144,60 @@ export function useReviewLedger(): ReviewLedgerApi {
     []
   );
 
+  const replaceAssetFile = useCallback(async (payload: ReplaceAssetPayload): Promise<ReplaceAssetResponse> => {
+    const resp = await fetch('/api/assets/replace', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const rawText = await resp.text();
+    let parsed: Record<string, unknown> = {};
+    try {
+      parsed = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
+    } catch {
+      parsed = { error: rawText };
+    }
+    if (!resp.ok) {
+      const err = new Error(
+        typeof parsed.error === 'string' && parsed.error ? parsed.error : `Replace failed (${resp.status})`
+      ) as Error & { status?: number; code?: string; details?: Record<string, unknown> };
+      err.status = resp.status;
+      if (typeof parsed.code === 'string') err.code = parsed.code;
+      err.details = parsed;
+      throw err;
+    }
+    const data = parsed as unknown as ReplaceAssetResponse;
+    if (data.ok) {
+      if (data.ledger) setLedger(data.ledger);
+      if (data.items) setItems(data.items);
+    }
+    return data;
+  }, []);
+
+  const undoReplaceAssetFile = useCallback(async (backupId: string): Promise<UndoReplaceAssetResponse> => {
+    const resp = await fetch('/api/assets/undo-replace', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ backupId }),
+    });
+    const rawText = await resp.text();
+    let parsed: Record<string, unknown> = {};
+    try {
+      parsed = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
+    } catch {
+      parsed = { error: rawText };
+    }
+    if (!resp.ok) {
+      throw new Error(
+        typeof parsed.error === 'string' && parsed.error ? parsed.error : `Undo failed (${resp.status})`
+      );
+    }
+    const data = parsed as unknown as UndoReplaceAssetResponse;
+    if (data.ledger) setLedger(data.ledger);
+    if (data.items) setItems(data.items);
+    return data;
+  }, []);
+
   const inbox = useMemo(() => buildInboxBuckets(ledger, items), [ledger, items]);
 
   const getTabBadgeBreakdown = useCallback(
@@ -1172,6 +1231,8 @@ export function useReviewLedger(): ReviewLedgerApi {
     setAssetVerdict,
     manageAssetGroups,
     promoteAssetOption,
+    replaceAssetFile,
+    undoReplaceAssetFile,
     setAnimationVerdict,
     setCombatVerdict,
     setDataVerdict,

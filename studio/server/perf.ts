@@ -597,11 +597,13 @@ function isPowerOfTwo(n: number): boolean {
   return n > 0 && (n & (n - 1)) === 0;
 }
 
-interface GltfGeometryStats {
+export interface GltfGeometryStats {
   meshCount: number;
   nodeCount: number;
   triangleCount: number;
   embeddedImages: number;
+  skinCount: number;
+  animations: string[];
 }
 
 function parseGltfJsonStats(gltf: Record<string, unknown>): GltfGeometryStats {
@@ -609,6 +611,15 @@ function parseGltfJsonStats(gltf: Record<string, unknown>): GltfGeometryStats {
   const nodes = Array.isArray(gltf.nodes) ? gltf.nodes : [];
   const accessors = Array.isArray(gltf.accessors) ? (gltf.accessors as Array<Record<string, unknown>>) : [];
   const images = Array.isArray(gltf.images) ? gltf.images : [];
+  const skins = Array.isArray(gltf.skins) ? gltf.skins : [];
+  const rawAnims = Array.isArray(gltf.animations) ? (gltf.animations as Array<Record<string, unknown>>) : [];
+  const animSet = new Set<string>();
+  for (let i = 0; i < rawAnims.length; i++) {
+    const animName = rawAnims[i]?.name;
+    const rawName = typeof animName === 'string' ? animName.trim() : '';
+    animSet.add(rawName || `Animation_${i}`);
+  }
+  const animations = Array.from(animSet).sort((a, b) => a.localeCompare(b));
 
   let triangles = 0;
   for (const mesh of meshes) {
@@ -635,6 +646,8 @@ function parseGltfJsonStats(gltf: Record<string, unknown>): GltfGeometryStats {
     nodeCount: nodes.length,
     triangleCount: triangles,
     embeddedImages: images.length,
+    skinCount: skins.length,
+    animations,
   };
 }
 

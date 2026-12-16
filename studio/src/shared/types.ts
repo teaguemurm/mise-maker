@@ -1754,3 +1754,95 @@ export interface TabNavigationTarget {
   key: string;
   nonce: number;
 }
+
+export type AssetReplaceRiskCode =
+  | 'dimension-change'
+  | 'missing-animations'
+  | 'lost-rig'
+  | 'missing-materials'
+  | 'model-swap'
+  | 'uncommitted-git-changes'
+  | 'active-proposal';
+
+export interface AssetReplaceRiskWarning {
+  code: AssetReplaceRiskCode;
+  severity: 'high' | 'warn';
+  title: string;
+  detail: string;
+}
+
+export interface AssetReplaceDelta {
+  modality: AssetModality;
+  prevWidth?: number;
+  prevHeight?: number;
+  nextWidth?: number;
+  nextHeight?: number;
+  dimensionsChanged?: boolean;
+  prevTriangles?: number;
+  nextTriangles?: number;
+  prevNodes?: number;
+  nextNodes?: number;
+  prevSkins?: number;
+  nextSkins?: number;
+  removedAnimations?: string[];
+  addedAnimations?: string[];
+  removedMaterials?: string[];
+  addedMaterials?: string[];
+}
+
+export interface ReplaceAssetPayload {
+  targetRel: string;
+  key?: string;
+  fileName: string;
+  dataBase64: string;
+  approve?: boolean;
+  confirmDestructive?: boolean;
+  convertIfNeeded?: boolean;
+  queueIntegrationCheck?: 'auto' | 'always' | 'never';
+  provenance?: Partial<ProvenanceEntry>;
+}
+
+export interface ReplaceAssetConfirmationResponse {
+  ok: false;
+  requiresConfirmation: true;
+  key: string;
+  targetRel: string;
+  repoRel: string;
+  modality: AssetModality;
+  warnings: AssetReplaceRiskWarning[];
+  delta: AssetReplaceDelta;
+  refs: string[];
+  recommendedIntegrationCheck: boolean;
+  convertedFrom?: string;
+}
+
+export interface ReplaceAssetSuccessResponse {
+  ok: true;
+  requiresConfirmation?: false;
+  key: string;
+  targetRel: string;
+  repoRel: string;
+  backupId: string;
+  approved: boolean;
+  convertedFrom?: string;
+  provenanceUpdated: boolean;
+  unityReimportHint?: boolean;
+  delta: AssetReplaceDelta;
+  integrationNote?: GeneralFeedbackNote | null;
+  suggestedIntegrationPrompt?: string | null;
+  item: AssetItem | null;
+  ledger?: ReviewLedger;
+  items?: AssetItem[];
+}
+
+export type ReplaceAssetResponse = ReplaceAssetConfirmationResponse | ReplaceAssetSuccessResponse;
+
+export interface UndoReplaceAssetResponse {
+  ok: boolean;
+  key: string;
+  targetRel: string;
+  repoRel: string;
+  removedIntegrationNoteId?: string | null;
+  ledger?: ReviewLedger;
+  items?: AssetItem[];
+}
