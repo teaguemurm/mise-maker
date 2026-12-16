@@ -32,20 +32,21 @@ Mise Maker scans `<game-dir>/assets/` (and optional staging directories) using 1
 ## 3. Captures, Video Clips & Screen-to-World Projection (`studio/server/captures.ts`)
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph Sources["Capture Sources"]
+        direction LR
         Native["Native Game (MonoGame / Bevy / Unity)<br/>Writes PNG + .meta.json to docs/captures/"]
         Web["Browser Game (Phaser / Three.js)<br/>POST /api/captures/ingest or /ingest-media"]
         Rpc["MCP capture_snap<br/>Live bridge / Bevy screenshot"]
     end
 
-    Native --> Watch["fs.watch + Session Manager<br/>docs/captures/<session>/"]
+    Native --> Watch["fs.watch + Session Manager<br/>docs/captures/&lt;session&gt;/"]
     Web --> Watch
     Rpc --> Watch
 
     Watch -->|"SSE /api/captures/events"| UI["Captures Tab"]
-    UI -->|"Drag marquee (POST /api/captures/crop)"| Crop["docs/captures/_crops/<id>.png"]
-    UI -->|"Attach note (POST /api/ledger/capture/annotation)"| Proj["Screen → World Projection<br/>(camera + viewport from .meta.json)"]
+    UI -->|"Drag marquee<br/>POST /api/captures/crop"| Crop["docs/captures/_crops/&lt;id&gt;.png"]
+    UI -->|"Attach note<br/>POST /api/ledger/capture/annotation"| Proj["Screen → World Projection<br/>(camera + viewport from .meta.json)"]
     Proj --> Ledger["docs/review_ledger.json<br/>capture_reviews[rel].annotations[]"]
     Ledger -->|"MCP review_inspect_capture"| Agent["Coding Agent<br/>(Inline PNG crop + world_pos + nearby entities)"]
 ```

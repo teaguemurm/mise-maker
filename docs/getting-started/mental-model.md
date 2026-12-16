@@ -18,7 +18,7 @@ flowchart LR
         UI <--> API
     end
 
-    subgraph Game["<your-game>/ (Pure Game Repo)"]
+    subgraph Game["&lt;your-game&gt;/ (Pure Game Repo)"]
         CFG["studio.config.json<br/>pipeline.config.json"]
         DATA["data/ (JSON, RON, TOML, YAML)"]
         ASSETS["assets/ + provenance.json"]
@@ -27,12 +27,12 @@ flowchart LR
         CODE["Game Source Code<br/>(Phaser / Three / MonoGame / Bevy / Unity)"]
     end
 
-    API -- "Reads & writes declaratively" --> CFG
-    API -- "Inspects, edits & validates" --> DATA
-    API -- "Streams & SHA-256 scans" --> ASSETS
-    API -- "Persists verdicts & ingests captures" --> DOCS
-    API -- "Compiles on demand (esbuild)" --> TABS
-    API -- "Spawns commands.play / live bridge" --> CODE
+    API -- "Reads & writes<br/>declaratively" --> CFG
+    API -- "Inspects, edits<br/>& validates" --> DATA
+    API -- "Streams &<br/>SHA-256 scans" --> ASSETS
+    API -- "Persists verdicts<br/>& captures" --> DOCS
+    API -- "Compiles on demand<br/>(esbuild)" --> TABS
+    API -- "Spawns commands.play<br/>/ live bridge" --> CODE
 ```
 
 - **Your game repo stays 100% pure:** No Mise Maker runtime library is compiled into your shipping game. Shipping builds never depend on Mise Maker.
@@ -49,25 +49,25 @@ Modern AI coding agents can write game code and generate assets quickly, but the
 sequenceDiagram
     actor Human as Developer (Human)
     participant Game as Running Game
-    participant Studio as Mise Maker Studio & Sidecar
-    participant Agent as Coding Agent (MCP / Prompt)
+    participant Studio as Mise Maker<br/>Studio & Sidecar
+    participant Agent as Coding Agent<br/>(MCP / Prompt)
 
-    Human->>Studio: Click ▶ Play (spawns commands.play)
+    Human->>Studio: Click ▶ Play<br/>(spawns commands.play)
     Human->>Game: Playtest & press \ or F10
-    Game->>Studio: Save PNG + .meta.json (disk watch or POST /api/captures/ingest)
+    Game->>Studio: Save PNG + .meta.json<br/>(disk watch or /api/captures/ingest)
     Studio-->>Human: Live SSE toast → open Captures
-    Human->>Studio: Crop issue, leave note / pin / verdict (edit or redo)
-    Studio->>Studio: Atomic write → docs/review_ledger.json
+    Human->>Studio: Crop issue, leave note / pin /<br/>verdict (edit or redo)
+    Studio->>Studio: Atomic write →<br/>review_ledger.json
 
-    Human->>Agent: "Check Mise Maker for open review items and fix them"
-    Agent->>Studio: MCP mise_status + review_get_queue
-    Agent->>Studio: MCP review_inspect_capture (gets inline PNG crops + world_pos)
+    Human->>Agent: "Check Mise Maker for open<br/>review items and fix them"
+    Agent->>Studio: MCP mise_status +<br/>review_get_queue
+    Agent->>Studio: MCP review_inspect_capture<br/>(inline PNG crops + world_pos)
     Agent->>Game: Edit code / data/ / assets/
-    Agent->>Studio: MCP run_studio_action("verify") & optional capture_snap
-    Agent->>Studio: MCP review_mark_addressed (status → re-review)
-    Studio-->>Human: Live SSE update → Cyan "N re-verify" badge
+    Agent->>Studio: MCP run_studio_action("verify")<br/>& optional capture_snap
+    Agent->>Studio: MCP review_mark_addressed<br/>(status → re-review)
+    Studio-->>Human: Live SSE update →<br/>Cyan "N re-verify" badge
 
-    Human->>Studio: Inspect fix summary & Before/After swipe
+    Human->>Studio: Inspect fix summary &<br/>Before/After swipe
     alt Fix looks great
         Human->>Studio: Click Approve (status → approved)
     else Still needs work

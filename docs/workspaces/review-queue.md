@@ -26,18 +26,18 @@ The drawer splits open work into two explicit columns:
 ```mermaid
 stateDiagram-v2
     [*] --> unreviewed
-    unreviewed --> approved : Human approves (A)
-    unreviewed --> edit : Human requests edit (E)
-    unreviewed --> redo : Human requests redo (R)
-    unreviewed --> deferred : Human defers (D)
+    unreviewed --> approved : Approve (A)
+    unreviewed --> edit : Request edit (E)
+    unreviewed --> redo : Request redo (R)
+    unreviewed --> deferred : Defer (D)
 
-    edit --> re_review : Agent calls review_mark_addressed()
-    redo --> re_review : Agent calls review_mark_addressed()
-    approved --> re_review : Asset file SHA-256 changes on rescan
+    edit --> re_review : Agent marks addressed
+    redo --> re_review : Agent marks addressed
+    approved --> re_review : SHA-256 changes on rescan
 
-    re_review --> approved : Human verifies & approves
-    re_review --> edit : Human sends back for tweaks
-    re_review --> redo : Human rejects & requests redo
+    re_review --> approved : Human approves
+    re_review --> edit : Human sends back
+    re_review --> redo : Human rejects
     deferred --> edit : Human re-activates
 ```
 

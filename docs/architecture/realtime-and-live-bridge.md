@@ -28,17 +28,17 @@ Running games can optionally push live runtime state to the sidecar via `POST /a
 
 ```mermaid
 sequenceDiagram
-    participant Game as Running Game (Web / Native)
-    participant Sidecar as Sidecar (:4174)
-    participant UI as Studio UI (LiveControlsMenu)
-    participant Agent as MCP Agent (game_live_rpc)
+    participant Game as Running Game<br/>(Web / Native)
+    participant Sidecar as Sidecar<br/>(:4174)
+    participant UI as Studio UI<br/>(LiveControlsMenu)
+    participant Agent as MCP Agent<br/>(game_live_rpc)
 
-    Game->>Sidecar: POST /api/game/live-state { scene, player, entities, capabilities: [...] }
-    Sidecar-->>UI: Exposes live state & advertised capabilities[]
+    Game->>Sidecar: POST /api/game/live-state<br/>{ scene, player, entities, capabilities }
+    Sidecar-->>UI: Exposes live state &<br/>advertised capabilities[]
     Note over UI: If capabilities is empty/omitted,<br/>LiveControlsMenu stays HIDDEN.
-    UI->>Sidecar: Live control action (gated against advertised capabilities)
-    Agent->>Sidecar: game_live_rpc(method, params) (gated against advertised capabilities)
-    Sidecar->>Game: Forward via Bevy Remote / SSE / live bridge
+    UI->>Sidecar: Live control action<br/>(gated by capabilities)
+    Agent->>Sidecar: game_live_rpc(method, params)<br/>(gated by capabilities)
+    Sidecar->>Game: Forward via Bevy Remote /<br/>SSE / live bridge
 ```
 
 ### Strict Honesty Rule (No Fabricated Controls)

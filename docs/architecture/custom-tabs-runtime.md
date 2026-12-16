@@ -7,8 +7,8 @@ Mise Maker allows any game repository to extend the Studio UI with arbitrary Rea
 ## End-to-End Compilation & Hot-Reload Pipeline
 
 ```mermaid
-flowchart LR
-    File["<game-dir>/.mise-maker/tabs/deck-curve.tsx"] --> Watch["fs.watch + mtimeMs cache"]
+flowchart TB
+    File["&lt;game-dir&gt;/.mise-maker/tabs/deck-curve.tsx"] --> Watch["fs.watch + mtimeMs cache"]
     Watch --> Parse["Static AST/source scan:<br/>tabMeta.mcp, useGameData(),<br/>useCustomReview()"]
     Watch --> Build["esbuild on-demand bundle<br/>(externalize react & @mise-maker/sdk)"]
     Build -->|"ESM module"| Serve["GET /api/custom-tabs/deck-curve.js"]

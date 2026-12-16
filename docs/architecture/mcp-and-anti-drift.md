@@ -7,8 +7,9 @@ Mise Maker embeds a **zero-dependency JSON-RPC 2.0 MCP server** directly inside 
 ## 1. Dual-Transport MCP Design
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph Clients["MCP Clients"]
+        direction LR
         HTTPClient["HTTP Agent<br/>(Claude Code / Cursor / Codex / Antigravity)"]
         StdioClient["stdio Agent<br/>(npm run mcp -- --game-dir ...)"]
     end
@@ -31,7 +32,7 @@ flowchart LR
     HTTPClient <-->|"Streamable HTTP<br/>http://127.0.0.1:4174/mcp"| Proto
     StdioClient <-->|"JSON-RPC over stdin/stdout"| StdioSrv
     ProxyBE -.->|"Forwards calls when :4174 responds"| Sidecar
-    OfflineBE -.->|"Reads config, ledger, data, captures"| Disk["<game-dir>/"]
+    OfflineBE -.->|"Reads config, ledger, data, captures"| Disk["&lt;game-dir&gt;/"]
 ```
 
 - **Protocol Layer (`studio/server/mcpProtocol.ts`):** Implements MCP protocol versions `2025-03-26` and `2024-11-05`, session management, Streamable HTTP (`GET`/`POST`/`DELETE /mcp`) + SSE notification broadcast (`notifications/resources/list_changed`), `stdio` newline-delimited JSON-RPC, and live client activity telemetry (`GET /api/mcp/status`, `POST /api/mcp/activity`) powering the cyan **`● Agent Connected`** top-bar indicator.

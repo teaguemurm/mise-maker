@@ -19,10 +19,9 @@ flowchart TB
 
     Agent["Coding Agent<br/>(Claude Code / Cursor / Codex / Antigravity)"] <-->|"Streamable HTTP /mcp<br/>or stdio proxy (npm run mcp)"| Sidecar
 
-    Sidecar -->|"Detached POSIX Process Group<br/>(gameProcess.ts)"| Game["Running Game Process<br/>(Phaser / Three / MonoGame / Bevy / Unity)"]
-    Game -->|"Localhost CORS POST + SSE<br/>or bevy_remote (:15702)"| Sidecar
+    Sidecar <-->|"POSIX spawn (gameProcess.ts)<br/>CORS POST/SSE · bevy_remote (:15702)"| Game["Running Game Process<br/>(Phaser / Three / MonoGame / Bevy / Unity)"]
 
-    Sidecar <-->|"Atomic file I/O & fs.watch"| Repo["<game-dir>/<br/>studio.config.json · data/ · assets/ · docs/"]
+    Sidecar <-->|"Atomic file I/O & fs.watch"| Repo["&lt;game-dir&gt;/<br/>studio.config.json · data/ · assets/ · docs/"]
     Sidecar <-->|"projects.json & activity/*.json"| Cache["~/.cache/mise-maker/"]
 ```
 

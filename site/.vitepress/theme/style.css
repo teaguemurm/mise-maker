@@ -402,54 +402,212 @@ p {
   box-shadow: var(--shadow-card);
 }
 
-/* Mermaid Diagrams — Framed cleanly on screening-room surface with high-contrast ink */
+/* Mermaid Diagrams — Framed cleanly on screening-room surface across both themes */
 .vp-doc .mermaid {
   background: var(--booth-panel);
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
-  padding: 20px;
-  margin: 20px 0;
+  padding: 20px 18px;
+  margin: 22px 0;
   overflow-x: auto;
   display: flex;
   justify-content: center;
 }
 
-.dark .vp-doc .mermaid svg .node rect,
-.dark .vp-doc .mermaid svg .node polygon,
-.dark .vp-doc .mermaid svg .node circle {
-  fill: #232120 !important;
-  stroke: rgba(244, 239, 230, 0.24) !important;
+.vp-doc .mermaid svg {
+  height: auto;
+  font-family: var(--vp-font-family-base) !important;
 }
 
-.dark .vp-doc .mermaid svg .cluster rect {
-  fill: rgba(244, 239, 230, 0.03) !important;
-  stroke: rgba(244, 239, 230, 0.16) !important;
+/* Critical: neutralize VitePress .vp-doc p (margin: 16px 0; line-height: 28px) inside Mermaid foreignObjects */
+.vp-doc .mermaid svg p {
+  margin: 0 !important;
+  padding: 0 !important;
+  line-height: 1.45 !important;
+  text-wrap: normal !important;
+  color: inherit !important;
 }
 
-.dark .vp-doc .mermaid svg .nodeLabel,
-.dark .vp-doc .mermaid svg .cluster-label .nodeLabel,
-.dark .vp-doc .mermaid svg text {
-  color: #f4efe6 !important;
-  fill: #f4efe6 !important;
+.vp-doc .mermaid svg foreignObject {
+  overflow: visible;
 }
 
-.dark .vp-doc .mermaid svg .edgeLabel,
-.dark .vp-doc .mermaid svg .edgeLabel p,
-.dark .vp-doc .mermaid svg .edgeLabel span {
-  background-color: #1a1918 !important;
-  color: #c4beb4 !important;
-  fill: #c4beb4 !important;
+/* Shared token-driven Mermaid palette (Poster Light :root + Matte Slate .dark) */
+:root {
+  --mmd-node-bg: #faf6ee;
+  --mmd-node-border: rgba(23, 22, 20, 0.28);
+  --mmd-cluster-bg: rgba(23, 22, 20, 0.032);
+  --mmd-cluster-border: rgba(23, 22, 20, 0.22);
+  --mmd-edge-bg: #ede6da;
+  --mmd-edge-stroke: #5e5950;
+  --mmd-lifeline: rgba(23, 22, 20, 0.26);
+  --mmd-note-bg: rgba(217, 158, 13, 0.14);
+  --mmd-note-border: rgba(168, 114, 0, 0.45);
 }
 
-.dark .vp-doc .mermaid svg .flowchart-link,
-.dark .vp-doc .mermaid svg .edge-pattern-solid,
-.dark .vp-doc .mermaid svg .edge-pattern-dotted {
-  stroke: #948e84 !important;
+.dark {
+  --mmd-node-bg: #242220;
+  --mmd-node-border: rgba(244, 239, 230, 0.34);
+  --mmd-cluster-bg: rgba(244, 239, 230, 0.035);
+  --mmd-cluster-border: rgba(244, 239, 230, 0.24);
+  --mmd-edge-bg: #1a1918;
+  --mmd-edge-stroke: #a8a196;
+  --mmd-lifeline: rgba(244, 239, 230, 0.24);
+  --mmd-note-bg: rgba(244, 196, 48, 0.12);
+  --mmd-note-border: rgba(244, 196, 48, 0.45);
 }
 
-.dark .vp-doc .mermaid svg .marker {
-  fill: #948e84 !important;
-  stroke: #948e84 !important;
+/* Flowchart & State Diagram nodes */
+.vp-doc .mermaid svg .node rect,
+.vp-doc .mermaid svg .node polygon,
+.vp-doc .mermaid svg .node circle,
+.vp-doc .mermaid svg .node ellipse,
+.vp-doc .mermaid svg .node path,
+.vp-doc .mermaid svg .statediagram-state rect.basic,
+.vp-doc .mermaid svg .statediagram-state .basic.label-container {
+  fill: var(--mmd-node-bg) !important;
+  stroke: var(--mmd-node-border) !important;
+  stroke-width: 1.25px !important;
+}
+
+.vp-doc .mermaid svg .state-start,
+.vp-doc .mermaid svg circle.state-start {
+  fill: var(--text-primary) !important;
+  stroke: var(--text-primary) !important;
+}
+
+/* Subgraphs / Clusters */
+.vp-doc .mermaid svg .cluster rect {
+  fill: var(--mmd-cluster-bg) !important;
+  stroke: var(--mmd-cluster-border) !important;
+  stroke-width: 1.15px !important;
+  rx: 8px;
+  ry: 8px;
+}
+
+/* Node & Cluster Labels */
+.vp-doc .mermaid svg .nodeLabel,
+.vp-doc .mermaid svg .nodeLabel p,
+.vp-doc .mermaid svg .label text,
+.vp-doc .mermaid svg text {
+  color: var(--text-primary) !important;
+  fill: var(--text-primary) !important;
+}
+
+.vp-doc .mermaid svg .cluster-label .nodeLabel,
+.vp-doc .mermaid svg .cluster-label p {
+  color: var(--text-secondary) !important;
+  fill: var(--text-secondary) !important;
+  font-weight: 500 !important;
+  white-space: nowrap !important;
+}
+
+/* Edge Labels */
+.vp-doc .mermaid svg .edgeLabel,
+.vp-doc .mermaid svg .edgeLabel p,
+.vp-doc .mermaid svg .edgeLabel span,
+.vp-doc .mermaid svg .labelBkg {
+  background-color: var(--mmd-edge-bg) !important;
+  color: var(--text-secondary) !important;
+  fill: var(--text-secondary) !important;
+}
+
+.vp-doc .mermaid svg .edgeLabel rect {
+  fill: var(--mmd-edge-bg) !important;
+  opacity: 0.96 !important;
+}
+
+/* Edges, Connectors & Arrowheads */
+.vp-doc .mermaid svg .flowchart-link,
+.vp-doc .mermaid svg .edge-pattern-solid,
+.vp-doc .mermaid svg .edge-pattern-dotted,
+.vp-doc .mermaid svg .transition,
+.vp-doc .mermaid svg .edgePath .path {
+  stroke: var(--mmd-edge-stroke) !important;
+  stroke-width: 1.4px !important;
+}
+
+.vp-doc .mermaid svg .marker,
+.vp-doc .mermaid svg .arrowheadPath,
+.vp-doc .mermaid svg marker path,
+.vp-doc .mermaid svg marker polygon {
+  fill: var(--mmd-edge-stroke) !important;
+  stroke: var(--mmd-edge-stroke) !important;
+}
+
+/* Sequence Diagrams */
+.vp-doc .mermaid svg rect.actor {
+  fill: var(--mmd-node-bg) !important;
+  stroke: var(--mmd-node-border) !important;
+  stroke-width: 1.25px !important;
+  rx: 6px;
+  ry: 6px;
+}
+
+.vp-doc .mermaid svg text.actor,
+.vp-doc .mermaid svg text.actor > tspan {
+  fill: var(--text-primary) !important;
+  font-weight: 600 !important;
+}
+
+.vp-doc .mermaid svg .actor-man line,
+.vp-doc .mermaid svg .actor-man circle {
+  stroke: var(--text-primary) !important;
+  fill: var(--mmd-node-bg) !important;
+}
+
+.vp-doc .mermaid svg .actor-line {
+  stroke: var(--mmd-lifeline) !important;
+  stroke-width: 1.15px !important;
+}
+
+.vp-doc .mermaid svg .messageLine0,
+.vp-doc .mermaid svg .messageLine1 {
+  stroke: var(--mmd-edge-stroke) !important;
+  stroke-width: 1.4px !important;
+}
+
+.vp-doc .mermaid svg .messageText {
+  fill: var(--text-primary) !important;
+  stroke: none !important;
+}
+
+.vp-doc .mermaid svg .note {
+  fill: var(--mmd-note-bg) !important;
+  stroke: var(--mmd-note-border) !important;
+  stroke-width: 1.2px !important;
+  rx: 6px;
+  ry: 6px;
+}
+
+.vp-doc .mermaid svg .noteText,
+.vp-doc .mermaid svg .noteText > tspan {
+  fill: var(--text-primary) !important;
+}
+
+.vp-doc .mermaid svg .loopLine {
+  stroke: var(--mmd-cluster-border) !important;
+  stroke-width: 1.25px !important;
+}
+
+.vp-doc .mermaid svg .labelBox {
+  fill: var(--mmd-node-bg) !important;
+  stroke: var(--mmd-node-border) !important;
+}
+
+.vp-doc .mermaid svg .labelText,
+.vp-doc .mermaid svg .labelText > tspan,
+.vp-doc .mermaid svg .loopText,
+.vp-doc .mermaid svg .loopText > tspan {
+  fill: var(--text-secondary) !important;
+  font-weight: 600 !important;
+}
+
+.vp-doc .mermaid svg #arrowhead path,
+.vp-doc .mermaid svg #crosshead path,
+.vp-doc .mermaid svg #filled-head path {
+  fill: var(--mmd-edge-stroke) !important;
+  stroke: var(--mmd-edge-stroke) !important;
 }
 
 /* Quiet Scrollbars */

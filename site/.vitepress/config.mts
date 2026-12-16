@@ -137,6 +137,22 @@ export default withMermaid(
     },
 
     mermaid: {
+      flowchart: {
+        useMaxWidth: true,
+        htmlLabels: true,
+        curve: 'basis',
+        nodeSpacing: 32,
+        rankSpacing: 42,
+        padding: 14,
+      },
+      sequence: {
+        useMaxWidth: true,
+        actorMargin: 32,
+        boxMargin: 8,
+        messageMargin: 30,
+        bottomMarginAdj: 12,
+        mirrorActors: true,
+      },
       themeVariables: {
         fontFamily: 'IBM Plex Sans, -apple-system, BlinkMacSystemFont, sans-serif',
         fontSize: '13px',
@@ -145,6 +161,9 @@ export default withMermaid(
 
     vite: {
       plugins: [watchRepoDocsPlugin()],
+      optimizeDeps: {
+        include: ['mermaid', 'fastdom'],
+      },
     },
   })
 );
