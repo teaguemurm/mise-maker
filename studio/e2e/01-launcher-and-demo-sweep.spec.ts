@@ -130,4 +130,44 @@ test.describe('Welcome Launcher & 3-Demo Full Tab Smoke Sweep', () => {
 
     watcher.assertClean();
   });
+
+  test('switching out of ashenvale-chronicles mid-load aborts stale /api/data/file fetches cleanly (zero 404s)', async ({
+    page,
+  }) => {
+    const watcher = attachErrorWatchers(page);
+    const ashenvale = cloneExampleToTemp('ashenvale-chronicles');
+    const cinder = cloneExampleToTemp('cinder-hop');
+
+    try {
+      await switchSidecarProject(ashenvale.gameDir);
+      await page.goto('/');
+      await expect(page.getByTestId('rail-tab-balance')).toBeVisible();
+
+      // Switch to Balance (which enumerates all 14 data files), then immediately switch project via UI
+      await page.getByTestId('rail-tab-balance').click();
+      await page.getByTestId('project-switcher-trigger').click();
+      await expect(page.getByTestId('project-switcher-popover')).toBeVisible();
+      await page.getByTestId('project-switcher-popover').getByRole('button', { name: /Cinder Hop/i }).first().click();
+
+      await expect(page.getByTestId('project-switcher-trigger')).toContainText('Cinder Hop');
+      await expect(page.getByTestId('rail-tab-home')).toBeVisible();
+
+      // Switch back to Ashenvale, open Narrative (also enumerates all data files), and immediately switch out via UI
+      await switchSidecarProject(ashenvale.gameDir);
+      await page.goto('/');
+      await expect(page.getByTestId('rail-tab-narrative')).toBeVisible();
+      await page.getByTestId('rail-tab-narrative').click();
+      await page.getByTestId('project-switcher-trigger').click();
+      await expect(page.getByTestId('project-switcher-popover')).toBeVisible();
+      await page.getByTestId('project-switcher-popover').getByRole('button', { name: /Cinder Hop/i }).first().click();
+
+      await expect(page.getByTestId('project-switcher-trigger')).toContainText('Cinder Hop');
+      await page.waitForTimeout(300);
+
+      watcher.assertClean();
+    } finally {
+      ashenvale.cleanup();
+      cinder.cleanup();
+    }
+  });
 });

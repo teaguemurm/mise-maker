@@ -228,6 +228,29 @@ describe('perf server module: snapshots, live buffer, asset budgets & ledger', (
         reloadedLedger.perf_reviews['baseline::phase::particles'].note,
         'Batch particle sprites into a single pool.'
       );
+
+      // Snapshot listing stays ordered by created_at even if an older snapshot has a newer mtimeMs on disk
+      const perfDir = path.join(dir, 'docs', 'perf');
+      const olderFile = path.join(perfDir, '20260401_1400_older.json');
+      const newerFile = path.join(perfDir, '20260401_1430_newer.json');
+      fs.writeFileSync(
+        newerFile,
+        JSON.stringify({ ...snap, label: 'newer_run', created_at: '2026-04-01T14:30:00.000Z' }),
+        'utf-8'
+      );
+      fs.writeFileSync(
+        olderFile,
+        JSON.stringify({ ...snap, label: 'older_run', created_at: '2026-04-01T14:00:00.000Z' }),
+        'utf-8'
+      );
+      const nowSec = Date.now() / 1000;
+      fs.utimesSync(newerFile, nowSec - 10, nowSec - 10);
+      fs.utimesSync(olderFile, nowSec + 10, nowSec + 10);
+      const ordered = listPerfRuns(ctx).filter((r) => r.label === 'older_run' || r.label === 'newer_run');
+      assert.deepEqual(
+        ordered.map((r) => r.label),
+        ['newer_run', 'older_run']
+      );
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

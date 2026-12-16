@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScatterPlot, SortableTable } from '../design/DataCharts.tsx';
 import { LabEmptyState } from '../design/LabEmptyState.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
@@ -175,30 +175,49 @@ export const BalanceWorkbenchTab: React.FC<StudioTabContext> = ({
     [config, toolRoot]
   );
 
+  const loadAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      loadAbortRef.current?.abort();
+    };
+  }, []);
+
   const loadAll = useCallback(async () => {
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+    const { signal } = controller;
     try {
-      const listResp = await fetch('/api/data/all');
-      if (!listResp.ok) return;
+      const listResp = await fetch('/api/data/all', { signal });
+      if (!listResp.ok || signal.aborted) return;
       const listJson = (await listResp.json()) as { files?: TuningFileSummary[] };
+      if (signal.aborted) return;
       const files = listJson.files || [];
       const found: DiscoveredCollection[] = [];
       for (const f of files.slice(0, 40)) {
+        if (signal.aborted) return;
         try {
-          const r = await fetch(`/api/data/file?path=${encodeURIComponent(f.rel)}`);
-          if (!r.ok) continue;
+          const r = await fetch(`/api/data/file?path=${encodeURIComponent(f.rel)}`, { signal });
+          if (!r.ok || signal.aborted) continue;
           const doc = (await r.json()) as TuningFileDocument;
+          if (signal.aborted) return;
           found.push(...extractCollectionsFromDoc(f.rel, doc));
         } catch {
+          if (signal.aborted) return;
           // skip unreadable file
         }
       }
+      if (signal.aborted) return;
       setCollections(found);
       setSelectedColKey((prev) => {
         if (prev && found.some((c) => c.key === prev)) return prev;
         return found[0]?.key || '';
       });
+    } catch {
+      if (signal.aborted) return;
     } finally {
-      setLoaded(true);
+      if (!signal.aborted) setLoaded(true);
     }
   }, []);
 

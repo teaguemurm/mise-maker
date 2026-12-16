@@ -225,22 +225,38 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               </div>
             }
           >
-            <ActiveComponent
-              config={config}
-              ledgerApi={ledgerApi}
-              bevyApi={bevyApi}
-              gameProcApi={gameProcApi}
-              pipelineApi={pipelineApi}
-              customTabsApi={customTabsApi}
-              mcpStatusApi={mcpStatusApi}
-              toolRoot={projectsApi.toolRoot}
-              runAction={runAction}
-              updateCaptureConfig={updateCaptureConfig}
-              updateTabsConfig={updateTabsConfig}
-              onSelectTab={setActiveTabId}
-              onNavigate={handleNavigate}
-              navigationTarget={navigationTarget}
-            />
+            {projectsApi.switching ? (
+              <div
+                data-testid="project-switching-placeholder"
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: 'var(--text-muted)',
+                  fontSize: 12.5,
+                }}
+              >
+                Switching project…
+              </div>
+            ) : (
+              <ActiveComponent
+                config={config}
+                ledgerApi={ledgerApi}
+                bevyApi={bevyApi}
+                gameProcApi={gameProcApi}
+                pipelineApi={pipelineApi}
+                customTabsApi={customTabsApi}
+                mcpStatusApi={mcpStatusApi}
+                toolRoot={projectsApi.toolRoot}
+                runAction={runAction}
+                updateCaptureConfig={updateCaptureConfig}
+                updateTabsConfig={updateTabsConfig}
+                onSelectTab={setActiveTabId}
+                onNavigate={handleNavigate}
+                navigationTarget={navigationTarget}
+              />
+            )}
           </Suspense>
         </TabErrorBoundary>
       </StudioShell>

@@ -81,11 +81,20 @@ export function useGameData<T = unknown>(initialPath = ''): UseGameDataResult<T>
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const savedDataJsonRef = useRef<string | null>(null);
+  const loadAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    fetch('/api/data/all')
+    return () => {
+      loadAbortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/data/all', { signal: controller.signal })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((payload: { files?: TuningFileSummary[] }) => {
+        if (controller.signal.aborted) return;
         const list = payload.files || [];
         setFiles(list);
         if (!initialPath && list.length > 0) {
@@ -95,30 +104,39 @@ export function useGameData<T = unknown>(initialPath = ''): UseGameDataResult<T>
       .catch(() => {
         // non-fatal
       });
+    return () => controller.abort();
   }, [initialPath]);
 
   const loadPath = useCallback(async (relPath: string) => {
+    loadAbortRef.current?.abort();
     if (!relPath) return;
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+    const { signal } = controller;
     setLoading(true);
     setError(null);
     try {
-      const resp = await fetch(`/api/data/file?path=${encodeURIComponent(relPath)}`);
+      const resp = await fetch(`/api/data/file?path=${encodeURIComponent(relPath)}`, { signal });
+      if (signal.aborted) return;
       if (!resp.ok) {
         const body = await resp.text();
+        if (signal.aborted) return;
         throw new Error(body || `Failed to load ${relPath} (${resp.status})`);
       }
       const loaded = (await resp.json()) as TuningFileDocument;
+      if (signal.aborted) return;
       setDoc(loaded);
       setDataState((loaded.data as T) ?? null);
       savedDataJsonRef.current = loaded.mode === 'structured' ? JSON.stringify(loaded.data ?? null) : null;
       setRawTextState(loaded.rawText || '');
       setDirty(false);
     } catch (err) {
+      if (signal.aborted) return;
       setError(err instanceof Error ? err.message : String(err));
       setDoc(null);
       setDataState(null);
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }, []);
 

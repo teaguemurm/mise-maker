@@ -147,6 +147,8 @@ describe('bundled demo & test games (examples/)', () => {
       // Pre-seeded performance snapshots & baseline diff
       const perfRuns = listPerfRuns(ctx);
       assert.equal(perfRuns.length, 2);
+      assert.equal(perfRuns[0].label, 'batched_particles');
+      assert.equal(perfRuns[1].label, 'baseline_stage01');
       const perfCurr = readPerfRun(ctx, perfRuns[0].file);
       const perfBase = readPerfRun(ctx, perfRuns[1].file);
       const perfDiff = diffPerfRuns(perfCurr, perfBase);

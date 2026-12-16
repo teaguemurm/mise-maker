@@ -136,26 +136,33 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
 
   useEffect(() => {
     return () => {
+      loadAbortRef.current?.abort();
       if (layoutSaveTimerRef.current !== null) {
         window.clearTimeout(layoutSaveTimerRef.current);
       }
     };
   }, []);
 
+  const loadAbortRef = useRef<AbortController | null>(null);
+
   const loadFileIntoDraft = useCallback(
-    async (entry: NarrativeFileEntry, preserveSelection = false) => {
+    async (entry: NarrativeFileEntry, preserveSelection = false, signal?: AbortSignal) => {
       let savedNodes: Record<string, NarrativePoint> = {};
       try {
-        const resp = await fetch(`/api/narrative/layout?path=${encodeURIComponent(entry.rel)}`);
+        const resp = await fetch(`/api/narrative/layout?path=${encodeURIComponent(entry.rel)}`, { signal });
+        if (signal?.aborted) return;
         if (resp.ok) {
           const json = (await resp.json()) as { nodes?: Record<string, NarrativePoint> };
+          if (signal?.aborted) return;
           if (json.nodes && typeof json.nodes === 'object') {
             savedNodes = json.nodes;
           }
         }
       } catch {
+        if (signal?.aborted) return;
         // fall back to pure auto-layout
       }
+      if (signal?.aborted) return;
 
       const reconciled = reconcileNarrativeLayout(entry.graph, savedNodes);
       const initialRaw = structuredClone(entry.doc.data);
@@ -192,10 +199,15 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
 
   const loadFiles = useCallback(
     async (opts?: { preserveSelection?: boolean }) => {
+      loadAbortRef.current?.abort();
+      const controller = new AbortController();
+      loadAbortRef.current = controller;
+      const { signal } = controller;
       try {
-        const resp = await fetch('/api/data/all');
-        if (!resp.ok) return;
+        const resp = await fetch('/api/data/all', { signal });
+        if (!resp.ok || signal.aborted) return;
         const json = (await resp.json()) as { files?: TuningFileSummary[] };
+        if (signal.aborted) return;
         const all = json.files || [];
         const prioritized = [...all].sort((a, b) => {
           const score = (rel: string) =>
@@ -205,17 +217,21 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
 
         const found: NarrativeFileEntry[] = [];
         for (const f of prioritized.slice(0, 40)) {
+          if (signal.aborted) return;
           try {
-            const r = await fetch(`/api/data/file?path=${encodeURIComponent(f.rel)}`);
-            if (!r.ok) continue;
+            const r = await fetch(`/api/data/file?path=${encodeURIComponent(f.rel)}`, { signal });
+            if (!r.ok || signal.aborted) continue;
             const doc = (await r.json()) as TuningFileDocument;
+            if (signal.aborted) return;
             if (doc.mode !== 'structured') continue;
             const graph = extractNarrativeGraph(f.rel, doc.data);
             if (graph) found.push({ rel: f.rel, doc, graph });
           } catch {
+            if (signal.aborted) return;
             // ignore unreadable
           }
         }
+        if (signal.aborted) return;
 
         setFiles(found);
         const nextRel =
@@ -225,10 +241,12 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
         setSelectedRel(nextRel);
         const targetEntry = found.find((e) => e.rel === nextRel) || found[0] || null;
         if (targetEntry) {
-          await loadFileIntoDraft(targetEntry, Boolean(opts?.preserveSelection));
+          await loadFileIntoDraft(targetEntry, Boolean(opts?.preserveSelection), signal);
         }
+      } catch {
+        if (signal.aborted) return;
       } finally {
-        setLoaded(true);
+        if (!signal.aborted) setLoaded(true);
       }
     },
     [selectedRel, loadFileIntoDraft]

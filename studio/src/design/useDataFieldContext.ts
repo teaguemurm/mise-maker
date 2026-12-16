@@ -24,22 +24,22 @@ export function useDataFieldContext(fileRel: string | null | undefined): {
       setFieldContext(null);
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
     setLoading(true);
-    fetch(`/api/data/field-context?path=${encodeURIComponent(fileRel)}`)
+    fetch(`/api/data/field-context?path=${encodeURIComponent(fileRel)}`, { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
       .then((payload: DataFieldContextPayload | null) => {
-        if (!cancelled && payload) setFieldContext(payload);
+        if (!controller.signal.aborted && payload) setFieldContext(payload);
       })
       .catch(() => {
-        if (!cancelled) setFieldContext(null);
+        if (!controller.signal.aborted) setFieldContext(null);
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [fileRel, reloadTick]);
 

@@ -137,11 +137,24 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
   const { fieldContext } = useDataFieldContext(fileRel);
   const isDirty = useMemo(() => JSON.stringify(rawDoc) !== JSON.stringify(savedSnapshot), [rawDoc, savedSnapshot]);
 
+  const reloadAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    return () => {
+      reloadAbortRef.current?.abort();
+    };
+  }, []);
+
   const reloadSceneFromDisk = useCallback(async () => {
+    reloadAbortRef.current?.abort();
+    const controller = new AbortController();
+    reloadAbortRef.current = controller;
     try {
-      const resp = await fetch(`/api/data/file?path=${encodeURIComponent(fileRel)}`);
-      if (!resp.ok) return;
+      const resp = await fetch(`/api/data/file?path=${encodeURIComponent(fileRel)}`, {
+        signal: controller.signal,
+      });
+      if (!resp.ok || controller.signal.aborted) return;
       const doc = (await resp.json()) as { data?: unknown };
+      if (controller.signal.aborted) return;
       if (doc.data !== undefined) {
         setUndo(createUndoState(doc.data));
         setSavedSnapshot(doc.data);

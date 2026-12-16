@@ -512,12 +512,27 @@ export const TuningTab: React.FC<StudioTabContext> = ({
   const searchRef = useRef<HTMLInputElement | null>(null);
   const { fieldContext } = useDataFieldContext(selectedRel);
 
+  const listAbortRef = useRef<AbortController | null>(null);
+  const docAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      listAbortRef.current?.abort();
+      docAbortRef.current?.abort();
+    };
+  }, []);
+
   const loadFiles = useCallback(async () => {
+    listAbortRef.current?.abort();
+    const controller = new AbortController();
+    listAbortRef.current = controller;
+    const { signal } = controller;
     setLoadingList(true);
     try {
-      const resp = await fetch('/api/data/all');
-      if (!resp.ok) return;
+      const resp = await fetch('/api/data/all', { signal });
+      if (!resp.ok || signal.aborted) return;
       const json = (await resp.json()) as { files?: TuningFileSummary[] };
+      if (signal.aborted) return;
       const list = json.files || [];
       setFiles(list);
       setSelectedRel((prev) => {
@@ -527,8 +542,10 @@ export const TuningTab: React.FC<StudioTabContext> = ({
           list.find((f) => !/(^|\/)scenes\/|\.scene\.json$/i.test(f.rel));
         return preferred?.rel || list[0]?.rel || '';
       });
+    } catch {
+      if (signal.aborted) return;
     } finally {
-      setLoadingList(false);
+      if (!signal.aborted) setLoadingList(false);
     }
   }, []);
 
@@ -548,10 +565,14 @@ export const TuningTab: React.FC<StudioTabContext> = ({
   }, [navigationTarget, files]);
 
   const loadDocument = useCallback(async (rel: string) => {
+    docAbortRef.current?.abort();
     if (!rel) {
       setDoc(null);
       return;
     }
+    const controller = new AbortController();
+    docAbortRef.current = controller;
+    const { signal } = controller;
     setLoadingDoc(true);
     setLoadError(null);
     setSaveMsg('');
@@ -559,18 +580,21 @@ export const TuningTab: React.FC<StudioTabContext> = ({
     setSelectedRecord(null);
     setFieldFilter('');
     try {
-      const resp = await fetch(`/api/data/file?path=${encodeURIComponent(rel)}`);
+      const resp = await fetch(`/api/data/file?path=${encodeURIComponent(rel)}`, { signal });
+      if (signal.aborted) return;
       const data = (await resp.json()) as TuningFileDocument & { error?: string };
+      if (signal.aborted) return;
       if (!resp.ok) throw new Error(data.error || `Failed to read ${rel}`);
       setDoc(data);
       setDraftData(data.mode === 'structured' ? structuredClone(data.data) : null);
       setDraftRaw(data.rawText);
       setViewMode(data.mode === 'structured' ? 'form' : 'raw');
     } catch (err) {
+      if (signal.aborted) return;
       setLoadError(err instanceof Error ? err.message : String(err));
       setDoc(null);
     } finally {
-      setLoadingDoc(false);
+      if (!signal.aborted) setLoadingDoc(false);
     }
   }, []);
 

@@ -321,16 +321,30 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
     window.setTimeout(() => setCopiedPrompt(false), 1800);
   };
 
+  const loadAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      loadAbortRef.current?.abort();
+    };
+  }, []);
+
   const loadLevels = useCallback(async () => {
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+    const { signal } = controller;
     try {
       const [resp, filesResp] = await Promise.all([
-        fetch('/api/data/levels'),
-        fetch('/api/data/all'),
+        fetch('/api/data/levels', { signal }),
+        fetch('/api/data/all', { signal }),
       ]);
+      if (signal.aborted) return;
 
       let roomLevels: LevelRecord[] = [];
       if (resp.ok) {
         const json = (await resp.json()) as { levels?: LevelRecord[]; captures?: CaptureItem[]; hint?: string };
+        if (signal.aborted) return;
         roomLevels = (json.levels || []).filter(
           (l) => l.data && Array.isArray(l.data.rooms) && Array.isArray(l.data.walls)
         );
@@ -350,15 +364,18 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
       const discoveredScenes: SceneDocRecord[] = [];
       if (filesResp.ok) {
         const listJson = (await filesResp.json()) as { files?: TuningFileSummary[] };
+        if (signal.aborted) return;
         const allFiles = listJson.files || [];
         const mapCandidates = allFiles.filter(
           (f) => /(level|map|board|puzzle|stage|arena|grid|scene|world|courtyard|room)/i.test(f.rel) || f.ext === 'tmj' || f.ext === 'ldtk'
         );
         for (const f of mapCandidates.slice(0, 30)) {
+          if (signal.aborted) return;
           try {
-            const r = await fetch(`/api/data/file?path=${encodeURIComponent(f.rel)}`);
-            if (!r.ok) continue;
+            const r = await fetch(`/api/data/file?path=${encodeURIComponent(f.rel)}`, { signal });
+            if (!r.ok || signal.aborted) continue;
             const doc = (await r.json()) as TuningFileDocument;
+            if (signal.aborted) return;
             if (doc.mode !== 'structured') continue;
 
             const parsedGrid = parseWorldGrid(f.rel, doc.data);
@@ -381,17 +398,20 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
               });
             }
           } catch {
+            if (signal.aborted) return;
             // ignore
           }
         }
 
+        if (signal.aborted) return;
         // Optional jump physics lookup from data/movement.*
         const moveFile = allFiles.find((f) => /(movement|physics|player)/i.test(f.name));
         if (moveFile) {
           try {
-            const mr = await fetch(`/api/data/file?path=${encodeURIComponent(moveFile.rel)}`);
-            if (mr.ok) {
+            const mr = await fetch(`/api/data/file?path=${encodeURIComponent(moveFile.rel)}`, { signal });
+            if (mr.ok && !signal.aborted) {
               const mdoc = (await mr.json()) as TuningFileDocument;
+              if (signal.aborted) return;
               if (mdoc.mode === 'structured' && mdoc.data && typeof mdoc.data === 'object') {
                 const d = mdoc.data as Record<string, unknown>;
                 const g = Number(d.gravity ?? 1400);
@@ -409,10 +429,12 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
               }
             }
           } catch {
+            if (signal.aborted) return;
             // ignore
           }
         }
       }
+      if (signal.aborted) return;
       setGridDocs(discoveredGrids);
       setSceneDocs(discoveredScenes);
 
@@ -426,8 +448,10 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
         if (discoveredScenes.length > 0) return `scene::${discoveredScenes[0].fileRel}`;
         return '';
       });
+    } catch {
+      if (signal.aborted) return;
     } finally {
-      setLoaded(true);
+      if (!signal.aborted) setLoaded(true);
     }
   }, [selectedPath]);
 

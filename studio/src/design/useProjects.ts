@@ -285,6 +285,8 @@ export function useProjects(): ProjectsApi {
     async (gameDir: string): Promise<StudioConfig | null> => {
       setSwitching(true);
       setError(null);
+      // Let React unmount the active tab and run AbortController cleanups before the sidecar swaps activeCtx
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
       try {
         const { resp, data } = await fetchProjectJson<{
           config?: StudioConfig;

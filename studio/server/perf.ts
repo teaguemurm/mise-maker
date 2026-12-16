@@ -105,7 +105,11 @@ function sanitizeFrameSample(raw: unknown, fallbackIndex: number): PerfFrameSamp
   };
 }
 
-function normalizePerfSnapshot(raw: unknown, fallbackLabel: string): PerfRunSnapshot {
+function normalizePerfSnapshot(
+  raw: unknown,
+  fallbackLabel: string,
+  fallbackCreatedAt?: string
+): PerfRunSnapshot {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('Performance snapshot must be a JSON object');
   }
@@ -114,7 +118,7 @@ function normalizePerfSnapshot(raw: unknown, fallbackLabel: string): PerfRunSnap
   const created_at =
     typeof obj.created_at === 'string' && obj.created_at.trim()
       ? obj.created_at.trim()
-      : new Date().toISOString();
+      : fallbackCreatedAt || new Date().toISOString();
   const source =
     obj.source === 'benchmark' || obj.source === 'live' || obj.source === 'manual'
       ? obj.source
@@ -172,7 +176,8 @@ export function listPerfRuns(ctx: ResolvedStudioContext): PerfRunSummary[] {
       const stat = fs.statSync(full);
       const parsed = normalizePerfSnapshot(
         JSON.parse(fs.readFileSync(full, 'utf-8')),
-        ent.name.replace(/\.json$/i, '')
+        ent.name.replace(/\.json$/i, ''),
+        new Date(stat.mtimeMs).toISOString()
       );
       const summary = computePerfSummary(parsed);
       const phases = computePhaseBreakdown(parsed);
@@ -203,7 +208,13 @@ export function listPerfRuns(ctx: ResolvedStudioContext): PerfRunSummary[] {
     }
   }
 
-  runs.sort((a, b) => b.mtimeMs - a.mtimeMs || b.file.localeCompare(a.file));
+  runs.sort((a, b) => {
+    const aCreated = Date.parse(a.created_at);
+    const bCreated = Date.parse(b.created_at);
+    const aTs = Number.isFinite(aCreated) ? aCreated : a.mtimeMs;
+    const bTs = Number.isFinite(bCreated) ? bCreated : b.mtimeMs;
+    return bTs - aTs || b.mtimeMs - a.mtimeMs || b.file.localeCompare(a.file);
+  });
   return runs;
 }
 

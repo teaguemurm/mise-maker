@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { LabEmptyState } from '../design/LabEmptyState.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
@@ -117,16 +117,30 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
     [config, toolRoot]
   );
 
+  const loadAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      loadAbortRef.current?.abort();
+    };
+  }, []);
+
   const loadAll = useCallback(async () => {
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+    const { signal } = controller;
     try {
       const [combatResp, filesResp] = await Promise.all([
-        fetch('/api/data/combat'),
-        fetch('/api/data/all'),
+        fetch('/api/data/combat', { signal }),
+        fetch('/api/data/all', { signal }),
       ]);
+      if (signal.aborted) return;
 
       let hasCombat = false;
       if (combatResp.ok) {
         const json = (await combatResp.json()) as { weapons?: WeaponsFile; enemies?: EnemiesFile; hint?: string };
+        if (signal.aborted) return;
         const weapons = json.weapons || { weapons: [] };
         const enemies = json.enemies || { enemies: [] };
         setWeaponsFile(weapons);
@@ -144,14 +158,17 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
       const discoveredFeel: FeelFileEntry[] = [];
       if (filesResp.ok) {
         const listJson = (await filesResp.json()) as { files?: TuningFileSummary[] };
+        if (signal.aborted) return;
         const candidates = (listJson.files || []).filter(
           (f) => FEEL_FILE_RE.test(f.rel) && !f.rel.includes('combat/')
         );
         for (const f of candidates.slice(0, 12)) {
+          if (signal.aborted) return;
           try {
-            const r = await fetch(`/api/data/file?path=${encodeURIComponent(f.rel)}`);
-            if (!r.ok) continue;
+            const r = await fetch(`/api/data/file?path=${encodeURIComponent(f.rel)}`, { signal });
+            if (!r.ok || signal.aborted) continue;
             const doc = (await r.json()) as TuningFileDocument;
+            if (signal.aborted) return;
             if (doc.mode === 'structured' && isPlainObj(doc.data)) {
               const keys = Object.keys(doc.data);
               const numericCount = keys.filter(
@@ -162,10 +179,12 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
               }
             }
           } catch {
+            if (signal.aborted) return;
             // ignore unreadable
           }
         }
       }
+      if (signal.aborted) return;
       setFeelFiles(discoveredFeel);
       if (discoveredFeel.length > 0) {
         setSelectedFeelRel((prev) =>
@@ -175,8 +194,10 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
       if (!hasCombat && discoveredFeel.length > 0) {
         setMode('feel');
       }
+    } catch {
+      if (signal.aborted) return;
     } finally {
-      setLoaded(true);
+      if (!signal.aborted) setLoaded(true);
     }
   }, [selectedWeaponId]);
 
