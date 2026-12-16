@@ -4,6 +4,7 @@ import path from 'node:path';
 import { deriveSimAlerts } from '../src/shared/simDiff.ts';
 import type { SimRunSnapshot, SimRunSummary } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
+import { resolveContainedPath } from './security.ts';
 
 const SAFE_SIM_FILE_RE = /^[a-zA-Z0-9._-]+\.json$/;
 
@@ -16,12 +17,17 @@ function resolveSafeSimFile(ctx: ResolvedStudioContext, fileName: string): strin
   if (!SAFE_SIM_FILE_RE.test(base) || base !== fileName) {
     throw Object.assign(new Error(`Invalid simulation filename: ${fileName}`), { statusCode: 400 });
   }
-  const dir = path.resolve(getSimulationsDir(ctx));
-  const full = path.resolve(dir, base);
-  if (!full.startsWith(`${dir}${path.sep}`)) {
-    throw Object.assign(new Error('Path traversal blocked'), { statusCode: 403 });
-  }
-  return full;
+  const dir = resolveContainedPath(ctx.gameDir, path.join('docs', 'simulations'), {
+    label: 'simulations directory',
+    allowRoot: false,
+    statusCode: 403,
+  });
+  return resolveContainedPath(dir, base, {
+    label: 'simulation filename',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+    statusCode: 403,
+  });
 }
 
 function normalizeSnapshot(raw: unknown, fallbackLabel: string): SimRunSnapshot {

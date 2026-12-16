@@ -22,6 +22,7 @@ import type {
 } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import { classifyModality, readImageDimensions } from './nodeAssetScanner.ts';
+import { resolveContainedPath } from './security.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -38,12 +39,17 @@ function resolveSafePerfFile(ctx: ResolvedStudioContext, fileName: string): stri
   if (!SAFE_PERF_FILE_RE.test(base) || base !== fileName) {
     throw Object.assign(new Error(`Invalid performance snapshot filename: ${fileName}`), { statusCode: 400 });
   }
-  const dir = path.resolve(getPerfDir(ctx));
-  const full = path.resolve(dir, base);
-  if (!full.startsWith(`${dir}${path.sep}`)) {
-    throw Object.assign(new Error('Path traversal blocked'), { statusCode: 403 });
-  }
-  return full;
+  const dir = resolveContainedPath(ctx.gameDir, path.join('docs', 'perf'), {
+    label: 'performance directory',
+    allowRoot: false,
+    statusCode: 403,
+  });
+  return resolveContainedPath(dir, base, {
+    label: 'performance snapshot',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+    statusCode: 403,
+  });
 }
 
 function sanitizeFrameSample(raw: unknown, fallbackIndex: number): PerfFrameSample | null {

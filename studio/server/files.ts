@@ -79,6 +79,13 @@ export function streamFileWithRange(
   res.setHeader('Accept-Ranges', 'bytes');
   res.setHeader('Content-Type', contentType);
   res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader(
+    'Content-Security-Policy',
+    ext === '.svg'
+      ? "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
+      : "default-src 'none'; sandbox"
+  );
 
   if (range) {
     const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());

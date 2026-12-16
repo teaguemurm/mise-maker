@@ -3,6 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CaptureHotkeyConfig, StudioConfig } from '../src/shared/types.ts';
+import {
+  resolveContainedPath,
+  sanitizePathSlug,
+  validateLoopbackHttpUrl,
+} from './security.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const STUDIO_ROOT = path.resolve(__dirname, '..');
@@ -422,6 +427,16 @@ export function loadStudioContextForDir(gameDirInput: string, apiPort = 4174): R
         ? 'godot'
         : undefined);
 
+  const rawBevyUrl =
+    typeof parsed.bevyRemoteUrl === 'string' ? parsed.bevyRemoteUrl.trim() : undefined;
+  const bevyRemoteUrl =
+    rawBevyUrl === ''
+      ? ''
+      : validateLoopbackHttpUrl(
+          rawBevyUrl || 'http://127.0.0.1:15702',
+          'studio.config.json bevyRemoteUrl'
+        );
+
   const config: StudioConfig = {
     project: parsed.project || path.basename(gameDir),
     title: parsed.title || parsed.project || path.basename(gameDir),
@@ -433,7 +448,7 @@ export function loadStudioContextForDir(gameDirInput: string, apiPort = 4174): R
     capturesDir: parsed.capturesDir || 'docs/captures',
     ledgerPath: parsed.ledgerPath || 'docs/review_ledger.json',
     stagingDir: parsed.stagingDir || 'assets/_staging',
-    bevyRemoteUrl: parsed.bevyRemoteUrl || 'http://127.0.0.1:15702',
+    bevyRemoteUrl,
     tabs:
       parsed.tabs && parsed.tabs.length > 0
         ? normalizeTabsList(parsed.tabs)
@@ -445,18 +460,45 @@ export function loadStudioContextForDir(gameDirInput: string, apiPort = 4174): R
     gameDir,
   };
 
-  const assetsDir = path.resolve(gameDir, config.assetsDir);
-  const dataDir = path.resolve(gameDir, config.dataDir);
-  const capturesDir = path.resolve(gameDir, config.capturesDir);
-  const ledgerPath = path.resolve(gameDir, config.ledgerPath);
-  const stagingCandidate = path.resolve(gameDir, config.stagingDir || 'assets/_staging');
+  const assetsDir = resolveContainedPath(gameDir, config.assetsDir, {
+    label: 'studio.config.json assetsDir',
+    allowRoot: true,
+    statusCode: 400,
+  });
+  const dataDir = resolveContainedPath(gameDir, config.dataDir, {
+    label: 'studio.config.json dataDir',
+    allowRoot: true,
+    statusCode: 400,
+  });
+  const capturesDir = resolveContainedPath(gameDir, config.capturesDir, {
+    label: 'studio.config.json capturesDir',
+    allowRoot: true,
+    statusCode: 400,
+  });
+  const ledgerPath = resolveContainedPath(gameDir, config.ledgerPath, {
+    label: 'studio.config.json ledgerPath',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+    statusCode: 400,
+  });
+  const stagingCandidate = resolveContainedPath(
+    gameDir,
+    config.stagingDir || 'assets/_staging',
+    {
+      label: 'studio.config.json stagingDir',
+      allowRoot: true,
+      statusCode: 400,
+    }
+  );
   const stagingDir = fs.existsSync(stagingCandidate) ? stagingCandidate : null;
 
+  const safeProjectSlug = sanitizePathSlug(config.project, 'project');
+  const safeLevelSlug = sanitizePathSlug(config.defaultLevel, 'default');
   const cacheRoot = getAssetCacheRoot();
-  const rawCandidate = path.join(cacheRoot, 'raw', config.project, config.defaultLevel);
+  const rawCandidate = path.join(cacheRoot, 'raw', safeProjectSlug, safeLevelSlug);
   const rawDir = fs.existsSync(rawCandidate) ? rawCandidate : null;
 
-  const previewDir = path.join(os.tmpdir(), `mise-maker-previews-${config.project}`);
+  const previewDir = path.join(os.tmpdir(), `mise-maker-previews-${safeProjectSlug}`);
   fs.mkdirSync(previewDir, { recursive: true });
   fs.mkdirSync(capturesDir, { recursive: true });
 

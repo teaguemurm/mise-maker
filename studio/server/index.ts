@@ -66,6 +66,15 @@ import {
 } from './designAudit.ts';
 import { resolveSafeFile, streamFileWithRange } from './files.ts';
 import {
+  ALLOWED_LIVE_RPC_PREFIXES,
+  applyBaselineSecurityHeaders,
+  applyLocalhostCors,
+  assertJsonContentTypeIfBody,
+  isAllowedLiveRpcMethod,
+  resolveContainedPath,
+  validateLoopbackRequest,
+} from './security.ts';
+import {
   deleteSimulationRun,
   listSimulationRuns,
   readSimulationRun,
@@ -571,16 +580,6 @@ function requireActiveCtx(): ResolvedStudioContext {
   return ctx;
 }
 
-function applyLocalhostCors(req: http.IncomingMessage, res: http.ServerResponse): void {
-  const origin = req.headers.origin;
-  if (origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Mise-Filename, X-Mise-Session, X-Mise-Meta, X-Mise-Project');
-  }
-}
-
 function resolveCaptureTargetCtx(
   activeCtx: ResolvedStudioContext,
   projectSlug?: string
@@ -764,22 +763,57 @@ async function resetDemoSerialized(reqBody: ResetDemoRequest): Promise<ResetDemo
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
   const data = JSON.stringify(body);
-  res.writeHead(status, {
+  const headers: Record<string, string> = {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': String(Buffer.byteLength(data)),
     'Cache-Control': 'no-cache',
-  });
+  };
+  if (status === 413) {
+    headers.Connection = 'close';
+  }
+  res.writeHead(status, headers);
   res.end(data);
 }
 
-async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+const DEFAULT_JSON_MAX_BYTES = 2 * 1024 * 1024;
+
+async function readJsonBody(
+  req: http.IncomingMessage,
+  maxBytes = DEFAULT_JSON_MAX_BYTES
+): Promise<Record<string, unknown>> {
+  const declaredLen = Number(req.headers['content-length']);
+  if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
+    throw Object.assign(
+      new Error(`JSON payload exceeds ${Math.max(1, Math.round(maxBytes / (1024 * 1024)))} MB limit`),
+      { statusCode: 413 }
+    );
+  }
   const chunks: Buffer[] = [];
+  let total = 0;
   for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > maxBytes) {
+      throw Object.assign(
+        new Error(`JSON payload exceeds ${Math.max(1, Math.round(maxBytes / (1024 * 1024)))} MB limit`),
+        { statusCode: 413 }
+      );
+    }
+    chunks.push(buf);
   }
   const text = Buffer.concat(chunks).toString('utf-8').trim();
   if (!text) return {};
-  return JSON.parse(text) as Record<string, unknown>;
+  assertJsonContentTypeIfBody(req, Buffer.byteLength(text));
+  try {
+    const parsed = JSON.parse(text);
+    if (!parsed || typeof parsed !== 'object') {
+      throw Object.assign(new Error('Expected JSON object body'), { statusCode: 400 });
+    }
+    return parsed as Record<string, unknown>;
+  } catch (err) {
+    if ((err as { statusCode?: number })?.statusCode) throw err;
+    throw Object.assign(new Error('Invalid JSON request body'), { statusCode: 400 });
+  }
 }
 
 async function readRawBody(req: http.IncomingMessage, maxBytes = 100 * 1024 * 1024): Promise<Buffer> {
@@ -799,6 +833,12 @@ async function readRawBody(req: http.IncomingMessage, maxBytes = 100 * 1024 * 10
 }
 
 const server = http.createServer(async (req, res) => {
+  applyBaselineSecurityHeaders(res);
+  const guard = validateLoopbackRequest(req);
+  if (!guard.ok) {
+    return sendJson(res, guard.statusCode, { error: guard.error });
+  }
+
   const url = new URL(req.url || '/', `http://127.0.0.1:${apiPort}`);
   const pathname = url.pathname;
   const method = (req.method || 'GET').toUpperCase();
@@ -972,7 +1012,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, switched);
     }
     if (method === 'POST' && pathname === '/api/projects/create') {
-      const body = (await readJsonBody(req)) as unknown as CreateProjectRequest;
+      const body = (await readJsonBody(req, 80 * 1024 * 1024)) as unknown as CreateProjectRequest;
       const created = await createNewProject(body);
       return sendJson(res, 201, {
         ...created,
@@ -1110,11 +1150,11 @@ const server = http.createServer(async (req, res) => {
 
     // Unified Ledger & Asset Scan
     if (method === 'GET' && pathname === '/api/ledger/events') {
+      applyLocalhostCors(req, res, { methods: 'GET, OPTIONS' });
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache',
         Connection: 'keep-alive',
-        'Access-Control-Allow-Origin': '*',
       });
       res.write(
         `data: ${JSON.stringify({
@@ -1371,7 +1411,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ledger });
     }
     if (method === 'POST' && pathname === '/api/ledger/capture/annotation') {
-      const body = await readJsonBody(req);
+      const body = await readJsonBody(req, 12 * 1024 * 1024);
       const rel = String(body.rel || '');
       const annIn = (body.annotation || {}) as Record<string, unknown>;
       const cropPngBase64 = typeof body.cropPngBase64 === 'string' ? body.cropPngBase64 : '';
@@ -1413,7 +1453,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (method === 'PUT' && pathname === '/api/design/gdd') {
-      const body = await readJsonBody(req);
+      const body = await readJsonBody(req, 10 * 1024 * 1024);
       const gdd = await writeGddAtomic(activeCtx, String(body.content ?? ''));
       designDocsWatcher.broadcast({ type: 'changed', file: 'GAME_DESIGN.md', ts: Date.now() });
       return sendJson(res, 200, { ok: true, gdd });
@@ -1521,7 +1561,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === 'POST' && pathname === '/api/assets/upload') {
-      const body = await readJsonBody(req);
+      const body = await readJsonBody(req, 70 * 1024 * 1024);
       const rawName = path.basename(String(body.fileName || '').trim());
       const ext = path.extname(rawName).toLowerCase();
       const ALLOWED_EXTS = new Set([
@@ -1551,13 +1591,23 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: 'Asset file size out of bounds (max 50 MB)' });
       }
       fs.mkdirSync(activeCtx.assetsDir, { recursive: true });
-      const resolvedAssets = fs.realpathSync(activeCtx.assetsDir);
-      const targetDir = path.resolve(resolvedAssets, subdir);
-      if (targetDir !== resolvedAssets && !targetDir.startsWith(resolvedAssets + path.sep)) {
-        return sendJson(res, 403, { error: 'Path traversal denied' });
-      }
+      const targetDir = resolveContainedPath(activeCtx.assetsDir, subdir, {
+        label: 'asset upload directory',
+        allowRoot: true,
+        rejectSymlinkLeaf: true,
+      });
       fs.mkdirSync(targetDir, { recursive: true });
-      const targetPath = path.join(targetDir, safeName);
+      const verifiedDir = resolveContainedPath(activeCtx.assetsDir, subdir, {
+        label: 'asset upload directory',
+        allowRoot: true,
+        mustExist: true,
+        rejectSymlinkLeaf: true,
+      });
+      const targetPath = resolveContainedPath(activeCtx.assetsDir, path.join(verifiedDir, safeName), {
+        label: 'asset upload file',
+        allowRoot: false,
+        rejectSymlinkLeaf: true,
+      });
       const tmpPath = `${targetPath}.tmp`;
       fs.writeFileSync(tmpPath, buf);
       fs.renameSync(tmpPath, targetPath);
@@ -1570,7 +1620,7 @@ const server = http.createServer(async (req, res) => {
 
     if (method === 'POST' && pathname === '/api/assets/replace') {
       try {
-        const body = (await readJsonBody(req)) as unknown as ReplaceAssetPayload;
+        const body = (await readJsonBody(req, 70 * 1024 * 1024)) as unknown as ReplaceAssetPayload;
         const out = await replaceAssetFile(activeCtx, cache, body);
         if (out.requiresConfirmation) {
           return sendJson(res, 200, out);
@@ -1767,7 +1817,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (method === 'POST' && pathname === '/api/captures/ingest') {
       applyLocalhostCors(req, res);
-      const body = await readJsonBody(req);
+      const body = await readJsonBody(req, 30 * 1024 * 1024);
       const reqProject =
         typeof body.project === 'string'
           ? body.project
@@ -1867,7 +1917,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, result.ok ? 200 : 503, result);
     }
     if (method === 'POST' && pathname === '/api/captures/crop') {
-      const body = await readJsonBody(req);
+      const body = await readJsonBody(req, 12 * 1024 * 1024);
       const cropRel = saveCropPng(
         activeCtx,
         String(body.annotationId || ''),
@@ -1885,11 +1935,11 @@ const server = http.createServer(async (req, res) => {
 
     // Managed Game Process (Play / Stop / Restart / Live Logs) & Change Tracker
     if (method === 'GET' && pathname === '/api/game/logs/events') {
+      applyLocalhostCors(req, res, { methods: 'GET, OPTIONS' });
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache',
         Connection: 'keep-alive',
-        'Access-Control-Allow-Origin': '*',
       });
       res.write(
         `data: ${JSON.stringify({
@@ -2098,7 +2148,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, doc);
     }
     if (method === 'PUT' && pathname === '/api/data/file') {
-      const body = await readJsonBody(req);
+      const body = await readJsonBody(req, 10 * 1024 * 1024);
       const savedPath = String(body.path || '');
       markStudioDataWrite(savedPath);
       const doc = await writeTuningFile(activeCtx, {
@@ -2140,11 +2190,11 @@ const server = http.createServer(async (req, res) => {
 
     // Live Scene Transform & Save Sync Stream (for browser games & live preview)
     if (method === 'GET' && pathname === '/api/scene/events') {
+      applyLocalhostCors(req, res, { methods: 'GET, OPTIONS' });
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache, no-transform',
         Connection: 'keep-alive',
-        'Access-Control-Allow-Origin': '*',
       });
       res.write(
         `data: ${JSON.stringify({
@@ -2391,8 +2441,13 @@ const server = http.createServer(async (req, res) => {
     }
     if (method === 'POST' && pathname === '/api/bevy/rpc') {
       const body = await readJsonBody(req);
-      const rpcMethod = String(body.method || '');
+      const rpcMethod = String(body.method || '').trim();
       if (!rpcMethod) return sendJson(res, 400, { error: 'Missing RPC method' });
+      if (!isAllowedLiveRpcMethod(rpcMethod)) {
+        return sendJson(res, 403, {
+          error: `Disallowed RPC method '${rpcMethod}'. Allowed prefixes: ${ALLOWED_LIVE_RPC_PREFIXES.join(', ')}.`,
+        });
+      }
       const resp = await dispatchLiveRpcUnified(activeCtx, rpcMethod, body.params);
       return sendJson(res, 200, resp);
     }

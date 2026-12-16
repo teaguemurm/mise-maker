@@ -2,6 +2,16 @@ import crypto from 'node:crypto';
 import type http from 'node:http';
 import readline from 'node:readline';
 import type { McpClientSummary, McpConnectionStatus } from '../src/shared/types.ts';
+import {
+  applyBaselineSecurityHeaders,
+  applyLocalhostCors,
+  isJsonContentType,
+  validateLoopbackRequest,
+} from './security.ts';
+
+const MCP_HTTP_MAX_BODY_BYTES = 4 * 1024 * 1024;
+const MCP_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const MCP_MAX_SESSIONS = 500;
 
 export interface McpActivityEvent {
   method: string;
@@ -106,7 +116,7 @@ export class McpProtocolServer {
   };
 
   private readonly sseClients = new Set<http.ServerResponse>();
-  private readonly sessions = new Map<string, { createdAt: number }>();
+  private readonly sessions = new Map<string, { createdAt: number; lastSeenAt: number }>();
   private stdioWriter: ((line: string) => void) | null = null;
   private totalRequests = 0;
   private lastActivityMs: number | null = null;
@@ -434,19 +444,37 @@ export class McpProtocolServer {
     }
   }
 
+  private pruneSessions(nowMs = Date.now()): void {
+    for (const [sid, meta] of this.sessions) {
+      if (nowMs - meta.lastSeenAt > MCP_SESSION_TTL_MS) {
+        this.sessions.delete(sid);
+      }
+    }
+    while (this.sessions.size > MCP_MAX_SESSIONS) {
+      const oldestKey = this.sessions.keys().next().value;
+      if (!oldestKey) break;
+      this.sessions.delete(oldestKey);
+    }
+  }
+
   /**
    * Mounts MCP Streamable HTTP (2025-03-26) on `/mcp` inside the sidecar HTTP server.
    */
   async handleHttpRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
-    const method = (req.method || 'GET').toUpperCase();
-    const origin = req.headers.origin;
-    if (origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
-      res.setHeader('Access-Control-Allow-Origin', origin);
-      res.setHeader('Vary', 'Origin');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version');
-      res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id');
+    applyBaselineSecurityHeaders(res);
+    const guard = validateLoopbackRequest(req);
+    if (!guard.ok) {
+      res.writeHead(guard.statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: guard.error }));
+      return;
     }
+
+    const method = (req.method || 'GET').toUpperCase();
+    applyLocalhostCors(req, res, {
+      methods: 'GET, POST, DELETE, OPTIONS',
+      headers: 'Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version',
+      exposeHeaders: 'Mcp-Session-Id',
+    });
 
     if (method === 'OPTIONS') {
       res.writeHead(204);
@@ -482,9 +510,54 @@ export class McpProtocolServer {
       return;
     }
 
+    if (!isJsonContentType(req.headers['content-type'])) {
+      res.writeHead(415, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32600, message: 'Unsupported Media Type: expected Content-Type: application/json' },
+        })
+      );
+      return;
+    }
+
+    const declaredLen = Number(req.headers['content-length']);
+    if (Number.isFinite(declaredLen) && declaredLen > MCP_HTTP_MAX_BODY_BYTES) {
+      res.writeHead(413, {
+        'Content-Type': 'application/json; charset=utf-8',
+        Connection: 'close',
+      });
+      res.end(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32600, message: 'Payload Too Large: MCP request exceeds 4 MB limit' },
+        })
+      );
+      return;
+    }
+
     const chunks: Buffer[] = [];
+    let totalBytes = 0;
     for await (const chunk of req) {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buf.length;
+      if (totalBytes > MCP_HTTP_MAX_BODY_BYTES) {
+        res.writeHead(413, {
+          'Content-Type': 'application/json; charset=utf-8',
+          Connection: 'close',
+        });
+        res.end(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: null,
+            error: { code: -32600, message: 'Payload Too Large: MCP request exceeds 4 MB limit' },
+          })
+        );
+        return;
+      }
+      chunks.push(buf);
     }
     const rawText = Buffer.concat(chunks).toString('utf-8').trim();
     let parsed: unknown;
@@ -502,6 +575,7 @@ export class McpProtocolServer {
       return;
     }
 
+    this.pruneSessions();
     let sessionId = String(req.headers['mcp-session-id'] || '').trim();
     const isInit =
       !Array.isArray(parsed) &&
@@ -510,8 +584,24 @@ export class McpProtocolServer {
       (parsed as JsonRpcRequest).method === 'initialize';
 
     if (isInit) {
+      const now = Date.now();
       sessionId = crypto.randomUUID();
-      this.sessions.set(sessionId, { createdAt: Date.now() });
+      this.sessions.set(sessionId, { createdAt: now, lastSeenAt: now });
+      this.pruneSessions(now);
+    } else if (sessionId) {
+      const existing = this.sessions.get(sessionId);
+      if (!existing) {
+        res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: null,
+            error: { code: -32001, message: 'MCP session not found or expired; call initialize to start a new session.' },
+          })
+        );
+        return;
+      }
+      existing.lastSeenAt = Date.now();
     }
 
     const messages = Array.isArray(parsed) ? parsed : [parsed];

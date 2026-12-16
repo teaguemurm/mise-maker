@@ -70,7 +70,20 @@ Building on existing `project.godot` detection and toolchain preflight, ship a l
 
 ---
 
-## 8. Smaller Ideas & Future Polish
+## 8. Security & Sandboxing Hardening *(Untrusted Repos & Process Isolation)*
+
+Building on the Tier 1 HTTP/MCP request, CSP, SSRF, and symlink boundaries documented in [`docs/architecture/security-and-boundaries.md`](docs/architecture/security-and-boundaries.md), harden Mise Maker further for opening third-party game repositories and shared workstations:
+- **Workspace Trust ("Restricted Mode"):** Prompt for explicit trust before executing `studio.config.json` commands (`commands.*`, `codec.buildCmd`), custom tabs, or MCP companions from a newly attached or switched `gameDir` (persisted by canonical path in `~/.cache/mise-maker/`), while keeping asset, capture, and data inspection available read-only.
+- **Isolate Custom Tab MCP Companions (`_<id>.mcp.ts`):** Run companion summary scripts in a short-lived child process with a stripped environment, hard `SIGKILL` timeout, and Node 22 `--permission --allow-fs-read=<gameDir>` instead of importing them directly inside the main sidecar process.
+- **Sandbox Custom Tab UI:** Render repo-authored `.mise-maker/tabs/*.tsx` tabs inside a sandboxed `<iframe sandbox="allow-scripts">` over a narrow `postMessage` SDK bridge (or strictly gate execution behind Workspace Trust).
+- **Per-Launch Session Auth Token:** Generate a random bearer token at startup stored with `0600` permissions in `~/.cache/mise-maker/runtime-<port>.json` so sensitive sidecar routes and `/mcp` are protected even from other local processes or rogue localhost tabs.
+- **Command Timeouts, Output Caps & Cache Bounds:** Enforce execution timeouts, stdout/stderr byte caps, and per-action concurrency locks in `commands.ts`, plus LRU/TTL pruning on the custom-tab `compileCache`.
+- **OS Integration & Archive Extraction Hardening:** Eliminate string interpolation in `unityEditor.ts` AppleScript/PowerShell window-focus scripts (pass via argv/`$env`), avoid Windows `shell: true` in `gameProcess.ts`, and block symlinked entries/predictable temp paths in the `assetSeedImport.ts` OS zip fallback.
+- **Static Production Serving & Owner-Only Cache Permissions:** Serve prebuilt `studio/dist/` directly from the sidecar in normal (non-`--dev`) launches instead of spawning the Vite dev server, and enforce `0700`/`0600` permissions on `~/.cache/mise-maker/` and preview temp directories.
+
+---
+
+## 9. Smaller Ideas & Future Polish
 
 - **MCP Session Token Telemetry:** Surface approximate tokens returned and top tools per session inside the MCP connection panel.
 - **Narrative Graph Formal Flag Registry:** Revisit only if real-world playtesting shows shared flag registries help rather than fighting LLM-owned gameplay code.

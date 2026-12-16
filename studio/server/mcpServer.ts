@@ -34,6 +34,7 @@ import {
   pruneShallow,
   selectPath,
 } from './mcpShape.ts';
+import { ALLOWED_LIVE_RPC_PREFIXES, isAllowedLiveRpcMethod } from './security.ts';
 
 function jsonText(obj: unknown): McpToolResult {
   return {
@@ -98,8 +99,6 @@ function summarizeDiffStat(diffStat: string): string | undefined {
   if (lines.length === 0) return undefined;
   return lines[lines.length - 1];
 }
-
-const ALLOWED_LIVE_RPC_PREFIXES = ['mise/', 'bevy/query', 'bevy/get', 'bevy/list'];
 
 export const MCP_TOOL_NAMES = [
   'mise_status',
@@ -888,7 +887,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
     },
     handler: async (args) => {
       const method = String(args.method || '').trim();
-      if (!ALLOWED_LIVE_RPC_PREFIXES.some((p) => method.startsWith(p))) {
+      if (!isAllowedLiveRpcMethod(method)) {
         return {
           isError: true,
           content: [

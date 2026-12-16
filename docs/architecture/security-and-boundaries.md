@@ -1,27 +1,35 @@
 # Security & Trust Boundaries
 
-Because Mise Maker runs locally on a developer's machine, reads/writes files inside a game repository, spawns build/play commands, and exposes an HTTP + MCP interface to AI coding agents, it enforces explicit **defense-in-depth trust boundaries** at every layer.
+Because Mise Maker runs locally on a developer's machine, reads/writes files inside a game repository, spawns build/play commands, and exposes an HTTP + MCP interface to AI coding agents, it enforces explicit **defense-in-depth trust boundaries** at every layer (`studio/server/security.ts`, `studio/server/index.ts`, `studio/server/mcpProtocol.ts`, `studio/server/files.ts`, `studio/server/config.ts`).
 
 ---
 
-## 1. Localhost-Only Binding & CORS Allowlist
+## 1. Localhost-Only Binding, DNS Rebinding Defense & CSRF / CORS Guards
 
 - **Loopback Binding:** Both the Vite UI (`127.0.0.1:5173`) and the Node sidecar (`127.0.0.1:4174`) bind exclusively to `127.0.0.1`, never `0.0.0.0`.
-- **Strict Localhost CORS (`applyLocalhostCors` in `studio/server/index.ts`):** Only requests whose `Origin` is a loopback address (`localhost` / `127.0.0.1`) receive CORS headers, and **only** on the 7 browser-game bridge endpoints (`/api/captures/ingest`, `/api/captures/ingest-media`, `/api/perf/ingest`, `/api/game/logs/ingest`, `/api/game/live-state`, `/api/scene/events`, `/api/scene/live-transform`). Arbitrary external websites cannot call project-switching, file-reading, ledger-writing, or action-running endpoints.
+- **`Host`, `Origin`, and `Sec-Fetch-Site` Validation (`validateLoopbackRequest` in `studio/server/security.ts`):** Every HTTP request to both `/api/*` and `/mcp` must pass three checks before route dispatch:
+  1. `Host` must be a loopback host (`127.0.0.1`, `localhost`, or `[::1]` with an optional valid port) — returning `403` otherwise to block **DNS rebinding**.
+  2. Any request carrying an `Origin` header must match a loopback HTTP(S) origin (`http(s)://127.0.0.1|localhost|[::1][:port]`) — returning `403` for external websites, `null`, or `file://` origins.
+  3. Cross-site mutating requests (and `/mcp`) with `Sec-Fetch-Site: cross-site` and no `Origin` header are rejected (`403`).
+- **Simple-Request CSRF Defense & Body Size Caps:**
+  - `readJsonBody` (`studio/server/index.ts`) requires `Content-Type: application/json` (or `+json`) whenever a request carries a non-empty body (`415 Unsupported Media Type` for `text/plain` or form-encoded payloads) and enforces a default **2 MiB** cap (with explicit higher caps only on media/archive upload routes, returning `413 Payload Too Large`).
+  - `POST /mcp` (`studio/server/mcpProtocol.ts`) enforces `Content-Type: application/json` (`415`), a **4 MiB** body limit (`413`), TTL/LRU session pruning, and returns `404` when an unrecognized/expired `Mcp-Session-Id` is presented.
+- **Strict Localhost CORS (Zero Wildcard `*`):** `applyLocalhostCors` reflects only loopback `Origin` headers (never `Access-Control-Allow-Origin: *`) on the browser-game bridge endpoints (`/api/captures/ingest`, `/api/captures/ingest-media`, `/api/perf/ingest`, `/api/game/logs/ingest`, `/api/game/live-state`, `/api/scene/events`, `/api/scene/live-transform`), SSE streams (`/api/ledger/events`, `/api/game/logs/events`, `/api/scene/events`), and `/mcp`.
+- **Baseline Response Headers (`applyBaselineSecurityHeaders`):** Every sidecar and MCP response includes `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `X-Frame-Options: SAMEORIGIN`.
 
 ---
 
-## 2. Allowlisted File Slots & Path-Traversal Defense (`studio/server/files.ts`)
+## 2. Allowlisted File Slots, SVG Sandbox CSP & Symlink Containment
 
-`GET /api/files/:slot/:relPath*` never serves arbitrary filesystem paths. Every request passes through `resolveSafeFile()`:
-
-1. Rejects null bytes (`\0`) and empty paths (`400`).
-2. Requires `:slot` to be one of **5 hardcoded slots**: `asset`, `raw`, `staging`, `capture`, `preview` (`403` otherwise).
-3. Canonicalizes the slot root with `fs.realpathSync(root)` and resolves the target path against it.
-4. Verifies `candidate === resolvedRoot || candidate.startsWith(resolvedRoot + path.sep)`—blocking `../` traversal and symlink escapes (`403`).
-5. Serves allowed MIME types with full HTTP `206 Partial Content` `Range` support for instant audio/video scrubbing.
-
-Capture session IDs (`captures.ts`) and custom tab slugs (`customTabs.ts`) enforce strict regex allowlists (`SESSION_ID_RE`, `VALID_TAB_ID_RE`) and reject `..` and reserved directories (`_crops`, `_archive`).
+- **Allowlisted File Streaming (`studio/server/files.ts`):** `GET /api/files/:slot/:relPath*` never serves arbitrary filesystem paths. Every request passes through `resolveSafeFile()`:
+  1. Rejects null bytes (`\0`) and empty paths (`400`).
+  2. Requires `:slot` to be one of **5 hardcoded slots**: `asset`, `raw`, `staging`, `capture`, `preview` (`403` otherwise).
+  3. Canonicalizes the slot root with `fs.realpathSync(root)` and verifies lexical and `fs.realpathSync` containment — blocking `../` traversal and symlink escapes (`403`).
+  4. Serves allowed MIME types with HTTP `206 Partial Content` `Range` support, `X-Content-Type-Options: nosniff`, and a sandboxed `Content-Security-Policy` (`default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox` for `.svg`, `default-src 'none'; sandbox` for all other files) to prevent stored XSS when opening `.svg` assets directly.
+- **Uniform Symlink & Containment Defense (`resolveContainedPath`):** The same lexical + `realpathSync` + existing-ancestor symlink checks are enforced across:
+  - `studio.config.json` path fields (`assetsDir`, `dataDir`, `capturesDir`, `ledgerPath`, `stagingDir`, and `codec.bin` in `config.ts` / `gameData.ts`), plus slug sanitization on `project` and `defaultLevel` for cache/preview paths.
+  - Tuning & schema reads/writes (`gameData.ts`), simulation snapshots (`simulations.ts`), performance snapshots (`perf.ts`), and browser asset uploads (`POST /api/assets/upload`).
+  - Capture session IDs (`captures.ts`) and custom tab slugs (`customTabs.ts`), which also enforce strict regex allowlists (`SESSION_ID_RE`, `VALID_TAB_ID_RE`) and reject `..` and reserved directories (`_crops`, `_archive`).
 
 ---
 
@@ -34,11 +42,11 @@ Neither the browser UI (`POST /api/actions/run`) nor MCP (`run_studio_action`) c
 
 ---
 
-## 4. Safe Live RPC Prefix Filtering (`studio/server/mcpServer.ts`)
+## 4. Safe Live RPC Prefix Filtering & Loopback SSRF Defense
 
-When an agent calls MCP `game_live_rpc`, `mcpServer.ts` enforces:
-1. The method name must match `ALLOWED_LIVE_RPC_PREFIXES`: `mise/`, `bevy/query`, `bevy/get`, or `bevy/list`.
-2. For live controls, the command is gated against the running game's explicitly advertised `capabilities[]` (never fabricated defaults).
+- **Unified RPC Allowlist (`ALLOWED_LIVE_RPC_PREFIXES` in `studio/server/security.ts`):** Both MCP `game_live_rpc` (`mcpServer.ts`) and HTTP `POST /api/bevy/rpc` (`index.ts`) enforce that the RPC method starts with `mise/`, `bevy/query`, `bevy/get`, or `bevy/list` (`403` otherwise).
+- **Capability Gating:** Live control commands are gated against the running game's explicitly advertised `capabilities[]` (never fabricated defaults).
+- **Loopback-Only `bevyRemoteUrl` (`validateLoopbackHttpUrl`):** Both `loadStudioContextForDir` (`config.ts`) and `callBevyRemote` (`bevyProxy.ts`) restrict `bevyRemoteUrl` to loopback `http://` / `https://` hosts (`127.0.0.1`, `localhost`, `[::1]`) without embedded credentials, preventing SSRF against LAN or cloud metadata endpoints.
 
 ---
 

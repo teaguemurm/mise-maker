@@ -4,6 +4,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import type { TuningFileDocument, TuningFileSummary } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
+import { resolveContainedPath } from './security.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -14,7 +15,11 @@ async function ensureCodecBinary(ctx: ResolvedStudioContext): Promise<string> {
   if (!codec?.bin) {
     throw new Error('RON game requires studio.config.json codec.bin configuration.');
   }
-  const binPath = path.resolve(ctx.gameDir, codec.bin);
+  const binPath = resolveContainedPath(ctx.gameDir, codec.bin, {
+    label: 'studio.config.json codec.bin',
+    allowRoot: false,
+    statusCode: 403,
+  });
   if (fs.existsSync(binPath)) {
     return binPath;
   }
@@ -51,7 +56,7 @@ export async function writeSchemaFile(
   relDataPath: string,
   payload: unknown
 ): Promise<void> {
-  const fullPath = resolveSafeDataPath(ctx, relDataPath);
+  const fullPath = resolveSafeDataPath(ctx, relDataPath, { forWrite: true });
   const jsonText = JSON.stringify(payload, null, 2) + '\n';
   if (ctx.config.dataFormat === 'json' || fullPath.endsWith('.json')) {
     const tmp = `${fullPath}.tmp`;
@@ -76,16 +81,20 @@ export async function writeSchemaFile(
   });
 }
 
-function resolveSafeDataPath(ctx: ResolvedStudioContext, relDataPath: string): string {
+function resolveSafeDataPath(
+  ctx: ResolvedStudioContext,
+  relDataPath: string,
+  opts?: { forWrite?: boolean }
+): string {
   if (!fs.existsSync(ctx.dataDir)) {
     throw Object.assign(new Error(`Data directory not found: ${ctx.config.dataDir}`), { statusCode: 404 });
   }
-  const root = fs.realpathSync(ctx.dataDir);
-  const candidate = path.resolve(root, relDataPath);
-  if (candidate !== root && !candidate.startsWith(root + path.sep)) {
-    throw Object.assign(new Error('Data path traversal denied'), { statusCode: 403 });
-  }
-  return candidate;
+  return resolveContainedPath(ctx.dataDir, relDataPath, {
+    label: 'data path',
+    allowRoot: false,
+    rejectSymlinkLeaf: Boolean(opts?.forWrite),
+    statusCode: 403,
+  });
 }
 
 const TUNING_EXTS = new Set(['.json', '.ron', '.toml', '.yaml', '.yml', '.tmj', '.ldtk']);
@@ -288,7 +297,7 @@ export async function writeTuningFile(
   if (!relDataPath) {
     throw Object.assign(new Error('Missing data file path'), { statusCode: 400 });
   }
-  const fullPath = resolveSafeDataPath(ctx, relDataPath);
+  const fullPath = resolveSafeDataPath(ctx, relDataPath, { forWrite: true });
   const format = detectTuningFormat(fullPath);
 
   if (payload.mode === 'structured') {

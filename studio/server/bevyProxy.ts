@@ -1,4 +1,5 @@
 import type { ResolvedStudioContext } from './config.ts';
+import { validateLoopbackHttpUrl } from './security.ts';
 
 export interface BrpProxyResponse {
   connected: boolean;
@@ -13,7 +14,17 @@ export async function callBevyRemote(
   params?: unknown,
   timeoutMs = 2500
 ): Promise<BrpProxyResponse> {
-  const url = ctx.config.bevyRemoteUrl;
+  const rawUrl = (ctx.config.bevyRemoteUrl || '').trim();
+  let url: string;
+  try {
+    url = validateLoopbackHttpUrl(rawUrl, 'bevyRemoteUrl');
+  } catch (err) {
+    return {
+      connected: false,
+      url: rawUrl,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
