@@ -742,9 +742,9 @@ const demos = [
 }
 
 .lp-container {
-  max-width: 1220px;
+  max-width: 1440px;
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 32px;
 }
 
 .lp-section {
@@ -829,7 +829,7 @@ const demos = [
 /* Hero Layout */
 .lp-hero-grid {
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  grid-template-columns: clamp(360px, 34vw, 440px) minmax(0, 1fr);
   gap: 44px;
   align-items: center;
 }
@@ -1574,9 +1574,10 @@ const demos = [
 /* Workspaces Filmstrip */
 .lp-ws-header {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 18px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px 28px;
 }
 
 .lp-seg-track {
@@ -1617,8 +1618,8 @@ const demos = [
 
 .lp-ws-grid {
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  gap: 36px;
+  grid-template-columns: clamp(290px, 28vw, 380px) minmax(0, 1fr);
+  gap: 40px;
   align-items: center;
 }
 
@@ -1751,7 +1752,7 @@ const demos = [
 /* Three-Layer Mutable Studio */
 .lp-mutate-grid {
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  grid-template-columns: clamp(340px, 32vw, 430px) minmax(0, 1fr);
   gap: 44px;
   align-items: start;
 }
@@ -1968,7 +1969,7 @@ const demos = [
 
 .lp-lightbox-dialog {
   width: 100%;
-  max-width: min(94vw, 1280px);
+  max-width: min(94vw, 1440px);
   max-height: 92vh;
   display: flex;
   flex-direction: column;
@@ -2013,7 +2014,7 @@ const demos = [
 
 .lp-mise-grid {
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  grid-template-columns: clamp(340px, 34vw, 460px) minmax(0, 1fr);
   gap: 44px;
   align-items: start;
 }
@@ -2082,6 +2083,11 @@ const demos = [
     grid-template-columns: 1fr;
   }
 
+  .lp-ws-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
   .lp-mise-grid {
     gap: 28px;
   }
@@ -2093,6 +2099,12 @@ const demos = [
 
   .lp-demos-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .lp-container {
+    padding: 0 24px;
   }
 }
 
