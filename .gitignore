@@ -4,6 +4,7 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+.agents/
 
 # Python & uv
 __pycache__/
