@@ -57,9 +57,9 @@
     {
       "id": "marina_crest",
       "name": "Marina Crest",
-      "x": -3.5,
+      "x": -3,
       "y": 1,
-      "z": 21,
+      "z": 82,
       "width": 13,
       "bankingDeg": 4,
       "surface": "asphalt",
@@ -105,9 +105,9 @@
     {
       "id": "final_apex",
       "name": "Final Apex",
-      "x": 24,
+      "x": 5,
       "y": 0,
-      "z": -32,
+      "z": 26,
       "width": 14,
       "bankingDeg": 6,
       "surface": "asphalt",
