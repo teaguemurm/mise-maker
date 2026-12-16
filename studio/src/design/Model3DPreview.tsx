@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 
 export interface Model3DPreviewProps {
@@ -94,6 +95,23 @@ export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, ext, label,
       }
       if (modelExt === 'obj') {
         const loader = new OBJLoader();
+        const mtlUrl = url.replace(/\.obj(\?.*)?$/i, '.mtl$1');
+        if (mtlUrl !== url) {
+          try {
+            const mtlResp = await fetch(mtlUrl);
+            if (mtlResp.ok) {
+              const mtlText = await mtlResp.text();
+              const basePath = mtlUrl.slice(0, mtlUrl.lastIndexOf('/') + 1);
+              const mtlLoader = new MTLLoader();
+              mtlLoader.setResourcePath(basePath);
+              const materials = mtlLoader.parse(mtlText, basePath);
+              materials.preload();
+              loader.setMaterials(materials);
+            }
+          } catch {
+            // Optional sibling .mtl unavailable — fall back cleanly
+          }
+        }
         return loader.loadAsync(url);
       }
       const loader = new GLTFLoader();

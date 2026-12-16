@@ -87,7 +87,7 @@ export const TAB_REGISTRY: StudioTabDefinition[] = [
   {
     id: 'home',
     label: 'Home',
-    description: 'Project dailies feed, Human Quality Gate overview, recent agent activity, and changed files mapped to workspaces.',
+    description: 'Project dailies feed, review status overview, recent agent activity, and changed files mapped to workspaces.',
     tier: 'core',
     shortcut: '0',
     genres: '*',

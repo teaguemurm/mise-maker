@@ -1461,8 +1461,31 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
                 })
                 .catch(() => null);
             } else if (ext.endsWith('.obj')) {
-              cached = import('three/examples/jsm/loaders/OBJLoader.js')
-                .then(({ OBJLoader }) => new OBJLoader().loadAsync(url))
+              cached = Promise.all([
+                import('three/examples/jsm/loaders/OBJLoader.js'),
+                import('three/examples/jsm/loaders/MTLLoader.js'),
+              ])
+                .then(async ([{ OBJLoader }, { MTLLoader }]) => {
+                  const loader = new OBJLoader();
+                  const mtlUrl = url.replace(/\.obj(\?.*)?$/i, '.mtl$1');
+                  if (mtlUrl !== url) {
+                    try {
+                      const mtlResp = await fetch(mtlUrl);
+                      if (mtlResp.ok) {
+                        const mtlText = await mtlResp.text();
+                        const basePath = mtlUrl.slice(0, mtlUrl.lastIndexOf('/') + 1);
+                        const mtlLoader = new MTLLoader();
+                        mtlLoader.setResourcePath(basePath);
+                        const materials = mtlLoader.parse(mtlText, basePath);
+                        materials.preload();
+                        loader.setMaterials(materials);
+                      }
+                    } catch {
+                      // Optional sibling .mtl unavailable
+                    }
+                  }
+                  return loader.loadAsync(url);
+                })
                 .then((objScene) => {
                   objScene.traverse((child) => {
                     const m = child as THREE.Mesh;

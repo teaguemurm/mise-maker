@@ -525,7 +525,7 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                 fontSize: 12,
               }}
             >
-              <span className="section-heading">Human quality gate</span>
+              <span className="section-heading">Review status</span>
               <div className="num" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
                 <span style={{ color: 'var(--status-approved)' }}>{assetsApproved} approved</span>
                 <span

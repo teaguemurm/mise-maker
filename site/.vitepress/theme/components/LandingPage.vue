@@ -161,16 +161,16 @@ const workspaces: Record<WorkspaceKey, WorkspaceItem> = {
   },
   home: {
     tab: 'Home & Queue',
-    title: 'Project Dailies & Human Quality Gate',
-    body: 'Start every session in Project Home: see the Human Quality Gate progress bar, items waiting for sign-off, live MCP agent connection status, latest playtest frame, and smoke check health.',
+    title: 'Project Dailies & Review Queue',
+    body: 'Start every session in Project Home: see the Review status progress bar, items waiting for sign-off, live MCP agent connection status, latest playtest frame, and smoke check health.',
     bullets: [
       'Live SSE updates as coding agents run checks and mark fixes addressed',
       'Git changed files mapped straight back to their owning workspace',
       'Zero-setup Copy for Agent fallback whenever MCP is offline',
     ],
     image: '/images/home-quality-gate.png',
-    alt: 'Mise Maker Project Home showing Human Quality Gate progress bar, ready-to-verify items, and latest frame',
-    caption: 'Sunstone Keep (3D) · Project Home & Human Quality Gate',
+    alt: 'Mise Maker Project Home showing Review status progress bar, ready-to-verify items, and latest frame',
+    caption: 'Sunstone Keep (3D) · Project Home & Review Queue',
     docHref: '/handbook/workspaces/review-queue',
   },
 };
@@ -266,7 +266,7 @@ const demos = [
 
           <div class="lp-cta-row">
             <a :href="withBase('/handbook/')" class="lp-btn lp-btn-primary">Read the Handbook</a>
-            <a href="#quality-gate" class="lp-btn lp-btn-secondary">Try the Quality Gate</a>
+            <a href="#quality-gate" class="lp-btn lp-btn-secondary">Try the Review Queue</a>
           </div>
 
           <div id="quickstart-cmd" class="lp-quickstart">
@@ -447,7 +447,7 @@ const demos = [
         <!-- Authentic 3-Segment Human Quality Gate Progress Bar -->
         <div class="lp-gate-bar-wrap">
           <div class="lp-gate-bar-labels num">
-            <span class="lp-gate-bar-title">Human quality gate</span>
+            <span class="lp-gate-bar-title">Review status</span>
             <div class="lp-gate-counts">
               <span class="lp-c-approved">{{ approvedCount }} approved</span>
               <span class="lp-c-verify">{{ verifyItems.length }} ready to verify</span>

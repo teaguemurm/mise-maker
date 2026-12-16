@@ -1,18 +1,18 @@
 {
   "version": 1,
-  "updated_at": "2026-12-15T20:53:03.953Z",
+  "updated_at": "2026-12-16T08:47:56.354Z",
   "tool_feedback": "",
   "general_feedback": "",
   "general_notes": [],
   "assets": {
-    "Art/Models/race.glb": {
+    "Art/Models/race.obj": {
       "status": "approved",
       "tags": [
         "vehicle",
         "kenney"
       ],
       "note": "Crisp player car silhouette from the chase camera.",
-      "updated_at": "2026-12-15T19:45:00.000Z"
+      "updated_at": "2026-12-16T09:45:00.000Z"
     },
     "Audio/boost_whoosh.ogg": {
       "status": "edit",
@@ -32,7 +32,7 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-15T20:53:03.915Z"
+      "updated_at": "2026-12-16T08:47:56.310Z"
     },
     "assets/Art/Models/Textures/colormap.png": {
       "sha256": "f3622a03a20c6696065cae9cbe391351be873508af190c2ebd1d420c055787a5",
@@ -43,7 +43,7 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-15T20:53:03.915Z"
+      "updated_at": "2026-12-16T08:47:56.310Z"
     },
     "assets/Art/Models/Textures/tankco.png": {
       "sha256": "5355b8f2c0155034d2bc2170517ae815ad0fe659cd2fb5e195245b7c9165d9f5",
@@ -54,10 +54,10 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-15T20:53:03.915Z"
+      "updated_at": "2026-12-16T08:47:56.310Z"
     },
-    "assets/Art/Models/barrierRed.glb": {
-      "sha256": "6d7de595a92507af6fcb40fe5a62730925ea23f1f8c727b8ecdec9eba9b98156",
+    "assets/Art/Models/bannerTowerRed.obj": {
+      "sha256": "753995c46ffcdb587db3cf2998f6574e062900fca86632cf9d432f776e35662f",
       "modality": "model",
       "status": "unreviewed",
       "tags": [],
@@ -65,10 +65,10 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-15T20:53:03.915Z"
+      "updated_at": "2026-12-16T08:47:56.310Z"
     },
-    "assets/Art/Models/barrierWhite.glb": {
-      "sha256": "44bf654b08bb96bd0e9a70c00dab35b0b23df955d3390ec8ede89c20ad64871a",
+    "assets/Art/Models/barrierRed.obj": {
+      "sha256": "de568811a49aef002335460608736eea3392c79a472b923233789f13337e20f0",
       "modality": "model",
       "status": "unreviewed",
       "tags": [],
@@ -76,10 +76,10 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-15T20:53:03.915Z"
+      "updated_at": "2026-12-16T08:47:56.310Z"
     },
-    "assets/Art/Models/cone.glb": {
-      "sha256": "d6659fc365de47c5d056b14f3d3fb3e191d3a5b869c43171753621dcf14b76bd",
+    "assets/Art/Models/barrierWhite.obj": {
+      "sha256": "e2c321524f79331ed10f3ac7518d7b2fc7901613546947e5b0464e067345b6db",
       "modality": "model",
       "status": "unreviewed",
       "tags": [],
@@ -87,10 +87,10 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-15T20:53:03.915Z"
+      "updated_at": "2026-12-16T08:47:56.310Z"
     },
-    "assets/Art/Models/flagCheckers.glb": {
-      "sha256": "2feb99a4974fc82f90b43436421feb0874c074d4ea685d9673c6803429fd32ba",
+    "assets/Art/Models/billboard.obj": {
+      "sha256": "a628cd92d7681f8314e47e07df0a558c592f41f48e3b6717220a300931c84008",
       "modality": "model",
       "status": "unreviewed",
       "tags": [],
@@ -98,10 +98,10 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-15T20:53:03.915Z"
+      "updated_at": "2026-12-16T08:47:56.310Z"
     },
-    "assets/Art/Models/grandStandCovered.glb": {
-      "sha256": "48fc8e7eace9969a849805bddd5dce2bf1244129f46ae18f7dc8499fe1792b50",
+    "assets/Art/Models/cone.obj": {
+      "sha256": "45ad8ba7a3abe4268f3a5b8bd92e1a86427d52cdb9fef15caeeb67c319f8d620",
       "modality": "model",
       "status": "unreviewed",
       "tags": [],
@@ -109,10 +109,10 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-15T20:53:03.915Z"
+      "updated_at": "2026-12-16T08:47:56.310Z"
     },
-    "assets/Art/Models/lightPostLarge.glb": {
-      "sha256": "f41b4599752cf82ad87c8626396a36517d36db41a52ab33084a8b7de7d13f064",
+    "assets/Art/Models/flagCheckers.obj": {
+      "sha256": "dfe86542a71c3e7f3d3acb3f47fafd86c05b95ecbbc3663d9219ef46038514a5",
       "modality": "model",
       "status": "unreviewed",
       "tags": [],
@@ -120,10 +120,10 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-15T20:53:03.915Z"
+      "updated_at": "2026-12-16T08:47:56.310Z"
     },
-    "assets/Art/Models/overheadLights.glb": {
-      "sha256": "8239fa98d2c950d7aba67ecf49dc92af18ee0da92ed96736a711b22e90e795cd",
+    "assets/Art/Models/grandStandCovered.obj": {
+      "sha256": "b1d698102572778b694c4005bc3af53e6598285cc39f9f33d732fa69e0871988",
       "modality": "model",
       "status": "unreviewed",
       "tags": [],
@@ -131,10 +131,10 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-15T20:53:03.915Z"
+      "updated_at": "2026-12-16T08:47:56.310Z"
     },
-    "assets/Art/Models/pitsGarage.glb": {
-      "sha256": "db73d2ebd70763380ef872ffd2a399eb72c979f96c5a3c1ab377d93670204a23",
+    "assets/Art/Models/lightPostLarge.obj": {
+      "sha256": "7739f1f926af03cf53b6da9a867d822929522d645fc0d6bd1b88f47989eefc88",
       "modality": "model",
       "status": "unreviewed",
       "tags": [],
@@ -142,10 +142,10 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-15T20:53:03.915Z"
+      "updated_at": "2026-12-16T08:47:56.310Z"
     },
-    "assets/Art/Models/pylon.glb": {
-      "sha256": "d554671f5ab372cef0e1083b83dc270c03f32bfa0dbc3978c40206faf5608b89",
+    "assets/Art/Models/overheadLights.obj": {
+      "sha256": "4574637d3bbd539213744cf2e6c29d66b10f9b4f67b767c60df3ebaafbf11bdb",
       "modality": "model",
       "status": "unreviewed",
       "tags": [],
@@ -153,10 +153,10 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-15T20:53:03.915Z"
+      "updated_at": "2026-12-16T08:47:56.310Z"
     },
-    "assets/Art/Models/race-future.glb": {
-      "sha256": "869e2a58d2c12de474e824aff137334491b8f234b97127cf23f1ea04e42deec6",
+    "assets/Art/Models/pitsGarage.obj": {
+      "sha256": "0baafcd095cacbf27a1a40aef2e40cf06ef9bb4a2802d01f3e16652bbee62448",
       "modality": "model",
       "status": "unreviewed",
       "tags": [],
@@ -164,10 +164,10 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-15T20:53:03.915Z"
+      "updated_at": "2026-12-16T08:47:56.310Z"
     },
-    "assets/Art/Models/race.glb": {
-      "sha256": "e1408c4c6e135f5a39c5f34cbfbcac9ae21c5c491e793fdee74bccac8334d942",
+    "assets/Art/Models/pylon.obj": {
+      "sha256": "a0e735a28b1a5cb035565a06a5e17184987eec1a7b0c86283953b735bffcf3d5",
       "modality": "model",
       "status": "unreviewed",
       "tags": [],
@@ -175,10 +175,10 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-15T20:53:03.915Z"
+      "updated_at": "2026-12-16T08:47:56.310Z"
     },
-    "assets/Art/Models/treeLarge.glb": {
-      "sha256": "3fcba4474bc490a5e589ce4924e972ca629029f2ade17a20f4ca3a7f253a3168",
+    "assets/Art/Models/race-future.obj": {
+      "sha256": "36d5989bc2f65e8199901013e089378dba4f94c27544ca99812aefe35e0b891a",
       "modality": "model",
       "status": "unreviewed",
       "tags": [],
@@ -186,7 +186,29 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-15T20:53:03.915Z"
+      "updated_at": "2026-12-16T08:47:56.310Z"
+    },
+    "assets/Art/Models/race.obj": {
+      "sha256": "06e251531499efe4f7857e66468df7cbc466bcfb82e6894493f121baed08ec74",
+      "modality": "model",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-16T08:47:56.310Z"
+    },
+    "assets/Art/Models/treeLarge.obj": {
+      "sha256": "52f7b678ce8313bf9bc466001d241576b2dfb89443fe3977ccd8e497f7b759f5",
+      "modality": "model",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-16T08:47:56.310Z"
     },
     "assets/Art/Textures/car_colormap.png": {
       "sha256": "f3622a03a20c6696065cae9cbe391351be873508af190c2ebd1d420c055787a5",
@@ -197,7 +219,117 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-15T20:53:03.915Z"
+      "updated_at": "2026-12-16T08:47:56.310Z"
+    },
+    "assets/Art/UI/ui_badge_emerald.png": {
+      "sha256": "6e819d42dc7ee8897086884a7dab297ec811ad2145109a11f73a954d4d9f0faf",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-16T08:47:56.310Z"
+    },
+    "assets/Art/UI/ui_badge_gold.png": {
+      "sha256": "ee9d465ec1c0c2fd6c8636b9d99fab20c6ad75433d98dbff8e64a48d3f40c652",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-16T08:47:56.310Z"
+    },
+    "assets/Art/UI/ui_badge_red.png": {
+      "sha256": "428b1fe4ba7a1353294c5f48dd4cb22fc259962b0062b6ad93817b57f45cbf0d",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-16T08:47:56.310Z"
+    },
+    "assets/Art/UI/ui_bar_bg.png": {
+      "sha256": "a80f54d81912dcac6827b8b71bb81f6b8b8a0c190573006aee9612d6bbd91618",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-16T08:47:56.310Z"
+    },
+    "assets/Art/UI/ui_bar_fill_emerald.png": {
+      "sha256": "00b0be4899b14bbb8db2144b3a3dbf06dfc9496e1643867dd5c00fb52faa344e",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-16T08:47:56.310Z"
+    },
+    "assets/Art/UI/ui_bar_fill_gold.png": {
+      "sha256": "91e4453bad1daa687e8380cbf38ed52f763c7c9424cbd7b6db0fcc444d454566",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-16T08:47:56.310Z"
+    },
+    "assets/Art/UI/ui_chevron_gold.png": {
+      "sha256": "00d4235d0e07a84fbf8761c9ba1f3b6e5c21dde281ab3793dd51a222373927bd",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-16T08:47:56.310Z"
+    },
+    "assets/Art/UI/ui_keycap.png": {
+      "sha256": "89b718275e0adf6e0cbdd3fb5594e8b6fd91755c336b0c877b52381f8aec8a03",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-16T08:47:56.310Z"
+    },
+    "assets/Art/UI/ui_panel_dark.png": {
+      "sha256": "2b53f7a8b9527fa66dd995736f94b11fa39e69ca390a7e17539f32919a9cb521",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-16T08:47:56.310Z"
+    },
+    "assets/Art/UI/ui_panel_inset.png": {
+      "sha256": "72db24a4670c56699ce58cc29c30abbef984e744803881db61cbacda9625d051",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-16T08:47:56.310Z"
     },
     "assets/Audio/boost_whoosh.ogg": {
       "sha256": "c2916f2a062c8ddd1aca2826d134fe90847037db31342726ffb0f9097afe339c",
@@ -208,7 +340,7 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-15T20:53:03.915Z"
+      "updated_at": "2026-12-16T08:47:56.310Z"
     },
     "assets/Audio/checkpoint_ping.ogg": {
       "sha256": "f050b3bb77cb0b901bc8df43d2cc1872c353aebae10b4030cf8ae681726ad343",
@@ -219,7 +351,7 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-15T20:53:03.915Z"
+      "updated_at": "2026-12-16T08:47:56.310Z"
     },
     "assets/Audio/engine_loop.ogg": {
       "sha256": "3b1adf8645a40c35fcad25eee224c82c9836dc443102a9af5586eb22cbedabcc",
@@ -230,7 +362,7 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-15T20:53:03.915Z"
+      "updated_at": "2026-12-16T08:47:56.310Z"
     },
     "assets/Audio/lap_chime.ogg": {
       "sha256": "33b17a9a9a2397c62b285c52c33a907fdffb476909c99e42dde603f6a7a8b12c",
@@ -241,7 +373,7 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-15T20:53:03.915Z"
+      "updated_at": "2026-12-16T08:47:56.310Z"
     },
     "assets/_Staging/boost_whoosh_seed1.ogg": {
       "sha256": "5574e69dd04e5f59322c5ddffde5978f077b09170ae5e29cec0bd9901828cd90",
@@ -252,7 +384,7 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-15T20:53:03.915Z"
+      "updated_at": "2026-12-16T08:47:56.310Z"
     },
     "assets/_Staging/boost_whoosh_seed2.ogg": {
       "sha256": "051b0eafc479695af4ca3607d41fd4be41bae7c21f4f9508d004722b09f1bd63",
@@ -263,7 +395,7 @@
       "target_tier": "",
       "winner_candidate": null,
       "previous_notes": [],
-      "updated_at": "2026-12-15T20:53:03.915Z"
+      "updated_at": "2026-12-16T08:47:56.310Z"
     }
   },
   "animation_reviews": {},

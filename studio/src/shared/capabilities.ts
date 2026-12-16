@@ -142,7 +142,7 @@ export const BUILTIN_TABS_META: readonly BuiltinTabMeta[] = [
     id: 'home',
     label: 'Home',
     tier: 'core',
-    description: 'Project dailies feed, Human Quality Gate overview, recent agent activity, and changed files mapped to workspaces.',
+    description: 'Project dailies feed, review status overview, recent agent activity, and changed files mapped to workspaces.',
     contractDoc: 'docs/agent/WORKFLOW.md',
   },
   {

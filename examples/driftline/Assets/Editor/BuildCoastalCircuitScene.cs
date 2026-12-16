@@ -7,9 +7,10 @@ using UnityEngine;
 namespace Driftline.Editor
 {
     /// <summary>
-    /// Generates and saves the complete playable Assets/Scenes/CoastalCircuit.unity scene
-    /// with drivable TrackSplineBuilder road, ArcadeCarController player vehicle, ChaseCameraFollow,
-    /// RivalCarAI racers, working BoostPadTriggers, MiseBridge, and all coastal landmarks.
+    /// Generates and saves the polished playable Assets/Scenes/CoastalCircuit.unity scene
+    /// using native CC0 Kenney .obj+.mtl 3D models, CC0 Kenney UI Pack 9-sliced sprites,
+    /// CC0 Kenney audio clips, TrackSplineBuilder 3D deck + guardrails, smooth spline-grounded
+    /// ArcadeCarController + Drift Mini-Turbo, RivalCarAI, RaceManager, DriftlineHUD, and MiseBridge.
     /// </summary>
     public static class BuildCoastalCircuitScene
     {
@@ -19,179 +20,362 @@ namespace Driftline.Editor
         [MenuItem("Driftline/Rebuild Playable CoastalCircuit Scene")]
         public static void BuildSceneBatch()
         {
+            ConfigureUiSprites();
             Directory.CreateDirectory(MatDir);
             Directory.CreateDirectory("Assets/Scenes");
 
-            var matPlayer = CreateOrLoadMat("PlayerEmerald.mat", new Color(0.24f, 0.76f, 0.48f, 1f), 0.55f);
-            var matRival = CreateOrLoadMat("RivalCrimson.mat", new Color(0.88f, 0.24f, 0.28f, 1f), 0.55f);
-            var matCabin = CreateOrLoadMat("CabinGlass.mat", new Color(0.14f, 0.19f, 0.26f, 1f), 0.85f);
-            var matWheel = CreateOrLoadMat("TireDark.mat", new Color(0.10f, 0.11f, 0.13f, 1f), 0.15f);
-            var matStructure = CreateOrLoadMat("HarborConcrete.mat", new Color(0.54f, 0.59f, 0.67f, 1f), 0.20f);
-            var matRoof = CreateOrLoadMat("StandNavy.mat", new Color(0.20f, 0.26f, 0.36f, 1f), 0.30f);
-            var matBarrierRed = CreateOrLoadMat("BarrierRed.mat", new Color(0.86f, 0.22f, 0.22f, 1f), 0.25f);
-            var matBarrierWhite = CreateOrLoadMat("BarrierWhite.mat", new Color(0.92f, 0.91f, 0.87f, 1f), 0.25f);
-            var matBoost = CreateOrLoadMat("BoostGold.mat", new Color(0.96f, 0.77f, 0.19f, 1f), 0.75f, new Color(0.75f, 0.52f, 0.05f, 1f));
-            var matCone = CreateOrLoadMat("SafetyOrange.mat", new Color(0.95f, 0.45f, 0.14f, 1f), 0.30f);
-            var matFoliage = CreateOrLoadMat("CoastalPine.mat", new Color(0.20f, 0.48f, 0.30f, 1f), 0.15f);
-            var matTrunk = CreateOrLoadMat("PineTrunk.mat", new Color(0.42f, 0.29f, 0.18f, 1f), 0.10f);
-            var matOcean = CreateOrLoadMat("CoastalOcean.mat", new Color(0.11f, 0.31f, 0.46f, 1f), 0.70f);
-            var matIsland = CreateOrLoadMat("HarborTurf.mat", new Color(0.27f, 0.42f, 0.31f, 1f), 0.12f);
-            var matLightBulb = CreateOrLoadMat("FloodlightGlow.mat", new Color(1.0f, 0.92f, 0.72f, 1f), 0.8f, new Color(0.95f, 0.80f, 0.45f, 1f));
+            var matOcean = CreateOrLoadMat("CoastalOcean.mat", new Color(0.09f, 0.34f, 0.52f, 1f), 0.78f);
+            var matIsland = CreateOrLoadMat("HarborTurf.mat", new Color(0.28f, 0.45f, 0.30f, 1f), 0.12f);
+            var matSkid = CreateOrLoadTrailMat("TireSkidMat.mat", new Color(0.07f, 0.08f, 0.09f, 0.72f));
+            var matBoostTrail = CreateOrLoadTrailMat("BoostFlameMat.mat", new Color(1.0f, 0.78f, 0.18f, 0.92f));
             AssetDatabase.SaveAssets();
 
             var handling = AssetDatabase.LoadAssetAtPath<VehicleHandlingConfig>("Assets/Data/VehicleHandlingConfig.asset");
+            var engineClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/engine_loop.ogg");
+            var driftClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/drift_tire_screech.ogg");
+            var boostClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/boost_whoosh.ogg");
+            var lapClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/lap_chime.ogg");
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            RenderSettings.ambientLight = new Color(0.32f, 0.36f, 0.42f, 1f);
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.55f, 0.72f, 0.88f, 1f);
+            RenderSettings.ambientEquatorColor = new Color(0.42f, 0.46f, 0.50f, 1f);
+            RenderSettings.ambientGroundColor = new Color(0.22f, 0.28f, 0.22f, 1f);
             RenderSettings.fog = true;
-            RenderSettings.fogColor = new Color(0.58f, 0.72f, 0.84f, 1f);
-            RenderSettings.fogDensity = 0.0022f;
+            RenderSettings.fogColor = new Color(0.64f, 0.79f, 0.90f, 1f);
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogDensity = 0.0018f;
 
             // 1. Lighting
             var lightingRoot = new GameObject("Lighting");
             var sunGo = new GameObject("CoastalSunLight");
             sunGo.transform.SetParent(lightingRoot.transform, false);
-            sunGo.transform.position = new Vector3(0f, 28f, 0f);
+            sunGo.transform.position = new Vector3(0f, 36f, 0f);
             sunGo.transform.rotation = Quaternion.Euler(42f, -30f, 0f);
             var sun = sunGo.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.color = new Color(1.0f, 0.91f, 0.76f, 1f);
-            sun.intensity = 1.45f;
+            sun.color = new Color(1.0f, 0.94f, 0.82f, 1f);
+            sun.intensity = 1.35f;
             sun.shadows = LightShadows.Soft;
-
-            var floodGo = new GameObject("StartLineFloodlight");
-            floodGo.transform.SetParent(lightingRoot.transform, false);
-            floodGo.transform.position = new Vector3(4.5f, 0f, -26.5f);
-            CreateChildPrimitive("Pole", floodGo.transform, PrimitiveType.Cylinder, new Vector3(0f, 4.2f, 0f), new Vector3(0.28f, 4.2f, 0.28f), matStructure, false);
-            CreateChildPrimitive("LampHead", floodGo.transform, PrimitiveType.Cube, new Vector3(0f, 8.4f, -0.6f), new Vector3(1.6f, 0.55f, 1.1f), matLightBulb, false);
-            var floodLight = floodGo.AddComponent<Light>();
-            floodLight.type = LightType.Point;
-            floodLight.color = new Color(1.0f, 0.90f, 0.70f, 1f);
-            floodLight.intensity = 2.6f;
-            floodLight.range = 24f;
 
             // 2. Circuit Track & Coastal Environment
             var circuitRoot = new GameObject("Circuit");
 
+            var trackGo = new GameObject("TrackSpline");
+            trackGo.transform.SetParent(circuitRoot.transform, false);
+            trackGo.transform.position = new Vector3(0f, 0.12f, 0f);
+            var trackBuilder = trackGo.AddComponent<TrackSplineBuilder>();
+            trackBuilder.RebuildTrack();
+
+            // Fit coastal island generously around the loaded spline bounds
+            Bounds trackBounds = new Bounds(Vector3.zero, new Vector3(160f, 4f, 120f));
+            if (trackBuilder.CenterlinePoints.Count > 0)
+            {
+                trackBounds = new Bounds(trackBuilder.CenterlinePoints[0], Vector3.one);
+                foreach (var pt in trackBuilder.CenterlinePoints) trackBounds.Encapsulate(pt);
+            }
+
             var oceanGo = GameObject.CreatePrimitive(PrimitiveType.Plane);
             oceanGo.name = "CoastalOcean";
             oceanGo.transform.SetParent(circuitRoot.transform, false);
-            oceanGo.transform.position = new Vector3(6f, -3.5f, -4f);
-            oceanGo.transform.localScale = new Vector3(45f, 1f, 45f);
+            oceanGo.transform.position = new Vector3(trackBounds.center.x, -3.2f, trackBounds.center.z);
+            oceanGo.transform.localScale = new Vector3(70f, 1f, 70f);
             oceanGo.GetComponent<MeshRenderer>().sharedMaterial = matOcean;
             Object.DestroyImmediate(oceanGo.GetComponent<Collider>());
 
             var islandGo = GameObject.CreatePrimitive(PrimitiveType.Cube);
             islandGo.name = "HarborIsland";
             islandGo.transform.SetParent(circuitRoot.transform, false);
-            islandGo.transform.position = new Vector3(6f, -1.6f, -4f);
-            islandGo.transform.localScale = new Vector3(155f, 2.8f, 128f);
+            islandGo.transform.position = new Vector3(trackBounds.center.x, -1.75f, trackBounds.center.z);
+            islandGo.transform.localScale = new Vector3(trackBounds.size.x + 76f, 3.0f, trackBounds.size.z + 72f);
             islandGo.GetComponent<MeshRenderer>().sharedMaterial = matIsland;
 
-            var trackGo = new GameObject("TrackSpline");
-            trackGo.transform.SetParent(circuitRoot.transform, false);
-            trackGo.transform.position = new Vector3(0f, 0.08f, 0f);
-            var trackBuilder = trackGo.AddComponent<TrackSplineBuilder>();
-            trackBuilder.RebuildTrack();
-
-            // 3. Vehicles (PlayerCar + Rivals)
+            // 3. Player Car (Real Kenney race.obj + VisualRoot + Skid/Boost Trails + Audio + MiseBridge)
             var vehiclesRoot = new GameObject("Vehicles");
+            var startSample = trackBuilder.SampleAtDistance(Mathf.Max(0f, trackBuilder.TotalLength - 4.5f));
 
             var playerGo = new GameObject("PlayerCar");
             playerGo.tag = "Player";
             playerGo.transform.SetParent(vehiclesRoot.transform, false);
-            playerGo.transform.position = new Vector3(-2.5f, 0.55f, -34f);
-            playerGo.transform.rotation = Quaternion.Euler(0f, -90f, 0f);
+            playerGo.transform.position = startSample.Position + startSample.Up * 0.04f;
+            playerGo.transform.rotation = Quaternion.LookRotation(startSample.Forward, startSample.Up);
+
             var playerRb = playerGo.AddComponent<Rigidbody>();
-            playerRb.mass = 1100f;
-            playerRb.linearDamping = 0.25f;
-            playerRb.angularDamping = 2.5f;
-            playerRb.constraints = RigidbodyConstraints.FreezeRotationX | RigidbodyConstraints.FreezeRotationZ;
+            playerRb.isKinematic = true;
+            playerRb.useGravity = false;
             var playerCol = playerGo.AddComponent<BoxCollider>();
             playerCol.center = new Vector3(0f, 0.55f, 0f);
-            playerCol.size = new Vector3(1.9f, 1.0f, 4.1f);
-            BuildStylizedCarVisuals(playerGo.transform, matPlayer, matCabin, matWheel);
+            playerCol.size = new Vector3(1.85f, 1.0f, 3.8f);
+
+            var playerVisual = new GameObject("VisualRoot");
+            playerVisual.transform.SetParent(playerGo.transform, false);
+            InstantiateKenneyModel("ApexGT_Model", "Assets/Art/Models/race.obj", playerVisual.transform, 1.48f, 0f, centerXZ: true);
+
+            var leftSkid = CreateTrail("LeftSkidTrail", playerVisual.transform, new Vector3(-0.72f, 0.06f, -1.15f), 0.28f, 1.35f, matSkid);
+            var rightSkid = CreateTrail("RightSkidTrail", playerVisual.transform, new Vector3(0.72f, 0.06f, -1.15f), 0.28f, 1.35f, matSkid);
+            var leftBoost = CreateTrail("LeftBoostTrail", playerVisual.transform, new Vector3(-0.32f, 0.42f, -1.95f), 0.34f, 0.26f, matBoostTrail);
+            var rightBoost = CreateTrail("RightBoostTrail", playerVisual.transform, new Vector3(0.32f, 0.42f, -1.95f), 0.34f, 0.26f, matBoostTrail);
 
             // 4. Main Camera with ChaseCameraFollow
             var camGo = new GameObject("Main Camera");
             camGo.tag = "MainCamera";
-            camGo.transform.position = new Vector3(8.5f, 4.4f, -34f);
-            camGo.transform.rotation = Quaternion.Euler(16f, -90f, 0f);
+            camGo.transform.position = playerGo.transform.TransformPoint(new Vector3(0f, 4.3f, -10.8f));
+            camGo.transform.rotation = Quaternion.LookRotation(
+                (playerGo.transform.TransformPoint(new Vector3(0f, 1.5f, 8.0f)) - camGo.transform.position).normalized,
+                Vector3.up);
             var cam = camGo.AddComponent<Camera>();
             cam.fieldOfView = 62f;
             cam.clearFlags = CameraClearFlags.Skybox;
-            cam.nearClipPlane = 0.3f;
-            cam.farClipPlane = 800f;
+            cam.nearClipPlane = 0.25f;
+            cam.farClipPlane = 900f;
             camGo.AddComponent<AudioListener>();
-            var chase = camGo.AddComponent<ChaseCameraFollow>();
-            chase.target = playerGo.transform;
 
             var playerCtrl = playerGo.AddComponent<ArcadeCarController>();
             playerCtrl.handling = handling;
+            playerCtrl.trackBuilder = trackBuilder;
+            playerCtrl.visualRoot = playerVisual.transform;
             playerCtrl.chaseCamera = cam;
+            playerCtrl.engineClip = engineClip;
+            playerCtrl.driftClip = driftClip;
+            playerCtrl.boostClip = boostClip;
+            playerCtrl.leftSkidTrail = leftSkid;
+            playerCtrl.rightSkidTrail = rightSkid;
+            playerCtrl.leftBoostTrail = leftBoost;
+            playerCtrl.rightBoostTrail = rightBoost;
+
+            var chase = camGo.AddComponent<ChaseCameraFollow>();
+            chase.target = playerGo.transform;
+            chase.carController = playerCtrl;
 
             var bridge = playerGo.AddComponent<MiseMaker.MiseBridge>();
             bridge.playerTransform = playerGo.transform;
 
-            // Rivals
+            // 5. Rivals (Real Kenney race-future.obj following the spline cleanly!)
             var rivalsRoot = new GameObject("Rivals");
             rivalsRoot.transform.SetParent(vehiclesRoot.transform, false);
 
-            CreateRivalCar("RivalCar_01", rivalsRoot.transform, new Vector3(-20f, 0.55f, -31.5f), Quaternion.Euler(0f, -80f, 0f), trackBuilder, 31f, matRival, matCabin, matWheel);
-            CreateRivalCar("RivalCar_02", rivalsRoot.transform, new Vector3(-46f, 1.55f, 2f), Quaternion.Euler(0f, 14f, 0f), trackBuilder, 28f, matRival, matCabin, matWheel);
+            var rival1 = CreateRivalCar("RivalCar_01", rivalsRoot.transform, trackBuilder, playerCtrl, 8.5f, -2.6f, 33.5f);
+            var rival2 = CreateRivalCar("RivalCar_02", rivalsRoot.transform, trackBuilder, playerCtrl, 19.0f, 2.6f, 31.5f);
 
-            // 5. Landmarks (Start/Finish Gantry, Grandstand, Pit Garage)
+            // 6. Real Kenney Racing Kit Landmarks anchored cleanly to the spline!
             var landmarksRoot = new GameObject("Landmarks");
             landmarksRoot.transform.SetParent(circuitRoot.transform, false);
 
-            var gantryGo = new GameObject("StartFinishGantry");
-            gantryGo.transform.SetParent(landmarksRoot.transform, false);
-            gantryGo.transform.position = new Vector3(0f, 0f, -34f);
-            gantryGo.transform.rotation = Quaternion.Euler(0f, 90f, 0f);
-            CreateChildPrimitive("LeftPillar", gantryGo.transform, PrimitiveType.Cube, new Vector3(-7.5f, 3.6f, 0f), new Vector3(0.9f, 7.2f, 0.9f), matStructure, true);
-            CreateChildPrimitive("RightPillar", gantryGo.transform, PrimitiveType.Cube, new Vector3(7.5f, 3.6f, 0f), new Vector3(0.9f, 7.2f, 0.9f), matStructure, true);
-            CreateChildPrimitive("TopCrossbar", gantryGo.transform, PrimitiveType.Cube, new Vector3(0f, 7.1f, 0f), new Vector3(16.2f, 1.2f, 1.3f), matRoof, false);
-            CreateChildPrimitive("LightStrip", gantryGo.transform, PrimitiveType.Cube, new Vector3(0f, 6.45f, 0f), new Vector3(11.0f, 0.35f, 1.4f), matBoost, false);
+            var lineSample = trackBuilder.SampleAtDistance(0f);
+            PlaceKenneyLandmark("StartFinishGantry", "Assets/Art/Models/overheadLights.obj", landmarksRoot.transform,
+                lineSample.Position, Quaternion.LookRotation(lineSample.Forward, Vector3.up), 13.5f, 0f);
 
-            var standGo = new GameObject("HarborGrandstand");
-            standGo.transform.SetParent(landmarksRoot.transform, false);
-            standGo.transform.position = new Vector3(2f, 0f, -45.5f);
-            CreateChildPrimitive("Tier1", standGo.transform, PrimitiveType.Cube, new Vector3(0f, 1.2f, 0f), new Vector3(16f, 2.4f, 5.5f), matStructure, true);
-            CreateChildPrimitive("Tier2", standGo.transform, PrimitiveType.Cube, new Vector3(0f, 3.2f, -1.6f), new Vector3(16f, 2.2f, 3.2f), matStructure, true);
-            CreateChildPrimitive("Canopy", standGo.transform, PrimitiveType.Cube, new Vector3(0f, 6.2f, -0.4f), new Vector3(16.8f, 0.55f, 6.8f), matRoof, false);
+            // Place Grandstand, Pit Garage & Banner Tower cleanly outside the start straight, facing the track
+            Vector3 outerNormal = -lineSample.Right;
+            PlaceKenneyLandmark("HarborGrandstand", "Assets/Art/Models/grandStandCovered.obj", landmarksRoot.transform,
+                lineSample.Position + outerNormal * (lineSample.Width * 0.5f + 13.5f) - lineSample.Forward * 3f,
+                Quaternion.LookRotation(-outerNormal, Vector3.up), 11.5f, 180f);
+            PlaceKenneyLandmark("PitLaneGarage", "Assets/Art/Models/pitsGarage.obj", landmarksRoot.transform,
+                lineSample.Position + outerNormal * (lineSample.Width * 0.5f + 13.5f) + lineSample.Forward * 17f,
+                Quaternion.LookRotation(-outerNormal, Vector3.up), 11.0f, 180f);
+            PlaceKenneyLandmark("StartBannerTower", "Assets/Art/Models/bannerTowerRed.obj", landmarksRoot.transform,
+                lineSample.Position + lineSample.Right * (lineSample.Width * 0.5f + 6.5f) + lineSample.Forward * 4f,
+                Quaternion.LookRotation(-lineSample.Right, Vector3.up), 9.0f, 0f);
+            PlaceKenneyLandmark("FinishCheckersFlag", "Assets/Art/Models/flagCheckers.obj", landmarksRoot.transform,
+                lineSample.Position + lineSample.Right * (lineSample.Width * 0.5f + 3.2f) - lineSample.Forward * 1.5f,
+                Quaternion.LookRotation(-lineSample.Right, Vector3.up), 5.0f, 0f);
 
-            var pitGo = new GameObject("PitLaneGarage");
-            pitGo.transform.SetParent(landmarksRoot.transform, false);
-            pitGo.transform.position = new Vector3(-16f, 0f, -44.5f);
-            CreateChildPrimitive("GarageBody", pitGo.transform, PrimitiveType.Cube, new Vector3(0f, 2.4f, 0f), new Vector3(12f, 4.8f, 6f), matStructure, true);
-            CreateChildPrimitive("GarageRoof", pitGo.transform, PrimitiveType.Cube, new Vector3(0f, 5.0f, 0f), new Vector3(12.6f, 0.5f, 6.6f), matRoof, false);
+            // Light post on start straight
+            var floodPost = PlaceKenneyLandmark("StartLineFloodlight", "Assets/Art/Models/lightPostLarge.obj", lightingRoot.transform,
+                lineSample.Position + lineSample.Right * (lineSample.Width * 0.5f + 4.5f) - lineSample.Forward * 8f,
+                Quaternion.LookRotation(-lineSample.Right, Vector3.up), 10.0f, 0f);
+            var floodLight = floodPost.AddComponent<Light>();
+            floodLight.type = LightType.Point;
+            floodLight.color = new Color(1f, 0.90f, 0.70f, 1f);
+            floodLight.intensity = 2.4f;
+            floodLight.range = 24f;
 
-            // 6. Quay Hairpin Barriers
-            var barriersRoot = new GameObject("Barriers");
-            barriersRoot.transform.SetParent(circuitRoot.transform, false);
-            CreateBarrier("QuayHairpin_OuterWall", barriersRoot.transform, new Vector3(58.5f, 0.9f, 14.5f), Quaternion.Euler(0f, -72f, 0f), new Vector3(9.5f, 1.4f, 1.2f), matBarrierRed);
-            CreateBarrier("QuayHairpin_ExitWall", barriersRoot.transform, new Vector3(51.0f, 0.9f, 0.5f), Quaternion.Euler(0f, -35f, 0f), new Vector3(9.5f, 1.4f, 1.2f), matBarrierWhite);
-
-            // 7. Working Boost Pads (with BoostPadTrigger!)
-            var padsRoot = new GameObject("BoostPads");
-            padsRoot.transform.SetParent(circuitRoot.transform, false);
-            CreateBoostPad("BoostPad_NorthCauseway", padsRoot.transform, new Vector3(-18f, 1.72f, 36f), Quaternion.Euler(0f, 86f, 0f), new Vector3(4.2f, 0.25f, 7.5f), matBoost);
-            CreateBoostPad("BoostPad_CliffChicane", padsRoot.transform, new Vector3(18f, 0.30f, -4f), Quaternion.Euler(0f, 140f, 0f), new Vector3(4.0f, 0.25f, 6.8f), matBoost);
-
-            // 8. Props (Apex Cones & Coastal Pines)
+            // Barriers, Billboards, Cones & Coastal Pines placed cleanly along track landmarks
             var propsRoot = new GameObject("Props");
             propsRoot.transform.SetParent(circuitRoot.transform, false);
-            CreateCone("ApexCone_01", propsRoot.transform, new Vector3(36f, 0.5f, 22f), matCone);
-            CreateCone("ApexCone_02", propsRoot.transform, new Vector3(33f, 0.5f, 20f), matCone);
-            CreatePineTree("CliffPine_01", propsRoot.transform, new Vector3(-36f, 1.0f, 28f), matTrunk, matFoliage);
-            CreatePineTree("CliffPine_02", propsRoot.transform, new Vector3(-44f, 1.0f, 20f), matTrunk, matFoliage);
+
+            var s25 = trackBuilder.SampleAtDistance(trackBuilder.TotalLength * 0.24f);
+            var s50 = trackBuilder.SampleAtDistance(trackBuilder.TotalLength * 0.52f);
+            var s60 = trackBuilder.SampleAtDistance(trackBuilder.TotalLength * 0.60f);
+            var s78 = trackBuilder.SampleAtDistance(trackBuilder.TotalLength * 0.78f);
+
+            PlaceKenneyLandmark("SweeperBillboard", "Assets/Art/Models/billboard.obj", propsRoot.transform,
+                s25.Position - s25.Right * (s25.Width * 0.5f + 7.5f), Quaternion.LookRotation(s25.Right, Vector3.up), 7.5f, 180f);
+            PlaceKenneyLandmark("QuayHairpin_OuterWall", "Assets/Art/Models/barrierRed.obj", propsRoot.transform,
+                s50.Position - s50.Right * (s50.Width * 0.5f + 2.8f), Quaternion.LookRotation(s50.Right, Vector3.up), 10.0f, 0f);
+            PlaceKenneyLandmark("QuayHairpin_ExitWall", "Assets/Art/Models/barrierWhite.obj", propsRoot.transform,
+                s60.Position - s60.Right * (s60.Width * 0.5f + 2.8f), Quaternion.LookRotation(s60.Right, Vector3.up), 10.0f, 0f);
+            PlaceKenneyLandmark("ApexCone_01", "Assets/Art/Models/cone.obj", propsRoot.transform,
+                s78.Position + s78.Right * (s78.Width * 0.5f + 2.2f), Quaternion.identity, 1.6f, 0f);
+            PlaceKenneyLandmark("ApexCone_02", "Assets/Art/Models/pylon.obj", propsRoot.transform,
+                s78.Position + s78.Right * (s78.Width * 0.5f + 2.6f) + s78.Forward * 3.5f, Quaternion.identity, 6.5f, 0f);
+
+            // Cluster of Kenney coastal pine trees around the island perimeter
+            float[] treeFracs = { 0.14f, 0.18f, 0.34f, 0.42f, 0.70f, 0.86f };
+            for (int i = 0; i < treeFracs.Length; i++)
+            {
+                var ts = trackBuilder.SampleAtDistance(trackBuilder.TotalLength * treeFracs[i]);
+                float side = (i % 2 == 0) ? -1f : 1f;
+                Vector3 treePos = ts.Position + ts.Right * (side * (ts.Width * 0.5f + 11.5f + (i % 3) * 3.0f));
+                treePos.y = -0.25f;
+                PlaceKenneyLandmark($"CoastalPine_{i + 1:00}", "Assets/Art/Models/treeLarge.obj", propsRoot.transform,
+                    treePos, Quaternion.Euler(0f, i * 57f, 0f), 8.5f + (i % 2) * 2.0f, 0f);
+            }
+
+            // 7. RaceManager & Kenney UI Pack Canvas HUD
+            var gameRoot = new GameObject("GameSystems");
+            var raceMgr = gameRoot.AddComponent<RaceManager>();
+            raceMgr.playerCar = playerCtrl;
+            raceMgr.rivals = new[] { rival1, rival2 };
+            raceMgr.trackBuilder = trackBuilder;
+            raceMgr.lapChimeClip = lapClip;
+
+            var hud = gameRoot.AddComponent<DriftlineHUD>();
+            hud.playerCar = playerCtrl;
+            hud.raceManager = raceMgr;
+            hud.panelDarkSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/UI/ui_panel_dark.png");
+            hud.panelInsetSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/UI/ui_panel_inset.png");
+            hud.badgeGoldSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/UI/ui_badge_gold.png");
+            hud.badgeEmeraldSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/UI/ui_badge_emerald.png");
+            hud.badgeRedSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/UI/ui_badge_red.png");
+            hud.barBgSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/UI/ui_bar_bg.png");
+            hud.barFillGoldSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/UI/ui_bar_fill_gold.png");
+            hud.barFillEmeraldSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/UI/ui_bar_fill_emerald.png");
+            hud.keycapSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/UI/ui_keycap.png");
+            hud.chevronSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/UI/ui_chevron_gold.png");
+            hud.titleFont = AssetDatabase.LoadAssetAtPath<Font>("Assets/Art/UI/KenneyFuture.ttf");
+            hud.bodyFont = AssetDatabase.LoadAssetAtPath<Font>("Assets/Art/UI/KenneyFutureNarrow.ttf");
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             AssetDatabase.SaveAssets();
-            Debug.Log("[Driftline] Built and saved playable CoastalCircuit.unity!");
+            Debug.Log("[Driftline] Built and saved polished playable CoastalCircuit.unity with Kenney 3D models & Kenney UI Pack HUD!");
         }
 
-        private static Material CreateOrLoadMat(string fileName, Color color, float smoothness, Color? emission = null)
+        private static void ConfigureUiSprites()
+        {
+            string[] slicedPanels = {
+                "Assets/Art/UI/ui_panel_dark.png",
+                "Assets/Art/UI/ui_panel_inset.png",
+                "Assets/Art/UI/ui_badge_gold.png",
+                "Assets/Art/UI/ui_badge_emerald.png",
+                "Assets/Art/UI/ui_badge_red.png",
+                "Assets/Art/UI/ui_keycap.png",
+            };
+            foreach (var p in slicedPanels)
+            {
+                ConfigureSpriteAsset(p, new Vector4(12f, 12f, 12f, 12f));
+            }
+            string[] bars = {
+                "Assets/Art/UI/ui_bar_bg.png",
+                "Assets/Art/UI/ui_bar_fill_gold.png",
+                "Assets/Art/UI/ui_bar_fill_emerald.png",
+            };
+            foreach (var p in bars)
+            {
+                ConfigureSpriteAsset(p, new Vector4(8f, 6f, 8f, 6f));
+            }
+            ConfigureSpriteAsset("Assets/Art/UI/ui_chevron_gold.png", Vector4.zero);
+        }
+
+        private static void ConfigureSpriteAsset(string assetPath, Vector4 border)
+        {
+            var imp = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+            if (imp == null) return;
+            imp.textureType = TextureImporterType.Sprite;
+            imp.spriteImportMode = SpriteImportMode.Single;
+            imp.spriteBorder = border;
+            imp.mipmapEnabled = false;
+            imp.filterMode = FilterMode.Bilinear;
+            imp.textureCompression = TextureImporterCompression.Uncompressed;
+            imp.SaveAndReimport();
+        }
+
+        private static GameObject InstantiateKenneyModel(string name, string assetPath, Transform parent, float scale, float yawFixDeg, bool centerXZ = true)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+            GameObject inst;
+            if (prefab != null)
+            {
+                inst = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+                inst.name = name;
+            }
+            else
+            {
+                inst = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                inst.name = name;
+                Debug.LogWarning($"[Driftline] Model not found at {assetPath}, using fallback cube.");
+            }
+            inst.transform.SetParent(parent, false);
+            inst.transform.localPosition = Vector3.zero;
+            inst.transform.localRotation = Quaternion.Euler(0f, yawFixDeg, 0f);
+            inst.transform.localScale = Vector3.one * scale;
+
+            // Ground model cleanly so its lowest vertex rests at local y = 0, and center off-origin Kenney tile pivots in XZ
+            var renderers = inst.GetComponentsInChildren<Renderer>();
+            if (renderers.Length > 0)
+            {
+                Bounds b = renderers[0].bounds;
+                for (int i = 1; i < renderers.Length; i++) b.Encapsulate(renderers[i].bounds);
+                Vector3 worldOffset = new Vector3(
+                    centerXZ ? (parent.position.x - b.center.x) : 0f,
+                    parent.position.y - b.min.y,
+                    centerXZ ? (parent.position.z - b.center.z) : 0f
+                );
+                inst.transform.position += worldOffset;
+            }
+            return inst;
+        }
+
+        private static GameObject PlaceKenneyLandmark(string name, string assetPath, Transform parent, Vector3 worldPos, Quaternion rot, float scale, float yawFixDeg = 0f)
+        {
+            var holder = new GameObject(name);
+            holder.transform.SetParent(parent, false);
+            holder.transform.SetPositionAndRotation(worldPos, rot);
+            InstantiateKenneyModel($"{name}_Mesh", assetPath, holder.transform, scale, yawFixDeg, centerXZ: true);
+            return holder;
+        }
+
+        private static RivalCarAI CreateRivalCar(string name, Transform parent, TrackSplineBuilder track, ArcadeCarController player,
+            float startDist, float laneOffset, float speedMs)
+        {
+            var s = track.SampleAtDistance(startDist);
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.position = s.Position + s.Right * laneOffset + s.Up * 0.04f;
+            go.transform.rotation = Quaternion.LookRotation(s.Forward, s.Up);
+
+            var vis = new GameObject("VisualRoot");
+            vis.transform.SetParent(go.transform, false);
+            InstantiateKenneyModel($"{name}_Model", "Assets/Art/Models/race-future.obj", vis.transform, 1.48f, 0f, centerXZ: true);
+
+            var ai = go.AddComponent<RivalCarAI>();
+            ai.trackBuilder = track;
+            ai.playerCar = player;
+            ai.visualRoot = vis.transform;
+            ai.startDistanceOffset = startDist;
+            ai.preferredLaneOffset = laneOffset;
+            ai.cruiseSpeedMs = speedMs;
+            return ai;
+        }
+
+        private static TrailRenderer CreateTrail(string name, Transform parent, Vector3 localPos, float width, float time, Material mat)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            var tr = go.AddComponent<TrailRenderer>();
+            tr.time = time;
+            tr.startWidth = width;
+            tr.endWidth = width * 0.25f;
+            tr.minVertexDistance = 0.25f;
+            tr.emitting = false;
+            tr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            tr.receiveShadows = false;
+            tr.sharedMaterial = mat;
+            return tr;
+        }
+
+        private static Material CreateOrLoadMat(string fileName, Color color, float smoothness)
         {
             string path = $"{MatDir}/{fileName}";
             var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -199,105 +383,19 @@ namespace Driftline.Editor
             Shader shader = Shader.Find("Standard") ?? Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Diffuse");
             var mat = new Material(shader) { color = color };
             if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", smoothness);
-            if (emission.HasValue && mat.HasProperty("_EmissionColor"))
-            {
-                mat.EnableKeyword("_EMISSION");
-                mat.SetColor("_EmissionColor", emission.Value);
-            }
             AssetDatabase.CreateAsset(mat, path);
             return mat;
         }
 
-        private static void BuildStylizedCarVisuals(Transform parent, Material bodyMat, Material cabinMat, Material wheelMat)
+        private static Material CreateOrLoadTrailMat(string fileName, Color color)
         {
-            CreateChildPrimitive("Chassis", parent, PrimitiveType.Cube, new Vector3(0f, 0.48f, 0f), new Vector3(1.85f, 0.56f, 4.1f), bodyMat, false);
-            CreateChildPrimitive("Cabin", parent, PrimitiveType.Cube, new Vector3(0f, 0.92f, -0.25f), new Vector3(1.48f, 0.45f, 1.95f), cabinMat, false);
-            CreateChildPrimitive("Spoiler", parent, PrimitiveType.Cube, new Vector3(0f, 0.95f, -1.85f), new Vector3(1.80f, 0.14f, 0.42f), bodyMat, false);
-            Vector3[] wheelOffsets = {
-                new Vector3(-0.92f, 0.34f, 1.28f),
-                new Vector3(0.92f, 0.34f, 1.28f),
-                new Vector3(-0.92f, 0.34f, -1.28f),
-                new Vector3(0.92f, 0.34f, -1.28f),
-            };
-            for (int i = 0; i < wheelOffsets.Length; i++)
-            {
-                var w = CreateChildPrimitive($"Wheel_{i + 1}", parent, PrimitiveType.Cylinder, wheelOffsets[i], new Vector3(0.68f, 0.22f, 0.68f), wheelMat, false);
-                w.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
-            }
-        }
-
-        private static void CreateRivalCar(string name, Transform parent, Vector3 pos, Quaternion rot, TrackSplineBuilder track, float speed, Material bodyMat, Material cabinMat, Material wheelMat)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            go.transform.SetPositionAndRotation(pos, rot);
-            var col = go.AddComponent<BoxCollider>();
-            col.center = new Vector3(0f, 0.55f, 0f);
-            col.size = new Vector3(1.9f, 1.0f, 4.1f);
-            BuildStylizedCarVisuals(go.transform, bodyMat, cabinMat, wheelMat);
-            var ai = go.AddComponent<RivalCarAI>();
-            ai.trackBuilder = track;
-            ai.cruiseSpeedMs = speed;
-        }
-
-        private static void CreateBarrier(string name, Transform parent, Vector3 pos, Quaternion rot, Vector3 size, Material mat)
-        {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            go.name = name;
-            go.transform.SetParent(parent, false);
-            go.transform.SetPositionAndRotation(pos, rot);
-            go.transform.localScale = size;
-            go.GetComponent<MeshRenderer>().sharedMaterial = mat;
-        }
-
-        private static void CreateBoostPad(string name, Transform parent, Vector3 pos, Quaternion rot, Vector3 size, Material mat)
-        {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            go.name = name;
-            go.transform.SetParent(parent, false);
-            go.transform.SetPositionAndRotation(pos, rot);
-            go.transform.localScale = size;
-            go.GetComponent<MeshRenderer>().sharedMaterial = mat;
-            var box = go.GetComponent<BoxCollider>();
-            box.isTrigger = true;
-            box.size = new Vector3(1f, 6f, 1f);
-            go.AddComponent<BoostPadTrigger>();
-        }
-
-        private static void CreateCone(string name, Transform parent, Vector3 pos, Material mat)
-        {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            go.name = name;
-            go.transform.SetParent(parent, false);
-            go.transform.position = pos;
-            go.transform.localScale = new Vector3(0.65f, 0.55f, 0.65f);
-            go.GetComponent<MeshRenderer>().sharedMaterial = mat;
-        }
-
-        private static void CreatePineTree(string name, Transform parent, Vector3 pos, Material trunkMat, Material foliageMat)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            go.transform.position = pos;
-            CreateChildPrimitive("Trunk", go.transform, PrimitiveType.Cylinder, new Vector3(0f, 1.6f, 0f), new Vector3(0.55f, 1.6f, 0.55f), trunkMat, true);
-            CreateChildPrimitive("FoliageLow", go.transform, PrimitiveType.Cylinder, new Vector3(0f, 4.2f, 0f), new Vector3(3.4f, 1.4f, 3.4f), foliageMat, false);
-            CreateChildPrimitive("FoliageTop", go.transform, PrimitiveType.Sphere, new Vector3(0f, 6.2f, 0f), new Vector3(2.4f, 2.8f, 2.4f), foliageMat, false);
-        }
-
-        private static GameObject CreateChildPrimitive(string name, Transform parent, PrimitiveType type, Vector3 localPos, Vector3 localScale, Material mat, bool keepCollider)
-        {
-            var go = GameObject.CreatePrimitive(type);
-            go.name = name;
-            go.transform.SetParent(parent, false);
-            go.transform.localPosition = localPos;
-            go.transform.localScale = localScale;
-            go.GetComponent<MeshRenderer>().sharedMaterial = mat;
-            if (!keepCollider)
-            {
-                var c = go.GetComponent<Collider>();
-                if (c != null) Object.DestroyImmediate(c);
-            }
-            return go;
+            string path = $"{MatDir}/{fileName}";
+            var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (existing != null) return existing;
+            Shader shader = Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Color") ?? Shader.Find("Standard");
+            var mat = new Material(shader) { color = color };
+            AssetDatabase.CreateAsset(mat, path);
+            return mat;
         }
     }
 }

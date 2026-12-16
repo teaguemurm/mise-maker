@@ -1,0 +1,36 @@
+{
+  "captured_at": "2026-12-16T08:52:20.067Z",
+  "source": "hotkey",
+  "engine": "Unity 6000.3.10f1",
+  "paused_on_capture": false,
+  "level_id": "CoastalCircuit",
+  "scene": "CoastalCircuit",
+  "camera": {
+    "position": [
+      -10.35,
+      5.93,
+      15.29
+    ],
+    "rotation": [
+      10.2,
+      69,
+      0.1
+    ],
+    "fov": 66.6
+  },
+  "viewport": {
+    "width": 1021,
+    "height": 582
+  },
+  "player": {
+    "world_pos": [
+      -0.17,
+      1.15,
+      20.63
+    ]
+  },
+  "extra": {
+    "fps": 557,
+    "time_scale": 1
+  }
+}
