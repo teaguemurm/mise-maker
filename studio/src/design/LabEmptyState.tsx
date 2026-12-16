@@ -12,6 +12,7 @@ export interface LabEmptyStateProps {
   promptActions?: SetupPromptAction[];
   isCore?: boolean;
   extraContent?: React.ReactNode;
+  onRetry?: () => void;
   onOpenTuning: () => void;
   onOpenSettings: () => void;
 }
@@ -26,6 +27,7 @@ export const LabEmptyState: React.FC<LabEmptyStateProps> = ({
   promptActions,
   isCore = false,
   extraContent,
+  onRetry,
   onOpenTuning,
   onOpenSettings,
 }) => {
@@ -121,6 +123,11 @@ export const LabEmptyState: React.FC<LabEmptyStateProps> = ({
               {copiedId === act.id ? 'Prompt copied' : act.label}
             </button>
           ))}
+          {onRetry && (
+            <button type="button" data-testid="lab-empty-retry-btn" onClick={onRetry}>
+              Retry
+            </button>
+          )}
           <button type="button" onClick={onOpenTuning}>
             Open Tuning Tab
           </button>

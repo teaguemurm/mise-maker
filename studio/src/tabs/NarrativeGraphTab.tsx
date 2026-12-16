@@ -56,6 +56,22 @@ interface NarrativeDraftSnapshot {
 
 type ViewMode = 'graph' | 'play' | 'raw';
 
+async function readResponseError(resp: Response): Promise<string> {
+  const fallback = `HTTP ${resp.status}${resp.statusText ? ` ${resp.statusText}` : ''}`;
+  try {
+    const body = (await resp.json()) as { error?: unknown; message?: unknown };
+    const msg =
+      typeof body?.error === 'string' && body.error.trim()
+        ? body.error.trim()
+        : typeof body?.message === 'string' && body.message.trim()
+          ? body.message.trim()
+          : '';
+    return msg ? `${fallback}: ${msg}` : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
   config,
   ledgerApi,
@@ -65,6 +81,8 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
 }) => {
   const [files, setFiles] = useState<NarrativeFileEntry[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadHint, setLoadHint] = useState<string | undefined>(undefined);
   const [selectedRel, setSelectedRel] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>('graph');
   const [selectedNodeId, setSelectedNodeId] = useState('');
@@ -203,9 +221,17 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
       const controller = new AbortController();
       loadAbortRef.current = controller;
       const { signal } = controller;
+      setLoadError(null);
+      setLoadHint(undefined);
       try {
         const resp = await fetch('/api/data/all', { signal });
-        if (!resp.ok || signal.aborted) return;
+        if (signal.aborted) return;
+        if (!resp.ok) {
+          const detail = await readResponseError(resp);
+          if (signal.aborted) return;
+          setLoadError(`Failed to list project data files (${detail}).`);
+          return;
+        }
         const json = (await resp.json()) as { files?: TuningFileSummary[] };
         if (signal.aborted) return;
         const all = json.files || [];
@@ -216,22 +242,48 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
         });
 
         const found: NarrativeFileEntry[] = [];
+        const failedFiles: Array<{ rel: string; reason: string }> = [];
+        const rawNarrativeWarnings: string[] = [];
         for (const f of prioritized.slice(0, 40)) {
           if (signal.aborted) return;
           try {
             const r = await fetch(`/api/data/file?path=${encodeURIComponent(f.rel)}`, { signal });
-            if (!r.ok || signal.aborted) continue;
+            if (signal.aborted) return;
+            if (!r.ok) {
+              const reason = await readResponseError(r);
+              if (signal.aborted) return;
+              failedFiles.push({ rel: f.rel, reason });
+              continue;
+            }
             const doc = (await r.json()) as TuningFileDocument;
             if (signal.aborted) return;
-            if (doc.mode !== 'structured') continue;
+            if (doc.mode !== 'structured') {
+              if (doc.warning && /(dialogue|narrative|quest|story|event)/i.test(f.rel)) {
+                rawNarrativeWarnings.push(`${f.rel}: ${doc.warning}`);
+              }
+              continue;
+            }
             const graph = extractNarrativeGraph(f.rel, doc.data);
             if (graph) found.push({ rel: f.rel, doc, graph });
-          } catch {
+          } catch (err) {
             if (signal.aborted) return;
-            // ignore unreadable
+            failedFiles.push({
+              rel: f.rel,
+              reason: err instanceof Error ? err.message : String(err),
+            });
           }
         }
         if (signal.aborted) return;
+
+        if (found.length === 0) {
+          if (failedFiles.length > 0) {
+            setLoadError(
+              `Failed to read ${failedFiles.length} data file(s) (e.g. ${failedFiles[0].rel}: ${failedFiles[0].reason}).`
+            );
+          } else if (rawNarrativeWarnings.length > 0) {
+            setLoadHint(rawNarrativeWarnings[0]);
+          }
+        }
 
         setFiles(found);
         const nextRel =
@@ -243,8 +295,11 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
         if (targetEntry) {
           await loadFileIntoDraft(targetEntry, Boolean(opts?.preserveSelection), signal);
         }
-      } catch {
+      } catch (err) {
         if (signal.aborted) return;
+        setLoadError(
+          `Failed to load narrative files (${err instanceof Error ? err.message : String(err)}).`
+        );
       } finally {
         if (!signal.aborted) setLoaded(true);
       }
@@ -794,12 +849,18 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
   if (loaded && files.length === 0) {
     return (
       <LabEmptyState
-        title="Narrative & Dialogue Graph — No Branching Graph Files Found"
+        title={
+          loadError
+            ? 'Narrative & Dialogue Graph — Failed to Load Data Files'
+            : 'Narrative & Dialogue Graph — No Branching Graph Files Found'
+        }
         description="Author and inspect dialogue, story events, and quest flows in a Blueprint-style node graph, edit raw JSON in sync, step through flag-gated branches like a player, catch dead ends & broken links automatically, and send node-specific feedback to your LLM."
         expectedPath={setupBundle.expectedPath}
         contractDoc={setupBundle.contractDocRel}
+        hint={loadError || loadHint}
         wiringPrompt={setupBundle.primaryPrompt}
         promptActions={setupBundle.actions}
+        onRetry={loadError || loadHint ? () => void loadFiles() : undefined}
         onOpenTuning={() => onSelectTab('tuning')}
         onOpenSettings={() => onSelectTab('pipeline')}
       />

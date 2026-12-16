@@ -136,4 +136,41 @@ test.describe('Blueprint-Style Narrative Graph & Raw Data Editing', () => {
       temp.cleanup();
     }
   });
+
+  test('surfaces API load failures instead of No Branching Graph Files Found and recovers on Retry', async ({
+    page,
+  }) => {
+    const watcher = attachErrorWatchers(page, {
+      allowApiPatterns: [/500 GET \/api\/data\/all/],
+      allowConsolePatterns: [/status of 500/],
+    });
+    const temp = cloneExampleToTemp('ashenvale-chronicles');
+    try {
+      await switchSidecarProject(temp.gameDir);
+      await page.route('**/api/data/all', (route) =>
+        route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'Sidecar data listing unavailable' }),
+        })
+      );
+
+      await page.goto('/');
+      await page.getByTestId('rail-tab-narrative').click();
+
+      await expect(page.getByText('Narrative & Dialogue Graph — Failed to Load Data Files')).toBeVisible();
+      await expect(page.getByText(/Sidecar data listing unavailable/)).toBeVisible();
+      await expect(page.getByText('No Branching Graph Files Found')).toHaveCount(0);
+
+      await page.unroute('**/api/data/all');
+      await page.getByTestId('lab-empty-retry-btn').click();
+
+      await expect(page.getByTestId('narrative-graph-canvas')).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByTestId('narr-node-warden_challenge')).toBeVisible();
+
+      watcher.assertClean();
+    } finally {
+      temp.cleanup();
+    }
+  });
 });
