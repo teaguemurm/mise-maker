@@ -127,3 +127,9 @@ npm run docs:generate && npm run docs:check
 # Tier 2 real Chromium Playwright E2E (isolated ports 4274/5273, never mutates examples/)
 npm run test:e2e
 ```
+
+---
+
+## Next Steps
+
+- Ready to try the features hands-on in 8–10 minutes? Start with **[Practical Tutorials](../tutorials/README.md)**.

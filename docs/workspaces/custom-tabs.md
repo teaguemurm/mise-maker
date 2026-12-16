@@ -54,11 +54,11 @@ Because LLMs cannot visually "see" rendered charts inside a React tab, you can p
 
 ```ts
 export async function summarize(ctx: {
-  gameDir: string;
-  readDataFile: (rel: string) => Promise<unknown>;
-  readLedger: () => unknown;
+  readData: (rel: string) => Promise<unknown>;
+  customReviews: Record<string, { status: string; note: string; tags: string[] }>;
 }) {
-  const cards = (await ctx.readDataFile('data/cards.json')) as Array<{ id: string; cost: number }>;
+  const raw = (await ctx.readData('cards.json')) as { cards?: Array<{ id: string; cost: number }> } | null;
+  const cards = Array.isArray(raw?.cards) ? raw.cards : [];
   const avgCost = cards.reduce((s, c) => s + c.cost, 0) / Math.max(1, cards.length);
   return { cardCount: cards.length, avgCost: Number(avgCost.toFixed(2)) };
 }
@@ -66,7 +66,7 @@ export async function summarize(ctx: {
 
 When an agent calls `custom_tabs_inspect({ tabId: "deck-curve", includeSummary: true })` or reads `mise-maker://custom-tabs/deck-curve`, the sidecar executes `summarize(ctx)` and returns the computed domain metrics alongside `tabMeta.mcp` and open `custom_reviews`.
 
-See `examples/hexbound/.mise-maker/tabs/` for a working end-to-end example.
+See `examples/hexbound/.mise-maker/tabs/` for a working end-to-end example, or follow the step-by-step **[Build a Custom Tab with Agent Discovery](../tutorials/04-custom-tabs-with-agent-discovery.md)** tutorial.
 
 ---
 

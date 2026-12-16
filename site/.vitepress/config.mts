@@ -56,6 +56,7 @@ export default withMermaid(
       },
       nav: [
         { text: 'Handbook', link: '/handbook/', activeMatch: '^/handbook/(getting-started/|index|$)' },
+        { text: 'Tutorials', link: '/handbook/tutorials/', activeMatch: '^/handbook/tutorials/' },
         { text: 'Workspaces', link: '/handbook/workspaces/', activeMatch: '^/handbook/workspaces/' },
         { text: 'Architecture', link: '/handbook/architecture/system-overview', activeMatch: '^/handbook/architecture/' },
         { text: 'Engines', link: '/handbook/integrations/engines', activeMatch: '^/handbook/integrations/' },
@@ -69,6 +70,17 @@ export default withMermaid(
               { text: 'Documentation Hub', link: '/handbook/' },
               { text: 'Mental Model & Core Loop', link: '/handbook/getting-started/mental-model' },
               { text: 'Setup & Daily Workflows', link: '/handbook/getting-started/setup-and-workflows' },
+            ],
+          },
+          {
+            text: 'Practical Tutorials',
+            items: [
+              { text: 'Tutorials Overview', link: '/handbook/tutorials/' },
+              { text: '1. First Closed-Loop Fix', link: '/handbook/tutorials/01-first-closed-loop-fix' },
+              { text: '2. Live 3D Scene & Pins', link: '/handbook/tutorials/02-live-3d-scene-and-pins' },
+              { text: '3. Asset Triage & Overrides', link: '/handbook/tutorials/03-asset-triage-options-and-overrides' },
+              { text: '4. Build a Custom Tab', link: '/handbook/tutorials/04-custom-tabs-with-agent-discovery' },
+              { text: '5. Attach Existing Game', link: '/handbook/tutorials/05-attach-existing-game' },
             ],
           },
           {

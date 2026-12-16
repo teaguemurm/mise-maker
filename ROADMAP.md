@@ -36,7 +36,27 @@ Mise Maker stays agent-native — the goal here isn't zero-LLM workflows, but re
 
 ---
 
-## 4. Code & Architecture Hygiene Gate *(Brownfield Codebases)*
+## 4. Shaders, Lighting & Live Look-Dev *("Lighting Desk" Workflow)*
+
+Resolve the middle ground between agent-owned shader/render code and human-owned *mise-en-scène* without duplicating engine renderers inside Studio — **the agent rigs the stage in code, while the human drives the lighting desk and views results live in the real game**:
+- **Live Uniform & Environment Sync Over SSE:** Extend the existing `POST /api/scene/live-transform` → `GET /api/scene/events` pattern with a live data/uniform patch stream (`POST /api/data/live-patch` or environment/material patches) so dragging `Tuning` / `dataFields` color pickers, sliders, LUT pickers, or sun-angle controls updates the running game's real shaders, fog, and post-FX at 60fps before committing to `data/`.
+- **Scene `environment` & Spatial Light Gizmos:** Add an optional, engine-agnostic `environment` block to `data/scenes/*.json` (sky/background, ambient/hemisphere tint, directional sun azimuth/elevation/intensity, fog, exposure) plus directional/spot light gizmos in **World & Scene** so Studio serves as a spatial blocking plot while live SSE pushes exact values to the game renderer.
+- **"Look Takes" (Multi-Option Lighting & Shader Auditioning):** Combine asset-style multi-option proposals with batch `capture-views` from fixed camera bookmarks so agents can propose 2–4 named lighting/shader presets (e.g., `amber_dusk`, `storm_teal`, `high_contrast_ink`), letting humans A/B swipe identical frames, leave critique, promote the winning preset, and fine-tune it live.
+- **Uniform Discovery & Per-Game Look-Dev Desks:** Establish a lightweight convention for exposing tunable shader constants (`data/lighting/*.json`, `data/materials/*.json`, or `@mise-param` metadata synced into `data-fields.json`) alongside `.mise-maker/tabs/*.tsx` recipes for game-specific look-dev consoles (time-of-day curves, weather blends, cel ramps, or palette swaps).
+
+---
+
+## 5. Screen-Space UI & Menu Layout Mode *(World & Scene)*
+
+Give code-first games (Phaser, Three.js, MonoGame, Bevy, HTML overlays) direct visual control over HUDs, dialogue boxes, and menus right inside **World & Scene** without adding a new built-in tab or rebuilding Figma — **agents own widget rendering and input bindings in code, while humans direct screen-space layout**:
+- **Declarative `data/ui/*.json` (`space: "screen"`) + `SceneUIView`:** Dedicated pure layout model (`uiLayoutModel.ts`) and self-contained `SceneUIView.tsx` plugged into `LevelBlueprintTab`'s scene switcher under **UI & Menus** (keeping `Scene2DView.tsx` clean and untouched).
+- **9-Point Anchors, Stretch Insets & Aspect-Ratio Reflow:** Interactive 3×3 anchor matrix (recalculating offsets automatically so re-anchoring preserves screen position), resize handles, grid/centerline snap, simple parent grouping, and 1-click viewport presets (`16:9`, `16:10`, `21:9`, `4:3`, `9:16`) with 90% action / 80% title safe-area reticles.
+- **Capture Ghost Backdrops & State Filtering:** Toggle any real gameplay screenshot from `docs/captures/` behind the UI frame at 1:1 scale to spot overlap and readability issues immediately, plus state pills (`hud`, `dialogue`, `quest_log`, `battle`, `pause`) so overlays don't stack while editing.
+- **Live SSE Sync & Zero-Churn Ledger Reuse:** Stream anchor/offset/size/visibility/style edits live into the running game over `/api/scene/live-transform` → `/api/scene/events`, reuse existing `level_pins` / `level_entity_reviews` / `level_general_feedback` for agent handoff, and prove the full loop first in `examples/ashenvale-chronicles` (`data/ui/jrpg_hud.json`).
+
+---
+
+## 6. Code & Architecture Hygiene Gate *(Brownfield Codebases)*
 
 An asset-review-style sanity check for code and architectural decisions — especially helpful when introducing coding agents to an existing human-written codebase:
 - **Brownfield House Rules:** One-time guided audit that distills team conventions (layer/dependency boundaries, engine hot-path anti-patterns like `FindObjectOfType` or allocations in `Update()`, complexity/package budgets) into a human-approved contract served over MCP.
@@ -44,7 +64,7 @@ An asset-review-style sanity check for code and architectural decisions — espe
 
 ---
 
-## 5. Team Collaboration & Audit Readiness
+## 7. Team Collaboration & Audit Readiness
 
 Evolve Mise Maker from a single-developer local tool into something multi-dev teams and publishers can share without heavy SaaS lock-in:
 - **Git-Safe Sharded Ledger:** Split monolithic `docs/review_ledger.json` into per-item/domain files or append-only events to eliminate merge conflicts across branches.
@@ -55,13 +75,13 @@ Evolve Mise Maker from a single-developer local tool into something multi-dev te
 
 ---
 
-## 6. Thin Godot 4 QA Bridge
+## 8. Thin Godot 4 QA Bridge
 
 Building on existing `project.godot` detection and toolchain preflight, ship a lightweight GDScript `Autoload` (`mise_bridge.gd`) + `docs/agent/STACK_GODOT.md` focused strictly on what Godot's editor lacks natively: `\`/`F10` playtest captures with `.meta.json` world-space projection, optional live camera teleport / verification re-captures, asset provenance, and MCP routing.
 
 ---
 
-## 7. Proactive QA & Richer In-Game Capture Ideas
+## 9. Proactive QA & Richer In-Game Capture Ideas
 
 - **Headless Overnight Playtest & Invariant Sweeps:** Let scripted bot fuzzers / multi-seed runs execute overnight and drop screenshots + `.meta.json` into **Captures** whenever an invariant triggers (OOB fall, frame spike, soft-lock, asset error).
 - **Native Bevy In-Game Annotation Overlay (`bevy_mise_feedback`):** Dev-only Bevy plugin for freeze-frame marquee cropping, quick tags/comments, and live entity/asset raycast picking without leaving the game window, writing straight to `docs/captures/` and `docs/review_ledger.json`.
@@ -70,7 +90,7 @@ Building on existing `project.godot` detection and toolchain preflight, ship a l
 
 ---
 
-## 8. Security & Sandboxing Hardening *(Untrusted Repos & Process Isolation)*
+## 10. Security & Sandboxing Hardening *(Untrusted Repos & Process Isolation)*
 
 Building on the Tier 1 HTTP/MCP request, CSP, SSRF, and symlink boundaries documented in [`docs/architecture/security-and-boundaries.md`](docs/architecture/security-and-boundaries.md), harden Mise Maker further for opening third-party game repositories and shared workstations:
 - **Workspace Trust ("Restricted Mode"):** Prompt for explicit trust before executing `studio.config.json` commands (`commands.*`, `codec.buildCmd`), custom tabs, or MCP companions from a newly attached or switched `gameDir` (persisted by canonical path in `~/.cache/mise-maker/`), while keeping asset, capture, and data inspection available read-only.
@@ -83,7 +103,7 @@ Building on the Tier 1 HTTP/MCP request, CSP, SSRF, and symlink boundaries docum
 
 ---
 
-## 9. Smaller Ideas & Future Polish
+## 11. Smaller Ideas & Future Polish
 
 - **MCP Session Token Telemetry:** Surface approximate tokens returned and top tools per session inside the MCP connection panel.
 - **Narrative Graph Formal Flag Registry:** Revisit only if real-world playtesting shows shared flag registries help rather than fighting LLM-owned gameplay code.
