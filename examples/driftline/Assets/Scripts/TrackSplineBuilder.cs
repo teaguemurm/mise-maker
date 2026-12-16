@@ -709,7 +709,7 @@ namespace Driftline
                 for (int x = 0; x < 64; x++)
                 {
                     float dx = Mathf.Abs(x - 31.5f);
-                    float band = Mathf.Repeat(y - dx * 0.75f, 22f);
+                    float band = Mathf.Repeat(y + dx * 0.75f, 22f);
                     bool chevron = band < 10f && dx < 26f;
                     bool border = x < 4 || x >= 60;
                     Color c = border
