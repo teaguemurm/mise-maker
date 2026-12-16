@@ -16,6 +16,7 @@ import { broadcastLiveTransform, saveStructuredDataFile } from '../shared/liveSc
 import {
   addSceneObject,
   alignSceneObjects,
+  compute2DRenderPpu,
   createUndoState,
   deleteSceneObject,
   deleteSceneObjects,
@@ -32,6 +33,9 @@ import {
   patchSceneObjectTransform,
   pushUndoState,
   redoStep,
+  scene2DPointToSvg,
+  scene2DRotationToSvgDeg,
+  svgPointToScene2D,
   type SceneObject,
   type SceneObjectGroup,
   type SceneProxyShape,
@@ -170,8 +174,10 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
     return parsed;
   }, [fileRel, rawDoc, forceReadOnly, engine]);
   const isUnityMirror = sceneDoc?.sourceEngine === 'unity' || engine === 'unity';
+  const yUp = sceneDoc?.yAxis === 'up';
+  const ppu = useMemo(() => compute2DRenderPpu(sceneDoc), [sceneDoc]);
   const objects = sceneDoc?.objects ?? [];
-  const snapStep = Math.max(1, Math.round((sceneDoc?.unitSize ?? 32) / 2));
+  const snapStep = ppu > 1 ? Math.max(0.25, (sceneDoc?.unitSize ?? 1) / 2) : Math.max(1, Math.round((sceneDoc?.unitSize ?? 32) / 2));
 
   const assetUrl = useCallback(
     (rel: string) =>
@@ -211,50 +217,103 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
   }, [sceneDoc?.bounds]);
 
   const bounds = useMemo(() => {
+    const padX = ppu > 1 ? 2.5 : 128;
+    const padY = ppu > 1 ? 2.0 : 96;
+    const minWorldW = 320 / ppu;
+    const minWorldH = 240 / ppu;
+    const defaultObjSize = ppu > 1 ? 1 : 32;
+
     if (sceneRect) {
-      const pad = 32;
+      const pad = ppu > 1 ? 1.5 : 32;
       let minX = sceneRect.x - pad;
       let minY = sceneRect.y - pad;
       let maxX = sceneRect.x + sceneRect.w + pad;
       let maxY = sceneRect.y + sceneRect.h + pad;
       for (const o of objects) {
         if (o.shape === 'camera') continue;
-        const hw = (o.size?.[0] ?? 32) / 2;
-        const hh = (o.size?.[1] ?? 32) / 2;
+        const hw = ((o.size?.[0] ?? defaultObjSize) * Math.abs(o.scale[0] || 1)) / 2;
+        const hh = ((o.size?.[1] ?? defaultObjSize) * Math.abs(o.scale[1] || 1)) / 2;
         minX = Math.min(minX, o.position[0] - hw - pad);
         minY = Math.min(minY, o.position[1] - hh - pad);
         maxX = Math.max(maxX, o.position[0] + hw + pad);
         maxY = Math.max(maxY, o.position[1] + hh + pad);
       }
-      return { minX, minY, maxX, maxY, w: Math.max(320, maxX - minX), h: Math.max(240, maxY - minY) };
+      return {
+        minX,
+        minY,
+        maxX,
+        maxY,
+        w: Math.max(minWorldW, maxX - minX),
+        h: Math.max(minWorldH, maxY - minY),
+      };
     }
-    if (objects.length === 0) return { minX: -160, minY: -120, maxX: 480, maxY: 360, w: 640, h: 480 };
-    const padX = 128;
-    const padY = 96;
-    const minX = Math.min(...objects.map((o) => o.position[0])) - padX;
-    const minY = Math.min(...objects.map((o) => o.position[1])) - padY;
-    const maxX = Math.max(...objects.map((o) => o.position[0])) + padX;
-    const maxY = Math.max(...objects.map((o) => o.position[1])) + padY;
+    if (objects.length === 0) {
+      return ppu > 1
+        ? { minX: -8, minY: -5, maxX: 8, maxY: 5, w: 16, h: 10 }
+        : { minX: -160, minY: -120, maxX: 480, maxY: 360, w: 640, h: 480 };
+    }
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const o of objects) {
+      if (o.tilemap && o.tilemap.cells.length > 0) {
+        const [csX, csY] = o.tilemap.cellSize;
+        for (const [cx, cy] of o.tilemap.cells) {
+          const x0 = o.position[0] + cx * csX;
+          const y0 = o.position[1] + cy * csY;
+          minX = Math.min(minX, x0);
+          minY = Math.min(minY, y0);
+          maxX = Math.max(maxX, x0 + csX);
+          maxY = Math.max(maxY, y0 + csY);
+        }
+        continue;
+      }
+      if (o.shape === 'camera' && (o.rawObject.orthographic === true || typeof o.rawObject.orthographicSize === 'number')) {
+        const ortho = Math.max(0.5, Number(o.rawObject.orthographicSize ?? 5));
+        const aspect = Math.max(0.4, Math.min(4, Number(o.rawObject.aspect ?? 16 / 9)));
+        const hh = ortho;
+        const hw = ortho * aspect;
+        minX = Math.min(minX, o.position[0] - hw);
+        minY = Math.min(minY, o.position[1] - hh);
+        maxX = Math.max(maxX, o.position[0] + hw);
+        maxY = Math.max(maxY, o.position[1] + hh);
+        continue;
+      }
+      const hw = ((o.size?.[0] ?? defaultObjSize) * Math.abs(o.scale[0] || 1)) / 2;
+      const hh = ((o.size?.[1] ?? defaultObjSize) * Math.abs(o.scale[1] || 1)) / 2;
+      minX = Math.min(minX, o.position[0] - hw);
+      minY = Math.min(minY, o.position[1] - hh);
+      maxX = Math.max(maxX, o.position[0] + hw);
+      maxY = Math.max(maxY, o.position[1] + hh);
+    }
+    minX -= padX;
+    minY -= padY;
+    maxX += padX;
+    maxY += padY;
     return {
       minX,
       minY,
       maxX,
       maxY,
-      w: Math.max(320, maxX - minX),
-      h: Math.max(240, maxY - minY),
+      w: Math.max(minWorldW, maxX - minX),
+      h: Math.max(minWorldH, maxY - minY),
     };
-  }, [objects, sceneRect]);
+  }, [objects, sceneRect, ppu]);
 
-  const svgScale = Math.min(1, 860 / Math.max(1, bounds.w), 600 / Math.max(1, bounds.h));
-  const svgWidth = Math.round(bounds.w * svgScale);
-  const svgHeight = Math.round(bounds.h * svgScale);
+  const svgBoundsW = Math.max(320, bounds.w * ppu);
+  const svgBoundsH = Math.max(240, bounds.h * ppu);
+  const svgScale = Math.min(1, 860 / Math.max(1, svgBoundsW), 600 / Math.max(1, svgBoundsH));
+  const svgWidth = Math.round(svgBoundsW * svgScale);
+  const svgHeight = Math.round(svgBoundsH * svgScale);
 
   const renderOrderedObjects = useMemo(() => {
     const zRank = (o: SceneObject) => {
       if (o.shape === 'camera') return 50;
       const k = o.kind.toLowerCase();
+      if (k === 'tilemap' || o.tilemap) return 0;
       if (k === 'floor' || k === 'terrain' || k === 'zone') return 1;
-      if (k === 'building' || k === 'wall' || k === 'structure') return 10;
+      if (k === 'building' || k === 'wall' || k === 'structure' || k === 'architecture') return 10;
       if (k === 'portal' || k === 'trigger') return 15;
       if (k === 'prop' || k === 'interactable' || k === 'chest' || k === 'pickup') return 20;
       if (k === 'light') return 25;
@@ -262,7 +321,14 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
       if (k === 'player' || k === 'spawn') return 40;
       return 22;
     };
-    return [...objects].sort((a, b) => zRank(a) - zRank(b));
+    return [...objects].sort((a, b) => {
+      if (a.shape === 'camera' && b.shape !== 'camera') return 1;
+      if (b.shape === 'camera' && a.shape !== 'camera') return -1;
+      const aSort = a.sortingOrder ?? (a.tilemap ? -100 : 0);
+      const bSort = b.sortingOrder ?? (b.tilemap ? -100 : 0);
+      if (aSort !== bSort) return aSort - bSort;
+      return zRank(a) - zRank(b);
+    });
   }, [objects]);
 
   const fitToViewport = useCallback(() => {
@@ -284,16 +350,16 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
     return () => window.cancelAnimationFrame(raf);
   }, [fileRel]);
 
-  const toSvgX = (x: number) => x - bounds.minX;
-  const toSvgY = (y: number) => y - bounds.minY;
+  const toSvgX = (x: number) => scene2DPointToSvg(x, 0, bounds, { yUp, ppu }).x;
+  const toSvgY = (y: number) => scene2DPointToSvg(0, y, bounds, { yUp, ppu }).y;
 
   const clientToWorld = (clientX: number, clientY: number) => {
     const svg = svgRef.current;
     if (!svg) return { x: 0, y: 0 };
     const rect = svg.getBoundingClientRect();
-    const sx = ((clientX - rect.left) / Math.max(1, rect.width)) * bounds.w;
-    const sy = ((clientY - rect.top) / Math.max(1, rect.height)) * bounds.h;
-    return { x: sx + bounds.minX, y: sy + bounds.minY };
+    const sx = ((clientX - rect.left) / Math.max(1, rect.width)) * svgBoundsW;
+    const sy = ((clientY - rect.top) / Math.max(1, rect.height)) * svgBoundsH;
+    return svgPointToScene2D(sx, sy, bounds, { yUp, ppu });
   };
 
   const scenePins = useMemo(
@@ -568,12 +634,24 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
     async (worldX: number, worldY: number) => {
       if (!sceneDoc) return;
       const pinId = `pin_${Date.now().toString(36)}`;
+      const px = ppu > 1 ? Math.round(worldX * 100) / 100 : Math.round(worldX);
+      const py = ppu > 1 ? Math.round(worldY * 100) / 100 : Math.round(worldY);
+      let nearestLabel = '';
+      let nearestDist = ppu > 1 ? 3.5 : 96;
+      for (const o of objects) {
+        if (o.tilemap || o.shape === 'camera') continue;
+        const d = Math.hypot(o.position[0] - px, o.position[1] - py);
+        if (d < nearestDist) {
+          nearestDist = d;
+          nearestLabel = o.label;
+        }
+      }
       const pin: LevelPin = {
         id: pinId,
         level: sceneDoc.id,
-        room_id: `pt_${Math.round(worldX)}_${Math.round(worldY)}`,
-        x: Math.round(worldX),
-        y: Math.round(worldY),
+        room_id: nearestLabel ? `near ${nearestLabel}` : '',
+        x: px,
+        y: py,
         elevation: 0,
         status: 'open',
         category: 'layout',
@@ -586,7 +664,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
       setSelectedPinId(pinId);
       setPinMode(false);
     },
-    [sceneDoc, ledgerApi]
+    [sceneDoc, ledgerApi, ppu, objects]
   );
 
   const filtered = useMemo(() => {
@@ -650,6 +728,21 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
         else clearSelection();
         return;
       }
+      if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+        const lowerKey = e.key.toLowerCase();
+        if (lowerKey === 'p') {
+          setPinMode((v) => !v);
+          return;
+        }
+        if (lowerKey === 'w' && sceneDoc?.editable) {
+          setPinMode(false);
+          return;
+        }
+        if (lowerKey === 'f') {
+          fitToViewportRef.current();
+          return;
+        }
+      }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedObjects.length > 0 && sceneDoc?.editable) {
         e.preventDefault();
         handleBatchDelete(selectedObjects);
@@ -665,10 +758,10 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
         handleBatchOffset(selectedObjects, [step, 0, 0]);
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
-        handleBatchOffset(selectedObjects, [0, -step, 0]);
+        handleBatchOffset(selectedObjects, [0, yUp ? step : -step, 0]);
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
-        handleBatchOffset(selectedObjects, [0, step, 0]);
+        handleBatchOffset(selectedObjects, [0, yUp ? -step : step, 0]);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -686,6 +779,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
     handleBatchDuplicate,
     handleBatchDelete,
     handleBatchOffset,
+    yUp,
   ]);
 
   const startDrag = (e: React.PointerEvent, obj: SceneObject, axis: GizmoAxis = 'xy', forceGroup?: SceneObject[]) => {
@@ -1608,15 +1702,22 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
           zoom={zoom}
           onZoomChange={setZoom}
           toolbarExtra={
-            <button
-              type="button"
-              className="ghost"
-              onClick={fitToViewport}
-              style={{ fontSize: 11, padding: '3px 7px', whiteSpace: 'nowrap' }}
-              title="Fit entire 2D scene into viewport"
-            >
-              Fit
-            </button>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              {isUnityMirror && (
+                <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-tertiary)', whiteSpace: 'nowrap' }}>
+                  Unity 2D (X, Y) · Y-up
+                </span>
+              )}
+              <button
+                type="button"
+                className="ghost"
+                onClick={fitToViewport}
+                style={{ fontSize: 11, padding: '3px 7px', whiteSpace: 'nowrap' }}
+                title="Fit entire 2D scene into viewport"
+              >
+                Fit
+              </button>
+            </div>
           }
         >
           <svg
@@ -1624,7 +1725,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
             data-testid="scene2d-svg"
             width={svgWidth}
             height={svgHeight}
-            viewBox={`0 0 ${bounds.w} ${bounds.h}`}
+            viewBox={`0 0 ${svgBoundsW} ${svgBoundsH}`}
             onPointerDown={startMarquee}
             onContextMenu={openCanvasContextMenu}
             onClick={async (e) => {
@@ -1691,13 +1792,13 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                 <pattern
                   id="scene2d-blueprint-grid"
                   patternUnits="userSpaceOnUse"
-                  x={sceneRect ? toSvgX(sceneRect.x) : 0}
-                  y={sceneRect ? toSvgY(sceneRect.y) : 0}
-                  width={Math.max(16, sceneDoc?.unitSize ?? 32)}
-                  height={Math.max(16, sceneDoc?.unitSize ?? 32)}
+                  x={sceneRect ? toSvgX(sceneRect.x) : toSvgX(0)}
+                  y={sceneRect ? (yUp ? toSvgY(sceneRect.y + sceneRect.h) : toSvgY(sceneRect.y)) : toSvgY(0)}
+                  width={Math.max(16, (sceneDoc?.unitSize ?? 32) * ppu)}
+                  height={Math.max(16, (sceneDoc?.unitSize ?? 32) * ppu)}
                 >
                   <path
-                    d={`M ${Math.max(16, sceneDoc?.unitSize ?? 32)} 0 L 0 0 0 ${Math.max(16, sceneDoc?.unitSize ?? 32)}`}
+                    d={`M ${Math.max(16, (sceneDoc?.unitSize ?? 32) * ppu)} 0 L 0 0 0 ${Math.max(16, (sceneDoc?.unitSize ?? 32) * ppu)}`}
                     fill="none"
                     stroke="rgba(244, 239, 230, 0.06)"
                     strokeWidth={1}
@@ -1711,9 +1812,9 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
               <g pointerEvents="none" data-testid="scene2d-floor-bounds">
                 <rect
                   x={toSvgX(sceneRect.x)}
-                  y={toSvgY(sceneRect.y)}
-                  width={sceneRect.w}
-                  height={sceneRect.h}
+                  y={yUp ? toSvgY(sceneRect.y + sceneRect.h) : toSvgY(sceneRect.y)}
+                  width={sceneRect.w * ppu}
+                  height={sceneRect.h * ppu}
                   fill={
                     viewMode === 'textured' && floorAssetRel
                       ? 'url(#scene2d-floor-pat)'
@@ -1730,8 +1831,8 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
               <rect
                 x={0}
                 y={0}
-                width={bounds.w}
-                height={bounds.h}
+                width={svgBoundsW}
+                height={svgBoundsH}
                 fill="url(#scene2d-floor-pat)"
                 pointerEvents="none"
               />
@@ -1739,8 +1840,8 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
               <rect
                 x={0}
                 y={0}
-                width={bounds.w}
-                height={bounds.h}
+                width={svgBoundsW}
+                height={svgBoundsH}
                 fill="url(#scene2d-blueprint-grid)"
                 pointerEvents="none"
               />
@@ -1757,17 +1858,27 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
               const sx = toSvgX(px);
               const sy = toSvgY(py);
               const kindLower = obj.kind.toLowerCase();
-              const sw = (obj.size?.[0] ?? 32) * (obj.scale[0] || 1);
-              const sh = (obj.size?.[1] ?? 32) * (obj.scale[1] || 1);
+              const defaultObjSize = ppu > 1 ? 1 : 32;
+              const sw = (obj.size?.[0] ?? defaultObjSize) * Math.abs(obj.scale[0] || 1) * ppu;
+              const sh = (obj.size?.[1] ?? defaultObjSize) * Math.abs(obj.scale[1] || 1) * ppu;
               const hasExplicitSize = Boolean(obj.size && (obj.size[0] > 0 || obj.size[1] > 0));
-              const camW =
-                obj.shape === 'camera'
-                  ? Math.max(80, Number(obj.rawObject.width ?? 960) / Math.max(0.1, Number(obj.rawObject.zoom ?? 1)))
-                  : 0;
+              const isOrthoCam =
+                obj.shape === 'camera' &&
+                (obj.rawObject.orthographic === true || typeof obj.rawObject.orthographicSize === 'number');
               const camH =
                 obj.shape === 'camera'
-                  ? Math.max(60, Number(obj.rawObject.height ?? 540) / Math.max(0.1, Number(obj.rawObject.zoom ?? 1)))
+                  ? isOrthoCam
+                    ? Math.max(40, Number(obj.rawObject.orthographicSize ?? 5) * 2 * ppu)
+                    : Math.max(60, (Number(obj.rawObject.height ?? 540) / Math.max(0.1, Number(obj.rawObject.zoom ?? 1))) * ppu)
                   : 0;
+              const camW =
+                obj.shape === 'camera'
+                  ? isOrthoCam
+                    ? Math.max(60, camH * Math.max(0.4, Math.min(4, Number(obj.rawObject.aspect ?? 16 / 9))))
+                    : Math.max(80, (Number(obj.rawObject.width ?? 960) / Math.max(0.1, Number(obj.rawObject.zoom ?? 1))) * ppu)
+                  : 0;
+              const svgRot = scene2DRotationToSvgDeg(obj.rotationDeg[2] || 0, yUp);
+              const flipScale = obj.flipX || obj.flipY ? `scale(${obj.flipX ? -1 : 1}, ${obj.flipY ? -1 : 1})` : undefined;
               const labelY =
                 obj.shape === 'camera'
                   ? -camH / 2 - 8
@@ -1778,14 +1889,99 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                 <g
                   key={obj.id}
                   data-testid={`scene2d-obj-${obj.id}`}
-                  transform={`translate(${sx}, ${sy}) rotate(${obj.rotationDeg[2] || 0})`}
+                  transform={`translate(${sx}, ${sy}) rotate(${svgRot})`}
                   onPointerDown={(e) => startDrag(e, obj)}
                   onContextMenu={(e) => openObjectContextMenu(e, obj)}
                   onMouseEnter={() => setHoveredObjId(obj.id)}
                   onMouseLeave={() => setHoveredObjId((prev) => (prev === obj.id ? null : prev))}
-                  style={{ cursor: pinMode ? 'crosshair' : obj.locked ? 'not-allowed' : 'grab' }}
+                  style={{ cursor: pinMode ? 'crosshair' : !sceneDoc?.editable ? 'pointer' : obj.locked ? 'not-allowed' : 'grab' }}
                 >
-                  {isSel && !isPrimarySel && obj.shape !== 'camera' && (
+                  {obj.tilemap && obj.tilemap.cells.length > 0 ? (
+                    <g data-testid={`scene2d-tilemap-${obj.id}`}>
+                      {(() => {
+                        const tm = obj.tilemap!;
+                        const cellW = tm.cellSize[0] * ppu;
+                        const cellH = tm.cellSize[1] * ppu;
+                        return tm.cells.map(([cx, cy, palIdx], idx) => {
+                          const cellX = cx * cellW;
+                          const cellY = yUp ? -(cy + 1) * cellH : cy * cellH;
+                          const pal = tm.palette[palIdx];
+                          if (viewMode === 'textured' && pal?.asset) {
+                            if (pal.rect) {
+                              const [rx, ry, rw, rh] = pal.rect;
+                              return (
+                                <svg
+                                  key={idx}
+                                  x={cellX}
+                                  y={cellY}
+                                  width={cellW + 0.5}
+                                  height={cellH + 0.5}
+                                  viewBox={`${rx} ${ry} ${rw} ${rh}`}
+                                  overflow="hidden"
+                                >
+                                  <image
+                                    href={assetUrl(pal.asset)}
+                                    x={0}
+                                    y={0}
+                                    width={pal.texSize?.[0]}
+                                    height={pal.texSize?.[1]}
+                                    style={{ imageRendering: 'pixelated' }}
+                                  />
+                                </svg>
+                              );
+                            }
+                            return (
+                              <image
+                                key={idx}
+                                href={assetUrl(pal.asset)}
+                                x={cellX}
+                                y={cellY}
+                                width={cellW + 0.5}
+                                height={cellH + 0.5}
+                                preserveAspectRatio="none"
+                                style={{ imageRendering: 'pixelated' }}
+                              />
+                            );
+                          }
+                          return (
+                            <rect
+                              key={idx}
+                              x={cellX}
+                              y={cellY}
+                              width={cellW}
+                              height={cellH}
+                              fill={pal?.color || obj.color || '#64748b'}
+                              fillOpacity={viewMode === 'blueprint' ? 0.22 : 0.72}
+                              stroke={isSel ? '#ffffff' : 'rgba(203, 213, 225, 0.35)'}
+                              strokeWidth={isSel ? 1.5 : 0.8}
+                            />
+                          );
+                        });
+                      })()}
+                      {isSel && (() => {
+                        const tm = obj.tilemap!;
+                        const cellW = tm.cellSize[0] * ppu;
+                        const cellH = tm.cellSize[1] * ppu;
+                        const bx = tm.origin[0] * cellW;
+                        const by = yUp ? -(tm.origin[1] + tm.rows) * cellH : tm.origin[1] * cellH;
+                        return (
+                          <rect
+                            x={bx - 2}
+                            y={by - 2}
+                            width={tm.cols * cellW + 4}
+                            height={tm.rows * cellH + 4}
+                            fill="none"
+                            stroke="var(--accent)"
+                            strokeWidth={2}
+                            strokeDasharray="6 4"
+                            rx={3}
+                            pointerEvents="none"
+                          />
+                        );
+                      })()}
+                    </g>
+                  ) : null}
+                  {!obj.tilemap && isSel && !isPrimarySel && obj.shape !== 'camera' && (
                     <rect
                       x={-Math.max(16, sw / 2) - 5}
                       y={-Math.max(16, sh / 2) - 5}
@@ -1799,7 +1995,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                       pointerEvents="none"
                     />
                   )}
-                  {obj.shape === 'camera' ? (
+                  {obj.tilemap ? null : obj.shape === 'camera' ? (
                     <>
                       <rect
                         x={-camW / 2}
@@ -1844,27 +2040,69 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                           </>
                         );
                       }
+                      if (hasImg && obj.spriteRect) {
+                        const [rx, ry, rw, rh] = obj.spriteRect;
+                        const drawW = Math.max(16, sw);
+                        const drawH = Math.max(16, sh);
+                        return (
+                          <>
+                            <g transform={flipScale}>
+                              <svg
+                                x={-drawW / 2}
+                                y={-drawH / 2}
+                                width={drawW}
+                                height={drawH}
+                                viewBox={`${rx} ${ry} ${rw} ${rh}`}
+                                overflow="hidden"
+                              >
+                                <image
+                                  href={assetUrl(obj.assetRel!)}
+                                  x={0}
+                                  y={0}
+                                  width={obj.textureSize?.[0]}
+                                  height={obj.textureSize?.[1]}
+                                  style={{ imageRendering: 'pixelated' }}
+                                />
+                              </svg>
+                            </g>
+                            {isSel && (
+                              <rect
+                                x={-drawW / 2 - 3}
+                                y={-drawH / 2 - 3}
+                                width={drawW + 6}
+                                height={drawH + 6}
+                                fill="none"
+                                stroke="#ffffff"
+                                strokeWidth={2}
+                                rx={4}
+                              />
+                            )}
+                          </>
+                        );
+                      }
                       if (hasImg && obj.spriteFrame !== undefined && obj.frameSize) {
                         const [fw, fh] = obj.frameSize;
                         const drawW = Math.max(24, sw);
                         const drawH = Math.max(24, sh);
                         return (
                           <>
-                            <svg
-                              x={-drawW / 2}
-                              y={-drawH / 2}
-                              width={drawW}
-                              height={drawH}
-                              viewBox={`${obj.spriteFrame * fw} 0 ${fw} ${fh}`}
-                              overflow="hidden"
-                            >
-                              <image
-                                href={assetUrl(obj.assetRel!)}
-                                x={0}
-                                y={0}
-                                style={{ imageRendering: 'pixelated' }}
-                              />
-                            </svg>
+                            <g transform={flipScale}>
+                              <svg
+                                x={-drawW / 2}
+                                y={-drawH / 2}
+                                width={drawW}
+                                height={drawH}
+                                viewBox={`${obj.spriteFrame * fw} 0 ${fw} ${fh}`}
+                                overflow="hidden"
+                              >
+                                <image
+                                  href={assetUrl(obj.assetRel!)}
+                                  x={0}
+                                  y={0}
+                                  style={{ imageRendering: 'pixelated' }}
+                                />
+                              </svg>
+                            </g>
                             {isSel && (
                               <rect
                                 x={-drawW / 2 - 3}
@@ -1883,14 +2121,16 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                       if (hasImg) {
                         return (
                           <>
-                            <image
-                              href={assetUrl(obj.assetRel!)}
-                              x={-sw / 2}
-                              y={-sh / 2}
-                              width={sw}
-                              height={sh}
-                              style={{ imageRendering: 'pixelated' }}
-                            />
+                            <g transform={flipScale}>
+                              <image
+                                href={assetUrl(obj.assetRel!)}
+                                x={-sw / 2}
+                                y={-sh / 2}
+                                width={sw}
+                                height={sh}
+                                style={{ imageRendering: 'pixelated' }}
+                              />
+                            </g>
                             {isSel && (
                               <rect
                                 x={-sw / 2 - 3}
@@ -2003,7 +2243,9 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                     (kindLower === 'building' ||
                       kindLower === 'wall' ||
                       kindLower === 'structure' ||
+                      kindLower === 'architecture' ||
                       kindLower === 'portal' ||
+                      kindLower === 'trigger' ||
                       kindLower === 'prop' ||
                       kindLower === 'interactable') ? (
                     <>
@@ -2016,7 +2258,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                         fillOpacity={0.14}
                         stroke={isSel ? '#ffffff' : obj.color}
                         strokeWidth={isSel ? 2.2 : 1.5}
-                        strokeDasharray={kindLower === 'portal' ? '5 3' : undefined}
+                        strokeDasharray={kindLower === 'portal' || kindLower === 'trigger' ? '5 3' : undefined}
                         rx={3}
                       />
                       <circle r={3} fill={obj.color} />
@@ -2028,6 +2270,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                     </>
                   )}
                   {(() => {
+                    if (obj.tilemap) return null;
                     const isHov = hoveredObjId === obj.id;
                     const showLabel =
                       labelMode === 'all' ||
@@ -2125,9 +2368,9 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
               <rect
                 data-testid="scene2d-marquee"
                 x={toSvgX(Math.min(marquee.x1, marquee.x2))}
-                y={toSvgY(Math.min(marquee.y1, marquee.y2))}
-                width={Math.abs(marquee.x2 - marquee.x1)}
-                height={Math.abs(marquee.y2 - marquee.y1)}
+                y={yUp ? toSvgY(Math.max(marquee.y1, marquee.y2)) : toSvgY(Math.min(marquee.y1, marquee.y2))}
+                width={Math.abs(marquee.x2 - marquee.x1) * ppu}
+                height={Math.abs(marquee.y2 - marquee.y1) * ppu}
                 fill="var(--accent-soft)"
                 stroke="var(--accent)"
                 strokeWidth={1.5}
@@ -2150,7 +2393,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                 <Gizmo2D
                   x={toSvgX(gx)}
                   y={toSvgY(gy)}
-                  yUp={false}
+                  yUp={yUp}
                   size={44}
                   activeAxis={activeDrag ? activeDrag.axis : null}
                   coordLabel={
@@ -2218,8 +2461,116 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
         note: '',
         updated_at: '',
       };
+      const hasUnityMeta = Boolean(
+        selectedObject.hierarchyPath ||
+          selectedObject.prefabPath ||
+          selectedObject.tag ||
+          selectedObject.layer ||
+          selectedObject.components?.length
+      );
+      const excludeKeys =
+        hasUnityMeta || selectedObject.tilemap || selectedObject.spriteRect
+          ? new Set([
+              'hierarchyPath',
+              'hierarchy_path',
+              'prefabPath',
+              'prefab_path',
+              'tag',
+              'layer',
+              'components',
+              'tilemap',
+              'spriteRect',
+              'textureSize',
+            ])
+          : undefined;
+      const verdictSection = (
+        <Disclosure title="Review Verdict & Notes for Agent" defaultOpen={!sceneDoc.editable}>
+          <VerdictPanel
+            title={selectedObject.label}
+            subtitle={isUnityMirror ? 'Agent handoff note (includes Unity hierarchy & XY)' : 'Optional agent handoff note'}
+            modality="level_entity"
+            showTargetTier={false}
+            status={rev.status}
+            tags={rev.tags}
+            note={rev.note}
+            onChange={(patch) => void ledgerApi.setLevelEntityVerdict({ key: revKey, ...patch })}
+          />
+        </Disclosure>
+      );
       return (
         <div style={{ display: 'flex', flexDirection: 'column' }}>
+          {hasUnityMeta && (
+            <div
+              data-testid="scene-unity-object-meta"
+              style={{
+                padding: '10px 14px',
+                borderBottom: '1px solid var(--border-subtle)',
+                background: 'var(--bg-elevated)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                fontSize: 11.5,
+              }}
+            >
+              {selectedObject.hierarchyPath && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                  <span className="mono" style={{ fontSize: 11, color: 'var(--text-primary)', wordBreak: 'break-all' }}>
+                    {selectedObject.hierarchyPath}
+                  </span>
+                  <button
+                    type="button"
+                    className="ghost"
+                    style={{ fontSize: 10.5, padding: '2px 6px', flexShrink: 0 }}
+                    onClick={() => {
+                      void copyClipboardText(selectedObject.hierarchyPath || '');
+                      setStatusMsg('Copied Unity hierarchy path');
+                      window.setTimeout(() => setStatusMsg(''), 1800);
+                    }}
+                  >
+                    Copy
+                  </button>
+                </div>
+              )}
+              {selectedObject.prefabPath && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ color: 'var(--text-muted)' }}>Prefab</span>
+                  <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {selectedObject.prefabPath}
+                  </span>
+                </div>
+              )}
+              {(selectedObject.tag || selectedObject.layer) && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ color: 'var(--text-muted)' }}>Tag / Layer</span>
+                  <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
+                    {[selectedObject.tag, selectedObject.layer].filter(Boolean).join(' · ')}
+                  </span>
+                </div>
+              )}
+              {selectedObject.tilemap && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ color: 'var(--text-muted)' }}>Tilemap</span>
+                  <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
+                    {selectedObject.tilemap.cols}×{selectedObject.tilemap.rows} ({selectedObject.tilemap.cells.length} tiles)
+                  </span>
+                </div>
+              )}
+              {selectedObject.components && selectedObject.components.length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
+                  {selectedObject.components.map((comp) => (
+                    <span key={comp} className="pill pill-unreviewed mono" style={{ fontSize: 10, padding: '1px 6px' }}>
+                      {comp}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {!sceneDoc.editable && (
+            <div style={{ padding: '0 14px 10px', borderBottom: '1px solid var(--border-subtle)' }}>
+              {verdictSection}
+            </div>
+          )}
           <ObjectPropertyEditor
             title={selectedObject.label}
             subtitle={`${selectedObject.kind} · ${fileRel}`}
@@ -2229,7 +2580,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
             position={[selectedObject.position[0], selectedObject.position[1]]}
             rotationDeg={[selectedObject.rotationDeg[2]]}
             scale={[selectedObject.scale[0], selectedObject.scale[1]]}
-            basicProps={extractBasicProperties(selectedObject.rawObject)}
+            basicProps={extractBasicProperties(selectedObject.rawObject, excludeKeys)}
             rawObject={selectedObject.rawObject}
             fieldContext={fieldContext}
             draftData={rawDoc}
@@ -2248,17 +2599,11 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
             onDuplicate={() => handleDuplicate(selectedObject)}
             onDelete={() => handleDelete(selectedObject)}
           />
-          <Disclosure title="Review Verdict & Notes for Agent" defaultOpen={!sceneDoc.editable}>
-            <VerdictPanel
-              title={selectedObject.label}
-              modality="level_entity"
-              showTargetTier={false}
-              status={rev.status}
-              tags={rev.tags}
-              note={rev.note}
-              onChange={(patch) => void ledgerApi.setLevelEntityVerdict({ key: revKey, ...patch })}
-            />
-          </Disclosure>
+          {sceneDoc.editable && (
+            <div style={{ padding: '0 14px 12px' }}>
+              {verdictSection}
+            </div>
+          )}
         </div>
       );
     }
@@ -2270,10 +2615,32 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
             {copiedPrompt ? 'Copied!' : 'Setup Prompt'}
           </button>
         </div>
-        <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-          Drag objects on the canvas, <strong>Shift+Drag</strong> to box-select, <strong>Shift/Cmd+Click</strong> in the list to multi-select, or right-click anywhere for actions. Save writes straight back to{' '}
-          <span className="mono">{fileRel}</span>.
-        </p>
+        {sceneDoc && !sceneDoc.editable ? (
+          <>
+            <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+              This 2D scene is a <strong>read-only mirror</strong>
+              {isUnityMirror ? ' exported from Unity' : ''}. Click any object to inspect its hierarchy path and{' '}
+              {isUnityMirror ? 'Unity-native (X, Y) coordinates' : 'properties'}, or press <strong>+ Pin (P)</strong> to leave spatial feedback for your coding agent.
+            </p>
+            <div>
+              <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, marginBottom: 4 }}>
+                General Scene Notes for Agent
+              </label>
+              <textarea
+                rows={4}
+                style={{ width: '100%', boxSizing: 'border-box' }}
+                value={ledgerApi.ledger.level_general_feedback?.[sceneDoc.id] || ''}
+                onChange={(e) => void ledgerApi.setLevelGeneralFeedback(sceneDoc.id, e.target.value)}
+                placeholder="Overall notes on platform spacing, camera framing, tilemap readability, or trigger placement…"
+              />
+            </div>
+          </>
+        ) : (
+          <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+            Drag objects on the canvas, <strong>Shift+Drag</strong> to box-select, <strong>Shift/Cmd+Click</strong> in the list to multi-select, or right-click anywhere for actions. Save writes straight back to{' '}
+            <span className="mono">{fileRel}</span>.
+          </p>
+        )}
       </div>
     );
   })();

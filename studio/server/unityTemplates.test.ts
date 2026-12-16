@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   buildMiseBridgeCs,
+  buildMiseLogStreamCs,
   buildMiseSceneSyncCs,
   buildMiseTuningSyncCs,
   scaffoldUnityScripts,
@@ -42,7 +43,7 @@ describe('unity bridge & tuning sync templates', () => {
     assert.ok(src.includes('ExportSingleAsset'));
   });
 
-  it('generates MiseSceneSync.cs for 1-way read-only Unity World Mirror snapshots', () => {
+  it('generates MiseSceneSync.cs for 1-way read-only Unity World Mirror snapshots (2D & 3D, zero-dep reflection)', () => {
     const src = buildMiseSceneSyncCs('Assets/StreamingAssets');
     assert.ok(src.includes('Assets/StreamingAssets/Scenes'));
     assert.ok(src.includes('EditorSceneManager.sceneSaved'));
@@ -50,8 +51,28 @@ describe('unity bridge & tuning sync templates', () => {
     assert.ok(src.includes('\\"readOnly\\": true'));
     assert.ok(src.includes('\\"coordinateSystem\\": \\"left-handed\\"'));
     assert.ok(src.includes('\\"engine\\": \\"unity\\"'));
+    assert.ok(src.includes('\\"yAxis\\": \\"up\\"'));
+    assert.ok(src.includes('\\"pixelsPerUnit\\": 64'));
+    assert.ok(src.includes('UnityEngine.Collider2D, UnityEngine.Physics2DModule'));
+    assert.ok(src.includes('UnityEngine.Tilemaps.Tilemap, UnityEngine.TilemapModule'));
+    assert.ok(src.includes('ResolveSpriteAssetRel'));
+    assert.ok(src.includes('SerializeTilemapPayload'));
+    assert.ok(src.includes('orthographicSize'));
+    assert.ok(!src.includes('using UnityEngine.Tilemaps;'), 'must stay zero-dep for 3D projects without Tilemap module');
     assert.ok(src.includes('PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot'));
     assert.ok(src.includes('CultureInfo.InvariantCulture'));
+  });
+
+  it('generates MiseLogStream.cs for batched zero-setup Unity Editor, Play Mode & Compiler log streaming', () => {
+    const src = buildMiseLogStreamCs('driftline', 4174);
+    assert.ok(src.includes('[InitializeOnLoad]'));
+    assert.ok(src.includes('Application.logMessageReceivedThreaded'));
+    assert.ok(src.includes('CompilationPipeline.assemblyCompilationFinished'));
+    assert.ok(src.includes('http://127.0.0.1:4174/api/game/logs/ingest'));
+    assert.ok(src.includes('X-Mise-Project'));
+    assert.ok(src.includes('\\"stream\\":\\"unity\\"'));
+    assert.ok(src.includes('Mise Maker/Stream Logs to Studio'));
+    assert.ok(src.includes('Mise Maker/Stream Info Logs'));
   });
 
   it('scaffolds Unity scripts non-destructively by default and supports explicit overwrite', () => {
@@ -69,6 +90,7 @@ describe('unity bridge & tuning sync templates', () => {
         'Assets/MiseMaker/MiseBridge.cs',
         'Assets/MiseMaker/Editor/MiseTuningSync.cs',
         'Assets/MiseMaker/Editor/MiseSceneSync.cs',
+        'Assets/MiseMaker/Editor/MiseLogStream.cs',
       ]);
       assert.deepEqual(first.skipped, []);
 
@@ -89,6 +111,7 @@ describe('unity bridge & tuning sync templates', () => {
         'Assets/MiseMaker/MiseBridge.cs',
         'Assets/MiseMaker/Editor/MiseTuningSync.cs',
         'Assets/MiseMaker/Editor/MiseSceneSync.cs',
+        'Assets/MiseMaker/Editor/MiseLogStream.cs',
       ]);
       assert.equal(fs.readFileSync(bridgePath, 'utf-8'), '// user-customized bridge\n');
 
@@ -99,6 +122,7 @@ describe('unity bridge & tuning sync templates', () => {
         apiPort: 4174,
         bridge: true,
         tuningSync: false,
+        logStream: false,
         overwrite: true,
       });
       assert.deepEqual(third.created, ['Assets/MiseMaker/MiseBridge.cs']);

@@ -46,7 +46,7 @@ Drop `Assets/MiseMaker/MiseBridge.cs` onto a persistent bootstrap `GameObject` (
 - **`\` (Backslash):** Silent playtest screenshot + active scene, camera, and player coordinates → `POST http://127.0.0.1:4174/api/captures/ingest`
 - **`F10`:** Pause (`Time.timeScale = 0`) + screenshot capture
 - **Live Play Mode Heartbeat & Remote `Snap Now`:** Heartbeats `POST /api/game/live-state` every `1.2s` (`capabilities: ["snap_capture"]`) so Mise Maker's top bar shows **`● Unity Editor · Live`** and Studio's **Snap Now** / MCP `capture_snap` trigger Unity captures remotely (zero C# SSE boilerplate)
-- **Console Error Forwarding:** Streams Unity `Error` / `Exception` logs to Mise Maker's Game Output log drawer (`POST /api/game/logs/ingest`) so your coding agent sees exceptions via MCP `game_control({ action: "logs" })`
+- **Console Error & Log Streaming:** `Assets/MiseMaker/Editor/MiseLogStream.cs` (`[InitializeOnLoad]`) streams Unity Editor, Play Mode, and C# compiler logs live to Mise Maker's **Logs** drawer (`stream="unity"`, with level filters & `(×N)` burst collapsing) and MCP `game_control({ action: "logs", stream: "unity" })` — zero GameObject setup required. `MiseBridge.cs` handles batched log forwarding in standalone Development Builds (`#if !UNITY_EDITOR`).
 - **Frame-Time Telemetry:** Batches unscaled frame timings every ~1s → `POST /api/perf/ingest` for live **Performance** monitoring
 
 *(Tip: You can scaffold this file automatically with one click from **Create New Game → Unity** or **Captures → Scaffold `MiseBridge.cs`**.)*
@@ -192,13 +192,13 @@ namespace MiseMaker
 
 ---
 
-## 4. Tier 2 — Read-Only 3D World Mirror (`MiseSceneSync.cs`) & Two-Way Tuning (`MiseTuningSync.cs`)
+## 4. Tier 2 — Read-Only 2D & 3D World Mirror (`MiseSceneSync.cs`) & Two-Way Tuning (`MiseTuningSync.cs`)
 
 ### 1-Way Read-Only Unity World Mirror (`Assets/MiseMaker/Editor/MiseSceneSync.cs`)
 Rather than parsing fragile `.unity` YAML outside Unity, `MiseSceneSync.cs` hooks `EditorSceneManager.sceneSaved` (plus **Mise Maker → Export Scene Snapshot**) and exports a lightweight JSON snapshot to `Assets/StreamingAssets/Scenes/<SceneName>.scene.json` with:
-- `"readOnly": true`, `"engine": "unity"`, `"coordinateSystem": "left-handed"`, and `"sourceScene": "Assets/Scenes/..."`.
-- Per-object Unity `hierarchyPath`, `prefabPath`, `tag`, `layer`, `components`, world bounds, and `.glb`/`.fbx`/`.obj` model references.
-- **World & Scene** opens Unity snapshots in a dedicated **Read-Only Unity Mirror** mode (hiding edit gizmos/save controls, displaying a clear read-only banner with `Open Unity ↗`, and keeping Inspector coordinates and **3D Spatial Pins** in exact Unity `(X, Y, Z)` so coding agents receive unambiguous GameObject paths and Unity coordinates via MCP `review_get_queue`).
+- `"readOnly": true`, `"engine": "unity"`, `"coordinateSystem": "left-handed"`, and `"sourceScene": "Assets/Scenes/..."` (plus `"dimension": "2d"`, `"yAxis": "up"`, and `"pixelsPerUnit": 64` for orthographic/sprite/tilemap 2D scenes).
+- Per-object Unity `hierarchyPath`, `prefabPath`, `tag`, `layer`, `components`, world bounds, `.glb`/`.fbx`/`.obj` 3D models, `SpriteRenderer` textures/sliced `spriteRect`/`flipX`/`sortingOrder`, `Collider2D` triggers, orthographic camera bounds, and compact `Tilemap` layers. Uses reflection for optional `Physics`, `Physics2D`, and `Tilemap` modules so one script compiles cleanly in any Unity project.
+- **World & Scene** opens Unity snapshots in a dedicated **Read-Only Unity Mirror** mode (hiding edit gizmos/save controls, displaying a clear read-only banner with `Open in Unity ↗`, and keeping Inspector coordinates and **Spatial Pins** in exact Unity-native coordinates so coding agents receive unambiguous GameObject paths and Unity coordinates via MCP `review_get_queue`).
 - Scaffold `MiseSceneSync.cs` with one click from **World & Scene → Scaffold `MiseSceneSync.cs`** or `POST /api/unity/scaffold-bridge` (`{ "sceneSync": true }`).
 
 ### Two-Way ScriptableObject ↔ JSON Mirroring (`MiseTuningSync.cs`)

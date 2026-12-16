@@ -163,7 +163,32 @@ import {
 
 const apiPort = getApiPort();
 let ctx: ResolvedStudioContext | null = tryLoadStudioContext();
-let gameProc: GameProcessManager | null = ctx ? new GameProcessManager(ctx) : null;
+const gameLogSseClients = new Set<http.ServerResponse>();
+function broadcastGameLogUpdate(summary: { errorCount: number; warnCount: number; lastId: number }) {
+  const payload = `data: ${JSON.stringify({ type: 'logs_updated', ...summary, ts: Date.now() })}\n\n`;
+  for (const client of Array.from(gameLogSseClients)) {
+    try {
+      client.write(payload);
+    } catch {
+      gameLogSseClients.delete(client);
+    }
+  }
+  // Multiplex onto existing /api/ledger/events SSE stream so browsers never hit HTTP/1.1 6-socket limits
+  for (const client of Array.from(ledgerSseClients)) {
+    try {
+      client.write(payload);
+    } catch {
+      ledgerSseClients.delete(client);
+    }
+  }
+}
+function createGameProcess(nextCtx: ResolvedStudioContext): GameProcessManager {
+  return new GameProcessManager(nextCtx, {
+    onLogsChanged: (summary) => broadcastGameLogUpdate(summary),
+  });
+}
+
+let gameProc: GameProcessManager | null = ctx ? createGameProcess(ctx) : null;
 const captureWatcher = new CaptureWatcher(ctx);
 const externalCaptureWatcher = new ExternalCaptureFolderWatcher(ctx, {
   onIngested: (targetCtx, ingested) => {
@@ -575,7 +600,7 @@ async function switchActiveProject(
     const nextCtx = loadStudioContextForDir(targetGameDir, apiPort);
     if (gameProc) await gameProc.stop();
     ctx = nextCtx;
-    gameProc = new GameProcessManager(nextCtx);
+    gameProc = createGameProcess(nextCtx);
     captureWatcher.rebind(nextCtx);
     externalCaptureWatcher.rebind(nextCtx);
     customTabsWatcher.rebind(nextCtx);
@@ -1794,13 +1819,37 @@ const server = http.createServer(async (req, res) => {
     }
 
     // Managed Game Process (Play / Stop / Restart / Live Logs) & Change Tracker
+    if (method === 'GET' && pathname === '/api/game/logs/events') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache',
+        Connection: 'keep-alive',
+        'Access-Control-Allow-Origin': '*',
+      });
+      res.write(
+        `data: ${JSON.stringify({
+          type: 'connected',
+          project: activeCtx.config.project,
+          ts: Date.now(),
+        })}\n\n`
+      );
+      gameLogSseClients.add(res);
+      req.on('close', () => {
+        gameLogSseClients.delete(res);
+      });
+      return;
+    }
     if (method === 'GET' && pathname === '/api/game/status') {
       const since = Number(url.searchParams.get('since') || 0);
       const rawLevel = url.searchParams.get('level');
       const rawStream = url.searchParams.get('stream');
       const level = rawLevel === 'info' || rawLevel === 'warn' || rawLevel === 'error' ? rawLevel : undefined;
       const stream =
-        rawStream === 'stdout' || rawStream === 'stderr' || rawStream === 'system' || rawStream === 'browser'
+        rawStream === 'stdout' ||
+        rawStream === 'stderr' ||
+        rawStream === 'system' ||
+        rawStream === 'browser' ||
+        rawStream === 'unity'
           ? rawStream
           : undefined;
       return sendJson(res, 200, gameProc!.getStatus(since, { level, stream }));
@@ -1808,12 +1857,22 @@ const server = http.createServer(async (req, res) => {
     if (method === 'POST' && pathname === '/api/game/logs/ingest') {
       applyLocalhostCors(req, res);
       const body = await readJsonBody(req);
+      const projectHeader = String(req.headers['x-mise-project'] || body.project || '').trim();
+      if (projectHeader && projectHeader !== activeCtx.config.project) {
+        return sendJson(res, 200, {
+          ok: true,
+          ignored: true,
+          reason: 'project_mismatch',
+          accepted: 0,
+          errorCount: gameProc!.getStatus().errorCount,
+        });
+      }
       const entries = Array.isArray(body.entries)
         ? body.entries
         : typeof body.message === 'string'
           ? [body]
           : [];
-      const result = gameProc!.pushBrowserLogs(entries);
+      const result = gameProc!.pushIngestedLogs(entries);
       return sendJson(res, 200, { ok: true, ...result });
     }
     if (method === 'POST' && pathname === '/api/game/start') {
@@ -2224,13 +2283,14 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, connected: true, commands, snapshot: buildLiveBridgeSnapshot() });
     }
 
-    // Unity 1-Click Non-Destructive Bridge, Tuning Sync & Scene Mirror Scaffolding
+    // Unity 1-Click Non-Destructive Bridge, Tuning Sync, Scene Mirror & Log Stream Scaffolding
     if (method === 'POST' && pathname === '/api/unity/scaffold-bridge') {
       const body = await readJsonBody(req);
       const resPayload = scaffoldUnityScriptsForContext(activeCtx, {
         bridge: body.bridge !== false,
         tuningSync: Boolean(body.tuningSync),
         sceneSync: Boolean(body.sceneSync),
+        logStream: body.logStream !== undefined ? Boolean(body.logStream) : body.bridge !== false,
         overwrite: Boolean(body.overwrite),
       });
       if (resPayload.created.length > 0) {

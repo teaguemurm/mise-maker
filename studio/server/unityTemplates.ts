@@ -46,21 +46,34 @@ namespace MiseMaker
         [Tooltip("Caps capture width to keep Retina/4K captures fast and lightweight (0 = native).")]
         public int maxCaptureWidth = 1920;
 
+        [Header("Standalone Log Streaming")]
+        [Tooltip("Forward Debug.Log info lines in standalone Development Builds (Editor logs are streamed by MiseLogStream.cs).")]
+        public bool streamInfoLogs = false;
+
         private readonly List<float> _frameBatch = new List<float>(90);
         private float _perfFlushTimer;
         private float _heartbeatTimer = 1.2f;
         private bool _heartbeatInFlight;
         private bool _capturing;
+#if !UNITY_EDITOR
+        private readonly List<string> _logBatch = new List<string>(32);
+        private readonly object _logLock = new object();
+        private float _logFlushTimer;
+#endif
 
         private void Awake()
         {
             DontDestroyOnLoad(gameObject);
-            Application.logMessageReceived += HandleUnityLog;
+#if !UNITY_EDITOR
+            Application.logMessageReceivedThreaded += HandleUnityLog;
+#endif
         }
 
         private void OnDestroy()
         {
-            Application.logMessageReceived -= HandleUnityLog;
+#if !UNITY_EDITOR
+            Application.logMessageReceivedThreaded -= HandleUnityLog;
+#endif
         }
 
         private void OnApplicationQuit()
@@ -125,6 +138,15 @@ namespace MiseMaker
                 _heartbeatTimer = 0f;
                 StartCoroutine(SendHeartbeat());
             }
+
+#if !UNITY_EDITOR
+            _logFlushTimer += Time.unscaledDeltaTime;
+            if (_logFlushTimer >= 0.5f)
+            {
+                _logFlushTimer = 0f;
+                FlushLogBatch();
+            }
+#endif
         }
 
         private static string GetSafeSceneName()
@@ -316,21 +338,54 @@ namespace MiseMaker
 
         private void HandleUnityLog(string condition, string stackTrace, LogType type)
         {
-            if (type != LogType.Error && type != LogType.Exception && type != LogType.Assert) return;
-            string json = "{\\"entries\\":[{\\"level\\":\\"error\\",\\"source\\":\\"unity\\","
+#if !UNITY_EDITOR
+            string level;
+            if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert) level = "error";
+            else if (type == LogType.Warning) level = "warn";
+            else if (streamInfoLogs) level = "info";
+            else return;
+
+            string entryJson = "{\\"stream\\":\\"unity\\",\\"level\\":\\"" + level + "\\",\\"source\\":\\"unity-play\\","
                 + $"\\"message\\":\\"{Escape(condition)}\\","
                 + $"\\"stack\\":\\"{Escape(stackTrace)}\\""
-                + "}]}";
-            StartCoroutine(PostJson($"{sidecarUrl}/api/game/logs/ingest", json));
+                + "}";
+            lock (_logLock)
+            {
+                if (_logBatch.Count < 80) _logBatch.Add(entryJson);
+            }
+#endif
         }
 
-        private static IEnumerator PostJson(string url, string json)
+#if !UNITY_EDITOR
+        private void FlushLogBatch()
+        {
+            List<string> batch = null;
+            lock (_logLock)
+            {
+                if (_logBatch.Count == 0) return;
+                batch = new List<string>(_logBatch);
+                _logBatch.Clear();
+            }
+            var sb = new StringBuilder(batch.Count * 200 + 64);
+            sb.Append("{\\"project\\":\\"").Append(Escape(projectSlug)).Append("\\",\\"entries\\":[");
+            for (int i = 0; i < batch.Count; i++)
+            {
+                if (i > 0) sb.Append(',');
+                sb.Append(batch[i]);
+            }
+            sb.Append("]}");
+            StartCoroutine(PostJson($"{sidecarUrl}/api/game/logs/ingest", sb.ToString()));
+        }
+#endif
+
+        private IEnumerator PostJson(string url, string json)
         {
             using var req = new UnityWebRequest(url, "POST");
             byte[] body = Encoding.UTF8.GetBytes(json);
             req.uploadHandler = new UploadHandlerRaw(body);
             req.downloadHandler = new DownloadHandlerBuffer();
             req.SetRequestHeader("Content-Type", "application/json");
+            req.SetRequestHeader("X-Mise-Project", projectSlug);
             req.timeout = 4;
             yield return req.SendWebRequest();
         }
@@ -543,6 +598,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Text;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -552,16 +608,53 @@ using UnityEngine.SceneManagement;
 namespace MiseMaker.Editor
 {
     /// <summary>
-    /// 1-Way Unity Scene -> Mise Maker Read-Only World Mirror exporter.
+    /// 1-Way Unity Scene -> Mise Maker Read-Only World Mirror exporter (2D & 3D).
     /// Automatically refreshes ${cleanDir}/Scenes/<SceneName>.scene.json whenever you save a scene in Unity
     /// (or run Mise Maker -> Export Scene Snapshot).
-    /// Keeps all transforms in Unity-native left-handed (X, Y, Z) so Inspector readouts,
-    /// 3D Spatial Pins, and MCP agent prompts match Unity 1:1.
+    /// Uses reflection for optional Physics/Physics2D/Tilemap modules so one universal script compiles
+    /// cleanly in pure 2D, pure 3D, and hybrid Unity projects.
+    /// Keeps all transforms in Unity-native coordinates (left-handed Y-up) so Inspector readouts,
+    /// Spatial Pins, and MCP agent prompts match Unity 1:1.
     /// </summary>
     [InitializeOnLoad]
     public static class MiseSceneSync
     {
         internal const string OutputFolder = "${cleanDir}/Scenes";
+
+        private static readonly Type Collider3DType = Type.GetType("UnityEngine.Collider, UnityEngine.PhysicsModule");
+        private static readonly PropertyInfo Collider3DBoundsProp = Collider3DType?.GetProperty("bounds");
+        private static readonly PropertyInfo Collider3DIsTriggerProp = Collider3DType?.GetProperty("isTrigger");
+
+        private static readonly Type Collider2DType = Type.GetType("UnityEngine.Collider2D, UnityEngine.Physics2DModule");
+        private static readonly PropertyInfo Collider2DBoundsProp = Collider2DType?.GetProperty("bounds");
+        private static readonly PropertyInfo Collider2DIsTriggerProp = Collider2DType?.GetProperty("isTrigger");
+
+        private static readonly Type TilemapType = Type.GetType("UnityEngine.Tilemaps.Tilemap, UnityEngine.TilemapModule");
+        private static readonly PropertyInfo TilemapCellBoundsProp = TilemapType?.GetProperty("cellBounds");
+        private static readonly PropertyInfo TilemapLayoutGridProp = TilemapType?.GetProperty("layoutGrid");
+        private static readonly MethodInfo TilemapCompressBoundsMethod = FindNonGenericMethod(TilemapType, "CompressBounds");
+        private static readonly MethodInfo TilemapGetSpriteMethod = FindNonGenericMethod(TilemapType, "GetSprite", typeof(Vector3Int));
+        private static readonly MethodInfo TilemapGetTileMethod = FindNonGenericMethod(TilemapType, "GetTile", typeof(Vector3Int));
+
+        private static readonly Type TilemapRendererType = Type.GetType("UnityEngine.Tilemaps.TilemapRenderer, UnityEngine.TilemapModule");
+
+        private static MethodInfo FindNonGenericMethod(Type type, string name, params Type[] paramTypes)
+        {
+            if (type == null) return null;
+            foreach (var m in type.GetMethods(BindingFlags.Public | BindingFlags.Instance))
+            {
+                if (m.IsGenericMethod || m.Name != name) continue;
+                var ps = m.GetParameters();
+                if (ps.Length != paramTypes.Length) continue;
+                bool match = true;
+                for (int i = 0; i < ps.Length; i++)
+                {
+                    if (ps[i].ParameterType != paramTypes[i]) { match = false; break; }
+                }
+                if (match) return m;
+            }
+            return null;
+        }
 
         static MiseSceneSync()
         {
@@ -633,16 +726,17 @@ namespace MiseMaker.Editor
             var roots = scene.GetRootGameObjects();
             var exportedObjects = new List<string>(64);
             var usedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            int spriteCount = 0;
+            int spriteOrTilemapCount = 0;
             int meshCount = 0;
             Camera mainCam = null;
 
             foreach (var root in roots)
             {
-                CollectRecursive(root, exportedObjects, usedIds, ref spriteCount, ref meshCount, ref mainCam);
+                CollectRecursive(root, exportedObjects, usedIds, ref spriteOrTilemapCount, ref meshCount, ref mainCam);
             }
 
-            bool is2D = mainCam != null && mainCam.orthographic && spriteCount > 0 && meshCount == 0;
+            bool is2D = (mainCam != null && mainCam.orthographic && spriteOrTilemapCount > 0 && meshCount == 0)
+                || (spriteOrTilemapCount > 0 && meshCount == 0);
             string sceneName = string.IsNullOrWhiteSpace(scene.name) ? "Untitled" : scene.name;
             string sceneId = SanitizeId(sceneName);
             string sourcePath = string.IsNullOrWhiteSpace(scene.path) ? $"Assets/Scenes/{sceneName}.unity" : scene.path.Replace("\\\\", "/");
@@ -655,6 +749,11 @@ namespace MiseMaker.Editor
             sb.AppendLine("  \\"engine\\": \\"unity\\",");
             sb.AppendLine("  \\"readOnly\\": true,");
             sb.AppendLine("  \\"coordinateSystem\\": \\"left-handed\\",");
+            if (is2D)
+            {
+                sb.AppendLine("  \\"yAxis\\": \\"up\\",");
+                sb.AppendLine("  \\"pixelsPerUnit\\": 64,");
+            }
             sb.AppendLine("  \\"unitSize\\": 1,");
             sb.AppendLine("  \\"rotationUnit\\": \\"deg\\",");
             sb.AppendLine($"  \\"sourceScene\\": \\"{Escape(sourcePath)}\\",");
@@ -677,53 +776,87 @@ namespace MiseMaker.Editor
 
             if (!quiet)
             {
-                Debug.Log($"[MiseMaker] Exported Unity scene mirror ({exportedObjects.Count} objects) -> {filePath}");
+                Debug.Log($"[MiseMaker] Exported Unity {(is2D ? "2D" : "3D")} scene mirror ({exportedObjects.Count} objects) -> {filePath}");
             }
             return filePath;
+        }
+
+        private static bool HasTag(GameObject go, string expected)
+        {
+            return go != null && string.Equals(go.tag, expected, StringComparison.OrdinalIgnoreCase);
         }
 
         private static void CollectRecursive(
             GameObject go,
             List<string> outObjects,
             HashSet<string> usedIds,
-            ref int spriteCount,
+            ref int spriteOrTilemapCount,
             ref int meshCount,
             ref Camera mainCam)
         {
             if (go == null || !go.activeInHierarchy) return;
             if ((go.hideFlags & HideFlags.HideInHierarchy) != 0) return;
-            if (go.CompareTag("EditorOnly")) return;
+            if (HasTag(go, "EditorOnly")) return;
 
             var cam = go.GetComponent<Camera>();
             var lightComp = go.GetComponent<Light>();
             var renderer = go.GetComponent<Renderer>();
             var spriteRenderer = go.GetComponent<SpriteRenderer>();
-            var collider = go.GetComponent<Collider>();
             var meshFilter = go.GetComponent<MeshFilter>();
+            Component collider3D = Collider3DType != null ? go.GetComponent(Collider3DType) : null;
+            Component collider2D = Collider2DType != null ? go.GetComponent(Collider2DType) : null;
+            Component tilemapComp = TilemapType != null ? go.GetComponent(TilemapType) : null;
+            bool isTilemapRenderer = renderer != null && TilemapRendererType != null && TilemapRendererType.IsInstanceOfType(renderer);
 
-            if (cam != null && (mainCam == null || go.CompareTag("MainCamera"))) mainCam = cam;
-            if (spriteRenderer != null) spriteCount++;
-            else if (renderer != null) meshCount++;
+            if (cam != null && (mainCam == null || HasTag(go, "MainCamera"))) mainCam = cam;
+            if (spriteRenderer != null || tilemapComp != null || isTilemapRenderer) spriteOrTilemapCount++;
+            else if (renderer is MeshRenderer || renderer is SkinnedMeshRenderer) meshCount++;
 
             bool isSignificant =
                 cam != null ||
                 lightComp != null ||
                 renderer != null ||
-                collider != null ||
-                go.CompareTag("Player") ||
-                go.CompareTag("Enemy") ||
-                go.CompareTag("Respawn");
+                tilemapComp != null ||
+                collider3D != null ||
+                collider2D != null ||
+                HasTag(go, "Player") ||
+                HasTag(go, "Enemy") ||
+                HasTag(go, "Respawn");
 
             if (isSignificant)
             {
-                outObjects.Add(SerializeObject(go, cam, lightComp, renderer, collider, meshFilter, usedIds));
+                outObjects.Add(SerializeObject(go, cam, lightComp, renderer, spriteRenderer, collider3D, collider2D, meshFilter, tilemapComp, usedIds));
             }
 
             var tr = go.transform;
             for (int i = 0; i < tr.childCount; i++)
             {
-                CollectRecursive(tr.GetChild(i).gameObject, outObjects, usedIds, ref spriteCount, ref meshCount, ref mainCam);
+                CollectRecursive(tr.GetChild(i).gameObject, outObjects, usedIds, ref spriteOrTilemapCount, ref meshCount, ref mainCam);
             }
+        }
+
+        private static bool TryGetColliderBounds(Component comp, PropertyInfo boundsProp, out Vector3 size)
+        {
+            size = Vector3.zero;
+            if (comp == null || boundsProp == null) return false;
+            try
+            {
+                var b = (Bounds)boundsProp.GetValue(comp);
+                if (b.size.sqrMagnitude > 0.0001f)
+                {
+                    size = b.size;
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static bool IsColliderTrigger(Component comp, PropertyInfo isTriggerProp)
+        {
+            if (comp == null || isTriggerProp == null) return false;
+            try { return (bool)isTriggerProp.GetValue(comp); }
+            catch { return false; }
         }
 
         private static string SerializeObject(
@@ -731,8 +864,11 @@ namespace MiseMaker.Editor
             Camera cam,
             Light lightComp,
             Renderer renderer,
-            Collider collider,
+            SpriteRenderer spriteRenderer,
+            Component collider3D,
+            Component collider2D,
             MeshFilter meshFilter,
+            Component tilemapComp,
             HashSet<string> usedIds)
         {
             string hierarchyPath = GetHierarchyPath(go.transform);
@@ -745,10 +881,23 @@ namespace MiseMaker.Editor
             }
 
             string prefabPath = PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(go);
-            string assetRel = ResolveModelAssetRel(meshFilter, renderer);
-            string kind = InferKind(go, cam, lightComp);
+            bool isTrigger = IsColliderTrigger(collider2D, Collider2DIsTriggerProp) || IsColliderTrigger(collider3D, Collider3DIsTriggerProp);
+
+            string assetRel = null;
+            int[] spriteRect = null;
+            int[] texSize = null;
+            if (spriteRenderer != null && spriteRenderer.sprite != null)
+            {
+                assetRel = ResolveSpriteAssetRel(spriteRenderer.sprite, out spriteRect, out texSize);
+            }
+            else if (tilemapComp == null)
+            {
+                assetRel = ResolveModelAssetRel(meshFilter, renderer);
+            }
+
+            string kind = InferKind(go, cam, lightComp, tilemapComp != null, isTrigger);
             string shape = InferShape(go, cam, lightComp, kind);
-            string color = InferColor(kind, lightComp);
+            string color = InferColor(kind, lightComp, spriteRenderer);
 
             Vector3 pos = go.transform.position;
             Vector3 rot = go.transform.eulerAngles;
@@ -759,9 +908,13 @@ namespace MiseMaker.Editor
             {
                 boundsSize = renderer.bounds.size;
             }
-            else if (collider != null && collider.bounds.size.sqrMagnitude > 0.0001f)
+            else if (spriteRenderer != null && spriteRenderer.sprite != null && spriteRenderer.sprite.bounds.size.sqrMagnitude > 0.0001f)
             {
-                boundsSize = collider.bounds.size;
+                boundsSize = Vector3.Scale(spriteRenderer.sprite.bounds.size, new Vector3(Mathf.Abs(scl.x), Mathf.Abs(scl.y), Mathf.Abs(scl.z)));
+            }
+            else if (!TryGetColliderBounds(collider2D, Collider2DBoundsProp, out boundsSize))
+            {
+                TryGetColliderBounds(collider3D, Collider3DBoundsProp, out boundsSize);
             }
 
             var comps = new List<string>();
@@ -771,6 +924,8 @@ namespace MiseMaker.Editor
                 string typeName = c.GetType().Name;
                 if (!comps.Contains(typeName)) comps.Add(typeName);
             }
+
+            string tilemapJson = tilemapComp != null ? SerializeTilemapPayload(tilemapComp) : null;
 
             var sb = new StringBuilder(512);
             sb.Append("    { ");
@@ -788,25 +943,55 @@ namespace MiseMaker.Editor
             {
                 sb.Append($"\\"asset\\": \\"{Escape(assetRel)}\\", ");
             }
+            if (spriteRect != null && spriteRect.Length == 4)
+            {
+                sb.Append($"\\"spriteRect\\": [{spriteRect[0]}, {spriteRect[1]}, {spriteRect[2]}, {spriteRect[3]}], ");
+            }
+            if (texSize != null && texSize.Length == 2)
+            {
+                sb.Append($"\\"textureSize\\": [{texSize[0]}, {texSize[1]}], ");
+            }
+            if (spriteRenderer != null)
+            {
+                if (spriteRenderer.flipX) sb.Append("\\"flipX\\": true, ");
+                if (spriteRenderer.flipY) sb.Append("\\"flipY\\": true, ");
+                if (spriteRenderer.drawMode != SpriteDrawMode.Simple) sb.Append("\\"tiled\\": true, ");
+            }
+            if (renderer != null && renderer.sortingOrder != 0)
+            {
+                sb.Append($"\\"sortingOrder\\": {renderer.sortingOrder}, ");
+            }
             sb.Append($"\\"tag\\": \\"{Escape(go.tag)}\\", ");
             sb.Append($"\\"layer\\": \\"{Escape(LayerMask.LayerToName(go.layer))}\\", ");
             sb.Append($"\\"position\\": [{Fmt(pos.x)}, {Fmt(pos.y)}, {Fmt(pos.z)}], ");
             sb.Append($"\\"rotation\\": [{Fmt(rot.x, "F1")}, {Fmt(rot.y, "F1")}, {Fmt(rot.z, "F1")}], ");
             sb.Append($"\\"scale\\": [{Fmt(scl.x)}, {Fmt(scl.y)}, {Fmt(scl.z)}]");
-            if (boundsSize.sqrMagnitude > 0.0001f && string.IsNullOrEmpty(assetRel))
+            if (boundsSize.sqrMagnitude > 0.0001f && (string.IsNullOrEmpty(assetRel) || spriteRenderer != null))
             {
-                float lx = Mathf.Max(0.2f, boundsSize.x / Mathf.Max(0.001f, Mathf.Abs(scl.x)));
-                float ly = Mathf.Max(0.2f, boundsSize.y / Mathf.Max(0.001f, Mathf.Abs(scl.y)));
-                float lz = Mathf.Max(0.2f, boundsSize.z / Mathf.Max(0.001f, Mathf.Abs(scl.z)));
+                float lx = Mathf.Max(0.15f, boundsSize.x / Mathf.Max(0.001f, Mathf.Abs(scl.x)));
+                float ly = Mathf.Max(0.15f, boundsSize.y / Mathf.Max(0.001f, Mathf.Abs(scl.y)));
+                float lz = Mathf.Max(0.15f, boundsSize.z / Mathf.Max(0.001f, Mathf.Abs(scl.z)));
                 sb.Append($", \\"size\\": [{Fmt(lx)}, {Fmt(ly)}, {Fmt(lz)}]");
             }
             if (cam != null)
             {
-                sb.Append($", \\"fov\\": {Fmt(cam.fieldOfView, "F1")}");
+                if (cam.orthographic)
+                {
+                    float aspect = (cam.aspect > 0.1f && cam.aspect < 10f) ? cam.aspect : 1.7778f;
+                    sb.Append($", \\"orthographic\\": true, \\"orthographicSize\\": {Fmt(cam.orthographicSize)}, \\"aspect\\": {Fmt(aspect, "F4")}");
+                }
+                else
+                {
+                    sb.Append($", \\"fov\\": {Fmt(cam.fieldOfView, "F1")}");
+                }
             }
             if (lightComp != null)
             {
                 sb.Append($", \\"lightIntensity\\": {Fmt(lightComp.intensity)}");
+            }
+            if (!string.IsNullOrEmpty(tilemapJson))
+            {
+                sb.Append($", \\"tilemap\\": {tilemapJson}");
             }
             if (comps.Count > 0)
             {
@@ -822,6 +1007,142 @@ namespace MiseMaker.Editor
             return sb.ToString();
         }
 
+        private static string SerializeTilemapPayload(Component tilemapComp)
+        {
+            if (tilemapComp == null || TilemapCellBoundsProp == null || (TilemapGetSpriteMethod == null && TilemapGetTileMethod == null)) return null;
+            try
+            {
+                if (TilemapCompressBoundsMethod != null)
+                {
+                    TilemapCompressBoundsMethod.Invoke(tilemapComp, null);
+                }
+                var cellBounds = (BoundsInt)TilemapCellBoundsProp.GetValue(tilemapComp);
+                Vector3 cellSize = Vector3.one;
+                if (TilemapLayoutGridProp != null)
+                {
+                    var gridObj = TilemapLayoutGridProp.GetValue(tilemapComp);
+                    if (gridObj != null)
+                    {
+                        var csProp = gridObj.GetType().GetProperty("cellSize");
+                        if (csProp != null) cellSize = (Vector3)csProp.GetValue(gridObj);
+                    }
+                }
+                float csX = Mathf.Max(0.05f, Mathf.Abs(cellSize.x));
+                float csY = Mathf.Max(0.05f, Mathf.Abs(cellSize.y));
+
+                var paletteIndexByKey = new Dictionary<string, int>(StringComparer.Ordinal);
+                var paletteEntries = new List<string>(32);
+                var cells = new List<string>(256);
+                int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
+                const int MaxExportCells = 4096;
+
+                for (int y = cellBounds.yMin; y < cellBounds.yMax && cells.Count < MaxExportCells; y++)
+                {
+                    for (int x = cellBounds.xMin; x < cellBounds.xMax && cells.Count < MaxExportCells; x++)
+                    {
+                        var posArg = new object[] { new Vector3Int(x, y, 0) };
+                        Sprite sp = TilemapGetSpriteMethod != null ? TilemapGetSpriteMethod.Invoke(tilemapComp, posArg) as Sprite : null;
+                        UnityEngine.Object tileObj = null;
+                        if (sp == null && TilemapGetTileMethod != null)
+                        {
+                            tileObj = TilemapGetTileMethod.Invoke(tilemapComp, posArg) as UnityEngine.Object;
+                            if (tileObj != null)
+                            {
+                                var spProp = tileObj.GetType().GetProperty("sprite");
+                                if (spProp != null) sp = spProp.GetValue(tileObj) as Sprite;
+                            }
+                        }
+                        if (sp == null && tileObj == null) continue;
+
+                        string assetRel = null;
+                        int[] tileRect = null;
+                        int[] tileTexSize = null;
+                        if (sp != null) assetRel = ResolveSpriteAssetRel(sp, out tileRect, out tileTexSize);
+                        string rectKey = tileRect != null ? $"{tileRect[0]},{tileRect[1]},{tileRect[2]},{tileRect[3]}" : "";
+                        string palKey = $"{assetRel ?? (sp != null ? sp.name : tileObj.name)}|{rectKey}";
+                        if (!paletteIndexByKey.TryGetValue(palKey, out int palIdx))
+                        {
+                            palIdx = paletteEntries.Count;
+                            paletteIndexByKey[palKey] = palIdx;
+                            var pe = new StringBuilder(128);
+                            pe.Append("{ ");
+                            bool first = true;
+                            if (!string.IsNullOrEmpty(assetRel))
+                            {
+                                pe.Append($"\\"asset\\": \\"{Escape(assetRel)}\\"");
+                                first = false;
+                            }
+                            if (tileRect != null && tileRect.Length == 4)
+                            {
+                                if (!first) pe.Append(", ");
+                                pe.Append($"\\"rect\\": [{tileRect[0]}, {tileRect[1]}, {tileRect[2]}, {tileRect[3]}]");
+                                first = false;
+                            }
+                            if (tileTexSize != null && tileTexSize.Length == 2)
+                            {
+                                if (!first) pe.Append(", ");
+                                pe.Append($"\\"texSize\\": [{tileTexSize[0]}, {tileTexSize[1]}]");
+                                first = false;
+                            }
+                            if (first) pe.Append("\\"color\\": \\"#64748b\\"");
+                            pe.Append(" }");
+                            paletteEntries.Add(pe.ToString());
+                        }
+
+                        if (x < minX) minX = x;
+                        if (y < minY) minY = y;
+                        if (x > maxX) maxX = x;
+                        if (y > maxY) maxY = y;
+                        cells.Add($"[{x},{y},{palIdx}]");
+                    }
+                }
+
+                if (cells.Count == 0) return null;
+                int cols = Math.Max(1, maxX - minX + 1);
+                int rows = Math.Max(1, maxY - minY + 1);
+                var sb = new StringBuilder(cells.Count * 12 + paletteEntries.Count * 96);
+                sb.Append("{ ");
+                sb.Append($"\\"cellSize\\": [{Fmt(csX)}, {Fmt(csY)}], ");
+                sb.Append($"\\"origin\\": [{minX}, {minY}], ");
+                sb.Append($"\\"cols\\": {cols}, \\"rows\\": {rows}, ");
+                sb.Append($"\\"palette\\": [{string.Join(", ", paletteEntries)}], ");
+                sb.Append($"\\"cells\\": [{string.Join(",", cells)}]");
+                sb.Append(" }");
+                return sb.ToString();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[MiseMaker] Tilemap export skipped: {ex.Message}");
+                return null;
+            }
+        }
+
+        private static string ResolveSpriteAssetRel(Sprite sp, out int[] spriteRect, out int[] texSize)
+        {
+            spriteRect = null;
+            texSize = null;
+            if (sp == null || sp.texture == null) return null;
+            Texture2D tex = sp.texture;
+            string assetPath = AssetDatabase.GetAssetPath(tex);
+            if (string.IsNullOrEmpty(assetPath)) return null;
+            string norm = assetPath.Replace("\\\\", "/");
+            if (!norm.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase)) return null;
+            string ext = Path.GetExtension(norm).ToLowerInvariant();
+            if (ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp" && ext != ".gif" && ext != ".svg") return null;
+
+            Rect r = sp.textureRect;
+            if (tex.width > 0 && tex.height > 0 && (r.width < tex.width - 0.5f || r.height < tex.height - 0.5f))
+            {
+                int rx = Mathf.Clamp(Mathf.RoundToInt(r.x), 0, tex.width);
+                int rw = Mathf.Clamp(Mathf.RoundToInt(r.width), 1, tex.width);
+                int rh = Mathf.Clamp(Mathf.RoundToInt(r.height), 1, tex.height);
+                int topY = Mathf.Clamp(Mathf.RoundToInt(tex.height - r.y - r.height), 0, Math.Max(0, tex.height - rh));
+                spriteRect = new[] { rx, topY, rw, rh };
+                texSize = new[] { tex.width, tex.height };
+            }
+            return norm.Substring("Assets/".Length);
+        }
+
         private static string ResolveModelAssetRel(MeshFilter mf, Renderer renderer)
         {
             Mesh mesh = mf != null ? mf.sharedMesh : (renderer is SkinnedMeshRenderer smr ? smr.sharedMesh : null);
@@ -835,17 +1156,19 @@ namespace MiseMaker.Editor
             return norm.Substring("Assets/".Length);
         }
 
-        private static string InferKind(GameObject go, Camera cam, Light lightComp)
+        private static string InferKind(GameObject go, Camera cam, Light lightComp, bool isTilemap, bool isTrigger)
         {
-            if (cam != null || go.CompareTag("MainCamera")) return "camera";
+            if (cam != null || HasTag(go, "MainCamera")) return "camera";
             if (lightComp != null) return "light";
-            if (go.CompareTag("Player")) return "player";
-            if (go.CompareTag("Enemy")) return "enemy";
+            if (isTilemap) return "tilemap";
+            if (HasTag(go, "Player")) return "player";
+            if (HasTag(go, "Enemy")) return "enemy";
             string lower = go.name.ToLowerInvariant();
             if (lower.Contains("player") || lower.Contains("spawn")) return "player";
-            if (lower.Contains("rival") || lower.Contains("enemy") || lower.Contains("sentry")) return "enemy";
-            if (lower.Contains("boost") || lower.Contains("pickup") || lower.Contains("coin") || lower.Contains("checkpoint")) return "pickup";
-            if (lower.Contains("gantry") || lower.Contains("stand") || lower.Contains("wall") || lower.Contains("road") || lower.Contains("track") || lower.Contains("garage") || lower.Contains("tower")) return "architecture";
+            if (lower.Contains("rival") || lower.Contains("enemy") || lower.Contains("sentry") || lower.Contains("slime") || lower.Contains("flyer") || lower.Contains("boss")) return "enemy";
+            if (lower.Contains("boost") || lower.Contains("pickup") || lower.Contains("coin") || lower.Contains("gem") || lower.Contains("star")) return "pickup";
+            if (isTrigger || lower.Contains("trigger") || lower.Contains("checkpoint") || lower.Contains("hazard") || lower.Contains("killzone") || lower.Contains("goal")) return "trigger";
+            if (lower.Contains("gantry") || lower.Contains("stand") || lower.Contains("wall") || lower.Contains("road") || lower.Contains("track") || lower.Contains("garage") || lower.Contains("tower") || lower.Contains("platform") || lower.Contains("ground")) return "architecture";
             return "prop";
         }
 
@@ -855,17 +1178,22 @@ namespace MiseMaker.Editor
             if (lightComp != null) return "light";
             if (kind == "player") return "spawn";
             if (kind == "enemy") return "capsule";
+            if (kind == "trigger") return "marker";
             string lower = go.name.ToLowerInvariant();
             if (lower.Contains("pylon") || lower.Contains("cone") || lower.Contains("tree") || lower.Contains("column")) return "cylinder";
             if (lower.Contains("checkpoint") || lower.Contains("trigger")) return "marker";
             return "box";
         }
 
-        private static string InferColor(string kind, Light lightComp)
+        private static string InferColor(string kind, Light lightComp, SpriteRenderer spriteRenderer)
         {
             if (lightComp != null)
             {
                 return "#" + ColorUtility.ToHtmlStringRGB(lightComp.color);
+            }
+            if (spriteRenderer != null && spriteRenderer.sprite == null)
+            {
+                return "#" + ColorUtility.ToHtmlStringRGB(spriteRenderer.color);
             }
             switch (kind)
             {
@@ -873,6 +1201,8 @@ namespace MiseMaker.Editor
                 case "player": return "#52c47d";
                 case "enemy": return "#e63946";
                 case "pickup": return "#f4c430";
+                case "trigger": return "#f4c430";
+                case "tilemap": return "#64748b";
                 case "architecture": return "#7c8aa3";
                 default: return "#948e84";
             }
@@ -933,6 +1263,241 @@ namespace MiseMaker.Editor
 `;
 }
 
+export function buildMiseLogStreamCs(projectSlug: string, apiPort = 4174): string {
+  const safeSlug = escapeCSharpString(projectSlug || 'unity-game');
+  return `#if UNITY_EDITOR
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Net.Http;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using UnityEditor;
+using UnityEditor.Compilation;
+using UnityEngine;
+
+namespace MiseMaker.Editor
+{
+    /// <summary>
+    /// Streams Unity Editor, Play Mode, and C# Compiler logs live to Mise Maker Studio's Logs drawer
+    /// and MCP game_control(action="logs", stream="unity").
+    /// Zero GameObject setup required — runs automatically via [InitializeOnLoad] and flushes batches
+    /// off the main thread so Editor performance is unaffected (silently no-ops when Studio is offline).
+    /// </summary>
+    [InitializeOnLoad]
+    public static class MiseLogStream
+    {
+        private const string SidecarUrl = "http://127.0.0.1:${apiPort}/api/game/logs/ingest";
+        private const string ProjectSlug = "${safeSlug}";
+        private const string PrefEnabledKey = "MiseMaker.LogStream.Enabled";
+        private const string PrefInfoKey = "MiseMaker.LogStream.IncludeInfo";
+        private const string MenuEnabledPath = "Mise Maker/Stream Logs to Studio";
+        private const string MenuInfoPath = "Mise Maker/Stream Info Logs";
+
+        private sealed class PendingLog
+        {
+            public string Level;
+            public string Source;
+            public string Message;
+            public string Stack;
+        }
+
+        private static readonly ConcurrentQueue<PendingLog> Queue = new ConcurrentQueue<PendingLog>();
+        private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromMilliseconds(1500) };
+
+        private static volatile bool _enabled = true;
+        private static volatile bool _includeInfo = true;
+        private static volatile bool _isPlaying = false;
+        private static int _flushInFlight = 0;
+        private static double _lastFlushTime = 0d;
+
+        static MiseLogStream()
+        {
+            _enabled = EditorPrefs.GetBool(PrefEnabledKey, true);
+            _includeInfo = EditorPrefs.GetBool(PrefInfoKey, true);
+            _isPlaying = EditorApplication.isPlayingOrWillChangePlaymode;
+
+            Application.logMessageReceivedThreaded -= OnLogMessageThreaded;
+            Application.logMessageReceivedThreaded += OnLogMessageThreaded;
+            CompilationPipeline.assemblyCompilationFinished -= OnAssemblyCompilationFinished;
+            CompilationPipeline.assemblyCompilationFinished += OnAssemblyCompilationFinished;
+            EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
+            EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
+            EditorApplication.update -= OnEditorUpdate;
+            EditorApplication.update += OnEditorUpdate;
+        }
+
+        [MenuItem(MenuEnabledPath)]
+        private static void ToggleEnabled()
+        {
+            _enabled = !_enabled;
+            EditorPrefs.SetBool(PrefEnabledKey, _enabled);
+            Menu.SetChecked(MenuEnabledPath, _enabled);
+        }
+
+        [MenuItem(MenuEnabledPath, true)]
+        private static bool ToggleEnabledValidate()
+        {
+            Menu.SetChecked(MenuEnabledPath, _enabled);
+            return true;
+        }
+
+        [MenuItem(MenuInfoPath)]
+        private static void ToggleIncludeInfo()
+        {
+            _includeInfo = !_includeInfo;
+            EditorPrefs.SetBool(PrefInfoKey, _includeInfo);
+            Menu.SetChecked(MenuInfoPath, _includeInfo);
+        }
+
+        [MenuItem(MenuInfoPath, true)]
+        private static bool ToggleIncludeInfoValidate()
+        {
+            Menu.SetChecked(MenuInfoPath, _includeInfo);
+            return true;
+        }
+
+        private static void OnPlayModeStateChanged(PlayModeStateChange state)
+        {
+            _isPlaying = state == PlayModeStateChange.EnteredPlayMode || state == PlayModeStateChange.ExitingEditMode;
+        }
+
+        private static void OnLogMessageThreaded(string condition, string stackTrace, LogType type)
+        {
+            if (!_enabled || string.IsNullOrWhiteSpace(condition)) return;
+            string level;
+            if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert) level = "error";
+            else if (type == LogType.Warning) level = "warn";
+            else if (_includeInfo) level = "info";
+            else return;
+
+            if (Queue.Count >= 200) return;
+            Queue.Enqueue(new PendingLog
+            {
+                Level = level,
+                Source = _isPlaying ? "unity-play" : "unity-editor",
+                Message = condition,
+                Stack = level == "info" ? string.Empty : (stackTrace ?? string.Empty),
+            });
+        }
+
+        private static void OnAssemblyCompilationFinished(string assemblyPath, CompilerMessage[] messages)
+        {
+            if (!_enabled || messages == null || messages.Length == 0) return;
+            foreach (var msg in messages)
+            {
+                if (string.IsNullOrWhiteSpace(msg.message)) continue;
+                string level = msg.type == CompilerMessageType.Error ? "error" : "warn";
+                string loc = !string.IsNullOrEmpty(msg.file) ? $"{msg.file}({msg.line},{msg.column}): " : string.Empty;
+                if (Queue.Count >= 200) break;
+                Queue.Enqueue(new PendingLog
+                {
+                    Level = level,
+                    Source = "unity-compiler",
+                    Message = loc + msg.message,
+                    Stack = string.Empty,
+                });
+            }
+        }
+
+        private static void OnEditorUpdate()
+        {
+            _isPlaying = EditorApplication.isPlayingOrWillChangePlaymode;
+            if (!_enabled || Queue.IsEmpty) return;
+            double now = EditorApplication.timeSinceStartup;
+            if (now - _lastFlushTime < 0.35d) return;
+            if (Interlocked.CompareExchange(ref _flushInFlight, 1, 0) != 0) return;
+            _lastFlushTime = now;
+
+            var drained = new List<PendingLog>(64);
+            while (drained.Count < 100 && Queue.TryDequeue(out var item))
+            {
+                drained.Add(item);
+            }
+            if (drained.Count == 0)
+            {
+                Interlocked.Exchange(ref _flushInFlight, 0);
+                return;
+            }
+
+            string payload = BuildBatchJson(drained);
+            Task.Run(async () =>
+            {
+                try
+                {
+                    using var req = new HttpRequestMessage(HttpMethod.Post, SidecarUrl);
+                    req.Headers.TryAddWithoutValidation("X-Mise-Project", ProjectSlug);
+                    req.Content = new StringContent(payload, Encoding.UTF8, "application/json");
+                    using var resp = await Http.SendAsync(req).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Silently ignore when Mise Maker Studio sidecar is offline
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _flushInFlight, 0);
+                }
+            });
+        }
+
+        private static string BuildBatchJson(List<PendingLog> items)
+        {
+            // Collapse consecutive identical messages within the batch before sending
+            var collapsed = new List<(PendingLog item, int count)>(items.Count);
+            foreach (var it in items)
+            {
+                if (collapsed.Count > 0)
+                {
+                    var prev = collapsed[collapsed.Count - 1];
+                    if (prev.item.Level == it.Level &&
+                        prev.item.Source == it.Source &&
+                        prev.item.Message == it.Message &&
+                        prev.item.Stack == it.Stack)
+                    {
+                        collapsed[collapsed.Count - 1] = (prev.item, prev.count + 1);
+                        continue;
+                    }
+                }
+                collapsed.Add((it, 1));
+            }
+
+            var sb = new StringBuilder(collapsed.Count * 220 + 64);
+            sb.Append("{\\"project\\":\\"").Append(Escape(ProjectSlug)).Append("\\",\\"entries\\":[");
+            for (int i = 0; i < collapsed.Count; i++)
+            {
+                if (i > 0) sb.Append(',');
+                var (it, count) = collapsed[i];
+                sb.Append("{\\"stream\\":\\"unity\\",\\"level\\":\\"").Append(it.Level)
+                  .Append("\\",\\"source\\":\\"").Append(Escape(it.Source))
+                  .Append("\\",\\"message\\":\\"").Append(Escape(it.Message));
+                if (!string.IsNullOrEmpty(it.Stack))
+                {
+                    sb.Append("\\",\\"stack\\":\\"").Append(Escape(it.Stack));
+                }
+                sb.Append("\\"");
+                if (count > 1) sb.Append(",\\"count\\":").Append(count);
+                sb.Append('}');
+            }
+            sb.Append("]}");
+            return sb.ToString();
+        }
+
+        private static string Escape(string s)
+        {
+            return (s ?? string.Empty)
+                .Replace("\\\\", "\\\\\\\\")
+                .Replace("\\"", "\\\\\\"")
+                .Replace("\\n", "\\\\n")
+                .Replace("\\r", "");
+        }
+    }
+}
+#endif
+`;
+}
+
 export function scaffoldUnityScripts(
   gameDir: string,
   opts: {
@@ -942,6 +1507,7 @@ export function scaffoldUnityScripts(
     bridge?: boolean;
     tuningSync?: boolean;
     sceneSync?: boolean;
+    logStream?: boolean;
     overwrite?: boolean;
   }
 ): { ok: true; created: string[]; skipped: string[] } {
@@ -950,6 +1516,7 @@ export function scaffoldUnityScripts(
   const wantBridge = opts.bridge !== false;
   const wantTuning = Boolean(opts.tuningSync);
   const wantScene = Boolean(opts.sceneSync);
+  const wantLogStream = opts.logStream ?? wantBridge;
   const overwrite = Boolean(opts.overwrite);
 
   const writeScript = (rel: string, content: string) => {
@@ -980,13 +1547,19 @@ export function scaffoldUnityScripts(
       buildMiseSceneSyncCs(opts.dataDir || 'Assets/StreamingAssets')
     );
   }
+  if (wantLogStream) {
+    writeScript(
+      'Assets/MiseMaker/Editor/MiseLogStream.cs',
+      buildMiseLogStreamCs(opts.projectSlug, opts.apiPort ?? 4174)
+    );
+  }
 
   return { ok: true, created, skipped };
 }
 
 export function scaffoldUnityScriptsForContext(
   ctx: ResolvedStudioContext,
-  opts: { bridge?: boolean; tuningSync?: boolean; sceneSync?: boolean; overwrite?: boolean } = {}
+  opts: { bridge?: boolean; tuningSync?: boolean; sceneSync?: boolean; logStream?: boolean; overwrite?: boolean } = {}
 ): { ok: true; created: string[]; skipped: string[] } {
   return scaffoldUnityScripts(ctx.gameDir, {
     projectSlug: ctx.config.project,

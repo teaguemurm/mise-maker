@@ -448,6 +448,62 @@ test('Tier 1 E2E: spawned sidecar + SSE + Streamable HTTP /mcp + stdio mcp.ts + 
     assert.ok(browserLogsJson.logs[0].includes('hero is not defined'));
     assert.ok(browserLogsJson.logs[0].includes('(×2)'));
 
+    // Ingest Unity logs on dedicated stream="unity" (with project scoping & burst collapsing)
+    const ignoredUnityLogs = await fetch(`${baseUrl}/api/game/logs/ingest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Mise-Project': 'other-unity-game' },
+      body: JSON.stringify({
+        entries: [{ stream: 'unity', level: 'error', source: 'unity-editor', message: 'Should be ignored' }],
+      }),
+    });
+    const ignoredJson = (await ignoredUnityLogs.json()) as { ok: boolean; ignored?: boolean; accepted: number };
+    assert.equal(ignoredJson.ok, true);
+    assert.equal(ignoredJson.ignored, true);
+    assert.equal(ignoredJson.accepted, 0);
+
+    const unityLogsIngest = await fetch(`${baseUrl}/api/game/logs/ingest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Mise-Project': 'cinder-hop' },
+      body: JSON.stringify({
+        entries: [
+          {
+            stream: 'unity',
+            level: 'error',
+            source: 'unity-editor',
+            message: 'QuaternionToEuler: Input quaternion was not normalized',
+            stack: 'UnityEngine.GUIUtility:ProcessEvent (int,intptr,bool&)',
+            count: 6,
+          },
+          {
+            stream: 'unity',
+            level: 'warn',
+            source: 'unity-compiler',
+            message: 'Assets/Scripts/Car.cs(12,5): CS0219 unused variable',
+          },
+        ],
+      }),
+    });
+    assert.equal(unityLogsIngest.status, 200);
+    const unityIngestJson = (await unityLogsIngest.json()) as { ok: boolean; accepted: number; warnCount: number };
+    assert.equal(unityIngestJson.ok, true);
+    assert.equal(unityIngestJson.accepted, 2);
+    assert.ok(unityIngestJson.warnCount >= 1);
+
+    const unityLogsResp = (await rpc({
+      jsonrpc: '2.0',
+      id: 131,
+      method: 'tools/call',
+      params: {
+        name: 'game_control',
+        arguments: { action: 'logs', stream: 'unity' },
+      },
+    })) as { result: { content: Array<{ text: string }> } };
+    const unityLogsJson = JSON.parse(unityLogsResp.result.content[0].text) as { logs: string[] };
+    assert.equal(unityLogsJson.logs.length, 2);
+    assert.ok(unityLogsJson.logs[0].includes('error/unity [unity:editor] QuaternionToEuler'));
+    assert.ok(unityLogsJson.logs[0].includes('(×6)'));
+    assert.ok(unityLogsJson.logs[1].includes('warn/unity [unity:compiler]'));
+
     // Live-state heartbeat without capabilities defaults to [] and rejects unbound RPC commands
     const unboundState = (await (
       await fetch(`${baseUrl}/api/game/live-state`, {
@@ -554,6 +610,7 @@ test('Tier 1 E2E: spawned sidecar + SSE + Streamable HTTP /mcp + stdio mcp.ts + 
     assert.deepEqual(scaffold1.created, [
       'Assets/MiseMaker/MiseBridge.cs',
       'Assets/MiseMaker/Editor/MiseTuningSync.cs',
+      'Assets/MiseMaker/Editor/MiseLogStream.cs',
     ]);
 
     const scaffold2 = (await (
@@ -568,6 +625,7 @@ test('Tier 1 E2E: spawned sidecar + SSE + Streamable HTTP /mcp + stdio mcp.ts + 
     assert.deepEqual(scaffold2.skipped, [
       'Assets/MiseMaker/MiseBridge.cs',
       'Assets/MiseMaker/Editor/MiseTuningSync.cs',
+      'Assets/MiseMaker/Editor/MiseLogStream.cs',
     ]);
 
     const stopped = (await (

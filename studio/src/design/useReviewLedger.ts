@@ -253,7 +253,9 @@ export function useReviewLedger(): ReviewLedgerApi {
       es.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data) as { type?: string };
-          if (msg.type && msg.type !== 'connected' && msg.type !== 'project_switched') {
+          if (msg.type === 'logs_updated') {
+            window.dispatchEvent(new CustomEvent('mise:logs-updated', { detail: msg }));
+          } else if (msg.type && msg.type !== 'connected' && msg.type !== 'project_switched') {
             void refresh();
           }
         } catch {

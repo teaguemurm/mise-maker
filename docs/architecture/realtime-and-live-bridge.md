@@ -12,6 +12,7 @@ Rather than polling on timers, the Studio UI subscribes to domain-scoped `text/e
 | :--- | :--- | :--- |
 | `GET /api/ledger/events` | Human verdicts, MCP `review_mark_addressed`, asset rescan, verify status | Top-bar Review Queue badges, Home Quality Gate, active workspace `AgentFixBanner` |
 | `GET /api/captures/events` | `fs.watch` on `docs/captures/` or `POST /api/captures/ingest(-media)` | Captures inbox live refresh + toast notifications |
+| `GET /api/game/logs/events` | `POST /api/game/logs/ingest`, managed game stdout/stderr, `POST /api/game/clear-logs` | Studio bottom Logs drawer live updates (< 200ms) for browser & Unity Editor/Play Mode logs |
 | `GET /api/scene/events` | `POST /api/scene/live-transform` (from World & Scene gizmos) | Running web/native games subscribed via `EventSource` (Localhost CORS enabled) |
 | `GET /api/perf/events` | `fs.watch` on `docs/perf/` or `POST /api/perf/ingest` | Performance tab live telemetry chart & snapshot list |
 | `GET /api/simulations/events` | `fs.watch` on `docs/simulations/` | Simulations tab snapshot list |
@@ -77,7 +78,7 @@ Browser-based games (e.g., Phaser or Three.js running on `http://127.0.0.1:5181`
 1. `POST /api/captures/ingest` — Base64/multipart screenshot PNG + `.meta.json` ingest
 2. `POST /api/captures/ingest-media` — Large screenshot or video clip (`.mp4`/`.webm`/`.mov`, up to 100 MB) + markers
 3. `POST /api/perf/ingest` — Live frame-time & phase telemetry batches
-4. `POST /api/game/logs/ingest` — Forwarded `console.error` / `window.onerror` / asset-load failures (visible under `stream="browser"` in `game_control`)
+4. `POST /api/game/logs/ingest` — Forwarded browser errors (`stream="browser"`) and Unity Editor/Play Mode/Compiler logs (`stream="unity"`, scoped by `X-Mise-Project`, visible live in Studio's Logs drawer and MCP `game_control`)
 5. `POST /api/game/live-state` — Live player/camera/entity telemetry & advertised capabilities
 6. `GET /api/scene/events` — SSE stream of World & Scene edits
 7. `POST /api/scene/live-transform` — Bidirectional scene transform updates

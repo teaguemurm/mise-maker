@@ -36,21 +36,34 @@ namespace MiseMaker
         [Tooltip("Caps capture width to keep Retina/4K captures fast and lightweight (0 = native).")]
         public int maxCaptureWidth = 1920;
 
+        [Header("Standalone Log Streaming")]
+        [Tooltip("Forward Debug.Log info lines in standalone Development Builds (Editor logs are streamed by MiseLogStream.cs).")]
+        public bool streamInfoLogs = false;
+
         private readonly List<float> _frameBatch = new List<float>(90);
         private float _perfFlushTimer;
         private float _heartbeatTimer = 1.2f;
         private bool _heartbeatInFlight;
         private bool _capturing;
+#if !UNITY_EDITOR
+        private readonly List<string> _logBatch = new List<string>(32);
+        private readonly object _logLock = new object();
+        private float _logFlushTimer;
+#endif
 
         private void Awake()
         {
             DontDestroyOnLoad(gameObject);
-            Application.logMessageReceived += HandleUnityLog;
+#if !UNITY_EDITOR
+            Application.logMessageReceivedThreaded += HandleUnityLog;
+#endif
         }
 
         private void OnDestroy()
         {
-            Application.logMessageReceived -= HandleUnityLog;
+#if !UNITY_EDITOR
+            Application.logMessageReceivedThreaded -= HandleUnityLog;
+#endif
         }
 
         private void OnApplicationQuit()
@@ -115,6 +128,15 @@ namespace MiseMaker
                 _heartbeatTimer = 0f;
                 StartCoroutine(SendHeartbeat());
             }
+
+#if !UNITY_EDITOR
+            _logFlushTimer += Time.unscaledDeltaTime;
+            if (_logFlushTimer >= 0.5f)
+            {
+                _logFlushTimer = 0f;
+                FlushLogBatch();
+            }
+#endif
         }
 
         private static string GetSafeSceneName()
@@ -306,21 +328,54 @@ namespace MiseMaker
 
         private void HandleUnityLog(string condition, string stackTrace, LogType type)
         {
-            if (type != LogType.Error && type != LogType.Exception && type != LogType.Assert) return;
-            string json = "{\"entries\":[{\"level\":\"error\",\"source\":\"unity\","
+#if !UNITY_EDITOR
+            string level;
+            if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert) level = "error";
+            else if (type == LogType.Warning) level = "warn";
+            else if (streamInfoLogs) level = "info";
+            else return;
+
+            string entryJson = "{\"stream\":\"unity\",\"level\":\"" + level + "\",\"source\":\"unity-play\","
                 + $"\"message\":\"{Escape(condition)}\","
                 + $"\"stack\":\"{Escape(stackTrace)}\""
-                + "}]}";
-            StartCoroutine(PostJson($"{sidecarUrl}/api/game/logs/ingest", json));
+                + "}";
+            lock (_logLock)
+            {
+                if (_logBatch.Count < 80) _logBatch.Add(entryJson);
+            }
+#endif
         }
 
-        private static IEnumerator PostJson(string url, string json)
+#if !UNITY_EDITOR
+        private void FlushLogBatch()
+        {
+            List<string> batch = null;
+            lock (_logLock)
+            {
+                if (_logBatch.Count == 0) return;
+                batch = new List<string>(_logBatch);
+                _logBatch.Clear();
+            }
+            var sb = new StringBuilder(batch.Count * 200 + 64);
+            sb.Append("{\"project\":\"").Append(Escape(projectSlug)).Append("\",\"entries\":[");
+            for (int i = 0; i < batch.Count; i++)
+            {
+                if (i > 0) sb.Append(',');
+                sb.Append(batch[i]);
+            }
+            sb.Append("]}");
+            StartCoroutine(PostJson($"{sidecarUrl}/api/game/logs/ingest", sb.ToString()));
+        }
+#endif
+
+        private IEnumerator PostJson(string url, string json)
         {
             using var req = new UnityWebRequest(url, "POST");
             byte[] body = Encoding.UTF8.GetBytes(json);
             req.uploadHandler = new UploadHandlerRaw(body);
             req.downloadHandler = new DownloadHandlerBuffer();
             req.SetRequestHeader("Content-Type", "application/json");
+            req.SetRequestHeader("X-Mise-Project", projectSlug);
             req.timeout = 4;
             yield return req.SendWebRequest();
         }

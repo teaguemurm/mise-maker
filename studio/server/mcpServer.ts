@@ -769,7 +769,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   server.registerTool({
     name: 'game_control',
     description:
-      'Start, stop, restart, check status, or tail runtime logs (including forwarded web-game browser errors on stream="browser") for the managed game process.',
+      'Start, stop, restart, check status, or tail runtime/editor logs (including forwarded web-game browser errors on stream="browser" and live Unity Editor/Play Mode/Compiler logs on stream="unity") for the managed game process.',
     inputSchema: {
       type: 'object',
       required: ['action'],
@@ -778,7 +778,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         since: { type: 'number', description: 'Log cursor ID for `logs`/`status`.' },
         tail: { type: 'number', description: 'Max recent log lines (default 80, max 500).' },
         level: { type: 'string', enum: ['info', 'warn', 'error'] },
-        stream: { type: 'string', enum: ['stdout', 'stderr', 'system', 'browser'] },
+        stream: { type: 'string', enum: ['stdout', 'stderr', 'system', 'browser', 'unity'] },
       },
       additionalProperties: false,
     },
@@ -789,7 +789,11 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
       const level =
         args.level === 'info' || args.level === 'warn' || args.level === 'error' ? args.level : undefined;
       const stream =
-        args.stream === 'stdout' || args.stream === 'stderr' || args.stream === 'system' || args.stream === 'browser'
+        args.stream === 'stdout' ||
+        args.stream === 'stderr' ||
+        args.stream === 'system' ||
+        args.stream === 'browser' ||
+        args.stream === 'unity'
           ? args.stream
           : undefined;
       const status = await backend.gameControl(action, since, { level, stream });

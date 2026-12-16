@@ -1,11 +1,15 @@
 using System.IO;
 using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 namespace Driftline
 {
     /// <summary>
     /// Arcade circuit drift controller driven by VehicleHandlingConfig (ScriptableObject)
     /// with live fallback to Assets/StreamingAssets/Tuning/VehicleHandlingConfig.json.
+    /// Supports both Legacy Input Manager and Unity Input System.
     /// </summary>
     [RequireComponent(typeof(Rigidbody))]
     public sealed class ArcadeCarController : MonoBehaviour
@@ -16,11 +20,18 @@ namespace Driftline
         private Rigidbody _rb;
         private float _boostTimer;
         private float _currentSpeedMs;
+        private bool _drifting;
+        private Vector3 _spawnPos;
+        private Quaternion _spawnRot;
 
         private void Awake()
         {
             _rb = GetComponent<Rigidbody>();
             _rb.interpolation = RigidbodyInterpolation.Interpolate;
+            _rb.constraints = RigidbodyConstraints.FreezeRotationX | RigidbodyConstraints.FreezeRotationZ;
+            _spawnPos = transform.position;
+            _spawnRot = transform.rotation;
+            if (chaseCamera == null) chaseCamera = Camera.main;
             LoadFallbackTuningIfMissing();
         }
 
@@ -35,13 +46,69 @@ namespace Driftline
             }
         }
 
+        private static bool GetKey(KeyCode legacyKey, bool inputSystemCheck)
+        {
+            if (inputSystemCheck) return true;
+#if ENABLE_LEGACY_INPUT_MANAGER
+            return Input.GetKey(legacyKey);
+#else
+            return false;
+#endif
+        }
+
+        private static bool GetKeyDown(KeyCode legacyKey, bool inputSystemCheck)
+        {
+            if (inputSystemCheck) return true;
+#if ENABLE_LEGACY_INPUT_MANAGER
+            return Input.GetKeyDown(legacyKey);
+#else
+            return false;
+#endif
+        }
+
+        private void ReadInputs(out float throttle, out float steer, out bool driftHeld, out bool boostPressed, out bool resetPressed)
+        {
+            throttle = 0f;
+            steer = 0f;
+            driftHeld = false;
+            boostPressed = false;
+            resetPressed = false;
+
+#if ENABLE_INPUT_SYSTEM
+            var kb = Keyboard.current;
+            if (kb != null)
+            {
+                if (kb.wKey.isPressed || kb.upArrowKey.isPressed) throttle += 1f;
+                if (kb.sKey.isPressed || kb.downArrowKey.isPressed) throttle -= 1f;
+                if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) steer += 1f;
+                if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) steer -= 1f;
+                driftHeld = kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed;
+                boostPressed = kb.spaceKey.wasPressedThisFrame;
+                resetPressed = kb.rKey.wasPressedThisFrame;
+                return;
+            }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+            throttle = Input.GetAxis("Vertical");
+            steer = Input.GetAxis("Horizontal");
+            driftHeld = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+            boostPressed = Input.GetKeyDown(KeyCode.Space);
+            resetPressed = Input.GetKeyDown(KeyCode.R);
+#endif
+        }
+
         private void Update()
         {
             if (_boostTimer > 0f) _boostTimer = Mathf.Max(0f, _boostTimer - Time.deltaTime);
 
-            if (Input.GetKeyDown(KeyCode.Space) && _boostTimer <= 0f && handling != null)
+            ReadInputs(out _, out _, out _, out bool boostPressed, out bool resetPressed);
+            if (boostPressed && _boostTimer <= 0f && handling != null)
             {
                 _boostTimer = handling.boostDurationSeconds;
+            }
+            if (resetPressed)
+            {
+                ResetToStart();
             }
 
             if (chaseCamera != null && handling != null)
@@ -55,18 +122,20 @@ namespace Driftline
         {
             if (handling == null) return;
 
-            float throttle = Input.GetAxis("Vertical");
-            float steer = Input.GetAxis("Horizontal");
-            bool drifting = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+            ReadInputs(out float throttle, out float steer, out bool drifting, out _, out _);
+            _drifting = drifting;
 
             float maxSpeedMs = (handling.topSpeedKmh / 3.6f) * (_boostTimer > 0f ? handling.boostMultiplier : 1f);
             float accel = throttle >= 0f ? handling.acceleration : handling.brakeForce;
-            _currentSpeedMs = Mathf.MoveTowards(_currentSpeedMs, throttle * maxSpeedMs, accel * Time.fixedDeltaTime);
+            float targetSpeed = throttle * maxSpeedMs;
+            if (Mathf.Abs(throttle) < 0.05f) accel = handling.brakeForce * 0.45f;
+            _currentSpeedMs = Mathf.MoveTowards(_currentSpeedMs, targetSpeed, accel * Time.fixedDeltaTime);
 
             float turnRate = steer * handling.steerResponsiveness * (drifting ? 1.45f : 1.0f) * 28f * Time.fixedDeltaTime;
             if (Mathf.Abs(_currentSpeedMs) > 0.5f)
             {
-                transform.Rotate(0f, turnRate * Mathf.Sign(_currentSpeedMs), 0f);
+                Quaternion delta = Quaternion.Euler(0f, turnRate * Mathf.Sign(_currentSpeedMs), 0f);
+                _rb.MoveRotation((_rb.rotation * delta).normalized);
             }
 
             Vector3 forwardVel = transform.forward * _currentSpeedMs;
@@ -75,6 +144,21 @@ namespace Driftline
             Vector3 nextVel = forwardVel + lateralVel * (1f - grip);
             nextVel.y = _rb.linearVelocity.y - handling.downforce * 0.05f * Time.fixedDeltaTime;
             _rb.linearVelocity = nextVel;
+
+            // Respawn automatically if car falls off the cliff into the ocean
+            if (transform.position.y < -8f)
+            {
+                ResetToStart();
+            }
+        }
+
+        public void ResetToStart()
+        {
+            _currentSpeedMs = 0f;
+            _boostTimer = 0f;
+            _rb.linearVelocity = Vector3.zero;
+            _rb.angularVelocity = Vector3.zero;
+            transform.SetPositionAndRotation(_spawnPos + Vector3.up * 0.5f, _spawnRot);
         }
 
         public void TriggerBoostPad()
@@ -83,6 +167,16 @@ namespace Driftline
             {
                 _boostTimer = handling.boostDurationSeconds;
             }
+        }
+
+        private void OnGUI()
+        {
+            float kmh = Mathf.Abs(_currentSpeedMs) * 3.6f;
+            string vehicleLabel = handling != null ? handling.vehicleName : "Apex GT";
+            GUI.Box(new Rect(14, 14, 240, 84), "");
+            GUI.Label(new Rect(24, 20, 220, 22), $"<b>DRIFTLINE</b> · {vehicleLabel}");
+            GUI.Label(new Rect(24, 42, 220, 22), $"Speed: <b>{kmh:F0} km/h</b>" + (_boostTimer > 0f ? "  [BOOST]" : _drifting ? "  [DRIFT]" : ""));
+            GUI.Label(new Rect(24, 66, 220, 22), "WASD/Arrows Drive · Shift Drift · Space Boost · R Reset");
         }
     }
 }

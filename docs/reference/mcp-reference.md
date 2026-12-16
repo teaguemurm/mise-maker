@@ -21,7 +21,7 @@ Generated directly by introspecting [`createMiseMcpServer()`](../../studio/serve
 | [`review_mark_addressed`](#review_mark_addressed) | Mark one item or batch (`items[]`, max 25) addressed (`re-review`; also moves new canonical `assets/` files from `unreviewed`). Never approves human verdicts. |
 | [`asset_propose_options`](#asset_propose_options) | Propose 1–12 staged candidates (`assets/_staging/`) for an existing or new asset slot (`re-review`). Never approves human verdicts. |
 | [`asset_groups`](#asset_groups) | List/filter assets or organize virtual groups in docs/review_ledger.json (never moves files). |
-| [`game_control`](#game_control) | Start, stop, restart, check status, or tail runtime logs (including forwarded web-game browser errors on stream="browser") for the managed game process. |
+| [`game_control`](#game_control) | Start, stop, restart, check status, or tail runtime/editor logs (including forwarded web-game browser errors on stream="browser" and live Unity Editor/Play Mode/Compiler logs on stream="unity") for the managed game process. |
 | [`capture_snap`](#capture_snap) | Trigger a live verification screenshot + .meta.json via the engine bridge (optionally teleporting the camera first) and return the PNG inline. |
 | [`game_live_rpc`](#game_live_rpc) | Call a safe live runtime RPC on the running game bridge (`mise/*`, `bevy/query`, `bevy/get`, `bevy/list`). |
 | [`run_studio_action`](#run_studio_action) | Run an allowlisted local action (rescan, verify, parity-audit, linter, capture-views, rebuild-credits, promote-seed, simulate, benchmark). Never executes arbitrary shell commands. |
@@ -116,7 +116,7 @@ List/filter assets or organize virtual groups in docs/review_ledger.json (never 
 
 ### `game_control`
 
-Start, stop, restart, check status, or tail runtime logs (including forwarded web-game browser errors on stream="browser") for the managed game process.
+Start, stop, restart, check status, or tail runtime/editor logs (including forwarded web-game browser errors on stream="browser" and live Unity Editor/Play Mode/Compiler logs on stream="unity") for the managed game process.
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
@@ -124,7 +124,7 @@ Start, stop, restart, check status, or tail runtime logs (including forwarded we
 | `since` | `number` | No | Log cursor ID for `logs`/`status`. |
 | `tail` | `number` | No | Max recent log lines (default 80, max 500). |
 | `level` | `"info"` \| `"warn"` \| `"error"` | No |  |
-| `stream` | `"stdout"` \| `"stderr"` \| `"system"` \| `"browser"` | No |  |
+| `stream` | `"stdout"` \| `"stderr"` \| `"system"` \| `"browser"` \| `"unity"` | No |  |
 
 ### `capture_snap`
 

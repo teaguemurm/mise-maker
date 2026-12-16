@@ -10,7 +10,9 @@ namespace Driftline
     /// <summary>
     /// Reads Assets/StreamingAssets/Tracks/coastal_circuit.track.json (edited in Mise Maker's
     /// Track Designer custom tab) and builds the drivable 3D road ribbon mesh & collider.
+    /// Runs in Edit Mode and Play Mode so the circuit is always visible and immediately drivable.
     /// </summary>
+    [ExecuteAlways]
     [RequireComponent(typeof(MeshFilter), typeof(MeshRenderer), typeof(MeshCollider))]
     public sealed class TrackSplineBuilder : MonoBehaviour
     {
@@ -20,7 +22,7 @@ namespace Driftline
         public TrackDefinitionData LoadedTrack { get; private set; }
         public List<Vector3> CenterlinePoints { get; } = new List<Vector3>();
 
-        private void Awake()
+        private void OnEnable()
         {
             RebuildTrack();
         }
@@ -42,9 +44,64 @@ namespace Driftline
                 return;
             }
 
+            EnsureRoadMaterial();
             BuildRoadMesh(LoadedTrack);
         }
 
+        // @mise-floor
+        private void EnsureRoadMaterial()
+        {
+            var mr = GetComponent<MeshRenderer>();
+            if (mr == null) return;
+            if (mr.sharedMaterial != null && mr.sharedMaterial.name == "DriftlineAsphaltMat") return;
+
+            Shader shader = Shader.Find("Standard") ?? Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Diffuse");
+            if (shader == null) return;
+            var mat = new Material(shader)
+            {
+                name = "DriftlineAsphaltMat",
+                color = new Color(0.20f, 0.22f, 0.27f, 1f),
+            };
+            if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", 0.22f);
+
+            // Procedural subtle asphalt grain + crisp white edge/center markings
+            var tex = new Texture2D(64, 64, TextureFormat.RGBA32, true);
+            for (int y = 0; y < 64; y++)
+            {
+                for (int x = 0; x < 64; x++)
+                {
+                    bool edgeCurb = x < 3 || x >= 61;
+                    bool edgeLine = x == 4 || x == 59;
+                    bool centerDash = (x == 31 || x == 32) && (y % 16 < 9);
+                    Color c;
+                    if (edgeCurb)
+                    {
+                        c = (y % 16 < 8) ? new Color(0.86f, 0.22f, 0.22f, 1f) : new Color(0.95f, 0.94f, 0.90f, 1f);
+                    }
+                    else if (edgeLine)
+                    {
+                        c = new Color(0.92f, 0.92f, 0.90f, 1f);
+                    }
+                    else if (centerDash)
+                    {
+                        c = new Color(0.96f, 0.78f, 0.22f, 1f);
+                    }
+                    else
+                    {
+                        float grain = (((x * 37 + y * 17) & 7) - 3.5f) * 0.008f;
+                        c = new Color(0.18f + grain, 0.20f + grain, 0.24f + grain, 1f);
+                    }
+                    tex.SetPixel(x, y, c);
+                }
+            }
+            tex.wrapMode = TextureWrapMode.Repeat;
+            tex.filterMode = FilterMode.Bilinear;
+            tex.Apply();
+            mat.mainTexture = tex;
+            mr.sharedMaterial = mat;
+        }
+
+        // @mise-floor
         private void BuildRoadMesh(TrackDefinitionData track)
         {
             var wps = track.waypoints;
@@ -96,8 +153,8 @@ namespace Driftline
                 float halfW = widths[i] * 0.5f;
                 verts[i * 2] = cur - bankedRight * halfW;
                 verts[i * 2 + 1] = cur + bankedRight * halfW;
-                uvs[i * 2] = new Vector2(0f, distAccum * 0.1f);
-                uvs[i * 2 + 1] = new Vector2(1f, distAccum * 0.1f);
+                uvs[i * 2] = new Vector2(0f, distAccum * 0.08f);
+                uvs[i * 2 + 1] = new Vector2(1f, distAccum * 0.08f);
 
                 int nextIdx = (i + 1) % count;
                 int tBase = i * 6;
@@ -118,7 +175,12 @@ namespace Driftline
             mesh.RecalculateBounds();
 
             GetComponent<MeshFilter>().sharedMesh = mesh;
-            GetComponent<MeshCollider>().sharedMesh = mesh;
+            var col = GetComponent<MeshCollider>();
+            if (col != null)
+            {
+                col.sharedMesh = null;
+                col.sharedMesh = mesh;
+            }
         }
 
         private static Vector3 CatmullRom(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float t)

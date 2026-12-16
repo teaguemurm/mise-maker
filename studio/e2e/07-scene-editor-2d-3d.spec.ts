@@ -376,6 +376,203 @@ test.describe('Direct 2D & 3D World & Scene Editing (Zero-LLM Tweaks)', () => {
       ) as { waypoints: Array<{ id: string; width: number }> };
       expect(diskTrack.waypoints.find((w) => w.id === 'quay_hairpin')?.width).toBe(15);
 
+      // 4. Stream live Unity Editor/Compiler logs into the bottom Logs drawer via SSE and test level filters
+      const apiBase = 'http://127.0.0.1:4274';
+      await page.getByRole('button', { name: /^Logs/i }).click();
+      await expect(page.getByTestId('game-logs-drawer')).toBeVisible();
+      await fetch(`${apiBase}/api/game/logs/ingest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Mise-Project': 'driftline' },
+        body: JSON.stringify({
+          entries: [
+            {
+              stream: 'unity',
+              level: 'error',
+              source: 'unity-editor',
+              message: 'QuaternionToEuler: Input quaternion was not normalized',
+              count: 6,
+            },
+            {
+              stream: 'unity',
+              level: 'warn',
+              source: 'unity-compiler',
+              message: 'Assets/Scripts/Drift.cs(10,4): CS0219 unused variable',
+            },
+            {
+              stream: 'unity',
+              level: 'info',
+              source: 'unity-play',
+              message: 'Entered Play Mode on CoastalCircuit',
+            },
+          ],
+        }),
+      });
+      await expect(page.getByTestId('log-line-unity').first()).toBeVisible({ timeout: 5_000 });
+      await expect(page.getByTestId('game-logs-drawer')).toContainText('(×6)');
+      await expect(page.getByTestId('logs-filter-error')).toContainText('Errors (1)');
+      await expect(page.getByTestId('logs-filter-warn')).toContainText('Warnings (1)');
+      await page.getByTestId('logs-filter-error').click();
+      await expect(page.getByTestId('log-line-unity')).toHaveCount(1);
+      await page.getByTestId('logs-filter-all').click();
+      await expect(page.getByTestId('log-line-unity')).toHaveCount(3);
+      await fetch(`${apiBase}/api/game/clear-logs`, { method: 'POST' });
+
+      watcher.assertClean();
+    } finally {
+      temp.cleanup();
+    }
+  });
+
+  test('renders a 2D Unity read-only scene mirror with Tilemap, Y-up world units, orthographic camera, and Unity Metadata Card', async ({
+    page,
+  }) => {
+    const watcher = attachErrorWatchers(page);
+    const temp = cloneExampleToTemp('driftline');
+    try {
+      // Inject a 2D Unity scene snapshot alongside CoastalCircuit to test 2D Unity rendering in Scene2DView
+      const unity2dScene = {
+        id: 'meadow_run',
+        name: 'MeadowRun (Unity)',
+        dimension: '2d',
+        engine: 'unity',
+        readOnly: true,
+        coordinateSystem: 'left-handed',
+        yAxis: 'up',
+        pixelsPerUnit: 64,
+        unitSize: 1,
+        rotationUnit: 'deg',
+        sourceScene: 'Assets/Scenes/MeadowRun.unity',
+        objects: [
+          {
+            id: 'main_camera',
+            label: 'Main Camera',
+            kind: 'camera',
+            shape: 'camera',
+            hierarchyPath: 'Main Camera',
+            tag: 'MainCamera',
+            layer: 'Default',
+            position: [0, 1.5, -10],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+            orthographic: true,
+            orthographicSize: 5,
+            aspect: 1.7778,
+            components: ['Camera', 'AudioListener'],
+          },
+          {
+            id: 'ground_tilemap',
+            label: 'Ground',
+            kind: 'tilemap',
+            shape: 'box',
+            color: '#64748b',
+            hierarchyPath: 'Grid/Ground',
+            tag: 'Untagged',
+            layer: 'Environment',
+            sortingOrder: -10,
+            position: [0, 0, 0],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+            tilemap: {
+              cellSize: [1, 1],
+              origin: [-5, -3],
+              cols: 10,
+              rows: 2,
+              palette: [{ color: '#52c47d' }],
+              cells: [
+                [-5, -3, 0],
+                [-4, -3, 0],
+                [-3, -3, 0],
+                [-2, -3, 0],
+                [-1, -3, 0],
+                [0, -3, 0],
+                [1, -3, 0],
+                [2, -3, 0],
+                [3, -3, 0],
+                [4, -3, 0],
+              ],
+            },
+            components: ['Tilemap', 'TilemapRenderer', 'TilemapCollider2D'],
+          },
+          {
+            id: 'player_hero',
+            label: 'Pebble Hero',
+            kind: 'player',
+            shape: 'spawn',
+            color: '#52c47d',
+            hierarchyPath: 'Actors/PebbleHero',
+            prefabPath: 'Assets/Prefabs/PebbleHero.prefab',
+            tag: 'Player',
+            layer: 'Player',
+            sortingOrder: 10,
+            position: [-2.5, -1.5, 0],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+            size: [1, 1, 0.2],
+            components: ['SpriteRenderer', 'Rigidbody2D', 'CapsuleCollider2D'],
+          },
+          {
+            id: 'checkpoint_mid',
+            label: 'Checkpoint Trigger',
+            kind: 'trigger',
+            shape: 'marker',
+            color: '#f4c430',
+            hierarchyPath: 'Triggers/Checkpoint_Mid',
+            tag: 'Respawn',
+            layer: 'Triggers',
+            position: [2.5, -1.0, 0],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+            size: [1.5, 2.0, 0.2],
+            components: ['BoxCollider2D'],
+          },
+        ],
+      };
+      fs.writeFileSync(
+        path.join(temp.gameDir, 'Assets/StreamingAssets/Scenes/MeadowRun.scene.json'),
+        JSON.stringify(unity2dScene, null, 2),
+        'utf-8'
+      );
+
+      await switchSidecarProject(temp.gameDir);
+      await page.goto('/');
+      await page.getByTestId('rail-tab-levels').click();
+
+      // Switch scene list to MeadowRun (Unity) 2D scene
+      await page.getByRole('button', { name: /MeadowRun \(Unity\)/i }).click();
+      await expect(page.getByTestId('scene2d-svg')).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByTestId('scene-readonly-banner')).toContainText('Read-only Unity mirror');
+      await expect(page.getByTestId('scene-open-unity-btn')).toBeVisible();
+      await expect(page.getByTestId('scene-save-btn')).toHaveCount(0);
+
+      // Tilemap, Player, and Collider2D Trigger all render in SVG; player sits ABOVE ground tilemap (Y-up!)
+      await expect(page.getByTestId('scene2d-tilemap-ground_tilemap')).toBeVisible();
+      const playerBox = await page.getByTestId('scene2d-obj-player_hero').boundingBox();
+      const tilemapBox = await page.getByTestId('scene2d-tilemap-ground_tilemap').boundingBox();
+      expect(playerBox).not.toBeNull();
+      expect(tilemapBox).not.toBeNull();
+      if (playerBox && tilemapBox) {
+        expect(playerBox.y + playerBox.height / 2).toBeLessThan(tilemapBox.y + tilemapBox.height / 2);
+      }
+
+      // Selecting Unity 2D object shows Unity Metadata Card & read-only VerdictPanel
+      await page.getByTestId('scene2d-outliner-player_hero').click();
+      await expect(page.getByTestId('scene-unity-object-meta')).toBeVisible();
+      await expect(page.getByTestId('scene-unity-object-meta')).toContainText('Actors/PebbleHero');
+      await expect(page.getByTestId('scene-unity-object-meta')).toContainText('CapsuleCollider2D');
+
+      // Selecting Tilemap shows Tilemap cell count in Unity Metadata Card
+      await page.getByTestId('scene2d-outliner-ground_tilemap').click();
+      await expect(page.getByTestId('scene-unity-object-meta')).toContainText('10 tiles');
+
+      // Drop a 2D pin on the canvas and confirm it saves in Unity-native world coordinates
+      await page.getByRole('button', { name: /\+ Pin \(P\)/i }).click();
+      const svgBox = await page.getByTestId('scene2d-svg').boundingBox();
+      expect(svgBox).not.toBeNull();
+      if (svgBox) {
+        await page.mouse.click(svgBox.x + svgBox.width * 0.5, svgBox.y + svgBox.height * 0.5);
+      }
+      await expect(page.getByText(/Spatial Pin \(/i)).toBeVisible();
+
       watcher.assertClean();
     } finally {
       temp.cleanup();

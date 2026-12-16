@@ -82,6 +82,8 @@
   --log-system: #4ecdc4;
   --log-browser: #d2b2ff;
   --log-browser-soft: rgba(178, 134, 247, 0.15);
+  --log-unity: #d7d2c8;
+  --log-unity-soft: rgba(215, 210, 200, 0.14);
 
   /* Typography — Self-hosted IBM Plex Sans & Mono */
   --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -208,6 +210,8 @@
   --log-system: #4ecdc4;
   --log-browser: #d2b2ff;
   --log-browser-soft: rgba(178, 134, 247, 0.16);
+  --log-unity: #d7d2c8;
+  --log-unity-soft: rgba(215, 210, 200, 0.15);
 
   /* Committed Light Depth — 3-layer transparent elevation shadows */
   --shadow-card: 0 0 0 1px rgba(23, 22, 20, 0.06), 0 1px 2px -1px rgba(23, 22, 20, 0.06), 0 2px 4px rgba(23, 22, 20, 0.04);

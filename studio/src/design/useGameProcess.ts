@@ -59,6 +59,22 @@ export function useGameProcess(): GameProcessApi {
   }, [pollStatus, refreshChanges]);
 
   useEffect(() => {
+    let timer: number | null = null;
+    const onLogsUpdated = () => {
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = null;
+        void pollStatus();
+      }, 60);
+    };
+    window.addEventListener('mise:logs-updated', onLogsUpdated);
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      window.removeEventListener('mise:logs-updated', onLogsUpdated);
+    };
+  }, [pollStatus]);
+
+  useEffect(() => {
     const ms = status.state === 'starting' || status.state === 'running' ? 1000 : 3000;
     const id = window.setInterval(() => {
       void pollStatus();

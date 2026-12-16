@@ -263,6 +263,10 @@ export const StudioShell: React.FC<StudioShellProps> = ({
 }) => {
   const [inboxOpen, setInboxOpen] = useState(false);
   const [bottomPanel, setBottomPanel] = useState<'none' | 'logs' | 'changes'>('none');
+  const [logLevelFilter, setLogLevelFilter] = useState<'all' | 'error' | 'warn' | 'info'>('all');
+  const [copiedLogs, setCopiedLogs] = useState(false);
+  const [logScaffoldMsg, setLogScaffoldMsg] = useState('');
+  const [scaffoldingLogs, setScaffoldingLogs] = useState(false);
   const [toastExpanded, setToastExpanded] = useState(false);
   const [railCollapsed, setRailCollapsed] = useState<boolean>(() => {
     try {
@@ -1221,10 +1225,56 @@ export const StudioShell: React.FC<StudioShellProps> = ({
         <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>{children}</div>
 
         {/* Collapsible Bottom Drawer (Logs or Changes) */}
-        {bottomPanel === 'logs' && (
+        {bottomPanel === 'logs' && (() => {
+          const allLogs = gameProcApi.status.logs;
+          const errCount = allLogs.filter((l) => l.level === 'error').length;
+          const warnCount = allLogs.filter((l) => l.level === 'warn').length;
+          const infoCount = allLogs.filter((l) => l.level === 'info').length;
+          const visibleLogs = logLevelFilter === 'all' ? allLogs : allLogs.filter((l) => l.level === logLevelFilter);
+          const isUnityProj = config?.engine === 'unity';
+
+          const handleCopyLogs = async () => {
+            try {
+              const text = visibleLogs.map((l) => `${l.ts} [${l.level}/${l.stream}] ${l.text}`).join('\n');
+              await navigator.clipboard.writeText(text);
+              setCopiedLogs(true);
+              window.setTimeout(() => setCopiedLogs(false), 1600);
+            } catch {
+              // ignore clipboard errors
+            }
+          };
+
+          const handleScaffoldLogStream = async () => {
+            setScaffoldingLogs(true);
+            setLogScaffoldMsg('');
+            try {
+              const resp = await fetch('/api/unity/scaffold-bridge', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ bridge: false, logStream: true }),
+              });
+              const data = (await resp.json()) as { created?: string[]; skipped?: string[]; error?: string };
+              if (resp.ok) {
+                if (data.created && data.created.length > 0) {
+                  setLogScaffoldMsg(`Created ${data.created.join(', ')} — focus Unity Editor to start streaming logs.`);
+                } else {
+                  setLogScaffoldMsg('MiseLogStream.cs is already installed — open or focus Unity Editor to stream logs.');
+                }
+              } else {
+                setLogScaffoldMsg(data.error || 'Failed to scaffold MiseLogStream.cs');
+              }
+            } catch (err) {
+              setLogScaffoldMsg(err instanceof Error ? err.message : 'Failed to scaffold MiseLogStream.cs');
+            } finally {
+              setScaffoldingLogs(false);
+            }
+          };
+
+          return (
           <div
+            data-testid="game-logs-drawer"
             style={{
-              height: 195,
+              height: 210,
               borderTop: '1px solid var(--border-strong)',
               background: 'var(--bg-terminal)',
               color: 'var(--text-terminal)',
@@ -1242,13 +1292,61 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                 background: 'var(--bg-panel)',
                 borderBottom: '1px solid var(--border-subtle)',
                 fontSize: 11,
+                gap: 8,
+                flexWrap: 'wrap',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <strong>Game Output</strong>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <strong>{isUnityProj ? 'Unity & Game Logs' : 'Game Output'}</strong>
                 <span className="mono" style={{ color: 'var(--text-muted)' }}>
-                  {gState}
+                  {isUnityProj && allLogs.some((l) => l.stream === 'unity') ? 'unity stream' : gState}
                 </span>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3, marginLeft: 4 }}>
+                  <button
+                    type="button"
+                    data-testid="logs-filter-all"
+                    className={logLevelFilter === 'all' ? 'active' : 'ghost'}
+                    onClick={() => setLogLevelFilter('all')}
+                    style={{ padding: '1px 6px', fontSize: 10.5 }}
+                  >
+                    All ({allLogs.length})
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="logs-filter-error"
+                    className={logLevelFilter === 'error' ? 'active' : 'ghost'}
+                    onClick={() => setLogLevelFilter('error')}
+                    style={{
+                      padding: '1px 6px',
+                      fontSize: 10.5,
+                      color: errCount > 0 && logLevelFilter !== 'error' ? 'var(--status-redo)' : undefined,
+                    }}
+                  >
+                    Errors ({errCount})
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="logs-filter-warn"
+                    className={logLevelFilter === 'warn' ? 'active' : 'ghost'}
+                    onClick={() => setLogLevelFilter('warn')}
+                    style={{
+                      padding: '1px 6px',
+                      fontSize: 10.5,
+                      color: warnCount > 0 && logLevelFilter !== 'warn' ? 'var(--accent-text)' : undefined,
+                    }}
+                  >
+                    Warnings ({warnCount})
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="logs-filter-info"
+                    className={logLevelFilter === 'info' ? 'active' : 'ghost'}
+                    onClick={() => setLogLevelFilter('info')}
+                    style={{ padding: '1px 6px', fontSize: 10.5 }}
+                  >
+                    Info ({infoCount})
+                  </button>
+                </div>
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
                 {(gameProcApi.status.needsInstall || preflight?.status === 'missing-deps') && preflight?.setupCmd && (
@@ -1259,6 +1357,17 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                     style={{ padding: '2px 8px', fontSize: 11 }}
                   >
                     {gameProcApi.busy ? 'Running Setup…' : preflight.setupLabel || 'Install Dependencies'}
+                  </button>
+                )}
+                {visibleLogs.length > 0 && (
+                  <button
+                    type="button"
+                    data-testid="logs-copy-btn"
+                    className="ghost"
+                    onClick={() => void handleCopyLogs()}
+                    style={{ padding: '2px 7px', fontSize: 11 }}
+                  >
+                    {copiedLogs ? 'Copied ✓' : 'Copy'}
                   </button>
                 )}
                 <button className="ghost" onClick={() => void gameProcApi.clearLogs()} style={{ padding: '2px 7px', fontSize: 11 }}>
@@ -1359,14 +1468,34 @@ export const StudioShell: React.FC<StudioShellProps> = ({
               className="mono"
               style={{ flex: 1, overflowY: 'auto', padding: '6px 12px', fontSize: 11, lineHeight: 1.45 }}
             >
-              {gameProcApi.status.logs.length === 0 ? (
-                <div style={{ color: 'var(--text-muted)' }}>
-                  Press Play to launch the game and stream live output here.
+              {visibleLogs.length === 0 ? (
+                <div style={{ color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <span>
+                    {allLogs.length > 0
+                      ? `No ${logLevelFilter} logs yet.`
+                      : isUnityProj
+                        ? 'Waiting for Unity logs — open the project in Unity Editor (with MiseLogStream.cs) or enter Play Mode to stream logs live here.'
+                        : 'Press Play to launch the game and stream live output here.'}
+                  </span>
+                  {allLogs.length === 0 && isUnityProj && (
+                    <button
+                      type="button"
+                      data-testid="logs-scaffold-unity-btn"
+                      className="ghost"
+                      disabled={scaffoldingLogs}
+                      onClick={() => void handleScaffoldLogStream()}
+                      style={{ padding: '2px 8px', fontSize: 10.5, border: '1px solid var(--border-subtle)', color: 'var(--text-terminal)' }}
+                    >
+                      {scaffoldingLogs ? 'Scaffolding…' : 'Scaffold MiseLogStream.cs'}
+                    </button>
+                  )}
+                  {logScaffoldMsg && <span style={{ color: 'var(--status-approved)' }}>{logScaffoldMsg}</span>}
                 </div>
               ) : (
-                gameProcApi.status.logs.map((line) => (
+                visibleLogs.map((line) => (
                   <div
                     key={line.id}
+                    data-testid={`log-line-${line.stream}`}
                     style={{
                       color:
                         line.level === 'error'
@@ -1395,6 +1524,20 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                         browser
                       </span>
                     )}
+                    {line.stream === 'unity' && (
+                      <span
+                        style={{
+                          color: 'var(--log-unity)',
+                          background: 'var(--log-unity-soft)',
+                          borderRadius: 4,
+                          padding: '0 4px',
+                          marginRight: 6,
+                          fontSize: 10,
+                        }}
+                      >
+                        unity
+                      </span>
+                    )}
                     {line.text}
                   </div>
                 ))
@@ -1402,7 +1545,8 @@ export const StudioShell: React.FC<StudioShellProps> = ({
               <div ref={logEndRef} />
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {bottomPanel === 'changes' && (
           <div

@@ -1887,6 +1887,7 @@ export async function createNewProject(
       bridge: true,
       tuningSync: false,
       sceneSync: true,
+      logStream: true,
     });
     createdFiles.push(...unityCreated.created);
   }

@@ -675,7 +675,7 @@ export interface PlaytestTelemetryData {
 export interface GameLogLine {
   id: number;
   ts: string;
-  stream: 'stdout' | 'stderr' | 'system' | 'browser';
+  stream: 'stdout' | 'stderr' | 'system' | 'browser' | 'unity';
   level: 'info' | 'warn' | 'error';
   text: string;
 }
@@ -720,6 +720,7 @@ export interface GameProcessStatus {
   startedAt: string | null;
   exitCode: number | null;
   errorCount: number;
+  warnCount?: number;
   needsInstall?: boolean;
   preflight?: ProjectPreflightResult;
   logs: GameLogLine[];

@@ -530,6 +530,18 @@ describe('bundled demo & test games (examples/)', () => {
       assert.ok(fs.existsSync(path.join(dir, 'Assets', 'MiseMaker', 'MiseBridge.cs')));
       assert.ok(fs.existsSync(path.join(dir, 'Assets', 'MiseMaker', 'Editor', 'MiseTuningSync.cs')));
       assert.ok(fs.existsSync(path.join(dir, 'Assets', 'MiseMaker', 'Editor', 'MiseSceneSync.cs')));
+      assert.ok(fs.existsSync(path.join(dir, 'Assets', 'MiseMaker', 'Editor', 'MiseLogStream.cs')));
+
+      // Every m_LocalRotation quaternion in CoastalCircuit.unity must be unit-normalized (prevents Unity QuaternionToEuler warnings)
+      const unitySceneText = fs.readFileSync(path.join(dir, 'Assets', 'Scenes', 'CoastalCircuit.unity'), 'utf-8');
+      const rotMatches = [
+        ...unitySceneText.matchAll(/m_LocalRotation:\s*\{x:\s*([-\d.]+),\s*y:\s*([-\d.]+),\s*z:\s*([-\d.]+),\s*w:\s*([-\d.]+)\}/g),
+      ];
+      assert.ok(rotMatches.length >= 4, 'CoastalCircuit.unity should contain normalized Transform quaternions');
+      for (const m of rotMatches) {
+        const magSq = Number(m[1]) ** 2 + Number(m[2]) ** 2 + Number(m[3]) ** 2 + Number(m[4]) ** 2;
+        assert.ok(Math.abs(magSq - 1) < 1e-4, `Quaternion ${m[0]} is not normalized (|q|^2 = ${magSq})`);
+      }
 
       const parity = auditProjectParity(ctx);
       assert.equal(parity.ok, true, `Driftline parity errors: ${JSON.stringify(parity.errors)}`);

@@ -11,6 +11,28 @@ export type SceneDimension = '2d' | '3d';
 
 export type SceneCoordinateSystem = 'right-handed' | 'left-handed';
 
+export type SceneYAxis = 'down' | 'up';
+
+export interface SceneTilemapPaletteEntry {
+  asset?: string;
+  /** Top-left pixel crop [x, y, width, height] inside the sprite sheet texture. */
+  rect?: [number, number, number, number];
+  /** Full source texture dimensions [width, height] in pixels. */
+  texSize?: [number, number];
+  color?: string;
+}
+
+export interface SceneTilemapLayer {
+  cellSize: [number, number];
+  /** Grid cell origin [col, row] (Unity Tilemap cellBounds.min). */
+  origin: [number, number];
+  cols: number;
+  rows: number;
+  palette: SceneTilemapPaletteEntry[];
+  /** Occupied cells as [cellX, cellY, paletteIndex] in tilemap grid coordinates. */
+  cells: Array<[number, number, number]>;
+}
+
 export type SceneProxyShape =
   | 'box'
   | 'sphere'
@@ -39,7 +61,16 @@ export interface SceneObject {
   assetRel?: string;
   spriteFrame?: number;
   frameSize?: [number, number];
+  /** Optional top-left pixel crop [x, y, w, h] for sliced 2D sprite sheets (e.g. Unity SpriteMode.Multiple). */
+  spriteRect?: [number, number, number, number];
+  /** Optional full texture dimensions [width, height] in pixels paired with spriteRect. */
+  textureSize?: [number, number];
+  flipX?: boolean;
+  flipY?: boolean;
+  sortingOrder?: number;
   tiledTexture?: boolean;
+  /** Optional compact 2D Tilemap layer payload (e.g. Unity Tilemap exported as a single outliner object). */
+  tilemap?: SceneTilemapLayer;
   shape: SceneProxyShape;
   size?: [number, number, number];
   locked?: boolean;
@@ -63,6 +94,8 @@ export interface SceneDocument {
   name: string;
   dimension: SceneDimension;
   coordinateSystem?: SceneCoordinateSystem;
+  yAxis?: SceneYAxis;
+  pixelsPerUnit?: number;
   sourceEngine?: string;
   sourceScene?: string;
   exportedAt?: string;
@@ -127,6 +160,64 @@ export function sceneRotDegToThreeEuler(
     z: rotDeg[2] * DEG_TO_RAD,
     order: 'XYZ',
   };
+}
+
+/**
+ * Compute the SVG pixels-per-world-unit scale for a 2D scene.
+ * Pixel-space 2D scenes (e.g. Phaser/Tiled with unitSize >= 8) keep ppu = 1;
+ * world-unit 2D scenes (e.g. Unity 2D with unitSize = 1) project using pixelsPerUnit (default 64)
+ * so Inspector values & 2D pins remain in Unity-native meters while SVG renders crisp & legible.
+ */
+export function compute2DRenderPpu(
+  doc: Pick<SceneDocument, 'unitSize' | 'pixelsPerUnit'> | null | undefined
+): number {
+  if (!doc) return 1;
+  if (typeof doc.pixelsPerUnit === 'number' && Number.isFinite(doc.pixelsPerUnit) && doc.pixelsPerUnit > 0) {
+    return Math.min(256, Math.max(1, doc.pixelsPerUnit));
+  }
+  return doc.unitSize <= 4 ? 64 : 1;
+}
+
+/**
+ * Project a 2D scene-space point into SVG viewport coordinates.
+ * When `yUp` is true (Unity 2D), +Y points upward and is flipped into SVG +Y-down space.
+ */
+export function scene2DPointToSvg(
+  x: number,
+  y: number,
+  bounds: { minX: number; minY: number; maxY: number },
+  opts: { yUp: boolean; ppu: number }
+): { x: number; y: number } {
+  const ppu = Math.max(0.001, opts.ppu || 1);
+  return {
+    x: (x - bounds.minX) * ppu,
+    y: (opts.yUp ? bounds.maxY - y : y - bounds.minY) * ppu,
+  };
+}
+
+/**
+ * Inverse of `scene2DPointToSvg` — converts an SVG click/drag coordinate back to scene-native 2D coordinates.
+ */
+export function svgPointToScene2D(
+  sx: number,
+  sy: number,
+  bounds: { minX: number; minY: number; maxY: number },
+  opts: { yUp: boolean; ppu: number }
+): { x: number; y: number } {
+  const ppu = Math.max(0.001, opts.ppu || 1);
+  return {
+    x: bounds.minX + sx / ppu,
+    y: opts.yUp ? bounds.maxY - sy / ppu : bounds.minY + sy / ppu,
+  };
+}
+
+/**
+ * Convert a 2D Z-rotation (degrees) into SVG rotate() degrees.
+ * In Y-up engines (Unity 2D), positive Z rotation is counter-clockwise, opposite SVG's clockwise convention.
+ */
+export function scene2DRotationToSvgDeg(rotZDeg: number, yUp: boolean): number {
+  if (!Number.isFinite(rotZDeg) || rotZDeg === 0) return 0;
+  return yUp ? -rotZDeg : rotZDeg;
 }
 
 export interface TransformPatch {
@@ -276,7 +367,7 @@ function parseSingleObject(
   const assetRel = extractAssetRel(raw);
   const shape: SceneProxyShape =
     typeof raw.shape === 'string' &&
-    ['box', 'sphere', 'capsule', 'cylinder', 'light', 'spawn', 'marker'].includes(raw.shape)
+    ['box', 'sphere', 'capsule', 'cylinder', 'light', 'spawn', 'marker', 'camera'].includes(raw.shape)
       ? (raw.shape as SceneProxyShape)
       : defaultShapeForKind(kind);
 
@@ -402,6 +493,57 @@ function parseSingleObject(
     frameSize = [raw.frameWidth, raw.frameHeight];
   }
   const tiledTexture = raw.tiled === true || raw.textureMode === 'tile';
+  const spriteRect: [number, number, number, number] | undefined =
+    isNumArray(raw.spriteRect, 4) && raw.spriteRect[2] > 0 && raw.spriteRect[3] > 0
+      ? [raw.spriteRect[0], raw.spriteRect[1], raw.spriteRect[2], raw.spriteRect[3]]
+      : undefined;
+  const textureSize: [number, number] | undefined =
+    isNumArray(raw.textureSize, 2) && raw.textureSize[0] > 0 && raw.textureSize[1] > 0
+      ? [raw.textureSize[0], raw.textureSize[1]]
+      : undefined;
+  const flipX = raw.flipX === true ? true : undefined;
+  const flipY = raw.flipY === true ? true : undefined;
+  const sortingOrder =
+    typeof raw.sortingOrder === 'number' && Number.isFinite(raw.sortingOrder) ? Math.round(raw.sortingOrder) : undefined;
+
+  let tilemap: SceneTilemapLayer | undefined;
+  if (isPlainObj(raw.tilemap) && Array.isArray(raw.tilemap.cells) && Array.isArray(raw.tilemap.palette)) {
+    const rawTm = raw.tilemap;
+    const rawPalette = rawTm.palette as unknown[];
+    const rawCells = rawTm.cells as unknown[];
+    const cellSize: [number, number] = isNumArray(rawTm.cellSize, 2)
+      ? [Math.max(0.01, rawTm.cellSize[0]), Math.max(0.01, rawTm.cellSize[1])]
+      : [1, 1];
+    const origin: [number, number] = isNumArray(rawTm.origin, 2) ? [rawTm.origin[0], rawTm.origin[1]] : [0, 0];
+    const palette: SceneTilemapPaletteEntry[] = [];
+    for (const p of rawPalette) {
+      if (!isPlainObj(p)) {
+        palette.push({});
+        continue;
+      }
+      const entry: SceneTilemapPaletteEntry = {};
+      if (typeof p.asset === 'string' && p.asset.trim()) entry.asset = p.asset.trim();
+      if (isNumArray(p.rect, 4) && p.rect[2] > 0 && p.rect[3] > 0) {
+        entry.rect = [p.rect[0], p.rect[1], p.rect[2], p.rect[3]];
+      }
+      if (isNumArray(p.texSize, 2) && p.texSize[0] > 0 && p.texSize[1] > 0) {
+        entry.texSize = [p.texSize[0], p.texSize[1]];
+      }
+      if (typeof p.color === 'string' && p.color.trim()) entry.color = p.color.trim();
+      palette.push(entry);
+    }
+    const cells: Array<[number, number, number]> = [];
+    for (const c of rawCells) {
+      if (isNumArray(c, 3)) {
+        cells.push([c[0], c[1], Math.floor(c[2])]);
+      }
+    }
+    const cols = typeof rawTm.cols === 'number' && Number.isFinite(rawTm.cols) ? Math.max(1, Math.round(rawTm.cols)) : 1;
+    const rows = typeof rawTm.rows === 'number' && Number.isFinite(rawTm.rows) ? Math.max(1, Math.round(rawTm.rows)) : 1;
+    if (cells.length > 0) {
+      tilemap = { cellSize, origin, cols, rows, palette, cells };
+    }
+  }
 
   const groupName = typeof raw.group === 'string' && raw.group.trim() ? raw.group.trim() : undefined;
   const hierarchyPath =
@@ -431,7 +573,13 @@ function parseSingleObject(
     assetRel,
     ...(spriteFrame !== undefined ? { spriteFrame } : {}),
     ...(frameSize ? { frameSize } : {}),
+    ...(spriteRect ? { spriteRect } : {}),
+    ...(textureSize ? { textureSize } : {}),
+    ...(flipX ? { flipX: true } : {}),
+    ...(flipY ? { flipY: true } : {}),
+    ...(sortingOrder !== undefined ? { sortingOrder } : {}),
     ...(tiledTexture ? { tiledTexture: true } : {}),
+    ...(tilemap ? { tilemap } : {}),
     shape,
     size,
     locked: raw.locked === true,
@@ -566,6 +714,13 @@ export function parseSceneDocument(fileRel: string, rawData: unknown): SceneDocu
     rawCoordSys === 'left-handed' || rawCoordSys === 'unity' || sourceEngine === 'unity'
       ? 'left-handed'
       : 'right-handed';
+  const rawYAxis = typeof rawData.yAxis === 'string' ? rawData.yAxis.trim().toLowerCase() : '';
+  const yAxis: SceneYAxis =
+    rawYAxis === 'up' || (rawYAxis !== 'down' && dimension === '2d' && sourceEngine === 'unity')
+      ? 'up'
+      : 'down';
+  const rawPpu = Number(rawData.pixelsPerUnit ?? rawData.pixels_per_unit);
+  const pixelsPerUnit = Number.isFinite(rawPpu) && rawPpu > 0 ? Math.min(256, Math.max(1, rawPpu)) : undefined;
   const sourceScene =
     typeof rawData.sourceScene === 'string' && rawData.sourceScene.trim()
       ? rawData.sourceScene.trim()
@@ -598,6 +753,8 @@ export function parseSceneDocument(fileRel: string, rawData: unknown): SceneDocu
     name: baseName,
     dimension,
     coordinateSystem,
+    ...(dimension === '2d' ? { yAxis } : {}),
+    ...(pixelsPerUnit !== undefined ? { pixelsPerUnit } : {}),
     ...(sourceEngine ? { sourceEngine } : {}),
     ...(sourceScene ? { sourceScene } : {}),
     ...(exportedAt ? { exportedAt } : {}),

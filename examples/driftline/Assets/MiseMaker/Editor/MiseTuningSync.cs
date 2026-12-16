@@ -9,12 +9,12 @@ namespace MiseMaker.Editor
     /// <summary>
     /// Automatic two-way ScriptableObject <-> JSON mirror for Mise Maker's Tuning tab.
     /// - JSON edited in Mise Maker -> auto-updates the matching ScriptableObject via FromJsonOverwrite (preserves .meta GUIDs).
-    /// - ScriptableObject edited & saved in Unity Inspector -> auto-exports updated JSON to Assets/StreamingAssets/.
+    /// - ScriptableObject edited & saved in Unity Inspector -> auto-exports updated JSON to Assets/StreamingAssets/Tuning/.
     /// - Initial bulk export: Mise Maker -> Export ScriptableObjects to JSON.
     /// </summary>
     public sealed class MiseTuningSync : AssetPostprocessor
     {
-        internal const string MirrorFolder = "Assets/StreamingAssets";
+        internal const string MirrorFolder = "Assets/StreamingAssets/Tuning";
         internal const string SourceDataFolder = "Assets/Data";
         private static bool _syncing;
 

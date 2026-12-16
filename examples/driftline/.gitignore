@@ -7,9 +7,13 @@
 /[Ll]ogs/
 /[Uu]ser[Ss]ettings/
 /[Mm]emoryCaptures/
+/[Rr]ecordings/
+/.utmp/
+/.vs/
 *.csproj
 *.unityproj
 *.sln
+*.slnx
 *.suo
 *.tmp
 *.user
@@ -21,4 +25,6 @@
 *.mdb
 *.opendb
 *.VC.db
+mono_crash.*.json
+sysinfo.txt
 .DS_Store

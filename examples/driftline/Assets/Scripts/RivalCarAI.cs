@@ -28,8 +28,11 @@ namespace Driftline
                 return;
             }
 
-            Quaternion look = Quaternion.LookRotation(toTarget.normalized, Vector3.up);
-            transform.rotation = Quaternion.Slerp(transform.rotation, look, Time.deltaTime * turnLerp);
+            if (toTarget.sqrMagnitude > 0.0001f)
+            {
+                Quaternion look = Quaternion.LookRotation(toTarget.normalized, Vector3.up);
+                transform.rotation = Quaternion.Slerp(transform.rotation, look, Time.deltaTime * turnLerp).normalized;
+            }
             transform.position += transform.forward * (cruiseSpeedMs * Time.deltaTime);
         }
     }
