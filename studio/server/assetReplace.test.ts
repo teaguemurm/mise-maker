@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -521,8 +522,12 @@ describe('Manual Asset Override (assetReplace)', () => {
         (err: unknown) => err instanceof AssetReplaceHttpError && err.statusCode === 404
       );
 
-      // Optional ffmpeg audio conversion check (.wav -> .ogg)
-      if (getSystemCapabilities().hasFfmpeg) {
+      // Optional ffmpeg audio conversion check (.wav -> .ogg) + verify -version probe
+      const ffmpegProbe = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore', timeout: 2000 });
+      const expectedHasFfmpeg = !ffmpegProbe.error && ffmpegProbe.status === 0;
+      assert.equal(getSystemCapabilities(true).hasFfmpeg, expectedHasFfmpeg);
+
+      if (expectedHasFfmpeg) {
         const oggPath = path.join(env.ctx.assetsDir, 'audio', 'hit.ogg');
         fs.mkdirSync(path.dirname(oggPath), { recursive: true });
         fs.writeFileSync(oggPath, Buffer.from('OggS-placeholder'));
@@ -536,6 +541,51 @@ describe('Manual Asset Override (assetReplace)', () => {
           assert.equal(convRes.convertedFrom, '.wav');
           assert.equal(fs.readFileSync(oggPath).subarray(0, 4).toString('ascii'), 'OggS');
         }
+      }
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it('skips uncommitted-git warning for untracked new files while warning for modified tracked files', async () => {
+    const env = makeTempProject();
+    try {
+      execFileSync('git', ['init'], { cwd: env.gameDir, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.email', 'test@mise.local'], { cwd: env.gameDir, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.name', 'Mise Test'], { cwd: env.gameDir, stdio: 'ignore' });
+
+      const trackedRel = 'textures/tracked.png';
+      const trackedPath = path.join(env.ctx.assetsDir, trackedRel);
+      fs.mkdirSync(path.dirname(trackedPath), { recursive: true });
+      fs.writeFileSync(trackedPath, makeMinimalPng(16, 16, 0x11));
+      execFileSync('git', ['add', '.'], { cwd: env.gameDir, stdio: 'ignore' });
+      execFileSync('git', ['commit', '-m', 'init'], { cwd: env.gameDir, stdio: 'ignore' });
+
+      // Untracked new file: same-size replacement executes without uncommitted-git warning
+      const untrackedRel = 'textures/brand_new.png';
+      const untrackedPath = path.join(env.ctx.assetsDir, untrackedRel);
+      fs.writeFileSync(untrackedPath, makeMinimalPng(16, 16, 0x22));
+      await rescanAssets(env.ctx, env.cache);
+      const untrackedRes = await replaceAssetFile(env.ctx, env.cache, {
+        targetRel: untrackedRel,
+        fileName: 'brand_new_v2.png',
+        dataBase64: makeMinimalPng(16, 16, 0x33).toString('base64'),
+        confirmDestructive: false,
+      });
+      assert.equal(untrackedRes.ok, true);
+
+      // Tracked modified file: same-size replacement pauses with uncommitted-git-changes warning
+      fs.writeFileSync(trackedPath, makeMinimalPng(16, 16, 0x44));
+      await rescanAssets(env.ctx, env.cache);
+      const modifiedRes = await replaceAssetFile(env.ctx, env.cache, {
+        targetRel: trackedRel,
+        fileName: 'tracked_v2.png',
+        dataBase64: makeMinimalPng(16, 16, 0x55).toString('base64'),
+        confirmDestructive: false,
+      });
+      assert.equal(modifiedRes.ok, false);
+      if (!modifiedRes.ok) {
+        assert.ok(modifiedRes.warnings.some((w) => w.code === 'uncommitted-git-changes'));
       }
     } finally {
       env.cleanup();

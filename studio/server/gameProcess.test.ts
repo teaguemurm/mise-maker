@@ -54,6 +54,7 @@ test('GameProcessManager pre-flight detects missing package.json and missing nod
     assert.equal(noNodeMods.state, 'exited');
     assert.equal(noNodeMods.needsInstall, true);
     assert.ok(noNodeMods.logs.some((l) => l.text.includes('node_modules/ missing')));
+    assert.ok(noNodeMods.logs.some((l) => l.text.includes('Run npm install')));
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

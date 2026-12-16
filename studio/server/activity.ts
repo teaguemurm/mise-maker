@@ -33,13 +33,21 @@ function projectActivityFilePath(gameDir: string, cacheRoot?: string): string {
   return path.join(root, 'activity', `${hash}.json`);
 }
 
+function isNoisyLegacyFileEvent(ev: ProjectActivityEvent): boolean {
+  if (ev.kind !== 'file_changed') return false;
+  const target = `${ev.targetKey || ''} ${ev.title || ''}`.replace(/\\/g, '/').toLowerCase();
+  return /\.meta(?:\s|$)/.test(target) || /(?:^|\/|\s)_meshes(?:\/|$)/.test(target);
+}
+
 function readPersistedFile(filePath: string): PersistedActivityFile {
   try {
     if (!fs.existsSync(filePath)) {
       return { version: 1, lastSeenAt: null, events: [] };
     }
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as Partial<PersistedActivityFile>;
-    const events = Array.isArray(raw.events) ? raw.events.filter(Boolean) : [];
+    const events = Array.isArray(raw.events)
+      ? raw.events.filter((ev): ev is ProjectActivityEvent => Boolean(ev) && !isNoisyLegacyFileEvent(ev))
+      : [];
     const lastSeenAt = typeof raw.lastSeenAt === 'string' && raw.lastSeenAt.trim() ? raw.lastSeenAt : null;
     return { version: 1, lastSeenAt, events };
   } catch {

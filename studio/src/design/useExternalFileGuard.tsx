@@ -48,7 +48,7 @@ export function useExternalFileGuard(opts: {
             void Promise.resolve(onReloadRef.current()).then(() => {
               setSyncedMessage('Updated from disk');
               if (toastTimer) window.clearTimeout(toastTimer);
-              toastTimer = window.setTimeout(() => setSyncedMessage(null), 2400);
+              toastTimer = window.setTimeout(() => setSyncedMessage(null), 4000);
             });
           }
         } catch {

@@ -249,25 +249,42 @@ function transcodeAudioBuffer(
   const dstPath = path.join(tmpDir, `output${dstExt}`);
   try {
     fs.writeFileSync(srcPath, srcBuf);
-    const args: string[] = ['-y', '-v', 'error', '-i', srcPath];
-    if (dstExt === '.ogg') {
-      args.push('-c:a', 'libvorbis', '-q:a', '5');
-    } else if (dstExt === '.mp3') {
-      args.push('-c:a', 'libmp3lame', '-q:a', '2');
-    } else if (dstExt === '.flac') {
-      args.push('-c:a', 'flac');
-    } else if (dstExt === '.m4a') {
-      args.push('-c:a', 'aac', '-b:a', '192k');
-    } else if (dstExt === '.wav') {
-      args.push('-c:a', 'pcm_s16le');
+    const codecCandidates: string[][] =
+      dstExt === '.ogg'
+        ? [
+            ['-c:a', 'libvorbis', '-q:a', '5'],
+            ['-c:a', 'vorbis', '-strict', '-2', '-q:a', '4'],
+            ['-c:a', 'libopus', '-b:a', '128k'],
+            [],
+          ]
+        : dstExt === '.mp3'
+          ? [['-c:a', 'libmp3lame', '-q:a', '2'], []]
+          : dstExt === '.flac'
+            ? [['-c:a', 'flac'], []]
+            : dstExt === '.m4a'
+              ? [['-c:a', 'aac', '-b:a', '192k'], []]
+              : dstExt === '.wav'
+                ? [['-c:a', 'pcm_s16le'], []]
+                : [[]];
+
+    let lastErr: unknown = null;
+    for (const codecArgs of codecCandidates) {
+      try {
+        if (fs.existsSync(dstPath)) {
+          fs.unlinkSync(dstPath);
+        }
+        const args: string[] = ['-y', '-v', 'error', '-i', srcPath, ...codecArgs, dstPath];
+        execFileSync('ffmpeg', args, { timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'] });
+        const out = fs.readFileSync(dstPath);
+        if (out.length === 0) {
+          throw new Error('ffmpeg produced an empty audio file');
+        }
+        return out;
+      } catch (err) {
+        lastErr = err;
+      }
     }
-    args.push(dstPath);
-    execFileSync('ffmpeg', args, { timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'] });
-    const out = fs.readFileSync(dstPath);
-    if (out.length === 0) {
-      throw new Error('ffmpeg produced an empty audio file');
-    }
-    return out;
+    throw lastErr instanceof Error ? lastErr : new Error(String(lastErr ?? 'ffmpeg conversion failed'));
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     throw new AssetReplaceHttpError(
@@ -450,7 +467,7 @@ function analyzeReplaceRisk(opts: {
     }
   }
 
-  if (existedBefore && existingItem?.git_changed) {
+  if (existedBefore && existingItem?.git_changed && existingItem.git_status !== 'untracked') {
     warnings.push({
       code: 'uncommitted-git-changes',
       severity: 'warn',

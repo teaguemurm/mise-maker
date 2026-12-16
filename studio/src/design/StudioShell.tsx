@@ -1142,7 +1142,11 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                 <button
                   className="ghost"
                   disabled={gameProcApi.busy}
-                  onClick={() => void gameProcApi.stop()}
+                  onClick={() => {
+                    void gameProcApi.stop().then(() => {
+                      void bevyApi.pollNow();
+                    });
+                  }}
                   title="Stop game"
                   style={{ padding: '3px 7px', fontSize: 12, color: 'var(--status-redo)' }}
                 >

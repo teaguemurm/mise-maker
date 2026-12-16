@@ -419,23 +419,23 @@ export default function TrackDesignerTab(ctx: StudioTabContext) {
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       <div
         style={{
-          padding: '8px 12px',
+          padding: '6px 10px',
           borderBottom: '1px solid var(--border-subtle)',
           background: 'var(--bg-panel)',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: 8,
+          gap: '4px 6px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
-          <strong style={{ color: 'var(--text-primary)' }}>Circuit Spline Editor</strong>
-          <span className="pill pill-approved" style={{ fontSize: 10 }}>Flat-Out</span>
-          <span className="pill pill-edit" style={{ fontSize: 10 }}>Drift Corner</span>
-          <span className="pill pill-redo" style={{ fontSize: 10 }}>Tight Hairpin</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5, flexWrap: 'wrap' }}>
+          <strong style={{ color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>Circuit Spline Editor</strong>
+          <span className="pill pill-approved" style={{ fontSize: 9.5, padding: '1px 6px' }}>Flat-Out</span>
+          <span className="pill pill-edit" style={{ fontSize: 9.5, padding: '1px 6px' }}>Drift Corner</span>
+          <span className="pill pill-redo" style={{ fontSize: 9.5, padding: '1px 6px' }}>Tight Hairpin</span>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
           <button
             type="button"
             className="ghost"

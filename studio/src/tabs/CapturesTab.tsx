@@ -2239,20 +2239,20 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
       {/* Responsive Contextual Toolbar */}
       <div
         style={{
-          minHeight: 38,
+          minHeight: 34,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           flexWrap: 'wrap',
-          gap: '5px 8px',
-          padding: '5px 8px',
+          gap: '4px 6px',
+          padding: '4px 8px',
           borderBottom: '1px solid var(--border-subtle)',
           background: 'var(--bg-panel)',
           flexShrink: 0,
           minWidth: 0,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 4, minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 3, minWidth: 0 }}>
           {compareMode === 'off' ? (
             <>
               <div
@@ -3265,8 +3265,9 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
               transform: 'translateX(-50%)',
               padding: '4px 10px',
               borderRadius: 999,
-              background: 'rgba(13, 15, 20, 0.85)',
+              background: 'var(--bg-elevated)',
               border: '1px solid var(--border-subtle)',
+              boxShadow: 'var(--shadow-card)',
               fontSize: 11,
               color: 'var(--text-secondary)',
               pointerEvents: 'none',

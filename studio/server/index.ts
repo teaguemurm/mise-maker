@@ -1946,9 +1946,15 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, await gameProc!.startAndWait());
     }
     if (method === 'POST' && pathname === '/api/game/stop') {
-      return sendJson(res, 200, await gameProc!.stop());
+      const stopped = await gameProc!.stop();
+      liveBridgeState = null;
+      pendingLiveCommands.length = 0;
+      broadcastSceneEvent({ type: 'live_disconnected', ts: Date.now() });
+      return sendJson(res, 200, stopped);
     }
     if (method === 'POST' && pathname === '/api/game/restart') {
+      liveBridgeState = null;
+      pendingLiveCommands.length = 0;
       startCaptureSession(activeCtx);
       captureWatcher.broadcast({ type: 'session_changed', ts: Date.now() });
       return sendJson(res, 200, await gameProc!.restart());

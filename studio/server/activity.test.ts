@@ -262,3 +262,54 @@ test('ProjectActivityStore seeds from .mise-maker/seed-activity.json when cache 
     fs.rmSync(gameDir, { recursive: true, force: true });
   }
 });
+
+test('ProjectActivityStore filters legacy .meta and _meshes/ file_changed events on read', () => {
+  const cacheRoot = makeTempDir('mise-act-legacy-cache-');
+  const gameDir = makeTempDir('mise-act-legacy-game-');
+  try {
+    const store = new ProjectActivityStore({ cacheRoot });
+    // Seed an event so the cache file is created on disk
+    store.record(gameDir, {
+      kind: 'file_changed',
+      actor: { kind: 'agent', name: 'File watcher' },
+      title: 'Modified data/tuning.json',
+      targetKey: 'tuning.json',
+    });
+    // Inject legacy noisy .meta and _meshes/ events directly into persisted JSON
+    const actDir = path.join(cacheRoot, 'activity');
+    const files = fs.readdirSync(actDir).filter((f) => f.endsWith('.json'));
+    assert.equal(files.length, 1);
+    const filePath = path.join(actDir, files[0]);
+    const raw = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as {
+      version: number;
+      lastSeenAt: string | null;
+      events: Array<Record<string, unknown>>;
+    };
+    raw.events.push(
+      {
+        id: 'legacy_meta',
+        at: new Date().toISOString(),
+        kind: 'file_changed',
+        actor: { kind: 'agent', name: 'File watcher' },
+        title: 'Modified data/VehicleHandlingConfig.json.meta',
+        targetKey: 'VehicleHandlingConfig.json.meta',
+      },
+      {
+        id: 'legacy_mesh',
+        at: new Date().toISOString(),
+        kind: 'file_changed',
+        actor: { kind: 'agent', name: 'File watcher' },
+        title: 'Modified data/Scenes/_meshes/track.obj',
+        targetKey: 'Scenes/_meshes/track.obj',
+      }
+    );
+    fs.writeFileSync(filePath, JSON.stringify(raw, null, 2), 'utf-8');
+
+    const listed = store.list(gameDir);
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0].title, 'Modified data/tuning.json');
+  } finally {
+    fs.rmSync(cacheRoot, { recursive: true, force: true });
+    fs.rmSync(gameDir, { recursive: true, force: true });
+  }
+});

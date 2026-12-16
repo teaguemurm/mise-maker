@@ -36,9 +36,9 @@ const VALID_CUSTOM_TAB_RE = /^[a-z0-9][a-z0-9-_]{0,48}$/;
 
 let cachedCapabilities: SystemCapabilities | null = null;
 
-function commandExists(cmd: string): boolean {
+function commandExists(cmd: string, args: string[] = ['--version']): boolean {
   try {
-    const res = spawnSync(cmd, ['--version'], { stdio: 'ignore', timeout: 2000 });
+    const res = spawnSync(cmd, args, { stdio: 'ignore', timeout: 2000 });
     return !res.error && res.status === 0;
   } catch {
     return false;
@@ -47,7 +47,7 @@ function commandExists(cmd: string): boolean {
 
 export function getSystemCapabilities(forceRefresh = false): SystemCapabilities {
   if (cachedCapabilities && !forceRefresh) return cachedCapabilities;
-  const hasFfmpeg = commandExists('ffmpeg');
+  const hasFfmpeg = commandExists('ffmpeg', ['-version']);
   const hasGit = commandExists('git');
   cachedCapabilities = {
     nodeVersion: process.version,

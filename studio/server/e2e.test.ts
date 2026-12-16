@@ -632,6 +632,11 @@ test('Tier 1 E2E: spawned sidecar + SSE + Streamable HTTP /mcp + stdio mcp.ts + 
       await fetch(`${baseUrl}/api/game/stop`, { method: 'POST' })
     ).json()) as { state: string };
     assert.equal(stopped.state, 'stopped');
+
+    const statusAfterStop = (await (
+      await fetch(`${baseUrl}/api/bevy/status`)
+    ).json()) as { connected: boolean };
+    assert.equal(statusAfterStop.connected, false, 'POST /api/game/stop must clear liveBridgeState immediately');
   } finally {
     sseCustom?.close();
     sseCaptures?.close();

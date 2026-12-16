@@ -95,9 +95,9 @@ For behavioral architecture, see [Real-Time Sync & Live Engine Bridge](../archit
 | `POST` | `/api/ledger/capture/restore` | — | [`index.ts#L1367`](../../studio/server/index.ts#L1367) |
 | `POST` | `/api/ledger/capture/annotation` | — | [`index.ts#L1373`](../../studio/server/index.ts#L1373) |
 | `DELETE` | `/api/ledger/capture/annotation` | — | [`index.ts#L1396`](../../studio/server/index.ts#L1396) |
-| `GET` | `/api/changes` | — | [`index.ts#L1976`](../../studio/server/index.ts#L1976) |
-| `GET` | `/api/overview` | — | [`index.ts#L1980`](../../studio/server/index.ts#L1980) |
-| `POST` | `/api/overview/seen` | — | [`index.ts#L2027`](../../studio/server/index.ts#L2027) |
+| `GET` | `/api/changes` | — | [`index.ts#L1982`](../../studio/server/index.ts#L1982) |
+| `GET` | `/api/overview` | — | [`index.ts#L1986`](../../studio/server/index.ts#L1986) |
+| `POST` | `/api/overview/seen` | — | [`index.ts#L2033`](../../studio/server/index.ts#L2033) |
 
 ## Game Process & Live Engine Bridge
 
@@ -108,21 +108,21 @@ For behavioral architecture, see [Real-Time Sync & Live Engine Bridge](../archit
 | `POST` | `/api/game/logs/ingest` | `Localhost CORS` | [`index.ts#L1922`](../../studio/server/index.ts#L1922) |
 | `POST` | `/api/game/start` | — | [`index.ts#L1943`](../../studio/server/index.ts#L1943) |
 | `POST` | `/api/game/stop` | — | [`index.ts#L1948`](../../studio/server/index.ts#L1948) |
-| `POST` | `/api/game/restart` | — | [`index.ts#L1951`](../../studio/server/index.ts#L1951) |
-| `POST` | `/api/game/clear-logs` | — | [`index.ts#L1956`](../../studio/server/index.ts#L1956) |
-| `GET` | `/api/game/preflight` | — | [`index.ts#L1959`](../../studio/server/index.ts#L1959) |
-| `POST` | `/api/game/setup` | — | [`index.ts#L1963`](../../studio/server/index.ts#L1963) |
-| `POST` | `/api/game/install` | — | [`index.ts#L1967`](../../studio/server/index.ts#L1967) |
-| `POST` | `/api/game/live-state` | `Localhost CORS` | [`index.ts#L2262`](../../studio/server/index.ts#L2262) |
-| `GET` | `/api/bevy/status` | — | [`index.ts#L2375`](../../studio/server/index.ts#L2375) |
-| `POST` | `/api/bevy/rpc` | — | [`index.ts#L2386`](../../studio/server/index.ts#L2386) |
+| `POST` | `/api/game/restart` | — | [`index.ts#L1955`](../../studio/server/index.ts#L1955) |
+| `POST` | `/api/game/clear-logs` | — | [`index.ts#L1962`](../../studio/server/index.ts#L1962) |
+| `GET` | `/api/game/preflight` | — | [`index.ts#L1965`](../../studio/server/index.ts#L1965) |
+| `POST` | `/api/game/setup` | — | [`index.ts#L1969`](../../studio/server/index.ts#L1969) |
+| `POST` | `/api/game/install` | — | [`index.ts#L1973`](../../studio/server/index.ts#L1973) |
+| `POST` | `/api/game/live-state` | `Localhost CORS` | [`index.ts#L2268`](../../studio/server/index.ts#L2268) |
+| `GET` | `/api/bevy/status` | — | [`index.ts#L2381`](../../studio/server/index.ts#L2381) |
+| `POST` | `/api/bevy/rpc` | — | [`index.ts#L2392`](../../studio/server/index.ts#L2392) |
 
 ## World & Scene
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/scene/events` | `SSE` · `Localhost CORS` | [`index.ts#L2136`](../../studio/server/index.ts#L2136) |
-| `POST` | `/api/scene/live-transform` | `Localhost CORS` | [`index.ts#L2157`](../../studio/server/index.ts#L2157) |
+| `GET` | `/api/scene/events` | `SSE` · `Localhost CORS` | [`index.ts#L2142`](../../studio/server/index.ts#L2142) |
+| `POST` | `/api/scene/live-transform` | `Localhost CORS` | [`index.ts#L2163`](../../studio/server/index.ts#L2163) |
 
 ## Captures & Media
 
@@ -145,16 +145,16 @@ For behavioral architecture, see [Real-Time Sync & Live Engine Bridge](../archit
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/data/all` | — | [`index.ts#L2076`](../../studio/server/index.ts#L2076) |
-| `GET` | `/api/data/field-context` | — | [`index.ts#L2083`](../../studio/server/index.ts#L2083) |
-| `GET` | `/api/data/file` | — | [`index.ts#L2088`](../../studio/server/index.ts#L2088) |
-| `PUT` | `/api/data/file` | — | [`index.ts#L2094`](../../studio/server/index.ts#L2094) |
-| `GET` | `/api/data/levels` | — | [`index.ts#L2180`](../../studio/server/index.ts#L2180) |
-| `GET` | `/api/data/sprites` | — | [`index.ts#L2199`](../../studio/server/index.ts#L2199) |
-| `PUT` | `/api/data/sprites` | — | [`index.ts#L2217`](../../studio/server/index.ts#L2217) |
-| `GET` | `/api/data/combat` | — | [`index.ts#L2222`](../../studio/server/index.ts#L2222) |
-| `PUT` | `/api/data/combat/weapons` | — | [`index.ts#L2248`](../../studio/server/index.ts#L2248) |
-| `PUT` | `/api/data/combat/enemies` | — | [`index.ts#L2254`](../../studio/server/index.ts#L2254) |
+| `GET` | `/api/data/all` | — | [`index.ts#L2082`](../../studio/server/index.ts#L2082) |
+| `GET` | `/api/data/field-context` | — | [`index.ts#L2089`](../../studio/server/index.ts#L2089) |
+| `GET` | `/api/data/file` | — | [`index.ts#L2094`](../../studio/server/index.ts#L2094) |
+| `PUT` | `/api/data/file` | — | [`index.ts#L2100`](../../studio/server/index.ts#L2100) |
+| `GET` | `/api/data/levels` | — | [`index.ts#L2186`](../../studio/server/index.ts#L2186) |
+| `GET` | `/api/data/sprites` | — | [`index.ts#L2205`](../../studio/server/index.ts#L2205) |
+| `PUT` | `/api/data/sprites` | — | [`index.ts#L2223`](../../studio/server/index.ts#L2223) |
+| `GET` | `/api/data/combat` | — | [`index.ts#L2228`](../../studio/server/index.ts#L2228) |
+| `PUT` | `/api/data/combat/weapons` | — | [`index.ts#L2254`](../../studio/server/index.ts#L2254) |
+| `PUT` | `/api/data/combat/enemies` | — | [`index.ts#L2260`](../../studio/server/index.ts#L2260) |
 
 ## Design Audit
 
@@ -180,8 +180,8 @@ For behavioral architecture, see [Real-Time Sync & Live Engine Bridge](../archit
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/narrative/layout` | — | [`index.ts#L2110`](../../studio/server/index.ts#L2110) |
-| `PUT` | `/api/narrative/layout` | — | [`index.ts#L2116`](../../studio/server/index.ts#L2116) |
+| `GET` | `/api/narrative/layout` | — | [`index.ts#L2116`](../../studio/server/index.ts#L2116) |
+| `PUT` | `/api/narrative/layout` | — | [`index.ts#L2122`](../../studio/server/index.ts#L2122) |
 
 ## Performance Profiler
 
@@ -213,20 +213,20 @@ For behavioral architecture, see [Real-Time Sync & Live Engine Bridge](../archit
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/pipeline` | — | [`index.ts#L2033`](../../studio/server/index.ts#L2033) |
-| `PUT` | `/api/pipeline` | — | [`index.ts#L2036`](../../studio/server/index.ts#L2036) |
-| `POST` | `/api/pipeline/scan-local-library` | — | [`index.ts#L2049`](../../studio/server/index.ts#L2049) |
-| `GET` | `/api/pipeline/provenance` | — | [`index.ts#L2071`](../../studio/server/index.ts#L2071) |
+| `GET` | `/api/pipeline` | — | [`index.ts#L2039`](../../studio/server/index.ts#L2039) |
+| `PUT` | `/api/pipeline` | — | [`index.ts#L2042`](../../studio/server/index.ts#L2042) |
+| `POST` | `/api/pipeline/scan-local-library` | — | [`index.ts#L2055`](../../studio/server/index.ts#L2055) |
+| `GET` | `/api/pipeline/provenance` | — | [`index.ts#L2077`](../../studio/server/index.ts#L2077) |
 
 ## Unity Editor Integration
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/unity/open-editor` | — | [`index.ts#L1970`](../../studio/server/index.ts#L1970) |
-| `POST` | `/api/unity/scaffold-bridge` | — | [`index.ts#L2352`](../../studio/server/index.ts#L2352) |
+| `POST` | `/api/unity/open-editor` | — | [`index.ts#L1976`](../../studio/server/index.ts#L1976) |
+| `POST` | `/api/unity/scaffold-bridge` | — | [`index.ts#L2358`](../../studio/server/index.ts#L2358) |
 
 ## Studio Actions
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/actions/run` | — | [`index.ts#L2395`](../../studio/server/index.ts#L2395) |
+| `POST` | `/api/actions/run` | — | [`index.ts#L2401`](../../studio/server/index.ts#L2401) |

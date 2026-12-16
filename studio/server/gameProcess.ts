@@ -326,7 +326,7 @@ export class GameProcessManager {
         this.needsInstall = true;
         this.pushLog(
           'system',
-          `Dependencies are not installed yet (node_modules/ missing in ${this.ctx.gameDir}). Click "Run Setup Command" above or run "${binName} install" in your game folder, then press Play again.`
+          `Dependencies are not installed yet (node_modules/ missing in ${this.ctx.gameDir}). Click "Run ${binName} install" above or run "${binName} install" in your game folder, then press Play again.`
         );
         return this.getStatus();
       }

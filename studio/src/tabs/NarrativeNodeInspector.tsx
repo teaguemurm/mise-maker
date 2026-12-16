@@ -593,7 +593,7 @@ export const NarrativeNodeInspector: React.FC<NarrativeNodeInspectorProps> = ({
                         list="narr-flag-suggestions"
                         value={choice.condition || ''}
                         onChange={(e) => onUpdateChoice(cIdx, { condition: e.target.value })}
-                        placeholder="Condition (e.g. has_signet, !alerted)"
+                        placeholder="Condition (e.g. has_key, !flag)"
                         className="mono"
                         style={{ fontSize: 11 }}
                       />

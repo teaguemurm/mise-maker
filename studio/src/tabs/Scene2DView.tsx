@@ -1422,24 +1422,24 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       <div
         style={{
-          padding: '7px 10px',
+          padding: '5px 8px',
           borderBottom: '1px solid var(--border-subtle)',
           background: 'var(--bg-panel)',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: 6,
+          gap: '4px 6px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minWidth: 0 }}>
-          <strong style={{ fontSize: 13 }}>{sceneDoc?.name || fileRel}</strong>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', minWidth: 0 }}>
+          <strong style={{ fontSize: 12.5 }}>{sceneDoc?.name || fileRel}</strong>
           {sceneDoc?.editable && (
             <button
               type="button"
               className={!pinMode ? 'active' : 'ghost'}
               onClick={() => setPinMode(false)}
-              style={{ fontSize: 11.5, padding: '3px 8px' }}
+              style={{ fontSize: 11, padding: '3px 6px' }}
             >
               Move (W)
             </button>
@@ -1448,7 +1448,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
             type="button"
             className={pinMode || !sceneDoc?.editable ? 'primary' : 'ghost'}
             onClick={() => setPinMode((v) => !v)}
-            style={{ fontSize: 11.5, padding: '3px 8px' }}
+            style={{ fontSize: 11, padding: '3px 6px' }}
           >
             {pinMode ? 'Click to Pin…' : '+ Pin (P)'}
           </button>
