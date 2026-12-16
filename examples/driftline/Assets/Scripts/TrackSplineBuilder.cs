@@ -640,17 +640,22 @@ namespace Driftline
             CreateTrackQuad("StartFinishLine", holder.transform, startSample, startSample.Width - 0.8f, 2.4f, startMat);
 
             // Glowing chevron Boost Pads at every isBoostPad waypoint
+            var chevronTex = CreateChevronTexture();
             var boostMat = new Material(shader)
             {
                 name = "BoostChevronMat",
-                color = new Color(1f, 0.84f, 0.22f, 1f),
+                color = Color.white,
             };
+            boostMat.mainTexture = chevronTex;
             if (boostMat.HasProperty("_EmissionColor"))
             {
                 boostMat.EnableKeyword("_EMISSION");
-                boostMat.SetColor("_EmissionColor", new Color(0.85f, 0.60f, 0.06f, 1f));
+                boostMat.SetColor("_EmissionColor", new Color(0.95f, 0.72f, 0.12f, 1f));
+                if (boostMat.HasProperty("_EmissionMap"))
+                {
+                    boostMat.SetTexture("_EmissionMap", chevronTex);
+                }
             }
-            boostMat.mainTexture = CreateChevronTexture();
 
             for (int i = 0; i < BoostZones.Count; i++)
             {

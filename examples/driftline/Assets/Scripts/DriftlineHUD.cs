@@ -195,31 +195,44 @@ namespace Driftline
             _bannerText = CreateText("BannerText", banner.transform, "", titleFont, 26, GoldTint, TextAnchor.MiddleCenter,
                 Vector2.zero, Vector2.one, new Vector2(54f, 4f), new Vector2(-54f, -4f), true);
 
-            // 4. BOTTOM-LEFT: Kenney Keycap Controls Strip
-            var ctrlBar = CreateSlicedPanel("ControlsStrip", canvasGo.transform, panelDarkSprite, new Color(0.09f, 0.11f, 0.16f, 0.80f),
+            // 4. BOTTOM-LEFT: Kenney Keycap Controls Strip (auto-fitted so hints never overflow the pill)
+            var ctrlBar = CreateSlicedPanel("ControlsStrip", canvasGo.transform, panelDarkSprite, new Color(0.09f, 0.11f, 0.16f, 0.84f),
                 new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f),
-                new Vector2(28f, 26f), new Vector2(570f, 48f));
+                new Vector2(28f, 26f), new Vector2(640f, 48f));
 
             var hlg = ctrlBar.AddComponent<HorizontalLayoutGroup>();
-            hlg.padding = new RectOffset(14, 14, 8, 8);
-            hlg.spacing = 12f;
+            hlg.padding = new RectOffset(16, 18, 9, 9);
+            hlg.spacing = 14f;
             hlg.childAlignment = TextAnchor.MiddleLeft;
             hlg.childControlWidth = false;
             hlg.childControlHeight = false;
+            hlg.childForceExpandWidth = false;
+            hlg.childForceExpandHeight = false;
 
-            AddKeycapHint(ctrlBar.transform, "WASD", "DRIVE", 64f, 52f);
-            AddKeycapHint(ctrlBar.transform, "SHIFT", "DRIFT", 66f, 50f);
-            AddKeycapHint(ctrlBar.transform, "SPACE", "BOOST", 72f, 56f);
-            AddKeycapHint(ctrlBar.transform, "R", "RESET", 30f, 50f);
-            AddKeycapHint(ctrlBar.transform, "\\", "SNAP", 28f, 44f);
+            var csf = ctrlBar.AddComponent<ContentSizeFitter>();
+            csf.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+            csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            AddKeycapHint(ctrlBar.transform, "WASD", "DRIVE", 64f, 54f);
+            AddKeycapHint(ctrlBar.transform, "SHIFT", "DRIFT", 66f, 52f);
+            AddKeycapHint(ctrlBar.transform, "SPACE", "BOOST", 72f, 58f);
+            AddKeycapHint(ctrlBar.transform, "R", "RESET", 32f, 52f);
+            AddKeycapHint(ctrlBar.transform, "F10", "SNAP", 44f, 48f);
         }
 
         private void AddKeycapHint(Transform parent, string keyLabel, string actionLabel, float keyW, float actW)
         {
+            float totalW = keyW + actW + 8f;
             var group = new GameObject($"Hint_{keyLabel}");
             group.transform.SetParent(parent, false);
             var gr = group.AddComponent<RectTransform>();
-            gr.sizeDelta = new Vector2(keyW + actW + 6f, 30f);
+            gr.sizeDelta = new Vector2(totalW, 30f);
+
+            var le = group.AddComponent<LayoutElement>();
+            le.minWidth = totalW;
+            le.preferredWidth = totalW;
+            le.minHeight = 30f;
+            le.preferredHeight = 30f;
 
             var cap = CreateSlicedPanel("Key", group.transform, keycapSprite, KeycapTint,
                 new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
@@ -227,8 +240,8 @@ namespace Driftline
             CreateText("KeyText", cap.transform, keyLabel, titleFont, 12, InkPrimary, TextAnchor.MiddleCenter,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, false);
 
-            var act = CreateText("ActionText", group.transform, actionLabel, bodyFont, 13, InkMuted, TextAnchor.MiddleLeft,
-                new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(keyW + 6f, 0f), Vector2.zero, false);
+            CreateText("ActionText", group.transform, actionLabel, bodyFont, 13, InkMuted, TextAnchor.MiddleLeft,
+                new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(keyW + 8f, 0f), Vector2.zero, false);
         }
 
         private GameObject CreateSlicedPanel(string name, Transform parent, Sprite sprite, Color tint,
