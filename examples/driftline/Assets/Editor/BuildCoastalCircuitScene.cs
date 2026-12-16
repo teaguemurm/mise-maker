@@ -66,6 +66,12 @@ namespace Driftline.Editor
             trackGo.transform.position = new Vector3(0f, 0.12f, 0f);
             var trackBuilder = trackGo.AddComponent<TrackSplineBuilder>();
             trackBuilder.RebuildTrack();
+            MiseMaker.Editor.MiseSceneSync.ExportProceduralMeshObj(
+                trackGo.GetComponent<MeshFilter>().sharedMesh,
+                trackGo.GetComponent<MeshRenderer>(),
+                "CoastalCircuit",
+                "trackspline"
+            );
 
             // Fit coastal island generously around the loaded spline bounds
             Bounds trackBounds = new Bounds(Vector3.zero, new Vector3(160f, 4f, 120f));

@@ -57,6 +57,8 @@ describe('unity bridge & tuning sync templates', () => {
     assert.ok(src.includes('UnityEngine.Tilemaps.Tilemap, UnityEngine.TilemapModule'));
     assert.ok(src.includes('ResolveSpriteAssetRel'));
     assert.ok(src.includes('SerializeTilemapPayload'));
+    assert.ok(src.includes('ExportProceduralMeshObj'));
+    assert.ok(src.includes('Assets/StreamingAssets/Scenes/_meshes'));
     assert.ok(src.includes('orthographicSize'));
     assert.ok(!src.includes('using UnityEngine.Tilemaps;'), 'must stay zero-dep for 3D projects without Tilemap module');
     assert.ok(src.includes('PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot'));

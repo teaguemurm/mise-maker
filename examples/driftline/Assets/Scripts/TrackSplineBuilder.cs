@@ -109,6 +109,23 @@ namespace Driftline
             EnsureTrackMaterials();
             BuildExtrudedDeckAndRails(LoadedTrack);
             BuildBoostPadDecals();
+#if UNITY_EDITOR
+            if (!Application.isPlaying)
+            {
+                try
+                {
+                    var syncType = Type.GetType("MiseMaker.Editor.MiseSceneSync, Assembly-CSharp-Editor");
+                    var exportFn = syncType?.GetMethod("ExportProceduralMeshObj", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+                    var mf = GetComponent<MeshFilter>();
+                    var mr = GetComponent<MeshRenderer>();
+                    string sceneStem = gameObject.scene.IsValid() && !string.IsNullOrWhiteSpace(gameObject.scene.name)
+                        ? gameObject.scene.name
+                        : "CoastalCircuit";
+                    exportFn?.Invoke(null, new object[] { mf != null ? mf.sharedMesh : null, mr, sceneStem, "trackspline" });
+                }
+                catch { }
+            }
+#endif
         }
 
         private void BuildSplineSamples(TrackDefinitionData track)

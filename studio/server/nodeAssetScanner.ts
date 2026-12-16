@@ -31,6 +31,7 @@ const SKIP_DIRS = new Set([
   'node_modules',
   'target',
   '_staging',
+  '_meshes',
   '.godot',
   'dist',
   '__pycache__',

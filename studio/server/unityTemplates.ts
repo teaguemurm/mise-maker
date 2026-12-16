@@ -620,6 +620,11 @@ namespace MiseMaker.Editor
     public static class MiseSceneSync
     {
         internal const string OutputFolder = "${cleanDir}/Scenes";
+        internal const string MeshCacheFolder = "${cleanDir}/Scenes/_meshes";
+        private const int MaxProceduralMeshTriangles = 50000;
+
+        private static readonly Type ImageConversionType = Type.GetType("UnityEngine.ImageConversion, UnityEngine.ImageConversionModule");
+        private static readonly MethodInfo EncodeToPngMethod = ImageConversionType?.GetMethod("EncodeToPNG", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(Texture2D) }, null);
 
         private static readonly Type Collider3DType = Type.GetType("UnityEngine.Collider, UnityEngine.PhysicsModule");
         private static readonly PropertyInfo Collider3DBoundsProp = Collider3DType?.GetProperty("bounds");
@@ -730,14 +735,16 @@ namespace MiseMaker.Editor
             int meshCount = 0;
             Camera mainCam = null;
 
+            string sceneName = string.IsNullOrWhiteSpace(scene.name) ? "Untitled" : scene.name;
+            string sceneFileStem = SanitizeFileName(sceneName);
+
             foreach (var root in roots)
             {
-                CollectRecursive(root, exportedObjects, usedIds, ref spriteOrTilemapCount, ref meshCount, ref mainCam);
+                CollectRecursive(root, sceneFileStem, exportedObjects, usedIds, ref spriteOrTilemapCount, ref meshCount, ref mainCam);
             }
 
             bool is2D = (mainCam != null && mainCam.orthographic && spriteOrTilemapCount > 0 && meshCount == 0)
                 || (spriteOrTilemapCount > 0 && meshCount == 0);
-            string sceneName = string.IsNullOrWhiteSpace(scene.name) ? "Untitled" : scene.name;
             string sceneId = SanitizeId(sceneName);
             string sourcePath = string.IsNullOrWhiteSpace(scene.path) ? $"Assets/Scenes/{sceneName}.unity" : scene.path.Replace("\\\\", "/");
 
@@ -788,6 +795,7 @@ namespace MiseMaker.Editor
 
         private static void CollectRecursive(
             GameObject go,
+            string sceneFileStem,
             List<string> outObjects,
             HashSet<string> usedIds,
             ref int spriteOrTilemapCount,
@@ -825,13 +833,13 @@ namespace MiseMaker.Editor
 
             if (isSignificant)
             {
-                outObjects.Add(SerializeObject(go, cam, lightComp, renderer, spriteRenderer, collider3D, collider2D, meshFilter, tilemapComp, usedIds));
+                outObjects.Add(SerializeObject(go, sceneFileStem, cam, lightComp, renderer, spriteRenderer, collider3D, collider2D, meshFilter, tilemapComp, usedIds));
             }
 
             var tr = go.transform;
             for (int i = 0; i < tr.childCount; i++)
             {
-                CollectRecursive(tr.GetChild(i).gameObject, outObjects, usedIds, ref spriteOrTilemapCount, ref meshCount, ref mainCam);
+                CollectRecursive(tr.GetChild(i).gameObject, sceneFileStem, outObjects, usedIds, ref spriteOrTilemapCount, ref meshCount, ref mainCam);
             }
         }
 
@@ -861,6 +869,7 @@ namespace MiseMaker.Editor
 
         private static string SerializeObject(
             GameObject go,
+            string sceneFileStem,
             Camera cam,
             Light lightComp,
             Renderer renderer,
@@ -892,7 +901,7 @@ namespace MiseMaker.Editor
             }
             else if (tilemapComp == null)
             {
-                assetRel = ResolveModelAssetRel(meshFilter, renderer);
+                assetRel = ResolveModelAssetRel(meshFilter, renderer, sceneFileStem, id);
             }
 
             string kind = InferKind(go, cam, lightComp, tilemapComp != null, isTrigger);
@@ -1143,17 +1152,163 @@ namespace MiseMaker.Editor
             return norm.Substring("Assets/".Length);
         }
 
-        private static string ResolveModelAssetRel(MeshFilter mf, Renderer renderer)
+        private static string ResolveModelAssetRel(MeshFilter mf, Renderer renderer, string sceneFileStem, string objectId)
         {
             Mesh mesh = mf != null ? mf.sharedMesh : (renderer is SkinnedMeshRenderer smr ? smr.sharedMesh : null);
             if (mesh == null) return null;
             string assetPath = AssetDatabase.GetAssetPath(mesh);
-            if (string.IsNullOrEmpty(assetPath)) return null;
-            string norm = assetPath.Replace("\\\\", "/");
-            if (!norm.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase)) return null;
-            string ext = Path.GetExtension(norm).ToLowerInvariant();
-            if (ext != ".glb" && ext != ".gltf" && ext != ".fbx" && ext != ".obj") return null;
-            return norm.Substring("Assets/".Length);
+            if (!string.IsNullOrEmpty(assetPath))
+            {
+                string norm = assetPath.Replace("\\\\", "/");
+                if (norm.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase))
+                {
+                    string ext = Path.GetExtension(norm).ToLowerInvariant();
+                    if (ext == ".glb" || ext == ".gltf" || ext == ".fbx" || ext == ".obj")
+                    {
+                        return norm.Substring("Assets/".Length);
+                    }
+                    // Saved Unity .asset procedural/ProBuilder meshes fall through to OBJ cache export
+                    if (ext != ".asset") return null;
+                }
+                else
+                {
+                    // Skip Unity built-in primitives (Library/unity default resources, etc.)
+                    return null;
+                }
+            }
+
+            return ExportProceduralMeshObj(mesh, renderer, sceneFileStem, objectId);
+        }
+
+        /// <summary>
+        /// Exports a procedural or in-memory Unity Mesh (splines, ProBuilder, generated terrain/tracks)
+        /// into Assets/StreamingAssets/Scenes/_meshes/<scene>_<id>.obj + .mtl (and tiny readable procedural
+        /// Texture2D maps <= 256px) so Mise Maker's World & Scene 3D viewer renders it faithfully.
+        /// Uses standard left-handed -> right-handed OBJ conversion (X -> -X, reversed triangle winding),
+        /// matching Scene3DView's left-handed Unity coordinate transform.
+        /// </summary>
+        public static string ExportProceduralMeshObj(Mesh mesh, Renderer renderer, string sceneFileStem, string objectId)
+        {
+            if (mesh == null || !mesh.isReadable || mesh.vertexCount < 3 || mesh.subMeshCount < 1) return null;
+
+            int totalTris = 0;
+            for (int s = 0; s < mesh.subMeshCount; s++)
+            {
+                totalTris += (int)(mesh.GetIndexCount(s) / 3);
+            }
+            if (totalTris < 1 || totalTris > MaxProceduralMeshTriangles) return null;
+
+            string stem = $"{SanitizeFileName(sceneFileStem)}_{SanitizeFileName(objectId)}";
+            Directory.CreateDirectory(MeshCacheFolder);
+            string objPath = Path.Combine(MeshCacheFolder, $"{stem}.obj");
+            string mtlPath = Path.Combine(MeshCacheFolder, $"{stem}.mtl");
+
+            Material[] sharedMats = renderer != null ? renderer.sharedMaterials : null;
+            var mtlSb = new StringBuilder(512);
+            mtlSb.AppendLine($"# Auto-exported procedural mesh mirror by MiseSceneSync ({stem})");
+
+            for (int s = 0; s < mesh.subMeshCount; s++)
+            {
+                string matName = $"mat_{s}";
+                Material mat = sharedMats != null && s < sharedMats.Length ? sharedMats[s] : null;
+                Color col = new Color(0.55f, 0.58f, 0.64f, 1f);
+                if (mat != null && mat.HasProperty("_Color"))
+                {
+                    col = mat.color;
+                }
+                mtlSb.AppendLine($"newmtl {matName}");
+                mtlSb.AppendLine($"Kd {Fmt(col.r, "F4")} {Fmt(col.g, "F4")} {Fmt(col.b, "F4")}");
+                mtlSb.AppendLine("Ks 0.08 0.08 0.08");
+                mtlSb.AppendLine("Ns 24");
+                mtlSb.AppendLine("d 1.0");
+
+                if (mat != null && mat.mainTexture is Texture2D tex && tex.isReadable && tex.width <= 256 && tex.height <= 256 && EncodeToPngMethod != null)
+                {
+                    try
+                    {
+                        byte[] png = EncodeToPngMethod.Invoke(null, new object[] { tex }) as byte[];
+                        if (png != null && png.Length > 0)
+                        {
+                            string texFile = $"{stem}_m{s}.png";
+                            File.WriteAllBytes(Path.Combine(MeshCacheFolder, texFile), png);
+                            mtlSb.AppendLine($"map_Kd {texFile}");
+                        }
+                    }
+                    catch { }
+                }
+                mtlSb.AppendLine();
+            }
+            File.WriteAllText(mtlPath, mtlSb.ToString(), new UTF8Encoding(false));
+
+            var verts = mesh.vertices;
+            var norms = mesh.normals;
+            var uvs = mesh.uv;
+            bool hasNorms = norms != null && norms.Length == verts.Length;
+            bool hasUvs = uvs != null && uvs.Length == verts.Length;
+
+            var objSb = new StringBuilder(verts.Length * 48);
+            objSb.AppendLine($"# Auto-exported procedural mesh mirror by MiseSceneSync ({stem})");
+            objSb.AppendLine($"mtllib {stem}.mtl");
+            objSb.AppendLine($"o {stem}");
+
+            for (int i = 0; i < verts.Length; i++)
+            {
+                Vector3 v = verts[i];
+                objSb.AppendLine($"v {Fmt(-v.x, "F4")} {Fmt(v.y, "F4")} {Fmt(v.z, "F4")}");
+            }
+            if (hasUvs)
+            {
+                for (int i = 0; i < uvs.Length; i++)
+                {
+                    Vector2 uv = uvs[i];
+                    objSb.AppendLine($"vt {Fmt(uv.x, "F4")} {Fmt(uv.y, "F4")}");
+                }
+            }
+            if (hasNorms)
+            {
+                for (int i = 0; i < norms.Length; i++)
+                {
+                    Vector3 n = norms[i];
+                    objSb.AppendLine($"vn {Fmt(-n.x, "F4")} {Fmt(n.y, "F4")} {Fmt(n.z, "F4")}");
+                }
+            }
+
+            for (int s = 0; s < mesh.subMeshCount; s++)
+            {
+                int[] tris = mesh.GetTriangles(s);
+                if (tris == null || tris.Length < 3) continue;
+                objSb.AppendLine($"g {stem}_sub{s}");
+                objSb.AppendLine($"usemtl mat_{s}");
+                for (int t = 0; t + 2 < tris.Length; t += 3)
+                {
+                    // Reverse winding (a, c, b) to match the X-negation handedness flip
+                    int a = tris[t] + 1;
+                    int b = tris[t + 2] + 1;
+                    int c = tris[t + 1] + 1;
+                    if (hasUvs && hasNorms)
+                    {
+                        objSb.AppendLine($"f {a}/{a}/{a} {b}/{b}/{b} {c}/{c}/{c}");
+                    }
+                    else if (hasNorms)
+                    {
+                        objSb.AppendLine($"f {a}//{a} {b}//{b} {c}//{c}");
+                    }
+                    else if (hasUvs)
+                    {
+                        objSb.AppendLine($"f {a}/{a} {b}/{b} {c}/{c}");
+                    }
+                    else
+                    {
+                        objSb.AppendLine($"f {a} {b} {c}");
+                    }
+                }
+            }
+
+            File.WriteAllText(objPath, objSb.ToString(), new UTF8Encoding(false));
+            string relBase = MeshCacheFolder.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase)
+                ? MeshCacheFolder.Substring("Assets/".Length)
+                : MeshCacheFolder;
+            return $"{relBase}/{stem}.obj";
         }
 
         private static string InferKind(GameObject go, Camera cam, Light lightComp, bool isTilemap, bool isTrigger)

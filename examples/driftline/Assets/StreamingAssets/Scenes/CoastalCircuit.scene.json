@@ -8,7 +8,7 @@
   "unitSize": 1,
   "rotationUnit": "deg",
   "sourceScene": "Assets/Scenes/CoastalCircuit.unity",
-  "exportedAt": "2026-12-16T09:45:00Z",
+  "exportedAt": "2026-12-16T10:06:00Z",
   "objects": [
     {
       "id": "main_camera",
@@ -88,6 +88,21 @@
       "rotation": [0.0, 14.0, 0.0],
       "scale": [1.48, 1.48, 1.48],
       "components": ["RivalCarAI"]
+    },
+    {
+      "id": "trackspline",
+      "label": "TrackSpline (Procedural Road)",
+      "kind": "architecture",
+      "shape": "box",
+      "color": "#475569",
+      "asset": "StreamingAssets/Scenes/_meshes/CoastalCircuit_trackspline.obj",
+      "hierarchyPath": "Circuit/TrackSpline",
+      "tag": "Untagged",
+      "layer": "Default",
+      "position": [0.0, 0.12, 0.0],
+      "rotation": [0.0, 0.0, 0.0],
+      "scale": [1, 1, 1],
+      "components": ["MeshFilter", "MeshRenderer", "MeshCollider", "TrackSplineBuilder"]
     },
     {
       "id": "start_finish_gantry",

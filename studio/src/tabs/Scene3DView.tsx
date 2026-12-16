@@ -1398,8 +1398,13 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
     for (const obj of objects) {
       let grp = t.groupById.get(obj.id);
       const assetKey = obj.assetRel && /\.(glb|gltf|fbx|obj)$/i.test(obj.assetRel) ? obj.assetRel : '';
+      const meshVersion =
+        sceneDoc?.exportedAt && assetKey && assetKey.includes('_meshes/')
+          ? `?v=${encodeURIComponent(sceneDoc.exportedAt)}`
+          : '';
+      const cacheKey = assetKey ? `${assetKey}${meshVersion}` : '';
       const fovSig = obj.shape === 'camera' ? String(obj.rawObject.fov ?? 50) : '';
-      const visualSig = `${assetKey}|${obj.shape}|${obj.color}|${(obj.size || []).join(',')}|${fovSig}|${coordSys}`;
+      const visualSig = `${cacheKey}|${obj.shape}|${obj.color}|${(obj.size || []).join(',')}|${fovSig}|${coordSys}`;
 
       if (!grp) {
         grp = new THREE.Group();
@@ -1435,9 +1440,9 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
         }
 
         if (assetKey) {
-          let cached = t.glbCache.get(assetKey);
+          let cached = t.glbCache.get(cacheKey);
           if (!cached) {
-            const url = assetUrl(assetKey);
+            const url = `${assetUrl(assetKey)}${meshVersion}`;
             const ext = assetKey.toLowerCase();
             if (ext.endsWith('.fbx')) {
               cached = import('three/examples/jsm/loaders/FBXLoader.js')
@@ -1515,7 +1520,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
                 })
                 .catch(() => null);
             }
-            t.glbCache.set(assetKey, cached);
+            t.glbCache.set(cacheKey, cached);
           }
 
           const targetGrp = grp;

@@ -231,7 +231,8 @@ export const SmartFieldControl: React.FC<SmartFieldControlProps> = ({
     const normCurrent = normalizeAssetRelPath(value);
     const hasAssetIndex = allAssets.length > 0;
     const matchedAsset = allAssets.find((a) => a.rel === normCurrent);
-    const isMissing = Boolean(normCurrent) && hasAssetIndex && !matchedAsset;
+    const isProceduralMirrorMesh = /(?:^|\/)_meshes\//i.test(normCurrent);
+    const isMissing = Boolean(normCurrent) && hasAssetIndex && !matchedAsset && !isProceduralMirrorMesh;
     const effectiveModality = matchedAsset?.modality ?? descriptor.assetModality;
 
     const handleToggleAudio = () => {
