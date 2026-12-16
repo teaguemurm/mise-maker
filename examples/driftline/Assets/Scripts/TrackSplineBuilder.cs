@@ -280,7 +280,7 @@ namespace Driftline
 
             if (hintIndex >= 0 && hintIndex < count)
             {
-                int searchRadius = 18;
+                int searchRadius = 16;
                 for (int offset = -searchRadius; offset <= searchRadius; offset++)
                 {
                     int idx = (hintIndex + offset + count) % count;
@@ -294,7 +294,7 @@ namespace Driftline
             }
 
             // Fallback full scan if far from hint or no hint
-            if (hintIndex < 0 || bestDistSq > 400f)
+            if (hintIndex < 0 || bestDistSq > 625f)
             {
                 bestDistSq = float.MaxValue;
                 for (int i = 0; i < count; i++)
@@ -308,17 +308,18 @@ namespace Driftline
                 }
             }
 
-            // Refine along adjacent segments (prev -> best and best -> next)
-            int prevIdx = (bestIdx - 1 + count) % count;
-            int nextIdx = (bestIdx + 1) % count;
-
+            // Refine across a neighborhood of adjacent segments so tight corners never snag at a single vertex
             float bestSegT = 0f;
             int segA = bestIdx;
-            int segB = nextIdx;
+            int segB = (bestIdx + 1) % count;
             float minProjSq = float.MaxValue;
 
-            CheckSegment(localPos, prevIdx, bestIdx, ref segA, ref segB, ref bestSegT, ref minProjSq);
-            CheckSegment(localPos, bestIdx, nextIdx, ref segA, ref segB, ref bestSegT, ref minProjSq);
+            for (int segOffset = -3; segOffset <= 2; segOffset++)
+            {
+                int iA = (bestIdx + segOffset + count) % count;
+                int iB = (iA + 1) % count;
+                CheckSegment(localPos, iA, iB, ref segA, ref segB, ref bestSegT, ref minProjSq);
+            }
 
             var sa = _samples[segA];
             var sb = _samples[segB];
@@ -329,12 +330,18 @@ namespace Driftline
             float width = Mathf.Lerp(sa.Width, sb.Width, bestSegT);
             float halfW = width * 0.5f;
 
-            float lateral = Vector3.Dot(localPos - centerLocal, rightLocal);
-            Vector3 roadLocal = centerLocal + rightLocal * lateral;
+            // Project onto the local road plane (centerLocal, upLocal) WITHOUT discarding forward motion!
+            // Removing only the normal (upLocal) component guarantees smooth travel across every curve vertex & incline.
+            Vector3 delta = localPos - centerLocal;
+            float lateral = Vector3.Dot(delta, rightLocal);
+            float heightOffPlane = Vector3.Dot(delta, upLocal);
+            Vector3 roadLocal = localPos - upLocal * heightOffPlane;
 
             float d0 = sa.Distance;
             float d1 = segB == 0 ? TotalLength : sb.Distance;
-            float distAlong = Mathf.Lerp(d0, d1, bestSegT);
+            float segLen = Mathf.Max(0.01f, d1 - d0);
+            float fwdResidual = Mathf.Clamp(Vector3.Dot(delta, fwdLocal), -segLen, segLen);
+            float distAlong = Mathf.Repeat(Mathf.Lerp(d0, d1, bestSegT) + fwdResidual, Mathf.Max(0.01f, TotalLength));
             float normProg = TotalLength > 0.01f ? Mathf.Repeat(distAlong / TotalLength, 1f) : 0f;
 
             return new TrackProjection

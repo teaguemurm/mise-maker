@@ -322,17 +322,26 @@ namespace Driftline
                 var proj = trackBuilder.ProjectPointToTrack(nextPos, _trackHint);
                 _trackHint = proj.SampleIndex;
 
-                // Soft guardrail containment (keeps car inside the red/white rails cleanly)
-                float maxLateral = Mathf.Max(2.5f, proj.HalfWidth - 1.25f);
+                // Soft guardrail containment: remove ONLY excess lateral penetration so the car glides along rails
+                float maxLateral = Mathf.Max(2.5f, proj.HalfWidth - 1.15f);
                 if (Mathf.Abs(proj.LateralOffset) > maxLateral)
                 {
-                    float clampedLat = Mathf.Sign(proj.LateralOffset) * maxLateral;
-                    nextPos = proj.CenterPoint + proj.Right * clampedLat;
-                    // Smoothly deflect heading back parallel to rail & scrub a touch of speed
-                    Vector3 railAlign = Vector3.Slerp(_headingDir, proj.Forward, 8f * dt).normalized;
-                    if (Vector3.Dot(_headingDir, proj.Forward) < 0f) railAlign = Vector3.Slerp(_headingDir, -proj.Forward, 6f * dt).normalized;
-                    _headingDir = railAlign;
-                    _speedMs *= (1f - 0.55f * dt);
+                    float sideSign = Mathf.Sign(proj.LateralOffset);
+                    float excess = Mathf.Abs(proj.LateralOffset) - maxLateral;
+                    nextPos = proj.RoadPoint - proj.Right * (sideSign * excess);
+
+                    // Gently deflect heading parallel to the rail only when angled outward into it
+                    Vector3 outwardNormal = proj.Right * sideSign;
+                    float intoWall = Vector3.Dot(_headingDir, outwardNormal);
+                    if (intoWall > 0f)
+                    {
+                        Vector3 slideDir = _headingDir - outwardNormal * intoWall;
+                        if (slideDir.sqrMagnitude > 0.001f)
+                        {
+                            _headingDir = Vector3.Slerp(_headingDir, slideDir.normalized, 1f - Mathf.Exp(-14f * dt)).normalized;
+                        }
+                        _speedMs *= (1f - Mathf.Clamp01(intoWall) * 0.45f * dt);
+                    }
                 }
                 else
                 {
