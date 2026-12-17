@@ -290,14 +290,20 @@ async function main(): Promise<void> {
     }
   });
 
-  writeRuntimeState({
-    pid: process.pid,
-    apiPort,
-    uiPort,
-    detached: process.env.MISE_MAKER_DETACHED === '1',
-    ...(process.env.MISE_MAKER_LOG_PATH ? { logPath: process.env.MISE_MAKER_LOG_PATH } : {}),
-    startedAt: new Date().toISOString(),
-  });
+  const startedAt = new Date().toISOString();
+  const persistRuntimeState = (): void => {
+    writeRuntimeState({
+      pid: process.pid,
+      ...(sidecar.pid ? { sidecarPid: sidecar.pid } : {}),
+      ...(ui?.pid ? { uiPid: ui.pid } : {}),
+      apiPort,
+      uiPort,
+      detached: process.env.MISE_MAKER_DETACHED === '1',
+      ...(process.env.MISE_MAKER_LOG_PATH ? { logPath: process.env.MISE_MAKER_LOG_PATH } : {}),
+      startedAt,
+    });
+  };
+  persistRuntimeState();
 
   // Wait for the sidecar API to bind before starting Vite so the first browser load never hits ECONNREFUSED.
   const sidecarReady = await waitForSidecarReady(apiPort, sidecar, 15_000);
@@ -320,6 +326,7 @@ async function main(): Promise<void> {
     detached: usePosixProcessGroup,
     windowsHide: true,
   });
+  persistRuntimeState();
 
   ui.on('error', (err) => {
     console.error(`[mise-maker] Failed to start Studio UI: ${err.message}`);

@@ -39,6 +39,8 @@
 ## 2. Drop-In Capture & Live Scene Bridge (`src/miseBridge.ts`)
 
 Because browsers cannot write directly to disk, Mise Maker exposes:
+- `GET http://127.0.0.1:4174/api/bridge/browser.js` — game-agnostic browser helper that composites the WebGL `<canvas>` with visible HTML/CSS DOM HUD overlays by default (`includeUi: true`) and displays an isolated Shadow DOM "Capture saved" popup after every screenshot (excluded from captures via `data-mise-overlay="true"`)
+- `GET http://127.0.0.1:4174/api/config/capture` — live capture config (`silentHotkey`, `pauseHotkey`, `includeUi`) synced with **Captures → Hotkeys**
 - `POST http://127.0.0.1:4174/api/captures/ingest` — saves playtest PNG + `.meta.json` straight into `docs/captures/`
 - `GET http://127.0.0.1:4174/api/scene/events` — broadcasts live `transform` drag previews, `data_saved` reload events, and `live_command` messages (`mise/set_debug`, `mise/snap_capture`, `mise/refill_vitals`, `mise/reload_data`) from **World & Scene**, **Live Controls**, and **Captures → Snap Now**
 - `POST http://127.0.0.1:4174/api/game/live-state` — heartbeats live engine state (`{ engine: 'three', level_id, paused, show_gizmos, god_mode, capabilities: ['pause', 'debug_overlays', 'god_mode', 'refill_vitals', 'reload_data'], player }`) so Studio's **Live Controls ▾** menu and **Snap Now** activate automatically

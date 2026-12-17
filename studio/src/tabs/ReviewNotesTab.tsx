@@ -98,7 +98,9 @@ function groupOpenBySection(
 
 function resolveTargetKey(item: InboxItem): string | undefined {
   if (item.section === 'capture_reviews' || item.section === 'capture_annotation') {
-    return item.captureRel || item.key;
+    const rel = item.captureRel || item.key;
+    if (rel && item.annotation?.id) return `${rel}::ann::${item.annotation.id}`;
+    return rel;
   }
   if (item.section === 'level_pins') {
     const lvl = item.pin?.level || item.key;
@@ -142,7 +144,11 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
   const [togglingPlaytest, setTogglingPlaytest] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [migratingLegacy, setMigratingLegacy] = useState(false);
-  const [lightboxRel, setLightboxRel] = useState<string | null>(null);
+  const [lightboxItem, setLightboxItem] = useState<{
+    rel: string;
+    caption: string;
+    navTargetKey: string;
+  } | null>(null);
   const [undoEntry, setUndoEntry] = useState<{
     label: string;
     restore: () => Promise<void>;
@@ -185,11 +191,11 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
   useHotkeys(
     {
       Escape: () => {
-        if (lightboxRel) setLightboxRel(null);
+        if (lightboxItem) setLightboxItem(null);
         else if (confirmRemoveId) setConfirmRemoveId(null);
       },
     },
-    Boolean(lightboxRel || confirmRemoveId)
+    Boolean(lightboxItem || confirmRemoveId)
   );
 
   const { ledger, inbox } = ledgerApi;
@@ -520,81 +526,105 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
     }
   };
 
-  const renderCaptureThumb = (rel: string, width = 180, height = 104) => (
-    <button
-      type="button"
-      data-testid={`review-verify-thumb-${rel}`}
-      onClick={() => setLightboxRel(rel)}
-      title={`Inspect verification capture: ${rel}`}
-      style={{
-        padding: 0,
-        border: 'none',
-        background: 'transparent',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 4,
-        width,
-        maxWidth: '100%',
-        textAlign: 'left',
-        flexShrink: 0,
-      }}
-    >
-      <div
-        className="img-frame"
+  const renderCaptureThumb = (
+    rel: string,
+    widthOrOpts:
+      | number
+      | {
+          width?: number;
+          height?: number;
+          badgeLabel?: string;
+          captionRel?: string;
+          navTargetKey?: string;
+          testId?: string;
+          title?: string;
+        } = 180,
+    heightArg = 104
+  ) => {
+    const opts = typeof widthOrOpts === 'number' ? { width: widthOrOpts, height: heightArg } : widthOrOpts;
+    const width = opts.width ?? 180;
+    const height = opts.height ?? 104;
+    const badgeLabel = opts.badgeLabel ?? 'Verify shot ↗';
+    const captionRel = opts.captionRel || rel;
+    const navTargetKey = opts.navTargetKey || captionRel;
+    const testId = opts.testId || `review-verify-thumb-${rel}`;
+    const title = opts.title || `Inspect capture: ${captionRel}`;
+    return (
+      <button
+        type="button"
+        data-testid={testId}
+        onClick={() => setLightboxItem({ rel, caption: captionRel, navTargetKey })}
+        title={title}
         style={{
-          position: 'relative',
-          width: '100%',
-          height,
-          background: 'var(--bg-input)',
-          overflow: 'hidden',
+          padding: 0,
+          border: 'none',
+          background: 'transparent',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 4,
+          width,
+          maxWidth: '100%',
+          textAlign: 'left',
+          flexShrink: 0,
         }}
       >
-        {isVideoRel(rel) ? (
-          <video
-            src={captureFileUrl(rel)}
-            muted
-            preload="metadata"
-            playsInline
-            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', pointerEvents: 'none' }}
-          />
-        ) : (
-          <img
-            src={captureFileUrl(rel)}
-            alt={rel}
-            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-          />
-        )}
+        <div
+          className="img-frame"
+          style={{
+            position: 'relative',
+            width: '100%',
+            height,
+            background: 'var(--bg-input)',
+            overflow: 'hidden',
+          }}
+        >
+          {isVideoRel(rel) ? (
+            <video
+              src={captureFileUrl(rel)}
+              muted
+              preload="metadata"
+              playsInline
+              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', pointerEvents: 'none' }}
+            />
+          ) : (
+            <img
+              src={captureFileUrl(rel)}
+              alt={captionRel}
+              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+            />
+          )}
+          <span
+            className="mono"
+            style={{
+              position: 'absolute',
+              bottom: 5,
+              right: 5,
+              fontSize: 10,
+              padding: '1px 6px',
+              borderRadius: 4,
+              background: 'rgba(20, 19, 18, 0.84)',
+              color: '#f4efe6',
+            }}
+          >
+            {badgeLabel}
+          </span>
+        </div>
         <span
           className="mono"
           style={{
-            position: 'absolute',
-            bottom: 5,
-            right: 5,
-            fontSize: 10,
-            padding: '1px 6px',
-            borderRadius: 4,
-            background: 'rgba(20, 19, 18, 0.84)',
-            color: '#f4efe6',
+            fontSize: 10.5,
+            color: 'var(--text-tertiary)',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+            width: '100%',
           }}
         >
-          Verify shot ↗
+          {captionRel.split('/').pop()}
         </span>
-      </div>
-      <span
-        className="mono"
-        style={{
-          fontSize: 10.5,
-          color: 'var(--text-tertiary)',
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
-          width: '100%',
-        }}
-      >
-        {rel.split('/').pop()}
-      </span>
-    </button>
-  );
+      </button>
+    );
+  };
 
   const renderCommitControls = (note: GeneralFeedbackNote, busy: boolean, allowSuggest: boolean) => {
     if (note.commit) {
@@ -1321,7 +1351,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                         )}
                       </div>
 
-                      {/* Body (+ optional verification capture thumbnail) */}
+                      {/* Body (+ actual issue capture/crop & optional verification capture thumbnail) */}
                       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 14 }}>
                         <div style={{ flex: '1 1 280px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
                           <div
@@ -1365,7 +1395,46 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                           </div>
                         </div>
 
-                        {verifyRel && renderCaptureThumb(verifyRel, 188, 108)}
+                        {(() => {
+                          const issueRel = isCapture ? item.captureRel || item.key : undefined;
+                          const issueThumbRel =
+                            isCapture && item.annotation?.crop_image
+                              ? item.annotation.crop_image
+                              : issueRel;
+                          const hasDistinctVerify = Boolean(verifyRel && verifyRel !== issueRel);
+                          if (issueThumbRel && issueRel) {
+                            const thumbW = hasDistinctVerify ? 148 : 188;
+                            const thumbH = hasDistinctVerify ? 88 : 108;
+                            const issueBadge = item.annotation?.crop_image
+                              ? `Crop ${item.annotation.label} ↗`
+                              : 'Issue shot ↗';
+                            return (
+                              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, flexShrink: 0, flexWrap: 'wrap' }}>
+                                {renderCaptureThumb(issueThumbRel, {
+                                  width: thumbW,
+                                  height: thumbH,
+                                  badgeLabel: issueBadge,
+                                  captionRel: issueRel,
+                                  navTargetKey: targetKey || issueRel,
+                                  testId: `review-issue-thumb-${issueRel}`,
+                                  title: `Inspect issue capture: ${issueRel}`,
+                                })}
+                                {hasDistinctVerify &&
+                                  verifyRel &&
+                                  renderCaptureThumb(verifyRel, {
+                                    width: thumbW,
+                                    height: thumbH,
+                                    badgeLabel: 'Verify shot ↗',
+                                    captionRel: verifyRel,
+                                    navTargetKey: verifyRel,
+                                    testId: `review-verify-thumb-${verifyRel}`,
+                                    title: `Inspect verification capture: ${verifyRel}`,
+                                  })}
+                              </div>
+                            );
+                          }
+                          return verifyRel ? renderCaptureThumb(verifyRel, 188, 108) : null;
+                        })()}
                       </div>
 
                       {/* Actions */}
@@ -1687,37 +1756,55 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                               gap: 6,
                             }}
                           >
-                            <div
-                              style={{
-                                display: 'flex',
-                                flexWrap: 'wrap',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                gap: 8,
-                              }}
-                            >
-                              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                                <span
-                                  className={item.isPathTitle ? 'mono' : ''}
+                            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 12 }}>
+                              <div style={{ flex: '1 1 260px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                <div
                                   style={{
-                                    fontSize: 12.5,
-                                    fontWeight: 600,
-                                    color: 'var(--text-primary)',
-                                    wordBreak: 'break-word',
+                                    display: 'flex',
+                                    flexWrap: 'wrap',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    gap: 8,
                                   }}
                                 >
-                                  {item.title}
-                                </span>
-                                {item.taskBadge && <span className="badge-neutral">{item.taskBadge}</span>}
-                                <span className={`pill ${pillCls}`}>{statusLabel}</span>
-                              </div>
-                            </div>
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                                    <span
+                                      className={item.isPathTitle ? 'mono' : ''}
+                                      style={{
+                                        fontSize: 12.5,
+                                        fontWeight: 600,
+                                        color: 'var(--text-primary)',
+                                        wordBreak: 'break-word',
+                                      }}
+                                    >
+                                      {item.title}
+                                    </span>
+                                    {item.taskBadge && <span className="badge-neutral">{item.taskBadge}</span>}
+                                    <span className={`pill ${pillCls}`}>{statusLabel}</span>
+                                  </div>
+                                </div>
 
-                            {item.note && (
-                              <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                                {item.note}
+                                {item.note && (
+                                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                                    {item.note}
+                                  </div>
+                                )}
                               </div>
-                            )}
+
+                              {isCapture &&
+                                (item.annotation?.crop_image || item.captureRel || item.key) &&
+                                renderCaptureThumb(item.annotation?.crop_image || item.captureRel || item.key, {
+                                  width: 148,
+                                  height: 84,
+                                  badgeLabel: item.annotation?.crop_image
+                                    ? `Crop ${item.annotation.label} ↗`
+                                    : 'Issue shot ↗',
+                                  captionRel: item.captureRel || item.key,
+                                  navTargetKey: targetKey || item.captureRel || item.key,
+                                  testId: `review-issue-thumb-${item.captureRel || item.key}`,
+                                  title: `Inspect issue capture: ${item.captureRel || item.key}`,
+                                })}
+                            </div>
 
                             <div className="review-card-actions">
                               {confirmingRemove ? (
@@ -2048,11 +2135,11 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
         </section>
       </div>
 
-      {/* Verification Capture Lightbox */}
-      {lightboxRel && (
+      {/* Capture Preview Lightbox */}
+      {lightboxItem && (
         <div
           data-testid="review-capture-lightbox"
-          onClick={() => setLightboxRel(null)}
+          onClick={() => setLightboxItem(null)}
           style={{
             position: 'fixed',
             inset: 0,
@@ -2067,7 +2154,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Verification capture preview"
+            aria-label="Capture preview"
             onClick={(e) => e.stopPropagation()}
             style={{
               width: 'min(920px, 94vw)',
@@ -2100,15 +2187,15 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                   whiteSpace: 'nowrap',
                 }}
               >
-                {lightboxRel}
+                {lightboxItem.caption}
               </span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
                 <button
                   type="button"
                   onClick={() => {
-                    const rel = lightboxRel;
-                    setLightboxRel(null);
-                    navigate('captures', rel);
+                    const target = lightboxItem.navTargetKey;
+                    setLightboxItem(null);
+                    navigate('captures', target);
                   }}
                   style={{ height: 28, padding: '0 10px', fontSize: 12 }}
                 >
@@ -2117,7 +2204,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                 <button
                   type="button"
                   className="ghost"
-                  onClick={() => setLightboxRel(null)}
+                  onClick={() => setLightboxItem(null)}
                   style={{ height: 28, padding: '0 8px', fontSize: 12 }}
                 >
                   Close
@@ -2134,9 +2221,9 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                 overflow: 'auto',
               }}
             >
-              {isVideoRel(lightboxRel) ? (
+              {isVideoRel(lightboxItem.rel) ? (
                 <video
-                  src={captureFileUrl(lightboxRel)}
+                  src={captureFileUrl(lightboxItem.rel)}
                   controls
                   autoPlay
                   muted
@@ -2144,8 +2231,8 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                 />
               ) : (
                 <img
-                  src={captureFileUrl(lightboxRel)}
-                  alt={lightboxRel}
+                  src={captureFileUrl(lightboxItem.rel)}
+                  alt={lightboxItem.caption}
                   style={{ maxWidth: '100%', maxHeight: '74vh', objectFit: 'contain', borderRadius: 'var(--radius-sm)' }}
                 />
               )}

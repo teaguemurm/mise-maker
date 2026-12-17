@@ -1,0 +1,623 @@
+/**
+ * Game-agnostic browser capture & popup runtime served by Mise Maker sidecar at
+ * `GET /api/bridge/browser.js`.
+ *
+ * Works across any web game (Three.js, Phaser, React/DOM+Canvas, Pixi, Babylon, custom)
+ * with zero third-party dependencies:
+ * - Captures the freshly rendered WebGL/2D `<canvas>` composited with all visible HTML/CSS
+ *   DOM HUD overlays by default (`includeUi: true`), while automatically excluding Mise Maker's
+ *   own popup overlay (`[data-mise-overlay="true"]`).
+ * - Displays an isolated Shadow DOM "Capture saved" popup with mini preview thumbnail after
+ *   each screenshot, without interfering with game CSS or input.
+ */
+
+export function buildBrowserBridgeScript(): string {
+  return `// Mise Maker Game-Agnostic Browser Capture & Popup Runtime
+// Served live by Mise Maker sidecar at /api/bridge/browser.js
+
+const OVERLAY_ROOT_ID = '__mise_capture_overlay_root__';
+
+function escapeAttr(val) {
+  return String(val || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function resolveDefaultCanvas(explicitCanvas) {
+  if (explicitCanvas && typeof explicitCanvas.toDataURL === 'function') return explicitCanvas;
+  const canvases = Array.from(document.querySelectorAll('canvas'));
+  if (canvases.length === 0) return null;
+  let best = canvases[0];
+  let bestArea = 0;
+  for (const c of canvases) {
+    const r = c.getBoundingClientRect();
+    const area = Math.max(0, r.width) * Math.max(0, r.height);
+    if (area >= bestArea) {
+      bestArea = area;
+      best = c;
+    }
+  }
+  return best;
+}
+
+function collectDocumentCss() {
+  const chunks = [];
+  try {
+    for (const sheet of Array.from(document.styleSheets || [])) {
+      try {
+        const rules = sheet.cssRules;
+        if (!rules) continue;
+        for (const rule of Array.from(rules)) {
+          chunks.push(rule.cssText);
+        }
+      } catch {
+        // Cross-origin stylesheet — skip cleanly
+      }
+    }
+  } catch {
+    // ignore stylesheet errors
+  }
+  if (chunks.length === 0) {
+    for (const styleEl of Array.from(document.querySelectorAll('style'))) {
+      if (styleEl.textContent) chunks.push(styleEl.textContent);
+    }
+  }
+  return chunks.join('\\n');
+}
+
+function hasVisibleDomUi(primaryCanvas) {
+  if (!document.body) return false;
+  const skipTags = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'LINK', 'META', 'TEMPLATE']);
+  const walk = (node) => {
+    for (const child of Array.from(node.children || [])) {
+      if (!(child instanceof HTMLElement)) continue;
+      if (skipTags.has(child.tagName)) continue;
+      if (child.getAttribute('data-mise-overlay') === 'true') continue;
+      if (child === primaryCanvas) continue;
+      const st = window.getComputedStyle(child);
+      if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity || '1') <= 0) {
+        continue;
+      }
+      if (child.tagName === 'CANVAS') {
+        const rect = child.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) return true;
+        continue;
+      }
+      if (primaryCanvas && child.contains(primaryCanvas)) {
+        if (walk(child)) return true;
+        continue;
+      }
+      const rect = child.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) return true;
+    }
+    return false;
+  };
+  return walk(document.body);
+}
+
+function inlineImageToDataUrl(img) {
+  try {
+    if (!img.complete || img.naturalWidth <= 0 || img.naturalHeight <= 0) return null;
+    if (img.src && img.src.startsWith('data:')) return img.src;
+    const tmp = document.createElement('canvas');
+    tmp.width = img.naturalWidth;
+    tmp.height = img.naturalHeight;
+    const tctx = tmp.getContext('2d');
+    if (!tctx) return null;
+    tctx.drawImage(img, 0, 0);
+    return tmp.toDataURL('image/png');
+  } catch {
+    return null;
+  }
+}
+
+function renderSvgImage(svgMarkup, timeoutMs = 1500) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error('DOM UI overlay render timed out'));
+    }, timeoutMs);
+    img.onload = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(img);
+    };
+    img.onerror = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      reject(new Error('DOM UI overlay image failed to load'));
+    };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgMarkup);
+  });
+}
+
+/**
+ * Captures the game viewport as a PNG data URL.
+ * When includeUi !== false (default true), composites the freshly rendered WebGL/2D canvas
+ * with all visible HTML/CSS DOM HUD overlays while excluding Mise Maker's own popup overlay.
+ */
+export async function captureViewportPng(opts = {}) {
+  const includeUi = opts.includeUi !== false;
+  const maxDpr = typeof opts.maxDpr === 'number' && opts.maxDpr > 0 ? opts.maxDpr : 2;
+  const canvas = resolveDefaultCanvas(opts.canvas);
+
+  if (typeof opts.renderFrame === 'function') {
+    opts.renderFrame();
+  }
+
+  let baseCanvasPng = '';
+  if (typeof opts.captureBasePng === 'function') {
+    baseCanvasPng = await opts.captureBasePng();
+  } else if (canvas) {
+    baseCanvasPng = canvas.toDataURL('image/png');
+  }
+
+  if (!includeUi) {
+    return { pngBase64: baseCanvasPng, includedUi: false, fallback: false };
+  }
+
+  if (typeof document === 'undefined' || !document.body) {
+    return { pngBase64: baseCanvasPng, includedUi: false, fallback: false };
+  }
+
+  const vw = Math.max(1, Math.round(window.innerWidth || canvas?.clientWidth || canvas?.width || 1280));
+  const vh = Math.max(1, Math.round(window.innerHeight || canvas?.clientHeight || canvas?.height || 720));
+  const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, maxDpr));
+
+  const composite = document.createElement('canvas');
+  composite.width = Math.round(vw * dpr);
+  composite.height = Math.round(vh * dpr);
+  const ctx = composite.getContext('2d');
+  if (!ctx) {
+    return { pngBase64: baseCanvasPng, includedUi: false, fallback: true };
+  }
+  ctx.scale(dpr, dpr);
+
+  // Fill page background
+  const bodyBg = window.getComputedStyle(document.body).backgroundColor;
+  const htmlBg = window.getComputedStyle(document.documentElement).backgroundColor;
+  const bg =
+    bodyBg && bodyBg !== 'rgba(0, 0, 0, 0)' && bodyBg !== 'transparent'
+      ? bodyBg
+      : htmlBg && htmlBg !== 'rgba(0, 0, 0, 0)' && htmlBg !== 'transparent'
+        ? htmlBg
+        : '#000000';
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, vw, vh);
+
+  // Paint primary game canvas synchronously (or via base PNG image)
+  if (canvas) {
+    const rect = canvas.getBoundingClientRect();
+    const dx = rect.width > 0 ? rect.left : 0;
+    const dy = rect.height > 0 ? rect.top : 0;
+    const dw = rect.width > 0 ? rect.width : vw;
+    const dh = rect.height > 0 ? rect.height : vh;
+    try {
+      ctx.drawImage(canvas, dx, dy, dw, dh);
+    } catch {
+      if (baseCanvasPng) {
+        const baseImg = await new Promise((resolve, reject) => {
+          const im = new Image();
+          im.onload = () => resolve(im);
+          im.onerror = reject;
+          im.src = baseCanvasPng;
+        }).catch(() => null);
+        if (baseImg) ctx.drawImage(baseImg, dx, dy, dw, dh);
+      }
+    }
+  } else if (baseCanvasPng) {
+    const baseImg = await new Promise((resolve, reject) => {
+      const im = new Image();
+      im.onload = () => resolve(im);
+      im.onerror = reject;
+      im.src = baseCanvasPng;
+    }).catch(() => null);
+    if (baseImg) ctx.drawImage(baseImg, 0, 0, vw, vh);
+  }
+
+  // Fast path if there are no DOM UI overlays above the canvas
+  if (!hasVisibleDomUi(canvas)) {
+    try {
+      return { pngBase64: composite.toDataURL('image/png'), includedUi: true, fallback: false };
+    } catch {
+      return { pngBase64: baseCanvasPng, includedUi: false, fallback: true };
+    }
+  }
+
+  try {
+    const liveCanvases = Array.from(document.body.querySelectorAll('canvas'));
+    const liveImgs = Array.from(document.body.querySelectorAll('img'));
+    const liveInputs = Array.from(document.body.querySelectorAll('input, textarea, select'));
+
+    const bodyClone = document.body.cloneNode(true);
+
+    // Sync live form values into clone before stripping nodes
+    const cloneInputs = Array.from(bodyClone.querySelectorAll('input, textarea, select'));
+    for (let i = 0; i < Math.min(liveInputs.length, cloneInputs.length); i++) {
+      const src = liveInputs[i];
+      const dst = cloneInputs[i];
+      if (src instanceof HTMLInputElement && dst instanceof HTMLInputElement) {
+        if (src.type === 'checkbox' || src.type === 'radio') {
+          if (src.checked) dst.setAttribute('checked', 'checked');
+          else dst.removeAttribute('checked');
+        } else {
+          dst.setAttribute('value', src.value);
+        }
+      } else if (src instanceof HTMLTextAreaElement && dst instanceof HTMLTextAreaElement) {
+        dst.textContent = src.value;
+      } else if (src instanceof HTMLSelectElement && dst instanceof HTMLSelectElement) {
+        const optsList = Array.from(dst.options);
+        for (let oi = 0; oi < optsList.length; oi++) {
+          if (oi === src.selectedIndex) optsList[oi].setAttribute('selected', 'selected');
+          else optsList[oi].removeAttribute('selected');
+        }
+      }
+    }
+
+    // Hide primary canvas in clone (already painted underneath) and snapshot any secondary canvases
+    const cloneCanvases = Array.from(bodyClone.querySelectorAll('canvas'));
+    for (let i = 0; i < Math.min(liveCanvases.length, cloneCanvases.length); i++) {
+      const liveC = liveCanvases[i];
+      const cloneC = cloneCanvases[i];
+      if (liveC === canvas) {
+        cloneC.style.setProperty('visibility', 'hidden', 'important');
+        cloneC.style.setProperty('opacity', '0', 'important');
+        continue;
+      }
+      try {
+        const subUrl = liveC.toDataURL('image/png');
+        const imgRep = document.createElement('img');
+        imgRep.src = subUrl;
+        imgRep.className = cloneC.className;
+        imgRep.setAttribute('style', cloneC.getAttribute('style') || '');
+        const r = liveC.getBoundingClientRect();
+        if (r.width > 0) imgRep.style.width = r.width + 'px';
+        if (r.height > 0) imgRep.style.height = r.height + 'px';
+        cloneC.replaceWith(imgRep);
+      } catch {
+        cloneC.style.setProperty('visibility', 'hidden', 'important');
+      }
+    }
+
+    // Inline visible same-origin <img> tags so SVG foreignObject can render them
+    const cloneImgs = Array.from(bodyClone.querySelectorAll('img'));
+    for (let i = 0; i < Math.min(liveImgs.length, cloneImgs.length); i++) {
+      const dataUrl = inlineImageToDataUrl(liveImgs[i]);
+      if (dataUrl) {
+        cloneImgs[i].setAttribute('src', dataUrl);
+      }
+    }
+
+    // Strip scripts and Mise Maker's own overlay popup
+    for (const el of Array.from(bodyClone.querySelectorAll('script, noscript, template, [data-mise-overlay="true"]'))) {
+      el.remove();
+    }
+    if (bodyClone instanceof HTMLElement) {
+      bodyClone.style.setProperty('background', 'transparent', 'important');
+      bodyClone.style.setProperty('background-color', 'transparent', 'important');
+      bodyClone.style.setProperty('margin', '0', 'important');
+      bodyClone.style.setProperty('width', vw + 'px', 'important');
+      bodyClone.style.setProperty('height', vh + 'px', 'important');
+      bodyClone.style.setProperty('overflow', 'hidden', 'important');
+    }
+
+    const cssText = collectDocumentCss().replace(/]]>/g, ']]]]><![CDATA[>');
+    const htmlEl = document.documentElement;
+    const htmlClass = escapeAttr(htmlEl.className || '');
+    const htmlStyle = escapeAttr(htmlEl.getAttribute('style') || '');
+    const bodyClass = escapeAttr(document.body.className || '');
+    const bodyStyle = escapeAttr(document.body.getAttribute('style') || '');
+    const serializedBody = new XMLSerializer().serializeToString(bodyClone);
+
+    const svgMarkup = [
+      '<svg xmlns="http://www.w3.org/2000/svg" width="' + vw + '" height="' + vh + '" viewBox="0 0 ' + vw + ' ' + vh + '">',
+      '<foreignObject x="0" y="0" width="100%" height="100%">',
+      '<html xmlns="http://www.w3.org/1999/xhtml" class="' + htmlClass + '" style="' + htmlStyle + ';background:transparent !important;">',
+      '<head><meta charset="utf-8" /><style><![CDATA[',
+      cssText,
+      '\\nhtml, body { background: transparent !important; background-color: transparent !important; width: ' + vw + 'px; height: ' + vh + 'px; overflow: hidden; }',
+      ']]></style></head>',
+      serializedBody.startsWith('<body')
+        ? serializedBody
+        : '<body class="' + bodyClass + '" style="' + bodyStyle + ';background:transparent !important;">' + serializedBody + '</body>',
+      '</html>',
+      '</foreignObject>',
+      '</svg>',
+    ].join('');
+
+    const overlayImg = await renderSvgImage(svgMarkup, 1500);
+    ctx.drawImage(overlayImg, 0, 0, vw, vh);
+    const mergedPng = composite.toDataURL('image/png');
+    return { pngBase64: mergedPng, includedUi: true, fallback: false };
+  } catch {
+    // Graceful fail-safe: return canvas-only PNG so captures never fail
+    try {
+      return { pngBase64: baseCanvasPng || composite.toDataURL('image/png'), includedUi: false, fallback: true };
+    } catch {
+      return { pngBase64: baseCanvasPng, includedUi: false, fallback: true };
+    }
+  }
+}
+
+let hideToastTimer = null;
+let flashTimer = null;
+
+function ensureOverlayShadow() {
+  let host = document.getElementById(OVERLAY_ROOT_ID);
+  if (host && host.shadowRoot) return host.shadowRoot;
+  if (host) host.remove();
+  host = document.createElement('div');
+  host.id = OVERLAY_ROOT_ID;
+  host.setAttribute('data-mise-overlay', 'true');
+  host.style.cssText =
+    'position:fixed;inset:0;pointer-events:none;z-index:2147483647;margin:0;padding:0;border:0;background:transparent;';
+  const shadow = host.attachShadow({ mode: 'open' });
+  shadow.innerHTML = \`
+    <style>
+      :host { all: initial; }
+      .flash {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        border: 2px solid rgba(244, 196, 48, 0.75);
+        box-shadow: inset 0 0 28px rgba(244, 196, 48, 0.22);
+        opacity: 0;
+        transition: opacity 150ms ease-out;
+      }
+      .flash.show { opacity: 1; }
+      .toast {
+        position: fixed;
+        right: 16px;
+        bottom: 16px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        max-width: 340px;
+        padding: 9px 12px;
+        border-radius: 10px;
+        background: rgba(24, 23, 21, 0.94);
+        border: 1px solid rgba(244, 239, 230, 0.14);
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+        color: #f4efe6;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        font-size: 12px;
+        line-height: 1.35;
+        opacity: 0;
+        transform: translateY(8px) scale(0.98);
+        transition: opacity 160ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+        pointer-events: none;
+      }
+      .toast.show {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+      .toast.err {
+        border-color: rgba(232, 93, 86, 0.48);
+      }
+      .thumb {
+        width: 56px;
+        height: 36px;
+        border-radius: 5px;
+        object-fit: cover;
+        background: #0d0c0b;
+        border: 1px solid rgba(244, 239, 230, 0.14);
+        flex-shrink: 0;
+        display: none;
+      }
+      .thumb.visible { display: block; }
+      .body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+      .head { display: flex; align-items: center; gap: 6px; font-weight: 600; color: #f4efe6; }
+      .dot { width: 7px; height: 7px; border-radius: 50%; background: #3cc47c; flex-shrink: 0; }
+      .toast.err .dot { background: #e85d56; }
+      .tag {
+        font-size: 10px;
+        font-weight: 500;
+        padding: 1px 5px;
+        border-radius: 999px;
+        background: rgba(244, 239, 230, 0.08);
+        color: #b7b0a5;
+        margin-left: auto;
+        white-space: nowrap;
+      }
+      .sub {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 10.5px;
+        color: #a9a296;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    </style>
+    <div class="flash" part="flash"></div>
+    <div class="toast" part="toast" role="status" aria-live="polite">
+      <img class="thumb" alt="" />
+      <div class="body">
+        <div class="head">
+          <span class="dot"></span>
+          <span class="title">Capture saved</span>
+          <span class="tag">Mise Maker</span>
+        </div>
+        <div class="sub"></div>
+      </div>
+    </div>
+  \`;
+  (document.body || document.documentElement).appendChild(host);
+  return shadow;
+}
+
+/**
+ * Displays a self-contained, game-agnostic "Capture saved" popup in the running game window.
+ * Tagged with data-mise-overlay="true" so rapid captures never include the popup itself.
+ */
+export function showCapturePopup(opts = {}) {
+  if (typeof document === 'undefined') return;
+  const ok = opts.ok !== false;
+  const shadow = ensureOverlayShadow();
+  const toast = shadow.querySelector('.toast');
+  const flash = shadow.querySelector('.flash');
+  const thumb = shadow.querySelector('.thumb');
+  const titleEl = shadow.querySelector('.title');
+  const tagEl = shadow.querySelector('.tag');
+  const subEl = shadow.querySelector('.sub');
+  if (!toast || !titleEl || !subEl || !tagEl) return;
+
+  toast.classList.toggle('err', !ok);
+  titleEl.textContent = ok
+    ? opts.paused
+      ? 'Paused & captured'
+      : 'Capture saved'
+    : 'Capture failed';
+
+  if (ok && opts.includeUi === false) {
+    tagEl.textContent = 'Canvas only';
+  } else {
+    tagEl.textContent = 'Mise Maker';
+  }
+
+  const fileLabel = opts.rel ? String(opts.rel).split('/').pop() : '';
+  subEl.textContent = ok
+    ? fileLabel || 'Saved to Captures'
+    : String(opts.error || 'Mise Maker sidecar offline');
+
+  if (thumb) {
+    if (ok && opts.previewDataUrl) {
+      thumb.src = opts.previewDataUrl;
+      thumb.classList.add('visible');
+    } else {
+      thumb.removeAttribute('src');
+      thumb.classList.remove('visible');
+    }
+  }
+
+  if (flash && ok) {
+    if (flashTimer !== null) window.clearTimeout(flashTimer);
+    flash.classList.add('show');
+    flashTimer = window.setTimeout(() => {
+      flash.classList.remove('show');
+      flashTimer = null;
+    }, 130);
+  }
+
+  if (hideToastTimer !== null) window.clearTimeout(hideToastTimer);
+  toast.classList.add('show');
+  const durationMs = typeof opts.durationMs === 'number' ? opts.durationMs : ok ? 2600 : 3400;
+  hideToastTimer = window.setTimeout(() => {
+    toast.classList.remove('show');
+    hideToastTimer = null;
+  }, durationMs);
+}
+
+export async function fetchCaptureConfig(apiUrl = 'http://127.0.0.1:4174') {
+  const clean = String(apiUrl || 'http://127.0.0.1:4174').replace(/\\/+$/, '');
+  try {
+    const r = await fetch(clean + '/api/config/capture');
+    if (r.ok) {
+      const data = await r.json();
+      const cap = data && typeof data === 'object' ? data.capture || data : {};
+      return {
+        silentHotkey: typeof cap.silentHotkey === 'string' && cap.silentHotkey ? cap.silentHotkey : 'Backslash',
+        pauseHotkey: typeof cap.pauseHotkey === 'string' && cap.pauseHotkey ? cap.pauseHotkey : 'F10',
+        autoFocusNew: typeof cap.autoFocusNew === 'boolean' ? cap.autoFocusNew : true,
+        includeUi: typeof cap.includeUi === 'boolean' ? cap.includeUi : true,
+      };
+    }
+  } catch {
+    // sidecar offline — return defaults
+  }
+  return { silentHotkey: 'Backslash', pauseHotkey: 'F10', autoFocusNew: true, includeUi: true };
+}
+
+export async function captureAndUpload(opts = {}) {
+  const apiUrl = String(opts.apiUrl || 'http://127.0.0.1:4174').replace(/\\/+$/, '');
+  const paused = Boolean(opts.paused);
+  const includeUi = opts.includeUi !== false;
+  const showPopup = opts.showPopup !== false;
+  try {
+    const shot = await captureViewportPng({
+      canvas: opts.canvas,
+      renderFrame: opts.renderFrame,
+      captureBasePng: opts.captureBasePng,
+      includeUi,
+      maxDpr: opts.maxDpr,
+    });
+    if (!shot.pngBase64) {
+      if (showPopup) showCapturePopup({ ok: false, error: 'Empty frame buffer' });
+      return { ok: false, error: 'Empty frame buffer' };
+    }
+    const baseMeta = typeof opts.getMeta === 'function' ? opts.getMeta() || {} : {};
+    const prevExtra =
+      baseMeta && typeof baseMeta.extra === 'object' && baseMeta.extra && !Array.isArray(baseMeta.extra)
+        ? baseMeta.extra
+        : {};
+    const meta = {
+      captured_at: new Date().toISOString(),
+      source: opts.source || 'hotkey',
+      paused_on_capture: paused,
+      viewport: {
+        width: Math.round(window.innerWidth || 0),
+        height: Math.round(window.innerHeight || 0),
+      },
+      ...baseMeta,
+      extra: {
+        ...prevExtra,
+        include_ui: shot.includedUi,
+        ...(shot.fallback ? { ui_capture_fallback: true } : {}),
+      },
+    };
+    const resp = await fetch(apiUrl + '/api/captures/ingest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        pngBase64: shot.pngBase64,
+        namePrefix: opts.namePrefix || opts.project || 'playtest',
+        ...(opts.project ? { project: opts.project } : {}),
+        meta,
+      }),
+    });
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => 'HTTP ' + resp.status);
+      if (showPopup) showCapturePopup({ ok: false, error: errText || 'Upload failed' });
+      opts.onToast?.('Capture failed (' + resp.status + ')');
+      return { ok: false, error: errText || 'Upload failed' };
+    }
+    const data = await resp.json().catch(() => ({}));
+    if (showPopup) {
+      showCapturePopup({
+        ok: true,
+        rel: data.rel,
+        paused,
+        previewDataUrl: shot.pngBase64,
+        includeUi: shot.includedUi,
+      });
+    }
+    opts.onToast?.('Captured ' + (data.rel || 'frame') + ' -> Mise Maker');
+    return { ok: true, rel: data.rel, meta: data.meta, includedUi: shot.includedUi };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Mise Maker sidecar offline';
+    if (showPopup) showCapturePopup({ ok: false, error: msg });
+    opts.onToast?.('Mise Maker offline');
+    return { ok: false, error: msg };
+  }
+}
+
+const api = {
+  captureViewportPng,
+  showCapturePopup,
+  fetchCaptureConfig,
+  captureAndUpload,
+};
+
+if (typeof window !== 'undefined') {
+  window.__miseMakerBridge = api;
+}
+
+export default api;
+`;
+}

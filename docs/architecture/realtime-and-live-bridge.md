@@ -73,15 +73,17 @@ The sidecar fans this payload out immediately to every subscriber on `GET /api/s
 
 ## 4. Browser Game Localhost CORS Ingest
 
-Browser-based games (e.g., Phaser or Three.js running on `http://127.0.0.1:5181`) communicate directly with the sidecar on `:4174` across localhost ports. The sidecar handles `OPTIONS` preflights and attaches strict localhost-only CORS headers (`applyLocalhostCors`) exclusively for these 7 bridge endpoints:
+Browser-based games (e.g., Phaser or Three.js running on `http://127.0.0.1:5181`) communicate directly with the sidecar on `:4174` across localhost ports. The sidecar handles `OPTIONS` preflights and attaches strict localhost-only CORS headers (`applyLocalhostCors`) exclusively for these 9 bridge endpoints:
 
-1. `POST /api/captures/ingest` — Base64/multipart screenshot PNG + `.meta.json` ingest
-2. `POST /api/captures/ingest-media` — Large screenshot or video clip (`.mp4`/`.webm`/`.mov`, up to 100 MB) + markers
-3. `POST /api/perf/ingest` — Live frame-time & phase telemetry batches
-4. `POST /api/game/logs/ingest` — Forwarded browser errors (`stream="browser"`) and Unity Editor/Play Mode/Compiler logs (`stream="unity"`, scoped by `X-Mise-Project`, visible live in Studio's Logs drawer and MCP `game_control`)
-5. `POST /api/game/live-state` — Live player/camera/entity telemetry & advertised capabilities
-6. `GET /api/scene/events` — SSE stream of World & Scene edits
-7. `POST /api/scene/live-transform` — Bidirectional scene transform updates
+1. `GET /api/bridge/browser.js` — Sidecar-served game-agnostic browser capture & popup runtime (composites WebGL/2D `<canvas>` + visible HTML/CSS DOM UI by default when `includeUi: true`, strips `data-mise-overlay="true"`, and shows an isolated Shadow DOM "Capture saved" popup after each shot)
+2. `GET /api/config/capture` — Live capture settings (`silentHotkey`, `pauseHotkey`, `includeUi`) readable by browser/engine bridges (also broadcast as `capture_config` over `/api/scene/events` when changed)
+3. `POST /api/captures/ingest` — Base64/multipart screenshot PNG + `.meta.json` ingest
+4. `POST /api/captures/ingest-media` — Large screenshot or video clip (`.mp4`/`.webm`/`.mov`, up to 100 MB) + markers
+5. `POST /api/perf/ingest` — Live frame-time & phase telemetry batches
+6. `POST /api/game/logs/ingest` — Forwarded browser errors (`stream="browser"`) and Unity Editor/Play Mode/Compiler logs (`stream="unity"`, scoped by `X-Mise-Project`, visible live in Studio's Logs drawer and MCP `game_control`)
+7. `POST /api/game/live-state` — Live player/camera/entity telemetry & advertised capabilities
+8. `GET /api/scene/events` — SSE stream of World & Scene edits
+9. `POST /api/scene/live-transform` — Bidirectional scene transform updates
 
 ---
 

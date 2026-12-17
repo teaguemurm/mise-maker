@@ -13,10 +13,12 @@ import {
   ingestPlaytestCapture,
   ingestPlaytestMedia,
   listRichCaptures,
+  snapLiveCapture,
   startCaptureSession,
   summarizeCaptureSessions,
 } from './captures.ts';
-import type { ResolvedStudioContext } from './config.ts';
+import { buildBrowserBridgeScript } from './browserBridge.ts';
+import { DEFAULT_CAPTURE_CONFIG, updateCaptureConfigAtomic, type ResolvedStudioContext } from './config.ts';
 import {
   buildOpenReviewQueue,
   type LedgerStateCache,
@@ -346,4 +348,67 @@ test('ExternalCaptureFolderWatcher skips pre-existing clips, auto-ingests new st
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(obsDir, { recursive: true, force: true });
   }
+});
+
+test('capture config defaults includeUi to true and persists updates atomically', () => {
+  assert.equal(DEFAULT_CAPTURE_CONFIG.includeUi, true);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-cap-cfg-'));
+  const ctx = makeCtx(dir);
+  try {
+    fs.writeFileSync(path.join(dir, 'studio.config.json'), JSON.stringify(ctx.config, null, 2));
+    const updatedOff = updateCaptureConfigAtomic(ctx, { includeUi: false });
+    assert.equal(updatedOff.includeUi, false);
+    assert.equal(ctx.config.capture.includeUi, false);
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'studio.config.json'), 'utf-8')) as {
+      capture: { includeUi?: boolean };
+    };
+    assert.equal(saved.capture.includeUi, false);
+
+    const updatedOn = updateCaptureConfigAtomic(ctx, { includeUi: true });
+    assert.equal(updatedOn.includeUi, true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('snapLiveCapture forwards includeUi=true by default and respects explicit override', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-cap-snap-'));
+  const ctx = makeCtx(dir);
+  try {
+    let seenParams: { pause: boolean; namePrefix: string; includeUi: boolean } | null = null;
+    await snapLiveCapture(ctx, {
+      pause: false,
+      namePrefix: 'verify',
+      requestWebCapture: async (p) => {
+        seenParams = p;
+        return { ok: true, rel: '2026-12-17_22-00/verify.png', meta: null };
+      },
+    });
+    assert.deepEqual(seenParams, { pause: false, namePrefix: 'verify', includeUi: true });
+
+    await snapLiveCapture(ctx, {
+      pause: true,
+      namePrefix: 'clean',
+      includeUi: false,
+      requestWebCapture: async (p) => {
+        seenParams = p;
+        return { ok: true, rel: '2026-12-17_22-00/clean.png', meta: null };
+      },
+    });
+    assert.deepEqual(seenParams, { pause: true, namePrefix: 'clean', includeUi: false });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('buildBrowserBridgeScript exposes UI-included capture and Shadow DOM popup helper', () => {
+  const js = buildBrowserBridgeScript();
+  assert.ok(js.includes('export async function captureViewportPng'));
+  assert.ok(js.includes('export function showCapturePopup'));
+  assert.ok(js.includes('export async function fetchCaptureConfig'));
+  assert.ok(js.includes('export async function captureAndUpload'));
+  assert.ok(js.includes('data-mise-overlay'));
+  assert.ok(js.includes('attachShadow'));
+  assert.ok(js.includes('foreignObject'));
+  assert.ok(js.includes('window.__miseMakerBridge'));
 });

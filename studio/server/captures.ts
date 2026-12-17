@@ -544,17 +544,24 @@ export async function snapLiveCapture(
     pause?: boolean;
     namePrefix?: string;
     session?: string;
+    includeUi?: boolean;
     requestWebCapture?: (params: {
       pause: boolean;
       namePrefix: string;
+      includeUi: boolean;
     }) => Promise<{ ok: boolean; rel?: string; meta?: CaptureMeta | null; error?: string } | null>;
   } = {}
 ): Promise<{ ok: boolean; rel?: string; meta?: CaptureMeta; error?: string }> {
+  const includeUi =
+    typeof opts.includeUi === 'boolean'
+      ? opts.includeUi
+      : ctx.config.capture?.includeUi !== false;
   // 1. Prefer live web/SSE game bridge when connected (Three.js, Phaser, MonoGame SSE, etc.)
   if (opts.requestWebCapture) {
     const webRes = await opts.requestWebCapture({
       pause: Boolean(opts.pause),
       namePrefix: opts.namePrefix || 'playtest',
+      includeUi,
     });
     if (webRes) {
       return {

@@ -30,6 +30,10 @@ describe('unity bridge & tuning sync templates', () => {
     assert.ok(src.includes('OnApplicationQuit'));
     assert.ok(src.includes('ENABLE_INPUT_SYSTEM'));
     assert.ok(src.includes('ENABLE_LEGACY_INPUT_MANAGER'));
+    assert.ok(src.includes('public bool includeUi = true;'));
+    assert.ok(src.includes('public bool showCapturePopup = true;'));
+    assert.ok(src.includes('private void OnGUI()'));
+    assert.ok(src.includes('ShowCaptureToast'));
   });
 
   it('generates MiseTuningSync.cs targeting the configured dataDir and EditorJsonUtility', () => {

@@ -873,6 +873,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
           required: ['x', 'y'],
           additionalProperties: false,
         },
+        includeUi: { type: 'boolean', description: 'Include UI/HUD (default true).' },
         includeImage: { type: 'boolean', description: 'Return inline PNG block (default true).' },
       },
       additionalProperties: false,
@@ -885,6 +886,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
       const res = await backend.snapCapture({
         pause: Boolean(args.pause),
         namePrefix: typeof args.namePrefix === 'string' ? args.namePrefix : 'verify',
+        ...(typeof args.includeUi === 'boolean' ? { includeUi: args.includeUi } : {}),
         camera,
       });
       if (!res.ok) {

@@ -228,6 +228,7 @@ export interface McpBackend {
   snapCapture(opts: {
     pause?: boolean;
     namePrefix?: string;
+    includeUi?: boolean;
     camera?: { x: number; y: number; zoom?: number; follow_player?: boolean };
   }): Promise<{ ok: boolean; rel?: string; error?: string; meta?: unknown }>;
   liveRpc(method: string, params?: unknown): Promise<BrpProxyResponse>;
@@ -358,6 +359,7 @@ export interface InProcessSidecarHandles {
   requestWebCapture?: (params: {
     pause: boolean;
     namePrefix: string;
+    includeUi?: boolean;
   }) => Promise<{ ok: boolean; rel?: string; meta?: CaptureMeta | null; error?: string } | null>;
   apiPort: number;
 }
@@ -568,6 +570,7 @@ export class InProcessSidecarBackend implements McpBackend {
   async snapCapture(opts: {
     pause?: boolean;
     namePrefix?: string;
+    includeUi?: boolean;
     camera?: { x: number; y: number; zoom?: number; follow_player?: boolean };
   }) {
     const ctx = this.requireCtx();
@@ -588,6 +591,7 @@ export class InProcessSidecarBackend implements McpBackend {
     const result = await snapLiveCapture(ctx, {
       pause: Boolean(opts.pause),
       namePrefix: opts.namePrefix || 'verify',
+      includeUi: typeof opts.includeUi === 'boolean' ? opts.includeUi : undefined,
       requestWebCapture: this.h.requestWebCapture,
     });
     if (result.ok && result.rel) {
@@ -1129,6 +1133,7 @@ export class HttpProxyMcpBackend implements McpBackend {
   async snapCapture(opts: {
     pause?: boolean;
     namePrefix?: string;
+    includeUi?: boolean;
     camera?: { x: number; y: number; zoom?: number; follow_player?: boolean };
   }) {
     if (!(await this.ensureProjectSynced())) {
@@ -1155,6 +1160,7 @@ export class HttpProxyMcpBackend implements McpBackend {
         body: JSON.stringify({
           pause: Boolean(opts.pause),
           namePrefix: opts.namePrefix || 'verify',
+          ...(typeof opts.includeUi === 'boolean' ? { includeUi: opts.includeUi } : {}),
         }),
       }
     );

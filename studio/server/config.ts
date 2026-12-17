@@ -65,6 +65,8 @@ export function getStudioLogPath(apiPort = 4174): string {
 
 export interface StudioRuntimeState {
   pid: number;
+  sidecarPid?: number;
+  uiPid?: number;
   apiPort: number;
   uiPort: number;
   detached: boolean;
@@ -99,8 +101,18 @@ export function readRuntimeState(
     ) {
       return null;
     }
+    const sidecarPid =
+      typeof raw.sidecarPid === 'number' && Number.isInteger(raw.sidecarPid) && raw.sidecarPid > 0
+        ? raw.sidecarPid
+        : undefined;
+    const uiPid =
+      typeof raw.uiPid === 'number' && Number.isInteger(raw.uiPid) && raw.uiPid > 0
+        ? raw.uiPid
+        : undefined;
     return {
       pid: raw.pid,
+      ...(sidecarPid ? { sidecarPid } : {}),
+      ...(uiPid ? { uiPid } : {}),
       apiPort: raw.apiPort,
       uiPort: raw.uiPort,
       detached: Boolean(raw.detached),
@@ -390,6 +402,7 @@ export const DEFAULT_CAPTURE_CONFIG: CaptureHotkeyConfig = {
   silentHotkey: 'Backslash',
   pauseHotkey: 'F10',
   autoFocusNew: true,
+  includeUi: true,
 };
 
 function normalizeCaptureConfig(raw?: Partial<CaptureHotkeyConfig>): CaptureHotkeyConfig {
@@ -405,10 +418,14 @@ function normalizeCaptureConfig(raw?: Partial<CaptureHotkeyConfig>): CaptureHotk
     typeof raw?.autoFocusNew === 'boolean'
       ? raw.autoFocusNew
       : DEFAULT_CAPTURE_CONFIG.autoFocusNew;
+  const includeUi =
+    typeof raw?.includeUi === 'boolean'
+      ? raw.includeUi
+      : DEFAULT_CAPTURE_CONFIG.includeUi !== false;
   const watchDir = typeof raw?.watchDir === 'string' ? raw.watchDir.trim() : '';
   return watchDir
-    ? { silentHotkey: silent, pauseHotkey: pause, autoFocusNew, watchDir }
-    : { silentHotkey: silent, pauseHotkey: pause, autoFocusNew };
+    ? { silentHotkey: silent, pauseHotkey: pause, autoFocusNew, includeUi, watchDir }
+    : { silentHotkey: silent, pauseHotkey: pause, autoFocusNew, includeUi };
 }
 
 export function updateCaptureConfigAtomic(

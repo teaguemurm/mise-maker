@@ -46,6 +46,10 @@ namespace MiseMaker
         public KeyCode pauseCaptureKey = KeyCode.F10;
         [Tooltip("Caps capture width to keep Retina/4K captures fast and lightweight (0 = native).")]
         public int maxCaptureWidth = 1920;
+        [Tooltip("Include Unity Screen Space Overlay UI in screenshots by default.")]
+        public bool includeUi = true;
+        [Tooltip("Show a brief game-agnostic 'Capture saved' overlay popup after each screenshot.")]
+        public bool showCapturePopup = true;
 
         [Header("Standalone Log Streaming")]
         [Tooltip("Forward Debug.Log info lines in standalone Development Builds (Editor logs are streamed by MiseLogStream.cs).")]
@@ -56,6 +60,14 @@ namespace MiseMaker
         private float _heartbeatTimer = 1.2f;
         private bool _heartbeatInFlight;
         private bool _capturing;
+        private string _toastTitle = string.Empty;
+        private string _toastSub = string.Empty;
+        private bool _toastIsError;
+        private float _toastUntil;
+        private GUIStyle _toastBoxStyle;
+        private GUIStyle _toastTitleStyle;
+        private GUIStyle _toastSubStyle;
+        private Texture2D _toastBgTex;
 #if !UNITY_EDITOR
         private readonly List<string> _logBatch = new List<string>(32);
         private readonly object _logLock = new object();
@@ -75,6 +87,63 @@ namespace MiseMaker
 #if !UNITY_EDITOR
             Application.logMessageReceivedThreaded -= HandleUnityLog;
 #endif
+            if (_toastBgTex != null)
+            {
+                Destroy(_toastBgTex);
+                _toastBgTex = null;
+            }
+        }
+
+        private void ShowCaptureToast(string title, string subtitle, bool isError = false, float durationSec = 2.6f)
+        {
+            if (!showCapturePopup) return;
+            _toastTitle = title;
+            _toastSub = subtitle;
+            _toastIsError = isError;
+            _toastUntil = Time.realtimeSinceStartup + durationSec;
+        }
+
+        private void OnGUI()
+        {
+            // Never draw popup during active capture so it never contaminates the screenshot
+            if (_capturing || !showCapturePopup || Time.realtimeSinceStartup >= _toastUntil || string.IsNullOrEmpty(_toastTitle))
+            {
+                return;
+            }
+            if (_toastBgTex == null)
+            {
+                _toastBgTex = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+                _toastBgTex.SetPixel(0, 0, new Color(0.095f, 0.09f, 0.082f, 0.92f));
+                _toastBgTex.Apply();
+            }
+            if (_toastBoxStyle == null)
+            {
+                _toastBoxStyle = new GUIStyle(GUI.skin.box);
+                _toastBoxStyle.normal.background = _toastBgTex;
+                _toastBoxStyle.padding = new RectOffset(12, 12, 8, 8);
+            }
+            if (_toastTitleStyle == null)
+            {
+                _toastTitleStyle = new GUIStyle(GUI.skin.label);
+                _toastTitleStyle.fontSize = 13;
+                _toastTitleStyle.fontStyle = FontStyle.Bold;
+            }
+            if (_toastSubStyle == null)
+            {
+                _toastSubStyle = new GUIStyle(GUI.skin.label);
+                _toastSubStyle.fontSize = 11;
+                _toastSubStyle.normal.textColor = new Color(0.75f, 0.72f, 0.67f, 1f);
+            }
+            _toastTitleStyle.normal.textColor = _toastIsError
+                ? new Color(0.91f, 0.36f, 0.34f, 1f)
+                : new Color(0.24f, 0.77f, 0.49f, 1f);
+
+            float w = Mathf.Min(320f, Screen.width - 32f);
+            float h = 50f;
+            var rect = new Rect(Screen.width - w - 16f, Screen.height - h - 16f, w, h);
+            GUI.Box(rect, GUIContent.none, _toastBoxStyle);
+            GUI.Label(new Rect(rect.x + 12f, rect.y + 7f, w - 24f, 20f), _toastTitle, _toastTitleStyle);
+            GUI.Label(new Rect(rect.x + 12f, rect.y + 25f, w - 24f, 18f), _toastSub, _toastSubStyle);
         }
 
         private void OnApplicationQuit()
@@ -186,16 +255,18 @@ namespace MiseMaker
                 if (resp.Contains("mise/snap_capture"))
                 {
                     bool shouldPause = resp.Contains("\\"pause\\":true");
-                    StartCoroutine(CaptureAndUpload(pause: shouldPause, prefix: "studio"));
+                    bool shouldIncludeUi = !resp.Contains("\\"includeUi\\":false");
+                    StartCoroutine(CaptureAndUpload(pause: shouldPause, prefix: "studio", captureUiOverride: shouldIncludeUi));
                 }
             }
             _heartbeatInFlight = false;
         }
 
-        private IEnumerator CaptureAndUpload(bool pause, string prefix)
+        private IEnumerator CaptureAndUpload(bool pause, string prefix, bool? captureUiOverride = null)
         {
             _capturing = true;
             if (pause) Time.timeScale = 0f;
+            bool captureUi = captureUiOverride ?? includeUi;
 
             // Snapshot metadata on the capture frame
             string sceneName = GetSafeSceneName();
@@ -224,8 +295,18 @@ namespace MiseMaker
 
             if (SystemInfo.supportsAsyncGPUReadback)
             {
-                RenderTexture rt = RenderTexture.GetTemporary(capW, capH, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
-                ScreenCapture.CaptureScreenshotIntoRenderTexture(rt);
+                RenderTexture rt = RenderTexture.GetTemporary(capW, capH, captureUi ? 0 : 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+                if (!captureUi && cam != null)
+                {
+                    var prevTarget = cam.targetTexture;
+                    cam.targetTexture = rt;
+                    cam.Render();
+                    cam.targetTexture = prevTarget;
+                }
+                else
+                {
+                    ScreenCapture.CaptureScreenshotIntoRenderTexture(rt);
+                }
                 AsyncGPUReadbackRequest readback = AsyncGPUReadback.Request(rt, 0, TextureFormat.RGBA32);
                 while (!readback.done)
                 {
@@ -298,10 +379,10 @@ namespace MiseMaker
                 + $"\\"paused_on_capture\\":{(pause ? "true" : "false")},"
                 + $"\\"scene\\":\\"{Escape(sceneName)}\\","
                 + $"\\"level_id\\":\\"{Escape(sceneName)}\\","
-                + $"\\"viewport\\":{{\\"width\\":{encW},\\"height\\":{encH}}},"
+                + $"\\"viewport\\":{{\\"width\\":{capW},\\"height\\":{capH}}},"
                 + $"\\"camera\\":{{\\"position\\":[{Fmt(cp.x)},{Fmt(cp.y)},{Fmt(cp.z)}],\\"rotation\\":[{Fmt(cr.x, "F1")},{Fmt(cr.y, "F1")},{Fmt(cr.z, "F1")}],\\"fov\\":{Fmt(fov, "F1")}}},"
                 + $"\\"player\\":{{\\"world_pos\\":[{Fmt(pp.x)},{Fmt(pp.y)},{Fmt(pp.z)}]}},"
-                + $"\\"extra\\":{{\\"fps\\":{Fmt(fps, "F0")},\\"time_scale\\":{Fmt(timeScale)}}}"
+                + $"\\"extra\\":{{\\"fps\\":{Fmt(fps, "F0")},\\"time_scale\\":{Fmt(timeScale)},\\"include_ui\\":{(captureUi ? "true" : "false")}}}"
                 + "}";
 
             using var req = new UnityWebRequest($"{sidecarUrl}/api/captures/ingest-media", "POST");
@@ -314,15 +395,17 @@ namespace MiseMaker
             req.timeout = 8;
             yield return req.SendWebRequest();
 
+            _capturing = false;
             if (req.result != UnityWebRequest.Result.Success)
             {
                 Debug.LogWarning($"[MiseBridge] Capture upload failed ({req.responseCode}): {req.error} {req.downloadHandler?.text}");
+                ShowCaptureToast("Capture failed", req.error ?? "Mise Maker offline", isError: true, durationSec: 3.2f);
             }
             else
             {
                 Debug.Log($"[MiseBridge] Captured {namePrefix} ({pngBytes.Length / 1024} KB) -> Mise Maker");
+                ShowCaptureToast(pause ? "Paused & captured" : "Capture saved", $"{SanitizeFileStem(namePrefix)}.png -> Mise Maker");
             }
-            _capturing = false;
         }
 
         private void FlushPerfBatch()

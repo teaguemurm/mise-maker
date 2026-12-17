@@ -1531,7 +1531,7 @@ export default defineConfig({
   writeIfMissing(
     'src/miseBridge.ts',
     `export interface MiseSceneEvent {
-  type: 'transform' | 'data_saved' | 'live_command';
+  type: 'transform' | 'data_saved' | 'live_command' | 'capture_config';
   file?: string;
   entityId?: string;
   position?: [number, number, number];
@@ -1539,6 +1539,28 @@ export default defineConfig({
   scale?: [number, number, number];
   method?: string;
   params?: Record<string, unknown>;
+  capture?: { silentHotkey?: string; pauseHotkey?: string; includeUi?: boolean };
+}
+
+interface MiseBrowserBridgeModule {
+  captureAndUpload: (opts: {
+    apiUrl: string;
+    canvas?: HTMLCanvasElement | null;
+    renderFrame?: () => void;
+    captureBasePng?: () => string | Promise<string>;
+    namePrefix?: string;
+    project?: string;
+    paused?: boolean;
+    source?: 'hotkey' | 'studio';
+    includeUi?: boolean;
+    getMeta?: () => Record<string, unknown>;
+    showPopup?: boolean;
+  }) => Promise<{ ok: boolean; rel?: string; error?: string }>;
+  fetchCaptureConfig: (apiUrl: string) => Promise<{
+    silentHotkey: string;
+    pauseHotkey: string;
+    includeUi: boolean;
+  }>;
 }
 
 const DEFAULT_API = 'http://127.0.0.1:4174';
@@ -1547,28 +1569,89 @@ export function attachMiseBridge(opts: {
   project: string;
   engine: 'three' | 'phaser';
   apiUrl?: string;
+  canvas?: HTMLCanvasElement | null;
+  renderFrame?: () => void;
   capturePng: () => string;
   getMeta: () => Record<string, unknown>;
   getLiveState?: () => Record<string, unknown>;
   onSceneEvent?: (ev: MiseSceneEvent) => void;
 }) {
   const API = (opts.apiUrl || DEFAULT_API).replace(/\\/+$/, '');
-  const sendCapture = async (paused: boolean) => {
+  let captureCfg = { silentHotkey: 'Backslash', pauseHotkey: 'F10', includeUi: true };
+  let helperPromise: Promise<MiseBrowserBridgeModule | null> | null = null;
+
+  const loadHelper = (): Promise<MiseBrowserBridgeModule | null> => {
+    if (!helperPromise) {
+      helperPromise = (import(/* @vite-ignore */ \`\${API}/api/bridge/browser.js\`) as Promise<MiseBrowserBridgeModule>).catch(
+        () => null
+      );
+    }
+    return helperPromise;
+  };
+
+  const syncCaptureConfig = () => {
+    void loadHelper().then(async (helper) => {
+      if (!helper) return;
+      const cfg = await helper.fetchCaptureConfig(API);
+      captureCfg = {
+        silentHotkey: cfg.silentHotkey || 'Backslash',
+        pauseHotkey: cfg.pauseHotkey || 'F10',
+        includeUi: cfg.includeUi !== false,
+      };
+    });
+  };
+  syncCaptureConfig();
+
+  const sendCapture = async (
+    paused: boolean,
+    overrideOpts?: { source?: 'hotkey' | 'studio'; namePrefix?: string; includeUi?: boolean }
+  ) => {
+    const includeUi =
+      typeof overrideOpts?.includeUi === 'boolean' ? overrideOpts.includeUi : captureCfg.includeUi;
+    const helper = await loadHelper();
+    if (helper) {
+      await helper.captureAndUpload({
+        apiUrl: API,
+        canvas: opts.canvas,
+        renderFrame: opts.renderFrame,
+        captureBasePng: opts.capturePng,
+        namePrefix: overrideOpts?.namePrefix || opts.project,
+        project: opts.project,
+        paused,
+        source: overrideOpts?.source || 'hotkey',
+        includeUi,
+        getMeta: opts.getMeta,
+        showPopup: true,
+      });
+      return;
+    }
     const pngBase64 = opts.capturePng();
     await fetch(\`\${API}/api/captures/ingest\`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         pngBase64,
-        namePrefix: opts.project,
-        meta: { captured_at: new Date().toISOString(), source: 'hotkey', paused_on_capture: paused, ...opts.getMeta() },
+        namePrefix: overrideOpts?.namePrefix || opts.project,
+        project: opts.project,
+        meta: {
+          captured_at: new Date().toISOString(),
+          source: overrideOpts?.source || 'hotkey',
+          paused_on_capture: paused,
+          ...opts.getMeta(),
+        },
       }),
     }).catch(() => {});
   };
+
   const onKey = (e: KeyboardEvent) => {
     if (e.repeat) return;
-    if (e.code === 'Backslash') { e.preventDefault(); void sendCapture(false); }
-    if (e.code === 'F10') { e.preventDefault(); void sendCapture(true); }
+    if (e.code === captureCfg.silentHotkey) {
+      e.preventDefault();
+      void sendCapture(false, { source: 'hotkey' });
+    } else if (e.code === captureCfg.pauseHotkey) {
+      e.preventDefault();
+      void sendCapture(true, { source: 'hotkey' });
+    }
   };
   window.addEventListener('keydown', onKey);
   const pushState = () => {
@@ -1581,12 +1664,24 @@ export function attachMiseBridge(opts: {
   };
   const es = typeof EventSource !== 'undefined' ? new EventSource(\`\${API}/api/scene/events\`) : null;
   if (es) {
-    es.onopen = pushState;
+    es.onopen = () => {
+      pushState();
+      syncCaptureConfig();
+    };
     es.onmessage = (raw) => {
       try {
         const msg = JSON.parse(raw.data) as MiseSceneEvent;
+        if (msg.type === 'capture_config' && msg.capture) {
+          if (typeof msg.capture.silentHotkey === 'string') captureCfg.silentHotkey = msg.capture.silentHotkey;
+          if (typeof msg.capture.pauseHotkey === 'string') captureCfg.pauseHotkey = msg.capture.pauseHotkey;
+          if (typeof msg.capture.includeUi === 'boolean') captureCfg.includeUi = msg.capture.includeUi;
+        }
         if (msg.type === 'live_command' && msg.method === 'mise/snap_capture') {
-          void sendCapture(Boolean(msg.params?.pause));
+          void sendCapture(Boolean(msg.params?.pause), {
+            source: 'studio',
+            namePrefix: typeof msg.params?.namePrefix === 'string' ? msg.params.namePrefix : undefined,
+            includeUi: typeof msg.params?.includeUi === 'boolean' ? msg.params.includeUi : undefined,
+          });
         }
         opts.onSceneEvent?.(msg);
       } catch {}
@@ -1669,6 +1764,8 @@ async function rebuildScene() {
 attachMiseBridge({
   project: ${safeJsSlug},
   engine: 'three',
+  canvas: renderer.domElement,
+  renderFrame: () => renderer.render(scene, camera),
   capturePng: () => { renderer.render(scene, camera); return renderer.domElement.toDataURL('image/png'); },
   getMeta: () => ({ level_id: 'starter', camera: { position: camera.position.toArray(), fov: camera.fov }, viewport: { width: window.innerWidth, height: window.innerHeight } }),
   getLiveState: () => ({ level_id: 'starter', paused: false, show_gizmos: false, god_mode: false, capabilities: ['reload_data'] }),
@@ -1744,6 +1841,7 @@ const game = new Phaser.Game({
 attachMiseBridge({
   project: ${safeJsSlug},
   engine: 'phaser',
+  canvas: game.canvas,
   capturePng: () => game.canvas.toDataURL('image/png'),
   getMeta: () => ({ level_id: 'starter', camera: { x: 480, y: 270, zoom: 1 }, viewport: { width: 960, height: 540 } }),
   getLiveState: () => ({ level_id: 'starter', paused: false, show_gizmos: false, god_mode: false, capabilities: [] }),

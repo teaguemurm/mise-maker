@@ -16,7 +16,7 @@ export interface MiseLiveStateReport {
 }
 
 export interface MiseSceneEvent {
-  type: 'transform' | 'data_saved' | 'live_command';
+  type: 'transform' | 'data_saved' | 'live_command' | 'capture_config';
   file?: string;
   entityId?: string;
   kind?: string;
@@ -26,6 +26,26 @@ export interface MiseSceneEvent {
   props?: Record<string, unknown>;
   method?: string;
   params?: Record<string, unknown>;
+  capture?: { silentHotkey?: string; pauseHotkey?: string; includeUi?: boolean };
+}
+
+interface MiseBrowserBridgeModule {
+  captureAndUpload: (opts: {
+    apiUrl: string;
+    canvas?: HTMLCanvasElement | null;
+    captureBasePng?: () => string | Promise<string>;
+    namePrefix?: string;
+    paused?: boolean;
+    source?: 'hotkey' | 'studio';
+    includeUi?: boolean;
+    getMeta?: () => Record<string, unknown>;
+    showPopup?: boolean;
+  }) => Promise<{ ok: boolean; rel?: string; error?: string }>;
+  fetchCaptureConfig: (apiUrl: string) => Promise<{
+    silentHotkey: string;
+    pauseHotkey: string;
+    includeUi: boolean;
+  }>;
 }
 
 export interface MiseBridgeOptions {
@@ -146,17 +166,67 @@ export function attachMiseBridge(opts: MiseBridgeOptions): {
   window.addEventListener('error', onWindowError, true);
   window.addEventListener('unhandledrejection', onUnhandledRejection);
 
-  const capture = (togglePause: boolean) => {
+  let captureCfg = { silentHotkey: 'Backslash', pauseHotkey: 'F10', includeUi: true };
+  let helperPromise: Promise<MiseBrowserBridgeModule | null> | null = null;
+  const loadHelper = (): Promise<MiseBrowserBridgeModule | null> => {
+    if (!helperPromise) {
+      helperPromise = (import(/* @vite-ignore */ `${apiUrl}/api/bridge/browser.js`) as Promise<MiseBrowserBridgeModule>).catch(
+        () => null
+      );
+    }
+    return helperPromise;
+  };
+  const syncCaptureConfig = () => {
+    void loadHelper().then(async (helper) => {
+      if (!helper) return;
+      const cfg = await helper.fetchCaptureConfig(apiUrl);
+      captureCfg = {
+        silentHotkey: cfg.silentHotkey || 'Backslash',
+        pauseHotkey: cfg.pauseHotkey || 'F10',
+        includeUi: cfg.includeUi !== false,
+      };
+    });
+  };
+  syncCaptureConfig();
+
+  const snapshotPhaserPng = (): Promise<string> =>
+    new Promise((resolve) => {
+      opts.game.renderer.snapshot((image) => {
+        resolve(image instanceof HTMLImageElement ? image.src : '');
+      });
+    });
+
+  const capture = (
+    togglePause: boolean,
+    overrideOpts?: { source?: 'hotkey' | 'studio'; namePrefix?: string; includeUi?: boolean }
+  ) => {
     let pausedState = opts.isPaused?.() ?? false;
     if (togglePause) {
       pausedState = !pausedState;
       opts.onPauseToggle?.(pausedState);
     }
-    opts.game.renderer.snapshot((image) => {
-      if (!(image instanceof HTMLImageElement)) return;
+    const includeUi =
+      typeof overrideOpts?.includeUi === 'boolean' ? overrideOpts.includeUi : captureCfg.includeUi;
+    void loadHelper().then(async (helper) => {
+      if (helper) {
+        await helper.captureAndUpload({
+          apiUrl,
+          canvas: opts.game.canvas,
+          captureBasePng: snapshotPhaserPng,
+          namePrefix: overrideOpts?.namePrefix || prefix,
+          paused: pausedState,
+          source: overrideOpts?.source || 'hotkey',
+          includeUi,
+          getMeta: opts.getMeta,
+          showPopup: true,
+        });
+        return;
+      }
+      const pngBase64 = await snapshotPhaserPng();
+      if (!pngBase64) return;
       const meta = {
         captured_at: new Date().toISOString(),
-        source: 'hotkey' as const,
+        source: overrideOpts?.source || ('hotkey' as const),
         paused_on_capture: pausedState,
         viewport: { width: opts.game.scale.width, height: opts.game.scale.height },
         ...opts.getMeta(),
@@ -164,7 +234,7 @@ export function attachMiseBridge(opts: MiseBridgeOptions): {
       void fetch(`${apiUrl}/api/captures/ingest`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pngBase64: image.src, namePrefix: prefix, meta }),
+        body: JSON.stringify({ pngBase64, namePrefix: overrideOpts?.namePrefix || prefix, meta }),
       })
         .then(async (r) => {
           if (r.ok) {
@@ -180,12 +250,12 @@ export function attachMiseBridge(opts: MiseBridgeOptions): {
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.repeat) return;
-    if (e.code === 'Backslash') {
+    if (e.code === captureCfg.silentHotkey) {
       e.preventDefault();
-      capture(false);
-    } else if (e.code === 'F10') {
+      capture(false, { source: 'hotkey' });
+    } else if (e.code === captureCfg.pauseHotkey) {
       e.preventDefault();
-      capture(true);
+      capture(true, { source: 'hotkey' });
     }
   };
   window.addEventListener('keydown', onKeyDown);
@@ -209,15 +279,29 @@ export function attachMiseBridge(opts: MiseBridgeOptions): {
       es.onopen = () => {
         opts.onLiveBadge?.(true);
         pushLiveState();
+        syncCaptureConfig();
       };
       es.onerror = () => opts.onLiveBadge?.(false);
       es.onmessage = (raw) => {
         try {
           const msg = JSON.parse(raw.data) as MiseSceneEvent;
+          if (msg.type === 'capture_config' && msg.capture) {
+            if (typeof msg.capture.silentHotkey === 'string') captureCfg.silentHotkey = msg.capture.silentHotkey;
+            if (typeof msg.capture.pauseHotkey === 'string') captureCfg.pauseHotkey = msg.capture.pauseHotkey;
+            if (typeof msg.capture.includeUi === 'boolean') captureCfg.includeUi = msg.capture.includeUi;
+          }
           if (msg.type === 'transform') opts.onLiveTransform?.(msg);
           if (msg.type === 'data_saved') opts.onDataSaved?.(msg);
           if (msg.type === 'live_command' && msg.method) {
-            opts.onLiveCommand?.({ method: msg.method, params: msg.params || {} });
+            if (msg.method === 'mise/snap_capture') {
+              capture(Boolean(msg.params?.pause), {
+                source: 'studio',
+                namePrefix: typeof msg.params?.namePrefix === 'string' ? msg.params.namePrefix : undefined,
+                includeUi: typeof msg.params?.includeUi === 'boolean' ? msg.params.includeUi : undefined,
+              });
+            } else {
+              opts.onLiveCommand?.({ method: msg.method, params: msg.params || {} });
+            }
             pushLiveState();
           }
         } catch {

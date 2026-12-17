@@ -81,6 +81,8 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [hotkeysOpen, setHotkeysOpen] = useState(false);
   const [runningAction, setRunningAction] = useState<string | null>(null);
   const [lastToast, setLastToast] = useState<CommandResult | null>(null);
+  const [captureToast, setCaptureToast] = useState<{ rel: string; ts: number } | null>(null);
+  const lastCaptureToastRef = useRef<{ rel: string; at: number } | null>(null);
 
   const ledgerApi = useReviewLedger();
   const bevyApi = useBevyRemote();
@@ -112,6 +114,35 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       onboarding.markAutoSteps({ 'capture-and-annotate': true });
     }
   }, [ledgerApi.loading, ledgerApi.ledger.updated_at, onboarding.markAutoSteps]);
+
+  // Global game-agnostic "Capture saved" popup listener across all Studio tabs & game engines
+  useEffect(() => {
+    const unsub = subscribeSse(
+      '/api/captures/events',
+      (ev) => {
+        try {
+          const msg = JSON.parse(ev.data) as { type?: string; rel?: string; ts?: number };
+          if (msg.type !== 'added_or_updated' || !msg.rel) return;
+          const cleanRel = String(msg.rel).replace(/\\/g, '/').replace(/^\/+/, '');
+          if (!cleanRel || cleanRel.startsWith('_archive/') || cleanRel.startsWith('_crops/')) return;
+          const now = Date.now();
+          if (
+            lastCaptureToastRef.current &&
+            lastCaptureToastRef.current.rel === cleanRel &&
+            now - lastCaptureToastRef.current.at < 2200
+          ) {
+            return;
+          }
+          lastCaptureToastRef.current = { rel: cleanRel, at: now };
+          setCaptureToast({ rel: cleanRel, ts: msg.ts || now });
+        } catch {
+          // ignore malformed SSE payload
+        }
+      },
+      'capture'
+    );
+    return unsub;
+  }, []);
 
   const tabs = useMemo(
     () => resolveActiveTabs(config, customTabsApi.tabs),
@@ -229,6 +260,8 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         runningAction={runningAction}
         lastToast={lastToast}
         onDismissToast={() => setLastToast(null)}
+        captureToast={captureToast}
+        onDismissCaptureToast={() => setCaptureToast(null)}
       >
         <TabErrorBoundary
           resetKey={`${config.gameDir || config.project}:${activeTab.id}`}

@@ -34,7 +34,9 @@ function groupBySection(items: InboxItem[]): Array<{ tabId: string; label: strin
 
 function resolveTargetKey(item: InboxItem): string | undefined {
   if (item.section === 'capture_reviews' || item.section === 'capture_annotation') {
-    return item.captureRel || item.key;
+    const rel = item.captureRel || item.key;
+    if (rel && item.annotation?.id) return `${rel}::ann::${item.annotation.id}`;
+    return rel;
   }
   if (item.section === 'level_pins') {
     const lvl = item.pin?.level || item.key;
@@ -464,17 +466,17 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
         className="drawer-surface"
         onClick={(e) => e.stopPropagation()}
         style={{
-          width: 464,
-          maxWidth: '95vw',
+          width: 820,
+          maxWidth: '96vw',
           height: '100%',
           display: 'flex',
           flexDirection: 'column',
         }}
       >
-        {/* Mini Quick-Triage Drawer Header */}
+        {/* Dual-Column Review Queue Drawer Header */}
         <div
           style={{
-            padding: '12px 14px',
+            padding: '12px 16px',
             borderBottom: '1px solid var(--border-subtle)',
             display: 'flex',
             alignItems: 'center',
@@ -515,7 +517,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
         <div
           data-testid="inbox-status-bar"
           style={{
-            padding: '7px 14px',
+            padding: '7px 16px',
             borderBottom: '1px solid var(--border-subtle)',
             background: 'var(--bg-app)',
             display: 'flex',
@@ -620,25 +622,19 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
           </div>
         )}
 
-        {/* Stacked Compact Quick-Triage Body: Your Review + Agent Queue */}
-        <div
-          style={{
-            flex: 1,
-            minHeight: 0,
-            overflowY: 'auto',
-            display: 'flex',
-            flexDirection: 'column',
-          }}
-        >
-          {/* SECTION 1: YOUR REVIEW (Human Sign-Off Only) */}
+        {/* Side-by-Side Two-Column Split: Left = Your Review | Right = Agent Queue */}
+        <div className="review-split-columns">
+          {/* LEFT COLUMN: YOUR REVIEW (Human Sign-Off Only) */}
           <section
             data-testid="inbox-col-reverify"
             aria-label="Your Review — Ready to Sign Off"
-            style={{ display: 'flex', flexDirection: 'column', borderBottom: '1px solid var(--border-subtle)' }}
+            className="review-split-col"
           >
             <div
               style={{
-                padding: '10px 16px',
+                padding: '8px 16px',
+                minHeight: 44,
+                boxSizing: 'border-box',
                 borderBottom: '1px solid var(--border-subtle)',
                 background: 'var(--bg-app)',
                 display: 'flex',
@@ -670,7 +666,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
               <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>Ready to sign off</span>
             </div>
 
-            <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="review-split-col-body">
               {inbox.reVerify.length === 0 ? (
                 <div
                   style={{
@@ -891,15 +887,17 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
             </div>
           </section>
 
-          {/* SECTION 2: AGENT QUEUE (Waiting on Coding Agent) */}
+          {/* RIGHT COLUMN: AGENT QUEUE (Waiting on Coding Agent) */}
           <section
             data-testid="inbox-col-agent"
             aria-label="Agent Queue — Waiting on Agent"
-            style={{ display: 'flex', flexDirection: 'column' }}
+            className="review-split-col"
           >
             <div
               style={{
-                padding: '10px 16px',
+                padding: '8px 16px',
+                minHeight: 44,
+                boxSizing: 'border-box',
                 borderBottom: '1px solid var(--border-subtle)',
                 background: 'var(--bg-app)',
                 display: 'flex',
@@ -999,7 +997,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
               </div>
             </div>
 
-            <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="review-split-col-body">
               {legacyGeneralText && (
                 <div
                   data-testid="legacy-general-feedback-card"
@@ -1246,7 +1244,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
         <div
           style={{
             borderTop: '1px solid var(--border-subtle)',
-            padding: '10px 14px',
+            padding: '10px 16px',
             background: 'var(--bg-app)',
             display: 'flex',
             flexDirection: 'column',

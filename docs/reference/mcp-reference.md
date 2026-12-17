@@ -137,6 +137,7 @@ Trigger a live verification screenshot + .meta.json via the engine bridge (optio
 | `pause` | `boolean` | No | Pause game on capture (default false). |
 | `namePrefix` | `string` | No | Filename prefix (default "verify"). |
 | `camera` | `object` | No | Optional camera pose before snapping. |
+| `includeUi` | `boolean` | No | Include UI/HUD (default true). |
 | `includeImage` | `boolean` | No | Return inline PNG block (default true). |
 
 ### `game_live_rpc`

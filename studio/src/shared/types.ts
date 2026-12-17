@@ -266,6 +266,8 @@ export interface CaptureHotkeyConfig {
   silentHotkey: string;
   pauseHotkey: string;
   autoFocusNew: boolean;
+  /** Include game UI / HUD overlays in screenshots by default (true). */
+  includeUi?: boolean;
   /** Optional external recording folder (e.g. OBS / Unity Recorder output) auto-watched for new clips. */
   watchDir?: string;
 }

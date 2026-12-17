@@ -11,6 +11,7 @@ import {
 } from './activity.ts';
 import { canonicalPath, expandTilde, pathsEqual, writeFileAtomic } from './atomicFs.ts';
 import { callBevyRemote } from './bevyProxy.ts';
+import { buildBrowserBridgeScript } from './browserBridge.ts';
 import { probeToolchainsAsync } from './toolchains.ts';
 import { SseClientHub } from './sseWatcher.ts';
 import { scaffoldUnityScriptsForContext } from './unityTemplates.ts';
@@ -41,6 +42,7 @@ import {
 } from './changes.ts';
 import { runAllowlistedCommand } from './commands.ts';
 import {
+  DEFAULT_CAPTURE_CONFIG,
   getApiPort,
   loadStudioContextForDir,
   type ResolvedStudioContext,
@@ -485,6 +487,7 @@ function drainPendingLiveCommands(): PendingLiveCommand[] {
 async function requestWebCaptureViaSse(params: {
   pause: boolean;
   namePrefix: string;
+  includeUi?: boolean;
 }): Promise<{ ok: boolean; rel?: string; meta?: CaptureMeta | null; error?: string } | null> {
   const hasPollingBridge = isSseLiveBridgeActive();
   if (sceneSse.size === 0 && !hasPollingBridge) return null;
@@ -508,7 +511,11 @@ async function requestWebCaptureViaSse(params: {
       });
     }, 5000);
     pendingWebCaptureWaiters.push(onIngested);
-    const cmdParams = { pause: params.pause, namePrefix: params.namePrefix };
+    const cmdParams = {
+      pause: params.pause,
+      namePrefix: params.namePrefix,
+      includeUi: params.includeUi !== false,
+    };
     enqueueLiveCommand('mise/snap_capture', cmdParams);
     broadcastSceneEvent({
       type: 'live_command',
@@ -985,6 +992,8 @@ const server = http.createServer(async (req, res) => {
       method === 'OPTIONS' &&
       (pathname === '/api/captures/ingest' ||
         pathname === '/api/captures/ingest-media' ||
+        pathname === '/api/config/capture' ||
+        pathname === '/api/bridge/browser.js' ||
         pathname === '/api/perf/ingest' ||
         pathname === '/api/game/logs/ingest' ||
         pathname === '/api/game/live-state' ||
@@ -995,6 +1004,27 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(204);
       res.end();
       return;
+    }
+
+    // Game-agnostic browser capture & popup runtime script (CORS-enabled for localhost web games)
+    if (method === 'GET' && pathname === '/api/bridge/browser.js') {
+      applyLocalhostCors(req, res);
+      const js = buildBrowserBridgeScript();
+      res.writeHead(200, {
+        'Content-Type': 'application/javascript; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Content-Length': Buffer.byteLength(js, 'utf-8'),
+      });
+      res.end(js);
+      return;
+    }
+
+    // Live capture settings readable by browser/engine game bridges (hotkeys + includeUi default)
+    if (method === 'GET' && pathname === '/api/config/capture') {
+      applyLocalhostCors(req, res);
+      return sendJson(res, 200, {
+        capture: ctx?.config.capture ?? DEFAULT_CAPTURE_CONFIG,
+      });
     }
 
     // Health, System Capabilities, Config & Multi-Project Management (always active, even in zero-project mode)
@@ -1013,7 +1043,7 @@ const server = http.createServer(async (req, res) => {
     if (method === 'POST' && pathname === '/api/system/shutdown') {
       sendJson(res, 200, { ok: true, shuttingDown: true });
       setTimeout(() => {
-        void cleanup();
+        void cleanup({ notifyRunner: true });
       }, 25).unref();
       return;
     }
@@ -1225,6 +1255,10 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const capture = updateCaptureConfigAtomic(activeCtx, body);
       externalCaptureWatcher.rebind(activeCtx);
+      broadcastSceneEvent({
+        type: 'capture_config',
+        capture,
+      });
       return sendJson(res, 200, {
         capture,
         config: activeCtx.config,
@@ -2088,6 +2122,7 @@ const server = http.createServer(async (req, res) => {
       const result = await snapLiveCapture(activeCtx, {
         pause: Boolean(body.pause),
         namePrefix: typeof body.namePrefix === 'string' ? body.namePrefix : 'playtest',
+        includeUi: typeof body.includeUi === 'boolean' ? body.includeUi : undefined,
         requestWebCapture: (params) => requestWebCaptureViaSse(params),
       });
       if (result.ok && result.rel) {
@@ -2767,7 +2802,7 @@ server.listen(apiPort, '127.0.0.1', () => {
 });
 
 let cleaningUp = false;
-const cleanup = async () => {
+const cleanup = async (opts?: { notifyRunner?: boolean }) => {
   if (cleaningUp) return;
   cleaningUp = true;
   const forceTimer = setTimeout(() => {
@@ -2798,6 +2833,19 @@ const cleanup = async () => {
     // ignore
   }
   if (gameProc) await gameProc.stop();
+  // When triggered via POST /api/system/shutdown under `node --watch`, exiting
+  // this worker leaves the `--watch` supervisor and Vite UI alive unless we
+  // notify the enclosing dev-runner to tear down both child process groups.
+  if (opts?.notifyRunner && process.platform !== 'win32') {
+    const runnerPid = Number(process.env.MISE_MAKER_RUNNER_PID);
+    if (Number.isInteger(runnerPid) && runnerPid > 0 && runnerPid !== process.pid) {
+      try {
+        process.kill(runnerPid, 'SIGTERM');
+      } catch {
+        // runner already exiting or gone
+      }
+    }
+  }
   clearTimeout(forceTimer);
   process.exit(0);
 };

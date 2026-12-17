@@ -38,6 +38,8 @@ Configure `vite.config.ts` so the Phaser game can fetch or import directly from 
 ## 2. Drop-In Playtest Capture Bridge (`src/miseBridge.ts`)
 
 Because browsers cannot write directly to disk, Mise Maker's local sidecar exposes localhost-only bridge endpoints:
+- `GET http://127.0.0.1:4174/api/bridge/browser.js` — game-agnostic browser helper that composites the Phaser `<canvas>` with any HTML/CSS DOM HUD overlays by default (`includeUi: true`) and renders an isolated Shadow DOM "Capture saved" popup after every screenshot
+- `GET http://127.0.0.1:4174/api/config/capture` — live capture config (`silentHotkey`, `pauseHotkey`, `includeUi`) synced with **Captures → Hotkeys**
 - `POST http://127.0.0.1:4174/api/captures/ingest` — save playtest PNG + `.meta.json` straight into `docs/captures/`
 - `POST http://127.0.0.1:4174/api/game/live-state` — heartbeat live state (`{ engine: 'phaser', level_id, paused, show_gizmos, god_mode, capabilities: ['pause', 'debug_overlays', 'god_mode', 'refill_vitals', 'reload_data'], player }`) to activate Studio's **Live Controls ▾** and **Snap Now**
 - `GET http://127.0.0.1:4174/api/scene/events` — receive `transform`, `data_saved`, and `live_command` (`mise/set_debug`, `mise/snap_capture`, `mise/reload_data`)

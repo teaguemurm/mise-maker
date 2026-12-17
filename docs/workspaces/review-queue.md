@@ -4,13 +4,13 @@ Mise Maker pairs a dedicated **`Review & Notes`** core workspace (`Q`, right und
 
 ---
 
-## Dedicated `Review & Notes` Desk vs. Mini Top-Bar Drawer
+## Dedicated `Review & Notes` Desk vs. Top-Bar Slide-Over Drawer
 
 1. **Full `Review & Notes` Workspace (`ReviewNotesTab.tsx`):** Single-column unified desk with strict zero-duplication lifecycle flow:
    - **Quick-Add Note Bar:** Immediately queues a new categorized note into **Open for agent**.
    - **Active Queue (`Ready to verify` + `Open for agent`):** Every active item appears in **exactly one place** based on its live state. **Ready to verify** (`re-review` — Cyan Badge) surfaces all agent fixes and proactive `Agent delivery` entries (created when an agent calls `review_mark_addressed` on `general_notes` without a `key`) with **inline clickable verification capture thumbnails** + Lightbox preview, `agent_fix.summary`, commit pinning, inline **`Reply & iterate`**, and one-click **Approve** / **Resolve & Archive** / **Send back**. **Open for agent** follows below, grouped by section (`General notes` first as full rich cards with inline `Reply`, `Approve`, follow-up threads, and preserved `previous_agent_fixes[]`, followed by Captures, Assets, Tuning, World & Scene, and Custom Tabs).
    - **Collapsible `Approved archive` (Bottom):** Keeps completed notes and agent deliveries (`status: 'approved'`) cleanly separated from active work (collapsed by default, auto-expanding on deep-links). Expanding reveals origin filters (`Any`, `Agent`, `You`), text/commit search, preserved `Agent implementation` summaries, commit pinning, and one-click **`Re-open`** or **`Reply & Re-open`** if a regression appears later.
-2. **Top-Bar Mini `Review Queue` Drawer (`ReviewInboxDrawer.tsx`):** Always-reachable quick-triage shortcut while working inside Assets, Captures, World & Scene, or Tuning—includes compact `Your Review` + `Agent Queue` sections, quick **Add General Feedback** composer, **Playtest after fixes** toggle, **Copy for Agent**, and **`Open full page →`** jumping straight to **Review & Notes**.
+2. **Top-Bar Dual-Column `Review Queue` Drawer (`ReviewInboxDrawer.tsx`):** Always-reachable slide-over triage shortcut while working inside Assets, Captures, World & Scene, or Tuning—retains the side-by-side two-column layout (**Your Review** on the left, **Agent Queue** + pinned **Add General Feedback** composer on the right, each scrolling independently), along with MCP connection status, the **Playtest after fixes** toggle, **Copy for Agent**, and **`Open full page →`** jumping straight to **Review & Notes**.
 3. **Opt-In `Playtest after fixes` Toggle:** Off by default (`queue_preferences.playtest_after_fixes`, omitted from `docs/review_ledger.json` when off). When armed on **Review & Notes** or in the mini drawer, both MCP (`review_get_queue` / `mise_status`) and **Copy for Agent** include a harness-agnostic verification request asking the agent to verify the running build, check logs, and attach verification captures where visually relevant.
 
 ---

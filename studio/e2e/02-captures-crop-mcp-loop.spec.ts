@@ -171,11 +171,18 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
       await expect(page.getByTestId('capture-compare-side')).toBeVisible();
       await page.getByTestId('capture-compare-toggle').click();
 
-      // Open Human <-> Agent Review Queue drawer, verify MCP status strip & Playtest toggle, and Resolve & Archive
+      // Open Human <-> Agent Review Queue drawer, verify two-column layout, MCP status strip & Playtest toggle, and Resolve & Archive
       await page.getByTestId('topbar-review-queue-btn').click();
       await expect(page.getByTestId('review-inbox-drawer')).toBeVisible();
-      await expect(page.getByTestId('inbox-col-reverify')).toBeVisible();
-      await expect(page.getByTestId('inbox-col-agent')).toBeVisible();
+      const reverifyColEl = page.getByTestId('inbox-col-reverify');
+      const agentColEl = page.getByTestId('inbox-col-agent');
+      await expect(reverifyColEl).toBeVisible();
+      await expect(agentColEl).toBeVisible();
+      const [reverifyBox, agentBox] = await Promise.all([reverifyColEl.boundingBox(), agentColEl.boundingBox()]);
+      expect(reverifyBox).toBeTruthy();
+      expect(agentBox).toBeTruthy();
+      expect(agentBox!.x).toBeGreaterThanOrEqual(reverifyBox!.x + reverifyBox!.width - 2);
+      expect(Math.abs(agentBox!.y - reverifyBox!.y)).toBeLessThanOrEqual(2);
       await expect(page.getByTestId('inbox-status-bar')).toBeVisible();
       await expect(page.getByTestId('inbox-playtest-toggle')).toBeVisible();
       const cropReverifyCard = page.getByTestId(`reverify-item-capture_ann:${capRel}:${annId}`);

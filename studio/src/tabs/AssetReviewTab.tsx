@@ -108,6 +108,49 @@ function formatAssetBytes(bytes: number): string {
   return `${bytes} B`;
 }
 
+function normalizeAssetMatchPath(raw: string): string {
+  return raw
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\.\//, '')
+    .replace(/^\/+/, '');
+}
+
+function matchAssetTarget(items: AssetItem[], targetKey: string): AssetItem | undefined {
+  const norm = normalizeAssetMatchPath(targetKey);
+  if (!norm) return undefined;
+  const stripped = norm.replace(/^assets\//, '');
+  return items.find((i) => {
+    const ik = normalizeAssetMatchPath(i.key);
+    const ir = normalizeAssetMatchPath(i.rel);
+    return (
+      i.key === targetKey ||
+      i.rel === targetKey ||
+      ik === norm ||
+      ik === stripped ||
+      ir === norm ||
+      ir === stripped ||
+      ik.replace(/^assets\//, '') === stripped
+    );
+  });
+}
+
+function computeAssetBucketId(item: AssetItem, groupBy: AssetGroupBy): string | null {
+  if (groupBy === 'none') return null;
+  let label = 'Ungrouped';
+  if (groupBy === 'group') {
+    label = item.group?.trim() || 'Ungrouped';
+  } else if (groupBy === 'folder') {
+    const parts = item.rel.split('/');
+    label = parts.length > 1 ? parts[0] : 'root';
+  } else if (groupBy === 'type') {
+    label = item.modality === 'visual' ? 'Visual (2D)' : item.modality === 'audio' ? 'Audio' : '3D Models';
+  } else if (groupBy === 'status') {
+    label = formatReviewStatus(item.status);
+  }
+  return `${groupBy}:${label}`;
+}
+
 const Model3DPreview = React.lazy(() =>
   import('../design/Model3DPreview.tsx').then((m) => ({ default: m.Model3DPreview }))
 );
@@ -527,7 +570,16 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
   const [sortBy, setSortBy] = useState<AssetSortBy>(initialPrefs.sortBy);
   const [sortDir, setSortDir] = useState<AssetSortDir>(initialPrefs.sortDir);
   const [groupBy, setGroupBy] = useState<AssetGroupBy>(initialPrefs.groupBy);
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set(initialPrefs.collapsedGroups));
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => {
+    const initial = new Set(initialPrefs.collapsedGroups);
+    if (navigationTarget?.tabId === 'assets' && navigationTarget.key) {
+      const m = matchAssetTarget(ledgerApi.items, navigationTarget.key);
+      const b = m ? computeAssetBucketId(m, initialPrefs.groupBy) : null;
+      if (b) initial.delete(b);
+    }
+    return initial;
+  });
+  const prevProjectRef = useRef<string>(config.project);
   const [selectMode, setSelectMode] = useState(false);
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(() => new Set());
   const [groupDialog, setGroupDialog] = useState<
@@ -536,7 +588,14 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
     | null
   >(null);
   const [groupDialogInput, setGroupDialogInput] = useState('');
-  const [selectedKey, setSelectedKey] = useState<string>('');
+  const [selectedKey, setSelectedKey] = useState<string>(() => {
+    if (navigationTarget?.tabId === 'assets' && navigationTarget.key) {
+      return matchAssetTarget(ledgerApi.items, navigationTarget.key)?.key || '';
+    }
+    return '';
+  });
+  const lastHandledNavNonceRef = useRef<number>(-1);
+  const pendingDeepLinkKeyRef = useRef<string | null>(null);
   const [optionsViewMode, setOptionsViewMode] = useState<'grid' | 'focus'>('grid');
   const [activeOptionIdx, setActiveOptionIdx] = useState<number>(0);
   const [cleanupUnchosen, setCleanupUnchosen] = useState<boolean>(true);
@@ -589,6 +648,8 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
   const ctxMenu = useContextMenu();
 
   useEffect(() => {
+    if (prevProjectRef.current === config.project) return;
+    prevProjectRef.current = config.project;
     const loaded = loadAssetsPrefs(config.project);
     setSortBy(loaded.sortBy);
     setSortDir(loaded.sortDir);
@@ -617,7 +678,10 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
 
   useEffect(() => {
     if (!navigationTarget || navigationTarget.tabId !== 'assets') return;
+    if (navigationTarget.nonce === lastHandledNavNonceRef.current) return;
     if (navigationTarget.filter === 'git_changed' && !navigationTarget.key) {
+      lastHandledNavNonceRef.current = navigationTarget.nonce;
+      pendingDeepLinkKeyRef.current = null;
       setSearch('');
       setModalityFilter('all');
       setStatusFilter('all');
@@ -625,25 +689,39 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
       return;
     }
     if (navigationTarget.filter === 're_review' && !navigationTarget.key) {
+      lastHandledNavNonceRef.current = navigationTarget.nonce;
+      pendingDeepLinkKeyRef.current = null;
       setSearch('');
       setModalityFilter('all');
       setStatusFilter('re-review');
       setGitOnly(false);
       return;
     }
-    if (!navigationTarget.key) return;
-    const raw = navigationTarget.key.replace(/^assets\//, '');
-    const match = ledgerApi.items.find(
-      (i) => i.key === navigationTarget.key || i.key === raw || i.rel === raw || i.rel === navigationTarget.key
-    );
+    if (!navigationTarget.key) {
+      lastHandledNavNonceRef.current = navigationTarget.nonce;
+      return;
+    }
+    if (ledgerApi.items.length === 0) return;
+    const match = matchAssetTarget(ledgerApi.items, navigationTarget.key);
+    lastHandledNavNonceRef.current = navigationTarget.nonce;
     if (match) {
+      pendingDeepLinkKeyRef.current = match.key;
       setSearch('');
       setModalityFilter('all');
       setStatusFilter('all');
       setGitOnly(false);
       setSelectedKey(match.key);
+      const bucketId = computeAssetBucketId(match, groupBy);
+      if (bucketId) {
+        setCollapsedGroups((prev) => {
+          if (!prev.has(bucketId)) return prev;
+          const next = new Set(prev);
+          next.delete(bucketId);
+          return next;
+        });
+      }
     }
-  }, [navigationTarget, ledgerApi.items]);
+  }, [navigationTarget, ledgerApi.items, groupBy]);
 
   const uploadFiles = useCallback(
     async (files: FileList | File[]) => {
@@ -990,10 +1068,24 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
   }, [ledgerApi.items]);
 
   useEffect(() => {
+    if (pendingDeepLinkKeyRef.current) {
+      if (filtered.some((i) => i.key === pendingDeepLinkKeyRef.current)) {
+        pendingDeepLinkKeyRef.current = null;
+      }
+      return;
+    }
+    if (
+      navigationTarget &&
+      navigationTarget.tabId === 'assets' &&
+      navigationTarget.key &&
+      navigationTarget.nonce !== lastHandledNavNonceRef.current
+    ) {
+      return;
+    }
     if (filtered.length > 0 && !filtered.some((i) => i.key === selectedKey)) {
       setSelectedKey(filtered[0].key);
     }
-  }, [filtered, selectedKey]);
+  }, [filtered, selectedKey, navigationTarget]);
 
   const selected = useMemo(
     () => filtered.find((i) => i.key === selectedKey) || filtered[0] || null,
@@ -1001,10 +1093,13 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
   );
 
   useEffect(() => {
-    if (selected?.key) {
-      rowRefs.current.get(selected.key)?.scrollIntoView({ block: 'nearest' });
-    }
-  }, [selected?.key]);
+    if (!selected?.key) return;
+    const key = selected.key;
+    const raf = window.requestAnimationFrame(() => {
+      rowRefs.current.get(key)?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [selected?.key, collapsedGroups]);
 
   useEffect(() => {
     setShowRaw(false);
@@ -1614,6 +1709,8 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
                   return (
                     <div
                       key={it.key}
+                      data-testid={`asset-row-${it.key}`}
+                      data-selected={active ? 'true' : 'false'}
                       ref={(el) => {
                         if (el) rowRefs.current.set(it.key, el);
                         else rowRefs.current.delete(it.key);

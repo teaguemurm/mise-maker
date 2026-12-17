@@ -23,7 +23,7 @@ Defined by `StudioConfig` in [`studio/src/shared/types.ts`](../../studio/src/sha
 | `stagingDir` | `string` | No | Optional multi-seed asset staging folder (usually `"assets/_staging"`). |
 | `bevyRemoteUrl` | `string` | No | `bevy_remote` HTTP JSON-RPC endpoint (default `"http://127.0.0.1:15702"`). |
 | `tabs` | `string[]` | Yes | Enabled workspace tab IDs (Core workspaces, Starter Labs, and optional Custom Tab IDs). |
-| `capture` | `CaptureHotkeyConfig` | Yes | `{ silentHotkey: "Backslash", pauseHotkey: "F10", autoFocusNew: true }`. |
+| `capture` | `CaptureHotkeyConfig` | Yes | `{ silentHotkey: "Backslash", pauseHotkey: "F10", autoFocusNew: true, includeUi: true }`. |
 | `dataFormat` | `"json" \| "ron"` | Yes | Primary declarative format. `"ron"` activates `codec` delegation. |
 | `codec` | `object` | No | For RON projects: `{ bin, buildCmd?, kinds? }` pointing to the Rust `data_codec` binary. |
 | `commands` | `object` | No | Argv arrays (never raw shell strings): `play`, `setup`, `verify`, `linter`, `captureViews`, `simulate`, `benchmark`. |

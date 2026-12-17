@@ -6,6 +6,7 @@ import { Disclosure } from '../design/Disclosure.tsx';
 import { Lightbox } from '../design/Lightbox.tsx';
 import { PopoverMenu } from '../design/PopoverMenu.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
+import { subscribeSse } from '../design/sseHub.ts';
 import { useHotkeys } from '../design/useHotkeys.ts';
 import { formatCaptureStatus } from '../shared/reviewLabels.ts';
 import { hasWholeCaptureTask } from '../shared/reviewQueue.ts';
@@ -278,6 +279,30 @@ function renderCropToPngBase64(
   }
 }
 
+function parseCaptureNavKey(rawKey: string): { rel: string; annotationId: string | null } {
+  const idx = rawKey.indexOf('::ann::');
+  const rawRel = (idx >= 0 ? rawKey.slice(0, idx) : rawKey)
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\.\//, '')
+    .replace(/^\/+/, '')
+    .replace(/^docs\/captures\//, '')
+    .replace(/^captures\//, '');
+  const annotationId = idx >= 0 ? rawKey.slice(idx + '::ann::'.length).trim() || null : null;
+  return { rel: rawRel, annotationId };
+}
+
+function matchCaptureTarget(list: CaptureGalleryItem[], rawKey: string): CaptureGalleryItem | undefined {
+  const { rel } = parseCaptureNavKey(rawKey);
+  if (!rel) return undefined;
+  const base = rel.split('/').pop() || rel;
+  const stem = stripCaptureExt(base);
+  return (
+    list.find((c) => c.rel === rel || c.rel === rawKey) ||
+    list.find((c) => c.name === rel || c.name === stem || c.rel.endsWith(`/${base}`))
+  );
+}
+
 export const CapturesTab: React.FC<StudioTabContext> = ({
   config,
   ledgerApi,
@@ -289,7 +314,13 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   const [sessions, setSessions] = useState<CaptureSessionSummary[]>([]);
   const [activeSession, setActiveSession] = useState<string>('');
   const [archivedSessionCount, setArchivedSessionCount] = useState<number>(0);
-  const [showArchived, setShowArchived] = useState<boolean>(false);
+  const [showArchived, setShowArchived] = useState<boolean>(() =>
+    Boolean(
+      navigationTarget?.tabId === 'captures' &&
+        navigationTarget.key &&
+        parseCaptureNavKey(navigationTarget.key).rel.startsWith('_archive/')
+    )
+  );
   const [collapsedSessions, setCollapsedSessions] = useState<Set<string>>(new Set());
   const ctxMenu = useContextMenu();
   const [loading, setLoading] = useState(true);
@@ -297,17 +328,12 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   const [mediaFilter, setMediaFilter] = useState<MediaFilterMode>('all');
   const [search, setSearch] = useState('');
+  const lastHandledNavNonceRef = useRef<number>(-1);
+  const pendingNavAnnRef = useRef<{ rel: string; annId: string } | null>(null);
+  const navigationTargetRef = useRef(navigationTarget);
+  navigationTargetRef.current = navigationTarget;
+  const captureRowRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
-  useEffect(() => {
-    if (!navigationTarget || navigationTarget.tabId !== 'captures' || !navigationTarget.key) return;
-    const raw = navigationTarget.key.replace(/^docs\/captures\//, '');
-    const match = captures.find((c) => c.rel === raw || c.rel === navigationTarget.key || c.name === raw);
-    if (match) {
-      setFilterMode('all');
-      setSearch('');
-      setSelectedRel(match.rel);
-    }
-  }, [navigationTarget, captures]);
   const [tool, setTool] = useState<StageTool>('crop');
   const [showBoxes, setShowBoxes] = useState(true);
   const [pixelCrisp, setPixelCrisp] = useState(true);
@@ -432,8 +458,18 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         };
         const list = data.captures || [];
         const prevKnown = knownRelsRef.current;
-        const brandNew = list.find((c) => !prevKnown.has(c.rel));
+        const hadKnown = prevKnown.size > 0;
+        const brandNew = hadKnown ? list.find((c) => !prevKnown.has(c.rel)) : undefined;
         knownRelsRef.current = new Set(list.map((c) => c.rel));
+
+        const nav = navigationTargetRef.current;
+        const navMatch =
+          nav &&
+          nav.tabId === 'captures' &&
+          nav.key &&
+          nav.nonce !== lastHandledNavNonceRef.current
+            ? matchCaptureTarget(list, nav.key)
+            : undefined;
 
         setCaptures(list);
         setSessions(data.sessions || []);
@@ -441,6 +477,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         if (typeof data.archivedSessionCount === 'number') setArchivedSessionCount(data.archivedSessionCount);
         setSelectedRel((cur) => {
           if (preferRel && list.some((c) => c.rel === preferRel)) return preferRel;
+          if (navMatch) return navMatch.rel;
           if (fromLiveEvent && autoFocusRef.current && brandNew) {
             showBanner(`New capture: ${brandNew.name}`);
             return brandNew.rel;
@@ -608,16 +645,15 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     [applyCaptureArchiveResult, ledgerApi]
   );
 
-  // Initial load + SSE live feed + focus refresh
+  // Initial load + shared SSE live feed + focus refresh
   useEffect(() => {
     void fetchCaptures();
 
-    let es: EventSource | null = null;
-    try {
-      es = new EventSource('/api/captures/events');
-      es.addEventListener('capture', (ev) => {
+    const unsub = subscribeSse(
+      '/api/captures/events',
+      (ev) => {
         try {
-          const payload = JSON.parse((ev as MessageEvent).data) as { type?: string; rel?: string };
+          const payload = JSON.parse(ev.data) as { type?: string; rel?: string };
           const suppressAutoFocus =
             recapturingRef.current || Date.now() < suppressAutoFocusUntilRef.current;
           void fetchCaptures(
@@ -631,15 +667,14 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
             recapturingRef.current || Date.now() < suppressAutoFocusUntilRef.current;
           void fetchCaptures(undefined, !suppressAutoFocus);
         }
-      });
-    } catch {
-      // SSE fallback handled by focus listener
-    }
+      },
+      'capture'
+    );
 
     const onFocus = () => void fetchCaptures();
     window.addEventListener('focus', onFocus);
     return () => {
-      es?.close();
+      unsub();
       window.removeEventListener('focus', onFocus);
     };
   }, [fetchCaptures]);
@@ -743,7 +778,14 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   // Sync note drafts & video state when switching captures
   useEffect(() => {
     flushPendingNoteSaves();
-    setSelectedAnnId(null);
+    const pendingAnn =
+      pendingNavAnnRef.current && selected?.rel === pendingNavAnnRef.current.rel
+        ? pendingNavAnnRef.current.annId
+        : null;
+    if (pendingAnn) {
+      pendingNavAnnRef.current = null;
+    }
+    setSelectedAnnId(pendingAnn);
     setConfirmDeleteRel(null);
     setPan({ x: 0, y: 0 });
     setFitMode(true);
@@ -760,7 +802,52 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
       map[a.id] = a.note || '';
     }
     setAnnNoteDrafts(map);
+    if (selected?.rel) {
+      const targetRel = selected.rel;
+      window.requestAnimationFrame(() => {
+        captureRowRefs.current.get(targetRel)?.scrollIntoView({ block: 'nearest' });
+      });
+    }
   }, [selected?.rel, flushPendingNoteSaves]);
+
+  // Deep-link into a specific capture (and optional crop annotation) from Review & Notes / Home / Queue
+  useEffect(() => {
+    if (!navigationTarget || navigationTarget.tabId !== 'captures' || !navigationTarget.key) return;
+    if (navigationTarget.nonce === lastHandledNavNonceRef.current) return;
+    if (loading) return;
+    const { rel: parsedRel, annotationId } = parseCaptureNavKey(navigationTarget.key);
+    const match = matchCaptureTarget(captures, navigationTarget.key);
+    if (!match) {
+      if (!showArchived && (parsedRel.startsWith('_archive/') || archivedSessionCount > 0)) {
+        setShowArchived(true);
+        return;
+      }
+      lastHandledNavNonceRef.current = navigationTarget.nonce;
+      return;
+    }
+    lastHandledNavNonceRef.current = navigationTarget.nonce;
+    setFilterMode('all');
+    setMediaFilter('all');
+    setSearch('');
+    const groupKey = `${match.archived ? 'arch:' : ''}${match.session}`;
+    setCollapsedSessions((prev) => {
+      if (!prev.has(groupKey)) return prev;
+      const next = new Set(prev);
+      next.delete(groupKey);
+      return next;
+    });
+    if (annotationId) {
+      if (selected?.rel === match.rel) {
+        pendingNavAnnRef.current = null;
+        setSelectedAnnId(annotationId);
+      } else {
+        pendingNavAnnRef.current = { rel: match.rel, annId: annotationId };
+      }
+    } else {
+      pendingNavAnnRef.current = null;
+    }
+    setSelectedRel(match.rel);
+  }, [navigationTarget, captures, loading, showArchived, archivedSessionCount, selected?.rel]);
 
   // Keep whole-frame note synced if cleared externally (e.g. removed from Agent Queue)
   useEffect(() => {
@@ -955,7 +1042,10 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         const resp = await fetch('/api/captures/snap', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pause }),
+          body: JSON.stringify({
+            pause,
+            includeUi: config.capture.includeUi !== false,
+          }),
         });
         const data = (await resp.json()) as { ok?: boolean; rel?: string; error?: string };
         if (data.ok && data.rel) {
@@ -2061,6 +2151,12 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                   return (
                     <button
                       key={cap.rel}
+                      ref={(el) => {
+                        if (el) captureRowRefs.current.set(cap.rel, el);
+                        else captureRowRefs.current.delete(cap.rel);
+                      }}
+                      data-testid={`capture-item-${cap.rel}`}
+                      data-selected={isSel ? 'true' : 'false'}
                       onClick={() => setSelectedRel(cap.rel)}
                       onContextMenu={(e) => {
                         setSelectedRel(cap.rel);
@@ -2659,6 +2755,24 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
               <span>Auto-focus newest screenshot on arrival</span>
             </label>
 
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                fontSize: 12,
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                data-testid="capture-include-ui-toggle"
+                checked={config.capture.includeUi !== false}
+                onChange={(e) => void updateCaptureConfig({ includeUi: e.target.checked })}
+              />
+              <span>Include UI / HUD in screenshots</span>
+            </label>
+
             <button
               className="ghost"
               onClick={() => {
@@ -2667,6 +2781,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                   silentHotkey: 'Backslash',
                   pauseHotkey: 'F10',
                   autoFocusNew: true,
+                  includeUi: true,
                 });
                 showBanner('Reset capture hotkeys to defaults (\\ / F10)');
               }}

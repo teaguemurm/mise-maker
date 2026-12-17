@@ -44,7 +44,9 @@ function matchesActivityFilter(ev: ProjectActivityEvent, filter: ActivityFilter)
 
 function resolveInboxTargetKey(item: InboxItem): string | undefined {
   if (item.section === 'capture_reviews' || item.section === 'capture_annotation') {
-    return item.captureRel || item.key;
+    const rel = item.captureRel || item.key;
+    if (rel && item.annotation?.id) return `${rel}::ann::${item.annotation.id}`;
+    return rel;
   }
   if (item.section === 'general_notes') {
     return item.generalNote?.level_id || undefined;

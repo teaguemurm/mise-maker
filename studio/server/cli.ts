@@ -443,7 +443,14 @@ async function stopStudio(apiPort: number, quietIfStopped = false): Promise<numb
     Promise.resolve(readRuntimeState(apiPort)),
   ]);
 
-  if (!health?.ok && (!runtime || !isPidAlive(runtime.pid))) {
+  const trackedChildPids = [runtime?.sidecarPid, runtime?.uiPid].filter(
+    (p): p is number => typeof p === 'number' && Number.isInteger(p) && p > 0
+  );
+  const trackedUiPort = runtime?.uiPort ?? health?.uiPort;
+  const anyTrackedAlive = (runnerPid?: number): boolean =>
+    Boolean(runnerPid && isPidAlive(runnerPid)) || trackedChildPids.some((pid) => isPidAlive(pid));
+
+  if (!health?.ok && (!runtime || !anyTrackedAlive(runtime.pid))) {
     if (runtime) clearRuntimeState(apiPort, runtime.pid);
     if (!quietIfStopped) {
       console.log(`[mise-maker] Mise Maker Studio is not running on port ${apiPort}.`);
@@ -469,11 +476,23 @@ async function stopStudio(apiPort: number, quietIfStopped = false): Promise<numb
         });
         const extDeadline = Date.now() + 3000;
         while (Date.now() < extDeadline) {
-          if (!(await isSidecarHealthy(apiPort))) {
+          const healthy = await isSidecarHealthy(apiPort);
+          const uiFree = trackedUiPort ? await isPortAvailable(trackedUiPort) : true;
+          if (!healthy && uiFree) {
             console.log(`[mise-maker] Stopped Mise Maker Studio on port ${apiPort}.`);
             return 0;
           }
           await new Promise((r) => setTimeout(r, 120));
+        }
+        if (!(await isSidecarHealthy(apiPort))) {
+          if (trackedUiPort && !(await isPortAvailable(trackedUiPort))) {
+            console.warn(
+              `[mise-maker] Stopped sidecar on port ${apiPort}, but UI port ${trackedUiPort} is still in use (started without PID metadata).`
+            );
+          } else {
+            console.log(`[mise-maker] Stopped Mise Maker Studio on port ${apiPort}.`);
+          }
+          return 0;
         }
       } catch {
         // fall through to message below
@@ -485,16 +504,24 @@ async function stopStudio(apiPort: number, quietIfStopped = false): Promise<numb
     return 1;
   }
 
-  // If sidecar is offline but a runtime file exists, ensure the port isn't free (avoids signaling a recycled PID).
-  if (!health?.ok && (await isPortAvailable(apiPort))) {
-    clearRuntimeState(apiPort, targetPid);
-    if (!quietIfStopped) {
-      console.log(`[mise-maker] Cleared stale runtime file (port ${apiPort} is not active).`);
+  // If sidecar is offline but a runtime file exists, ensure neither API nor UI port is still
+  // active before treating the file as stale (avoids signaling a recycled PID while still
+  // stopping an orphaned runner/Vite process holding uiPort).
+  if (!health?.ok) {
+    const [apiFree, uiFree] = await Promise.all([
+      isPortAvailable(apiPort),
+      runtime?.uiPort ? isPortAvailable(runtime.uiPort) : Promise.resolve(true),
+    ]);
+    if (apiFree && uiFree) {
+      clearRuntimeState(apiPort, targetPid);
+      if (!quietIfStopped) {
+        console.log(`[mise-maker] Cleared stale runtime file (port ${apiPort} is not active).`);
+      }
+      return 0;
     }
-    return 0;
   }
 
-  if (!isPidAlive(targetPid)) {
+  if (!anyTrackedAlive(targetPid)) {
     clearRuntimeState(apiPort, targetPid);
     if (!quietIfStopped) {
       console.log(`[mise-maker] Mise Maker Studio is not running on port ${apiPort}.`);
@@ -502,7 +529,7 @@ async function stopStudio(apiPort: number, quietIfStopped = false): Promise<numb
     return 0;
   }
 
-  // Prefer graceful loopback HTTP shutdown first so sidecar cleans up watchers,
+  // 1. Prefer graceful loopback HTTP shutdown first so sidecar cleans up watchers,
   // stops any running game, and exits cleanly across macOS, Linux, and Windows.
   let requestedHttpShutdown = false;
   if (health?.ok) {
@@ -517,48 +544,82 @@ async function stopStudio(apiPort: number, quietIfStopped = false): Promise<numb
     }
   }
 
-  if (!requestedHttpShutdown) {
-    if (process.platform === 'win32') {
-      // On Windows, process.kill(pid, 'SIGTERM') terminates only the parent immediately
-      // and orphans sidecar + Vite. Kill the full process tree directly instead.
+  // Wait briefly for the sidecar worker to finish graceful HTTP cleanup before signaling
+  // dev-runner / child trees (under `node --watch`, the watch supervisor and Vite UI stay
+  // alive after the sidecar worker exits unless dev-runner is also signaled).
+  if (requestedHttpShutdown) {
+    const sidecarDeadline = Date.now() + 1800;
+    while (Date.now() < sidecarDeadline) {
+      if (!(await isSidecarHealthy(apiPort))) break;
+      await new Promise((r) => setTimeout(r, 80));
+    }
+  }
+
+  // 2. Always signal dev-runner (and any surviving tracked child process groups if runner
+  // already exited) so `node --watch` and Vite UI tear down cleanly instead of waiting for SIGKILL.
+  if (process.platform === 'win32') {
+    if (isPidAlive(targetPid)) {
       killProcessTreeSync(targetPid, 'SIGKILL');
-    } else {
+    }
+    for (const childPid of trackedChildPids) {
+      if (isPidAlive(childPid)) {
+        killProcessTreeSync(childPid, 'SIGKILL');
+      }
+    }
+  } else {
+    if (isPidAlive(targetPid)) {
       try {
         process.kill(targetPid, 'SIGTERM');
       } catch (err) {
-        console.error(
-          `[mise-maker] Failed to stop PID ${targetPid}: ${err instanceof Error ? err.message : String(err)}`
-        );
-        return 1;
+        if ((err as NodeJS.ErrnoException)?.code !== 'ESRCH') {
+          console.error(
+            `[mise-maker] Failed to stop PID ${targetPid}: ${err instanceof Error ? err.message : String(err)}`
+          );
+          return 1;
+        }
+      }
+    } else {
+      for (const childPid of trackedChildPids) {
+        if (isPidAlive(childPid)) {
+          killProcessTree(childPid, 'SIGTERM');
+        }
       }
     }
   }
 
   const deadline = Date.now() + 4500;
   while (Date.now() < deadline) {
-    const alive = isPidAlive(targetPid);
+    const alive = anyTrackedAlive(targetPid);
     const healthy = await isSidecarHealthy(apiPort);
-    if (!alive && !healthy) {
+    const uiPortFree =
+      runtime?.uiPid && runtime.uiPort ? await isPortAvailable(runtime.uiPort) : true;
+    if (!alive && !healthy && uiPortFree) {
       clearRuntimeState(apiPort, targetPid);
       console.log(`[mise-maker] Stopped Mise Maker Studio (PID ${targetPid}).`);
       return 0;
     }
-    await new Promise((r) => setTimeout(r, 120));
+    await new Promise((r) => setTimeout(r, 100));
   }
 
-  // Escalate if graceful shutdown hung
+  // 3. Escalate if graceful shutdown hung — kill both dev-runner and each tracked child
+  // process group (sidecar & Vite run in their own POSIX process groups).
   if (isPidAlive(targetPid)) {
     killProcessTreeSync(targetPid, 'SIGKILL');
+  }
+  for (const childPid of trackedChildPids) {
+    if (isPidAlive(childPid)) {
+      killProcessTreeSync(childPid, 'SIGKILL');
+    }
   }
 
   const killDeadline = Date.now() + 1500;
   while (Date.now() < killDeadline) {
-    if (!isPidAlive(targetPid) && !(await isSidecarHealthy(apiPort))) break;
+    if (!anyTrackedAlive(targetPid) && !(await isSidecarHealthy(apiPort))) break;
     await new Promise((r) => setTimeout(r, 100));
   }
 
   clearRuntimeState(apiPort, targetPid);
-  if (isPidAlive(targetPid) || (await isSidecarHealthy(apiPort))) {
+  if (anyTrackedAlive(targetPid) || (await isSidecarHealthy(apiPort))) {
     console.error(`[mise-maker] Timed out waiting for PID ${targetPid} to exit.`);
     return 1;
   }

@@ -58,6 +58,8 @@ export interface StudioShellProps {
   runningAction: string | null;
   lastToast: CommandResult | null;
   onDismissToast: () => void;
+  captureToast?: { rel: string; ts: number } | null;
+  onDismissCaptureToast?: () => void;
   children: React.ReactNode;
 }
 
@@ -269,8 +271,19 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   runningAction,
   lastToast,
   onDismissToast,
+  captureToast,
+  onDismissCaptureToast,
   children,
 }) => {
+  const [captureToastHovered, setCaptureToastHovered] = useState(false);
+
+  useEffect(() => {
+    if (!captureToast || captureToastHovered || !onDismissCaptureToast) return;
+    const timer = window.setTimeout(() => {
+      onDismissCaptureToast();
+    }, 4500);
+    return () => window.clearTimeout(timer);
+  }, [captureToast, captureToastHovered, onDismissCaptureToast]);
   const [inboxOpen, setInboxOpen] = useState(false);
   const [bottomPanel, setBottomPanel] = useState<'none' | 'logs' | 'changes'>('none');
   const [logLevelFilter, setLogLevelFilter] = useState<'all' | 'error' | 'warn' | 'info' | 'unity'>('all');
@@ -1766,6 +1779,111 @@ export const StudioShell: React.FC<StudioShellProps> = ({
         </footer>
       </div>
 
+      {/* Global Game-Agnostic "Capture saved" Toast Popup (all engines & tabs) */}
+      {captureToast && (
+        <div
+          data-testid="studio-capture-toast"
+          role="status"
+          aria-live="polite"
+          onMouseEnter={() => setCaptureToastHovered(true)}
+          onMouseLeave={() => setCaptureToastHovered(false)}
+          style={{
+            position: 'fixed',
+            right: 16,
+            bottom: 38,
+            zIndex: 85,
+            width: 348,
+            maxWidth: 'calc(100vw - 32px)',
+            background: 'var(--bg-elevated)',
+            border: '1px solid var(--border-strong)',
+            borderRadius: 'var(--radius-md)',
+            padding: '10px 12px',
+            boxShadow: 'var(--shadow-popover)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+          }}
+        >
+          <div
+            className="img-frame"
+            style={{
+              width: 60,
+              height: 38,
+              flexShrink: 0,
+              background: 'var(--bg-input)',
+              overflow: 'hidden',
+              borderRadius: 'var(--radius-sm)',
+            }}
+          >
+            {/\.(mp4|webm|mov)$/i.test(captureToast.rel) ? (
+              <video
+                src={`/api/files/capture/${captureToast.rel.split('/').map(encodeURIComponent).join('/')}?t=${captureToast.ts}`}
+                muted
+                preload="metadata"
+                playsInline
+                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', pointerEvents: 'none' }}
+              />
+            ) : (
+              <img
+                src={`/api/files/capture/${captureToast.rel.split('/').map(encodeURIComponent).join('/')}?t=${captureToast.ts}`}
+                alt={captureToast.rel}
+                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+              />
+            )}
+          </div>
+          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: '50%',
+                  background: 'var(--status-approved)',
+                  flexShrink: 0,
+                }}
+              />
+              <strong style={{ fontSize: 12, color: 'var(--text-primary)' }}>Capture saved</strong>
+            </div>
+            <span
+              className="mono"
+              title={captureToast.rel}
+              style={{
+                fontSize: 10.5,
+                color: 'var(--text-tertiary)',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {captureToast.rel.split('/').pop()}
+            </span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+            <button
+              type="button"
+              data-testid="studio-capture-toast-inspect"
+              onClick={() => {
+                const rel = captureToast.rel;
+                onDismissCaptureToast?.();
+                onNavigate?.('captures', rel);
+              }}
+              style={{ height: 26, padding: '0 8px', fontSize: 11.5 }}
+            >
+              Inspect →
+            </button>
+            <button
+              type="button"
+              className="ghost"
+              aria-label="Dismiss capture notification"
+              onClick={() => onDismissCaptureToast?.()}
+              style={{ padding: '2px 5px', fontSize: 11, color: 'var(--text-muted)' }}
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Expandable Action Output Popover (only when clicked or on failure) */}
       {lastToast && toastExpanded && (
         <div
@@ -1843,7 +1961,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
         </Suspense>
       )}
 
-      {/* Mini Quick-Triage Review Queue Drawer */}
+      {/* Dual-Column Review Queue Slide-Over Drawer */}
       {inboxOpen && (
         <Suspense fallback={null}>
           <ReviewInboxDrawer

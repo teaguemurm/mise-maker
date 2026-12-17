@@ -2,12 +2,41 @@ type SseMessageListener = (ev: MessageEvent<string>) => void;
 
 interface SharedSseChannel {
   es: EventSource | null;
-  listeners: Set<SseMessageListener>;
+  listeners: Map<string, Set<SseMessageListener>>;
+  boundEvents: Set<string>;
   reconnectTimer: number | null;
   retryDelayMs: number;
 }
 
 const channels = new Map<string, SharedSseChannel>();
+
+function countChannelListeners(channel: SharedSseChannel): number {
+  let total = 0;
+  for (const set of channel.listeners.values()) total += set.size;
+  return total;
+}
+
+function bindEventName(es: EventSource, channel: SharedSseChannel, eventName: string): void {
+  if (channel.boundEvents.has(eventName)) return;
+  channel.boundEvents.add(eventName);
+  const dispatch = (ev: Event) => {
+    const msgEv = ev as MessageEvent<string>;
+    const bucket = channel.listeners.get(eventName);
+    if (!bucket) return;
+    for (const fn of Array.from(bucket)) {
+      try {
+        fn(msgEv);
+      } catch {
+        // isolate subscriber failures
+      }
+    }
+  };
+  if (eventName === 'message') {
+    es.onmessage = dispatch;
+  } else {
+    es.addEventListener(eventName, dispatch);
+  }
+}
 
 function attachEventSource(url: string, channel: SharedSseChannel): void {
   if (channel.es) {
@@ -18,6 +47,7 @@ function attachEventSource(url: string, channel: SharedSseChannel): void {
     }
     channel.es = null;
   }
+  channel.boundEvents.clear();
   let es: EventSource;
   try {
     es = new EventSource(url);
@@ -28,26 +58,21 @@ function attachEventSource(url: string, channel: SharedSseChannel): void {
   es.onopen = () => {
     channel.retryDelayMs = 1000;
   };
-  es.onmessage = (ev) => {
-    for (const fn of Array.from(channel.listeners)) {
-      try {
-        fn(ev);
-      } catch {
-        // isolate subscriber failures
-      }
-    }
-  };
+  for (const eventName of channel.listeners.keys()) {
+    bindEventName(es, channel, eventName);
+  }
   es.onerror = () => {
     // Only take over reconnection if the browser permanently closed the EventSource
     if (es.readyState !== EventSource.CLOSED) return;
-    if (channels.get(url) !== channel || channel.listeners.size === 0) return;
+    if (channels.get(url) !== channel || countChannelListeners(channel) === 0) return;
     channel.es = null;
+    channel.boundEvents.clear();
     if (channel.reconnectTimer !== null) return;
     const delay = channel.retryDelayMs;
     channel.retryDelayMs = Math.min(delay * 2, 15000);
     channel.reconnectTimer = window.setTimeout(() => {
       channel.reconnectTimer = null;
-      if (channels.get(url) === channel && channel.listeners.size > 0) {
+      if (channels.get(url) === channel && countChannelListeners(channel) > 0) {
         attachEventSource(url, channel);
       }
     }, delay);
@@ -56,10 +81,14 @@ function attachEventSource(url: string, channel: SharedSseChannel): void {
 
 /**
  * Ref-counted EventSource hub so multiple hooks/components listening to the same
- * SSE endpoint (e.g. `/api/ledger/events` or `/api/scene/events`) share a single
- * HTTP/1.1 connection and never exhaust the browser's 6-connection-per-origin pool.
+ * SSE endpoint (e.g. `/api/ledger/events`, `/api/captures/events`, or `/api/scene/events`)
+ * share a single HTTP/1.1 connection and never exhaust the browser's 6-connection-per-origin pool.
  */
-export function subscribeSse(url: string, listener: SseMessageListener): () => void {
+export function subscribeSse(
+  url: string,
+  listener: SseMessageListener,
+  eventName = 'message'
+): () => void {
   if (typeof EventSource === 'undefined') {
     return () => {};
   }
@@ -71,7 +100,8 @@ export function subscribeSse(url: string, listener: SseMessageListener): () => v
   if (!channel) {
     channel = {
       es: null,
-      listeners: new Set<SseMessageListener>(),
+      listeners: new Map<string, Set<SseMessageListener>>(),
+      boundEvents: new Set<string>(),
       reconnectTimer: null,
       retryDelayMs: 1000,
     };
@@ -79,13 +109,25 @@ export function subscribeSse(url: string, listener: SseMessageListener): () => v
     attachEventSource(url, channel);
   }
 
-  channel.listeners.add(listener);
+  let bucket = channel.listeners.get(eventName);
+  if (!bucket) {
+    bucket = new Set<SseMessageListener>();
+    channel.listeners.set(eventName, bucket);
+  }
+  bucket.add(listener);
+  if (channel.es) {
+    bindEventName(channel.es, channel, eventName);
+  }
 
   return () => {
     const active = channels.get(url);
     if (!active) return;
-    active.listeners.delete(listener);
-    if (active.listeners.size === 0) {
+    const set = active.listeners.get(eventName);
+    if (set) {
+      set.delete(listener);
+      if (set.size === 0) active.listeners.delete(eventName);
+    }
+    if (countChannelListeners(active) === 0) {
       if (active.reconnectTimer !== null) {
         window.clearTimeout(active.reconnectTimer);
         active.reconnectTimer = null;
@@ -98,6 +140,7 @@ export function subscribeSse(url: string, listener: SseMessageListener): () => v
         }
         active.es = null;
       }
+      active.boundEvents.clear();
       channels.delete(url);
     }
   };

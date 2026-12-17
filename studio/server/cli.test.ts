@@ -39,6 +39,24 @@ function getFreePort(): Promise<number> {
   });
 }
 
+function isPortFree(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.once('error', () => resolve(false));
+    srv.once('listening', () => srv.close(() => resolve(true)));
+    srv.listen(port, '127.0.0.1');
+  });
+}
+
+function isPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException)?.code === 'EPERM';
+  }
+}
+
 describe('mise-maker CLI and launch shim', () => {
   it('parses CLI commands, ports, and flags accurately', () => {
     const def = parseCliArgs([]);
@@ -377,10 +395,16 @@ describe('mise-maker CLI and launch shim', () => {
       while (Date.now() < fgDeadline) {
         if (fgChild.exitCode !== null) break;
         try {
-          const resp = await fetch(`http://127.0.0.1:${apiPort}/api/health`, {
-            signal: AbortSignal.timeout(500),
-          });
-          if (resp.ok && fs.existsSync(getRuntimeStatePath(apiPort))) {
+          const [apiResp, uiResp] = await Promise.all([
+            fetch(`http://127.0.0.1:${apiPort}/api/health`, {
+              signal: AbortSignal.timeout(500),
+            }),
+            fetch(`http://127.0.0.1:${uiPort}/`, {
+              signal: AbortSignal.timeout(500),
+            }),
+          ]);
+          const rt = readRuntimeState(apiPort);
+          if (apiResp.ok && uiResp.ok && rt?.uiPid && rt?.sidecarPid) {
             fgReady = true;
             break;
           }
@@ -390,6 +414,8 @@ describe('mise-maker CLI and launch shim', () => {
         await new Promise((r) => setTimeout(r, 150));
       }
       assert.equal(fgReady, true, 'Foreground Studio should become healthy and write runtime state');
+      const fgRuntime = readRuntimeState(apiPort);
+      assert.ok(fgRuntime?.sidecarPid && fgRuntime?.uiPid);
 
       const fgExit = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
         fgChild!.once('exit', (code, signal) => resolve({ code, signal }));
@@ -401,14 +427,20 @@ describe('mise-maker CLI and launch shim', () => {
       ]);
       assert.equal(fgRes.code, 0);
       assert.equal(fs.existsSync(getRuntimeStatePath(apiPort)), false);
+      assert.equal(isPidAlive(fgRuntime.sidecarPid), false, 'Foreground SIGINT must stop sidecar/watch');
+      assert.equal(isPidAlive(fgRuntime.uiPid), false, 'Foreground SIGINT must stop Vite UI');
+      assert.equal(await isPortFree(apiPort), true, 'Foreground SIGINT must free API port');
+      assert.equal(await isPortFree(uiPort), true, 'Foreground SIGINT must free UI port');
 
-      // 2. Detached launch (-d) -> status -> stop
+      // 2. Detached launch (-d) -> status -> stop (and verify UI + sidecar + ports all release cleanly)
       execFileSync(
         process.execPath,
         [binPath, 'open', '-d', '--launcher', '--no-open', '--api-port', String(detApiPort), '--ui-port', String(detUiPort)],
         { cwd: root, env, encoding: 'utf-8' }
       );
-      assert.equal(fs.existsSync(getRuntimeStatePath(detApiPort)), true);
+      const detRuntime = readRuntimeState(detApiPort);
+      assert.ok(detRuntime, 'Detached launch should write runtime state');
+      assert.ok(detRuntime.sidecarPid && detRuntime.uiPid, 'Runtime state should record sidecarPid and uiPid');
       assert.equal(fs.existsSync(getStudioLogPath(detApiPort)), true);
 
       execFileSync(
@@ -423,6 +455,25 @@ describe('mise-maker CLI and launch shim', () => {
         { cwd: root, env, encoding: 'utf-8' }
       );
       assert.equal(fs.existsSync(getRuntimeStatePath(detApiPort)), false);
+      assert.equal(isPidAlive(detRuntime.pid), false, 'Detached stop must terminate dev-runner');
+      assert.equal(isPidAlive(detRuntime.sidecarPid), false, 'Detached stop must terminate sidecar/watch');
+      assert.equal(isPidAlive(detRuntime.uiPid), false, 'Detached stop must terminate Vite UI');
+      assert.equal(await isPortFree(detApiPort), true, 'Detached stop must free API port');
+      assert.equal(await isPortFree(detUiPort), true, 'Detached stop must free UI port');
+
+      // 3. Immediately relaunching on the exact same ports must succeed (regression test for leaked Vite on 5173)
+      execFileSync(
+        process.execPath,
+        [binPath, 'open', '-d', '--launcher', '--no-open', '--api-port', String(detApiPort), '--ui-port', String(detUiPort)],
+        { cwd: root, env, encoding: 'utf-8' }
+      );
+      execFileSync(
+        process.execPath,
+        [binPath, 'stop', '--api-port', String(detApiPort)],
+        { cwd: root, env, encoding: 'utf-8' }
+      );
+      assert.equal(await isPortFree(detApiPort), true);
+      assert.equal(await isPortFree(detUiPort), true);
     } finally {
       if (fgChild && fgChild.exitCode === null) {
         fgChild.kill('SIGTERM');

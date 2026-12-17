@@ -26,6 +26,8 @@ pub struct MiseBridgeState {
     pub capture_views_mode: bool,
     pub capture_views_frames: u32,
     pub last_toast: String,
+    pub toast_timer_sec: f32,
+    pub toast_delay_frames: u8,
     pub heartbeat_timer: f32,
     pub command_queue: Arc<Mutex<VecDeque<MiseLiveCommand>>>,
     pub api_host: String,
@@ -42,6 +44,8 @@ impl Default for MiseBridgeState {
             capture_views_mode: false,
             capture_views_frames: 0,
             last_toast: String::new(),
+            toast_timer_sec: 0.0,
+            toast_delay_frames: 0,
             heartbeat_timer: 0.0,
             command_queue: Arc::new(Mutex::new(VecDeque::new())),
             api_host: "127.0.0.1".into(),
@@ -133,6 +137,12 @@ fn spawn_sse_live_listener(host: String, port: u16, queue: Arc<Mutex<VecDeque<Mi
 #[derive(Component)]
 pub struct PlayerTag;
 
+#[derive(Component)]
+struct MiseCaptureToastNode;
+
+#[derive(Component)]
+struct MiseCaptureToastText;
+
 pub struct MiseBridgePlugin {
     pub capture_views_mode: bool,
 }
@@ -153,12 +163,79 @@ impl Plugin for MiseBridgePlugin {
             state.push_live_state(None);
         }
         app.insert_resource(state)
-            .add_systems(Update, (handle_capture_hotkeys, handle_capture_views_exit, push_live_heartbeat));
+            .add_systems(Startup, spawn_capture_toast_ui)
+            .add_systems(
+                Update,
+                (
+                    handle_capture_hotkeys,
+                    update_capture_toast_ui,
+                    handle_capture_views_exit,
+                    push_live_heartbeat,
+                ),
+            );
 
         #[cfg(feature = "brp")]
         {
             use bevy::remote::{http::RemoteHttpPlugin, RemotePlugin};
             app.add_plugins((RemotePlugin::default(), RemoteHttpPlugin::default()));
+        }
+    }
+}
+
+fn spawn_capture_toast_ui(mut commands: Commands) {
+    commands
+        .spawn((
+            MiseCaptureToastNode,
+            Visibility::Hidden,
+            GlobalZIndex(999),
+            Node {
+                position_type: PositionType::Absolute,
+                right: Val::Px(16.0),
+                bottom: Val::Px(16.0),
+                padding: UiRect::axes(Val::Px(12.0), Val::Px(8.0)),
+                border: UiRect::all(Val::Px(1.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.095, 0.09, 0.082, 0.94)),
+            BorderColor(Color::srgba(0.24, 0.77, 0.49, 0.55)),
+        ))
+        .with_children(|parent| {
+            parent.spawn((
+                MiseCaptureToastText,
+                Text::new(""),
+                TextFont {
+                    font_size: 12.0,
+                    ..default()
+                },
+                TextColor(Color::srgb(0.95, 0.93, 0.90)),
+            ));
+        });
+}
+
+fn update_capture_toast_ui(
+    time: Res<Time>,
+    mut state: ResMut<MiseBridgeState>,
+    mut node_q: Query<&mut Visibility, With<MiseCaptureToastNode>>,
+    mut text_q: Query<&mut Text, With<MiseCaptureToastText>>,
+) {
+    if state.toast_delay_frames > 0 {
+        state.toast_delay_frames -= 1;
+        for mut vis in &mut node_q {
+            *vis = Visibility::Hidden;
+        }
+        return;
+    }
+    if state.toast_timer_sec > 0.0 {
+        state.toast_timer_sec = (state.toast_timer_sec - time.delta_secs()).max(0.0);
+        for mut vis in &mut node_q {
+            *vis = if state.toast_timer_sec > 0.0 {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            };
+        }
+        for mut txt in &mut text_q {
+            txt.0 = state.last_toast.clone();
         }
     }
 }
@@ -240,7 +317,13 @@ fn handle_capture_hotkeys(
     commands
         .spawn(Screenshot::primary_window())
         .observe(save_to_disk(png_path.clone()));
-    state.last_toast = format!("Saved capture -> {}", png_path.display());
+    state.last_toast = if pause_snap && state.paused {
+        format!("Paused & captured — {stem}.png")
+    } else {
+        format!("Capture saved — {stem}.png")
+    };
+    state.toast_delay_frames = 2;
+    state.toast_timer_sec = 2.6;
     info!("{}", state.last_toast);
 }
 
