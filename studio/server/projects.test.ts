@@ -10,7 +10,8 @@ import {
   slugifyProjectName,
 } from '../src/shared/projectPresets.ts';
 import type { PipelineConfig, StudioConfig } from '../src/shared/types.ts';
-import { tryResolveGameDir } from './config.ts';
+import { loadStudioContextForDir, tryResolveGameDir } from './config.ts';
+import { auditProjectParity } from './sceneParity.ts';
 import {
   attachExistingProject,
   createNewProject,
@@ -1100,6 +1101,42 @@ describe('projects server module', () => {
       assert.equal(setProjectsHideDemos(false, { toolRoot: fakeToolRoot, registryPath: regPath }), false);
       assert.equal(tryResolveGameDir([], resolveOpts), realDemo);
       assert.equal(discoverProjects(null, resolveOpts).hideDemos, false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('scaffolds Three.js starter that passes parity-audit and escapes apostrophes in Phaser starter titles', async () => {
+    const root = makeTempDir('mise-starter-parity-');
+    try {
+      const threeReq = createDefaultProjectRequest(root);
+      threeReq.title = "Dragon's Spire <3D>";
+      threeReq.slug = 'dragons-spire';
+      threeReq.engine = 'three';
+      threeReq.genre = '3d-action-adventure';
+      threeReq.scaffoldStarter = true;
+      threeReq.initGit = false;
+      const threeRes = await createNewProject(threeReq, {
+        registryPath: path.join(root, 'projects.json'),
+      });
+      const threeCtx = loadStudioContextForDir(threeRes.project.gameDir);
+      const parity = auditProjectParity(threeCtx);
+      assert.equal(parity.ok, true, `Expected starter Three.js project to pass parity-audit, got: ${JSON.stringify(parity.errors)}`);
+      const threeHtml = fs.readFileSync(path.join(threeRes.project.gameDir, 'index.html'), 'utf-8');
+      assert.ok(threeHtml.includes('&lt;3D&gt;'));
+
+      const phaserReq = createDefaultProjectRequest(root);
+      phaserReq.title = "Dragon's Keep";
+      phaserReq.slug = 'dragons-keep';
+      phaserReq.engine = 'phaser';
+      phaserReq.scaffoldStarter = true;
+      phaserReq.initGit = false;
+      const phaserRes = await createNewProject(phaserReq, {
+        registryPath: path.join(root, 'projects.json'),
+      });
+      const phaserMain = fs.readFileSync(path.join(phaserRes.project.gameDir, 'src', 'main.ts'), 'utf-8');
+      // Must be valid JSON-quoted string literal, not broken single-quoted 'Dragon's Keep'
+      assert.ok(phaserMain.includes(JSON.stringify("Dragon's Keep — Starter Ready (press \\ to capture)")));
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

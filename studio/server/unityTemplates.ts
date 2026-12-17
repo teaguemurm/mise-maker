@@ -78,16 +78,13 @@ namespace MiseMaker
 
         private void OnApplicationQuit()
         {
-            // Best-effort disconnect notification so Studio clears the Live badge promptly
+            // Best-effort disconnect notification so Studio clears the Live badge promptly.
+            // Use a synchronous short-timeout HttpClient send instead of a disposed UnityWebRequest.
             try
             {
-                using var req = new UnityWebRequest($"{sidecarUrl}/api/game/live-state", "POST");
-                byte[] body = Encoding.UTF8.GetBytes("{\\"disconnected\\":true}");
-                req.uploadHandler = new UploadHandlerRaw(body);
-                req.downloadHandler = new DownloadHandlerBuffer();
-                req.SetRequestHeader("Content-Type", "application/json");
-                req.timeout = 1;
-                req.SendWebRequest();
+                using var client = new System.Net.Http.HttpClient { Timeout = System.TimeSpan.FromMilliseconds(400) };
+                using var content = new System.Net.Http.StringContent("{\\"disconnected\\":true}", Encoding.UTF8, "application/json");
+                client.PostAsync($"{sidecarUrl}/api/game/live-state", content).GetAwaiter().GetResult();
             }
             catch
             {
@@ -241,50 +238,59 @@ namespace MiseMaker
                 RenderTexture.ReleaseTemporary(rt);
             }
 
+            byte[] pngBytes = null;
             if (rawRgba == null)
             {
-                // Fallback for graphics backends without AsyncGPUReadback
+                // Fallback for graphics backends without AsyncGPUReadback:
+                // Encode on main thread via EncodeToPNG() so RGB24/RGBA32 texture formats are handled safely.
                 var tex = ScreenCapture.CaptureScreenshotAsTexture();
                 capW = tex.width;
                 capH = tex.height;
-                rawRgba = tex.GetRawTextureData();
+                pngBytes = tex.EncodeToPNG();
                 Destroy(tex);
-                flipVertical = false;
             }
-
-            // Encode PNG off the main thread so gameplay never hitches
-            int encW = capW;
-            int encH = capH;
-            bool doFlip = flipVertical;
-            Task<byte[]> encodeTask = Task.Run(() =>
+            else
             {
-                byte[] pixels = rawRgba;
-                if (doFlip)
+                // Encode PNG off the main thread so gameplay never hitches
+                int encW = capW;
+                int encH = capH;
+                bool doFlip = flipVertical;
+                Task<byte[]> encodeTask = Task.Run(() =>
                 {
-                    int stride = encW * 4;
-                    var flipped = new byte[pixels.Length];
-                    for (int y = 0; y < encH; y++)
+                    byte[] pixels = rawRgba;
+                    if (doFlip)
                     {
-                        Buffer.BlockCopy(pixels, y * stride, flipped, (encH - 1 - y) * stride, stride);
+                        int stride = encW * 4;
+                        var flipped = new byte[pixels.Length];
+                        for (int y = 0; y < encH; y++)
+                        {
+                            Buffer.BlockCopy(pixels, y * stride, flipped, (encH - 1 - y) * stride, stride);
+                        }
+                        pixels = flipped;
                     }
-                    pixels = flipped;
-                }
-                return ImageConversion.EncodeArrayToPNG(pixels, GraphicsFormat.R8G8B8A8_UNorm, (uint)encW, (uint)encH);
-            });
+                    return ImageConversion.EncodeArrayToPNG(pixels, GraphicsFormat.R8G8B8A8_UNorm, (uint)encW, (uint)encH);
+                });
 
-            while (!encodeTask.IsCompleted)
-            {
-                yield return null;
+                while (!encodeTask.IsCompleted)
+                {
+                    yield return null;
+                }
+
+                if (encodeTask.IsFaulted || encodeTask.Result == null || encodeTask.Result.Length == 0)
+                {
+                    Debug.LogWarning($"[MiseBridge] Capture PNG encode failed: {encodeTask.Exception?.GetBaseException().Message}");
+                    _capturing = false;
+                    yield break;
+                }
+                pngBytes = encodeTask.Result;
             }
 
-            if (encodeTask.IsFaulted || encodeTask.Result == null || encodeTask.Result.Length == 0)
+            if (pngBytes == null || pngBytes.Length == 0)
             {
-                Debug.LogWarning($"[MiseBridge] Capture PNG encode failed: {encodeTask.Exception?.GetBaseException().Message}");
+                Debug.LogWarning("[MiseBridge] Capture PNG encode produced empty output.");
                 _capturing = false;
                 yield break;
             }
-
-            byte[] pngBytes = encodeTask.Result;
             string metaJson = "{"
                 + $"\\"engine\\":\\"Unity {Escape(Application.unityVersion)}\\","
                 + $"\\"source\\":\\"{(string.IsNullOrEmpty(prefix) ? "hotkey" : "studio")}\\","
@@ -410,11 +416,24 @@ namespace MiseMaker
 
         private static string Escape(string s)
         {
-            return (s ?? string.Empty)
-                .Replace("\\\\", "\\\\\\\\")
-                .Replace("\\"", "\\\\\\"")
-                .Replace("\\n", "\\\\n")
-                .Replace("\\r", "");
+            if (string.IsNullOrEmpty(s)) return string.Empty;
+            var sb = new StringBuilder(s.Length + 8);
+            foreach (char c in s)
+            {
+                switch (c)
+                {
+                    case '\\\\': sb.Append("\\\\\\\\"); break;
+                    case '"': sb.Append("\\\\\\""); break;
+                    case '\\n': sb.Append("\\\\n"); break;
+                    case '\\r': sb.Append("\\\\r"); break;
+                    case '\\t': sb.Append("\\\\t"); break;
+                    default:
+                        if (c < 0x20) sb.Append($"\\\\u{(int)c:x4}");
+                        else sb.Append(c);
+                        break;
+                }
+            }
+            return sb.ToString();
         }
     }
 }
@@ -489,10 +508,10 @@ namespace MiseMaker.Editor
             }
 
             Directory.CreateDirectory(MirrorFolder);
-            string tmpPath = jsonPath + ".tmp";
+            string tmpPath = jsonPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             File.WriteAllText(tmpPath, nextJson);
-            if (File.Exists(jsonPath)) File.Delete(jsonPath);
-            File.Move(tmpPath, jsonPath);
+            if (File.Exists(jsonPath)) File.Replace(tmpPath, jsonPath, null);
+            else File.Move(tmpPath, jsonPath);
             return true;
         }
 
@@ -776,10 +795,10 @@ namespace MiseMaker.Editor
 
             Directory.CreateDirectory(OutputFolder);
             string filePath = Path.Combine(OutputFolder, $"{SanitizeFileName(sceneName)}.scene.json");
-            string tmpPath = filePath + ".tmp";
+            string tmpPath = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             File.WriteAllText(tmpPath, sb.ToString(), new UTF8Encoding(false));
-            if (File.Exists(filePath)) File.Delete(filePath);
-            File.Move(tmpPath, filePath);
+            if (File.Exists(filePath)) File.Replace(tmpPath, filePath, null);
+            else File.Move(tmpPath, filePath);
 
             if (!quiet)
             {
@@ -1406,11 +1425,24 @@ namespace MiseMaker.Editor
 
         private static string Escape(string s)
         {
-            return (s ?? string.Empty)
-                .Replace("\\\\", "\\\\\\\\")
-                .Replace("\\"", "\\\\\\"")
-                .Replace("\\n", "\\\\n")
-                .Replace("\\r", "");
+            if (string.IsNullOrEmpty(s)) return string.Empty;
+            var sb = new StringBuilder(s.Length + 8);
+            foreach (char c in s)
+            {
+                switch (c)
+                {
+                    case '\\\\': sb.Append("\\\\\\\\"); break;
+                    case '"': sb.Append("\\\\\\""); break;
+                    case '\\n': sb.Append("\\\\n"); break;
+                    case '\\r': sb.Append("\\\\r"); break;
+                    case '\\t': sb.Append("\\\\t"); break;
+                    default:
+                        if (c < 0x20) sb.Append($"\\\\u{(int)c:x4}");
+                        else sb.Append(c);
+                        break;
+                }
+            }
+            return sb.ToString();
         }
     }
 }
@@ -1641,11 +1673,24 @@ namespace MiseMaker.Editor
 
         private static string Escape(string s)
         {
-            return (s ?? string.Empty)
-                .Replace("\\\\", "\\\\\\\\")
-                .Replace("\\"", "\\\\\\"")
-                .Replace("\\n", "\\\\n")
-                .Replace("\\r", "");
+            if (string.IsNullOrEmpty(s)) return string.Empty;
+            var sb = new StringBuilder(s.Length + 8);
+            foreach (char c in s)
+            {
+                switch (c)
+                {
+                    case '\\\\': sb.Append("\\\\\\\\"); break;
+                    case '"': sb.Append("\\\\\\""); break;
+                    case '\\n': sb.Append("\\\\n"); break;
+                    case '\\r': sb.Append("\\\\r"); break;
+                    case '\\t': sb.Append("\\\\t"); break;
+                    default:
+                        if (c < 0x20) sb.Append($"\\\\u{(int)c:x4}");
+                        else sb.Append(c);
+                        break;
+                }
+            }
+            return sb.ToString();
         }
     }
 }

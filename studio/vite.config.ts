@@ -41,7 +41,7 @@ export default defineConfig({
   },
   server: {
     host: '127.0.0.1',
-    port: Number(process.env.STUDIO_UI_PORT || 5173),
+    port: Number(process.env.VITE_PORT || process.env.STUDIO_UI_PORT || 5173),
     proxy: {
       '/api': createSidecarProxy(`http://127.0.0.1:${API_PORT}`),
       '/mcp': createSidecarProxy(`http://127.0.0.1:${API_PORT}`),

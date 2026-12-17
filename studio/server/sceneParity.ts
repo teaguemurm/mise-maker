@@ -267,7 +267,11 @@ export function auditProjectParity(ctx: ResolvedStudioContext): ParityAuditRepor
         for (let i = 0; i < lines.length; i++) {
           const line = lines[i];
           const trimmed = line.trim();
-          if (/async\s+function\s+rebuildScene\b|function\s+rebuildScene\b/.test(line)) {
+          if (
+            /async\s+function\s+(?:rebuildScene|loadScene)\b|function\s+(?:rebuildScene|loadScene)\b|@mise-scene-loader/.test(
+              line
+            )
+          ) {
             inRebuildScene = true;
             braceDepth = 0;
           }

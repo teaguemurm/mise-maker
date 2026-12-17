@@ -32,7 +32,20 @@ import { discoverProjects, inspectExistingProject } from './projects.ts';
 import { auditProjectParity } from './sceneParity.ts';
 import { listSimulationRuns, readSimulationRun } from './simulations.ts';
 
-const SKIP_COPY_DIRS = new Set(['node_modules', 'dist', 'bin', 'obj', 'target', '.vite']);
+const SKIP_COPY_DIRS = new Set([
+  'node_modules',
+  'dist',
+  'bin',
+  'obj',
+  'Obj',
+  'Library',
+  'Temp',
+  'Logs',
+  'UserSettings',
+  '.utmp',
+  'target',
+  '.vite',
+]);
 
 function copyExampleToTemp(slug: string): { dir: string; cleanup: () => void } {
   const src = path.join(TOOL_ROOT, 'examples', slug);
@@ -47,7 +60,11 @@ function copyExampleToTemp(slug: string): { dir: string; cleanup: () => void } {
   });
   const srcNodeModules = path.join(src, 'node_modules');
   if (fs.existsSync(srcNodeModules)) {
-    fs.symlinkSync(srcNodeModules, path.join(tmp, 'node_modules'), 'dir');
+    fs.symlinkSync(
+      srcNodeModules,
+      path.join(tmp, 'node_modules'),
+      process.platform === 'win32' ? 'junction' : 'dir'
+    );
   }
   return {
     dir: tmp,

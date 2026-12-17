@@ -10,6 +10,7 @@ import {
   writeInstallPointer,
   writeRuntimeState,
 } from './config.ts';
+import { killProcessTree, parseValidPort } from './processUtils.ts';
 
 function checkNodeVersion(): void {
   const [major, minor] = process.versions.node.split('.').map(Number);
@@ -19,6 +20,29 @@ function checkNodeVersion(): void {
     );
     process.exit(1);
   }
+}
+
+function parseArgValue(argv: string[], flag: string): string | undefined {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === flag && argv[i + 1]) return argv[i + 1];
+    if (arg.startsWith(`${flag}=`)) return arg.slice(flag.length + 1);
+  }
+  return undefined;
+}
+
+function canonicalSafe(p: string): string {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
+function sameDir(a: string, b: string): boolean {
+  const ca = canonicalSafe(a);
+  const cb = canonicalSafe(b);
+  return process.platform === 'win32' ? ca.toLowerCase() === cb.toLowerCase() : ca === cb;
 }
 
 function isPortAvailable(port: number, host = '127.0.0.1'): Promise<boolean> {
@@ -72,9 +96,25 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const apiPort = Number(process.env.STUDIO_API_PORT || 4174);
-  const uiPort = Number(process.env.VITE_PORT || 5173);
   const extraArgs = process.argv.slice(2);
+  let apiPort: number;
+  let uiPort: number;
+  try {
+    apiPort = parseValidPort(
+      parseArgValue(extraArgs, '--api-port') || process.env.STUDIO_API_PORT,
+      4174,
+      'API port'
+    );
+    uiPort = parseValidPort(
+      parseArgValue(extraArgs, '--ui-port') || process.env.VITE_PORT || process.env.STUDIO_UI_PORT,
+      5173,
+      'UI port'
+    );
+  } catch (err) {
+    console.error(`[mise-maker] ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
+
   const hasExplicitGameDir =
     extraArgs.some((a) => a === '--game-dir' || a.startsWith('--game-dir=')) ||
     Boolean(process.env.STUDIO_GAME_DIR);
@@ -92,14 +132,20 @@ async function main(): Promise<void> {
           const cfg = cfgResp.ok
             ? ((await cfgResp.json()) as { gameDir?: string })
             : null;
-          if (!cfg?.gameDir || path.resolve(cfg.gameDir) !== path.resolve(requestedGameDir)) {
-            await fetch(`http://127.0.0.1:${apiPort}/api/projects/switch`, {
+          if (!cfg?.gameDir || !sameDir(cfg.gameDir, requestedGameDir)) {
+            const switchResp = await fetch(`http://127.0.0.1:${apiPort}/api/projects/switch`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ gameDir: requestedGameDir }),
               signal: AbortSignal.timeout(10000),
             });
-            console.log(`[mise-maker] Switched running Studio to ${requestedGameDir}`);
+            if (switchResp.ok) {
+              console.log(`[mise-maker] Switched running Studio to ${requestedGameDir}`);
+            } else {
+              console.warn(
+                `[mise-maker] Warning: failed to switch running Studio to ${requestedGameDir} (HTTP ${switchResp.status}).`
+              );
+            }
           }
         } catch {
           // non-fatal
@@ -124,6 +170,7 @@ async function main(): Promise<void> {
     ...process.env,
     STUDIO_API_PORT: String(apiPort),
     VITE_PORT: String(uiPort),
+    STUDIO_UI_PORT: String(uiPort),
     MISE_MAKER_RUNNER_PID: String(process.pid),
   };
   const watchEnabled =
@@ -146,11 +193,14 @@ async function main(): Promise<void> {
 
   let ui: ChildProcess | null = null;
   let shuttingDown = false;
+  const usePosixProcessGroup = process.platform !== 'win32';
 
   const sidecar = spawn(process.execPath, sidecarArgs, {
     cwd: STUDIO_ROOT,
     env,
     stdio: 'inherit',
+    detached: usePosixProcessGroup,
+    windowsHide: true,
   });
 
   const terminateChild = async (child: ChildProcess | null, timeoutMs = 3500): Promise<void> => {
@@ -164,16 +214,29 @@ async function main(): Promise<void> {
         resolve();
       };
       child.once('exit', done);
-      try {
-        child.kill('SIGTERM');
-      } catch {
-        done();
-        return;
+      if (process.platform === 'win32') {
+        if (child.pid) {
+          killProcessTree(child.pid, 'SIGKILL');
+        } else {
+          done();
+          return;
+        }
+      } else {
+        try {
+          if (child.pid) {
+            killProcessTree(child.pid, 'SIGTERM');
+          } else {
+            child.kill('SIGTERM');
+          }
+        } catch {
+          done();
+          return;
+        }
       }
       const timer = setTimeout(() => {
         if (child.exitCode === null && child.signalCode === null) {
-          if (process.platform === 'win32' && child.pid) {
-            spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
+          if (child.pid) {
+            killProcessTree(child.pid, 'SIGKILL');
           } else {
             try {
               child.kill('SIGKILL');
@@ -191,6 +254,19 @@ async function main(): Promise<void> {
   async function shutdown(exitCode = 0): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
+    // On Windows, give the sidecar a brief chance to exit cleanly via HTTP shutdown
+    // before force-killing child process trees.
+    if (process.platform === 'win32' && sidecar.exitCode === null && sidecar.signalCode === null) {
+      try {
+        await fetch(`http://127.0.0.1:${apiPort}/api/system/shutdown`, {
+          method: 'POST',
+          signal: AbortSignal.timeout(1000),
+        });
+        await new Promise((r) => setTimeout(r, 250));
+      } catch {
+        // fallback to tree kill
+      }
+    }
     await Promise.allSettled([terminateChild(sidecar), terminateChild(ui)]);
     clearRuntimeState(apiPort, process.pid);
     process.exit(exitCode);
@@ -200,6 +276,13 @@ async function main(): Promise<void> {
   process.on('SIGTERM', () => void shutdown(0));
   process.on('SIGHUP', () => void shutdown(0));
   process.on('exit', () => clearRuntimeState(apiPort, process.pid));
+
+  sidecar.on('error', (err) => {
+    console.error(`[mise-maker] Failed to start sidecar: ${err.message}`);
+    if (!shuttingDown) {
+      void shutdown(1);
+    }
+  });
 
   sidecar.on('exit', (code) => {
     if (!shuttingDown) {
@@ -234,6 +317,15 @@ async function main(): Promise<void> {
     cwd: STUDIO_ROOT,
     env,
     stdio: 'inherit',
+    detached: usePosixProcessGroup,
+    windowsHide: true,
+  });
+
+  ui.on('error', (err) => {
+    console.error(`[mise-maker] Failed to start Studio UI: ${err.message}`);
+    if (!shuttingDown) {
+      void shutdown(1);
+    }
   });
 
   ui.on('exit', (code) => {

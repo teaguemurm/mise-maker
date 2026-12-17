@@ -1,47 +1,81 @@
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { CommandResult } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import { type LedgerStateCache, promoteAssetOption, recordLastVerify, rescanAssets } from './ledger.ts';
 import { rebuildCreditsMarkdown } from './pipeline.ts';
+import { killProcessTree, spawnCommand } from './processUtils.ts';
 import { auditProjectParity, formatParityReport } from './sceneParity.ts';
+
+const MAX_COMMAND_OUTPUT_BYTES = 512 * 1024;
+const DEFAULT_COMMAND_TIMEOUT_MS = 5 * 60 * 1000;
+
+function appendCappedTail(prev: string, chunk: string, maxBytes: number): string {
+  const combined = prev + chunk;
+  if (combined.length <= maxBytes) return combined;
+  return '[...truncated earlier output...]\n' + combined.slice(combined.length - maxBytes);
+}
 
 function runSpawn(
   cmd: string,
   args: string[],
   cwd: string,
-  envExtra?: Record<string, string>
+  envExtra?: Record<string, string>,
+  timeoutMs = DEFAULT_COMMAND_TIMEOUT_MS
 ): Promise<{ exitCode: number; stdout: string; stderr: string; durationMs: number }> {
   const t0 = Date.now();
   return new Promise((resolve) => {
-    const child = spawn(cmd, args, {
+    const child = spawnCommand(cmd, args, {
       cwd,
       env: { ...process.env, ...envExtra },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
     });
     let stdout = '';
     let stderr = '';
-    child.stdout.on('data', (d) => {
-      stdout += String(d);
+    let settled = false;
+    let timedOut = false;
+
+    const finish = (exitCode: number, extraErr?: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const finalErr = extraErr ? (stderr ? `${stderr}\n${extraErr}` : extraErr) : stderr;
+      resolve({
+        exitCode,
+        stdout: stdout.trim(),
+        stderr: finalErr.trim(),
+        durationMs: Date.now() - t0,
+      });
+    };
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      if (child.pid) {
+        killProcessTree(child.pid, 'SIGKILL');
+      } else {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // ignore
+        }
+      }
+      finish(124, `Command timed out after ${Math.round(timeoutMs / 1000)}s.`);
+    }, timeoutMs);
+    timer.unref();
+
+    child.stdout?.on('data', (d) => {
+      stdout = appendCappedTail(stdout, String(d), MAX_COMMAND_OUTPUT_BYTES);
     });
-    child.stderr.on('data', (d) => {
-      stderr += String(d);
+    child.stderr?.on('data', (d) => {
+      stderr = appendCappedTail(stderr, String(d), MAX_COMMAND_OUTPUT_BYTES);
     });
     child.on('error', (err) => {
-      resolve({
-        exitCode: 1,
-        stdout,
-        stderr: stderr + '\n' + err.message,
-        durationMs: Date.now() - t0,
-      });
+      finish(1, err.message);
     });
     child.on('close', (code) => {
-      resolve({
-        exitCode: code ?? 1,
-        stdout: stdout.trim(),
-        stderr: stderr.trim(),
-        durationMs: Date.now() - t0,
-      });
+      if (timedOut) return;
+      finish(code ?? 1);
     });
   });
 }
@@ -173,7 +207,6 @@ export async function runAllowlistedCommand(
   };
 
   if (action === 'parity-audit') {
-    const t0 = Date.now();
     const parity = auditProjectParity(ctx);
     const formatted = formatParityReport(parity);
     return {

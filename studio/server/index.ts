@@ -885,7 +885,7 @@ const server = http.createServer(async (req, res) => {
     // Health, System Capabilities, Config & Multi-Project Management (always active, even in zero-project mode)
     if (method === 'GET' && pathname === '/api/health') {
       const rawRunnerPid = Number(process.env.MISE_MAKER_RUNNER_PID);
-      const rawUiPort = Number(process.env.VITE_PORT);
+      const rawUiPort = Number(process.env.VITE_PORT || process.env.STUDIO_UI_PORT);
       return sendJson(res, 200, {
         ok: true,
         active: Boolean(ctx),
@@ -894,6 +894,13 @@ const server = http.createServer(async (req, res) => {
         ...(Number.isInteger(rawRunnerPid) && rawRunnerPid > 0 ? { runnerPid: rawRunnerPid } : {}),
         ...(Number.isInteger(rawUiPort) && rawUiPort > 0 ? { uiPort: rawUiPort } : {}),
       });
+    }
+    if (method === 'POST' && pathname === '/api/system/shutdown') {
+      sendJson(res, 200, { ok: true, shuttingDown: true });
+      setTimeout(() => {
+        void cleanup();
+      }, 25).unref();
+      return;
     }
     if (method === 'GET' && pathname === '/api/mcp/status') {
       return sendJson(res, 200, mcpServer.getConnectionStats(`http://127.0.0.1:${apiPort}/mcp`));
@@ -2627,3 +2634,4 @@ const cleanup = async () => {
 };
 process.on('SIGINT', () => void cleanup());
 process.on('SIGTERM', () => void cleanup());
+process.on('SIGHUP', () => void cleanup());

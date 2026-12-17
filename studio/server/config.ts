@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CaptureHotkeyConfig, StudioConfig } from '../src/shared/types.ts';
+import { parseValidPort } from './processUtils.ts';
 import {
   resolveContainedPath,
   sanitizePathSlug,
@@ -518,7 +519,11 @@ export function loadStudioContextForDir(gameDirInput: string, apiPort = 4174): R
 }
 
 export function getApiPort(argv: string[] = process.argv.slice(2)): number {
-  return Number(parseArgValue(argv, '--api-port') || process.env.STUDIO_API_PORT || 4174);
+  return parseValidPort(
+    parseArgValue(argv, '--api-port') || process.env.STUDIO_API_PORT,
+    4174,
+    'API port'
+  );
 }
 
 export function tryLoadStudioContext(argv: string[] = process.argv.slice(2)): ResolvedStudioContext | null {

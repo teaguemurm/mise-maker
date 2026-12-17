@@ -675,10 +675,10 @@ function readProjectSummary(
     return {
       project,
       title: parsed.title || project,
-      genre: parsed.genre || '2d-action-roguelike',
+      genre: parsed.genre || 'other',
       gameDir: canon,
       tabs: Array.isArray(parsed.tabs) && parsed.tabs.length > 0 ? parsed.tabs : ['assets', 'pipeline'],
-      dataFormat: parsed.dataFormat === 'json' ? 'json' : 'ron',
+      dataFormat: parsed.dataFormat === 'ron' ? 'ron' : 'json',
       active: canon === activeCanonical,
       lastOpenedAt: lastOpenedMap.get(canon),
       ...(isExample ? { isExample: true } : {}),
@@ -1186,17 +1186,18 @@ export function attachExistingProject(
       fs.existsSync(path.join(gameDir, 'target', 'debug', 'data_codec')) ||
       fs.existsSync(path.join(gameDir, 'crates', 'game_data', 'src', 'bin', 'data_codec.rs'));
 
+    const assetsDirClean = (String(rawReq.assetsDir || 'assets').trim() || 'assets').replace(/\\/g, '/').replace(/\/+$/, '');
     const studioObj: Partial<Omit<StudioConfig, 'gameDir'>> = {
       project: slug,
       title: String(rawReq.title || '').trim() || humanizeFolderName(path.basename(gameDir)),
       genre: String(rawReq.genre || 'other').trim() || 'other',
       engine: rawReq.engine,
       defaultLevel: 'default',
-      assetsDir: String(rawReq.assetsDir || 'assets').trim() || 'assets',
+      assetsDir: assetsDirClean,
       dataDir: String(rawReq.dataDir || 'data').trim() || 'data',
       capturesDir: 'docs/captures',
       ledgerPath: 'docs/review_ledger.json',
-      stagingDir: 'assets/_staging',
+      stagingDir: `${assetsDirClean}/_staging`,
       ...(rawReq.engine === 'bevy' ? { bevyRemoteUrl: 'http://127.0.0.1:15702' } : {}),
       tabs: normalizeTabsList(rawReq.tabs),
       capture: { ...DEFAULT_CAPTURE_CONFIG },
@@ -1512,6 +1513,12 @@ export default defineConfig({
 `
   );
 
+  const escapeHtml = (s: string) =>
+    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const safeHtmlTitle = escapeHtml(req.title);
+  const safeJsTitle = JSON.stringify(`${req.title} — Starter Ready (press \\ to capture)`);
+  const safeJsSlug = JSON.stringify(slug);
+
   writeIfMissing(
     'index.html',
     `<!doctype html>
@@ -1519,7 +1526,7 @@ export default defineConfig({
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>${req.title}</title>
+    <title>${safeHtmlTitle}</title>
     <style>html,body,#app{margin:0;width:100%;height:100%;overflow:hidden;background:#0f172a;color:#f8fafc;font-family:system-ui,sans-serif;}</style>
   </head>
   <body>
@@ -1543,16 +1550,18 @@ export default defineConfig({
   params?: Record<string, unknown>;
 }
 
-const API = 'http://127.0.0.1:4174';
+const DEFAULT_API = 'http://127.0.0.1:4174';
 
 export function attachMiseBridge(opts: {
   project: string;
   engine: 'three' | 'phaser';
+  apiUrl?: string;
   capturePng: () => string;
   getMeta: () => Record<string, unknown>;
   getLiveState?: () => Record<string, unknown>;
   onSceneEvent?: (ev: MiseSceneEvent) => void;
 }) {
+  const API = (opts.apiUrl || DEFAULT_API).replace(/\\/+$/, '');
   const sendCapture = async (paused: boolean) => {
     const pngBase64 = opts.capturePng();
     await fetch(\`\${API}/api/captures/ingest\`, {
@@ -1649,7 +1658,7 @@ scene.add(floor);
 const world = new THREE.Group();
 scene.add(world);
 
-async function loadScene() {
+async function rebuildScene() {
   world.clear();
   const data = await fetch('/data/scenes/starter.json', { cache: 'no-store' }).then((r) => r.json());
   for (const o of data.objects || []) {
@@ -1667,17 +1676,17 @@ async function loadScene() {
 }
 
 attachMiseBridge({
-  project: '${slug}',
+  project: ${safeJsSlug},
   engine: 'three',
   capturePng: () => { renderer.render(scene, camera); return renderer.domElement.toDataURL('image/png'); },
   getMeta: () => ({ level_id: 'starter', camera: { position: camera.position.toArray(), fov: camera.fov }, viewport: { width: window.innerWidth, height: window.innerHeight } }),
   getLiveState: () => ({ level_id: 'starter', paused: false, show_gizmos: false, god_mode: false, capabilities: ['reload_data'] }),
   onSceneEvent: (ev) => {
-    if (ev.type === 'data_saved' || (ev.type === 'live_command' && ev.method === 'mise/reload_data')) void loadScene();
+    if (ev.type === 'data_saved' || (ev.type === 'live_command' && ev.method === 'mise/reload_data')) void rebuildScene();
   },
 });
 
-void loadScene();
+void rebuildScene();
 (function loop() { requestAnimationFrame(loop); renderer.render(scene, camera); })();
 `
     );
@@ -1728,7 +1737,7 @@ import { attachMiseBridge } from './miseBridge';
 
 class StarterScene extends Phaser.Scene {
   create() {
-    this.add.text(32, 32, '${req.title} — Starter Ready (press \\\\ to capture)', { color: '#f8fafc', fontSize: '18px' });
+    this.add.text(32, 32, ${safeJsTitle}, { color: '#f8fafc', fontSize: '18px' });
   }
 }
 
@@ -1742,7 +1751,7 @@ const game = new Phaser.Game({
 });
 
 attachMiseBridge({
-  project: '${slug}',
+  project: ${safeJsSlug},
   engine: 'phaser',
   capturePng: () => game.canvas.toDataURL('image/png'),
   getMeta: () => ({ level_id: 'starter', camera: { x: 480, y: 270, zoom: 1 }, viewport: { width: 960, height: 540 } }),
@@ -1902,11 +1911,12 @@ export async function createNewProject(
   const gitignorePath = path.join(targetDir, '.gitignore');
   if (!fs.existsSync(gitignorePath)) {
     const engine = ENGINE_PRESETS[req.engine] || ENGINE_PRESETS.custom;
+    const stagingGi = `${(studioConfigObj.assetsDir || 'assets').replace(/\\/g, '/').replace(/\/+$/, '')}/_staging/`;
     const giLines = [
       '# OS & temporary files',
       '.DS_Store',
       '*.tmp',
-      'assets/_staging/',
+      stagingGi,
       ...(engine.gitignoreLines.length > 0 ? ['', `# ${engine.label}`, ...engine.gitignoreLines] : []),
       '',
     ];

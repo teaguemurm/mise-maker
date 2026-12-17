@@ -93,6 +93,23 @@ describe('mise-maker CLI and launch shim', () => {
 
     const badLines = parseCliArgs(['logs', '-n', '0']);
     assert.match(badLines.error || '', /Invalid line count/);
+
+    // `help` only triggers help as the first subcommand, not as a target folder name after `open`
+    const helpSub = parseCliArgs(['help']);
+    assert.equal(helpSub.command, 'help');
+    const openHelpDir = parseCliArgs(['open', 'help']);
+    assert.equal(openHelpDir.command, 'open');
+    assert.equal(openHelpDir.targetDir, path.resolve('help'));
+
+    // `--` ends flag parsing so directories starting with `-` work cleanly
+    const dashDir = parseCliArgs(['--', '-my-game']);
+    assert.equal(dashDir.command, 'open');
+    assert.equal(dashDir.targetDir, path.resolve('-my-game'));
+    assert.equal(dashDir.error, undefined);
+
+    // STUDIO_UI_PORT fallback works when VITE_PORT is unset
+    const envPort = parseCliArgs([], { STUDIO_UI_PORT: '5333' });
+    assert.equal(envPort.uiPort, 5333);
   });
 
   it('finds enclosing studio.config.json from nested directories and skips TOOL_ROOT', () => {

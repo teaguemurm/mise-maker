@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
 import {
   clearRuntimeState,
@@ -13,6 +14,7 @@ import {
   TOOL_ROOT,
   writeInstallPointer,
 } from './config.ts';
+import { killProcessTree, killProcessTreeSync } from './processUtils.ts';
 
 export type CliCommand = 'open' | 'stop' | 'status' | 'logs' | 'restart' | 'help' | 'version';
 
@@ -31,8 +33,12 @@ export interface ParsedCliArgs {
 }
 
 function resolveUserPath(raw: string): string {
-  const expanded = raw.trim().replace(/^~(?=\/|$)/, os.homedir());
+  const expanded = raw.trim().replace(/^~(?=[/\\]|$)/, os.homedir());
   return path.resolve(expanded);
+}
+
+function samePath(a: string, b: string): boolean {
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 
 function canonicalSafe(p: string): string {
@@ -56,8 +62,9 @@ export function parseCliArgs(
   let explicitGameDir: string | undefined;
   let positionalDir: string | undefined;
   let apiPort = Number(env.STUDIO_API_PORT || 4174);
-  let uiPort = Number(env.VITE_PORT || 5173);
+  let uiPort = Number(env.VITE_PORT || env.STUDIO_UI_PORT || 5173);
   let sawSubcommand = false;
+  let endOfFlags = false;
 
   const fail = (error: string): ParsedCliArgs => ({
     command: 'open',
@@ -73,81 +80,86 @@ export function parseCliArgs(
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === '--help' || arg === '-h' || arg === 'help') {
-      command = 'help';
-      continue;
-    }
-    if (arg === '--version' || arg === '-v') {
-      command = 'version';
-      continue;
-    }
-    if (arg === '--no-open') {
-      noOpen = true;
-      continue;
-    }
-    if (arg === '-d' || arg === '--detach' || arg === '--bg') {
-      detach = true;
-      continue;
-    }
-    if (arg === '--foreground' || arg === '--fg') {
-      detach = false;
-      continue;
-    }
-    if (arg === '-f' || arg === '--follow') {
-      follow = true;
-      continue;
-    }
-    if (arg === '-n' || arg === '--lines') {
-      const next = argv[i + 1];
-      if (!next) return fail(`Missing value for ${arg}`);
-      lines = Number(argv[++i]);
-      continue;
-    }
-    if (arg.startsWith('--lines=')) {
-      lines = Number(arg.slice('--lines='.length));
-      continue;
-    }
-    if (arg === '--launcher') {
-      launcher = true;
-      continue;
-    }
-    if (arg === '--game-dir') {
-      const next = argv[i + 1];
-      if (!next) return fail('Missing value for --game-dir');
-      explicitGameDir = resolveUserPath(argv[++i]);
-      continue;
-    }
-    if (arg.startsWith('--game-dir=')) {
-      explicitGameDir = resolveUserPath(arg.slice('--game-dir='.length));
-      continue;
-    }
-    if (arg === '--api-port') {
-      const next = argv[i + 1];
-      if (!next) return fail('Missing value for --api-port');
-      apiPort = Number(argv[++i]);
-      continue;
-    }
-    if (arg.startsWith('--api-port=')) {
-      apiPort = Number(arg.slice('--api-port='.length));
-      continue;
-    }
-    if (arg === '--ui-port') {
-      const next = argv[i + 1];
-      if (!next) return fail('Missing value for --ui-port');
-      uiPort = Number(argv[++i]);
-      continue;
-    }
-    if (arg.startsWith('--ui-port=')) {
-      uiPort = Number(arg.slice('--ui-port='.length));
-      continue;
-    }
-    if (arg === '--') {
-      continue;
-    }
-    if (arg.startsWith('-')) {
-      return fail(`Unknown option: ${arg}`);
+    if (!endOfFlags) {
+      if (arg === '--help' || arg === '-h' || (!sawSubcommand && arg === 'help')) {
+        command = 'help';
+        sawSubcommand = true;
+        continue;
+      }
+      if (arg === '--version' || arg === '-v') {
+        command = 'version';
+        continue;
+      }
+      if (arg === '--no-open') {
+        noOpen = true;
+        continue;
+      }
+      if (arg === '-d' || arg === '--detach' || arg === '--bg') {
+        detach = true;
+        continue;
+      }
+      if (arg === '--foreground' || arg === '--fg') {
+        detach = false;
+        continue;
+      }
+      if (arg === '-f' || arg === '--follow') {
+        follow = true;
+        continue;
+      }
+      if (arg === '-n' || arg === '--lines') {
+        const next = argv[i + 1];
+        if (!next) return fail(`Missing value for ${arg}`);
+        lines = Number(argv[++i]);
+        continue;
+      }
+      if (arg.startsWith('--lines=')) {
+        lines = Number(arg.slice('--lines='.length));
+        continue;
+      }
+      if (arg === '--launcher') {
+        launcher = true;
+        continue;
+      }
+      if (arg === '--game-dir') {
+        const next = argv[i + 1];
+        if (!next) return fail('Missing value for --game-dir');
+        explicitGameDir = resolveUserPath(argv[++i]);
+        continue;
+      }
+      if (arg.startsWith('--game-dir=')) {
+        explicitGameDir = resolveUserPath(arg.slice('--game-dir='.length));
+        continue;
+      }
+      if (arg === '--api-port') {
+        const next = argv[i + 1];
+        if (!next) return fail('Missing value for --api-port');
+        apiPort = Number(argv[++i]);
+        continue;
+      }
+      if (arg.startsWith('--api-port=')) {
+        apiPort = Number(arg.slice('--api-port='.length));
+        continue;
+      }
+      if (arg === '--ui-port') {
+        const next = argv[i + 1];
+        if (!next) return fail('Missing value for --ui-port');
+        uiPort = Number(argv[++i]);
+        continue;
+      }
+      if (arg.startsWith('--ui-port=')) {
+        uiPort = Number(arg.slice('--ui-port='.length));
+        continue;
+      }
+      if (arg === '--') {
+        endOfFlags = true;
+        continue;
+      }
+      if (arg.startsWith('-')) {
+        return fail(`Unknown option: ${arg}`);
+      }
     }
     if (
+      !endOfFlags &&
       !sawSubcommand &&
       (arg === 'open' || arg === 'stop' || arg === 'status' || arg === 'logs' || arg === 'restart')
     ) {
@@ -439,7 +451,7 @@ async function stopStudio(apiPort: number, quietIfStopped = false): Promise<numb
     return 0;
   }
 
-  if (runtime && health?.runnerPid && runtime.pid !== health.runnerPid) {
+  if (runtime && isPidAlive(runtime.pid) && health?.runnerPid && runtime.pid !== health.runnerPid) {
     console.error(
       `[mise-maker] Refusing to stop PID ${runtime.pid}: live sidecar on port ${apiPort} reports runner PID ${health.runnerPid}.`
     );
@@ -448,6 +460,25 @@ async function stopStudio(apiPort: number, quietIfStopped = false): Promise<numb
 
   const targetPid = health?.runnerPid ?? runtime?.pid;
   if (!targetPid) {
+    if (health?.ok) {
+      // Allow graceful HTTP shutdown even when started externally without runnerPid metadata.
+      try {
+        await fetch(`http://127.0.0.1:${apiPort}/api/system/shutdown`, {
+          method: 'POST',
+          signal: AbortSignal.timeout(1500),
+        });
+        const extDeadline = Date.now() + 3000;
+        while (Date.now() < extDeadline) {
+          if (!(await isSidecarHealthy(apiPort))) {
+            console.log(`[mise-maker] Stopped Mise Maker Studio on port ${apiPort}.`);
+            return 0;
+          }
+          await new Promise((r) => setTimeout(r, 120));
+        }
+      } catch {
+        // fall through to message below
+      }
+    }
     console.error(
       `[mise-maker] Mise Maker is running on port ${apiPort}, but no PID metadata was found (it may have been started externally). Stop it from its terminal with Ctrl+C.`
     );
@@ -471,13 +502,36 @@ async function stopStudio(apiPort: number, quietIfStopped = false): Promise<numb
     return 0;
   }
 
-  try {
-    process.kill(targetPid, 'SIGTERM');
-  } catch (err) {
-    console.error(
-      `[mise-maker] Failed to stop PID ${targetPid}: ${err instanceof Error ? err.message : String(err)}`
-    );
-    return 1;
+  // Prefer graceful loopback HTTP shutdown first so sidecar cleans up watchers,
+  // stops any running game, and exits cleanly across macOS, Linux, and Windows.
+  let requestedHttpShutdown = false;
+  if (health?.ok) {
+    try {
+      const resp = await fetch(`http://127.0.0.1:${apiPort}/api/system/shutdown`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(1500),
+      });
+      requestedHttpShutdown = resp.ok;
+    } catch {
+      // fall back to OS signal / process tree kill
+    }
+  }
+
+  if (!requestedHttpShutdown) {
+    if (process.platform === 'win32') {
+      // On Windows, process.kill(pid, 'SIGTERM') terminates only the parent immediately
+      // and orphans sidecar + Vite. Kill the full process tree directly instead.
+      killProcessTreeSync(targetPid, 'SIGKILL');
+    } else {
+      try {
+        process.kill(targetPid, 'SIGTERM');
+      } catch (err) {
+        console.error(
+          `[mise-maker] Failed to stop PID ${targetPid}: ${err instanceof Error ? err.message : String(err)}`
+        );
+        return 1;
+      }
+    }
   }
 
   const deadline = Date.now() + 4500;
@@ -494,15 +548,7 @@ async function stopStudio(apiPort: number, quietIfStopped = false): Promise<numb
 
   // Escalate if graceful shutdown hung
   if (isPidAlive(targetPid)) {
-    if (process.platform === 'win32') {
-      spawn('taskkill', ['/pid', String(targetPid), '/t', '/f'], { stdio: 'ignore' });
-    } else {
-      try {
-        process.kill(targetPid, 'SIGKILL');
-      } catch {
-        // ignore
-      }
-    }
+    killProcessTreeSync(targetPid, 'SIGKILL');
   }
 
   const killDeadline = Date.now() + 1500;
@@ -576,17 +622,43 @@ async function logsStudio(apiPort: number, follow: boolean, lines: number): Prom
     return 1;
   }
 
-  const content = fs.readFileSync(logPath, 'utf-8');
-  const split = content.split(/\r?\n/);
-  if (split.length > 0 && split[split.length - 1] === '') split.pop();
-  const tail = split.slice(-lines);
-  if (tail.length > 0) {
-    process.stdout.write(tail.join('\n') + '\n');
+  // Read tail bytes from EOF (capped at 512 KB) and capture exact offset atomically
+  // so long-running log files don't consume unbounded RAM and bytes between read & follow aren't lost.
+  const MAX_INITIAL_TAIL_BYTES = 512 * 1024;
+  let offset = 0;
+  {
+    const fd = fs.openSync(logPath, 'r');
+    try {
+      const stat = fs.fstatSync(fd);
+      const readStart = Math.max(0, stat.size - MAX_INITIAL_TAIL_BYTES);
+      const len = stat.size - readStart;
+      let content = '';
+      if (len > 0) {
+        const buf = Buffer.alloc(len);
+        const bytesRead = fs.readSync(fd, buf, 0, len, readStart);
+        offset = readStart + bytesRead;
+        content = buf.subarray(0, bytesRead).toString('utf-8');
+        if (readStart > 0) {
+          const firstNl = content.indexOf('\n');
+          if (firstNl >= 0) content = content.slice(firstNl + 1);
+        }
+      } else {
+        offset = stat.size;
+      }
+      const split = content.split(/\r?\n/);
+      if (split.length > 0 && split[split.length - 1] === '') split.pop();
+      const tail = split.slice(-lines);
+      if (tail.length > 0) {
+        process.stdout.write(tail.join('\n') + '\n');
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
   }
 
   if (!follow) return 0;
 
-  let offset = fs.statSync(logPath).size;
+  const decoder = new StringDecoder('utf-8');
   const drainNewBytes = () => {
     try {
       const stat = fs.statSync(logPath);
@@ -594,11 +666,14 @@ async function logsStudio(apiPort: number, follow: boolean, lines: number): Prom
       if (stat.size === offset) return;
       const fd = fs.openSync(logPath, 'r');
       try {
-        const len = stat.size - offset;
+        const len = Math.min(stat.size - offset, 256 * 1024);
         const buf = Buffer.alloc(len);
-        fs.readSync(fd, buf, 0, len, offset);
-        offset = stat.size;
-        process.stdout.write(buf.toString('utf-8'));
+        const bytesRead = fs.readSync(fd, buf, 0, len, offset);
+        if (bytesRead > 0) {
+          offset += bytesRead;
+          const chunk = decoder.write(buf.subarray(0, bytesRead));
+          if (chunk) process.stdout.write(chunk);
+        }
       } finally {
         fs.closeSync(fd);
       }
@@ -706,17 +781,24 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
     let projectLabel = 'Active Project';
     if (targetGameDir) {
       const current = await getActiveGameDir(parsed.apiPort);
-      if (current && current.gameDir === targetGameDir) {
+      if (current && samePath(current.gameDir, targetGameDir)) {
         projectLabel = current.title
           ? `${current.title} (${targetGameDir})`
           : targetGameDir;
         console.log(`[mise-maker] Already running on ${projectLabel}.`);
       } else {
-        const switched = await switchRunningProject(parsed.apiPort, targetGameDir);
-        projectLabel = switched.title
-          ? `${switched.title} (${switched.gameDir})`
-          : switched.gameDir;
-        console.log(`[mise-maker] Switched running Studio to ${projectLabel}.`);
+        try {
+          const switched = await switchRunningProject(parsed.apiPort, targetGameDir);
+          projectLabel = switched.title
+            ? `${switched.title} (${switched.gameDir})`
+            : switched.gameDir;
+          console.log(`[mise-maker] Switched running Studio to ${projectLabel}.`);
+        } catch (err) {
+          console.error(
+            `[mise-maker] Failed to switch running Studio to ${targetGameDir}: ${err instanceof Error ? err.message : String(err)}`
+          );
+          return 1;
+        }
       }
     } else if (parsed.launcher) {
       console.log(`[mise-maker] Already running.`);
@@ -771,6 +853,7 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
     ...process.env,
     STUDIO_API_PORT: String(parsed.apiPort),
     VITE_PORT: String(parsed.uiPort),
+    STUDIO_UI_PORT: String(parsed.uiPort),
   };
 
   if (!parsed.detach) {
@@ -779,6 +862,7 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
       cwd: STUDIO_ROOT,
       env: childEnv,
       stdio: 'inherit',
+      windowsHide: true,
     });
 
     const forwardSignal = (sig: NodeJS.Signals) => {
@@ -818,8 +902,10 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
         }
         resolve(code ?? 0);
       });
-      child.on('error', () => {
+      child.on('error', (err) => {
+        exitCode = 1;
         cleanupListeners();
+        console.error(`[mise-maker] Failed to launch Studio: ${err.message}`);
         resolve(1);
       });
     });
@@ -832,25 +918,33 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
   const logFd = fs.openSync(logPath, 'w');
 
   let earlyExitCode: number | null = null;
-  const child = spawn(process.execPath, runnerArgs, {
-    cwd: STUDIO_ROOT,
-    env: {
-      ...childEnv,
-      MISE_MAKER_DETACHED: '1',
-      MISE_MAKER_LOG_PATH: logPath,
-    },
-    detached: true,
-    stdio: ['ignore', logFd, logFd],
+  let child: ReturnType<typeof spawn>;
+  try {
+    child = spawn(process.execPath, runnerArgs, {
+      cwd: STUDIO_ROOT,
+      env: {
+        ...childEnv,
+        MISE_MAKER_DETACHED: '1',
+        MISE_MAKER_LOG_PATH: logPath,
+      },
+      detached: true,
+      windowsHide: true,
+      stdio: ['ignore', logFd, logFd],
+    });
+  } finally {
+    try {
+      fs.closeSync(logFd);
+    } catch {
+      // ignore
+    }
+  }
+  child.on('error', () => {
+    earlyExitCode = 1;
   });
   child.on('exit', (code) => {
     earlyExitCode = code ?? 1;
   });
   child.unref();
-  try {
-    fs.closeSync(logFd);
-  } catch {
-    // ignore
-  }
 
   const ready = await waitForStudioReady(
     parsed.apiPort,
@@ -859,6 +953,9 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
     15000
   );
   if (!ready) {
+    if (child.pid && earlyExitCode === null) {
+      killProcessTree(child.pid, 'SIGTERM');
+    }
     console.error('[mise-maker] Timed out or exited before Studio became ready.');
     try {
       const tail = fs.readFileSync(logPath, 'utf-8').trim().split('\n').slice(-20).join('\n');
@@ -887,6 +984,11 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
 
 const thisFile = canonicalSafe(fileURLToPath(import.meta.url));
 const invokedFile = process.argv[1] ? canonicalSafe(process.argv[1]) : '';
-if (thisFile === invokedFile) {
-  void runCli().then((code) => process.exit(code));
+if (invokedFile && samePath(thisFile, invokedFile)) {
+  void runCli()
+    .then((code) => process.exit(code))
+    .catch((err) => {
+      console.error(`[mise-maker] ${err instanceof Error ? err.message : String(err)}`);
+      process.exit(1);
+    });
 }

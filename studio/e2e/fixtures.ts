@@ -58,7 +58,11 @@ export function cloneExampleToTemp(
   });
   const nm = path.join(srcDir, 'node_modules');
   if (fs.existsSync(nm)) {
-    fs.symlinkSync(nm, path.join(gameDir, 'node_modules'), 'dir');
+    fs.symlinkSync(
+      nm,
+      path.join(gameDir, 'node_modules'),
+      process.platform === 'win32' ? 'junction' : 'dir'
+    );
   }
   return {
     tmpRoot,

@@ -89,7 +89,17 @@ function rawHttpRequest(opts: {
     );
     req.on('error', (err) => {
       // Ignore write-side EPIPE/ECONNRESET once the server has already begun responding (e.g. early 413).
+      // Under load, ECONNRESET can fire on the write side a tick before Node emits the buffered 413 'response'.
       if (gotResponse || settled) return;
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if ((code === 'ECONNRESET' || code === 'EPIPE') && bodyBuf && bodyBuf.length > 65536) {
+        setTimeout(() => {
+          if (gotResponse || settled) return;
+          settled = true;
+          reject(err);
+        }, 150).unref();
+        return;
+      }
       settled = true;
       reject(err);
     });
@@ -170,6 +180,20 @@ test('security primitives: loopback Host, Origin, URL, slug, and RPC prefix vali
   assert.equal(isPathWithinRoot(`${root}-sibling`, root, true), false);
 });
 
+const DIR_SYMLINK_TYPE = process.platform === 'win32' ? 'junction' : 'dir';
+
+function tryFileSymlink(target: string, linkPath: string): boolean {
+  try {
+    fs.symlinkSync(target, linkPath);
+    return true;
+  } catch (err) {
+    if (process.platform === 'win32' && (err as NodeJS.ErrnoException)?.code === 'EPERM') {
+      return false;
+    }
+    throw err;
+  }
+}
+
 test('config.ts & bevyProxy.ts enforce path containment, slug sanitization, and loopback SSRF defense', async () => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-sec-cfg-'));
   try {
@@ -202,7 +226,7 @@ test('config.ts & bevyProxy.ts enforce path containment, slug sanitization, and 
       project: 'p-symlink',
       dataDir: 'linked-data',
     });
-    fs.symlinkSync(outsideDir, path.join(symlinkData, 'linked-data'), 'dir');
+    fs.symlinkSync(outsideDir, path.join(symlinkData, 'linked-data'), DIR_SYMLINK_TYPE);
     assert.throws(() => loadStudioContextForDir(symlinkData), /Symlink escape denied/i);
 
     const slugTraversal = makeProject('p-slug', {
@@ -246,30 +270,33 @@ test('symlink containment blocks escapes in gameData, simulations, perf, and res
     );
     const ctx = loadStudioContextForDir(gameDir);
 
-    // 1. gameData symlink read & write
-    fs.symlinkSync(outsideFile, path.join(ctx.dataDir, 'leak.json'));
-    await assert.rejects(() => readTuningFile(ctx, 'leak.json'), /Symlink escape denied/i);
-    await assert.rejects(
-      () => writeTuningFile(ctx, { path: 'leak.json', mode: 'raw', rawText: '{"pwn":1}' }),
-      /Symlink/i
-    );
+    // 1. gameData symlink read & write (file symlinks require elevation/Developer Mode on Windows)
+    if (tryFileSymlink(outsideFile, path.join(ctx.dataDir, 'leak.json'))) {
+      await assert.rejects(() => readTuningFile(ctx, 'leak.json'), /Symlink escape denied/i);
+      await assert.rejects(
+        () => writeTuningFile(ctx, { path: 'leak.json', mode: 'raw', rawText: '{"pwn":1}' }),
+        /Symlink/i
+      );
+    }
 
     // 2. simulations symlink read & delete
-    fs.symlinkSync(outsideFile, path.join(ctx.gameDir, 'docs', 'simulations', 'leak.json'));
-    assert.throws(() => readSimulationRun(ctx, 'leak.json'), /Symlink/i);
-    assert.throws(() => deleteSimulationRun(ctx, 'leak.json'), /Symlink/i);
-    assert.equal(fs.existsSync(outsideFile), true);
+    if (tryFileSymlink(outsideFile, path.join(ctx.gameDir, 'docs', 'simulations', 'leak.json'))) {
+      assert.throws(() => readSimulationRun(ctx, 'leak.json'), /Symlink/i);
+      assert.throws(() => deleteSimulationRun(ctx, 'leak.json'), /Symlink/i);
+      assert.equal(fs.existsSync(outsideFile), true);
+    }
 
     // 3. perf symlink read & delete
-    fs.symlinkSync(outsideFile, path.join(ctx.gameDir, 'docs', 'perf', 'leak.json'));
-    assert.throws(() => readPerfRun(ctx, 'leak.json'), /Symlink/i);
-    assert.throws(() => deletePerfRun(ctx, 'leak.json'), /Symlink/i);
-    assert.equal(fs.existsSync(outsideFile), true);
+    if (tryFileSymlink(outsideFile, path.join(ctx.gameDir, 'docs', 'perf', 'leak.json'))) {
+      assert.throws(() => readPerfRun(ctx, 'leak.json'), /Symlink/i);
+      assert.throws(() => deletePerfRun(ctx, 'leak.json'), /Symlink/i);
+      assert.equal(fs.existsSync(outsideFile), true);
+    }
 
     // 4. resolveContainedPath blocks creating files inside a symlinked ancestor directory
     const outsideSub = path.join(tmpRoot, 'outside-sub');
     fs.mkdirSync(outsideSub, { recursive: true });
-    fs.symlinkSync(outsideSub, path.join(ctx.assetsDir, 'linked-sub'), 'dir');
+    fs.symlinkSync(outsideSub, path.join(ctx.assetsDir, 'linked-sub'), DIR_SYMLINK_TYPE);
     assert.throws(
       () =>
         resolveContainedPath(ctx.assetsDir, 'linked-sub/new-file.png', {
@@ -304,7 +331,7 @@ test('sidecar HTTP, SSE, /api/files SVG CSP, and /mcp enforce Host, Origin, CSRF
     '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
     'utf-8'
   );
-  fs.symlinkSync(outsideDir, path.join(gameDir, 'assets', 'escape_dir'), 'dir');
+  fs.symlinkSync(outsideDir, path.join(gameDir, 'assets', 'escape_dir'), DIR_SYMLINK_TYPE);
 
   const apiPort = await getFreePort();
   let sidecar: ChildProcess | null = null;

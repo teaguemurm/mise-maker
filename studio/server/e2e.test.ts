@@ -97,7 +97,20 @@ test('Tier 1 E2E: spawned sidecar + SSE + Streamable HTTP /mcp + stdio mcp.ts + 
   const hexDir = path.join(tmpRoot, 'hexbound');
   const hopDir = path.join(tmpRoot, 'cinder-hop');
   fs.mkdirSync(cacheDir, { recursive: true });
-  const skipDirs = new Set(['node_modules', 'dist', 'bin', 'obj', 'target', '.vite']);
+  const skipDirs = new Set([
+    'node_modules',
+    'dist',
+    'bin',
+    'obj',
+    'Obj',
+    'Library',
+    'Temp',
+    'Logs',
+    'UserSettings',
+    '.utmp',
+    'target',
+    '.vite',
+  ]);
   const copyClean = (srcDir: string, dstDir: string) => {
     fs.cpSync(srcDir, dstDir, {
       recursive: true,
@@ -107,7 +120,13 @@ test('Tier 1 E2E: spawned sidecar + SSE + Streamable HTTP /mcp + stdio mcp.ts + 
       },
     });
     const nm = path.join(srcDir, 'node_modules');
-    if (fs.existsSync(nm)) fs.symlinkSync(nm, path.join(dstDir, 'node_modules'), 'dir');
+    if (fs.existsSync(nm)) {
+      fs.symlinkSync(
+        nm,
+        path.join(dstDir, 'node_modules'),
+        process.platform === 'win32' ? 'junction' : 'dir'
+      );
+    }
   };
   copyClean(path.join(TOOL_ROOT, 'examples', 'hexbound'), hexDir);
   copyClean(path.join(TOOL_ROOT, 'examples', 'cinder-hop'), hopDir);
