@@ -19,6 +19,7 @@ import type {
   RemoveProjectResponse,
   ResetDemoResponse,
   StudioConfig,
+  TabNavigationFilter,
   TabNavigationTarget,
 } from './shared/types.ts';
 import { resolveActiveTabs } from './tabs/registry.ts';
@@ -56,6 +57,7 @@ interface StudioWorkspaceProps {
   onRequestResetDemo: (project: ProjectSummary) => void;
   updateCaptureConfig: (patch: Partial<CaptureHotkeyConfig>) => Promise<void>;
   updateTabsConfig: (tabs: string[]) => Promise<void>;
+  updateAssetsIgnoreConfig: (patterns: string[]) => Promise<{ assetsTotal?: number; ignoredAssets?: number }>;
 }
 
 const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
@@ -72,6 +74,7 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   onRequestResetDemo,
   updateCaptureConfig,
   updateTabsConfig,
+  updateAssetsIgnoreConfig,
 }) => {
   const [activeTabId, setActiveTabId] = useState('home');
   const [navigationTarget, setNavigationTarget] = useState<TabNavigationTarget | null>(null);
@@ -166,16 +169,21 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
 
   useHotkeys(globalHotkeys, !hotkeysOpen && !modalOpen);
 
-  const handleNavigate = useCallback((tabId: string, targetKey?: string) => {
-    setActiveTabId(tabId);
-    if (targetKey && targetKey.trim()) {
-      setNavigationTarget((prev) => ({
-        tabId,
-        key: targetKey.trim(),
-        nonce: (prev?.nonce ?? 0) + 1,
-      }));
-    }
-  }, []);
+  const handleNavigate = useCallback(
+    (tabId: string, targetKey?: string, opts?: { filter?: TabNavigationFilter }) => {
+      setActiveTabId(tabId);
+      const cleanKey = targetKey?.trim() || '';
+      if (cleanKey || opts?.filter) {
+        setNavigationTarget((prev) => ({
+          tabId,
+          key: cleanKey,
+          ...(opts?.filter ? { filter: opts.filter } : {}),
+          nonce: (prev?.nonce ?? 0) + 1,
+        }));
+      }
+    },
+    []
+  );
 
   const ActiveComponent = activeTab.Component;
 
@@ -191,6 +199,8 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           badgeBreakdown: ledgerApi.getTabBadgeBreakdown(t.id),
           isSettings: t.isSettings,
           tier: t.tier,
+          hasError: t.hasError,
+          errorMessage: t.errorMessage,
         }))}
         activeTabId={activeTab.id}
         onSelectTab={setActiveTabId}
@@ -270,6 +280,7 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 runAction={runAction}
                 updateCaptureConfig={updateCaptureConfig}
                 updateTabsConfig={updateTabsConfig}
+                updateAssetsIgnoreConfig={updateAssetsIgnoreConfig}
                 onSelectTab={setActiveTabId}
                 onNavigate={handleNavigate}
                 navigationTarget={navigationTarget}
@@ -513,6 +524,35 @@ export const App: React.FC = () => {
     else if (data.tabs) setConfig((prev) => (prev ? { ...prev, tabs: data.tabs! } : prev));
   }, []);
 
+  const updateAssetsIgnoreConfig = useCallback(async (patterns: string[]) => {
+    const resp = await fetch('/api/config/assets-ignore', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ assetsIgnore: patterns }),
+    });
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => resp.statusText);
+      throw new Error(errText || `HTTP ${resp.status}`);
+    }
+    const data = (await resp.json()) as {
+      config?: StudioConfig;
+      assetsIgnore?: string[];
+      counts?: { assetsTotal?: number; ignoredAssets?: number };
+    };
+    if (data.config) setConfig(data.config);
+    else if (data.assetsIgnore) {
+      setConfig((prev) =>
+        prev
+          ? {
+              ...prev,
+              assetsIgnore: data.assetsIgnore!.length > 0 ? data.assetsIgnore : undefined,
+            }
+          : prev
+      );
+    }
+    return data.counts || {};
+  }, []);
+
   const handleSwitchProject = useCallback(
     async (gameDir: string) => {
       configSyncAbortRef.current?.abort();
@@ -628,6 +668,7 @@ export const App: React.FC = () => {
           }}
           updateCaptureConfig={updateCaptureConfig}
           updateTabsConfig={updateTabsConfig}
+          updateAssetsIgnoreConfig={updateAssetsIgnoreConfig}
         />
       ) : newGameOpen ? (
         <Suspense fallback={null}>

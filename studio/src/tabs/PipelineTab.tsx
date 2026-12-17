@@ -53,7 +53,9 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
   toolRoot,
   runAction,
   updateTabsConfig,
+  updateAssetsIgnoreConfig,
   onSelectTab,
+  navigationTarget,
 }) => {
   const [section, setSection] = useState<PipelineSection>('workspace');
   const { theme, setTheme } = useTheme();
@@ -83,6 +85,33 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
   const [projectInfo, setProjectInfo] = useState<ProjectInfoPayload | null>(null);
   const [projectInfoLoading, setProjectInfoLoading] = useState(false);
   const [projectInfoError, setProjectInfoError] = useState<string | null>(null);
+  const [ignoreDraft, setIgnoreDraft] = useState('');
+  const [ignoreBusy, setIgnoreBusy] = useState(false);
+  const [ignoreMsg, setIgnoreMsg] = useState('');
+
+  useEffect(() => {
+    if (navigationTarget?.tabId === 'pipeline' && navigationTarget.key === 'assets-ignore') {
+      setSection('info');
+    }
+  }, [navigationTarget]);
+
+  const handleSaveAssetsIgnore = async (nextPatterns: string[]) => {
+    if (!updateAssetsIgnoreConfig) return;
+    setIgnoreBusy(true);
+    setIgnoreMsg('');
+    try {
+      const counts = await updateAssetsIgnoreConfig(nextPatterns);
+      await ledgerApi.refresh();
+      await loadProjectInfo();
+      const tracked = counts.assetsTotal ?? ledgerApi.items.length;
+      const ignored = counts.ignoredAssets ?? 0;
+      setIgnoreMsg(`Saved · ${tracked.toLocaleString()} tracked, ${ignored.toLocaleString()} ignored`);
+    } catch (err) {
+      setIgnoreMsg(err instanceof Error ? err.message : 'Failed to save assetsIgnore');
+    } finally {
+      setIgnoreBusy(false);
+    }
+  };
 
   const loadProjectInfo = async () => {
     setProjectInfoLoading(true);
@@ -1316,6 +1345,106 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
                       </div>
                     ))}
                   </div>
+                )}
+              </section>
+
+              {/* 1.5 Asset Scan Exclusions (studio.config.json -> assetsIgnore) */}
+              <section
+                data-testid="project-info-assets-ignore-card"
+                style={{
+                  padding: 16,
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-panel)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 12,
+                }}
+              >
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+                  <div>
+                    <span className="section-heading">Asset Scan Exclusions</span>
+                    <div style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 2 }}>
+                      Exclude raw vendor packs or intermediates inside <span className="mono">{config.assetsDir}/</span> via{' '}
+                      <span className="mono">studio.config.json → assetsIgnore</span>.
+                    </div>
+                  </div>
+                  <span className="num" style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
+                    {ledgerApi.items.length.toLocaleString()} tracked
+                  </span>
+                </div>
+
+                <div style={{ borderTop: '1px solid var(--border-subtle)' }}>
+                  {(config.assetsIgnore || []).length === 0 ? (
+                    <div style={{ padding: '10px 0', fontSize: 12, color: 'var(--text-muted)' }}>
+                      No exclusion patterns configured. All visual, audio, and 3D files under{' '}
+                      <span className="mono">{config.assetsDir}/</span> are tracked.
+                    </div>
+                  ) : (
+                    (config.assetsIgnore || []).map((pat) => (
+                      <div
+                        key={pat}
+                        data-testid={`assets-ignore-row-${pat}`}
+                        className="home-row"
+                        style={{
+                          padding: '7px 0',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                        }}
+                      >
+                        <span className="mono" style={{ fontSize: 12, color: 'var(--text-primary)' }}>
+                          {pat}
+                        </span>
+                        <button
+                          type="button"
+                          className="ghost"
+                          disabled={ignoreBusy}
+                          onClick={() =>
+                            void handleSaveAssetsIgnore((config.assetsIgnore || []).filter((p) => p !== pat))
+                          }
+                          style={{ height: 24, padding: '0 8px', fontSize: 11.5, color: 'var(--text-tertiary)' }}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const cleaned = ignoreDraft.trim();
+                    if (!cleaned || ignoreBusy) return;
+                    setIgnoreDraft('');
+                    void handleSaveAssetsIgnore([...(config.assetsIgnore || []), cleaned]);
+                  }}
+                  style={{ display: 'flex', alignItems: 'center', gap: 8 }}
+                >
+                  <input
+                    type="text"
+                    data-testid="assets-ignore-input"
+                    value={ignoreDraft}
+                    onChange={(e) => setIgnoreDraft(e.target.value)}
+                    placeholder="e.g. polygon_* or raw_packs/**"
+                    className="mono"
+                    style={{ flex: 1, fontSize: 12, height: 30, padding: '0 10px' }}
+                  />
+                  <button
+                    type="submit"
+                    data-testid="assets-ignore-add-btn"
+                    className="primary"
+                    disabled={ignoreBusy || !ignoreDraft.trim()}
+                    style={{ height: 30, padding: '0 12px', fontSize: 12 }}
+                  >
+                    {ignoreBusy ? 'Scanning…' : 'Add & Rescan'}
+                  </button>
+                </form>
+
+                {ignoreMsg && (
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{ignoreMsg}</div>
                 )}
               </section>
 

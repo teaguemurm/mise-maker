@@ -52,6 +52,7 @@ import type { GameProcessManager } from './gameProcess.ts';
 import {
   type AssetGroupSummaryItem,
   buildOpenReviewQueue,
+  ensureFreshAssetsCache,
   listAssetGroups,
   type LedgerStateCache,
   type ManageAssetGroupsPayload,
@@ -426,7 +427,7 @@ export class InProcessSidecarBackend implements McpBackend {
     }
 
     const cache = this.h.getCache();
-    cache.ledger = readLedgerSync(ctx.ledgerPath);
+    await ensureFreshAssetsCache(ctx, cache);
     const shouldProbeBevy = ctx.config.engine === 'bevy' || Boolean(ctx.config.bevyRemoteUrl);
     const [changes, customRes, bevyResp] = await Promise.all([
       getChangesSummary(ctx, cache),
@@ -476,9 +477,9 @@ export class InProcessSidecarBackend implements McpBackend {
 
   async getOpenReviewQueue(section = 'all', opts: { includeReReview?: boolean } = {}): Promise<OpenReviewQueueResult> {
     const ctx = this.requireCtx();
-    const ledger = readLedgerSync(ctx.ledgerPath);
-    this.h.getCache().ledger = ledger;
-    return buildOpenReviewQueue(ledger, section, opts);
+    const cache = this.h.getCache();
+    await ensureFreshAssetsCache(ctx, cache);
+    return buildOpenReviewQueue(cache.ledger, section, opts);
   }
 
   async listCaptures(): Promise<CaptureGalleryItem[]> {
@@ -535,11 +536,7 @@ export class InProcessSidecarBackend implements McpBackend {
   async listAssetsAndGroups(filters?: ListAssetsFilters): Promise<ListAssetsAndGroupsResult> {
     const ctx = this.requireCtx();
     const cache = this.h.getCache();
-    if (cache.items.length === 0) {
-      const scanned = scanAssetsNode(ctx);
-      cache.ledger = scanned.ledger;
-      cache.items = scanned.items;
-    }
+    await ensureFreshAssetsCache(ctx, cache);
     return filterAndSortAssetItems(cache.items, filters);
   }
 

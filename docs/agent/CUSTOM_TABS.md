@@ -49,10 +49,11 @@ import {
 - `save(nextData?)`: writes atomically via `PUT /api/data/file`
 - `reload()`: reloads from disk
 
-### `useCustomReview(tabId, ctx.ledgerApi)`
+### `useCustomReview(tabId, ledgerApi?)`
 - `reviews`: `Record<string, { status, tags, note, updated_at }>` persisted under `docs/review_ledger.json` → `custom_reviews[tabId]`
 - `getReview(key)`: returns existing review or an empty default
 - `setVerdict(key, { status?, tags?, note? })`: persists immediately via `POST /api/ledger/custom`
+- **Context-Injected Ledger:** Inside any custom tab, `ledgerApi` is automatically supplied via React Context, so both `useCustomReview(tabMeta.id)` and `useCustomReview(tabMeta.id, ctx.ledgerApi)` work identically.
 - **Automatic Prompt Integration:** Any item marked `edit`, `redo`, or containing a note automatically shows a badge count on your custom tab **and** appears in **Copy Review Prompt** under `### Custom Tab Feedback: <tabId>`!
 
 ### Styling Tokens (CSS Variables)

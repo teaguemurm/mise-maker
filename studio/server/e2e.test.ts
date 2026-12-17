@@ -656,6 +656,75 @@ test('Tier 1 E2E: spawned sidecar + SSE + Streamable HTTP /mcp + stdio mcp.ts + 
       await fetch(`${baseUrl}/api/bevy/status`)
     ).json()) as { connected: boolean };
     assert.equal(statusAfterStop.connected, false, 'POST /api/game/stop must clear liveBridgeState immediately');
+
+    // Live assets/ watcher + assetsIgnore: drop new asset & vendor pack on disk without calling /api/ledger/rescan
+    const liveDropPath = path.join(hopDir, 'assets', 'sprites', 'live_watcher_drop.png');
+    const vendorDropPath = path.join(hopDir, 'assets', 'polygon_vendor_raw', 'crate.png');
+    fs.mkdirSync(path.dirname(liveDropPath), { recursive: true });
+    fs.mkdirSync(path.dirname(vendorDropPath), { recursive: true });
+    const pngBytes1 = Buffer.from(TINY_PNG_BASE64, 'base64');
+    fs.writeFileSync(liveDropPath, pngBytes1);
+    fs.writeFileSync(vendorDropPath, pngBytes1);
+
+    const delayMs = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    let sawLiveDrop = false;
+    for (let i = 0; i < 30; i++) {
+      await delayMs(150);
+      const led = (await (await fetch(`${baseUrl}/api/ledger`)).json()) as {
+        items: Array<{ key: string; status: string }>;
+      };
+      if (led.items.some((it) => it.key === 'assets/sprites/live_watcher_drop.png')) {
+        sawLiveDrop = true;
+        break;
+      }
+    }
+    assert.equal(sawLiveDrop, true, 'expected live assets/ watcher to detect newly added asset without manual rescan');
+
+    // Approve the new asset, modify its bytes externally, and verify it auto-transitions to re-review
+    const approveResp = await fetch(`${baseUrl}/api/ledger/verdict`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: 'assets/sprites/live_watcher_drop.png', status: 'approved' }),
+    });
+    assert.equal(approveResp.status, 200);
+    fs.writeFileSync(liveDropPath, Buffer.concat([pngBytes1, Buffer.from([0x00, 0x01, 0x02])]));
+
+    let flippedToReReview = false;
+    for (let i = 0; i < 30; i++) {
+      await delayMs(150);
+      const led = (await (await fetch(`${baseUrl}/api/ledger`)).json()) as {
+        items: Array<{ key: string; status: string }>;
+      };
+      const found = led.items.find((it) => it.key === 'assets/sprites/live_watcher_drop.png');
+      if (found?.status === 're-review') {
+        flippedToReReview = true;
+        break;
+      }
+    }
+    assert.equal(flippedToReReview, true, 'expected modified approved asset to auto-flip to re-review via live watcher');
+
+    // Configure assetsIgnore via PUT /api/config/assets-ignore -> excludes vendor pack and reports ignoredAssets
+    const ignoreResp = await fetch(`${baseUrl}/api/config/assets-ignore`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ assetsIgnore: ['polygon_*'] }),
+    });
+    assert.equal(ignoreResp.status, 200);
+    const ignoreJson = (await ignoreResp.json()) as {
+      assetsIgnore: string[];
+      counts: { ignoredAssets: number };
+    };
+    assert.deepEqual(ignoreJson.assetsIgnore, ['polygon_*']);
+    assert.ok(ignoreJson.counts.ignoredAssets >= 1, 'expected ignoredAssets >= 1');
+
+    const ledAfterIgnore = (await (await fetch(`${baseUrl}/api/ledger`)).json()) as {
+      items: Array<{ key: string }>;
+    };
+    assert.equal(
+      ledAfterIgnore.items.some((it) => it.key === 'assets/polygon_vendor_raw/crate.png'),
+      false,
+      'ignored vendor pack file must be excluded from active asset items'
+    );
   } finally {
     sseCustom?.close();
     sseCaptures?.close();

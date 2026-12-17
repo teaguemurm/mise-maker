@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useProjectOverview } from '../design/useProjectOverview.ts';
 import type { InboxItem } from '../shared/reviewQueue.ts';
-import type { ProjectActivityEvent } from '../shared/types.ts';
+import type { ProjectActivityEvent, TabNavigationFilter } from '../shared/types.ts';
 import { resolveActiveTabs, type StudioTabContext } from './registry.ts';
 
 type ActivityFilter = 'all' | 'agent' | 'files' | 'checks';
@@ -67,16 +67,19 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>('all');
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [copiedErrorTabId, setCopiedErrorTabId] = useState<string | null>(null);
   const [enablingLab, setEnablingLab] = useState<string | null>(null);
+  const [expandedChangeGroups, setExpandedChangeGroups] = useState<Record<string, boolean>>({});
+  const [showAllInGroup, setShowAllInGroup] = useState<Record<string, boolean>>({});
 
   const { overview, refresh, markSeen } = useProjectOverview({
     ledgerStamp: ledgerApi.ledger.updated_at,
     mcpRequests: mcpStatusApi?.status?.totalRequests,
   });
 
-  const navigate = (tabId: string, targetKey?: string) => {
+  const navigate = (tabId: string, targetKey?: string, opts?: { filter?: TabNavigationFilter }) => {
     if (onNavigate) {
-      onNavigate(tabId, targetKey);
+      onNavigate(tabId, targetKey, opts);
     } else {
       onSelectTab(tabId);
     }
@@ -92,13 +95,37 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
     return resolved.filter((t) => t.id !== 'home' && !t.isSettings);
   }, [config, customTabsApi?.tabs]);
 
-  // Group modified git files by destination Studio workspace
+  // Broken custom tabs (compile or runtime errors) surfaced cleanly on Home
+  const brokenCustomTabs = useMemo(
+    () =>
+      (customTabsApi?.manifests || []).filter((m) =>
+        Boolean(m.compileError || m.runtimeError?.message)
+      ),
+    [customTabsApi?.manifests]
+  );
+
+  // Group modified git files by destination Studio workspace with quiet delta counts
   const changeGroups = useMemo(() => {
     const files = overview?.changes.files || [];
     const byGroup = new Map<
       string,
-      { key: string; tabId?: string; label: string; files: typeof files }
+      {
+        key: string;
+        tabId?: string;
+        label: string;
+        files: typeof files;
+        added: number;
+        modified: number;
+        deleted: number;
+        reVerifyCount: number;
+        hasError: boolean;
+      }
     >();
+    const reVerifyAssets = new Set(
+      inbox.reVerify.filter((it) => it.section === 'assets').map((it) => it.key)
+    );
+    const brokenIds = new Set(brokenCustomTabs.map((t) => t.id));
+
     for (const f of files) {
       const tabId = f.tabId;
       const key = tabId || (f.bucket === 'code' ? '__code__' : '__other__');
@@ -106,12 +133,74 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
       const label =
         (tabId && (TAB_LABELS[tabId] || customMatch?.label || tabId)) ||
         (f.bucket === 'code' ? 'Game code' : f.bucket === 'docs' ? 'Docs' : 'Project files');
-      const existing = byGroup.get(key) || { key, tabId, label, files: [] };
+      const existing = byGroup.get(key) || {
+        key,
+        tabId,
+        label,
+        files: [],
+        added: 0,
+        modified: 0,
+        deleted: 0,
+        reVerifyCount: 0,
+        hasError: Boolean(tabId && brokenIds.has(tabId)),
+      };
       existing.files.push(f);
+      if (f.status === '??' || f.status === 'A') existing.added += 1;
+      else if (f.status === 'D') existing.deleted += 1;
+      else existing.modified += 1;
+      if (tabId === 'assets' && f.targetKey && reVerifyAssets.has(`assets/${f.targetKey}`)) {
+        existing.reVerifyCount += 1;
+      }
       byGroup.set(key, existing);
     }
     return Array.from(byGroup.values());
-  }, [overview?.changes.files, customTabsApi?.tabs]);
+  }, [overview?.changes.files, customTabsApi?.tabs, inbox.reVerify, brokenCustomTabs]);
+
+  const totalWaveDeltas = useMemo(() => {
+    let added = 0;
+    let modified = 0;
+    let deleted = 0;
+    for (const g of changeGroups) {
+      added += g.added;
+      modified += g.modified;
+      deleted += g.deleted;
+    }
+    return { added, modified, deleted };
+  }, [changeGroups]);
+
+  const formatDeltaSummary = (d: { added: number; modified: number; deleted: number }) => {
+    const parts: string[] = [];
+    if (d.added > 0) parts.push(`${d.added} new`);
+    if (d.modified > 0) parts.push(`${d.modified} modified`);
+    if (d.deleted > 0) parts.push(`${d.deleted} deleted`);
+    return parts.join(', ');
+  };
+
+  const handleCopyTabError = async (tab: (typeof brokenCustomTabs)[number]) => {
+    const kind = tab.compileError ? 'compile' : 'runtime';
+    const message = tab.compileError || tab.runtimeError?.message || 'Unknown error';
+    const prompt = [
+      `Please fix the ${kind} error in my custom Mise Maker tab \`${tab.file}\` (tab id: \`${tab.id}\`):`,
+      '',
+      '```',
+      message,
+      '```',
+      '',
+      'Keep imports restricted to `react` and `@mise-maker/sdk` (see `docs/agent/CUSTOM_TABS.md`).',
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(prompt);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = prompt;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    setCopiedErrorTabId(tab.id);
+    window.setTimeout(() => setCopiedErrorTabId((cur) => (cur === tab.id ? null : cur)), 1800);
+  };
 
   // Group open-for-agent summary text by section label
   const openForAgentSummary = useMemo(() => {
@@ -139,6 +228,7 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
   const assetsTotal = overview?.counts.assetsTotal ?? ledgerApi.items.length;
   const assetsApproved =
     overview?.counts.assetsApproved ?? ledgerApi.items.filter((i) => i.status === 'approved').length;
+  const ignoredAssets = overview?.counts.ignoredAssets ?? 0;
   const reVerifyCount = inbox.counts.reVerify;
   const openAgentCount = inbox.counts.forAgent;
   const gateDenominator = Math.max(1, assetsTotal + Math.max(0, reVerifyCount + openAgentCount - (assetsTotal - assetsApproved)));
@@ -191,18 +281,21 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
       return noteCount > 0 ? `${noteCount} notes in delivery log` : 'Queue & delivery log';
     }
     if (tabId === 'assets') {
-      return assetsTotal > 0 ? `${assetsApproved} of ${assetsTotal} approved` : 'No assets scanned yet';
+      const grp = changeGroups.find((g) => g.tabId === 'assets');
+      if (assetsTotal === 0) return 'No assets scanned yet';
+      if (grp && grp.added > 0) return `${assetsApproved} of ${assetsTotal} approved · ${grp.added} new`;
+      return `${assetsApproved} of ${assetsTotal} approved`;
     }
     if (tabId === 'levels') {
       const n = overview?.counts.scenes ?? 0;
-      const mod = changeGroups.find((g) => g.tabId === 'levels')?.files.length || 0;
-      if (mod > 0) return `${mod} ${mod === 1 ? 'scene' : 'scenes'} modified`;
+      const grp = changeGroups.find((g) => g.tabId === 'levels');
+      if (grp) return formatDeltaSummary(grp) || `${grp.files.length} changed`;
       return n > 0 ? `${n} ${n === 1 ? 'scene' : 'scenes'}` : 'Scene editor';
     }
     if (tabId === 'tuning') {
       const n = overview?.counts.dataFiles ?? 0;
-      const mod = changeGroups.find((g) => g.tabId === 'tuning')?.files.length || 0;
-      if (mod > 0) return `${mod} data ${mod === 1 ? 'file' : 'files'} modified`;
+      const grp = changeGroups.find((g) => g.tabId === 'tuning');
+      if (grp) return formatDeltaSummary(grp) || `${grp.files.length} changed`;
       return n > 0 ? `${n} data ${n === 1 ? 'file' : 'files'}` : 'Data inspector';
     }
     if (tabId === 'captures') {
@@ -310,7 +403,27 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                 fontSize: 12,
               }}
             >
-              <span className="section-heading">Review status</span>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+                <span className="section-heading">Review status</span>
+                {ignoredAssets > 0 && (
+                  <button
+                    type="button"
+                    data-testid="home-ignored-assets-btn"
+                    onClick={() => navigate('pipeline', 'assets-ignore')}
+                    title="Excluded by studio.config.json assetsIgnore — click to manage in Settings"
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      padding: 0,
+                      fontSize: 12,
+                      color: 'var(--text-muted)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {ignoredAssets.toLocaleString()} ignored
+                  </button>
+                )}
+              </div>
               <div className="num" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
                 <span style={{ color: 'var(--status-approved)' }}>{assetsApproved} approved</span>
                 <span
@@ -348,6 +461,69 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
             </div>
           </div>
         </header>
+
+        {/* Quiet Custom Tab Error Callout (only shown when a custom tab fails to compile or render) */}
+        {brokenCustomTabs.length > 0 && (
+          <section data-testid="home-custom-tab-errors" className="home-tab-error-callout">
+            {brokenCustomTabs.map((tab) => {
+              const firstLine = (tab.compileError || tab.runtimeError?.message || 'Unknown error').split('\n')[0];
+              return (
+                <div
+                  key={tab.id}
+                  data-testid={`home-custom-tab-error-${tab.id}`}
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ minWidth: 0, flex: '1 1 280px' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 8 }}>
+                      <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+                        {tab.label} {tab.compileError ? 'failed to compile' : 'failed to render'}
+                      </span>
+                      <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        {tab.file}
+                      </span>
+                    </div>
+                    <p
+                      style={{
+                        margin: '2px 0 0',
+                        fontSize: 12,
+                        color: 'var(--text-tertiary)',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        maxWidth: '72ch',
+                      }}
+                    >
+                      {firstLine}
+                    </p>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="ghost"
+                      onClick={() => void handleCopyTabError(tab)}
+                      style={{ height: 26, padding: '0 8px', fontSize: 12 }}
+                    >
+                      {copiedErrorTabId === tab.id ? 'Copied' : 'Copy error'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate(tab.id)}
+                      style={{ height: 26, padding: '0 10px', fontSize: 12 }}
+                    >
+                      Inspect
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+        )}
 
         <div className="home-feed-grid">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 32, minWidth: 0 }}>
@@ -673,7 +849,7 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
               </div>
             </section>
 
-            {/* 3. Changed Files by Workspace & Recent Commits */}
+            {/* 3. Working Tree Changes & Recent Commits */}
             <section data-testid="home-changes-section" style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
               <div>
                 <div
@@ -686,9 +862,13 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                     borderBottom: '1px solid var(--border-subtle)',
                   }}
                 >
-                  <span className="section-heading">Changed files by workspace</span>
+                  <span className="section-heading">Working tree changes</span>
                   <span className="num" style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
-                    {totalFilesModified === 0 ? 'Clean' : `${totalFilesModified} modified`}
+                    {totalFilesModified === 0
+                      ? 'Clean'
+                      : `${totalFilesModified} ${totalFilesModified === 1 ? 'file' : 'files'}${
+                          formatDeltaSummary(totalWaveDeltas) ? ` · ${formatDeltaSummary(totalWaveDeltas)}` : ''
+                        }`}
                   </span>
                 </div>
 
@@ -698,59 +878,167 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                   </div>
                 ) : (
                   <div>
-                    {changeGroups.map((group) => (
-                      <div
-                        key={group.key}
-                        className="home-row"
-                        style={{ padding: '10px 0', display: 'flex', flexDirection: 'column', gap: 8 }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                          <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
-                            {group.label}{' '}
-                            <span className="num" style={{ fontWeight: 400, color: 'var(--text-tertiary)', marginLeft: 4 }}>
-                              {group.files.length}
-                            </span>
-                          </span>
-                          {group.tabId && (
+                    {changeGroups.map((group) => {
+                      const isExpanded =
+                        expandedChangeGroups[group.key] !== undefined
+                          ? expandedChangeGroups[group.key]
+                          : group.files.length <= 6;
+                      const showingAll = Boolean(showAllInGroup[group.key]);
+                      const visibleFiles = showingAll ? group.files : group.files.slice(0, 24);
+                      const supportsGitFilter =
+                        group.tabId === 'assets' || group.tabId === 'tuning' || group.tabId === 'levels';
+                      const ctaLabel =
+                        group.tabId === 'assets'
+                          ? 'Review changed →'
+                          : group.tabId === 'levels'
+                            ? 'Inspect scenes →'
+                            : group.tabId === 'tuning'
+                              ? 'Filter changed →'
+                              : 'Open →';
+
+                      return (
+                        <div
+                          key={group.key}
+                          data-testid={`home-change-group-${group.key}`}
+                          className="home-row"
+                          style={{ padding: '10px 0', display: 'flex', flexDirection: 'column', gap: 6 }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                             <button
                               type="button"
-                              className="ghost"
-                              onClick={() => navigate(group.tabId!)}
-                              style={{ height: 24, padding: '0 6px', fontSize: 12 }}
-                            >
-                              Open
-                            </button>
-                          )}
-                        </div>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                          {group.files.slice(0, 12).map((f) => (
-                            <button
-                              key={`${f.status}-${f.path}`}
-                              type="button"
-                              className="home-file-chip mono"
-                              disabled={!f.tabId}
-                              onClick={() => f.tabId && navigate(f.tabId, f.targetKey)}
-                              title={f.path}
+                              onClick={() =>
+                                setExpandedChangeGroups((prev) => ({
+                                  ...prev,
+                                  [group.key]: !isExpanded,
+                                }))
+                              }
+                              style={{
+                                display: 'flex',
+                                alignItems: 'baseline',
+                                gap: 8,
+                                minWidth: 0,
+                                background: 'transparent',
+                                border: 'none',
+                                padding: 0,
+                                cursor: 'pointer',
+                                textAlign: 'left',
+                                flexWrap: 'wrap',
+                              }}
                             >
                               <span
-                                style={{
-                                  fontWeight: 600,
-                                  color: f.status === 'A' || f.status === '??' ? 'var(--status-approved)' : 'var(--accent-text)',
-                                }}
+                                aria-hidden="true"
+                                style={{ fontSize: 11, color: 'var(--text-muted)', width: 12, flexShrink: 0 }}
                               >
-                                {f.status}
+                                {isExpanded ? '▾' : '▸'}
                               </span>
-                              <span>{f.targetKey || f.path}</span>
+                              <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+                                {group.label}
+                              </span>
+                              <span className="num" style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
+                                {formatDeltaSummary(group) || `${group.files.length} changed`}
+                              </span>
+                              {group.reVerifyCount > 0 && (
+                                <span className="num" style={{ fontSize: 12, fontWeight: 500, color: 'var(--accent-cyan)' }}>
+                                  · {group.reVerifyCount} to verify
+                                </span>
+                              )}
+                              {group.hasError && (
+                                <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--status-redo)' }}>
+                                  · error
+                                </span>
+                              )}
                             </button>
-                          ))}
-                          {group.files.length > 12 && (
-                            <span style={{ fontSize: 12, color: 'var(--text-muted)', alignSelf: 'center' }}>
-                              +{group.files.length - 12} more
-                            </span>
+                            {group.tabId && (
+                              <button
+                                type="button"
+                                data-testid={`home-change-open-${group.key}`}
+                                className="ghost"
+                                onClick={() =>
+                                  navigate(
+                                    group.tabId!,
+                                    undefined,
+                                    supportsGitFilter ? { filter: 'git_changed' } : undefined
+                                  )
+                                }
+                                style={{ height: 24, padding: '0 6px', fontSize: 12, flexShrink: 0 }}
+                              >
+                                {ctaLabel}
+                              </button>
+                            )}
+                          </div>
+
+                          {isExpanded && (
+                            <div style={{ paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                              {visibleFiles.map((f) => {
+                                const isNew = f.status === 'A' || f.status === '??';
+                                const isDel = f.status === 'D';
+                                const glyph = isNew ? '+' : isDel ? '−' : '~';
+                                const glyphColor = isNew
+                                  ? 'var(--status-approved)'
+                                  : isDel
+                                    ? 'var(--status-redo)'
+                                    : 'var(--accent-text)';
+                                return (
+                                  <button
+                                    key={`${f.status}-${f.path}`}
+                                    type="button"
+                                    className="home-file-row"
+                                    disabled={!f.tabId}
+                                    onClick={() => f.tabId && navigate(f.tabId, f.targetKey)}
+                                    title={f.path}
+                                  >
+                                    <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                                      <span
+                                        className="mono"
+                                        style={{
+                                          fontSize: 11.5,
+                                          fontWeight: 600,
+                                          color: glyphColor,
+                                          width: 12,
+                                          textAlign: 'center',
+                                          flexShrink: 0,
+                                        }}
+                                      >
+                                        {glyph}
+                                      </span>
+                                      <span
+                                        className="mono"
+                                        style={{
+                                          overflow: 'hidden',
+                                          textOverflow: 'ellipsis',
+                                          whiteSpace: 'nowrap',
+                                        }}
+                                      >
+                                        {f.targetKey || f.path}
+                                      </span>
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                              {group.files.length > visibleFiles.length && (
+                                <button
+                                  type="button"
+                                  className="ghost"
+                                  onClick={() =>
+                                    setShowAllInGroup((prev) => ({ ...prev, [group.key]: true }))
+                                  }
+                                  style={{
+                                    alignSelf: 'flex-start',
+                                    height: 24,
+                                    padding: '0 8px',
+                                    fontSize: 11.5,
+                                    color: 'var(--text-muted)',
+                                    marginTop: 2,
+                                  }}
+                                >
+                                  Show all {group.files.length} files
+                                </button>
+                              )}
+                            </div>
                           )}
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>

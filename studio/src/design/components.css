@@ -600,6 +600,42 @@ button.home-file-chip:hover:not(:disabled) {
   color: var(--text-primary);
 }
 
+button.home-file-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: left;
+}
+
+button.home-file-row:hover:not(:disabled) {
+  background: var(--surface-tint);
+  color: var(--text-primary);
+}
+
+button.home-file-row:disabled {
+  opacity: 0.72;
+  cursor: default;
+}
+
+.home-tab-error-callout {
+  border-radius: var(--radius-sm);
+  padding: 10px 14px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-left: 2.5px solid var(--status-redo);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .seg-track {
   display: inline-flex;
   align-items: center;

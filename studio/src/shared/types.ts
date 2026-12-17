@@ -354,6 +354,7 @@ export interface StudioConfig {
   engine?: NewGameEngine;
   defaultLevel: string;
   assetsDir: string;
+  assetsIgnore?: string[];
   dataDir: string;
   capturesDir: string;
   ledgerPath: string;
@@ -1043,6 +1044,8 @@ export interface TuningFileSummary {
   ext: string;
   sizeBytes: number;
   mtimeMs: number;
+  git_changed?: boolean;
+  git_status?: AssetGitStatus | null;
 }
 
 export interface TuningFileDocument {
@@ -1743,6 +1746,7 @@ export interface ProjectOverviewPayload {
     assetsTotal: number;
     assetsApproved: number;
     assetsUnreviewed: number;
+    ignoredAssets?: number;
     dataFiles: number;
     scenes: number;
     captures: number;
@@ -1813,10 +1817,13 @@ export interface ProjectInfoPayload {
   updatedAt: string;
 }
 
+export type TabNavigationFilter = 'git_changed' | 're_review';
+
 export interface TabNavigationTarget {
   tabId: string;
   key: string;
   nonce: number;
+  filter?: TabNavigationFilter;
 }
 
 export type AssetReplaceRiskCode =

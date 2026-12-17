@@ -33,7 +33,7 @@ import type {
 import { readJsonOrQuarantine, withKeyedLock, writeFileAtomic, writeJsonAtomic } from './atomicFs.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import { resolveSafeFile } from './files.ts';
-import { classifyModality, normalizeAssetGroup, scanAssetsNode } from './nodeAssetScanner.ts';
+import { classifyModality, matchesAssetIgnore, normalizeAssetGroup, scanAssetsNode } from './nodeAssetScanner.ts';
 import { upsertAssetProvenance } from './pipeline.ts';
 
 const VALID_CUSTOM_TAB_RE = /^[a-z0-9][a-z0-9-_]{0,48}$/;
@@ -91,6 +91,11 @@ export interface LedgerStateCache {
   ledger: ReviewLedger;
   items: AssetItem[];
   waveformCache: Map<string, unknown>;
+  ignoredAssetCount?: number;
+  lastScanAtMs?: number;
+  lastLedgerMtimeMs?: number;
+  rescanInFlight?: Promise<{ ledger: ReviewLedger; items: AssetItem[]; ignoredCount: number; scanner: 'node-builtin' }> | null;
+  rescanPending?: boolean;
 }
 
 export function defaultLedger(): ReviewLedger {
@@ -222,13 +227,116 @@ export function writeLedgerAtomic(ledgerPath: string, ledger: ReviewLedger): Rev
 export async function rescanAssets(
   ctx: ResolvedStudioContext,
   cache: LedgerStateCache
-): Promise<{ ledger: ReviewLedger; items: AssetItem[]; scanner: 'node-builtin' }> {
-  return withKeyedLock(ctx.ledgerPath, () => {
-    const out = scanAssetsNode(ctx);
-    cache.ledger = out.ledger;
-    cache.items = out.items;
-    return { ledger: out.ledger, items: out.items, scanner: 'node-builtin' as const };
+): Promise<{ ledger: ReviewLedger; items: AssetItem[]; ignoredCount: number; scanner: 'node-builtin' }> {
+  if (cache.rescanInFlight) {
+    cache.rescanPending = true;
+    return cache.rescanInFlight;
+  }
+
+  const runLoop = async (): Promise<{
+    ledger: ReviewLedger;
+    items: AssetItem[];
+    ignoredCount: number;
+    scanner: 'node-builtin';
+  }> => {
+    let lastResult: {
+      ledger: ReviewLedger;
+      items: AssetItem[];
+      ignoredCount: number;
+      scanner: 'node-builtin';
+    };
+    do {
+      cache.rescanPending = false;
+      lastResult = await withKeyedLock(ctx.ledgerPath, () => {
+        const out = scanAssetsNode(ctx);
+        cache.ledger = out.ledger;
+        cache.items = out.items;
+        cache.ignoredAssetCount = out.ignoredCount;
+        cache.lastScanAtMs = Date.now();
+        try {
+          cache.lastLedgerMtimeMs = fs.existsSync(ctx.ledgerPath)
+            ? fs.statSync(ctx.ledgerPath).mtimeMs
+            : undefined;
+        } catch {
+          cache.lastLedgerMtimeMs = undefined;
+        }
+        return {
+          ledger: out.ledger,
+          items: out.items,
+          ignoredCount: out.ignoredCount,
+          scanner: 'node-builtin' as const,
+        };
+      });
+    } while (cache.rescanPending);
+    return lastResult;
+  };
+
+  const promise = runLoop().finally(() => {
+    cache.rescanInFlight = null;
   });
+  cache.rescanInFlight = promise;
+  return promise;
+}
+
+/**
+ * Ensures `cache.items` and `cache.ledger` are never served out of sync with disk.
+ * Fast-paths when the cache has already scanned and matches `docs/review_ledger.json`,
+ * otherwise triggers a coalesced `rescanAssets`.
+ */
+export async function ensureFreshAssetsCache(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache
+): Promise<{ ledger: ReviewLedger; items: AssetItem[]; ignoredCount: number }> {
+  if (!cache.lastScanAtMs) {
+    const out = await rescanAssets(ctx, cache);
+    return { ledger: out.ledger, items: out.items, ignoredCount: out.ignoredCount };
+  }
+
+  const diskLedger = readLedgerSync(ctx.ledgerPath);
+  const itemByKey = new Map<string, AssetItem>();
+  for (const it of cache.items) {
+    itemByKey.set(it.key, it);
+  }
+
+  let drifted = false;
+  const ignorePatterns = ctx.config.assetsIgnore;
+  for (const [key, raw] of Object.entries(diskLedger.assets || {})) {
+    const rel = key.replace(/^assets\//, '');
+    if (matchesAssetIgnore(rel, ignorePatterns, false)) continue;
+    const cached = itemByKey.get(key);
+    if (!cached) {
+      // Only treat as drift if the file actually exists on disk (or is a staged proposal)
+      const fullPath = path.join(ctx.assetsDir, rel);
+      const hasProposal = Boolean(raw && typeof raw === 'object' && (raw as Record<string, unknown>).proposal);
+      if (hasProposal || fs.existsSync(fullPath)) {
+        drifted = true;
+        break;
+      }
+      continue;
+    }
+    const diskStatus = (raw as Record<string, unknown> | undefined)?.status;
+    if (typeof diskStatus === 'string' && diskStatus !== cached.status) {
+      drifted = true;
+      break;
+    }
+    const diskSha = (raw as Record<string, unknown> | undefined)?.sha256;
+    if (typeof diskSha === 'string' && diskSha && cached.sha256 && diskSha !== cached.sha256) {
+      drifted = true;
+      break;
+    }
+  }
+
+  if (drifted) {
+    const out = await rescanAssets(ctx, cache);
+    return { ledger: out.ledger, items: out.items, ignoredCount: out.ignoredCount };
+  }
+
+  cache.ledger = diskLedger;
+  return {
+    ledger: cache.ledger,
+    items: cache.items,
+    ignoredCount: cache.ignoredAssetCount || 0,
+  };
 }
 
 export async function getWaveform(

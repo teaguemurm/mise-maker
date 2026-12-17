@@ -73,6 +73,30 @@ export default function CrashTab() { throw new Error('Intentional E2E runtime bo
         })
         .toContain('Intentional E2E runtime boom');
 
+      // Rail shows quiet Signal Red dot & Project Home surfaces calm error callout
+      await expect(page.getByTestId('rail-error-dot-deck-curve')).toBeVisible({ timeout: 8000 });
+      await page.getByTestId('rail-tab-home').click();
+      await expect(page.getByTestId('home-custom-tab-error-deck-curve')).toBeVisible({ timeout: 8000 });
+      await expect(page.getByTestId('home-custom-tab-error-deck-curve')).toContainText('Intentional E2E runtime boom');
+      await page.getByTestId('rail-tab-deck-curve').click();
+
+      // 3b. Verify 1-arg useCustomReview(tabId) resolves ledgerApi automatically via CustomTabLedgerContext
+      fs.writeFileSync(
+        deckPath,
+        `import React from 'react';
+import { useCustomReview } from '@mise-maker/sdk';
+export const tabMeta = { id: 'deck-curve', label: 'Deck Curve', description: 'Context test' };
+export default function OneArgTab() {
+  const { getReview } = useCustomReview('deck-curve');
+  return <div data-testid="one-arg-review-ok">One-arg status: {getReview('test').status}</div>;
+}`,
+        'utf-8'
+      );
+      await expect(page.getByTestId('one-arg-review-ok')).toContainText('One-arg status: unreviewed', {
+        timeout: 8000,
+      });
+      await expect(page.getByTestId('rail-error-dot-deck-curve')).toHaveCount(0);
+
       // 4. Restore valid deck-curve.tsx -> live hot-reload recovers + MCP summary passes
       fs.writeFileSync(deckPath, originalSource, 'utf-8');
       await expect(page.getByText('Hexbound Cost Curve & Efficiency Outliers')).toBeVisible({

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { ingestPlaytestCapture } from './captures.ts';
-import { loadStudioContextForDir } from './config.ts';
+import { loadStudioContextForDir, updateAssetsIgnoreAtomic } from './config.ts';
 import {
   type LedgerStateCache,
   manageAssetGroups,
@@ -13,7 +13,13 @@ import {
   proposeAssetOptions,
   updateAssetVerdict,
 } from './ledger.ts';
-import { readAssetFileMeta, readWavMetadata, scanAssetsNode, scanLocalAssetLibrary } from './nodeAssetScanner.ts';
+import {
+  matchesAssetIgnore,
+  readAssetFileMeta,
+  readWavMetadata,
+  scanAssetsNode,
+  scanLocalAssetLibrary,
+} from './nodeAssetScanner.ts';
 import { readProvenancePayload } from './pipeline.ts';
 
 function makeMinimalPng(width: number, height: number, extraByte = 0): Buffer {
@@ -486,6 +492,41 @@ describe('pure-Node asset scanner, local library indexer & browser capture inges
       manageAssetGroups(ctx, cache, { action: 'ungroup', group: 'GunSFX' });
       assert.equal(fs.existsSync(shotPath), true);
       assert.equal(cache.items.find((i) => i.key === 'assets/audio/rifle_shot.wav')?.group, null);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('prunes assetsIgnore folder/glob patterns and reports ignoredCount', () => {
+    const dir = makeTempGame();
+    try {
+      assert.equal(matchesAssetIgnore('polygon_pack/Textures/a.png', ['polygon_*']), true);
+      assert.equal(matchesAssetIgnore('raw_packs/nested/b.png', ['raw_packs/**']), true);
+      assert.equal(matchesAssetIgnore('models/hero.fbx', ['*.fbx']), true);
+      assert.equal(matchesAssetIgnore('models/hero.glb', ['*.fbx', 'polygon_*']), false);
+
+      fs.mkdirSync(path.join(dir, 'assets', 'sprites'), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'assets', 'polygon_generic_source', 'Textures'), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'assets', 'raw_packs', 'sub'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'assets', 'sprites', 'hero.png'), makeMinimalPng(32, 32));
+      fs.writeFileSync(path.join(dir, 'assets', 'polygon_generic_source', 'Textures', 'wall.png'), makeMinimalPng(16, 16));
+      fs.writeFileSync(path.join(dir, 'assets', 'polygon_generic_source', 'Textures', 'floor.png'), makeMinimalPng(16, 16));
+      fs.writeFileSync(path.join(dir, 'assets', 'raw_packs', 'sub', 'tree.png'), makeMinimalPng(16, 16));
+
+      const ctx = loadStudioContextForDir(dir);
+      const before = scanAssetsNode(ctx);
+      assert.equal(before.items.length, 4);
+      assert.equal(before.ignoredCount, 0);
+
+      const saved = updateAssetsIgnoreAtomic(ctx, ['polygon_*', 'raw_packs/**', '../escape']);
+      assert.deepEqual(saved, ['polygon_*', 'raw_packs/**']);
+
+      const after = scanAssetsNode(ctx);
+      assert.deepEqual(
+        after.items.map((i) => i.key),
+        ['assets/sprites/hero.png']
+      );
+      assert.equal(after.ignoredCount, 3);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

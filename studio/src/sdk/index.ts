@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import { CanvasStage } from '../design/CanvasStage.tsx';
 import { ContextMenu, useContextMenu } from '../design/ContextMenu.tsx';
+import { CustomTabLedgerContext } from '../design/CustomTabContext.ts';
 import {
   DeltaBadge,
   HeatmapGrid,
@@ -254,11 +255,20 @@ export interface UseCustomReviewResult {
 /**
  * Persists custom-tab item reviews under docs/review_ledger.json -> custom_reviews[tabId]
  * and automatically wires them into tab badges and Copy Review Prompt.
+ * Accepts either `useCustomReview(tabId)` (reads `ledgerApi` from custom-tab context)
+ * or `useCustomReview(tabId, ctx.ledgerApi)`.
  */
-export function useCustomReview(tabId: string, ledgerApi: ReviewLedgerApi): UseCustomReviewResult {
+export function useCustomReview(tabId: string, ledgerApi?: ReviewLedgerApi): UseCustomReviewResult {
+  const ctxLedgerApi = useContext(CustomTabLedgerContext);
+  const resolved = ledgerApi ?? ctxLedgerApi;
+  if (!resolved) {
+    throw new Error(
+      `useCustomReview("${tabId}") requires ctx.ledgerApi or must be called inside a Mise Maker custom tab.`
+    );
+  }
   const reviews = useMemo(
-    () => ledgerApi.ledger.custom_reviews?.[tabId] || {},
-    [ledgerApi.ledger.custom_reviews, tabId]
+    () => resolved.ledger?.custom_reviews?.[tabId] || {},
+    [resolved.ledger?.custom_reviews, tabId]
   );
 
   const getReview = useCallback(
@@ -268,9 +278,9 @@ export function useCustomReview(tabId: string, ledgerApi: ReviewLedgerApi): UseC
 
   const setVerdict = useCallback(
     async (key: string, patch: { status?: ReviewStatus; tags?: string[]; note?: string }) => {
-      await ledgerApi.setCustomVerdict(tabId, { key, ...patch });
+      await resolved.setCustomVerdict(tabId, { key, ...patch });
     },
-    [ledgerApi, tabId]
+    [resolved, tabId]
   );
 
   return { reviews, getReview, setVerdict };

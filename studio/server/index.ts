@@ -45,6 +45,7 @@ import {
   loadStudioContextForDir,
   type ResolvedStudioContext,
   tryLoadStudioContext,
+  updateAssetsIgnoreAtomic,
   updateCaptureConfigAtomic,
   updateTabsConfigAtomic,
 } from './config.ts';
@@ -105,7 +106,7 @@ import {
   readNarrativeFileLayout,
   writeNarrativeFileLayout,
 } from './narrativeLayout.ts';
-import { scanLocalAssetLibrary } from './nodeAssetScanner.ts';
+import { classifyModality, matchesAssetIgnore, scanLocalAssetLibrary } from './nodeAssetScanner.ts';
 import {
   readPipelinePayload,
   readProvenancePayload,
@@ -149,6 +150,7 @@ import {
   deleteGeneralNote,
   deleteLevelPin,
   dismissLedgerQueueItem,
+  ensureFreshAssetsCache,
   getSystemCapabilities,
   getWaveform,
   listAssetGroups,
@@ -313,6 +315,132 @@ function rebindDataDirWatcher(nextCtx: ResolvedStudioContext | null): void {
   });
 }
 rebindDataDirWatcher(ctx);
+
+// Live assets/ watcher so external/agent asset additions and hash changes auto-rescan without manual reload
+const recentStudioAssetWrites = new Map<string, number>();
+let assetsDirWatcher: fs.FSWatcher | null = null;
+let assetsRescanTimer: NodeJS.Timeout | null = null;
+const pendingAssetRelChanges = new Set<string>();
+
+function markStudioAssetWrite(relPath?: string): void {
+  const now = Date.now();
+  const key = relPath
+    ? relPath.replace(/\\/g, '/').replace(/^assets\//i, '').replace(/^\/+/, '')
+    : '__all__';
+  recentStudioAssetWrites.set(key, now);
+  if (recentStudioAssetWrites.size > 64) {
+    for (const [k, ts] of recentStudioAssetWrites) {
+      if (now - ts > 10_000) recentStudioAssetWrites.delete(k);
+    }
+  }
+}
+
+function isRecentStudioAssetWrite(rel: string): boolean {
+  const now = Date.now();
+  const allTs = recentStudioAssetWrites.get('__all__');
+  if (allTs && now - allTs < 900) return true;
+  const specific = recentStudioAssetWrites.get(rel);
+  return Boolean(specific && now - specific < 900);
+}
+
+function rebindAssetsDirWatcher(nextCtx: ResolvedStudioContext | null): void {
+  recentStudioAssetWrites.clear();
+  pendingAssetRelChanges.clear();
+  if (assetsRescanTimer) {
+    clearTimeout(assetsRescanTimer);
+    assetsRescanTimer = null;
+  }
+  try {
+    assetsDirWatcher?.close();
+  } catch {
+    // ignore
+  }
+  assetsDirWatcher = null;
+  if (!nextCtx || !fs.existsSync(nextCtx.assetsDir)) return;
+
+  const watchedCtx = nextCtx;
+  const handleAssetChange = (_event: string, fileName: string | Buffer | null) => {
+    const rel = fileName ? String(fileName).replace(/\\/g, '/').replace(/^\/+/, '') : '';
+    if (rel) {
+      if (
+        rel.startsWith('.') ||
+        rel.endsWith('.tmp') ||
+        rel.endsWith('.meta') ||
+        /(?:^|\/)(?:_staging|_meshes|\.git|node_modules)(?:\/|$)/i.test(rel)
+      ) {
+        return;
+      }
+      if (matchesAssetIgnore(rel, watchedCtx.config.assetsIgnore, false)) {
+        return;
+      }
+      // If a known file extension is present, ignore non-asset docs like provenance.json / CREDITS.md
+      const ext = path.extname(rel).toLowerCase();
+      if (ext && !classifyModality(ext)) {
+        return;
+      }
+      if (isRecentStudioAssetWrite(rel)) return;
+      pendingAssetRelChanges.add(rel);
+    } else if (isRecentStudioAssetWrite('')) {
+      return;
+    }
+
+    if (assetsRescanTimer) clearTimeout(assetsRescanTimer);
+    assetsRescanTimer = setTimeout(() => {
+      assetsRescanTimer = null;
+      const touched = Array.from(pendingAssetRelChanges);
+      pendingAssetRelChanges.clear();
+      if (ctx?.gameDir !== watchedCtx.gameDir) return;
+      void rescanAssets(watchedCtx, cache)
+        .then((out) => {
+          if (ctx?.gameDir !== watchedCtx.gameDir) return;
+          broadcastLedgerUpdate('assets_changed', {
+            count: touched.length,
+            total: out.items.length,
+          });
+          if (touched.length > 0) {
+            const firstRel = touched[0];
+            activityStore.record(watchedCtx.gameDir, {
+              kind: 'file_changed',
+              actor: { kind: 'agent', name: 'File watcher' },
+              title:
+                touched.length === 1
+                  ? `Asset updated: ${firstRel}`
+                  : `${touched.length} assets updated on disk`,
+              detail:
+                touched.length === 1
+                  ? 'Auto-rescanned assets/ and refreshed review status'
+                  : `${touched.slice(0, 3).join(', ')}${touched.length > 3 ? ` (+${touched.length - 3} more)` : ''}`,
+              tabId: 'assets',
+              ...(touched.length === 1 ? { targetKey: `assets/${firstRel}` } : {}),
+            });
+          }
+        })
+        .catch(() => {
+          // ignore transient scan errors during rapid external writes
+        });
+    }, 500);
+    assetsRescanTimer.unref?.();
+  };
+
+  try {
+    assetsDirWatcher = fs.watch(watchedCtx.assetsDir, { persistent: false, recursive: true }, handleAssetChange);
+  } catch {
+    try {
+      assetsDirWatcher = fs.watch(watchedCtx.assetsDir, { persistent: false }, handleAssetChange);
+    } catch {
+      // ignore watcher unavailability
+    }
+  }
+  assetsDirWatcher?.on('error', () => {
+    try {
+      assetsDirWatcher?.close();
+    } catch {
+      // ignore
+    }
+    assetsDirWatcher = null;
+  });
+}
+rebindAssetsDirWatcher(ctx);
 
 type WebCaptureWaiter = (result: { ok: true; rel: string; meta: CaptureMeta | null }) => void;
 const pendingWebCaptureWaiters: WebCaptureWaiter[] = [];
@@ -615,8 +743,12 @@ function rebindActiveProject(nextCtx: ResolvedStudioContext | null): void {
   pendingLiveCommands.length = 0;
   perfWatcher.rebind(nextCtx);
   rebindDataDirWatcher(nextCtx);
+  rebindAssetsDirWatcher(nextCtx);
   cache.ledger = nextCtx ? readLedgerSync(nextCtx.ledgerPath) : readLedgerSync('');
   cache.items = [];
+  cache.ignoredAssetCount = 0;
+  cache.lastScanAtMs = undefined;
+  cache.lastLedgerMtimeMs = undefined;
   cache.waveformCache.clear();
 }
 
@@ -1110,6 +1242,30 @@ const server = http.createServer(async (req, res) => {
       );
       return sendJson(res, 200, { tabs, config: activeCtx.config });
     }
+    if (method === 'PUT' && pathname === '/api/config/assets-ignore') {
+      const body = await readJsonBody(req);
+      if (!Array.isArray(body.assetsIgnore)) {
+        return sendJson(res, 400, { error: 'Expected assetsIgnore array' });
+      }
+      const assetsIgnore = updateAssetsIgnoreAtomic(
+        activeCtx,
+        body.assetsIgnore.filter((p): p is string => typeof p === 'string')
+      );
+      rebindAssetsDirWatcher(activeCtx);
+      const scanned = await rescanAssets(activeCtx, cache);
+      broadcastLedgerUpdate('assets_changed', {
+        total: scanned.items.length,
+        ignoredCount: scanned.ignoredCount,
+      });
+      return sendJson(res, 200, {
+        assetsIgnore,
+        config: activeCtx.config,
+        counts: {
+          assetsTotal: scanned.items.length,
+          ignoredAssets: scanned.ignoredCount,
+        },
+      });
+    }
 
     // Per-Game Custom Tabs (.mise-maker/tabs/*.tsx)
     if (method === 'GET' && pathname === '/api/custom-tabs') {
@@ -1126,11 +1282,13 @@ const server = http.createServer(async (req, res) => {
       const message = String(body.message || '').trim();
       if (!tabId) return sendJson(res, 400, { error: 'Missing tabId' });
       const recorded = reportCustomTabRuntimeError(activeCtx.gameDir, tabId, message);
+      customTabsWatcher.broadcast({ type: 'changed', ts: Date.now() });
       return sendJson(res, 200, { ok: true, tabId, runtimeError: recorded });
     }
     if (method === 'DELETE' && pathname.startsWith('/api/custom-tabs/runtime-error/')) {
       const tabId = safeDecodeURIComponent(pathname.slice('/api/custom-tabs/runtime-error/'.length));
       clearCustomTabRuntimeError(activeCtx.gameDir, tabId);
+      customTabsWatcher.broadcast({ type: 'changed', ts: Date.now() });
       return sendJson(res, 200, { ok: true, tabId });
     }
     if (method === 'GET' && pathname.startsWith('/api/custom-tabs/') && pathname.endsWith('/mcp-summary')) {
@@ -1178,12 +1336,12 @@ const server = http.createServer(async (req, res) => {
 
     // Unified Ledger & Asset Scan
     if (method === 'GET' && pathname === '/api/ledger') {
-      if (cache.items.length === 0) {
-        await rescanAssets(activeCtx, cache);
-      } else {
-        cache.ledger = readLedgerSync(activeCtx.ledgerPath);
-      }
-      return sendJson(res, 200, { ledger: cache.ledger, items: cache.items });
+      await ensureFreshAssetsCache(activeCtx, cache);
+      return sendJson(res, 200, {
+        ledger: cache.ledger,
+        items: cache.items,
+        ignoredCount: cache.ignoredAssetCount || 0,
+      });
     }
     if (method === 'POST' && pathname === '/api/ledger/rescan') {
       const out = await rescanAssets(activeCtx, cache);
@@ -1630,6 +1788,7 @@ const server = http.createServer(async (req, res) => {
         allowRoot: false,
         rejectSymlinkLeaf: true,
       });
+      markStudioAssetWrite(`${subdir}/${safeName}`);
       writeFileAtomic(targetPath, buf);
       await rescanAssets(activeCtx, cache);
       broadcastLedgerUpdate('asset_upload');
@@ -1641,6 +1800,7 @@ const server = http.createServer(async (req, res) => {
     if (method === 'POST' && pathname === '/api/assets/replace') {
       try {
         const body = (await readJsonBody(req, 70 * 1024 * 1024)) as unknown as ReplaceAssetPayload;
+        markStudioAssetWrite(body.targetRel);
         const out = await replaceAssetFile(activeCtx, cache, body);
         if (out.requiresConfirmation) {
           return sendJson(res, 200, out);
@@ -1670,6 +1830,7 @@ const server = http.createServer(async (req, res) => {
     if (method === 'POST' && pathname === '/api/assets/undo-replace') {
       try {
         const body = await readJsonBody(req);
+        markStudioAssetWrite();
         const out = await undoReplaceAssetFile(activeCtx, cache, {
           backupId: String(body.backupId || ''),
         });
@@ -1730,9 +1891,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === 'GET' && pathname === '/api/assets/groups') {
-      if (cache.items.length === 0) {
-        await rescanAssets(activeCtx, cache);
-      }
+      await ensureFreshAssetsCache(activeCtx, cache);
       return sendJson(res, 200, listAssetGroups(cache.items));
     }
 
@@ -1752,6 +1911,7 @@ const server = http.createServer(async (req, res) => {
 
     if (method === 'POST' && pathname === '/api/assets/promote-option') {
       const body = (await readJsonBody(req)) as unknown as PromoteAssetOptionPayload;
+      markStudioAssetWrite(body.targetRel);
       const out = await promoteAssetOption(activeCtx, cache, body);
       activityStore.record(activeCtx.gameDir, {
         kind: 'mcp_tool',
@@ -2078,11 +2238,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, info);
     }
     if (method === 'GET' && pathname === '/api/overview') {
-      if (cache.items.length === 0) {
-        await rescanAssets(activeCtx, cache);
-      } else {
-        cache.ledger = readLedgerSync(activeCtx.ledgerPath);
-      }
+      await ensureFreshAssetsCache(activeCtx, cache);
       const lastSeenAt = activityStore.getLastSeenAt(activeCtx.gameDir);
       const [changes, recentCommits] = await Promise.all([
         getChangesSummary(activeCtx, cache),
@@ -2115,6 +2271,7 @@ const server = http.createServer(async (req, res) => {
           assetsTotal: cache.items.length,
           assetsApproved,
           assetsUnreviewed,
+          ignoredAssets: cache.ignoredAssetCount || 0,
           dataFiles: allDataFiles.length,
           scenes: sceneFiles.length,
           captures: allCaptures.length,
@@ -2633,6 +2790,7 @@ const cleanup = async () => {
   sceneSse.closeAll();
   gameLogSse.closeAll();
   rebindDataDirWatcher(null);
+  rebindAssetsDirWatcher(null);
   try {
     server.close();
     server.closeAllConnections?.();

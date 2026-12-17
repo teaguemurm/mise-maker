@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -175,6 +176,40 @@ describe('universal tuning data inspector', () => {
       assert.equal(reloaded.data_reviews['weapons.json::pistol'].status, 'edit');
       assert.deepEqual(reloaded.data_reviews['weapons.json::pistol'].tags, ['balance', 'too-low']);
       assert.equal(reloaded.data_reviews['weapons.json::pistol'].note, 'Bump base damage from 25 to 35');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('attaches git_changed and git_status to data files inside a git repo', () => {
+    const dir = makeTempGame();
+    try {
+      fs.mkdirSync(path.join(dir, 'data', 'balance'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'data', 'weapons.json'), JSON.stringify({ weapons: [{ id: 'pistol' }] }, null, 2));
+      fs.writeFileSync(path.join(dir, 'data', 'balance', 'waves.ron'), '(base_hp: 100)\n');
+
+      execFileSync('git', ['-C', dir, 'init', '-q']);
+      execFileSync('git', ['-C', dir, 'config', 'user.email', 'test@example.com']);
+      execFileSync('git', ['-C', dir, 'config', 'user.name', 'Test']);
+      execFileSync('git', ['-C', dir, 'add', '.']);
+      execFileSync('git', ['-C', dir, 'commit', '-q', '-m', 'init']);
+
+      // Modify weapons.json and add a brand-new world_gen.json
+      fs.writeFileSync(path.join(dir, 'data', 'weapons.json'), JSON.stringify({ weapons: [] }, null, 2));
+      fs.writeFileSync(path.join(dir, 'data', 'world_gen.json'), JSON.stringify({ seed: 42 }, null, 2));
+
+      const ctx = loadStudioContextForDir(dir);
+      const files = listAllTuningFiles(ctx);
+      const weapons = files.find((f) => f.rel === 'weapons.json');
+      const worldGen = files.find((f) => f.rel === 'world_gen.json');
+      const waves = files.find((f) => f.rel === 'balance/waves.ron');
+
+      assert.equal(weapons?.git_changed, true);
+      assert.equal(weapons?.git_status, 'modified');
+      assert.equal(worldGen?.git_changed, true);
+      assert.equal(worldGen?.git_status, 'untracked');
+      assert.equal(waves?.git_changed, false);
+      assert.equal(waves?.git_status, null);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

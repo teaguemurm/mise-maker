@@ -3,6 +3,7 @@ import { subscribeSse } from './sseHub.ts';
 import type { CustomTabManifest } from '../shared/types.ts';
 import type { StudioTabContext, StudioTabDefinition } from '../tabs/registry.ts';
 import { CustomTabBoundary, CustomTabErrorCard } from './CustomTabBoundary.tsx';
+import { CustomTabLedgerContext } from './CustomTabContext.ts';
 
 export interface CustomTabsApi {
   manifests: CustomTabManifest[];
@@ -39,7 +40,11 @@ function wrapCustomComponent(
       tabId: manifest.id,
       file: manifest.file,
       versionKey: manifest.mtimeMs,
-      children: React.createElement(LoadedComponent, ctx),
+      children: React.createElement(
+        CustomTabLedgerContext.Provider,
+        { value: ctx.ledgerApi },
+        React.createElement(LoadedComponent, ctx)
+      ),
     });
   };
   Wrapped.displayName = `CustomTab(${manifest.id})`;
@@ -89,6 +94,8 @@ export function useCustomTabs(): CustomTabsApi {
               schemaHint: m.file,
               shortcut: '',
               genres: '*' as const,
+              hasError: true,
+              errorMessage: m.compileError,
               badgeCount: (api) => api.getCustomTabBadgeCount(m.id),
               Component: wrapCustomComponent(m, null, m.compileError),
             };
@@ -99,6 +106,7 @@ export function useCustomTabs(): CustomTabsApi {
             const Comp = typeof mod.default === 'function' ? mod.default : null;
             const label = mod.tabMeta?.label?.trim() || m.label;
             const description = mod.tabMeta?.description?.trim() || m.description;
+            const hasRuntimeErr = Boolean(m.runtimeError?.message);
             return {
               id: m.id,
               label,
@@ -107,6 +115,8 @@ export function useCustomTabs(): CustomTabsApi {
               schemaHint: m.file,
               shortcut: '',
               genres: '*' as const,
+              hasError: hasRuntimeErr || !Comp,
+              errorMessage: m.runtimeError?.message || (!Comp ? 'Custom tab must export a default React component.' : undefined),
               badgeCount: (api) => api.getCustomTabBadgeCount(m.id),
               Component: wrapCustomComponent(m, Comp),
             };
@@ -120,6 +130,8 @@ export function useCustomTabs(): CustomTabsApi {
               schemaHint: m.file,
               shortcut: '',
               genres: '*' as const,
+              hasError: true,
+              errorMessage: msg,
               badgeCount: (api) => api.getCustomTabBadgeCount(m.id),
               Component: wrapCustomComponent(m, null, msg),
             };

@@ -325,6 +325,52 @@ export function normalizeTabsList(rawTabs?: unknown): string[] {
   return ordered;
 }
 
+export function normalizeAssetsIgnore(raw?: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (typeof entry !== 'string') continue;
+    const cleaned = entry
+      .trim()
+      .replace(/\\/g, '/')
+      .replace(/^(?:\.\/)+/, '')
+      .replace(/^\/+/, '')
+      .replace(/\/+$/, '');
+    if (!cleaned || cleaned.length > 200) continue;
+    if (cleaned.split('/').some((seg) => seg === '..')) continue;
+    if (!seen.has(cleaned)) {
+      seen.add(cleaned);
+      out.push(cleaned);
+      if (out.length >= 64) break;
+    }
+  }
+  return out;
+}
+
+export function updateAssetsIgnoreAtomic(
+  ctx: ResolvedStudioContext,
+  patterns: string[]
+): string[] {
+  const cfgPath = path.join(ctx.gameDir, 'studio.config.json');
+  const raw = fs.existsSync(cfgPath)
+    ? (JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as Record<string, unknown>)
+    : {};
+  const normalized = normalizeAssetsIgnore(patterns);
+  if (normalized.length > 0) {
+    raw.assetsIgnore = normalized;
+  } else {
+    delete raw.assetsIgnore;
+  }
+  writeJsonAtomic(cfgPath, raw);
+  if (normalized.length > 0) {
+    ctx.config.assetsIgnore = normalized;
+  } else {
+    delete ctx.config.assetsIgnore;
+  }
+  return normalized;
+}
+
 export function updateTabsConfigAtomic(
   ctx: ResolvedStudioContext,
   requestedTabs: string[]
@@ -419,6 +465,7 @@ export function loadStudioContextForDir(gameDirInput: string, apiPort = 4174): R
           'studio.config.json bevyRemoteUrl'
         );
 
+  const normalizedAssetsIgnore = normalizeAssetsIgnore(parsed.assetsIgnore);
   const config: StudioConfig = {
     project: parsed.project || path.basename(gameDir),
     title: parsed.title || parsed.project || path.basename(gameDir),
@@ -426,6 +473,7 @@ export function loadStudioContextForDir(gameDirInput: string, apiPort = 4174): R
     ...(inferredEngine ? { engine: inferredEngine } : {}),
     defaultLevel: parsed.defaultLevel || 'default',
     assetsDir: parsed.assetsDir || 'assets',
+    ...(normalizedAssetsIgnore.length > 0 ? { assetsIgnore: normalizedAssetsIgnore } : {}),
     dataDir: parsed.dataDir || 'data',
     capturesDir: parsed.capturesDir || 'docs/captures',
     ledgerPath: parsed.ledgerPath || 'docs/review_ledger.json',

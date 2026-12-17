@@ -1,8 +1,8 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import type { TuningFileDocument, TuningFileSummary } from '../src/shared/types.ts';
+import type { AssetGitStatus, TuningFileDocument, TuningFileSummary } from '../src/shared/types.ts';
 import { writeFileAtomic } from './atomicFs.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import { resolveContainedPath } from './security.ts';
@@ -145,9 +145,61 @@ export function inferCodecKinds(ctx: ResolvedStudioContext, relDataPath: string)
   return out;
 }
 
+function collectGitDataChanges(ctx: ResolvedStudioContext): Map<string, AssetGitStatus> {
+  const result = new Map<string, AssetGitStatus>();
+  try {
+    const dataRelFromGame = path.relative(ctx.gameDir, ctx.dataDir).split(path.sep).join('/');
+    if (!dataRelFromGame || dataRelFromGame.startsWith('..')) return result;
+
+    let repoPrefix = '';
+    try {
+      repoPrefix = execFileSync('git', ['-C', ctx.gameDir, 'rev-parse', '--show-prefix'], {
+        encoding: 'utf-8',
+        timeout: 2000,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      })
+        .trim()
+        .replace(/\\/g, '/');
+    } catch {
+      repoPrefix = '';
+    }
+
+    const raw = execFileSync(
+      'git',
+      ['-C', ctx.gameDir, '-c', 'core.quotepath=false', 'status', '--porcelain', '-uall', '--', dataRelFromGame],
+      { encoding: 'utf-8', timeout: 2500, stdio: ['ignore', 'pipe', 'ignore'] }
+    );
+    const dataPrefix = `${dataRelFromGame.replace(/\/+$/, '')}/`;
+    for (const line of raw.split('\n')) {
+      if (line.length < 4) continue;
+      const xy = line.slice(0, 2);
+      if (xy.includes('D')) continue;
+      let filePath = line.slice(3).trim();
+      if (filePath.includes(' -> ')) {
+        filePath = filePath.split(' -> ').pop()!.trim();
+      }
+      filePath = filePath.replace(/^"|"$/g, '').replace(/\\/g, '/');
+      if (repoPrefix && filePath.startsWith(repoPrefix)) {
+        filePath = filePath.slice(repoPrefix.length);
+      }
+      if (!filePath.startsWith(dataPrefix)) continue;
+      const rel = filePath.slice(dataPrefix.length);
+      let status: AssetGitStatus = 'modified';
+      if (xy === '??') status = 'untracked';
+      else if (xy.includes('R')) status = 'renamed';
+      else if (xy.includes('A')) status = 'added';
+      result.set(rel, status);
+    }
+  } catch {
+    // Not a git repo or git unavailable
+  }
+  return result;
+}
+
 export function listAllTuningFiles(ctx: ResolvedStudioContext): TuningFileSummary[] {
   if (!fs.existsSync(ctx.dataDir)) return [];
   const root = fs.realpathSync(ctx.dataDir);
+  const gitChanges = collectGitDataChanges(ctx);
   const results: TuningFileSummary[] = [];
 
   const walk = (cur: string, depth: number) => {
@@ -170,6 +222,7 @@ export function listAllTuningFiles(ctx: ResolvedStudioContext): TuningFileSummar
         const st = fs.statSync(full);
         const rel = path.relative(root, full).split(path.sep).join('/');
         const folder = path.posix.dirname(rel) === '.' ? '' : path.posix.dirname(rel);
+        const gitStatus = gitChanges.get(rel) ?? null;
         results.push({
           rel,
           name: ent.name,
@@ -177,6 +230,8 @@ export function listAllTuningFiles(ctx: ResolvedStudioContext): TuningFileSummar
           ext: ext.slice(1),
           sizeBytes: st.size,
           mtimeMs: st.mtimeMs,
+          git_changed: gitStatus !== null,
+          git_status: gitStatus,
         });
       }
     }

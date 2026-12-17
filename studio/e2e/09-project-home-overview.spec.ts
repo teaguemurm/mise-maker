@@ -271,6 +271,12 @@ test.describe('Project Home (Dailies Feed & Agent Activity)', () => {
         timeout: 8000,
       });
       await expect(page.getByTestId('project-info-footprint-card')).toContainText('Source Code');
+      await expect(page.getByTestId('project-info-assets-ignore-card')).toBeVisible();
+      await page.getByTestId('assets-ignore-input').fill('vendor_raw/**');
+      await page.getByTestId('assets-ignore-add-btn').click();
+      await expect(page.getByTestId('assets-ignore-row-vendor_raw/**')).toBeVisible({ timeout: 8000 });
+      await page.getByTestId('assets-ignore-row-vendor_raw/**').getByRole('button', { name: 'Remove' }).click();
+      await expect(page.getByTestId('assets-ignore-row-vendor_raw/**')).toHaveCount(0, { timeout: 8000 });
       await expect(page.getByTestId('project-info-git-card')).toBeVisible();
       await expect(page.getByTestId('settings-smoke-btn')).toBeVisible();
 

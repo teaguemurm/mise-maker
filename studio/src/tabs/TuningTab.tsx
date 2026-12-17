@@ -3,6 +3,7 @@ import { ContextMenu, copyClipboardText, useContextMenu } from '../design/Contex
 import { Disclosure } from '../design/Disclosure.tsx';
 import { SmartFieldControl } from '../design/SmartFieldControl.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
+import { subscribeSse } from '../design/sseHub.ts';
 import { useDataFieldContext } from '../design/useDataFieldContext.ts';
 import { ExternalEditBanner, useExternalFileGuard } from '../design/useExternalFileGuard.tsx';
 import { useHotkeys } from '../design/useHotkeys.ts';
@@ -491,6 +492,7 @@ export const TuningTab: React.FC<StudioTabContext> = ({
   const [loadingList, setLoadingList] = useState(true);
   const [selectedRel, setSelectedRel] = useState('');
   const [fileSearch, setFileSearch] = useState('');
+  const [gitOnly, setGitOnly] = useState(false);
   const [fieldFilter, setFieldFilter] = useState('');
 
   const [doc, setDoc] = useState<TuningFileDocument | null>(null);
@@ -553,13 +555,45 @@ export const TuningTab: React.FC<StudioTabContext> = ({
     void loadFiles();
   }, [loadFiles]);
 
+  // Auto-refresh file list when new/deleted/modified data files land on disk
   useEffect(() => {
-    if (!navigationTarget || navigationTarget.tabId !== 'tuning' || !navigationTarget.key || files.length === 0) return;
+    let timer: number | null = null;
+    const unsub = subscribeSse('/api/scene/events', (ev) => {
+      try {
+        const msg = JSON.parse(ev.data) as { type?: string };
+        if (msg.type === 'external_file_changed' || msg.type === 'data_saved') {
+          if (timer !== null) window.clearTimeout(timer);
+          timer = window.setTimeout(() => {
+            timer = null;
+            void loadFiles();
+          }, 300);
+        }
+      } catch {
+        // ignore keepalive
+      }
+    });
+    return () => {
+      unsub();
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [loadFiles]);
+
+  useEffect(() => {
+    if (!navigationTarget || navigationTarget.tabId !== 'tuning' || files.length === 0) return;
+    if (navigationTarget.filter === 'git_changed' && !navigationTarget.key) {
+      setFileSearch('');
+      setGitOnly(true);
+      const firstChanged = files.find((f) => f.git_changed);
+      if (firstChanged) setSelectedRel(firstChanged.rel);
+      return;
+    }
+    if (!navigationTarget.key) return;
     const [rawRel] = navigationTarget.key.split('::');
     const norm = rawRel.replace(/^data\//, '');
     const match = files.find((f) => f.rel === norm || f.rel === rawRel || f.name === norm);
     if (match) {
       setFileSearch('');
+      setGitOnly(false);
       setSelectedRel(match.rel);
     }
   }, [navigationTarget, files]);
@@ -731,11 +765,16 @@ export const TuningTab: React.FC<StudioTabContext> = ({
     true
   );
 
+  const gitChangedCount = useMemo(() => files.filter((f) => f.git_changed).length, [files]);
+
   const filteredFiles = useMemo(() => {
     const q = fileSearch.trim().toLowerCase();
-    if (!q) return files;
-    return files.filter((f) => f.rel.toLowerCase().includes(q));
-  }, [files, fileSearch]);
+    return files.filter((f) => {
+      if (gitOnly && !f.git_changed) return false;
+      if (q && !f.rel.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [files, fileSearch, gitOnly]);
 
   const groupedFiles = useMemo(() => {
     const map = new Map<string, TuningFileSummary[]>();
@@ -968,6 +1007,30 @@ export const TuningTab: React.FC<StudioTabContext> = ({
         </button>
       </div>
 
+      {gitChangedCount > 0 && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+          <button
+            type="button"
+            data-testid="tuning-git-changed-toggle"
+            className={gitOnly ? 'active' : 'ghost'}
+            onClick={() => setGitOnly((v) => !v)}
+            style={{ height: 24, padding: '0 8px', fontSize: 11.5 }}
+          >
+            Changed ({gitChangedCount})
+          </button>
+          {gitOnly && (
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => setGitOnly(false)}
+              style={{ height: 24, padding: '0 6px', fontSize: 11, color: 'var(--text-muted)' }}
+            >
+              Show all
+            </button>
+          )}
+        </div>
+      )}
+
       {groupedFiles.map(([folder, folderFiles]) => (
         <div key={folder} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <div
@@ -1033,17 +1096,50 @@ export const TuningTab: React.FC<StudioTabContext> = ({
                   textAlign: 'left',
                 }}
               >
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {f.name}
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    minWidth: 0,
+                    overflow: 'hidden',
+                  }}
+                >
+                  {f.git_changed && (
+                    <span
+                      className="mono"
+                      title={`Git: ${f.git_status || 'changed'}`}
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 600,
+                        color:
+                          f.git_status === 'untracked' || f.git_status === 'added'
+                            ? 'var(--status-approved)'
+                            : 'var(--accent-text)',
+                        width: 10,
+                        textAlign: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {f.git_status === 'untracked' || f.git_status === 'added' ? '+' : '~'}
+                    </span>
+                  )}
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {f.name}
+                  </span>
                 </span>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
                   {badge > 0 && (
                     <span className="pill pill-edit" style={{ fontSize: 9, padding: '0 4px' }}>
                       {badge}
                     </span>
                   )}
-                  <span className="mono" style={{ fontSize: 9.5, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                    {f.ext}
+                  <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                    {f.git_changed
+                      ? f.git_status === 'untracked' || f.git_status === 'added'
+                        ? 'new'
+                        : 'mod'
+                      : f.ext.toUpperCase()}
                   </span>
                 </span>
               </button>

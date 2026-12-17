@@ -5,7 +5,13 @@ import type { GameProcessApi } from '../design/useGameProcess.ts';
 import type { McpStatusApi } from '../design/useMcpStatus.ts';
 import type { PipelineConfigApi } from '../design/usePipelineConfig.ts';
 import type { ReviewLedgerApi } from '../design/useReviewLedger.ts';
-import type { CaptureHotkeyConfig, CommandResult, StudioConfig, TabNavigationTarget } from '../shared/types.ts';
+import type {
+  CaptureHotkeyConfig,
+  CommandResult,
+  StudioConfig,
+  TabNavigationFilter,
+  TabNavigationTarget,
+} from '../shared/types.ts';
 
 // Code-split every built-in tab so unused labs (and heavy views) never bloat initial studio boot
 const ProjectHomeTab = React.lazy(() =>
@@ -63,8 +69,9 @@ export interface StudioTabContext {
   runAction: (action: string, params?: Record<string, unknown>) => Promise<CommandResult>;
   updateCaptureConfig: (patch: Partial<CaptureHotkeyConfig>) => Promise<void>;
   updateTabsConfig: (tabs: string[]) => Promise<void>;
+  updateAssetsIgnoreConfig?: (patterns: string[]) => Promise<{ assetsTotal?: number; ignoredAssets?: number }>;
   onSelectTab: (tabId: string) => void;
-  onNavigate?: (tabId: string, targetKey?: string) => void;
+  onNavigate?: (tabId: string, targetKey?: string, opts?: { filter?: TabNavigationFilter }) => void;
   navigationTarget?: TabNavigationTarget | null;
 }
 
@@ -77,6 +84,8 @@ export interface StudioTabDefinition {
   shortcut: string;
   genres: string[] | '*';
   isSettings?: boolean;
+  hasError?: boolean;
+  errorMessage?: string;
   badgeCount: (ledgerApi: ReviewLedgerApi) => number;
   Component: React.ComponentType<StudioTabContext>;
 }

@@ -9,6 +9,7 @@ import { LabEmptyState } from '../design/LabEmptyState.tsx';
 import { ObjectPropertyEditor } from '../design/ObjectPropertyEditor.tsx';
 import { PopoverMenu } from '../design/PopoverMenu.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
+import { subscribeSse } from '../design/sseHub.ts';
 import { VerdictPanel } from '../design/VerdictPanel.tsx';
 import { buildLabSetupBundle, copyPromptText } from '../shared/labSetupPrompts.ts';
 import { broadcastLiveTransform, saveStructuredDataFile } from '../shared/liveSceneSync.ts';
@@ -22,7 +23,7 @@ import {
   type UndoState,
   undoStep,
 } from '../shared/sceneModel.ts';
-import type { LevelDef, LevelPin, TuningFileDocument, TuningFileSummary } from '../shared/types.ts';
+import type { AssetGitStatus, LevelDef, LevelPin, TuningFileDocument, TuningFileSummary } from '../shared/types.ts';
 import { parseWorldGrid, type WorldGridMap } from '../shared/worldGrid.ts';
 import type { StudioTabContext } from './registry.ts';
 import { Scene2DView } from './Scene2DView.tsx';
@@ -74,6 +75,7 @@ interface GridDocRecord {
   map: WorldGridMap;
   rawDoc: unknown;
   codecKind?: string;
+  gitStatus?: AssetGitStatus | null;
 }
 
 interface SceneDocRecord {
@@ -81,6 +83,7 @@ interface SceneDocRecord {
   scene: SceneDocument;
   rawDoc: unknown;
   codecKind?: string;
+  gitStatus?: AssetGitStatus | null;
 }
 
 interface CaptureItem {
@@ -395,7 +398,13 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
                 if (parsedGrid) {
                   parsedSlots[i] = {
                     kind: 'grid',
-                    record: { fileRel: f.rel, map: parsedGrid, rawDoc: doc.data, codecKind: doc.codecKind },
+                    record: {
+                      fileRel: f.rel,
+                      map: parsedGrid,
+                      rawDoc: doc.data,
+                      codecKind: doc.codecKind,
+                      gitStatus: f.git_status ?? null,
+                    },
                   };
                   continue;
                 }
@@ -403,7 +412,13 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
                 if (parsedScene) {
                   parsedSlots[i] = {
                     kind: 'scene',
-                    record: { fileRel: f.rel, scene: parsedScene, rawDoc: doc.data, codecKind: doc.codecKind },
+                    record: {
+                      fileRel: f.rel,
+                      scene: parsedScene,
+                      rawDoc: doc.data,
+                      codecKind: doc.codecKind,
+                      gitStatus: f.git_status ?? null,
+                    },
                   };
                 }
               } catch {
@@ -474,8 +489,47 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
     void loadLevels();
   }, [loadLevels]);
 
+  // Auto-refresh discovered scenes/maps when new or modified scene files land on disk
   useEffect(() => {
-    if (!navigationTarget || navigationTarget.tabId !== 'levels' || !navigationTarget.key) return;
+    let timer: number | null = null;
+    const unsub = subscribeSse('/api/scene/events', (ev) => {
+      try {
+        const msg = JSON.parse(ev.data) as { type?: string; path?: string };
+        if (msg.type === 'external_file_changed') {
+          const p = String(msg.path || '');
+          if (!p || /(level|map|board|puzzle|stage|arena|grid|scene|world|courtyard|room|\.(tmj|ldtk)$)/i.test(p)) {
+            if (timer !== null) window.clearTimeout(timer);
+            timer = window.setTimeout(() => {
+              timer = null;
+              void loadLevels();
+            }, 350);
+          }
+        }
+      } catch {
+        // ignore keepalive
+      }
+    });
+    return () => {
+      unsub();
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [loadLevels]);
+
+  useEffect(() => {
+    if (!navigationTarget || navigationTarget.tabId !== 'levels') return;
+    if (navigationTarget.filter === 'git_changed' && !navigationTarget.key) {
+      const changedScene = sceneDocs.find((s) => Boolean(s.gitStatus));
+      if (changedScene) {
+        setActiveMapKey(`scene::${changedScene.fileRel}`);
+        return;
+      }
+      const changedGrid = gridDocs.find((g) => Boolean(g.gitStatus));
+      if (changedGrid) {
+        setActiveMapKey(`grid::${changedGrid.fileRel}`);
+      }
+      return;
+    }
+    if (!navigationTarget.key) return;
     const raw = navigationTarget.key;
     const parts = raw.split('::');
     const levelPrefix = parts[0] || raw;
@@ -796,22 +850,25 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
   );
 
   // Keyboard shortcuts when viewing Room Blueprint
-  const allMapOptions = useMemo(
-    () => [
+  const allMapOptions = useMemo(() => {
+    const gitSuffix = (st?: AssetGitStatus | null) =>
+      st === 'untracked' || st === 'added' ? ' · new' : st ? ' · mod' : '';
+    return [
       ...levels.map((l) => ({ key: `room::${l.path}`, label: l.data.name || l.path, kindBadge: '2D Rooms' })),
       ...gridDocs.map((g) => ({
         key: `grid::${g.fileRel}`,
         label: g.map.name,
-        kindBadge: g.map.mode === 'tactical-hex' ? '2D Hex' : g.map.mode === 'tactical-square' ? '2D Grid' : '2D Tilemap',
+        kindBadge: `${
+          g.map.mode === 'tactical-hex' ? '2D Hex' : g.map.mode === 'tactical-square' ? '2D Grid' : '2D Tilemap'
+        }${gitSuffix(g.gitStatus)}`,
       })),
       ...sceneDocs.map((s) => ({
         key: `scene::${s.fileRel}`,
         label: s.scene.name,
-        kindBadge: s.scene.dimension === '3d' ? '3D Scene' : '2D Scene',
+        kindBadge: `${s.scene.dimension === '3d' ? '3D Scene' : '2D Scene'}${gitSuffix(s.gitStatus)}`,
       })),
-    ],
-    [levels, gridDocs, sceneDocs]
-  );
+    ];
+  }, [levels, gridDocs, sceneDocs]);
 
   const selectedGridDoc = useMemo(() => {
     if (activeMapKey.startsWith('grid::')) {

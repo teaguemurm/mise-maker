@@ -30,6 +30,8 @@ export interface TabSummary {
   badgeBreakdown?: TabBadgeBreakdown;
   isSettings?: boolean;
   tier?: 'core' | 'lab' | 'custom';
+  hasError?: boolean;
+  errorMessage?: string;
 }
 
 export interface StudioShellProps {
@@ -618,7 +620,21 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                 </span>
 
                 {railCollapsed ? (
-                  bd.total > 0 && (
+                  tab.hasError ? (
+                    <span
+                      data-testid={`rail-error-dot-${tab.id}`}
+                      title={tab.errorMessage ? `Tab error: ${tab.errorMessage.split('\n')[0]}` : 'Tab has an error'}
+                      style={{
+                        position: 'absolute',
+                        top: 6,
+                        right: 6,
+                        width: 7,
+                        height: 7,
+                        borderRadius: '50%',
+                        background: 'var(--status-redo)',
+                      }}
+                    />
+                  ) : bd.total > 0 && (
                     <span
                       className="num"
                       title={badgeTooltipParts.join(' · ')}
@@ -644,12 +660,25 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                     </span>
                   )
                 ) : (
-                  (tab.shortcut || bd.total > 0) && (
+                  (tab.shortcut || bd.total > 0 || tab.hasError) && (
                     <span className="rail-tab-meta">
                       {tab.shortcut && (
                         <span className="kbd rail-tab-kbd" aria-hidden="true">
                           {tab.shortcut}
                         </span>
+                      )}
+                      {tab.hasError && (
+                        <span
+                          data-testid={`rail-error-dot-${tab.id}`}
+                          title={tab.errorMessage ? `Tab error: ${tab.errorMessage.split('\n')[0]}` : 'Tab has an error'}
+                          style={{
+                            width: 6,
+                            height: 6,
+                            borderRadius: '50%',
+                            background: 'var(--status-redo)',
+                            flexShrink: 0,
+                          }}
+                        />
                       )}
                       {bd.total > 0 && (
                         <span

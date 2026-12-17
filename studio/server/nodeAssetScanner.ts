@@ -232,9 +232,134 @@ export function readWavMetadata(
   }
 }
 
-function collectFiles(rootDir: string, maxFiles = 5000): string[] {
+function globToRegExp(glob: string): RegExp {
+  let out = '^';
+  for (let i = 0; i < glob.length; i++) {
+    const ch = glob[i];
+    if (ch === '*') {
+      if (glob[i + 1] === '*') {
+        if (glob[i + 2] === '/') {
+          out += '(?:.*/)?';
+          i += 2;
+        } else {
+          out += '.*';
+          i += 1;
+        }
+      } else {
+        out += '[^/]*';
+      }
+    } else if (ch === '?') {
+      out += '[^/]';
+    } else if ('\\^$.|+()[]{}'.includes(ch)) {
+      out += `\\${ch}`;
+    } else {
+      out += ch;
+    }
+  }
+  out += '$';
+  return new RegExp(out, 'i');
+}
+
+interface CompiledIgnorePattern {
+  hasSlash: boolean;
+  dirPrefix: string | null;
+  regex: RegExp;
+}
+
+function compileIgnorePatterns(patterns?: string[]): CompiledIgnorePattern[] {
+  if (!Array.isArray(patterns) || patterns.length === 0) return [];
+  const compiled: CompiledIgnorePattern[] = [];
+  for (const raw of patterns) {
+    if (typeof raw !== 'string') continue;
+    const cleaned = raw
+      .trim()
+      .replace(/\\/g, '/')
+      .replace(/^(?:\.\/)+/, '')
+      .replace(/^\/+/, '')
+      .replace(/\/+$/, '');
+    if (!cleaned) continue;
+    const hasSlash = cleaned.includes('/');
+    const hasWildcard = cleaned.includes('*') || cleaned.includes('?');
+    compiled.push({
+      hasSlash,
+      dirPrefix: !hasWildcard ? cleaned.toLowerCase() : null,
+      regex: globToRegExp(cleaned),
+    });
+  }
+  return compiled;
+}
+
+export function matchesAssetIgnore(
+  relPosixPath: string,
+  patterns?: string[],
+  isDir = false
+): boolean {
+  const compiled = compileIgnorePatterns(patterns);
+  return matchesCompiledIgnore(relPosixPath, compiled, isDir);
+}
+
+function matchesCompiledIgnore(
+  relPosixPath: string,
+  compiled: CompiledIgnorePattern[],
+  isDir = false
+): boolean {
+  if (compiled.length === 0) return false;
+  const norm = relPosixPath.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '');
+  if (!norm) return false;
+  const lower = norm.toLowerCase();
+  const segments = norm.split('/');
+
+  for (const pat of compiled) {
+    if (pat.dirPrefix) {
+      if (!pat.hasSlash) {
+        if (segments.some((seg) => seg.toLowerCase() === pat.dirPrefix)) return true;
+      } else if (lower === pat.dirPrefix || lower.startsWith(`${pat.dirPrefix}/`)) {
+        return true;
+      }
+    }
+    if (pat.regex.test(norm)) return true;
+    if (isDir && pat.regex.test(`${norm}/__probe__`)) return true;
+    if (!pat.hasSlash && segments.some((seg) => pat.regex.test(seg))) return true;
+  }
+  return false;
+}
+
+function countIgnoredMediaFiles(dirPath: string, depth: number, cap = 5000): number {
+  let count = 0;
+  const walk = (cur: string, d: number) => {
+    if (d > 8 || count >= cap) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(cur, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const ent of entries) {
+      if (count >= cap) return;
+      if (ent.name.startsWith('.')) continue;
+      if (ent.isDirectory()) {
+        if (SKIP_DIRS.has(ent.name)) continue;
+        walk(path.join(cur, ent.name), d + 1);
+      } else if (ent.isFile()) {
+        if (classifyModality(path.extname(ent.name))) {
+          count += 1;
+        }
+      }
+    }
+  };
+  walk(dirPath, depth);
+  return count;
+}
+
+function collectFiles(
+  rootDir: string,
+  ignorePatterns?: string[],
+  maxFiles = 5000
+): { files: string[]; ignoredCount: number } {
   const results: string[] = [];
-  if (!fs.existsSync(rootDir)) return results;
+  let ignoredCount = 0;
+  if (!fs.existsSync(rootDir)) return { files: results, ignoredCount };
+  const compiled = compileIgnorePatterns(ignorePatterns);
   const walk = (cur: string, depth: number) => {
     if (depth > 8 || results.length >= maxFiles) return;
     let entries: fs.Dirent[];
@@ -246,17 +371,29 @@ function collectFiles(rootDir: string, maxFiles = 5000): string[] {
     for (const ent of entries) {
       if (results.length >= maxFiles) return;
       if (ent.name.startsWith('.')) continue;
+      const full = path.join(cur, ent.name);
+      const rel = path.relative(rootDir, full).replace(/\\/g, '/');
       if (ent.isDirectory()) {
         if (SKIP_DIRS.has(ent.name)) continue;
-        walk(path.join(cur, ent.name), depth + 1);
+        if (matchesCompiledIgnore(rel, compiled, true)) {
+          ignoredCount += countIgnoredMediaFiles(full, depth + 1);
+          continue;
+        }
+        walk(full, depth + 1);
       } else if (ent.isFile()) {
-        results.push(path.join(cur, ent.name));
+        if (matchesCompiledIgnore(rel, compiled, false)) {
+          if (classifyModality(path.extname(ent.name))) {
+            ignoredCount += 1;
+          }
+          continue;
+        }
+        results.push(full);
       }
     }
   };
   walk(rootDir, 0);
   results.sort();
-  return results;
+  return { files: results, ignoredCount };
 }
 
 export function readUnitySpriteMode(fullPath: string): 'single' | 'multiple' | null {
@@ -397,7 +534,7 @@ function resolveProposalCandidates(
 function scanStagingCandidates(stagingDir: string | null): Map<string, StagingCandidate[]> {
   const byStem = new Map<string, StagingCandidate[]>();
   if (!stagingDir || !fs.existsSync(stagingDir)) return byStem;
-  const files = collectFiles(stagingDir, 1000);
+  const { files } = collectFiles(stagingDir, undefined, 1000);
   for (const full of files) {
     const ext = path.extname(full).toLowerCase();
     const modality = classifyModality(ext);
@@ -478,10 +615,12 @@ function collectGitAssetChanges(ctx: ResolvedStudioContext): Map<string, AssetGi
  * - Merges structured agent proposals (including brand-new proposal-only slots) with staging candidates
  * - Persists docs/review_ledger.json atomically
  */
-export function scanAssetsNode(ctx: ResolvedStudioContext): { ledger: ReviewLedger; items: AssetItem[] } {
+export function scanAssetsNode(
+  ctx: ResolvedStudioContext
+): { ledger: ReviewLedger; items: AssetItem[]; ignoredCount: number } {
   const ledger = readLedgerSync(ctx.ledgerPath);
   const now = new Date().toISOString();
-  const files = collectFiles(ctx.assetsDir);
+  const { files, ignoredCount } = collectFiles(ctx.assetsDir, ctx.config.assetsIgnore);
   const stagingByStem = scanStagingCandidates(ctx.stagingDir);
   const gitChanges = collectGitAssetChanges(ctx);
   const items: AssetItem[] = [];
@@ -673,7 +812,7 @@ export function scanAssetsNode(ctx: ResolvedStudioContext): { ledger: ReviewLedg
       ? writeLedgerAtomic(ctx.ledgerPath, ledger)
       : ledger;
 
-  return { ledger: savedLedger, items };
+  return { ledger: savedLedger, items, ignoredCount };
 }
 
 /**

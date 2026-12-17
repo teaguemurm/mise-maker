@@ -16,6 +16,7 @@ Defined by `StudioConfig` in [`studio/src/shared/types.ts`](../../studio/src/sha
 | `engine` | `string` | No | Stack identifier (`phaser`, `three`, `monogame`, `bevy`, `unity`, `custom`). |
 | `defaultLevel` | `string` | Yes | Default scene/level ID opened in **World & Scene**. |
 | `assetsDir` | `string` | Yes | Relative path to playable assets (usually `"assets"`). |
+| `assetsIgnore` | `string[]` | No | Optional glob/folder exclusion patterns relative to `assetsDir` (e.g. `["polygon_*", "raw_packs/**"]`) skipped by the asset scanner and watcher; editable in **Settings → Project Info** (`PUT /api/config/assets-ignore`). |
 | `dataDir` | `string` | Yes | Relative path to declarative game data (usually `"data"`). |
 | `capturesDir` | `string` | Yes | Relative path to playtest captures (usually `"docs/captures"`). |
 | `ledgerPath` | `string` | Yes | Relative path to the review ledger (usually `"docs/review_ledger.json"`). |

@@ -45,7 +45,7 @@ Custom tabs live in a separate repository from `mise-maker` and should not dupli
 
 Custom tabs can fail in two places:
 - **Compile-time errors (`esbuild`):** Captured in the tab manifest returned by `GET /api/custom-tabs` and MCP `custom_tabs_inspect`.
-- **Runtime React errors:** Every custom tab renders inside `CustomTabBoundary`. If the component throws, the boundary catches it cleanly (never crashing the rest of Mise Maker), shows a **Copy Error for Agent** card, and posts the stack/message (up to 4 KB) to `POST /api/custom-tabs/runtime-error`. Editing and saving the file automatically clears the stale error (`DELETE /api/custom-tabs/runtime-error/:id`).
+- **Runtime React errors:** Every custom tab renders inside `CustomTabBoundary` wrapped with `CustomTabLedgerContext.Provider` (so `useCustomReview(tabId)` resolves `ledgerApi` automatically even when the second argument is omitted). If the component throws, the boundary catches it cleanly (never crashing the rest of Mise Maker), shows a **Copy Error for Agent** card, and posts the stack/message (up to 4 KB) to `POST /api/custom-tabs/runtime-error`. Both `POST` and `DELETE /api/custom-tabs/runtime-error/:id` broadcast on `/api/custom-tabs/events` so a quiet Signal Red dot appears on the left rail tab and a neutral left-ruled callout surfaces on **Home** until the tab is fixed and hot-reloaded.
 
 Because `custom_tabs_inspect` returns both compile errors and browser runtime errors, an agent authoring a custom tab can verify and self-heal broken tabs in a single turn.
 

@@ -9,9 +9,9 @@ Mise Maker's **8 Core Workspaces** cover the complete day-to-day loop of reviewi
 **Component:** [`ProjectHomeTab.tsx`](../../studio/src/tabs/ProjectHomeTab.tsx) · **API:** `GET /api/overview`, `POST /api/overview/seen`, `GET /api/changes`
 
 Home is the project's **dailies feed and Human Quality Gate dashboard**:
-- **Human Quality Gate Summary:** Shows items waiting on your sign-off (`re-review`), open items waiting on your coding agent (`edit`/`redo`), and the latest smoke-verification status (`last_verify` from `verify` / `parity-audit`).
-- **Recent Agent & Studio Activity:** Powered by `ProjectActivityStore` (`studio/server/activity.ts`), coalescing rapid file edits and recording MCP tool calls, addressed review items, capture ingests, and verification runs—with an unread marker persisted via `POST /api/overview/seen`.
-- **Changed Files Mapped to Workspaces:** Correlates `git status` (`studio/server/changes.ts`) with Mise Maker tabs so you can jump straight from a modified `data/levels/*.json` or `assets/*.png` into the exact workspace that inspects it.
+- **Human Quality Gate Summary & Custom Tab Health:** Shows items waiting on your sign-off (`re-review`), open items waiting on your coding agent (`edit`/`redo`), optional muted `N ignored` link when `assetsIgnore` patterns are active, and a quiet left-ruled error callout whenever any custom tab has a compile or runtime error.
+- **Live SSE Refresh & Recent Activity:** Subscribes to `/api/ledger/events` and `/api/scene/events` (plus window focus) so external asset and data changes appear automatically without manual reloads. Powered by `ProjectActivityStore` (`studio/server/activity.ts`), coalescing rapid file edits and recording MCP tool calls, addressed review items, capture ingests, and verification runs—with an unread marker persisted via `POST /api/overview/seen`.
+- **Working Tree Changes Mapped to Workspaces:** Correlates `git status` (`studio/server/changes.ts`) into collapsible per-workspace groups with plain `new / modified` counts, aligned `+` / `~` file rows, and direct filtered jump links (`Review changed →`, `Filter changed →`, `Inspect scenes →`) that pre-apply the **Changed** filter in the destination workspace.
 - **Suggested Lab Hints:** Surfaces context-aware suggestions when your repo contains data matching an inactive Starter Lab (e.g., dialogue graphs or simulation snapshots).
 
 ---
@@ -51,7 +51,7 @@ Schema-agnostic structured inspector and editor for all declarative files under 
 - **Multi-Format Support:** Reads and writes **JSON**, **TOML**, **YAML**, and **RON** (via the game's validated Rust `data_codec` binary so RON syntax and `serde` types stay 100% valid).
 - **Smart Field Widgets (`dataFields`):** Projects can configure field metadata in `studio.config.json` (`dataFields`) or `.mise-maker/data-fields.json` (which takes precedence; see [`docs/agent/DATA_FIELDS.md`](../../docs/agent/DATA_FIELDS.md)) to upgrade raw JSON fields into rich editors:
   - `color` pickers, `asset` pickers (filtered by modality/prefix/extension), cross-file `ref` dropdowns (including `$self` lookups), `enum` & `tags` selectors, bounded `range` sliders with units, `vec` editors, and `readOnly` guards.
-- **External Change Awareness:** Detects when your coding agent edits a `data/` file on disk and surfaces a cyan **External File Changed** reload banner instead of silently clobbering edits.
+- **External Change Awareness & `Changed` Filter:** Detects when your coding agent edits, adds, or deletes a `data/` file on disk—auto-refreshing the file rail, surfacing a cyan **External File Changed** reload banner on the active file, and providing a **`Changed (N)`** filter toggle with quiet `+` / `~` git status markers per file.
 - **Per-File Review Verdicts:** Attach `edit`/`redo` notes directly to `data_reviews` in `docs/review_ledger.json`.
 
 ---
@@ -64,7 +64,7 @@ Direct visual editor for 2D and 3D worlds authored in `data/{scenes,levels,maps,
 - **2D Editing (`Scene2DView` & `WorldGridView`):** Inspect and edit room blueprints, walls, lights, spawns, Tiled `.tmj` / LDtk tilemaps, and square/hex tactical grids. Includes a **Jump Ruler** overlay for platformer reach verification.
 - **3D Editing (`Scene3DView`):** Interactive Three.js viewport with `W` (Move), `E` (Rotate), and `R` (Scale) transform gizmos, `.glb`/`.gltf` (plus best-effort `.fbx`/`.obj`) mesh rendering, camera frustum overlays, and property inspection.
 - **Read-Only Unity World Mirror (2D & 3D):** For Unity projects (or any `.scene.json` carrying `"readOnly": true` / `"engine": "unity"`), World & Scene switches automatically into a streamlined **Read-Only Mirror** mode—hiding transform/save buttons, surfacing a clear **Read-only Unity mirror** banner with `Open in Unity ↗`, keeping Inspector values and Spatial Pins in Unity-native coordinates (left-handed `(X, Y, Z)` for 3D, Y-up world units for 2D with `Tilemap`, sliced `SpriteRenderer`, `Collider2D`, and orthographic camera support), and showing Unity hierarchy paths, prefab sources, tags/layers, and components alongside agent review verdicts.
-- **Non-Destructive Saves & History:** Supports multi-select, duplicate, delete, batch transforms, full Undo/Redo, and atomic writes back to the source JSON/RON file without stripping unknown game fields.
+- **Non-Destructive Saves, Live Discovery & Git Markers:** Supports multi-select, duplicate, delete, batch transforms, full Undo/Redo, and atomic writes back to the source JSON/RON file without stripping unknown game fields. Automatically discovers newly added scene/map files via SSE `/api/scene/events` and annotates uncommitted scenes with quiet `· new` / `· mod` indicators in the scene switcher.
 - **Live Game Sync:** Moving or tweaking an entity broadcasts `POST /api/scene/live-transform` → SSE `/api/scene/events`, updating the running game window in real time when the game subscribes.
 - **Spatial Review Pins:** Drop coordinate-anchored pins (`level_pins` in `docs/review_ledger.json`) anywhere in 2D or 3D space so agents know the exact `(x, y, z?, elevation, room_id)` of a layout issue.
 

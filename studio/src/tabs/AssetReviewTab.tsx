@@ -616,7 +616,22 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
   }, [config.project, sortBy, sortDir, groupBy, collapsedGroups]);
 
   useEffect(() => {
-    if (!navigationTarget || navigationTarget.tabId !== 'assets' || !navigationTarget.key) return;
+    if (!navigationTarget || navigationTarget.tabId !== 'assets') return;
+    if (navigationTarget.filter === 'git_changed' && !navigationTarget.key) {
+      setSearch('');
+      setModalityFilter('all');
+      setStatusFilter('all');
+      setGitOnly(true);
+      return;
+    }
+    if (navigationTarget.filter === 're_review' && !navigationTarget.key) {
+      setSearch('');
+      setModalityFilter('all');
+      setStatusFilter('re-review');
+      setGitOnly(false);
+      return;
+    }
+    if (!navigationTarget.key) return;
     const raw = navigationTarget.key.replace(/^assets\//, '');
     const match = ledgerApi.items.find(
       (i) => i.key === navigationTarget.key || i.key === raw || i.rel === raw || i.rel === navigationTarget.key
