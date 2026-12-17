@@ -8,7 +8,7 @@ Mise Maker organizes game inspection, editing, and review into a **three-layer p
 
 | Layer | Availability | Purpose | Examples |
 | :--- | :--- | :--- | :--- |
-| **1. Core Workspaces** | Always on (default for every project; `World & Scene` is toggleable) | Essential daily game-dev loop: dailies, asset review, data tuning, scene editing, playtest captures, performance, and settings. | **Home**, **Assets**, **Tuning**, **World & Scene**, **Captures**, **Performance**, **Settings** |
+| **1. Core Workspaces** | Always on (default for every project; `World & Scene` is toggleable) | Essential daily game-dev loop: dailies, review & delivery log, asset review, data tuning, scene editing, playtest captures, performance, and settings. | **Home**, **Review & Notes**, **Assets**, **Tuning**, **World & Scene**, **Captures**, **Performance**, **Settings** |
 | **2. Optional Starter Labs** | Off by default; toggleable in **Settings** (`studio.config.json` → `tabs`) | Genre-specific reference workbenches for common RPG, platformer, tactics, and action-game workflows. | **Design Audit**, **Balance & Curves**, **Simulations**, **Narrative Graph**, **2D Sprite Lab**, **Action & Feel Lab** |
 | **3. Per-Game Custom Tabs** | Unlimited; auto-discovered from `<game-dir>/.mise-maker/tabs/*.tsx` | Custom tools tailored to your game's unique mechanics, authored by you or your agent and hot-reloaded live. | e.g., `hexbound`'s `deck-curve.tsx` + `_deck-curve.mcp.ts` |
 
@@ -29,6 +29,7 @@ Every built-in and custom workspace shares one visual language defined in `studi
 
 At runtime, `resolveActiveTabs()` assigns shortcuts dynamically:
 - `0` — **Home** (always pinned first)
+- `Q` — **Review & Notes** (always pinned right under Home)
 - `1`–`9` — Active workbenches in order (Core front → Enabled Labs → Custom Tabs → Captures → Performance)
 - `,` — **Settings** (always pinned last)
 
@@ -51,7 +52,7 @@ Mise Maker supports both **Matte Slate** (dark mode) and **Poster Light** (light
 
 ## Workspace Deep Dives
 
-- **[Core Workspaces](core-workspaces.md)** — Detailed guide to all 7 core tabs.
-- **[Human ↔ Agent Review Queue](review-queue.md)** — How the persistent top-bar drawer coordinates human sign-off and agent work.
+- **[Core Workspaces](core-workspaces.md)** — Detailed guide to all 8 core tabs.
+- **[Human ↔ Agent Review & Notes](review-queue.md)** — How the dedicated **Review & Notes** desk and top-bar mini **Review Queue** coordinate sign-off, agent deliveries, and opt-in playtesting.
 - **[Optional Starter Labs](starter-labs.md)** — Guide to the 6 toggleable genre labs.
 - **[Per-Game Custom Tabs](custom-tabs.md)** — Authoring `.mise-maker/tabs/*.tsx` and MCP companions.

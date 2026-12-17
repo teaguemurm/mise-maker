@@ -293,6 +293,11 @@ export interface LastVerifyStatus {
 }
 
 export type GeneralNoteScope = 'game' | 'level' | 'studio';
+export type GeneralNoteSource = 'human' | 'agent';
+
+export interface QueuePreferences {
+  playtest_after_fixes?: boolean;
+}
 
 export interface GeneralFeedbackReply {
   id: string;
@@ -305,6 +310,7 @@ export interface GeneralFeedbackReply {
 export interface GeneralFeedbackNote {
   id: string;
   scope: GeneralNoteScope;
+  source?: GeneralNoteSource;
   level_id?: string;
   category: string;
   note: string;
@@ -325,6 +331,7 @@ export interface ReviewLedger {
   general_feedback: string;
   general_notes: GeneralFeedbackNote[];
   last_verify?: LastVerifyStatus;
+  queue_preferences?: QueuePreferences;
   assets: Record<string, Record<string, unknown>>;
   animation_reviews: Record<string, SimpleReviewEntry>;
   level_pins: LevelPin[];

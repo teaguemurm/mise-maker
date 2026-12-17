@@ -1,6 +1,6 @@
 # Core Workspaces
 
-Mise Maker's **7 Core Workspaces** cover the complete day-to-day loop of inspecting, tuning, editing, playtesting, profiling, and verifying a game alongside a coding agent.
+Mise Maker's **8 Core Workspaces** cover the complete day-to-day loop of reviewing, inspecting, tuning, editing, playtesting, profiling, and verifying a game alongside a coding agent.
 
 ---
 
@@ -16,7 +16,18 @@ Home is the project's **dailies feed and Human Quality Gate dashboard**:
 
 ---
 
-## 2. Assets (`assets` · Shortcut `1`)
+## 2. Review & Notes (`review` · Shortcut `Q`)
+
+**Component:** [`ReviewNotesTab.tsx`](../../studio/src/tabs/ReviewNotesTab.tsx) · **API:** `GET /api/ledger`, `POST /api/ledger/general-note`, `POST /api/ledger/agent-addressed`, `POST /api/ledger/queue-preferences`
+
+The dedicated full-width **Unified Director's Desk** for the Human ↔ Agent loop (paired with the top-bar mini **Review Queue** quick-triage drawer):
+- **Left Column — Actionable Triage Queue:** Surfaces **Ready to verify** (`re-review`) items on top with **inline clickable verification capture thumbnails** (opening a full-size Lightbox with `Open in Captures →`), agent delivery summaries, commit chips, and one-click **Approve** / **Resolve & Archive** / **Send back**, followed by **Open for agent** grouped across all workspaces.
+- **Right Column — Persistent Notes & Delivery Log:** Unified searchable log of both human-filed notes (`Your note`) and agent-logged proactive deliveries (`Agent delivery`, created via MCP `review_mark_addressed` on `general_notes` without a `key`), filterable by status (`All`, `Verify`, `Open`, `Approved`) and source (`Any`, `Agent`, `You`). Approved deliveries stay permanently browsable with preserved `previous_agent_fixes[]`, verification thumbnails, linked git commits, inline **Undo**, and one-click **`Re-open`** / **`Reply & Re-open`** if a regression turns up later.
+- **Opt-In `Playtest after fixes` Toggle:** Off by default (`queue_preferences.playtest_after_fixes`); when armed, signals both MCP (`review_get_queue` / `mise_status`) and **Copy for Agent** that you want the agent to launch/verify the running build and check runtime logs before handing back.
+
+---
+
+## 3. Assets (`assets` · Shortcut `1`)
 
 **Component:** [`AssetReviewTab.tsx`](../../studio/src/tabs/AssetReviewTab.tsx) · **Backend:** `nodeAssetScanner.ts`, `assetReplace.ts`, `files.ts`, `pipeline.ts`
 
@@ -32,7 +43,7 @@ Pure-Node triage queue for **2D visuals**, **3D models**, and **audio** inside `
 
 ---
 
-## 3. Tuning (`tuning` · Shortcut `2`)
+## 4. Tuning (`tuning` · Shortcut `2`)
 
 **Component:** [`TuningTab.tsx`](../../studio/src/tabs/TuningTab.tsx) · **Backend:** `gameData.ts`, `dataFields.ts`
 
@@ -45,7 +56,7 @@ Schema-agnostic structured inspector and editor for all declarative files under 
 
 ---
 
-## 4. World & Scene (`levels` · Core Editable Workspace)
+## 5. World & Scene (`levels` · Core Editable Workspace)
 
 **Components:** [`LevelBlueprintTab.tsx`](../../studio/src/tabs/LevelBlueprintTab.tsx), [`Scene2DView.tsx`](../../studio/src/tabs/Scene2DView.tsx), [`Scene3DView.tsx`](../../studio/src/tabs/Scene3DView.tsx), [`WorldGridView.tsx`](../../studio/src/tabs/WorldGridView.tsx) · **Shared Model:** `sceneModel.ts`, `worldGrid.ts`
 
@@ -59,7 +70,7 @@ Direct visual editor for 2D and 3D worlds authored in `data/{scenes,levels,maps,
 
 ---
 
-## 5. Captures (`captures`)
+## 6. Captures (`captures`)
 
 **Component:** [`CapturesTab.tsx`](../../studio/src/tabs/CapturesTab.tsx) · **Backend:** `captures.ts`
 
@@ -73,7 +84,7 @@ Session-organized playtest media inbox for `docs/captures/`:
 
 ---
 
-## 6. Performance (`performance`)
+## 7. Performance (`performance`)
 
 **Component:** [`PerformanceTab.tsx`](../../studio/src/tabs/PerformanceTab.tsx) · **Backend:** `perf.ts`, `perfAnalysis.ts`
 
@@ -85,11 +96,11 @@ Frame-time profiling, live telemetry, and static asset budget auditing:
 
 ---
 
-## 7. Settings (`pipeline` · Shortcut `,`)
+## 8. Settings (`pipeline` · Shortcut `,`)
 
 **Component:** [`PipelineTab.tsx`](../../studio/src/tabs/PipelineTab.tsx) · **Backend:** `pipeline.ts`, `toolchains.ts`, `unityEditor.ts`
 
 Project configuration, agent connectivity, custom tab authoring, and asset sourcing compliance:
-- **Agent, MCP & Workspaces:** Live MCP connection indicator, one-click configs for Claude Code / Cursor / Codex / Antigravity, toggles for Optional Starter Labs & World & Scene, and a Custom Tab Prompt Builder with live `mcpReadiness` badges.
+- **Agent, MCP & Workspaces:** Live MCP connection indicator, one-click configs for Claude Code / Cursor / Codex / Antigravity, toggles for Optional Starter Labs & World & Scene, a **Project Verification & Parity Audit** card (`commands.verify` / `commands.linter` + `last_verify` status), and a Custom Tab Prompt Builder with live `mcpReadiness` badges.
 - **Assets & Sourcing (`pipeline.config.json`):** Configure `allow_ai_generation`, preferred licenses, **Local Asset Library** scanning (`docs/local_asset_inventory.json`), visual/audio finishing presets, and one-click pure-Node `assets/CREDITS.md` regeneration from `assets/provenance.json`.
 - **Toolchains & Unity Bridge:** Displays detected local runtimes (`node`, `dotnet`, `cargo`, `godot`, Unity Editor) and provides Unity bridge scaffolding / editor launch when working with a Unity project.

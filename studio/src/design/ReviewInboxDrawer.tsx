@@ -15,6 +15,7 @@ export interface ReviewInboxDrawerProps {
   mcpStatusApi?: McpStatusApi;
   onJumpToTab: (tabId: string) => void;
   onNavigate?: (tabId: string, key?: string) => void;
+  onOpenFullReview?: () => void;
   onRunAction?: (action: string, params?: Record<string, unknown>) => Promise<CommandResult>;
   runningAction?: string | null;
 }
@@ -40,13 +41,13 @@ function resolveTargetKey(item: InboxItem): string | undefined {
     return lvl;
   }
   if (item.section === 'general_notes') {
-    return item.generalNote?.level_id || undefined;
+    return item.generalNote?.level_id || item.key;
   }
   return item.key || undefined;
 }
 
 function canInspectItem(item: InboxItem): boolean {
-  return Boolean(item.tabId && item.tabId !== 'general');
+  return Boolean(item.tabId);
 }
 
 function isCaptureInboxItem(item: InboxItem): boolean {
@@ -199,6 +200,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
   mcpStatusApi,
   onJumpToTab,
   onNavigate,
+  onOpenFullReview,
   onRunAction,
   runningAction,
 }) => {
@@ -208,6 +210,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
   const [noteCategory, setNoteCategory] = useState<string>(GENERAL_NOTE_CATEGORIES[0]);
   const [noteDraft, setNoteDraft] = useState('');
   const [addingNote, setAddingNote] = useState(false);
+  const [togglingPlaytest, setTogglingPlaytest] = useState(false);
   const [migratingLegacy, setMigratingLegacy] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(readCollapsedGroups);
   const [undoEntry, setUndoEntry] = useState<{
@@ -248,12 +251,32 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
   if (!open) return null;
 
   const jumpTo = (tabId: string, targetKey?: string) => {
+    const resolvedTab = tabId === 'general' ? 'review' : tabId;
     if (onNavigate) {
-      onNavigate(tabId, targetKey);
+      onNavigate(resolvedTab, targetKey);
     } else {
-      onJumpToTab(tabId);
+      onJumpToTab(resolvedTab);
     }
     onClose();
+  };
+
+  const handleOpenFull = () => {
+    if (onOpenFullReview) {
+      onOpenFullReview();
+    } else {
+      jumpTo('review');
+    }
+  };
+
+  const playtestAfterFixes = Boolean(ledger.queue_preferences?.playtest_after_fixes);
+  const handleTogglePlaytest = async () => {
+    if (togglingPlaytest) return;
+    setTogglingPlaytest(true);
+    try {
+      await ledgerApi.setQueuePreferences({ playtest_after_fixes: !playtestAfterFixes });
+    } finally {
+      setTogglingPlaytest(false);
+    }
   };
 
   const handleCopy = async () => {
@@ -416,10 +439,10 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
     }
   };
 
-  const lastVerify = ledger.last_verify;
   const reVerifyGroups = groupBySection(inbox.reVerify);
   const agentGroups = groupBySection(inbox.forAgent);
   const mcpConnected = Boolean(mcpStatusApi?.status?.connected);
+  const mcpClientName = mcpStatusApi?.status?.lastClient?.name || 'MCP connected';
   const legacyGeneralText = (ledger.general_feedback || '').trim();
 
   return (
@@ -442,80 +465,115 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
         className="drawer-surface"
         onClick={(e) => e.stopPropagation()}
         style={{
-          width: 820,
-          maxWidth: '96vw',
+          width: 464,
+          maxWidth: '95vw',
           height: '100%',
           display: 'flex',
           flexDirection: 'column',
         }}
       >
-        {/* Drawer Header */}
+        {/* Mini Quick-Triage Drawer Header */}
         <div
           style={{
-            padding: '14px 16px',
+            padding: '12px 14px',
             borderBottom: '1px solid var(--border-subtle)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: 12,
+            gap: 10,
             flexWrap: 'wrap',
             flexShrink: 0,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-            <MiseMascot mood={inbox.counts.total === 0 ? 'wrap' : 'inspect'} size={32} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+            <MiseMascot mood={inbox.counts.total === 0 ? 'wrap' : 'inspect'} size={28} />
             <div style={{ minWidth: 0 }}>
-              <strong style={{ fontSize: 14 }}>Review Queue</strong>
-              <div className="num" style={{ fontSize: 11.5, color: 'var(--text-tertiary)', marginTop: 2 }}>
+              <strong style={{ fontSize: 13.5 }}>Review Queue</strong>
+              <div className="num" style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 1 }}>
                 {inbox.counts.total === 0
-                  ? 'All caught up — no items waiting on you or your agent'
-                  : `${inbox.counts.reVerify} waiting for your sign-off · ${inbox.counts.forAgent} queued for agent`}
+                  ? 'All caught up'
+                  : `${inbox.counts.reVerify} ready to verify · ${inbox.counts.forAgent} open`}
               </div>
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-            {onRunAction && (
-              <div
-                data-testid="inbox-smoke-bar"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  paddingRight: 8,
-                  borderRight: '1px solid var(--border-subtle)',
-                }}
-              >
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Smoke check:</span>
-                {lastVerify ? (
-                  <span
-                    className={`pill ${lastVerify.ok ? 'pill-approved' : 'pill-redo'}`}
-                    title={lastVerify.summary || lastVerify.command}
-                  >
-                    {lastVerify.ok ? 'Passed' : `Failed (exit ${lastVerify.exit_code})`}
-                  </span>
-                ) : (
-                  <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>Not run</span>
-                )}
-                <button
-                  type="button"
-                  className="ghost"
-                  disabled={runningAction !== null}
-                  onClick={async () => {
-                    await onRunAction('verify');
-                    await ledgerApi.refresh();
-                  }}
-                  style={{ fontSize: 11, padding: '3px 8px' }}
-                  title="Run project commands.verify (falls back to commands.linter)"
-                >
-                  {runningAction === 'verify' ? 'Running…' : '▶ Run Smoke Check'}
-                </button>
-              </div>
-            )}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            <button
+              type="button"
+              data-testid="inbox-open-full-btn"
+              onClick={handleOpenFull}
+              style={{ height: 26, padding: '0 9px', fontSize: 11.5 }}
+            >
+              Open full page →
+            </button>
             <button className="ghost icon-btn" onClick={onClose} title="Close (Esc)" aria-label="Close Review Queue">
               ✕
             </button>
           </div>
+        </div>
+
+        {/* Compact Top Controls Strip: MCP Connection Status + Playtest After Fixes Toggle */}
+        <div
+          data-testid="inbox-status-bar"
+          style={{
+            padding: '7px 14px',
+            borderBottom: '1px solid var(--border-subtle)',
+            background: 'var(--bg-app)',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            flexShrink: 0,
+          }}
+        >
+          <span
+            data-testid="inbox-mcp-status"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              fontSize: 11.5,
+              color: mcpConnected ? 'var(--text-secondary)' : 'var(--text-tertiary)',
+              minWidth: 0,
+            }}
+            title={mcpConnected ? `Agent connected via local MCP (${mcpClientName})` : 'No active MCP agent session'}
+          >
+            <span
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: '50%',
+                background: mcpConnected ? 'var(--accent-cyan)' : 'var(--status-idle-dot)',
+                flexShrink: 0,
+              }}
+            />
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {mcpConnected ? mcpClientName : 'MCP idle'}
+            </span>
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={playtestAfterFixes}
+            data-testid="inbox-playtest-toggle"
+            className={playtestAfterFixes ? 'active' : ''}
+            disabled={togglingPlaytest}
+            onClick={() => void handleTogglePlaytest()}
+            title="Instruct the coding agent (via MCP & Copy for Agent) to launch/verify the running build after fixes"
+            style={{ height: 24, padding: '0 8px', fontSize: 11, flexShrink: 0 }}
+          >
+            <span
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: '50%',
+                background: playtestAfterFixes ? 'var(--accent)' : 'var(--status-idle-dot)',
+                flexShrink: 0,
+              }}
+            />
+            <span>Playtest after fixes{playtestAfterFixes ? ': On' : ''}</span>
+          </button>
         </div>
 
         {/* Inline Undo Bar for Send back / Resolve / Approve */}
@@ -563,13 +621,21 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
           </div>
         )}
 
-        {/* Side-by-Side Two-Column Split: Left = Your Review | Right = Agent Queue */}
-        <div className="review-split-columns">
-          {/* LEFT COLUMN: YOUR REVIEW (Human Sign-Off Only) */}
+        {/* Stacked Compact Quick-Triage Body: Your Review + Agent Queue */}
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflowY: 'auto',
+            display: 'flex',
+            flexDirection: 'column',
+          }}
+        >
+          {/* SECTION 1: YOUR REVIEW (Human Sign-Off Only) */}
           <section
             data-testid="inbox-col-reverify"
             aria-label="Your Review — Ready to Sign Off"
-            className="review-split-col"
+            style={{ display: 'flex', flexDirection: 'column', borderBottom: '1px solid var(--border-subtle)' }}
           >
             <div
               style={{
@@ -605,7 +671,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
               <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>Ready to sign off</span>
             </div>
 
-            <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
               {inbox.reVerify.length === 0 ? (
                 <div
                   style={{
@@ -685,7 +751,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                             </div>
                           </div>
 
-                          {item.note && (
+                          {item.note && item.generalNote?.source !== 'agent' && (
                             <div style={{ fontSize: 12, color: 'var(--text-tertiary)', lineHeight: 1.45 }}>
                               <strong style={{ color: 'var(--text-secondary)' }}>Your note:</strong> {item.note}
                             </div>
@@ -826,11 +892,11 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
             </div>
           </section>
 
-          {/* RIGHT COLUMN: AGENT QUEUE (Waiting on Coding Agent) */}
+          {/* SECTION 2: AGENT QUEUE (Waiting on Coding Agent) */}
           <section
             data-testid="inbox-col-agent"
             aria-label="Agent Queue — Waiting on Agent"
-            className="review-split-col"
+            style={{ display: 'flex', flexDirection: 'column' }}
           >
             <div
               style={{
@@ -865,28 +931,6 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                 </span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                {mcpStatusApi && (
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 5,
-                      fontSize: 11,
-                      color: 'var(--text-tertiary)',
-                    }}
-                    title={mcpConnected ? 'Agent connected via local MCP' : 'MCP ready — or copy prompt below'}
-                  >
-                    <span
-                      style={{
-                        width: 6,
-                        height: 6,
-                        borderRadius: '50%',
-                        background: mcpConnected ? 'var(--status-approved)' : 'var(--status-idle-dot)',
-                      }}
-                    />
-                    {mcpConnected ? 'MCP live' : 'MCP idle'}
-                  </span>
-                )}
                 <button
                   type="button"
                   data-testid="inbox-copy-for-agent-btn"
@@ -956,7 +1000,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
               </div>
             </div>
 
-            <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
               {legacyGeneralText && (
                 <div
                   data-testid="legacy-general-feedback-card"
@@ -1203,7 +1247,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
         <div
           style={{
             borderTop: '1px solid var(--border-subtle)',
-            padding: '10px 16px',
+            padding: '10px 14px',
             background: 'var(--bg-app)',
             display: 'flex',
             flexDirection: 'column',

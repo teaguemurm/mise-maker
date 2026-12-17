@@ -22,7 +22,7 @@ flowchart LR
 
 ### Impact
 
-- Immediately unlocks **Home**, **Assets** (2D/3D/audio triage + SHA-256 guard), **Tuning** (`data/` editing), **Performance** static budgets, **Review Queue**, and **MCP**—without touching a single line of game code.
+- Immediately unlocks **Home**, **Review & Notes** (`Q` — unified queue, agent delivery log & playtest toggle), **Assets** (2D/3D/audio triage + SHA-256 guard), **Tuning** (`data/` editing), **Performance** static budgets, top-bar **Review Queue**, and **MCP**—without touching a single line of game code.
 - **Non-destructive by design:** Existing `CLAUDE.md` and `AGENTS.md` files are never overwritten (at most an opt-in guarded `<!-- mise-maker:start -->` pointer is appended).
 
 ![Attach Existing Project modal inspecting a repository and generating config](../images/attach-project-modal.png)

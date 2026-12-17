@@ -1,23 +1,16 @@
-# Human ↔ Agent Review Queue
+# Human ↔ Agent Review & Notes
 
-The **Review Queue** drawer is always accessible from the top-right Studio bar (regardless of which workspace is active). It provides a single operational view of `docs/review_ledger.json`, bridging human direction and agent execution.
+Mise Maker pairs a dedicated **`Review & Notes`** core workspace (`Q`, right under **Home** in the rail) with a lightweight top-bar **Review Queue** quick-triage drawer accessible from any workspace. Both stay live-synced to `docs/review_ledger.json` over SSE.
 
 ---
 
-## Dual-Column Layout
+## Dedicated `Review & Notes` Desk vs. Mini Top-Bar Drawer
 
-The drawer splits open work into two explicit columns:
-
-1. **Your Review (`re-review` — Cyan Badge):** Items that a coding agent has marked addressed via MCP (`review_mark_addressed`) or assets whose SHA-256 hash changed on disk since approval. Each card shows:
-   - The agent's **`agent_fix.summary`** explaining what changed and how it was verified.
-   - An optional **`verification_capture`** thumbnail/link for instant Before/After visual sign-off.
-   - The project's latest **`last_verify`** smoke-check & parity-audit badge (green pass or red fail).
-   - One-click **Approve** / **Resolve** (moves to `approved`) or **Send Back** (re-opens to `edit` with follow-up notes).
-2. **Agent Queue (`edit` / `redo` / open `general_notes` / open `level_pins` / open capture tasks — Gold / Red Badges):** Every item currently waiting on the coding agent across all 16 ledger sections, complete with:
-   - Inline **Add General Feedback** composer (category + note) creating first-class reviewable `general_notes` tasks.
-   - Independent task cards for both **Whole-Screenshot Feedback** and every **Cropped Region** on the same screenshot (both formatted with `Open` / `Ready to verify` / `Resolved` capture labels; archived sessions under `_archive/` are excluded until restored).
-   - Uniform bottom action rows with **Inspect** (deep-links to the exact capture, asset, or tab item) and two-click **Remove** (`Remove` → `Confirm remove`), which clears the task from the queue without deleting underlying game files or screenshots.
-   - **Copy for Agent** (compiles a structured Markdown prompt for zero-MCP workflows).
+1. **Full `Review & Notes` Workspace (`ReviewNotesTab.tsx`):** Unified two-column Director's Desk:
+   - **Left — Actionable Queue (`Ready to verify` + `Open for agent`):** Displays every item awaiting your sign-off (`re-review` — Cyan Badge) with **inline clickable verification capture thumbnails** + Lightbox preview, `agent_fix.summary`, commit chips, and one-click **Approve** / **Resolve & Archive** / **Send back**; followed by **Open for agent** grouped across all 16 ledger sections with **Inspect** and two-click **Remove**.
+   - **Right — Persistent Notes & Delivery Log (`general_notes`):** Combines human-filed notes (`Your note`) and agent-logged proactive deliveries (`Agent delivery`, created when an agent calls `review_mark_addressed` on `general_notes` without a `key` after chat-driven VFX/graphics/gameplay work). Filter by status (`All`, `Verify`, `Open`, `Approved`) or origin (`Any`, `Agent`, `You`), search text/commits, link git commits, and click **`Re-open`** or **`Reply & Re-open`** on any approved historical delivery if a regression appears later.
+2. **Top-Bar Mini `Review Queue` Drawer (`ReviewInboxDrawer.tsx`):** Always-reachable quick-triage shortcut while working inside Assets, Captures, World & Scene, or Tuning—includes compact `Your Review` + `Agent Queue` sections, quick **Add General Feedback** composer, **Playtest after fixes** toggle, **Copy for Agent**, and **`Open full page →`** jumping straight to **Review & Notes**.
+3. **Opt-In `Playtest after fixes` Toggle:** Off by default (`queue_preferences.playtest_after_fixes`, omitted from `docs/review_ledger.json` when off). When armed on **Review & Notes** or in the mini drawer, both MCP (`review_get_queue` / `mise_status`) and **Copy for Agent** include a harness-agnostic verification request asking the agent to verify the running build, check logs, and attach verification captures where visually relevant.
 
 ---
 
@@ -46,7 +39,7 @@ stateDiagram-v2
 - **No Agent Self-Approval:** `POST /api/ledger/agent-addressed` (used by MCP `review_mark_addressed`) **never** writes `status: "approved"`. It only attaches `agent_fix` metadata and transitions items to `re-review` (or resolves spatial pins only after human sign-off).
 - **Live SSE Sync:** Every human click or agent MCP mutation broadcasts over `GET /api/ledger/events`, updating top-bar badge counts, the Home dailies feed, and active workspace `AgentFixBanner`s immediately without refreshing the page.
 - **Persistent Note & Agent Reply History:** Asset verdicts preserve prior critique inside `previous_notes[]`, and re-opening/resolving/approving captures, crops, or general feedback archives `agent_fix` into `previous_agent_fixes[]` (with one-click **Undo** in Captures, Review Queue, and **Home → General Feedback**).
-- **Persistent General Feedback & Commits (`Home → General Feedback`):** Approved general feedback notes remain browsable, searchable, and re-openable on **Home → General Feedback** with their preserved agent implementation summaries, follow-up replies, and linked git commits.
+- **Persistent Note & Agent Delivery History (`Review & Notes`):** Approved human notes and agent deliveries (`source: 'agent'`) remain permanently browsable, searchable, and re-openable in **Review & Notes** with their preserved `previous_agent_fixes[]`, inline verification capture thumbnails, follow-up replies, linked git commits, and one-click **Undo**.
 
 ---
 

@@ -169,6 +169,7 @@ import {
   updateCustomSectionVerdict,
   updateGeneralFeedback,
   updateLevelGeneralFeedback,
+  updateQueuePreferences,
   updateSectionVerdict,
   updateToolFeedback,
   upsertCaptureAnnotation,
@@ -1216,6 +1217,9 @@ const server = http.createServer(async (req, res) => {
         ...(resolvedCommit ? { resolvedCommit } : {}),
       });
       const stats = mcpServer.getConnectionStats(`http://127.0.0.1:${apiPort}/mcp`);
+      const updatedKey = String((out.updated as Record<string, unknown>)?.key || body.key || '');
+      const createdDelivery = Boolean((out.updated as Record<string, unknown>)?.created);
+      const deliveryHeadline = (body.note || body.summary || 'General update').replace(/\s+/g, ' ').trim();
       activityStore.record(activeCtx.gameDir, {
         kind: 'agent_fix',
         actor: {
@@ -1223,14 +1227,28 @@ const server = http.createServer(async (req, res) => {
           name: stats.lastClient?.name || 'MCP Agent',
           ...(stats.lastClient?.transport ? { transport: stats.lastClient.transport } : {}),
         },
-        title: body.key ? `Marked ${body.key} addressed` : 'Marked review item addressed',
+        title: createdDelivery
+          ? `Logged delivery: ${deliveryHeadline.length > 72 ? `${deliveryHeadline.slice(0, 71)}…` : deliveryHeadline}`
+          : updatedKey
+            ? `Marked ${updatedKey} addressed`
+            : 'Marked review item addressed',
         detail: body.summary || 'Ready for human verification',
         tabId: sectionToTabId(body.section, body.tabId),
-        targetKey: body.key || undefined,
+        targetKey: updatedKey || undefined,
         status: 're-review',
         meta: { toolName: 'review_mark_addressed' },
       });
       broadcastLedgerUpdate('agent_addressed');
+      return sendJson(res, 200, out);
+    }
+    if (method === 'POST' && pathname === '/api/ledger/queue-preferences') {
+      const body = (await readJsonBody(req)) as Record<string, unknown>;
+      const out = updateQueuePreferences(activeCtx, cache, {
+        ...(typeof body.playtest_after_fixes === 'boolean'
+          ? { playtest_after_fixes: body.playtest_after_fixes }
+          : {}),
+      });
+      broadcastLedgerUpdate('queue_preferences');
       return sendJson(res, 200, out);
     }
     if (method === 'POST' && pathname === '/api/ledger/verdict') {

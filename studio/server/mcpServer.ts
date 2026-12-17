@@ -14,6 +14,7 @@ import {
 } from '../src/shared/perfAnalysis.ts';
 import { hasWholeCaptureTask } from '../src/shared/reviewQueue.ts';
 import type { SimRunSnapshot } from '../src/shared/types.ts';
+import { PLAYTEST_AFTER_FIXES_GUIDANCE } from './ledger.ts';
 import type { McpBackend } from './mcpBackend.ts';
 import {
   type McpContentBlock,
@@ -227,6 +228,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
             gameProcess: proc,
             ...(cfg.engine === 'bevy' || status.bevyOnline ? { bevyOnline: status.bevyOnline } : {}),
             ...(status.livePerf && status.livePerf.frame_count > 0 ? { livePerf: status.livePerf } : {}),
+            ...(status.playtestAfterFixes ? { playtestAfterFixes: true } : {}),
             customTabs,
             hint: status.hint,
             omitted: { fullConfigAndGitDiff: 'verbose:true' },
@@ -319,6 +321,12 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
           total: res.awaiting_human_verification.total,
           counts: nonZeroCounts(res.awaiting_human_verification.counts),
         },
+        ...(res.queue_preferences?.playtest_after_fixes === true
+          ? {
+              playtestAfterFixes: true,
+              playtestGuidance: PLAYTEST_AFTER_FIXES_GUIDANCE,
+            }
+          : {}),
         sections: res.sections,
       });
     },
@@ -483,31 +491,33 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   server.registerTool({
     name: 'review_mark_addressed',
     description:
-      'Mark one item or batch (`items[]`, max 25) addressed (`re-review`; also moves new canonical `assets/` files from `unreviewed`). Never approves human verdicts.',
+      'Mark item(s) addressed (`re-review`) or log an agent delivery (`section: "general_notes"`, omit `key`, pass `note`+`summary`). Batch `items[]` (max 25). Never approves.',
     inputSchema: {
       type: 'object',
       properties: {
         section: { type: 'string', description: 'assets | capture_reviews | general_notes | level_pins | custom_reviews | *_reviews.' },
-        key: { type: 'string', description: 'Item key / rel / id.' },
-        summary: { type: 'string', description: 'Concise fix & verification summary.' },
+        key: { type: 'string', description: 'Item key/rel/id (omit to create general_notes delivery).' },
+        summary: { type: 'string', description: 'Fix/delivery & verification summary.' },
+        note: { type: 'string', description: 'Headline for new general_notes delivery.' },
+        category: { type: 'string', description: 'Category for new general_notes delivery.' },
         tabId: { type: 'string', description: 'For custom_reviews.' },
         annotationId: { type: 'string', description: 'Crop ID for capture_reviews.' },
-        verificationCapture: { type: 'string', description: 'Post-fix capture rel.' },
-        commit: { type: 'string', description: 'Optional git commit SHA that implemented this fix.' },
+        verificationCapture: { type: 'string', description: 'Optional post-fix capture rel.' },
+        commit: { type: 'string', description: 'Optional git commit SHA.' },
         items: {
           type: 'array',
           minItems: 1,
           maxItems: 25,
-          description: 'Batch array of `{ section, key, summary, tabId?, annotationId?, verificationCapture?, commit? }`.',
+          description: 'Batch `[{ section, key?, note?, category?, summary, tabId?, annotationId?, verificationCapture?, commit? }]`.',
           items: { type: 'object' },
         },
-        runVerify: { type: 'boolean', description: 'Run project smoke verify once after marking addressed.' },
+        runVerify: { type: 'boolean', description: 'Run smoke verify once after batch/item.' },
       },
       additionalProperties: false,
     },
     handler: async (args) => {
       const hasBatch = Array.isArray(args.items);
-      const hasSingle = Boolean(args.section || args.key || args.summary);
+      const hasSingle = Boolean(args.section || args.key || args.summary || args.note);
 
       const runSmokeVerify = async () => {
         if (args.runVerify !== true) return undefined;
@@ -546,23 +556,26 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
 
         for (const raw of batch) {
           const section = String(raw?.section || '');
-          const key = String(raw?.key || '');
+          const key = typeof raw?.key === 'string' ? raw.key : '';
           const summary = String(raw?.summary || '');
           try {
             const res = await backend.markAddressed({
               section,
-              key,
+              ...(key ? { key } : {}),
               summary,
+              note: typeof raw?.note === 'string' ? raw.note : undefined,
+              category: typeof raw?.category === 'string' ? raw.category : undefined,
               tabId: typeof raw?.tabId === 'string' ? raw.tabId : undefined,
               annotationId: typeof raw?.annotationId === 'string' ? raw.annotationId : undefined,
               verificationCapture:
                 typeof raw?.verificationCapture === 'string' ? raw.verificationCapture : undefined,
               commit: typeof raw?.commit === 'string' ? raw.commit : undefined,
             });
+            const updatedObj = res.updated as Record<string, unknown>;
             updated.push({
               section,
-              key,
-              status: String((res.updated as Record<string, unknown>)?.status || 're-review'),
+              key: String(updatedObj?.key || key),
+              status: String(updatedObj?.status || 're-review'),
             });
           } catch (err) {
             failed.push({
@@ -590,22 +603,31 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         };
       }
 
-      if (!args.section || !args.key || !args.summary) {
+      const singleSection = String(args.section || '').trim();
+      const singleKey = typeof args.key === 'string' ? args.key.trim() : '';
+      const isGeneralCreate =
+        !singleKey &&
+        (singleSection === 'general_notes' ||
+          singleSection === 'general' ||
+          singleSection === 'general_feedback');
+      if (!singleSection || (!singleKey && !isGeneralCreate) || !args.summary) {
         return {
           isError: true,
           content: [
             {
               type: 'text',
-              text: 'Provide `section`, `key`, and `summary` (or a batch `items[]` array).',
+              text: 'Provide `section`, `key` (or omit `key` with `section: "general_notes"`), and `summary` (or a batch `items[]` array).',
             },
           ],
         };
       }
 
       const res = await backend.markAddressed({
-        section: String(args.section || ''),
-        key: String(args.key || ''),
+        section: singleSection,
+        ...(singleKey ? { key: singleKey } : {}),
         summary: String(args.summary || ''),
+        note: typeof args.note === 'string' ? args.note : undefined,
+        category: typeof args.category === 'string' ? args.category : undefined,
         tabId: typeof args.tabId === 'string' ? args.tabId : undefined,
         annotationId: typeof args.annotationId === 'string' ? args.annotationId : undefined,
         verificationCapture:

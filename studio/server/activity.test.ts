@@ -159,6 +159,22 @@ test('buildMcpToolActivityInput filters noisy reads and classifies substantive a
 
   assert.equal(sectionToTabId('capture_annotation'), 'captures');
   assert.equal(sectionToTabId('level_pins'), 'levels');
+  assert.equal(sectionToTabId('general_notes'), 'review');
+
+  const deliveryEv = buildMcpToolActivityInput({
+    toolName: 'review_mark_addressed',
+    args: {
+      section: 'general_notes',
+      note: 'Upgraded Three.js bloom & rain puddles',
+      summary: 'Added EffectComposer GTAO + selective bloom.',
+    },
+    actorName: 'Antigravity',
+    transport: 'http',
+  });
+  assert.ok(deliveryEv);
+  assert.equal(deliveryEv.kind, 'agent_fix');
+  assert.equal(deliveryEv.tabId, 'review');
+  assert.match(deliveryEv.title, /^Logged delivery: Upgraded Three\.js bloom/);
 });
 
 test('getRecentGitCommits parses commit history and marks commits newer than lastSeenAt', async () => {

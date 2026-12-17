@@ -46,8 +46,8 @@ flowchart LR
 
 - **If using MCP:** Tell your coding agent:
   > *"Check Mise Maker for open review items and fix them."*
-- **If using the clipboard fallback:** Open **Review Queue** in the top-right bar, click **Copy for Agent**, and paste the compiled Markdown prompt into any coding chat.
-- Once the agent reports back (you'll see a cyan **`re-review`** badge in the top bar), open **Review Queue → Your Review**, read the **Agent fix** summary, click **Compare** to drag the **Before / After Swipe Slider** if a verification screenshot is attached, and click **Approve** (`A`) or **Resolve & Archive**.
+- **If using the clipboard fallback:** Open **Review & Notes** (`Q` in the left rail) or the top-right **Review Queue** quick drawer, optionally arm **Playtest after fixes**, click **Copy for Agent**, and paste the compiled Markdown prompt into any coding chat.
+- Once the agent reports back (you'll see a cyan **`re-review`** badge in the top bar and on **Review & Notes**), open **Review & Notes** (or the top-bar **Review Queue** quick drawer), read the **Agent fix** summary, click any inline verification capture thumbnail (or **Compare** in Captures to drag the **Before / After Swipe Slider**), and click **Approve** (`A`) or **Resolve & Archive**.
 
 ### Impact
 
@@ -61,7 +61,7 @@ flowchart LR
 
 - **Structural quality gate:** Calling MCP `review_inspect_capture` delivers the cropped PNG cutout to the agent as inline multimodal image blocks plus `.meta.json` context. After editing code and running `run_studio_action({ action: "verify" })`, the agent calls `review_mark_addressed` (`POST /api/ledger/agent-addressed`).
 - **Hard invariant:** `POST /api/ledger/agent-addressed` only records `agent_fix: { summary, verification_capture?, addressed_at }` and transitions items to `re-review`. It structurally refuses to write `status: "approved"`.
-- **Live SSE sync:** Every verdict change broadcasts over `GET /api/ledger/events`, updating top-bar badges, **Home**, and active `AgentFixBanner`s immediately. See [Human ↔ Agent Review Queue](../workspaces/review-queue.md).
+- **Live SSE sync:** Every verdict change broadcasts over `GET /api/ledger/events`, updating top-bar badges, **Review & Notes**, **Home**, and active `AgentFixBanner`s immediately. See [Human ↔ Agent Review & Notes](../workspaces/review-queue.md).
 
 </details>
 

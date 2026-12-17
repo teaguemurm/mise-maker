@@ -146,6 +146,13 @@ export const BUILTIN_TABS_META: readonly BuiltinTabMeta[] = [
     contractDoc: 'docs/agent/WORKFLOW.md',
   },
   {
+    id: 'review',
+    label: 'Review & Notes',
+    tier: 'core',
+    description: 'Unified director triage desk (Ready to verify & Open for agent), persistent human notes, agent delivery log, inline verification capture previews, and opt-in playtest toggle.',
+    contractDoc: 'docs/agent/WORKFLOW.md',
+  },
+  {
     id: 'assets',
     label: 'Assets',
     tier: 'core',

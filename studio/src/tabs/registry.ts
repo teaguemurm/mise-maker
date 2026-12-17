@@ -11,6 +11,9 @@ import type { CaptureHotkeyConfig, CommandResult, StudioConfig, TabNavigationTar
 const ProjectHomeTab = React.lazy(() =>
   import('./ProjectHomeTab.tsx').then((m) => ({ default: m.ProjectHomeTab }))
 );
+const ReviewNotesTab = React.lazy(() =>
+  import('./ReviewNotesTab.tsx').then((m) => ({ default: m.ReviewNotesTab }))
+);
 const AssetReviewTab = React.lazy(() =>
   import('./AssetReviewTab.tsx').then((m) => ({ default: m.AssetReviewTab }))
 );
@@ -93,6 +96,16 @@ export const TAB_REGISTRY: StudioTabDefinition[] = [
     genres: '*',
     badgeCount: () => 0,
     Component: ProjectHomeTab,
+  },
+  {
+    id: 'review',
+    label: 'Review & Notes',
+    description: 'Unified director triage desk (Ready to verify & Open for agent), persistent human notes, agent delivery log, inline verification capture previews, and opt-in playtest toggle.',
+    tier: 'core',
+    shortcut: 'q',
+    genres: '*',
+    badgeCount: (api) => api.badges.review,
+    Component: ReviewNotesTab,
   },
   {
     id: 'assets',
@@ -234,8 +247,9 @@ export function resolveActiveTabs(
   config: StudioConfig,
   customTabs: StudioTabDefinition[] = []
 ): StudioTabDefinition[] {
-  const requested = new Set(config.tabs || ['home', 'assets', 'tuning', 'levels', 'captures', 'performance', 'pipeline']);
+  const requested = new Set(config.tabs || ['home', 'review', 'assets', 'tuning', 'levels', 'captures', 'performance', 'pipeline']);
   requested.add('home');
+  requested.add('review');
   requested.add('assets');
   requested.add('tuning');
   requested.add('captures');
@@ -243,11 +257,12 @@ export function resolveActiveTabs(
   requested.add('pipeline');
 
   const homeTab = TAB_REGISTRY.find((t) => t.id === 'home');
+  const reviewTab = TAB_REGISTRY.find((t) => t.id === 'review');
   const coreOrder = ['assets', 'tuning', 'levels'].filter((id) => requested.has(id));
   const coreFront = coreOrder
     .map((id) => TAB_REGISTRY.find((t) => t.id === id))
     .filter((t): t is StudioTabDefinition => Boolean(t));
-  const coreFrontIds = new Set(['home', 'assets', 'tuning', 'levels']);
+  const coreFrontIds = new Set(['home', 'review', 'assets', 'tuning', 'levels']);
 
   const builtInLabs = TAB_REGISTRY.filter((tab) => {
     if (tab.isSettings || tab.id === 'captures' || tab.id === 'performance' || coreFrontIds.has(tab.id)) {
@@ -265,7 +280,11 @@ export function resolveActiveTabs(
     ...tab,
     shortcut: idx < 9 ? String(idx + 1) : '',
   }));
-  const primary = homeTab ? [{ ...homeTab, shortcut: '0' }, ...workbenches] : workbenches;
+  const topAnchor: StudioTabDefinition[] = [
+    ...(homeTab ? [{ ...homeTab, shortcut: '0' }] : []),
+    ...(reviewTab ? [{ ...reviewTab, shortcut: 'q' }] : []),
+  ];
+  const primary = [...topAnchor, ...workbenches];
 
   const settings = TAB_REGISTRY.filter((t) => t.isSettings);
   return [...primary, ...settings];

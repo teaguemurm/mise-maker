@@ -285,6 +285,10 @@ export function sectionToTabId(section: string, customTabId?: string): string | 
       return 'narrative';
     case 'perf_reviews':
       return 'performance';
+    case 'general_notes':
+    case 'general':
+    case 'general_feedback':
+      return 'review';
     case 'custom_reviews':
       return customTabId || undefined;
     default:
@@ -354,12 +358,19 @@ export function buildMcpToolActivityInput(params: {
   if (toolName === 'review_mark_addressed') {
     const section = typeof args.section === 'string' ? args.section : '';
     const key = typeof args.key === 'string' ? args.key : '';
+    const note = typeof args.note === 'string' ? args.note : '';
     const summary = typeof args.summary === 'string' ? args.summary : '';
     const tabId = sectionToTabId(section, typeof args.customTabId === 'string' ? args.customTabId : undefined);
+    const isNewDelivery =
+      !key && (section === 'general_notes' || section === 'general' || section === 'general_feedback');
     return {
       kind: 'agent_fix',
       actor,
-      title: key ? `Marked ${key} addressed` : 'Marked review item addressed',
+      title: isNewDelivery
+        ? `Logged delivery: ${truncateText(note || summary || 'General update', 72)}`
+        : key
+          ? `Marked ${key} addressed`
+          : 'Marked review item addressed',
       detail: truncateText(summary || toolArgsSummary || 'Ready for human verification'),
       tabId,
       targetKey: key || undefined,

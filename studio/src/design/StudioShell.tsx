@@ -72,6 +72,16 @@ const RailIcon: React.FC<{ id: string }> = ({ id }) => {
       </svg>
     );
   }
+  if (id === 'review') {
+    return (
+      <svg {...common}>
+        <rect x="4" y="3" width="16" height="18" rx="2" />
+        <path d="M8 8h8" />
+        <path d="M8 12h8" />
+        <path d="M8 16h5" />
+      </svg>
+    );
+  }
   if (id === 'assets') {
     return (
       <svg {...common}>
@@ -688,7 +698,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                   )
                 )}
               </button>
-              {tab.id === 'home' && (
+              {tab.id === 'review' && (
                 <div
                   aria-hidden="true"
                   style={{
@@ -1808,7 +1818,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
         onOpenHotkeys={onOpenHotkeys}
       />
 
-      {/* Slide-Over Review Queue Inbox (Side-by-Side Split) */}
+      {/* Mini Quick-Triage Review Queue Drawer */}
       <ReviewInboxDrawer
         open={inboxOpen}
         onClose={() => setInboxOpen(false)}
@@ -1816,6 +1826,10 @@ export const StudioShell: React.FC<StudioShellProps> = ({
         mcpStatusApi={mcpStatusApi}
         onJumpToTab={onSelectTab}
         onNavigate={onNavigate}
+        onOpenFullReview={() => {
+          setInboxOpen(false);
+          onSelectTab('review');
+        }}
         onRunAction={onRunAction}
         runningAction={runningAction}
       />

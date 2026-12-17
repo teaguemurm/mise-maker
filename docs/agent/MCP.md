@@ -59,15 +59,15 @@ For clients that prefer `stdio` (`command` + `args`), point at `studio/server/mc
 
 ## 2. Standard Agent Loop (Human Taste Stays the Gate)
 
-1. **`mise_status`** — Compact active project summary (tabs, non-zero open counts, bounded git changes, live perf brief, custom tabs + MCP readiness; pass `verbose: true` for full `studio.config.json` & git diff).
-2. **`review_get_queue`** — Open actionable items from `docs/review_ledger.json` (filterable by section; excludes `re-review` by default).
+1. **`mise_status`** — Compact active project summary (tabs, non-zero open counts, bounded git changes, live perf brief, custom tabs + MCP readiness, plus `playtestAfterFixes: true` when armed; pass `verbose: true` for full `studio.config.json` & git diff).
+2. **`review_get_queue`** — Open actionable items from `docs/review_ledger.json` (filterable by section; excludes `re-review` by default; includes `playtestAfterFixes: true` + `playtestGuidance` when the human armed **Playtest after fixes**).
 3. **`review_inspect_capture`** — Capture `.meta.json` + inline PNGs for **open** issue crops and/or full screenshots (pass `includeResolved: true` for resolved crops, `all: true` in list mode to include captures with no open items).
 4. **Apply fixes inside the game repo:**
    - Use **`game_data`** (`list`, `read` with optional `select` path or `format: "raw"`, `patch` with `ops[]` for targeted edits, or `write`). Prefer `patch` over `write` so you don't resend entire files (RON still validates through `data_codec`).
    - Check **`pipeline_get_rules`** (defaults to compact `summary` with all sourcing flags & license constraints; pass `section: "visual" | "audio" | "tiers" | "provenance" | "full"` for deeper slices).
    - Check **`performance_inspect`** (`view: "budgets"` returns flagged assets only by default; pass `includeOk: true` or `limit` as needed) and **`simulations_inspect`** for before/after diffs.
-5. **Verify:** Run **`run_studio_action`** (`verify`, `linter`, `rescan`, `simulate`, `benchmark`, `capture-views`; pass `fullOutput: true` if capped logs need full output), **`game_control`** (`start`/`restart`/`logs`), or **`capture_snap`**.
-6. **`review_mark_addressed`** — Record fix summaries and move items to `re-review` (single item or batch `items[]` up to 25 with `runVerify: true` running once at the end). New canonical files written straight to `assets/` transition `unreviewed` → `re-review`. **Agents can never set `approved`**—human approval stays in Mise Maker.
+5. **Verify:** Run **`run_studio_action`** (`verify`, `linter`, `rescan`, `simulate`, `benchmark`, `capture-views`; pass `fullOutput: true` if capped logs need full output), **`game_control`** (`start`/`restart`/`logs`), or **`capture_snap`** (judgment-based—use when visual proof helps, or when `playtestAfterFixes: true`).
+6. **`review_mark_addressed`** — Record fix summaries and move items to `re-review` (single item or batch `items[]` up to 25 with `runVerify: true` running once at the end). New canonical files written straight to `assets/` transition `unreviewed` → `re-review`. To log notable chat-requested deliveries that didn't start as a queue item, pass `section: "general_notes"` without `key` (providing `note`, `summary`, optional `category`, `verificationCapture`, `commit`)—it creates an `Agent delivery` note straight in `re-review`. **Agents can never set `approved`**—human approval stays in Mise Maker.
 7. **`asset_groups` & `asset_propose_options`** — List/filter assets (`limit` default 100) or organize virtual groups in `docs/review_ledger.json`; use `asset_propose_options` to pitch 1–12 staged takes in `assets/_staging/`.
 
 ---

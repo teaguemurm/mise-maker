@@ -24,6 +24,7 @@ const SECTIONS: Array<{ id: PipelineSection; label: string }> = [
 
 export const PipelineTab: React.FC<StudioTabContext> = ({
   config,
+  ledgerApi,
   pipelineApi,
   customTabsApi,
   mcpStatusApi,
@@ -36,6 +37,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
   const { theme, setTheme } = useTheme();
   const [saveMsg, setSaveMsg] = useState('');
   const [tabsBusy, setTabsBusy] = useState(false);
+  const [runningVerify, setRunningVerify] = useState(false);
   const [rebuildingCredits, setRebuildingCredits] = useState(false);
   const [capabilities, setCapabilities] = useState<SystemCapabilities | null>(null);
   const [customTabName, setCustomTabName] = useState('');
@@ -702,6 +704,79 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
               </Disclosure>
             </div>
           </section>
+
+          {/* Project Verification & Smoke Check */}
+          <div
+            data-testid="settings-verify-card"
+            style={{
+              padding: '12px 14px',
+              borderRadius: 'var(--radius-md)',
+              background: 'var(--bg-panel)',
+              border: '1px solid var(--border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span className="section-heading">Project Verification &amp; Parity Audit</span>
+                  {ledgerApi.ledger.last_verify ? (
+                    <span
+                      className={`pill ${ledgerApi.ledger.last_verify.ok ? 'pill-approved' : 'pill-redo'}`}
+                      title={ledgerApi.ledger.last_verify.summary || ledgerApi.ledger.last_verify.command}
+                    >
+                      {ledgerApi.ledger.last_verify.ok
+                        ? 'Passed'
+                        : `Failed (exit ${ledgerApi.ledger.last_verify.exit_code})`}
+                    </span>
+                  ) : (
+                    <span className="badge-neutral">Not run</span>
+                  )}
+                </div>
+                <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>
+                  Runs <span className="mono">commands.verify</span> (or <span className="mono">commands.linter</span>) plus the World &amp; Asset parity check.
+                </span>
+              </div>
+              <button
+                type="button"
+                data-testid="settings-smoke-btn"
+                disabled={runningVerify}
+                onClick={async () => {
+                  setRunningVerify(true);
+                  try {
+                    await runAction('verify');
+                    await ledgerApi.refresh();
+                  } finally {
+                    setRunningVerify(false);
+                  }
+                }}
+                style={{ height: 28, padding: '0 10px', fontSize: 12, flexShrink: 0 }}
+              >
+                {runningVerify ? 'Running…' : 'Run verification check'}
+              </button>
+            </div>
+            {ledgerApi.ledger.last_verify?.summary && (
+              <div
+                className="mono"
+                style={{
+                  fontSize: 11,
+                  color: 'var(--text-secondary)',
+                  padding: '6px 8px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--bg-input)',
+                  border: '1px solid var(--border-subtle)',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+                title={ledgerApi.ledger.last_verify.summary}
+              >
+                {ledgerApi.ledger.last_verify.summary}
+              </div>
+            )}
+          </div>
 
           {/* Project Paths & Environment */}
           <div

@@ -123,12 +123,31 @@ test.describe('Project Home (Dailies Feed & Agent Activity)', () => {
       await page.getByTestId('theme-toggle-btn').click();
       await expect(page.locator('html')).not.toHaveAttribute('data-theme', 'light');
 
-      // 6. Home -> General Feedback sub-view preserves approved notes, agent replies, Reply & Re-open, and Undo
-      await page.getByTestId('home-subtab-feedback').click();
-      await expect(page.getByTestId('home-feedback-view')).toBeVisible();
-      await page.getByTestId('home-feedback-input').fill('Add solo pause menu');
-      await page.getByTestId('home-feedback-add-btn').click();
-      await expect(page.getByTestId('home-feedback-view')).toContainText('Add solo pause menu', { timeout: 8000 });
+      // 6. Dedicated Review & Notes tab: human note lifecycle, agent-logged delivery + capture preview, playtest toggle, Re-open & Undo
+      await page.getByTestId('rail-tab-review').click();
+      await expect(page.getByTestId('review-notes-tab')).toBeVisible();
+      await expect(page.getByTestId('rail-tab-review')).toHaveAttribute('data-active', 'true');
+
+      // Arm Playtest after fixes toggle and verify MCP review_get_queue & mise_status surface it
+      const playtestToggle = page.getByTestId('review-playtest-toggle');
+      await expect(playtestToggle).toHaveAttribute('aria-checked', 'false');
+      await playtestToggle.click();
+      await expect(playtestToggle).toHaveAttribute('aria-checked', 'true');
+      const qWithPlaytestRes = await callMcp<{ content: Array<{ text: string }> }>('tools/call', {
+        name: 'review_get_queue',
+        arguments: {},
+      });
+      const qWithPlaytest = JSON.parse(qWithPlaytestRes.content[0].text) as {
+        playtestAfterFixes?: boolean;
+        playtestGuidance?: string;
+      };
+      expect(qWithPlaytest.playtestAfterFixes).toBe(true);
+      expect(qWithPlaytest.playtestGuidance).toContain('running build');
+
+      // Add a human note, mark addressed via MCP, approve, Reply & Re-open, and Undo
+      await page.getByTestId('review-note-input').fill('Add solo pause menu');
+      await page.getByTestId('review-note-add-btn').click();
+      await expect(page.getByTestId('review-notes-log')).toContainText('Add solo pause menu', { timeout: 8000 });
 
       const qNotesRes = await callMcp<{ content: Array<{ text: string }> }>('tools/call', {
         name: 'review_get_queue',
@@ -149,25 +168,81 @@ test.describe('Project Home (Dailies Feed & Agent Activity)', () => {
         },
       });
 
-      const pauseCard = page.getByTestId(`home-feedback-card-${pauseNote!.id}`);
+      const pauseCard = page.getByTestId(`review-note-card-${pauseNote!.id}`);
       await expect(pauseCard).toContainText('Added Escape/P solo pause modal', { timeout: 8000 });
       await pauseCard.getByRole('button', { name: 'Approve', exact: true }).click();
-      await expect(page.getByTestId('home-feedback-undo-bar')).toBeVisible({ timeout: 8000 });
+      await expect(page.getByTestId('review-undo-bar')).toBeVisible({ timeout: 8000 });
 
       // Approved filter still displays the note AND its preserved agent implementation summary
-      await page.getByTestId('home-feedback-filter-approved').click();
+      await page.getByTestId('review-notes-filter-approved').click();
       await expect(pauseCard).toContainText('Add solo pause menu');
       await expect(pauseCard).toContainText('Added Escape/P solo pause modal');
 
       // Reply & Re-open moves note back to Open with follow-up reply, and Undo restores Approved
-      await page.getByTestId(`home-feedback-reply-btn-${pauseNote!.id}`).click();
-      await page.getByTestId(`home-feedback-reply-input-${pauseNote!.id}`).fill('Add sensitivity slider too');
-      await page.getByTestId(`home-feedback-reply-submit-${pauseNote!.id}`).click();
-      await page.getByTestId('home-feedback-filter-all').click();
+      await page.getByTestId(`review-note-reply-btn-${pauseNote!.id}`).click();
+      await page.getByTestId(`review-note-reply-input-${pauseNote!.id}`).fill('Add sensitivity slider too');
+      await page.getByTestId(`review-note-reply-submit-${pauseNote!.id}`).click();
+      await page.getByTestId('review-notes-filter-all').click();
       await expect(pauseCard).toContainText('Add sensitivity slider too', { timeout: 8000 });
       await expect(pauseCard).toContainText('Open');
-      await page.getByTestId('home-feedback-undo-btn').click();
+      await page.getByTestId('review-undo-btn').click();
       await expect(pauseCard).toContainText('Approved', { timeout: 8000 });
+
+      // Agent proactively logs a VFX/graphics delivery note with a verification capture thumbnail
+      const tinyPng =
+        'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFElEQVR42mP8z8DAwMDAxMDAAAQAAzEBAAH4H1sAAAAASUVORK5CYII=';
+      const capResp = await fetch(`${E2E_API_URL}/api/captures/ingest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pngBase64: tinyPng,
+          namePrefix: 'vfx_verify',
+          session: '2026-12-17_09-00',
+          meta: { level_id: 'stage_01', source: 'studio' },
+        }),
+      });
+      expect(capResp.ok).toBe(true);
+      const capJson = (await capResp.json()) as { rel: string };
+
+      const deliveryRes = await callMcp<{ content: Array<{ text: string }> }>('tools/call', {
+        name: 'review_mark_addressed',
+        arguments: {
+          section: 'general_notes',
+          note: 'Upgraded bloom & rain puddle reflections',
+          category: 'Visual',
+          summary: 'Added selective HDR bloom and planar puddle reflections.',
+          verificationCapture: capJson.rel,
+        },
+      });
+      const deliveryJson = JSON.parse(deliveryRes.content[0].text) as {
+        ok: boolean;
+        updated: { key: string; source: string; created: boolean };
+      };
+      expect(deliveryJson.ok).toBe(true);
+      expect(deliveryJson.updated.source).toBe('agent');
+
+      // Live SSE shows the Agent Delivery in Ready to verify with inline capture thumbnail & lightbox
+      const deliveryReverify = page.getByTestId(`review-reverify-item-general_notes:${deliveryJson.updated.key}`);
+      await expect(deliveryReverify).toBeVisible({ timeout: 8000 });
+      await expect(deliveryReverify).toContainText('Agent delivery');
+      await deliveryReverify.getByTestId(`review-verify-thumb-${capJson.rel}`).click();
+      await expect(page.getByTestId('review-capture-lightbox')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('review-capture-lightbox')).toHaveCount(0);
+
+      // Origin filter isolates Agent deliveries vs Your notes
+      await page.getByTestId('review-notes-origin-agent').click();
+      await expect(page.getByTestId(`review-note-card-${deliveryJson.updated.key}`)).toBeVisible();
+      await expect(pauseCard).toHaveCount(0);
+      await page.getByTestId('review-notes-origin-all').click();
+
+      // Approve the historical delivery, then verify Re-open works on approved Agent deliveries
+      await deliveryReverify.getByRole('button', { name: 'Approve', exact: true }).click();
+      await expect(deliveryReverify).toHaveCount(0, { timeout: 8000 });
+      await page.getByTestId(`review-note-reopen-${deliveryJson.updated.key}`).click();
+      await expect(page.getByTestId(`review-note-card-${deliveryJson.updated.key}`)).toContainText('Open', {
+        timeout: 8000,
+      });
 
       watcher.assertClean();
     } finally {

@@ -17,6 +17,7 @@ import type {
   GeneralFeedbackNote,
   GeneralNoteScope,
   LevelPin,
+  QueuePreferences,
   ReplaceAssetPayload,
   ReplaceAssetResponse,
   ReviewLedger,
@@ -161,6 +162,7 @@ export interface ReviewLedgerApi {
     snapshot: GeneralFeedbackNote;
   }) => Promise<GeneralFeedbackNote | null>;
   removeGeneralNote: (noteId: string) => Promise<void>;
+  setQueuePreferences: (patch: Partial<QueuePreferences>) => Promise<QueuePreferences | null>;
   saveLevelPin: (pin: Partial<LevelPin> & { level: string; x: number; y: number }) => Promise<void>;
   removeLevelPin: (pinId: string) => Promise<void>;
   setCaptureVerdict: (payload: {
@@ -200,6 +202,7 @@ export interface ReviewLedgerApi {
   buildReviewPromptMarkdown: () => string;
   inbox: InboxSummary;
   badges: {
+    review: number;
     assets: number;
     tuning: number;
     design: number;
@@ -709,6 +712,26 @@ export function useReviewLedger(): ReviewLedgerApi {
     }
   }, []);
 
+  const setQueuePreferences = useCallback(
+    async (patch: Partial<QueuePreferences>): Promise<QueuePreferences | null> => {
+      const resp = await fetch('/api/ledger/queue-preferences', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          ledger: ReviewLedger;
+          queue_preferences: QueuePreferences;
+        };
+        setLedger(data.ledger);
+        return data.queue_preferences;
+      }
+      return null;
+    },
+    []
+  );
+
   const setToolFeedback = useCallback(async (text: string) => {
     setLedger((prev) => ({ ...prev, tool_feedback: text }));
     const resp = await fetch('/api/ledger/tool-feedback', {
@@ -947,7 +970,23 @@ export function useReviewLedger(): ReviewLedgerApi {
     }
 
     if (lines.length <= 2) {
+      if (ledger.queue_preferences?.playtest_after_fixes === true) {
+        return [
+          'All items in docs/review_ledger.json are clean — no open redo/edit items or spatial pins.',
+          '',
+          '### Post-Fix Verification Request',
+          'Playtest after fixes is enabled: launch/verify the running build, check runtime/browser logs, and attach verification captures where visually relevant (if interactive playtest is unavailable in this environment, verify via smoke checks/logs and note what remains).',
+        ].join('\n');
+      }
       return 'All items in docs/review_ledger.json are clean — no open redo/edit items or spatial pins.';
+    }
+
+    if (ledger.queue_preferences?.playtest_after_fixes === true) {
+      lines.push('### Post-Fix Verification Request');
+      lines.push(
+        'Before marking this batch ready to verify, launch and verify the running build (check runtime/browser logs and attach verification captures where visually relevant). If your environment cannot drive interactive playtesting, verify via smoke checks/logs and note what remains for manual playtest.'
+      );
+      lines.push('');
     }
     return lines.join('\n').trim();
   }, [items, ledger]);
@@ -1196,12 +1235,22 @@ export function useReviewLedger(): ReviewLedgerApi {
   const inbox = useMemo(() => buildInboxBuckets(ledger, items), [ledger, items]);
 
   const getTabBadgeBreakdown = useCallback(
-    (tabId: string): TabBadgeBreakdown => inbox.byTab[tabId] || { reVerify: 0, forAgent: 0, total: 0 },
-    [inbox.byTab]
+    (tabId: string): TabBadgeBreakdown => {
+      if (tabId === 'review') {
+        return {
+          reVerify: inbox.counts.reVerify,
+          forAgent: inbox.counts.forAgent,
+          total: inbox.counts.total,
+        };
+      }
+      return inbox.byTab[tabId] || { reVerify: 0, forAgent: 0, total: 0 };
+    },
+    [inbox.byTab, inbox.counts]
   );
 
   const badges = useMemo(
     () => ({
+      review: inbox.counts.total,
       assets: inbox.byTab.assets?.total ?? 0,
       tuning: inbox.byTab.tuning?.total ?? 0,
       design: inbox.byTab.design?.total ?? 0,
@@ -1245,6 +1294,7 @@ export function useReviewLedger(): ReviewLedgerApi {
     saveGeneralNote,
     restoreGeneralNoteState,
     removeGeneralNote,
+    setQueuePreferences,
     saveLevelPin,
     removeLevelPin,
     setCaptureVerdict,

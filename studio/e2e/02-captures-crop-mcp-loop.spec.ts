@@ -171,12 +171,13 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
       await expect(page.getByTestId('capture-compare-side')).toBeVisible();
       await page.getByTestId('capture-compare-toggle').click();
 
-      // Open Human <-> Agent Review Queue drawer (side-by-side split), verify smoke check Passed, and Resolve & Archive
+      // Open Human <-> Agent Review Queue drawer, verify MCP status strip & Playtest toggle, and Resolve & Archive
       await page.getByTestId('topbar-review-queue-btn').click();
       await expect(page.getByTestId('review-inbox-drawer')).toBeVisible();
       await expect(page.getByTestId('inbox-col-reverify')).toBeVisible();
       await expect(page.getByTestId('inbox-col-agent')).toBeVisible();
-      await expect(page.getByTestId('inbox-smoke-bar')).toContainText('Passed');
+      await expect(page.getByTestId('inbox-status-bar')).toBeVisible();
+      await expect(page.getByTestId('inbox-playtest-toggle')).toBeVisible();
       const cropReverifyCard = page.getByTestId(`reverify-item-capture_ann:${capRel}:${annId}`);
       await expect(cropReverifyCard).toBeVisible();
       await expect(cropReverifyCard).toContainText('Adjusted ledge collider inset by 2px.');
@@ -334,6 +335,11 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
       await noteReverifyCard.getByRole('button', { name: 'Approve', exact: true }).click();
       await expect(noteReverifyCard).toHaveCount(0, { timeout: 8000 });
       await expect(reverifyCol).not.toContainText('extraction progress ring', { timeout: 8000 });
+
+      // Mini Queue drawer shortcut opens the full Review & Notes page
+      await page.getByTestId('inbox-open-full-btn').click();
+      await expect(page.getByTestId('review-notes-tab')).toBeVisible();
+      await expect(page.getByTestId('review-inbox-drawer')).toHaveCount(0);
 
       watcher.assertClean();
     } finally {

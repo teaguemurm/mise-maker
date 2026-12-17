@@ -26,6 +26,7 @@ import {
   restoreCaptureState,
   restoreGeneralNoteState,
   updateCaptureReview,
+  updateQueuePreferences,
   upsertCaptureAnnotation,
   upsertGeneralNote,
   writeLedgerAtomic,
@@ -628,6 +629,60 @@ test('re-opening captures and approving general notes preserves previous_agent_f
     assert.equal(undone.note.status, 'approved');
     assert.equal(undone.note.replies, undefined);
     assert.equal(undone.note.previous_agent_fixes?.length, 1);
+
+    // Agent delivery note: created directly in re-review with source='agent', preserved across approve & reopen
+    const delivery = markLedgerItemAddressed(env.ctx, env.cache, {
+      section: 'general_notes',
+      note: 'Upgraded Three.js PBR pipeline and rain puddles',
+      category: 'Visual',
+      summary: 'Added EffectComposer GTAO, selective HDR bloom, and planar Reflector puddles.',
+      verificationCapture: rel,
+      resolvedCommit: fakeCommit,
+    });
+    assert.equal(delivery.updated.created, true);
+    assert.equal(delivery.updated.source, 'agent');
+    assert.equal(delivery.updated.status, 're-review');
+    const deliveryId = String(delivery.updated.key);
+    const inboxWithDelivery = buildInboxBuckets(readLedgerSync(env.ctx.ledgerPath), []);
+    const deliveryInboxItem = inboxWithDelivery.reVerify.find((it) => it.key === deliveryId);
+    assert.ok(deliveryInboxItem);
+    assert.equal(deliveryInboxItem.sectionLabel, 'Agent Delivery');
+    assert.equal(deliveryInboxItem.agentFix?.verification_capture, rel);
+
+    // Reject agent self-approval even on delivery creation
+    assert.throws(
+      () =>
+        markLedgerItemAddressed(env.ctx, env.cache, {
+          section: 'general_notes',
+          note: 'Try self approve',
+          summary: 'nope',
+          status: 'approved',
+        }),
+      /cannot approve/i
+    );
+
+    // Approve then re-open delivery: source='agent' & previous_agent_fixes stay intact
+    const approvedDelivery = upsertGeneralNote(env.ctx, env.cache, { id: deliveryId, status: 'approved' });
+    assert.equal(approvedDelivery.note.source, 'agent');
+    assert.equal(approvedDelivery.note.previous_agent_fixes?.[0].verification_capture, rel);
+    const reopenedDelivery = upsertGeneralNote(env.ctx, env.cache, {
+      id: deliveryId,
+      replyText: 'Puddle reflections drop FPS on Medium preset',
+    });
+    assert.equal(reopenedDelivery.note.source, 'agent');
+    assert.equal(reopenedDelivery.note.status, 'open');
+    assert.equal(reopenedDelivery.note.previous_agent_fixes?.length, 1);
+
+    // Queue preferences: playtest_after_fixes omitted when false, exposed when true
+    assert.equal(buildOpenReviewQueue(readLedgerSync(env.ctx.ledgerPath)).queue_preferences, undefined);
+    updateQueuePreferences(env.ctx, env.cache, { playtest_after_fixes: true });
+    assert.equal(readLedgerSync(env.ctx.ledgerPath).queue_preferences?.playtest_after_fixes, true);
+    assert.equal(
+      buildOpenReviewQueue(readLedgerSync(env.ctx.ledgerPath)).queue_preferences?.playtest_after_fixes,
+      true
+    );
+    updateQueuePreferences(env.ctx, env.cache, { playtest_after_fixes: false });
+    assert.equal(readLedgerSync(env.ctx.ledgerPath).queue_preferences, undefined);
   } finally {
     env.cleanup();
   }

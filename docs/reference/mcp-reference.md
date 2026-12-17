@@ -18,7 +18,7 @@ Generated directly by introspecting [`createMiseMcpServer()`](../../studio/serve
 | [`mise_switch_project`](#mise_switch_project) | List known game projects (omit `gameDir`) or switch Mise Maker to a project directory (`gameDir`). |
 | [`review_get_queue`](#review_get_queue) | Open human review items from docs/review_ledger.json (excludes `re-review` by default). Notes are Feedback for Agent. |
 | [`review_inspect_capture`](#review_inspect_capture) | List open captures or inspect one capture (.meta.json + inline PNGs for open crops/full frame). |
-| [`review_mark_addressed`](#review_mark_addressed) | Mark one item or batch (`items[]`, max 25) addressed (`re-review`; also moves new canonical `assets/` files from `unreviewed`). Never approves human verdicts. |
+| [`review_mark_addressed`](#review_mark_addressed) | Mark item(s) addressed (`re-review`) or log an agent delivery (`section: "general_notes"`, omit `key`, pass `note`+`summary`). Batch `items[]` (max 25). Never approves. |
 | [`asset_propose_options`](#asset_propose_options) | Propose 1–12 staged candidates (`assets/_staging/`) for an existing or new asset slot (`re-review`). Never approves human verdicts. |
 | [`asset_groups`](#asset_groups) | List/filter assets or organize virtual groups in docs/review_ledger.json (never moves files). |
 | [`game_control`](#game_control) | Start, stop, restart, check status, or tail runtime/editor logs (including forwarded web-game browser errors on stream="browser" and live Unity Editor/Play Mode/Compiler logs on stream="unity") for the managed game process. |
@@ -71,19 +71,21 @@ List open captures or inspect one capture (.meta.json + inline PNGs for open cro
 
 ### `review_mark_addressed`
 
-Mark one item or batch (`items[]`, max 25) addressed (`re-review`; also moves new canonical `assets/` files from `unreviewed`). Never approves human verdicts.
+Mark item(s) addressed (`re-review`) or log an agent delivery (`section: "general_notes"`, omit `key`, pass `note`+`summary`). Batch `items[]` (max 25). Never approves.
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | `section` | `string` | No | assets \| capture_reviews \| general_notes \| level_pins \| custom_reviews \| *_reviews. |
-| `key` | `string` | No | Item key / rel / id. |
-| `summary` | `string` | No | Concise fix & verification summary. |
+| `key` | `string` | No | Item key/rel/id (omit to create general_notes delivery). |
+| `summary` | `string` | No | Fix/delivery & verification summary. |
+| `note` | `string` | No | Headline for new general_notes delivery. |
+| `category` | `string` | No | Category for new general_notes delivery. |
 | `tabId` | `string` | No | For custom_reviews. |
 | `annotationId` | `string` | No | Crop ID for capture_reviews. |
-| `verificationCapture` | `string` | No | Post-fix capture rel. |
-| `commit` | `string` | No | Optional git commit SHA that implemented this fix. |
-| `items` | `array` | No | Batch array of `{ section, key, summary, tabId?, annotationId?, verificationCapture?, commit? }`. |
-| `runVerify` | `boolean` | No | Run project smoke verify once after marking addressed. |
+| `verificationCapture` | `string` | No | Optional post-fix capture rel. |
+| `commit` | `string` | No | Optional git commit SHA. |
+| `items` | `array` | No | Batch `[{ section, key?, note?, category?, summary, tabId?, annotationId?, verificationCapture?, commit? }]`. |
+| `runVerify` | `boolean` | No | Run smoke verify once after batch/item. |
 
 ### `asset_propose_options`
 

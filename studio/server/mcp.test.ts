@@ -1003,7 +1003,7 @@ test('MCP token-efficient shaping: game_data select/patch, open-only capture cro
       const pipeAudio = JSON.parse((await call('pipeline_get_rules', { section: 'audio' })).content[0].text || '{}');
       assert.ok(pipeAudio.audio.presets && typeof pipeAudio.audio.presets === 'object');
 
-      // 6. batch review_mark_addressed marks multiple items and reports partial errors cleanly
+      // 6. batch review_mark_addressed marks multiple items AND logs a new agent delivery note
       const batchRes = JSON.parse(
         (
           await call('review_mark_addressed', {
@@ -1011,13 +1011,56 @@ test('MCP token-efficient shaping: game_data select/patch, open-only capture cro
               { section: 'data_reviews', key: 'movement.json', summary: 'Tuned acceleration.' },
               { section: 'data_reviews', key: 'tuning_test.json', summary: 'Buffed slime HP to 30.' },
               { section: 'capture_reviews', key: '2026-01-02_10-00/frame.png', annotationId: 'open_1', summary: 'Fixed visual bug.' },
+              {
+                section: 'general_notes',
+                note: 'Upgraded combat explosion VFX',
+                category: 'Visual',
+                summary: 'Added instanced sparks and HDR fireball shockwaves.',
+                verificationCapture: '2026-01-02_10-00/frame.png',
+              },
             ],
           })
         ).content[0].text || '{}'
       );
       assert.equal(batchRes.ok, true);
-      assert.equal(batchRes.updated.length, 3);
+      assert.equal(batchRes.updated.length, 4);
       assert.equal(batchRes.failed, undefined);
+      const deliveryUpdate = batchRes.updated.find(
+        (u: { section: string; key: string }) => u.section === 'general_notes'
+      );
+      assert.ok(deliveryUpdate && deliveryUpdate.key.startsWith('gnote_'));
+
+      // Single-call agent delivery creation without key
+      const singleDelivery = JSON.parse(
+        (
+          await call('review_mark_addressed', {
+            section: 'general_notes',
+            note: 'Refactored pathfinding cache',
+            category: 'Gameplay',
+            summary: 'Eliminated per-frame nav grid allocations.',
+          })
+        ).content[0].text || '{}'
+      );
+      assert.equal(singleDelivery.ok, true);
+      assert.equal(singleDelivery.updated.created, true);
+      assert.equal(singleDelivery.updated.source, 'agent');
+      assert.equal(singleDelivery.updated.status, 're-review');
+
+      // Queue preferences: playtestAfterFixes surfaced in mise_status & review_get_queue only when enabled
+      const statusOff = JSON.parse((await call('mise_status', {})).content[0].text || '{}');
+      assert.equal('playtestAfterFixes' in statusOff, false);
+      const qOff = JSON.parse((await call('review_get_queue', {})).content[0].text || '{}');
+      assert.equal('playtestAfterFixes' in qOff, false);
+
+      const ledgerPath = path.join(tmpDir, 'docs', 'review_ledger.json');
+      const ledgerOn = readLedgerSync(ledgerPath);
+      ledgerOn.queue_preferences = { playtest_after_fixes: true };
+      fs.writeFileSync(ledgerPath, JSON.stringify(ledgerOn, null, 2), 'utf-8');
+      const statusOn = JSON.parse((await call('mise_status', {})).content[0].text || '{}');
+      assert.equal(statusOn.playtestAfterFixes, true);
+      const qOn = JSON.parse((await call('review_get_queue', {})).content[0].text || '{}');
+      assert.equal(qOn.playtestAfterFixes, true);
+      assert.ok(typeof qOn.playtestGuidance === 'string' && qOn.playtestGuidance.includes('running build'));
 
       // Reject mixing single + batch args
       const mixErr = await call('review_mark_addressed', {

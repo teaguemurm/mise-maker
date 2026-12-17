@@ -19,9 +19,11 @@ import type {
   GeneralFeedbackNote,
   GeneralFeedbackReply,
   GeneralNoteScope,
+  GeneralNoteSource,
   LastVerifyStatus,
   LevelPin,
   ProvenanceEntry,
+  QueuePreferences,
   ReviewLedger,
   ReviewStatus,
   SimpleReviewEntry,
@@ -125,6 +127,11 @@ export function readLedgerSync(ledgerPath: string): ReviewLedger {
       ...(parsed.last_verify && typeof parsed.last_verify === 'object'
         ? { last_verify: parsed.last_verify }
         : {}),
+      ...(parsed.queue_preferences &&
+      typeof parsed.queue_preferences === 'object' &&
+      parsed.queue_preferences.playtest_after_fixes === true
+        ? { queue_preferences: { playtest_after_fixes: true } }
+        : {}),
       assets: parsed.assets && typeof parsed.assets === 'object' ? parsed.assets : {},
       animation_reviews:
         parsed.animation_reviews && typeof parsed.animation_reviews === 'object'
@@ -190,6 +197,9 @@ export function writeLedgerAtomic(ledgerPath: string, ledger: ReviewLedger): Rev
     general_feedback: String(ledger.general_feedback || ''),
     general_notes: Array.isArray(ledger.general_notes) ? ledger.general_notes : [],
     ...(ledger.last_verify ? { last_verify: ledger.last_verify } : {}),
+    ...(ledger.queue_preferences?.playtest_after_fixes === true
+      ? { queue_preferences: { playtest_after_fixes: true } }
+      : {}),
     assets: sortedAssets,
     animation_reviews: ledger.animation_reviews || {},
     level_pins: Array.isArray(ledger.level_pins) ? ledger.level_pins : [],
@@ -1018,12 +1028,36 @@ export function updateCustomSectionVerdict(
 const VALID_GENERAL_SCOPES = new Set<GeneralNoteScope>(['game', 'level', 'studio']);
 const VALID_GENERAL_NOTE_STATUSES = new Set<GeneralFeedbackNote['status']>(['open', 're-review', 'approved']);
 
+export function updateQueuePreferences(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  patch: Partial<QueuePreferences>
+): { ledger: ReviewLedger; queue_preferences: QueuePreferences } {
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  const playtest =
+    typeof patch.playtest_after_fixes === 'boolean'
+      ? patch.playtest_after_fixes
+      : Boolean(ledger.queue_preferences?.playtest_after_fixes);
+  if (playtest) {
+    ledger.queue_preferences = { playtest_after_fixes: true };
+  } else {
+    delete ledger.queue_preferences;
+  }
+  const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+  cache.ledger = saved;
+  return {
+    ledger: saved,
+    queue_preferences: { playtest_after_fixes: playtest },
+  };
+}
+
 export function upsertGeneralNote(
   ctx: ResolvedStudioContext,
   cache: LedgerStateCache,
   payload: {
     id?: string;
     scope?: GeneralNoteScope;
+    source?: GeneralNoteSource;
     level_id?: string;
     category?: string;
     note?: string;
@@ -1092,9 +1126,12 @@ export function upsertGeneralNote(
       ? prev?.approved_at || now
       : undefined;
 
+  const source: GeneralNoteSource | undefined =
+    prev?.source || (payload.source === 'agent' || payload.source === 'human' ? payload.source : undefined);
   const nextNote: GeneralFeedbackNote = {
     id,
     scope,
+    ...(source ? { source } : {}),
     ...(levelId ? { level_id: levelId } : {}),
     category,
     note: text,
@@ -1283,6 +1320,9 @@ function isActionableSimpleEntry(
   return false;
 }
 
+export const PLAYTEST_AFTER_FIXES_GUIDANCE =
+  'Human requested post-fix verification: launch/verify the running build, check runtime/browser logs, and attach verificationCapture where visually relevant (if interactive playtest is unavailable in this environment, verify via smoke checks/logs and note what remains).';
+
 export interface OpenReviewQueueResult {
   feedbackSemantics: string;
   updatedAt: string;
@@ -1292,6 +1332,7 @@ export interface OpenReviewQueueResult {
     total: number;
     counts: Record<string, number>;
   };
+  queue_preferences?: QueuePreferences;
   sections: {
     assets?: Array<{
       key: string;
@@ -1570,14 +1611,21 @@ export function buildOpenReviewQueue(
       total: totalHumanVerifyCount,
       counts: humanVerifyCounts,
     },
+    ...(ledger.queue_preferences?.playtest_after_fixes === true
+      ? { queue_preferences: { playtest_after_fixes: true } }
+      : {}),
     sections,
   };
 }
 
 export interface MarkAddressedPayload {
   section: string;
-  key: string;
+  key?: string;
   summary: string;
+  note?: string;
+  category?: string;
+  scope?: GeneralNoteScope;
+  levelId?: string;
   tabId?: string;
   annotationId?: string;
   verificationCapture?: string;
@@ -1605,8 +1653,11 @@ export function markLedgerItemAddressed(
   if (!summary) {
     throw Object.assign(new Error('Missing fix summary'), { statusCode: 400 });
   }
+  const rawSec = String(payload.section || '').trim();
+  const isGeneralSection =
+    rawSec === 'general_notes' || rawSec === 'general' || rawSec === 'general_feedback';
   const key = String(payload.key || '').trim();
-  if (!key) {
+  if (!key && !isGeneralSection) {
     throw Object.assign(new Error('Missing review item key'), { statusCode: 400 });
   }
 
@@ -1630,7 +1681,6 @@ export function markLedgerItemAddressed(
   };
 
   let ledger = readLedgerSync(ctx.ledgerPath);
-  const rawSec = String(payload.section || '').trim();
   let updated: Record<string, unknown> = {};
 
   if (rawSec === 'assets') {
@@ -1742,21 +1792,62 @@ export function markLedgerItemAddressed(
       updated = { section: 'capture_reviews', key, status: nextStatus, agent_fix: agentFix };
     }
   } else if (rawSec === 'general_notes' || rawSec === 'general' || rawSec === 'general_feedback') {
-    const note = (ledger.general_notes || []).find((n) => n.id === key);
-    if (!note) {
-      throw Object.assign(new Error(`General feedback note not found: ${key}`), { statusCode: 404 });
+    if (!key || key === 'new') {
+      const noteText =
+        String(payload.note || '').trim() ||
+        (summary.length > 120 ? `${summary.slice(0, 119)}…` : summary);
+      const category =
+        typeof payload.category === 'string' && payload.category.trim()
+          ? payload.category.trim().slice(0, 48)
+          : 'Gameplay';
+      const scope: GeneralNoteScope =
+        payload.scope && VALID_GENERAL_SCOPES.has(payload.scope) ? payload.scope : 'game';
+      const levelId =
+        scope === 'level' && typeof payload.levelId === 'string' && payload.levelId.trim()
+          ? payload.levelId.trim()
+          : undefined;
+      const createdId = `gnote_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const createdNote: GeneralFeedbackNote = {
+        id: createdId,
+        scope,
+        source: 'agent',
+        ...(levelId ? { level_id: levelId } : {}),
+        category,
+        note: noteText,
+        status: 're-review',
+        created_at: now,
+        agent_fix: agentFix,
+        ...(payload.resolvedCommit ? { commit: payload.resolvedCommit } : {}),
+        updated_at: now,
+      };
+      const list = Array.isArray(ledger.general_notes) ? [...ledger.general_notes] : [];
+      list.unshift(createdNote);
+      ledger.general_notes = list;
+      updated = {
+        section: 'general_notes',
+        key: createdId,
+        created: true,
+        source: 'agent',
+        status: createdNote.status,
+        agent_fix: agentFix,
+      };
+    } else {
+      const note = (ledger.general_notes || []).find((n) => n.id === key);
+      if (!note) {
+        throw Object.assign(new Error(`General feedback note not found: ${key}`), { statusCode: 404 });
+      }
+      if (note.agent_fix) {
+        const archived = archiveAgentFix(note.previous_agent_fixes, note.agent_fix);
+        if (archived) note.previous_agent_fixes = archived;
+      }
+      note.status = 're-review';
+      note.agent_fix = agentFix;
+      if (payload.resolvedCommit) {
+        note.commit = payload.resolvedCommit;
+      }
+      note.updated_at = now;
+      updated = { section: 'general_notes', key, status: note.status, agent_fix: agentFix };
     }
-    if (note.agent_fix) {
-      const archived = archiveAgentFix(note.previous_agent_fixes, note.agent_fix);
-      if (archived) note.previous_agent_fixes = archived;
-    }
-    note.status = 're-review';
-    note.agent_fix = agentFix;
-    if (payload.resolvedCommit) {
-      note.commit = payload.resolvedCommit;
-    }
-    note.updated_at = now;
-    updated = { section: 'general_notes', key, status: note.status, agent_fix: agentFix };
   } else if (rawSec === 'level_pins') {
     const pin = (ledger.level_pins || []).find((p) => p.id === key);
     if (!pin) {

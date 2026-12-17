@@ -180,6 +180,7 @@ export interface MiseStatusPayload {
   gameProcess: Omit<GameProcessStatus, 'logs'> & { recentLogCount: number } | null;
   bevyOnline: boolean;
   livePerf: LivePerfBrief | null;
+  playtestAfterFixes?: boolean;
   customTabs: Array<{
     id: string;
     label: string;
@@ -457,6 +458,7 @@ export class InProcessSidecarBackend implements McpBackend {
       gameProcess,
       bevyOnline: Boolean(bevyResp.connected && !bevyResp.error),
       livePerf: this.h.getLivePerfBuffer().getSummaryBrief(),
+      ...(cache.ledger.queue_preferences?.playtest_after_fixes === true ? { playtestAfterFixes: true } : {}),
       customTabs: summarizeCustomTabsForStatus(customRes.tabs, cache.ledger),
     };
   }
@@ -888,6 +890,9 @@ export class HttpProxyMcpBackend implements McpBackend {
             : null,
           bevyOnline: bevyRes.online ? Boolean(bevyRes.data.connected && !bevyRes.data.error) : false,
           livePerf: perfRes.online ? perfRes.data.live : null,
+          ...(ledgerRes.online && ledgerRes.data.ledger?.queue_preferences?.playtest_after_fixes === true
+            ? { playtestAfterFixes: true }
+            : {}),
           customTabs:
             customRes.online && ledgerRes.online
               ? summarizeCustomTabsForStatus(customRes.data.tabs, ledgerRes.data.ledger)
@@ -909,6 +914,7 @@ export class HttpProxyMcpBackend implements McpBackend {
       gameProcess: null,
       bevyOnline: false,
       livePerf: null,
+      ...(ledger.queue_preferences?.playtest_after_fixes === true ? { playtestAfterFixes: true } : {}),
       customTabs: summarizeCustomTabsForStatus(customRes.tabs, ledger),
       hint: `Sidecar (${this.apiUrl}) is offline; running in read-only disk fallback mode. Start Mise Maker with \`npm start\` for live captures, game process control, and SSE UI sync.`,
     };

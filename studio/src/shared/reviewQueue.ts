@@ -282,19 +282,27 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
     }
   }
 
-  // 2b. First-Class General Feedback Notes
+  // 2b. First-Class General Feedback Notes & Agent Deliveries
   for (const gnote of ledger.general_notes || []) {
     if (!gnote || gnote.status === 'approved') continue;
     const isReVerify = gnote.status === 're-review' || Boolean(gnote.agent_fix?.summary);
+    const isAgentDelivery = gnote.source === 'agent';
     const scopeSuffix = gnote.scope === 'level' && gnote.level_id ? ` · ${gnote.level_id}` : '';
+    const firstLine = String(gnote.note || '').split(/\r?\n/)[0].trim();
+    const headline =
+      isAgentDelivery && firstLine
+        ? firstLine.length > 96
+          ? `${firstLine.slice(0, 95)}…`
+          : firstLine
+        : `General note${scopeSuffix}`;
     push({
       uid: `general_notes:${gnote.id}`,
       bucket: isReVerify ? 're-verify' : 'agent',
       section: 'general_notes',
       tabId: gnote.scope === 'level' ? 'levels' : 'general',
-      sectionLabel: 'General Feedback',
+      sectionLabel: isAgentDelivery ? 'Agent Delivery' : 'General Feedback',
       key: gnote.id,
-      title: `General note${scopeSuffix}`,
+      title: headline,
       isPathTitle: false,
       taskBadge: gnote.category || 'Gameplay',
       status: isReVerify ? 're-review' : 'open',

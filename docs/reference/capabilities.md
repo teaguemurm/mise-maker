@@ -15,6 +15,7 @@ Mise Maker treats `capabilities.ts` as its canonical registry shared across the 
 | ID | Label | Shortcut | Data / Schema Hint | Agent Contract | Description |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `home` | **Home** | `0` | — | [`docs/agent/WORKFLOW.md`](../../docs/agent/WORKFLOW.md) | Project dailies feed, review status overview, recent agent activity, and changed files mapped to workspaces. |
+| `review` | **Review & Notes** | `q` | — | [`docs/agent/WORKFLOW.md`](../../docs/agent/WORKFLOW.md) | Unified director triage desk (Ready to verify & Open for agent), persistent human notes, agent delivery log, inline verification capture previews, and opt-in playtest toggle. |
 | `assets` | **Assets** | `1` | — | [`docs/agent/ASSET_PIPELINE.md`](../../docs/agent/ASSET_PIPELINE.md) | Visual 2D, 3D glTF/GLB/FBX, and audio review queue with agent-proposed multi-option comparison, staging promotion & provenance tracking. |
 | `tuning` | **Tuning** | `2` | `data/**/*.{json,ron,toml,yaml}` | — | Schema-agnostic inspector & editor for all JSON, RON, TOML, and YAML files under data/. |
 | `levels` | **World & Scene** | `3` | `data/{scenes,levels,maps,boards}/*.{json,ron,tmj,ldtk}` | [`docs/agent/WORLD_GRID.md`](../../docs/agent/WORLD_GRID.md) | Direct 2D & 3D scene editor for object placement, rotation, scale, basic properties, live game sync, and spatial review pins. |
