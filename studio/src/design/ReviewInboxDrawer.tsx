@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { formatCaptureStatus, formatReviewStatus } from '../shared/reviewLabels.ts';
 import { GENERAL_NOTE_CATEGORIES, type InboxItem } from '../shared/reviewQueue.ts';
 import type { CommandResult } from '../shared/types.ts';
+import { DebouncedLedgerTextarea } from './DebouncedLedgerTextarea.tsx';
 import { Disclosure } from './Disclosure.tsx';
 import { MiseMascot } from './MiseMascot.tsx';
 import { useHotkeys } from './useHotkeys.ts';
@@ -1259,10 +1260,11 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
             title={`Studio UI Feedback (optional)${ledger.tool_feedback?.trim() ? ' (active)' : ''}`}
             defaultOpen={false}
           >
-            <textarea
+            <DebouncedLedgerTextarea
+              targetKey="studio-tool-feedback"
               rows={2}
               value={ledger.tool_feedback || ''}
-              onChange={(e) => void ledgerApi.setToolFeedback(e.target.value)}
+              onCommit={(val) => void ledgerApi.setToolFeedback(val)}
               placeholder="Suggestions to improve the studio interface itself…"
               style={{ width: '100%', marginTop: 6 }}
             />

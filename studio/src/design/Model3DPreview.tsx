@@ -1,10 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
-import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
+import { disposeObject3D } from '../shared/threeDispose.ts';
 
 export interface Model3DPreviewProps {
   url: string;
@@ -22,16 +19,32 @@ function resolveModelExt(url: string, explicitExt?: string): string {
   return dot >= 0 ? cleanPath.slice(dot + 1).toLowerCase() : 'glb';
 }
 
+interface PreviewEngine {
+  renderer: THREE.WebGLRenderer;
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  orbit: OrbitControls;
+  grid: THREE.GridHelper;
+  modelRoot: THREE.Group;
+  ro: ResizeObserver;
+  rafId: number;
+}
+
 export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, ext, label, onStats }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [wireframe, setWireframe] = useState(false);
   const [turntable, setTurntable] = useState(true);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [errorMsg, setErrorMsg] = useState('');
-  const modelRootRef = useRef<THREE.Group | null>(null);
+  const engineRef = useRef<PreviewEngine | null>(null);
   const turntableRef = useRef(turntable);
   turntableRef.current = turntable;
+  const wireframeRef = useRef(wireframe);
+  wireframeRef.current = wireframe;
+  const onStatsRef = useRef(onStats);
+  onStatsRef.current = onStats;
 
+  // Mount WebGLRenderer + OrbitControls once for component lifetime to avoid WebGL context churn
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
@@ -77,11 +90,68 @@ export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, ext, label,
 
     const modelRoot = new THREE.Group();
     scene.add(modelRoot);
-    modelRootRef.current = modelRoot;
 
     const orbit = new OrbitControls(camera, renderer.domElement);
     orbit.enableDamping = true;
     orbit.dampingFactor = 0.08;
+
+    const ro = new ResizeObserver(() => {
+      const cw = Math.max(container.clientWidth, 240);
+      const ch = Math.max(container.clientHeight, 200);
+      camera.aspect = cw / ch;
+      camera.updateProjectionMatrix();
+      renderer.setSize(cw, ch, false);
+    });
+    ro.observe(container);
+
+    const engine: PreviewEngine = {
+      renderer,
+      scene,
+      camera,
+      orbit,
+      grid,
+      modelRoot,
+      ro,
+      rafId: 0,
+    };
+    engineRef.current = engine;
+
+    const animate = () => {
+      engine.rafId = requestAnimationFrame(animate);
+      if (turntableRef.current) {
+        modelRoot.rotation.y += 0.006;
+      }
+      orbit.update();
+      renderer.render(scene, camera);
+    };
+    animate();
+
+    return () => {
+      cancelAnimationFrame(engine.rafId);
+      ro.disconnect();
+      orbit.dispose();
+      disposeObject3D(modelRoot, { disposeSharedResources: true });
+      disposeObject3D(grid, { disposeSharedResources: true });
+      renderer.dispose();
+      renderer.forceContextLoss();
+      renderer.domElement.remove();
+      engineRef.current = null;
+    };
+  }, []);
+
+  // Load/swap model cleanly when url/ext changes, dynamically importing only the needed format loader
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const { modelRoot, camera, orbit } = engine;
+
+    // Clear previous model & dispose its GPU resources (geometries, materials, textures)
+    while (modelRoot.children.length > 0) {
+      const child = modelRoot.children[0];
+      modelRoot.remove(child);
+      disposeObject3D(child, { disposeSharedResources: true });
+    }
+    modelRoot.rotation.set(0, 0, 0);
 
     let cancelled = false;
     setLoadState('loading');
@@ -90,10 +160,15 @@ export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, ext, label,
     const modelExt = resolveModelExt(url, ext);
     const loadObject = async (): Promise<THREE.Object3D> => {
       if (modelExt === 'fbx') {
+        const { FBXLoader } = await import('three/examples/jsm/loaders/FBXLoader.js');
         const loader = new FBXLoader();
         return loader.loadAsync(url);
       }
       if (modelExt === 'obj') {
+        const [{ OBJLoader }, { MTLLoader }] = await Promise.all([
+          import('three/examples/jsm/loaders/OBJLoader.js'),
+          import('three/examples/jsm/loaders/MTLLoader.js'),
+        ]);
         const loader = new OBJLoader();
         const mtlUrl = url.replace(/\.obj(\?.*)?$/i, '.mtl$1');
         if (mtlUrl !== url) {
@@ -114,6 +189,7 @@ export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, ext, label,
         }
         return loader.loadAsync(url);
       }
+      const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
       const loader = new GLTFLoader();
       const gltf = await loader.loadAsync(url);
       return gltf.scene;
@@ -121,12 +197,21 @@ export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, ext, label,
 
     void loadObject()
       .then((obj) => {
-        if (cancelled) return;
-        const fallbackMat = new THREE.MeshStandardMaterial({
-          color: '#c8bfb2',
-          roughness: 0.65,
-          metalness: 0.15,
-        });
+        if (cancelled) {
+          disposeObject3D(obj, { disposeSharedResources: true });
+          return;
+        }
+        let fallbackMat: THREE.MeshStandardMaterial | null = null;
+        const getFallbackMat = () => {
+          if (!fallbackMat) {
+            fallbackMat = new THREE.MeshStandardMaterial({
+              color: '#c8bfb2',
+              roughness: 0.65,
+              metalness: 0.15,
+            });
+          }
+          return fallbackMat;
+        };
 
         let triCount = 0;
         let nodeCount = 0;
@@ -138,7 +223,13 @@ export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, ext, label,
               m.geometry.computeVertexNormals();
             }
             if (!m.material || (Array.isArray(m.material) && m.material.length === 0)) {
-              m.material = fallbackMat;
+              m.material = getFallbackMat();
+            }
+            const mats = Array.isArray(m.material) ? m.material : [m.material];
+            for (const mat of mats) {
+              if (mat && 'wireframe' in mat) {
+                (mat as THREE.MeshStandardMaterial).wireframe = wireframeRef.current;
+              }
             }
             const idx = m.geometry.getIndex();
             const pos = m.geometry.getAttribute('position');
@@ -168,7 +259,7 @@ export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, ext, label,
         // Center XZ and rest bottom on Y = 0
         obj.position.set(-center.x, -box.min.y, -center.z);
         modelRoot.add(obj);
-        onStats?.({ triangles: triCount, nodes: nodeCount });
+        onStatsRef.current?.({ triangles: triCount, nodes: nodeCount });
 
         const maxDim = Math.max(size.x, size.y, size.z, 0.5);
         const dist = maxDim * 1.9;
@@ -184,51 +275,21 @@ export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, ext, label,
         if (/outside the bounds of the DataView/i.test(rawMsg)) {
           setErrorMsg(`file appears truncated or invalid .${modelExt} data`);
         } else if (modelExt === 'fbx' && /reading 'a'|Cannot read properties of undefined|FBX/i.test(rawMsg)) {
-          setErrorMsg('ASCII or legacy FBX variant is not supported by WebGL FBXLoader — export .glb or binary FBX 7.4+ for live 3D preview');
+          setErrorMsg(
+            'ASCII or legacy FBX variant is not supported by WebGL FBXLoader — export .glb or binary FBX 7.4+ for live 3D preview'
+          );
         } else {
           setErrorMsg(rawMsg);
         }
       });
 
-    const ro = new ResizeObserver(() => {
-      const cw = Math.max(container.clientWidth, 240);
-      const ch = Math.max(container.clientHeight, 200);
-      camera.aspect = cw / ch;
-      camera.updateProjectionMatrix();
-      renderer.setSize(cw, ch, false);
-    });
-    ro.observe(container);
-
-    let rafId = 0;
-    const animate = () => {
-      rafId = requestAnimationFrame(animate);
-      if (turntableRef.current && modelRootRef.current) {
-        modelRootRef.current.rotation.y += 0.006;
-      }
-      orbit.update();
-      renderer.render(scene, camera);
-    };
-    animate();
-
     return () => {
       cancelled = true;
-      cancelAnimationFrame(rafId);
-      ro.disconnect();
-      orbit.dispose();
-      modelRoot.traverse((child) => {
-        const m = child as THREE.Mesh;
-        if (m.geometry) m.geometry.dispose();
-        const mat = m.material;
-        if (Array.isArray(mat)) mat.forEach((mm) => mm.dispose());
-        else if (mat) mat.dispose();
-      });
-      renderer.dispose();
-      modelRootRef.current = null;
     };
   }, [url, ext]);
 
   useEffect(() => {
-    const root = modelRootRef.current;
+    const root = engineRef.current?.modelRoot;
     if (!root) return;
     root.traverse((child) => {
       const m = child as THREE.Mesh;
@@ -240,83 +301,85 @@ export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, ext, label,
         }
       }
     });
-  }, [wireframe, loadState]);
+  }, [wireframe]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: 1, minHeight: 0, height: '100%' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
-        <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-          {label || '3D Model Preview'} · LMB Orbit · Wheel Zoom
-        </span>
-        <div style={{ display: 'flex', gap: 5 }}>
-          <button
-            type="button"
-            className={turntable ? 'active' : 'ghost'}
-            onClick={() => setTurntable((v) => !v)}
-            style={{ fontSize: 11, padding: '2px 7px' }}
-          >
-            Turntable
-          </button>
-          <button
-            type="button"
-            className={wireframe ? 'active' : 'ghost'}
-            onClick={() => setWireframe((v) => !v)}
-            style={{ fontSize: 11, padding: '2px 7px' }}
-          >
-            Wireframe
-          </button>
-        </div>
-      </div>
-
+    <div style={{ position: 'relative', width: '100%', height: '100%', minHeight: 320 }}>
       <div
+        ref={mountRef}
         data-testid="asset-model3d-preview"
+        style={{ width: '100%', height: '100%', minHeight: 320, borderRadius: 6, overflow: 'hidden' }}
+      />
+      <div
         style={{
-          position: 'relative',
-          width: '100%',
-          flex: 1,
-          minHeight: 320,
-          borderRadius: 8,
-          overflow: 'hidden',
+          position: 'absolute',
+          top: 10,
+          left: 10,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
+          background: 'rgba(20, 19, 17, 0.82)',
           border: '1px solid var(--border-subtle)',
-          background: '#161514',
+          borderRadius: 6,
+          padding: '4px 8px',
+          backdropFilter: 'blur(6px)',
         }}
       >
-        <div ref={mountRef} style={{ width: '100%', height: '100%' }} />
-        {loadState === 'loading' && (
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 12,
-              color: 'var(--text-muted)',
-              pointerEvents: 'none',
-            }}
-          >
-            Loading 3D model…
-          </div>
-        )}
-        {loadState === 'error' && (
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: 16,
-              textAlign: 'center',
-              fontSize: 12,
-              color: 'var(--text-secondary)',
-              background: '#161514',
-            }}
-          >
-            3D preview unavailable ({errorMsg})
-          </div>
-        )}
+        <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
+          {label || '3D Model'} · Drag orbit · Scroll zoom
+        </span>
+        <button
+          type="button"
+          className={turntable ? 'active' : ''}
+          onClick={() => setTurntable((t) => !t)}
+          style={{ padding: '2px 7px', fontSize: 11 }}
+        >
+          Turntable
+        </button>
+        <button
+          type="button"
+          className={wireframe ? 'active' : ''}
+          onClick={() => setWireframe((w) => !w)}
+          style={{ padding: '2px 7px', fontSize: 11 }}
+        >
+          Wireframe
+        </button>
       </div>
+      {loadState === 'loading' && (
+        <div
+          className="mono"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            pointerEvents: 'none',
+            fontSize: 12,
+            color: 'var(--text-muted)',
+          }}
+        >
+          Loading 3D mesh…
+        </div>
+      )}
+      {loadState === 'error' && (
+        <div
+          className="mono"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 18,
+            textAlign: 'center',
+            fontSize: 12,
+            color: 'var(--status-redo)',
+          }}
+        >
+          Failed to render 3D model: {errorMsg}
+        </div>
+      )}
     </div>
   );
 };

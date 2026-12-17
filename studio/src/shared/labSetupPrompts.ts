@@ -1,3 +1,4 @@
+import { copyToClipboard } from './clipboard.ts';
 import type { StudioConfig } from './types.ts';
 
 export interface SetupPromptAction {
@@ -401,21 +402,4 @@ export function buildAssetPipelineSetupPrompt(opts: BuildAssetPipelinePromptOpti
   ].join('\n');
 }
 
-export async function copyPromptText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      ta.remove();
-      return true;
-    } catch {
-      return false;
-    }
-  }
-}
+export const copyPromptText = copyToClipboard;

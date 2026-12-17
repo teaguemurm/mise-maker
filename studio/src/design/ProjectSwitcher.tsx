@@ -35,6 +35,7 @@ function formatStackShort(stack?: NewGameEngine): string | null {
   if (stack === 'three') return 'Three.js';
   if (stack === 'monogame') return 'MonoGame';
   if (stack === 'bevy') return 'Bevy';
+  if (stack === 'unity') return 'Unity';
   return null;
 }
 

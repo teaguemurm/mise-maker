@@ -83,16 +83,20 @@ export const LiveControlsMenu: React.FC<LiveControlsMenuProps> = ({
       : undefined;
 
   const runCmd = async (label: string, fn: () => Promise<boolean | { connected: boolean; error?: string }>) => {
-    const res = await fn();
-    if (res === false) {
-      showFlash('Command not supported', true);
-      return;
+    try {
+      const res = await fn();
+      if (res === false) {
+        showFlash('Command not supported', true);
+        return;
+      }
+      if (typeof res === 'object' && res !== null && res.error) {
+        showFlash(res.error, true);
+        return;
+      }
+      showFlash(label);
+    } catch (err) {
+      showFlash(err instanceof Error ? err.message : 'Live command failed', true);
     }
-    if (typeof res === 'object' && res !== null && res.error) {
-      showFlash(res.error, true);
-      return;
-    }
-    showFlash(label);
   };
 
   return (

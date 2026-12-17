@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
+import { DebouncedLedgerTextarea } from '../design/DebouncedLedgerTextarea.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
+import { useWindowPointerDrag } from '../design/useWindowPointerDrag.ts';
 import { Gizmo2D, type GizmoAxis } from '../design/Gizmo2D.tsx';
 import { GroupAssignModal, MultiSelectionPanel } from '../design/MultiSelectionPanel.tsx';
 import { ObjectPropertyEditor } from '../design/ObjectPropertyEditor.tsx';
@@ -122,6 +124,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
   const svgRef = useRef<SVGSVGElement | null>(null);
   const stageWrapRef = useRef<HTMLDivElement | null>(null);
   const ctxMenu = useContextMenu();
+  const { startWindowDrag } = useWindowPointerDrag();
 
   useEffect(() => {
     setUndo(createUndoState(initialRawDoc));
@@ -129,6 +132,8 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
     setSelectedIds([]);
     setSelectionAnchorId(null);
     setSelectedPinId(null);
+    setHiddenIds(new Set());
+    setCollapsedKinds(new Set());
     setDragPreview(null);
     setMarquee(null);
   }, [fileRel, initialRawDoc]);
@@ -742,10 +747,11 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
         target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        void handleSave();
+        if (sceneDoc?.editable) void handleSave();
         return;
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !inInput) {
+        if (!sceneDoc?.editable) return;
         e.preventDefault();
         setUndo((prev) => (e.shiftKey ? redoStep(prev) : undoStep(prev)));
         return;
@@ -888,17 +894,12 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
       }
     };
 
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
+    startWindowDrag(onMove, () => {
       setDragPreview(null);
       if (moved) {
         handleBatchOffset(dragTargets, [latestDx, latestDy, 0]);
       }
-    };
-
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    });
   };
 
   const startMarquee = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -914,9 +915,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
       setMarquee({ x1: startPt.x, y1: startPt.y, x2: curPt.x, y2: curPt.y });
     };
 
-    const onUp = (ev: PointerEvent) => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
+    const onUp = (ev?: PointerEvent) => {
       setMarquee(null);
       const minX = Math.min(startPt.x, curPt.x);
       const maxX = Math.max(startPt.x, curPt.x);
@@ -931,7 +930,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
         })
         .map((o) => o.id);
       setSelectedPinId(null);
-      if (ev.metaKey || ev.ctrlKey) {
+      if (ev?.metaKey || ev?.ctrlKey) {
         setSelectedIds((prev) => Array.from(new Set([...prev, ...hits])));
       } else {
         setSelectedIds(hits);
@@ -939,8 +938,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
       setSelectionAnchorId(hits[hits.length - 1] || null);
     };
 
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    startWindowDrag(onMove, onUp);
   };
 
   const openObjectContextMenu = useCallback(
@@ -1469,7 +1467,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                       label: 'Game Camera',
                       kind: 'camera',
                       shape: 'camera',
-                      color: 'var(--accent-cyan)',
+                      color: '#58d1eb',
                       extra: { width: 960, height: 540, zoom: 1 },
                     })
                   }
@@ -1491,7 +1489,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                       label: 'Spawn Point',
                       kind: 'spawn',
                       shape: 'spawn',
-                      color: 'var(--status-approved)',
+                      color: '#3fb950',
                     })
                   }
                 >
@@ -1525,7 +1523,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                       label: 'Prop',
                       kind: 'prop',
                       shape: 'box',
-                      color: 'var(--accent-cyan)',
+                      color: '#9aa6bc',
                     })
                   }
                 >
@@ -2460,10 +2458,11 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
       return (
         <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <strong>Spatial Pin ({selectedPin.x}, {selectedPin.y})</strong>
-          <textarea
+          <DebouncedLedgerTextarea
+            targetKey={`pin2d::${selectedPin.id}`}
             rows={4}
             value={selectedPin.note}
-            onChange={(e) => void ledgerApi.saveLevelPin({ ...selectedPin, note: e.target.value })}
+            onCommit={(val) => void ledgerApi.saveLevelPin({ ...selectedPin, note: val })}
             placeholder="Notes for agent…"
           />
           <button type="button" className="ghost" onClick={() => { void ledgerApi.removeLevelPin(selectedPin.id); setSelectedPinId(null); }}>
@@ -2668,11 +2667,12 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
               <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, marginBottom: 4 }}>
                 General Scene Notes for Agent
               </label>
-              <textarea
+              <DebouncedLedgerTextarea
+                targetKey={`scene2d-general::${sceneDoc.id}`}
                 rows={4}
                 style={{ width: '100%', boxSizing: 'border-box' }}
                 value={ledgerApi.ledger.level_general_feedback?.[sceneDoc.id] || ''}
-                onChange={(e) => void ledgerApi.setLevelGeneralFeedback(sceneDoc.id, e.target.value)}
+                onCommit={(val) => void ledgerApi.setLevelGeneralFeedback(sceneDoc.id, val)}
                 placeholder="Overall notes on platform spacing, camera framing, tilemap readability, or trigger placement…"
               />
             </div>

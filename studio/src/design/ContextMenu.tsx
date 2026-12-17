@@ -218,7 +218,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
                 textAlign: 'left',
                 borderColor: 'transparent',
                 background: isArmed
-                  ? 'rgba(248, 81, 73, 0.18)'
+                  ? 'var(--status-redo-soft)'
                   : isFocused
                   ? 'var(--bg-elevated)'
                   : 'transparent',

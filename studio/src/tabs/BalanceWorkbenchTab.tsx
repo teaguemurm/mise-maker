@@ -194,20 +194,29 @@ export const BalanceWorkbenchTab: React.FC<StudioTabContext> = ({
       const listJson = (await listResp.json()) as { files?: TuningFileSummary[] };
       if (signal.aborted) return;
       const files = listJson.files || [];
-      const found: DiscoveredCollection[] = [];
-      for (const f of files.slice(0, 40)) {
-        if (signal.aborted) return;
-        try {
-          const r = await fetch(`/api/data/file?path=${encodeURIComponent(f.rel)}`, { signal });
-          if (!r.ok || signal.aborted) continue;
-          const doc = (await r.json()) as TuningFileDocument;
-          if (signal.aborted) return;
-          found.push(...extractCollectionsFromDoc(f.rel, doc));
-        } catch {
-          if (signal.aborted) return;
-          // skip unreadable file
-        }
-      }
+      const batch = files.slice(0, 40);
+      const slots: DiscoveredCollection[][] = new Array(batch.length).fill(null).map(() => []);
+      let nextIdx = 0;
+      const CONCURRENCY = 6;
+      await Promise.all(
+        Array.from({ length: Math.min(CONCURRENCY, batch.length) }, async () => {
+          while (nextIdx < batch.length && !signal.aborted) {
+            const i = nextIdx++;
+            const f = batch[i];
+            try {
+              const r = await fetch(`/api/data/file?path=${encodeURIComponent(f.rel)}`, { signal });
+              if (!r.ok || signal.aborted) continue;
+              const doc = (await r.json()) as TuningFileDocument;
+              if (signal.aborted) return;
+              slots[i] = extractCollectionsFromDoc(f.rel, doc);
+            } catch {
+              if (signal.aborted) return;
+              // skip unreadable file
+            }
+          }
+        })
+      );
+      const found: DiscoveredCollection[] = slots.flat();
       if (signal.aborted) return;
       setCollections(found);
       setSelectedColKey((prev) => {

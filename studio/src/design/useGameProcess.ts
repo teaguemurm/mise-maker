@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangesSummary, GameProcessStatus } from '../shared/types.ts';
 
 export interface GameProcessApi {
@@ -30,23 +30,47 @@ export function useGameProcess(): GameProcessApi {
   const [status, setStatus] = useState<GameProcessStatus>(EMPTY_STATUS);
   const [changes, setChanges] = useState<ChangesSummary | null>(null);
   const [busy, setBusy] = useState(false);
+  const lastStatusJsonRef = useRef<string>('');
+  const lastChangesJsonRef = useRef<string>('');
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const applyStatus = useCallback((next: GameProcessStatus) => {
+    if (!mountedRef.current) return;
+    const json = JSON.stringify(next);
+    if (json !== lastStatusJsonRef.current) {
+      lastStatusJsonRef.current = json;
+      setStatus(next);
+    }
+  }, []);
 
   const pollStatus = useCallback(async () => {
     try {
       const resp = await fetch('/api/game/status');
       if (resp.ok) {
-        setStatus((await resp.json()) as GameProcessStatus);
+        applyStatus((await resp.json()) as GameProcessStatus);
       }
     } catch {
       // ignore offline sidecar
     }
-  }, []);
+  }, [applyStatus]);
 
   const refreshChanges = useCallback(async () => {
     try {
       const resp = await fetch('/api/changes');
-      if (resp.ok) {
-        setChanges((await resp.json()) as ChangesSummary);
+      if (resp.ok && mountedRef.current) {
+        const next = (await resp.json()) as ChangesSummary;
+        const json = JSON.stringify(next);
+        if (json !== lastChangesJsonRef.current) {
+          lastChangesJsonRef.current = json;
+          setChanges(next);
+        }
       }
     } catch {
       // ignore
@@ -77,9 +101,19 @@ export function useGameProcess(): GameProcessApi {
   useEffect(() => {
     const ms = status.state === 'starting' || status.state === 'running' ? 1000 : 3000;
     const id = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       void pollStatus();
     }, ms);
-    return () => window.clearInterval(id);
+    const onVis = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        void pollStatus();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVis);
+    };
   }, [status.state, pollStatus]);
 
   const start = useCallback(async (): Promise<GameProcessStatus | null> => {
@@ -88,24 +122,28 @@ export function useGameProcess(): GameProcessApi {
       const resp = await fetch('/api/game/start', { method: 'POST' });
       if (resp.ok) {
         const next = (await resp.json()) as GameProcessStatus;
-        setStatus(next);
+        applyStatus(next);
         return next;
       }
       return null;
+    } catch {
+      return null;
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
-  }, []);
+  }, [applyStatus]);
 
   const stop = useCallback(async () => {
     setBusy(true);
     try {
       const resp = await fetch('/api/game/stop', { method: 'POST' });
-      if (resp.ok) setStatus((await resp.json()) as GameProcessStatus);
+      if (resp.ok) applyStatus((await resp.json()) as GameProcessStatus);
+    } catch {
+      // ignore offline sidecar
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
-  }, []);
+  }, [applyStatus]);
 
   const restart = useCallback(async (): Promise<GameProcessStatus | null> => {
     setBusy(true);
@@ -113,19 +151,25 @@ export function useGameProcess(): GameProcessApi {
       const resp = await fetch('/api/game/restart', { method: 'POST' });
       if (resp.ok) {
         const next = (await resp.json()) as GameProcessStatus;
-        setStatus(next);
+        applyStatus(next);
         return next;
       }
       return null;
+    } catch {
+      return null;
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
-  }, []);
+  }, [applyStatus]);
 
   const clearLogs = useCallback(async () => {
-    const resp = await fetch('/api/game/clear-logs', { method: 'POST' });
-    if (resp.ok) setStatus((await resp.json()) as GameProcessStatus);
-  }, []);
+    try {
+      const resp = await fetch('/api/game/clear-logs', { method: 'POST' });
+      if (resp.ok) applyStatus((await resp.json()) as GameProcessStatus);
+    } catch {
+      // ignore offline sidecar
+    }
+  }, [applyStatus]);
 
   const installDependencies = useCallback(async (): Promise<GameProcessStatus | null> => {
     setBusy(true);
@@ -133,14 +177,16 @@ export function useGameProcess(): GameProcessApi {
       const resp = await fetch('/api/game/install', { method: 'POST' });
       if (resp.ok) {
         const next = (await resp.json()) as GameProcessStatus;
-        setStatus(next);
+        applyStatus(next);
         return next;
       }
       return null;
+    } catch {
+      return null;
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
-  }, []);
+  }, [applyStatus]);
 
   const runSetup = useCallback(
     async (mode?: 'deps' | 'runtime-install' | 'custom-setup'): Promise<GameProcessStatus | null> => {
@@ -153,15 +199,17 @@ export function useGameProcess(): GameProcessApi {
         });
         if (resp.ok) {
           const next = (await resp.json()) as GameProcessStatus;
-          setStatus(next);
+          applyStatus(next);
           return next;
         }
         return null;
+      } catch {
+        return null;
       } finally {
-        setBusy(false);
+        if (mountedRef.current) setBusy(false);
       }
     },
-    []
+    [applyStatus]
   );
 
   const refreshPreflight = useCallback(async () => {
@@ -173,17 +221,32 @@ export function useGameProcess(): GameProcessApi {
     }
   }, [pollStatus]);
 
-  return {
-    status,
-    changes,
-    busy,
-    start,
-    stop,
-    restart,
-    clearLogs,
-    installDependencies,
-    runSetup,
-    refreshPreflight,
-    refreshChanges,
-  };
+  return useMemo(
+    () => ({
+      status,
+      changes,
+      busy,
+      start,
+      stop,
+      restart,
+      clearLogs,
+      installDependencies,
+      runSetup,
+      refreshPreflight,
+      refreshChanges,
+    }),
+    [
+      status,
+      changes,
+      busy,
+      start,
+      stop,
+      restart,
+      clearLogs,
+      installDependencies,
+      runSetup,
+      refreshPreflight,
+      refreshChanges,
+    ]
+  );
 }

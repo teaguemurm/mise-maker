@@ -55,7 +55,6 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi
   const [selectedPath, setSelectedPath] = useState('');
   const [selectedClipName, setSelectedClipName] = useState('');
   const [playing, setPlaying] = useState(true);
-  const [frameCursor, setFrameCursor] = useState(0);
   const [fpsOverride, setFpsOverride] = useState<number>(6);
   const [loopMode, setLoopMode] = useState<'Loop' | 'PingPong' | 'Once'>('Loop');
   const [onionSkin, setOnionSkin] = useState(true);
@@ -69,30 +68,46 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi
 
   const imgRef = useRef<HTMLImageElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const pingDirRef = useRef(1);
+  const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [playState, setPlayState] = useState<{ cursor: number; dir: 1 | -1 }>({ cursor: 0, dir: 1 });
+  const frameCursor = playState.cursor;
+  const setFrameCursor = useCallback((next: number | ((prev: number) => number)) => {
+    setPlayState((prev) => ({
+      cursor: typeof next === 'function' ? next(prev.cursor) : next,
+      dir: prev.dir,
+    }));
+  }, []);
 
-  const loadSprites = useCallback(async () => {
+  const loadSprites = useCallback(async (signal?: AbortSignal) => {
     try {
-      const resp = await fetch('/api/data/sprites');
-      if (!resp.ok) return;
+      const resp = await fetch('/api/data/sprites', signal ? { signal } : undefined);
+      if (!resp.ok || signal?.aborted) return;
       const json = (await resp.json()) as { sprites?: SpriteFileRecord[]; hint?: string };
+      if (signal?.aborted) return;
       const normalized = (json.sprites || []).map((r) => ({
         path: r.path,
         data: normalizeSpriteSheetDef(r.data, r.path),
       }));
       setRecords(normalized);
       setLoadHint(json.hint);
-      if (normalized.length && !selectedPath) {
-        setSelectedPath(normalized[0].path);
-        setSelectedClipName(normalized[0].data.clips[0]?.name || '');
+      if (normalized.length) {
+        setSelectedPath((prev) => {
+          if (prev && normalized.some((r) => r.path === prev)) return prev;
+          setSelectedClipName(normalized[0].data.clips[0]?.name || '');
+          return normalized[0].path;
+        });
       }
+    } catch {
+      if (signal?.aborted) return;
     } finally {
-      setLoaded(true);
+      if (!signal?.aborted) setLoaded(true);
     }
-  }, [selectedPath]);
+  }, []);
 
   useEffect(() => {
-    void loadSprites();
+    const controller = new AbortController();
+    void loadSprites(controller.signal);
+    return () => controller.abort();
   }, [loadSprites]);
 
   const currentRec = useMemo(
@@ -113,46 +128,70 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi
     if (clip) {
       setFpsOverride(clip.fps);
       setLoopMode(clip.loop_mode);
-      setFrameCursor(0);
-      pingDirRef.current = 1;
+      setPlayState({ cursor: 0, dir: 1 });
     }
   }, [sheet?.id, clip?.name]);
 
-  // Load sprite PNG image
+  // Load sprite PNG image with stale-load cancellation
   const [imgVersion, setImgVersion] = useState(0);
   useEffect(() => {
+    imgRef.current = null;
+    setImgVersion((v) => v + 1);
     if (!sheet || !sheet.texture) return;
+    let cancelled = false;
     const img = new Image();
-    img.src = `/api/files/asset/${sheet.texture.split('/').map(encodeURIComponent).join('/')}`;
     img.onload = () => {
+      if (cancelled) return;
       imgRef.current = img;
       setImgVersion((v) => v + 1);
+    };
+    img.onerror = () => {
+      if (cancelled) return;
+      imgRef.current = null;
+      setImgVersion((v) => v + 1);
+    };
+    img.src = `/api/files/asset/${sheet.texture.split('/').map(encodeURIComponent).join('/')}`;
+    return () => {
+      cancelled = true;
+      img.onload = null;
+      img.onerror = null;
     };
   }, [sheet?.texture]);
 
   // Playback timer
   useEffect(() => {
     if (!playing || !clip || clip.frames.length <= 1) return;
+    const len = clip.frames.length;
     const ms = Math.max(25, Math.round(1000 / Math.max(1, fpsOverride)));
     const id = window.setInterval(() => {
-      setFrameCursor((prev) => {
-        const len = clip.frames.length;
-        if (loopMode === 'Loop') return (prev + 1) % len;
-        if (loopMode === 'Once') return prev + 1 < len ? prev + 1 : 0;
-        const next = prev + pingDirRef.current;
+      setPlayState((prev) => {
+        if (loopMode === 'Loop') {
+          return { cursor: (prev.cursor + 1) % len, dir: 1 };
+        }
+        if (loopMode === 'Once') {
+          if (prev.cursor + 1 >= len) {
+            return { cursor: len - 1, dir: 1 };
+          }
+          return { cursor: prev.cursor + 1, dir: 1 };
+        }
+        const next = prev.cursor + prev.dir;
         if (next >= len) {
-          pingDirRef.current = -1;
-          return Math.max(0, len - 2);
+          return { cursor: Math.max(0, len - 2), dir: -1 };
         }
         if (next < 0) {
-          pingDirRef.current = 1;
-          return Math.min(len - 1, 1);
+          return { cursor: Math.min(len - 1, 1), dir: 1 };
         }
-        return next;
+        return { cursor: next, dir: prev.dir };
       });
     }, ms);
     return () => window.clearInterval(id);
   }, [playing, clip, fpsOverride, loopMode]);
+
+  useEffect(() => {
+    if (playing && loopMode === 'Once' && clip && frameCursor >= clip.frames.length - 1) {
+      setPlaying(false);
+    }
+  }, [playing, loopMode, clip, frameCursor]);
 
   const stepFrame = useCallback(
     (delta: number) => {
@@ -189,6 +228,39 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi
     const drawAtlasCell = (atlasIdx: number, alpha: number, tint?: string) => {
       const col = atlasIdx % sheet.columns;
       const row = Math.floor(atlasIdx / sheet.columns);
+      if (tint) {
+        if (!scratchCanvasRef.current) {
+          scratchCanvasRef.current = document.createElement('canvas');
+        }
+        const off = scratchCanvasRef.current;
+        if (off.width !== sheet.cell_width) off.width = sheet.cell_width;
+        if (off.height !== sheet.cell_height) off.height = sheet.cell_height;
+        const octx = off.getContext('2d');
+        if (octx) {
+          octx.imageSmoothingEnabled = false;
+          octx.clearRect(0, 0, off.width, off.height);
+          octx.globalCompositeOperation = 'source-over';
+          octx.drawImage(
+            img,
+            col * sheet.cell_width,
+            row * sheet.cell_height,
+            sheet.cell_width,
+            sheet.cell_height,
+            0,
+            0,
+            sheet.cell_width,
+            sheet.cell_height
+          );
+          octx.globalCompositeOperation = 'source-atop';
+          octx.fillStyle = tint;
+          octx.fillRect(0, 0, sheet.cell_width, sheet.cell_height);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.drawImage(off, 0, 0);
+          ctx.restore();
+          return;
+        }
+      }
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.drawImage(
@@ -202,11 +274,6 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi
         sheet.cell_width,
         sheet.cell_height
       );
-      if (tint) {
-        ctx.globalCompositeOperation = 'source-atop';
-        ctx.fillStyle = tint;
-        ctx.fillRect(0, 0, sheet.cell_width, sheet.cell_height);
-      }
       ctx.restore();
     };
 
@@ -438,7 +505,16 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi
             <button className="primary" disabled={saving} onClick={() => void handleSaveRon()}>
               {saving ? 'Saving…' : 'Save Changes'}
             </button>
-            {saveMsg && <div style={{ fontSize: 11, color: 'var(--accent-cyan)' }}>{saveMsg}</div>}
+            {saveMsg && (
+              <div
+                style={{
+                  fontSize: 11,
+                  color: /fail|error/i.test(saveMsg) ? 'var(--status-redo)' : 'var(--status-approved)',
+                }}
+              >
+                {saveMsg}
+              </div>
+            )}
           </div>
         </Disclosure>
       )}

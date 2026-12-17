@@ -54,11 +54,14 @@ const CompactAudioWaveform: React.FC<{
 }> = ({ url, playing, progress, onDecoded }) => {
   const [peaks, setPeaks] = useState<number[]>([]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const onDecodedRef = useRef(onDecoded);
+  onDecodedRef.current = onDecoded;
 
   useEffect(() => {
     let cancelled = false;
+    const ac = new AbortController();
     setPeaks([]);
-    fetch(url)
+    fetch(url, { signal: ac.signal })
       .then((r) => r.arrayBuffer())
       .then(async (buf) => {
         if (cancelled) return;
@@ -86,7 +89,7 @@ const CompactAudioWaveform: React.FC<{
             raw.push(peak);
           }
           setPeaks(raw.map((p) => Math.max(0.06, p / maxPeak)));
-          onDecoded?.(decoded.duration);
+          onDecodedRef.current?.(decoded.duration);
         } finally {
           void ctx.close().catch(() => {});
         }
@@ -94,8 +97,9 @@ const CompactAudioWaveform: React.FC<{
       .catch(() => {});
     return () => {
       cancelled = true;
+      ac.abort();
     };
-  }, [url, onDecoded]);
+  }, [url]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -188,13 +192,16 @@ export const AssetOptionsStage: React.FC<AssetOptionsStageProps> = ({
   const [decodedDurByKey, setDecodedDurByKey] = useState<Record<string, number>>({});
   const audioCtxRef = useRef<AudioContext | null>(null);
   const audioSrcRef = useRef<AudioBufferSourceNode | null>(null);
+  const playGenRef = useRef(0);
   const rafRef = useRef<number>(0);
 
   const stopGridAudio = useCallback(() => {
+    playGenRef.current += 1;
     if (audioSrcRef.current) {
       try {
         audioSrcRef.current.onended = null;
         audioSrcRef.current.stop();
+        audioSrcRef.current.disconnect();
       } catch {
         // ignore
       }
@@ -209,7 +216,15 @@ export const AssetOptionsStage: React.FC<AssetOptionsStageProps> = ({
     stopGridAudio();
   }, [item.key, viewMode, stopGridAudio]);
 
-  useEffect(() => () => stopGridAudio(), [stopGridAudio]);
+  useEffect(
+    () => () => {
+      stopGridAudio();
+      const ctx = audioCtxRef.current;
+      audioCtxRef.current = null;
+      if (ctx) void ctx.close().catch(() => {});
+    },
+    [stopGridAudio]
+  );
 
   const toggleGridAudio = useCallback(
     async (key: string, url: string) => {
@@ -218,17 +233,23 @@ export const AssetOptionsStage: React.FC<AssetOptionsStageProps> = ({
         return;
       }
       stopGridAudio();
+      const gen = playGenRef.current;
       try {
         const resp = await fetch(url);
         const buf = await resp.arrayBuffer();
+        if (playGenRef.current !== gen) return;
         const AudioCtx =
           window.AudioContext ||
           (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        if (!audioCtxRef.current) audioCtxRef.current = new AudioCtx();
+        if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+          audioCtxRef.current = new AudioCtx();
+        }
         if (audioCtxRef.current.state === 'suspended') {
           await audioCtxRef.current.resume();
         }
+        if (playGenRef.current !== gen || !audioCtxRef.current) return;
         const decoded = await audioCtxRef.current.decodeAudioData(buf.slice(0));
+        if (playGenRef.current !== gen || !audioCtxRef.current) return;
         const src = audioCtxRef.current.createBufferSource();
         src.buffer = decoded;
         src.connect(audioCtxRef.current.destination);
@@ -246,14 +267,14 @@ export const AssetOptionsStage: React.FC<AssetOptionsStageProps> = ({
           }
         };
         const tick = () => {
-          if (!audioCtxRef.current || !audioSrcRef.current) return;
+          if (!audioCtxRef.current || !audioSrcRef.current || playGenRef.current !== gen) return;
           const elapsed = audioCtxRef.current.currentTime - startedAt;
           setPlayProgress(Math.min(1, elapsed / Math.max(0.01, decoded.duration)));
           rafRef.current = requestAnimationFrame(tick);
         };
         rafRef.current = requestAnimationFrame(tick);
       } catch {
-        stopGridAudio();
+        if (playGenRef.current === gen) stopGridAudio();
       }
     },
     [playingKey, stopGridAudio]
@@ -652,7 +673,9 @@ export const AssetOptionsStage: React.FC<AssetOptionsStageProps> = ({
                       url={currentUrl}
                       playing={playingKey === 'current'}
                       progress={playingKey === 'current' ? playProgress : 0}
-                      onDecoded={(d) => setDecodedDurByKey((prev) => ({ ...prev, current: d }))}
+                      onDecoded={(d) =>
+                        setDecodedDurByKey((prev) => (prev.current === d ? prev : { ...prev, current: d }))
+                      }
                     />
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                       <button
@@ -772,7 +795,11 @@ export const AssetOptionsStage: React.FC<AssetOptionsStageProps> = ({
                         url={url}
                         playing={playingKey === cand.key}
                         progress={playingKey === cand.key ? playProgress : 0}
-                        onDecoded={(d) => setDecodedDurByKey((prev) => ({ ...prev, [cand.key]: d }))}
+                        onDecoded={(d) =>
+                          setDecodedDurByKey((prev) =>
+                            prev[cand.key] === d ? prev : { ...prev, [cand.key]: d }
+                          )
+                        }
                       />
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                         <button

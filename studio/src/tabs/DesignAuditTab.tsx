@@ -606,7 +606,7 @@ export const DesignAuditTab: React.FC<StudioTabContext> = ({
         <span
           style={{
             fontSize: 11.5,
-            color: 'var(--accent-cyan)',
+            color: /fail|error/i.test(statusMsg) ? 'var(--status-redo)' : 'var(--status-approved)',
             whiteSpace: 'nowrap',
             flexShrink: 0,
           }}
@@ -1237,7 +1237,7 @@ export const DesignAuditTab: React.FC<StudioTabContext> = ({
                       </div>
                     </div>
                     {sug.target_feeling && (
-                      <div style={{ fontSize: 11.5, color: 'var(--accent-cyan)' }}>
+                      <div style={{ fontSize: 11.5, color: 'var(--accent-text)' }}>
                         Target feeling: {sug.target_feeling}
                       </div>
                     )}

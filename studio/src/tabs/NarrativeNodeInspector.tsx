@@ -579,7 +579,7 @@ export const NarrativeNodeInspector: React.FC<NarrativeNodeInspectorProps> = ({
                             type="button"
                             className="ghost"
                             onClick={() => onCreateMissingTarget(choice.next!)}
-                            style={{ fontSize: 10.5, padding: '3px 6px', color: 'var(--accent-cyan)' }}
+                            style={{ fontSize: 10.5, padding: '3px 6px', color: 'var(--accent-text)' }}
                             title={`Create missing node "${choice.next}"`}
                           >
                             Create

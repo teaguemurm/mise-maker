@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
+import { DebouncedLedgerTextarea } from '../design/DebouncedLedgerTextarea.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
+import { useWindowPointerDrag } from '../design/useWindowPointerDrag.ts';
 import { Gizmo2D, type GizmoAxis } from '../design/Gizmo2D.tsx';
 import { LabEmptyState } from '../design/LabEmptyState.tsx';
 import { ObjectPropertyEditor } from '../design/ObjectPropertyEditor.tsx';
@@ -216,6 +218,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
   const [childNavTarget, setChildNavTarget] = useState<{ target: string; nonce: number } | null>(null);
   const [jumpDefaults, setJumpDefaults] = useState<{ peakPx: number; spanPx: number } | undefined>(undefined);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const { startWindowDrag } = useWindowPointerDrag();
   const [loaded, setLoaded] = useState(false);
   const [loadHint, setLoadHint] = useState<string | undefined>(undefined);
   const [captures, setCaptures] = useState<CaptureItem[]>([]);
@@ -351,8 +354,8 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
         setLevels(roomLevels);
         setCaptures(json.captures || []);
         setLoadHint(json.hint);
-        if (roomLevels.length && !selectedPath) {
-          setSelectedPath(roomLevels[0].path);
+        if (roomLevels.length) {
+          setSelectedPath((prev) => prev || roomLevels[0].path);
         }
         if (json.captures?.length) {
           const fallbackCaptureUrl = `/api/files/capture/${encodeURIComponent(json.captures[0].rel)}`;
@@ -369,38 +372,50 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
         const mapCandidates = allFiles.filter(
           (f) => /(level|map|board|puzzle|stage|arena|grid|scene|world|courtyard|room)/i.test(f.rel) || f.ext === 'tmj' || f.ext === 'ldtk'
         );
-        for (const f of mapCandidates.slice(0, 30)) {
-          if (signal.aborted) return;
-          try {
-            const r = await fetch(`/api/data/file?path=${encodeURIComponent(f.rel)}`, { signal });
-            if (!r.ok || signal.aborted) continue;
-            const doc = (await r.json()) as TuningFileDocument;
-            if (signal.aborted) return;
-            if (doc.mode !== 'structured') continue;
+        const batch = mapCandidates.slice(0, 30);
+        const CONCURRENCY = 6;
+        let nextIdx = 0;
+        const parsedSlots: Array<
+          | { kind: 'grid'; record: GridDocRecord }
+          | { kind: 'scene'; record: SceneDocRecord }
+          | null
+        > = new Array(batch.length).fill(null);
+        await Promise.all(
+          Array.from({ length: Math.min(CONCURRENCY, batch.length) }, async () => {
+            while (nextIdx < batch.length && !signal.aborted) {
+              const i = nextIdx++;
+              const f = batch[i];
+              try {
+                const r = await fetch(`/api/data/file?path=${encodeURIComponent(f.rel)}`, { signal });
+                if (!r.ok || signal.aborted) continue;
+                const doc = (await r.json()) as TuningFileDocument;
+                if (signal.aborted || doc.mode !== 'structured') continue;
 
-            const parsedGrid = parseWorldGrid(f.rel, doc.data);
-            if (parsedGrid) {
-              discoveredGrids.push({
-                fileRel: f.rel,
-                map: parsedGrid,
-                rawDoc: doc.data,
-                codecKind: doc.codecKind,
-              });
-              continue;
+                const parsedGrid = parseWorldGrid(f.rel, doc.data);
+                if (parsedGrid) {
+                  parsedSlots[i] = {
+                    kind: 'grid',
+                    record: { fileRel: f.rel, map: parsedGrid, rawDoc: doc.data, codecKind: doc.codecKind },
+                  };
+                  continue;
+                }
+                const parsedScene = parseSceneDocument(f.rel, doc.data);
+                if (parsedScene) {
+                  parsedSlots[i] = {
+                    kind: 'scene',
+                    record: { fileRel: f.rel, scene: parsedScene, rawDoc: doc.data, codecKind: doc.codecKind },
+                  };
+                }
+              } catch {
+                if (signal.aborted) return;
+                // ignore
+              }
             }
-            const parsedScene = parseSceneDocument(f.rel, doc.data);
-            if (parsedScene) {
-              discoveredScenes.push({
-                fileRel: f.rel,
-                scene: parsedScene,
-                rawDoc: doc.data,
-                codecKind: doc.codecKind,
-              });
-            }
-          } catch {
-            if (signal.aborted) return;
-            // ignore
-          }
+          })
+        );
+        for (const slot of parsedSlots) {
+          if (slot?.kind === 'grid') discoveredGrids.push(slot.record);
+          else if (slot?.kind === 'scene') discoveredScenes.push(slot.record);
         }
 
         if (signal.aborted) return;
@@ -919,16 +934,13 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
     };
 
     const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
       setDragState(null);
       if (moved) {
         moveBlueprintEntity(kind, id, latestX, latestY, sub);
       }
     };
 
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    startWindowDrag(onMove, onUp);
   };
 
   const toggleLayer = (k: LayerKey) => {
@@ -2337,11 +2349,12 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Notes for Agent</span>
-            <textarea
+            <DebouncedLedgerTextarea
+              targetKey={`blueprint-pin::${selected.pin.id}`}
               rows={4}
               value={selected.pin.note}
-              onChange={(e) => {
-                const updated = { ...selected.pin, note: e.target.value };
+              onCommit={(val) => {
+                const updated = { ...selected.pin, note: val };
                 setSelected({ kind: 'pin', id: updated.id, pin: updated });
                 void ledgerApi.saveLevelPin(updated);
               }}
@@ -2485,11 +2498,12 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
             Drag any torch, pickup, spawn, gate, lever, wall, or room directly on the map and press{' '}
             <strong>Save (Cmd+S)</strong>. Live edits stream directly to the running game window.
           </p>
-          <textarea
+          <DebouncedLedgerTextarea
+            targetKey={`blueprint-general::${level?.id || 'none'}`}
             rows={5}
             value={(level && ledgerApi.ledger.level_general_feedback?.[level.id]) || ''}
-            onChange={(e) => {
-              if (level) void ledgerApi.setLevelGeneralFeedback(level.id, e.target.value);
+            onCommit={(val) => {
+              if (level) void ledgerApi.setLevelGeneralFeedback(level.id, val);
             }}
             placeholder="Overall notes on pacing, sightlines, difficulty, or atmosphere for this area…"
           />
@@ -2505,7 +2519,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
                   .map(([roomId, secs]) => (
                     <div key={roomId} style={{ display: 'flex', justifyContent: 'space-between' }}>
                       <span style={{ color: 'var(--text-secondary)' }}>{roomId.replace(/_/g, ' ')}</span>
-                      <span style={{ color: 'var(--accent-cyan)' }}>{secs.toFixed(1)}s</span>
+                      <span style={{ color: 'var(--text-primary)' }}>{secs.toFixed(1)}s</span>
                     </div>
                   ))}
               </div>

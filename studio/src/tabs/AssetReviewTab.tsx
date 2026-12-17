@@ -145,41 +145,72 @@ const AudioPlayerStage: React.FC<{
   const bufferRef = useRef<AudioBuffer | null>(null);
   const sourceRef = useRef<AudioBufferSourceNode | null>(null);
   const gainNodeRef = useRef<GainNode | null>(null);
-  const startedAtRef = useRef<number>(0);
-  const offsetRef = useRef<number>(0);
+  const playSeqRef = useRef(0);
+  const volumeRef = useRef(volume);
+  volumeRef.current = volume;
+  const playPosSecRef = useRef<number>(0);
+  const lastTickTimeRef = useRef<number>(0);
   const rafRef = useRef<number>(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const onDecodedMetaRef = useRef(onDecodedAudioMeta);
+  onDecodedMetaRef.current = onDecodedAudioMeta;
 
   const stopPlayback = useCallback(() => {
+    playSeqRef.current += 1;
     if (sourceRef.current) {
       try {
         sourceRef.current.onended = null;
         sourceRef.current.stop();
+        sourceRef.current.disconnect();
       } catch {
         // ignore
       }
       sourceRef.current = null;
     }
+    if (gainNodeRef.current) {
+      try {
+        gainNodeRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      gainNodeRef.current = null;
+    }
     cancelAnimationFrame(rafRef.current);
     setPlaying(false);
   }, []);
+
+  // Close AudioContext on unmount so repeated asset selection never exhausts browser audio threads
+  useEffect(
+    () => () => {
+      stopPlayback();
+      const ctx = audioCtxRef.current;
+      audioCtxRef.current = null;
+      if (ctx) void ctx.close().catch(() => {});
+    },
+    [stopPlayback]
+  );
 
   // Decode AudioBuffer in-browser via Web Audio API for waveform peaks + pitch-shifted stress testing
   useEffect(() => {
     let cancelled = false;
     const ac = new AbortController();
     stopPlayback();
-    offsetRef.current = 0;
+    playPosSecRef.current = 0;
     setProgress(0);
     setWaveform([]);
     bufferRef.current = null;
 
     fetch(fileUrl, { signal: ac.signal })
-      .then((r) => r.arrayBuffer())
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.arrayBuffer();
+      })
       .then(async (buf) => {
         if (cancelled) return;
         const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        if (!audioCtxRef.current) audioCtxRef.current = new AudioCtx();
+        if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+          audioCtxRef.current = new AudioCtx();
+        }
         const decoded = await audioCtxRef.current.decodeAudioData(buf.slice(0));
         if (!cancelled) {
           bufferRef.current = decoded;
@@ -209,10 +240,12 @@ const AudioPlayerStage: React.FC<{
             peak_db: peakDb,
           };
           setDecodedMeta(nextMeta);
-          onDecodedAudioMeta?.(nextMeta);
+          onDecodedMetaRef.current?.(nextMeta);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        // Ignore aborted fetches or undecodable formats cleanly
+      });
 
     return () => {
       cancelled = true;
@@ -225,26 +258,30 @@ const AudioPlayerStage: React.FC<{
     async (offsetSec: number) => {
       const buf = bufferRef.current;
       if (!buf) return;
-      if (!audioCtxRef.current) {
+      stopPlayback();
+      const seq = playSeqRef.current;
+      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
         const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         audioCtxRef.current = new AudioCtx();
       }
       if (audioCtxRef.current.state === 'suspended') {
         await audioCtxRef.current.resume();
       }
-      stopPlayback();
+      if (playSeqRef.current !== seq || !audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+        return;
+      }
       const src = audioCtxRef.current.createBufferSource();
       src.buffer = buf;
       src.loop = loop;
       src.playbackRate.value = pitch;
       const gain = audioCtxRef.current.createGain();
-      gain.gain.value = volume;
+      gain.gain.value = volumeRef.current;
       gainNodeRef.current = gain;
       src.connect(gain);
       gain.connect(audioCtxRef.current.destination);
       const clamped = Math.max(0, Math.min(buf.duration - 0.005, offsetSec));
-      offsetRef.current = clamped;
-      startedAtRef.current = audioCtxRef.current.currentTime;
+      playPosSecRef.current = clamped;
+      lastTickTimeRef.current = audioCtxRef.current.currentTime;
       src.start(0, clamped);
       sourceRef.current = src;
       setPlaying(true);
@@ -254,15 +291,19 @@ const AudioPlayerStage: React.FC<{
           sourceRef.current = null;
           setPlaying(false);
           setProgress(0);
-          offsetRef.current = 0;
+          playPosSecRef.current = 0;
         }
       };
 
       const tick = () => {
-        if (!audioCtxRef.current || !sourceRef.current) return;
-        const elapsed = (audioCtxRef.current.currentTime - startedAtRef.current) * src.playbackRate.value;
-        const cur = offsetRef.current + elapsed;
-        const pos = loop ? (cur % buf.duration) / buf.duration : Math.min(1, cur / buf.duration);
+        if (!audioCtxRef.current || !sourceRef.current || playSeqRef.current !== seq) return;
+        const now = audioCtxRef.current.currentTime;
+        const dt = Math.max(0, now - lastTickTimeRef.current);
+        lastTickTimeRef.current = now;
+        playPosSecRef.current += dt * src.playbackRate.value;
+        const pos = loop
+          ? (playPosSecRef.current % buf.duration) / buf.duration
+          : Math.min(1, playPosSecRef.current / buf.duration);
         setProgress(pos);
         rafRef.current = requestAnimationFrame(tick);
       };

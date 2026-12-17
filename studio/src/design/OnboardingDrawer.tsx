@@ -81,7 +81,7 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
             width: 7,
             height: 7,
             borderRadius: '50%',
-            background: mcpConnected ? 'var(--status-approved)' : 'var(--accent-cyan)',
+            background: mcpConnected ? 'var(--status-approved)' : 'var(--text-muted)',
             flexShrink: 0,
           }}
         />
@@ -222,8 +222,6 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
             style={{
               fontSize: 11,
               padding: '3px 8px',
-              borderColor: 'var(--accent-cyan-border)',
-              color: 'var(--accent-cyan)',
             }}
           >
             Open Review Queue

@@ -82,6 +82,8 @@ export function useGameData<T = unknown>(initialPath = ''): UseGameDataResult<T>
   const [error, setError] = useState<string | null>(null);
   const savedDataJsonRef = useRef<string | null>(null);
   const loadAbortRef = useRef<AbortController | null>(null);
+  const selectedPathRef = useRef(selectedPath);
+  selectedPathRef.current = selectedPath;
 
   useEffect(() => {
     return () => {
@@ -159,7 +161,8 @@ export function useGameData<T = unknown>(initialPath = ''): UseGameDataResult<T>
 
   const save = useCallback(
     async (overrideData?: T): Promise<boolean> => {
-      if (!selectedPath) return false;
+      const targetPath = selectedPath;
+      if (!targetPath) return false;
       setSaving(true);
       setError(null);
       try {
@@ -167,13 +170,13 @@ export function useGameData<T = unknown>(initialPath = ''): UseGameDataResult<T>
         const payload =
           mode === 'structured'
             ? {
-                path: selectedPath,
+                path: targetPath,
                 mode: 'structured',
                 data: overrideData !== undefined ? overrideData : data,
                 codecKind: doc?.codecKind,
               }
             : {
-                path: selectedPath,
+                path: targetPath,
                 mode: 'raw',
                 rawText,
               };
@@ -186,16 +189,20 @@ export function useGameData<T = unknown>(initialPath = ''): UseGameDataResult<T>
           throw new Error(await resp.text());
         }
         const saved = (await resp.json()) as TuningFileDocument;
-        setDoc(saved);
-        if (saved.mode === 'structured') {
-          setDataState((saved.data as T) ?? null);
-          savedDataJsonRef.current = JSON.stringify(saved.data ?? null);
+        if (selectedPathRef.current === targetPath) {
+          setDoc(saved);
+          if (saved.mode === 'structured') {
+            setDataState((saved.data as T) ?? null);
+            savedDataJsonRef.current = JSON.stringify(saved.data ?? null);
+          }
+          setRawTextState(saved.rawText || '');
+          setDirty(false);
         }
-        setRawTextState(saved.rawText || '');
-        setDirty(false);
         return true;
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        if (selectedPathRef.current === targetPath) {
+          setError(err instanceof Error ? err.message : String(err));
+        }
         return false;
       } finally {
         setSaving(false);

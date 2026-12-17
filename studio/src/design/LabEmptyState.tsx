@@ -100,7 +100,7 @@ export const LabEmptyState: React.FC<LabEmptyStateProps> = ({
           </div>
           {contractDoc && (
             <div style={{ color: 'var(--text-muted)' }}>
-              Agent contract: <span className="mono" style={{ color: 'var(--accent-cyan)' }}>{contractDoc}</span>
+              Agent contract: <span className="mono" style={{ color: 'var(--text-secondary)' }}>{contractDoc}</span>
             </div>
           )}
           {hint && (

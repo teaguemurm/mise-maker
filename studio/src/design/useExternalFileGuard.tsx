@@ -83,8 +83,8 @@ export const ExternalEditBanner: React.FC<{
         data-testid="external-edit-conflict-banner"
         style={{
           padding: '6px 12px',
-          background: 'rgba(244, 196, 48, 0.14)',
-          borderBottom: '1px solid rgba(244, 196, 48, 0.45)',
+          background: 'var(--status-edit-soft)',
+          borderBottom: '1px solid var(--status-edit-border)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',

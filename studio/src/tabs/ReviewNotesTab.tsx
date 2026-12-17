@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useHotkeys } from '../design/useHotkeys.ts';
 import { useProjectOverview } from '../design/useProjectOverview.ts';
+import { copyToClipboard } from '../shared/clipboard.ts';
 import { formatCaptureStatus, formatReviewStatus } from '../shared/reviewLabels.ts';
 import { GENERAL_NOTE_CATEGORIES, type InboxItem } from '../shared/reviewQueue.ts';
 import type {
@@ -147,7 +148,8 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
     setSearchQuery('');
     setHighlightedNoteId(targetId);
     const timer = window.setTimeout(() => {
-      const el = document.querySelector(`[data-testid="review-note-card-${targetId}"]`);
+      const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(targetId) : targetId.replace(/["\\]/g, '\\$&');
+      const el = document.querySelector(`[data-testid="review-note-card-${escaped}"]`);
       if (el instanceof HTMLElement) {
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
@@ -431,16 +433,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
 
   const handleCopyForAgent = async () => {
     const md = ledgerApi.buildReviewPromptMarkdown();
-    try {
-      await navigator.clipboard.writeText(md);
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = md;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      ta.remove();
-    }
+    await copyToClipboard(md);
     setCopiedPrompt(true);
     window.setTimeout(() => setCopiedPrompt(false), 1800);
   };

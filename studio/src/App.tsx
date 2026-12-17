@@ -1,9 +1,4 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AttachProjectModal } from './design/AttachProjectModal.tsx';
-import { HotkeyHelpModal } from './design/HotkeyHelpModal.tsx';
-import { NewGameModal } from './design/NewGameModal.tsx';
-import { RemoveProjectModal } from './design/RemoveProjectModal.tsx';
-import { ResetDemoModal } from './design/ResetDemoModal.tsx';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { subscribeSse } from './design/sseHub.ts';
 import { StudioShell } from './design/StudioShell.tsx';
 import { TabErrorBoundary } from './design/TabErrorBoundary.tsx';
@@ -16,7 +11,6 @@ import { type OnboardingApi, useOnboarding } from './design/useOnboarding.ts';
 import { usePipelineConfig } from './design/usePipelineConfig.ts';
 import { type ProjectsApi, useProjects } from './design/useProjects.ts';
 import { useReviewLedger } from './design/useReviewLedger.ts';
-import { WelcomeScreen } from './design/WelcomeScreen.tsx';
 import type { WizardStep } from './design/WelcomeSetupWizard.tsx';
 import type {
   CaptureHotkeyConfig,
@@ -28,6 +22,25 @@ import type {
   TabNavigationTarget,
 } from './shared/types.ts';
 import { resolveActiveTabs } from './tabs/registry.ts';
+
+const AttachProjectModal = lazy(() =>
+  import('./design/AttachProjectModal.tsx').then((m) => ({ default: m.AttachProjectModal }))
+);
+const HotkeyHelpModal = lazy(() =>
+  import('./design/HotkeyHelpModal.tsx').then((m) => ({ default: m.HotkeyHelpModal }))
+);
+const NewGameModal = lazy(() =>
+  import('./design/NewGameModal.tsx').then((m) => ({ default: m.NewGameModal }))
+);
+const RemoveProjectModal = lazy(() =>
+  import('./design/RemoveProjectModal.tsx').then((m) => ({ default: m.RemoveProjectModal }))
+);
+const ResetDemoModal = lazy(() =>
+  import('./design/ResetDemoModal.tsx').then((m) => ({ default: m.ResetDemoModal }))
+);
+const WelcomeScreen = lazy(() =>
+  import('./design/WelcomeScreen.tsx').then((m) => ({ default: m.WelcomeScreen }))
+);
 
 interface StudioWorkspaceProps {
   config: StudioConfig;
@@ -184,7 +197,9 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         onNavigate={handleNavigate}
         onHideTab={(tabId) => {
           const next = (config.tabs || []).filter((id) => id !== tabId);
-          void updateTabsConfig(next);
+          void updateTabsConfig(next).catch((err) => {
+            console.warn('[Mise Maker] Failed to hide tab:', err);
+          });
           if (activeTab.id === tabId) setActiveTabId('home');
         }}
         ledgerApi={ledgerApi}
@@ -208,6 +223,7 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         <TabErrorBoundary
           resetKey={`${config.gameDir || config.project}:${activeTab.id}`}
           tabLabel={activeTab.label}
+          fallbackLabel="Open Home"
           onFallback={() => setActiveTabId('home')}
         >
           <Suspense
@@ -242,6 +258,7 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               </div>
             ) : (
               <ActiveComponent
+                key={config.gameDir || config.project}
                 config={config}
                 ledgerApi={ledgerApi}
                 bevyApi={bevyApi}
@@ -261,7 +278,11 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           </Suspense>
         </TabErrorBoundary>
       </StudioShell>
-      <HotkeyHelpModal open={hotkeysOpen} onClose={() => setHotkeysOpen(false)} />
+      {hotkeysOpen && (
+        <Suspense fallback={null}>
+          <HotkeyHelpModal open={hotkeysOpen} onClose={() => setHotkeysOpen(false)} />
+        </Suspense>
+      )}
     </>
   );
 };
@@ -318,25 +339,36 @@ export const App: React.FC = () => {
     }
   }, [projectsApi.projects, onboarding.markAutoSteps]);
 
+  const configRef = useRef<StudioConfig | null>(null);
+  configRef.current = config;
   const activeGameDirRef = useRef<string | null>(null);
   activeGameDirRef.current = config?.gameDir || null;
+  const configSyncGenRef = useRef(0);
+  const configSyncAbortRef = useRef<AbortController | null>(null);
   const refreshProjects = projectsApi.refresh;
 
   const syncConfigFromServer = useCallback(async (forceResetOnChange = false) => {
+    configSyncAbortRef.current?.abort();
+    const controller = new AbortController();
+    configSyncAbortRef.current = controller;
+    const gen = ++configSyncGenRef.current;
     const maxAttempts = forceResetOnChange ? 1 : 3;
     try {
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
         let r: Response | null = null;
         try {
-          r = await fetch('/api/config');
+          r = await fetch('/api/config', { signal: controller.signal });
         } catch {
+          if (controller.signal.aborted || gen !== configSyncGenRef.current) return;
           r = null;
         }
+        if (controller.signal.aborted || gen !== configSyncGenRef.current) return;
         if (r && r.ok) {
           const payload = (await r.json()) as
             | StudioConfig
             | { active?: boolean; config?: StudioConfig | null }
             | null;
+          if (controller.signal.aborted || gen !== configSyncGenRef.current) return;
           if (payload && 'active' in payload && payload.active === false) {
             if (activeGameDirRef.current !== null) {
               setWorkspaceResetNonce((n) => n + 1);
@@ -353,8 +385,10 @@ export const App: React.FC = () => {
               setConfig(payload);
               document.title = `${payload.title} — Mise Maker`;
             }
-            if (forceResetOnChange && activeGameDirRef.current !== null && changed) {
-              setWorkspaceResetNonce((n) => n + 1);
+            if (forceResetOnChange && changed) {
+              if (activeGameDirRef.current !== null) {
+                setWorkspaceResetNonce((n) => n + 1);
+              }
               void refreshProjects();
             }
           } else if (!forceResetOnChange) {
@@ -366,6 +400,7 @@ export const App: React.FC = () => {
         const retryable = !r || r.status === 500 || r.status === 502 || r.status === 503 || r.status === 504;
         if (retryable && attempt < maxAttempts - 1) {
           await new Promise((resolve) => window.setTimeout(resolve, 350 * (attempt + 1)));
+          if (controller.signal.aborted || gen !== configSyncGenRef.current) return;
           continue;
         }
         if (!forceResetOnChange && !activeGameDirRef.current) {
@@ -375,19 +410,23 @@ export const App: React.FC = () => {
         return;
       }
     } catch {
-      if (!activeGameDirRef.current) setConfig(null);
+      if (gen === configSyncGenRef.current && !activeGameDirRef.current) setConfig(null);
     } finally {
-      setBootLoaded(true);
+      if (gen === configSyncGenRef.current) setBootLoaded(true);
     }
   }, [refreshProjects]);
 
   useEffect(() => {
     void syncConfigFromServer(false);
+    return () => {
+      configSyncAbortRef.current?.abort();
+      configSyncGenRef.current += 1;
+    };
   }, [syncConfigFromServer]);
 
   // Keep UI in lockstep with the sidecar across --watch restarts, MCP project switches, or multi-tab switches
+  // Stays active even on the Welcome screen (config === null) so MCP mise_switch_project updates the UI live.
   useEffect(() => {
-    if (!config) return;
     let disposed = false;
     const unsubscribe = subscribeSse('/api/ledger/events', (ev) => {
       if (disposed) return;
@@ -396,6 +435,9 @@ export const App: React.FC = () => {
         if (msg.type === 'connected' || msg.type === 'project_switched') {
           const serverDir = msg.gameDir ?? null;
           if (serverDir !== activeGameDirRef.current) {
+            if (msg.type === 'project_switched' && serverDir) {
+              setLauncherOpen(false);
+            }
             void syncConfigFromServer(true);
           }
         }
@@ -412,7 +454,7 @@ export const App: React.FC = () => {
       unsubscribe();
       window.removeEventListener('focus', onFocus);
     };
-  }, [config?.gameDir, syncConfigFromServer]);
+  }, [syncConfigFromServer, setLauncherOpen]);
 
   const updateCaptureConfig = useCallback(async (patch: Partial<CaptureHotkeyConfig>) => {
     setConfig((prev) =>
@@ -443,16 +485,11 @@ export const App: React.FC = () => {
   }, []);
 
   const updateTabsConfig = useCallback(async (tabs: string[]) => {
-    let previousTabs: string[] | null = null;
-    setConfig((prev) => {
-      if (!prev) return prev;
-      previousTabs = prev.tabs;
-      return { ...prev, tabs };
-    });
+    const previousTabs = configRef.current?.tabs ?? null;
+    setConfig((prev) => (prev ? { ...prev, tabs } : prev));
     const rollback = () => {
       if (previousTabs) {
-        const revert = previousTabs;
-        setConfig((prev) => (prev ? { ...prev, tabs: revert } : prev));
+        setConfig((prev) => (prev ? { ...prev, tabs: previousTabs } : prev));
       }
     };
     let resp: Response;
@@ -478,8 +515,11 @@ export const App: React.FC = () => {
 
   const handleSwitchProject = useCallback(
     async (gameDir: string) => {
+      configSyncAbortRef.current?.abort();
+      configSyncGenRef.current += 1;
       const nextCfg = await projectsApi.switchProject(gameDir);
       if (nextCfg) {
+        configSyncGenRef.current += 1;
         // Keep the inline NewGameModal mounted through Step 4 even when booting from zero-project launcher mode
         if (newGameOpen && !config) setLauncherOpen(true);
         else if (!newGameOpen) setLauncherOpen(false);
@@ -501,6 +541,8 @@ export const App: React.FC = () => {
 
   const handleAttachedProject = useCallback(
     (nextCfg: StudioConfig) => {
+      configSyncAbortRef.current?.abort();
+      configSyncGenRef.current += 1;
       // Keep the inline AttachProjectModal mounted while it shows the post-attach Integration Prompt
       if (attachOpen && !config) setLauncherOpen(true);
       else if (!attachOpen) setLauncherOpen(false);
@@ -512,6 +554,8 @@ export const App: React.FC = () => {
 
   const handleRemovedProject = useCallback((res: RemoveProjectResponse) => {
     if (res.wasActive) {
+      configSyncAbortRef.current?.abort();
+      configSyncGenRef.current += 1;
       setLauncherOpen(false);
       setConfig(res.config);
       document.title = res.config ? `${res.config.title} — Mise Maker` : "Mise Maker";
@@ -520,6 +564,8 @@ export const App: React.FC = () => {
 
   const handleResetDemo = useCallback((res: ResetDemoResponse) => {
     if (res.wasActive && res.config) {
+      configSyncAbortRef.current?.abort();
+      configSyncGenRef.current += 1;
       setConfig(res.config);
       setWorkspaceResetNonce((n) => n + 1);
     }
@@ -584,54 +630,76 @@ export const App: React.FC = () => {
           updateTabsConfig={updateTabsConfig}
         />
       ) : newGameOpen ? (
-        <NewGameModal
-          open
-          inline
-          backLabel={welcomeBackLabel}
-          onClose={() => {
-            setNewGameOpen(false);
-            if (config) setLauncherOpen(false);
-          }}
-          projectsApi={projectsApi}
-          mcpStatusApi={mcpStatusApi}
-          toolRoot={projectsApi.toolRoot}
-          activeGameDir={config?.gameDir || projectsApi.activeGameDir}
-          onSwitchProject={handleSwitchProject}
-        />
+        <Suspense fallback={null}>
+          <NewGameModal
+            open
+            inline
+            backLabel={welcomeBackLabel}
+            onClose={() => {
+              setNewGameOpen(false);
+              if (config) setLauncherOpen(false);
+            }}
+            projectsApi={projectsApi}
+            mcpStatusApi={mcpStatusApi}
+            toolRoot={projectsApi.toolRoot}
+            activeGameDir={config?.gameDir || projectsApi.activeGameDir}
+            onSwitchProject={handleSwitchProject}
+          />
+        </Suspense>
       ) : attachOpen ? (
-        <AttachProjectModal
-          open
-          inline
-          backLabel={welcomeBackLabel}
-          initialPath={attachInitialPath}
-          onClose={() => {
-            setAttachOpen(false);
-            setAttachInitialPath(undefined);
-            if (config) setLauncherOpen(false);
-          }}
-          projectsApi={projectsApi}
-          mcpStatusApi={mcpStatusApi}
-          toolRoot={projectsApi.toolRoot}
-          onSwitchProject={handleSwitchProject}
-          onAttached={handleAttachedProject}
-        />
+        <Suspense fallback={null}>
+          <AttachProjectModal
+            open
+            inline
+            backLabel={welcomeBackLabel}
+            initialPath={attachInitialPath}
+            onClose={() => {
+              setAttachOpen(false);
+              setAttachInitialPath(undefined);
+              if (config) setLauncherOpen(false);
+            }}
+            projectsApi={projectsApi}
+            mcpStatusApi={mcpStatusApi}
+            toolRoot={projectsApi.toolRoot}
+            onSwitchProject={handleSwitchProject}
+            onAttached={handleAttachedProject}
+          />
+        </Suspense>
       ) : (
-        <WelcomeScreen
-          projectsApi={projectsApi}
-          onboarding={onboarding}
-          mcpStatusApi={mcpStatusApi}
-          wizardStep={welcomeWizardStep}
-          onWizardStepChange={setWelcomeWizardStep}
-          onOpenNewGame={handleOpenNewGame}
-          onOpenAttachProject={handleOpenAttachProject}
-          onSwitchProject={handleSwitchProject}
-          onStartGuidedDemo={handleStartGuidedDemo}
-          onRequestRemoveProject={(p) => setRemoveTarget(p)}
-          onRequestResetDemo={(p) => setResetDemoTarget(p)}
-        />
+        <Suspense
+          fallback={
+            <div
+              style={{
+                minHeight: '100vh',
+                background: 'var(--bg-base)',
+                color: 'var(--text-muted)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: 13,
+              }}
+            >
+              Loading Mise Maker…
+            </div>
+          }
+        >
+          <WelcomeScreen
+            projectsApi={projectsApi}
+            onboarding={onboarding}
+            mcpStatusApi={mcpStatusApi}
+            wizardStep={welcomeWizardStep}
+            onWizardStepChange={setWelcomeWizardStep}
+            onOpenNewGame={handleOpenNewGame}
+            onOpenAttachProject={handleOpenAttachProject}
+            onSwitchProject={handleSwitchProject}
+            onStartGuidedDemo={handleStartGuidedDemo}
+            onRequestRemoveProject={(p) => setRemoveTarget(p)}
+            onRequestResetDemo={(p) => setResetDemoTarget(p)}
+          />
+        </Suspense>
       )}
-      {config && !launcherOpen && (
-        <>
+      {config && !launcherOpen && newGameOpen && (
+        <Suspense fallback={null}>
           <NewGameModal
             open={newGameOpen}
             onClose={() => setNewGameOpen(false)}
@@ -641,6 +709,10 @@ export const App: React.FC = () => {
             activeGameDir={config.gameDir || projectsApi.activeGameDir}
             onSwitchProject={handleSwitchProject}
           />
+        </Suspense>
+      )}
+      {config && !launcherOpen && attachOpen && (
+        <Suspense fallback={null}>
           <AttachProjectModal
             open={attachOpen}
             initialPath={attachInitialPath}
@@ -654,20 +726,28 @@ export const App: React.FC = () => {
             onSwitchProject={handleSwitchProject}
             onAttached={handleAttachedProject}
           />
-        </>
+        </Suspense>
       )}
-      <RemoveProjectModal
-        project={removeTarget}
-        onClose={() => setRemoveTarget(null)}
-        projectsApi={projectsApi}
-        onRemoved={handleRemovedProject}
-      />
-      <ResetDemoModal
-        project={resetDemoTarget}
-        onClose={() => setResetDemoTarget(null)}
-        projectsApi={projectsApi}
-        onReset={handleResetDemo}
-      />
+      {removeTarget && (
+        <Suspense fallback={null}>
+          <RemoveProjectModal
+            project={removeTarget}
+            onClose={() => setRemoveTarget(null)}
+            projectsApi={projectsApi}
+            onRemoved={handleRemovedProject}
+          />
+        </Suspense>
+      )}
+      {resetDemoTarget && (
+        <Suspense fallback={null}>
+          <ResetDemoModal
+            project={resetDemoTarget}
+            onClose={() => setResetDemoTarget(null)}
+            projectsApi={projectsApi}
+            onReset={handleResetDemo}
+          />
+        </Suspense>
+      )}
     </>
   );
 };

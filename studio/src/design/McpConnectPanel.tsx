@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { copyPromptText } from '../shared/labSetupPrompts.ts';
+import { copyToClipboard } from '../shared/clipboard.ts';
 import { buildMcpSnippets } from '../shared/mcpSnippets.ts';
 import type { McpConnectionStatus } from '../shared/types.ts';
 
@@ -53,7 +53,7 @@ export const McpConnectPanel: React.FC<McpConnectPanelProps> = ({
   }, [client, snippets]);
 
   const handleCopy = async (key: string, text: string) => {
-    await copyPromptText(text);
+    await copyToClipboard(text);
     setCopiedKey(key);
     window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1800);
   };
@@ -105,9 +105,9 @@ export const McpConnectPanel: React.FC<McpConnectPanelProps> = ({
               className="pill"
               style={{
                 fontSize: 10.5,
-                background: 'var(--accent-cyan-soft)',
-                color: 'var(--accent-cyan)',
-                borderColor: 'var(--accent-cyan-border)',
+                background: 'var(--bg-elevated)',
+                color: 'var(--text-secondary)',
+                borderColor: 'var(--border-subtle)',
               }}
             >
               Waiting for agent

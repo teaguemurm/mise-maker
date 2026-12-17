@@ -97,8 +97,8 @@ export const ResetDemoModal: React.FC<ResetDemoModalProps> = ({
               style={{
                 padding: '8px 10px',
                 borderRadius: 'var(--radius-sm)',
-                background: 'rgba(248, 81, 73, 0.12)',
-                border: '1px solid rgba(248, 81, 73, 0.35)',
+                background: 'var(--status-redo-soft)',
+                border: '1px solid var(--status-redo-border)',
                 color: 'var(--status-redo)',
                 fontSize: 12,
               }}

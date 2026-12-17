@@ -280,8 +280,8 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
                 style={{
                   padding: '10px 12px',
                   borderRadius: 'var(--radius-md)',
-                  background: 'rgba(63, 185, 80, 0.1)',
-                  border: '1px solid rgba(63, 185, 80, 0.3)',
+                  background: 'var(--status-approved-soft)',
+                  border: '1px solid var(--status-approved-border)',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 5,
@@ -423,8 +423,8 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
               style={{
                 padding: '8px 10px',
                 borderRadius: 'var(--radius-sm)',
-                background: 'rgba(248, 81, 73, 0.12)',
-                border: '1px solid rgba(248, 81, 73, 0.35)',
+                background: 'var(--status-redo-soft)',
+                border: '1px solid var(--status-redo-border)',
                 color: 'var(--status-redo)',
                 fontSize: 12,
               }}
@@ -438,8 +438,8 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
               style={{
                 padding: '10px 12px',
                 borderRadius: 'var(--radius-sm)',
-                background: 'rgba(248, 81, 73, 0.1)',
-                border: '1px solid rgba(248, 81, 73, 0.3)',
+                background: 'var(--status-redo-soft)',
+                border: '1px solid var(--status-redo-border)',
                 color: 'var(--status-redo)',
                 fontSize: 12,
               }}
@@ -453,8 +453,8 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
               style={{
                 padding: '10px 12px',
                 borderRadius: 'var(--radius-sm)',
-                background: 'rgba(248, 81, 73, 0.1)',
-                border: '1px solid rgba(248, 81, 73, 0.3)',
+                background: 'var(--status-redo-soft)',
+                border: '1px solid var(--status-redo-border)',
                 color: 'var(--status-redo)',
                 fontSize: 12,
               }}
@@ -469,7 +469,7 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
                 padding: 14,
                 borderRadius: 'var(--radius-md)',
                 background: 'var(--bg-elevated)',
-                border: '1px solid rgba(63, 185, 80, 0.4)',
+                border: '1px solid var(--status-approved-border)',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 8,

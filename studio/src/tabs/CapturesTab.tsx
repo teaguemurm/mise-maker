@@ -374,7 +374,9 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   const annInputRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const annNoteDraftsRef = useRef<Record<string, string>>({});
   const noteSaveTimersRef = useRef<Record<string, number>>({});
+  const pendingAnnSavesRef = useRef<Record<string, () => void>>({});
   const wholeNoteSaveTimerRef = useRef<number | null>(null);
+  const pendingWholeNoteSaveRef = useRef<(() => void) | null>(null);
   const panDragRef = useRef<{ active: boolean; sx: number; sy: number; px: number; py: number }>({
     active: false,
     sx: 0,
@@ -718,12 +720,29 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     [filteredCaptures, mergedCaptures, selectedRel]
   );
 
-  // Sync note drafts & video state when switching captures
-  useEffect(() => {
+  const flushPendingNoteSaves = useCallback(() => {
     if (wholeNoteSaveTimerRef.current !== null) {
       window.clearTimeout(wholeNoteSaveTimerRef.current);
       wholeNoteSaveTimerRef.current = null;
     }
+    if (pendingWholeNoteSaveRef.current) {
+      const fn = pendingWholeNoteSaveRef.current;
+      pendingWholeNoteSaveRef.current = null;
+      fn();
+    }
+    for (const [id, timer] of Object.entries(noteSaveTimersRef.current)) {
+      window.clearTimeout(timer);
+      delete noteSaveTimersRef.current[id];
+    }
+    for (const [id, fn] of Object.entries(pendingAnnSavesRef.current)) {
+      delete pendingAnnSavesRef.current[id];
+      fn();
+    }
+  }, []);
+
+  // Sync note drafts & video state when switching captures
+  useEffect(() => {
+    flushPendingNoteSaves();
     setSelectedAnnId(null);
     setConfirmDeleteRel(null);
     setPan({ x: 0, y: 0 });
@@ -741,7 +760,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
       map[a.id] = a.note || '';
     }
     setAnnNoteDrafts(map);
-  }, [selected?.rel]);
+  }, [selected?.rel, flushPendingNoteSaves]);
 
   // Keep whole-frame note synced if cleared externally (e.g. removed from Agent Queue)
   useEffect(() => {
@@ -904,14 +923,9 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
 
   useEffect(() => {
     return () => {
-      for (const t of Object.values(noteSaveTimersRef.current)) {
-        window.clearTimeout(t);
-      }
-      if (wholeNoteSaveTimerRef.current !== null) {
-        window.clearTimeout(wholeNoteSaveTimerRef.current);
-      }
+      flushPendingNoteSaves();
     };
-  }, []);
+  }, [flushPendingNoteSaves]);
 
   // Keep annNoteDrafts synced when new annotations appear
   useEffect(() => {
@@ -1016,12 +1030,18 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.code === 'Space') setSpaceDown(false);
     };
+    const onWindowBlur = () => {
+      setSpaceDown(false);
+      panDragRef.current.active = false;
+    };
 
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onWindowBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
     };
   }, [
     recordingHotkey,
@@ -1373,14 +1393,23 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     setLiveCropOverride(null);
   };
 
-  const handleStageWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const base = effectiveScale;
-    const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
-    const next = Math.max(0.25, Math.min(8, Number((base * factor).toFixed(3))));
-    setFitMode(false);
-    setZoom(next);
-  };
+  const effectiveScaleRef = useRef(effectiveScale);
+  effectiveScaleRef.current = effectiveScale;
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const base = effectiveScaleRef.current;
+      const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+      const next = Math.max(0.25, Math.min(8, Number((base * factor).toFixed(3))));
+      setFitMode(false);
+      setZoom(next);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
 
   const handleDeleteCapture = async (rel: string) => {
     const resp = await fetch(`/api/captures/${encodeURIComponent(rel)}`, {
@@ -2123,13 +2152,44 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                               background: '#171615',
                             }}
                           >
-                            <video
-                              src={captureFileUrl(cap.rel, cap.mtimeMs)}
-                              muted
-                              preload="metadata"
-                              playsInline
-                              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', pointerEvents: 'none' }}
-                            />
+                            {isSel ? (
+                              <video
+                                src={captureFileUrl(cap.rel, cap.mtimeMs)}
+                                muted
+                                preload="metadata"
+                                playsInline
+                                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', pointerEvents: 'none' }}
+                              />
+                            ) : (
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                  color: 'var(--text-muted)',
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    width: 28,
+                                    height: 28,
+                                    borderRadius: '50%',
+                                    background: 'rgba(255,255,255,0.1)',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    fontSize: 11,
+                                    color: '#f4efe6',
+                                  }}
+                                >
+                                  ▶
+                                </span>
+                                <span className="mono" style={{ fontSize: 9.5, color: 'rgba(244,239,230,0.72)' }}>
+                                  VIDEO
+                                </span>
+                              </div>
+                            )}
                           </div>
                         ) : (
                           <img
@@ -2626,7 +2686,6 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         onMouseMove={handleStageMouseMove}
         onMouseUp={handleStageMouseUp}
         onMouseLeave={handleStageMouseUp}
-        onWheel={handleStageWheel}
         style={{
           position: 'relative',
           flex: 1,
@@ -2717,10 +2776,8 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
           </div>
         ) : compareMode !== 'off' && effectiveCompareAfterRel ? (
           (() => {
-            const partnerUrl = `/api/files/capture/${effectiveCompareAfterRel
-              .split('/')
-              .map(encodeURIComponent)
-              .join('/')}`;
+            const partnerItem = mergedCaptures.find((c) => c.rel === effectiveCompareAfterRel);
+            const partnerUrl = captureFileUrl(effectiveCompareAfterRel, partnerItem?.mtimeMs);
             const selectedLabel = stripCaptureExt(selected.name);
             const partnerLabel = stripCaptureExt(
               effectiveCompareAfterRel.split('/').pop() || effectiveCompareAfterRel
@@ -3637,9 +3694,14 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                     window.clearTimeout(wholeNoteSaveTimerRef.current);
                   }
                   const targetRel = selected.rel;
+                  const commit = () => {
+                    void ledgerApi.setCaptureVerdict({ rel: targetRel, note: nextVal });
+                  };
+                  pendingWholeNoteSaveRef.current = commit;
                   wholeNoteSaveTimerRef.current = window.setTimeout(() => {
                     wholeNoteSaveTimerRef.current = null;
-                    void ledgerApi.setCaptureVerdict({ rel: targetRel, note: nextVal });
+                    pendingWholeNoteSaveRef.current = null;
+                    commit();
                   }, 400);
                 }}
                 onBlur={() => {
@@ -3647,6 +3709,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                     window.clearTimeout(wholeNoteSaveTimerRef.current);
                     wholeNoteSaveTimerRef.current = null;
                   }
+                  pendingWholeNoteSaveRef.current = null;
                   if (wholeNoteDraft !== (selected.review.note || '')) {
                     void ledgerApi.setCaptureVerdict({ rel: selected.rel, note: wholeNoteDraft });
                   }
@@ -3674,6 +3737,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                         window.clearTimeout(wholeNoteSaveTimerRef.current);
                         wholeNoteSaveTimerRef.current = null;
                       }
+                      pendingWholeNoteSaveRef.current = null;
                       setWholeUndo({
                         rel: selected.rel,
                         label: 'Cleared whole-screenshot note',
@@ -3846,12 +3910,19 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
             const scheduleSaveNote = (nextText: string) => {
               const existingTimer = noteSaveTimersRef.current[ann.id];
               if (existingTimer) window.clearTimeout(existingTimer);
+              const targetRel = selected.rel;
+              const payloadAnn = mergedAnn({ note: nextText });
+              const commit = () => {
+                void ledgerApi.saveCaptureAnnotation({
+                  rel: targetRel,
+                  annotation: payloadAnn,
+                });
+              };
+              pendingAnnSavesRef.current[ann.id] = commit;
               noteSaveTimersRef.current[ann.id] = window.setTimeout(() => {
                 delete noteSaveTimersRef.current[ann.id];
-                void ledgerApi.saveCaptureAnnotation({
-                  rel: selected.rel,
-                  annotation: mergedAnn({ note: nextText }),
-                });
+                delete pendingAnnSavesRef.current[ann.id];
+                commit();
               }, 400);
             };
 
@@ -3861,6 +3932,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                 window.clearTimeout(existingTimer);
                 delete noteSaveTimersRef.current[ann.id];
               }
+              delete pendingAnnSavesRef.current[ann.id];
               const has = ann.tags.includes(tag);
               const nextTags = has ? ann.tags.filter((t) => t !== tag) : [...ann.tags, tag];
               void ledgerApi.saveCaptureAnnotation({
@@ -4245,7 +4317,8 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                 {/* Comment Textarea */}
                 <textarea
                   ref={(el) => {
-                    annInputRefs.current[ann.id] = el;
+                    if (el) annInputRefs.current[ann.id] = el;
+                    else delete annInputRefs.current[ann.id];
                   }}
                   rows={3}
                   value={noteVal}

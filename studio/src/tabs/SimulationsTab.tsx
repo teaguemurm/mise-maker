@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import {
   DeltaBadge,
@@ -89,24 +89,41 @@ export const SimulationsTab: React.FC<StudioTabContext> = ({
     [config, toolRoot]
   );
 
+  const snapshotsRef = useRef(snapshots);
+  snapshotsRef.current = snapshots;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const fetchSnapshot = useCallback(async (file: string, force = false) => {
-    if (!file) return;
-    if (!force && snapshots[file]) return;
-    const resp = await fetch(`/api/simulations/${encodeURIComponent(file)}`);
-    if (!resp.ok) return;
-    const json = (await resp.json()) as { file: string; snapshot: SimRunSnapshot };
-    setSnapshots((prev) => ({ ...prev, [file]: json.snapshot }));
-  }, [snapshots]);
+    if (!file || file.startsWith('local:')) return;
+    if (!force && snapshotsRef.current[file]) return;
+    try {
+      const resp = await fetch(`/api/simulations/${encodeURIComponent(file)}`);
+      if (!resp.ok || !mountedRef.current) return;
+      const json = (await resp.json()) as { file: string; snapshot: SimRunSnapshot };
+      if (!mountedRef.current) return;
+      setSnapshots((prev) => ({ ...prev, [file]: json.snapshot }));
+    } catch {
+      // ignore transient error
+    }
+  }, []);
 
   const loadRunsList = useCallback(async (forceRefreshSnapshots = false) => {
     try {
       const resp = await fetch('/api/simulations');
-      if (!resp.ok) return;
+      if (!resp.ok || !mountedRef.current) return;
       const json = (await resp.json()) as { runs?: SimRunSummary[]; hasRunner?: boolean };
+      if (!mountedRef.current) return;
       const list = json.runs || [];
       setRuns(list);
       setHasRunner(Boolean(json.hasRunner));
       if (forceRefreshSnapshots) {
+        snapshotsRef.current = {};
         setSnapshots({});
       }
       setActiveFile((prev) => {
@@ -117,8 +134,10 @@ export const SimulationsTab: React.FC<StudioTabContext> = ({
         if (prev && list.some((r) => r.file === prev)) return prev;
         return list.length >= 2 ? list[1].file : '';
       });
+    } catch {
+      // ignore offline sidecar
     } finally {
-      setLoaded(true);
+      if (mountedRef.current) setLoaded(true);
     }
   }, []);
 
@@ -203,6 +222,11 @@ export const SimulationsTab: React.FC<StudioTabContext> = ({
   const handleDeleteSnapshot = async (fileName: string) => {
     if (fileName.startsWith('local:')) {
       setRuns((prev) => prev.filter((r) => r.file !== fileName));
+      setSnapshots((prev) => {
+        const next = { ...prev };
+        delete next[fileName];
+        return next;
+      });
       if (baselineFile === fileName) setBaselineFile('');
       if (activeFile === fileName) setActiveFile('');
       return;

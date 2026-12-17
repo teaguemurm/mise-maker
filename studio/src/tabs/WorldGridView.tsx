@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
+import { DebouncedLedgerTextarea } from '../design/DebouncedLedgerTextarea.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
+import { useWindowPointerDrag } from '../design/useWindowPointerDrag.ts';
 import { Gizmo2D, type GizmoAxis } from '../design/Gizmo2D.tsx';
 import { ObjectPropertyEditor } from '../design/ObjectPropertyEditor.tsx';
 import { useDataFieldContext } from '../design/useDataFieldContext.ts';
@@ -110,6 +112,7 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
   const [zoom, setZoom] = useState(1);
   const [pinMode, setPinMode] = useState(false);
   const ctxMenu = useContextMenu();
+  const { startWindowDrag } = useWindowPointerDrag();
   const [jumpRulerOn, setJumpRulerOn] = useState(false);
   const [jumpOrigin, setJumpOrigin] = useState<{ x: number; y: number } | null>(null);
   const [jumpPeakPx, setJumpPeakPx] = useState(jumpDefaults?.peakPx ?? 96);
@@ -309,10 +312,11 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        void handleSave();
+        if (map?.editable) void handleSave();
         return;
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !inInput) {
+        if (!map?.editable) return;
         e.preventDefault();
         setUndo((prev) => (e.shiftKey ? redoStep(prev) : undoStep(prev)));
         return;
@@ -409,17 +413,12 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
       }
     };
 
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
+    startWindowDrag(onMove, () => {
       setDragPreview(null);
       if (moved) {
         moveEntityToCell(ent, latestCol, latestRow);
       }
-    };
-
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    });
   };
 
   const dropPinAtCell = async (col: number, row: number) => {
@@ -871,7 +870,7 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
             fontSize: 11.5,
           }}
         >
-          <span style={{ color: 'var(--accent-cyan)' }}>Click any ledge/tile to project jump arc:</span>
+          <span style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>Click any ledge/tile to project jump arc:</span>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
             Peak px:
             <input
@@ -1180,10 +1179,11 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5 }}>
             Feedback for Agent
-            <textarea
+            <DebouncedLedgerTextarea
+              targetKey={`grid-pin::${pin.id}`}
               rows={5}
               value={pin.note}
-              onChange={(e) => void ledgerApi.saveLevelPin({ ...pin, note: e.target.value })}
+              onCommit={(val) => void ledgerApi.saveLevelPin({ ...pin, note: val })}
               placeholder="Describe the layout, jump clearance, or tactical issue at this cell…"
             />
           </label>
@@ -1287,10 +1287,11 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
           <strong>Save</strong>. Use <strong>+ Pin (P)</strong> for structural changes you want your coding agent to
           handle.
         </p>
-        <textarea
+        <DebouncedLedgerTextarea
+          targetKey={`grid-general::${map.id}`}
           rows={6}
           value={ledgerApi.ledger.level_general_feedback?.[map.id] || ''}
-          onChange={(e) => void ledgerApi.setLevelGeneralFeedback(map.id, e.target.value)}
+          onCommit={(val) => void ledgerApi.setLevelGeneralFeedback(map.id, val)}
           placeholder="Notes on pacing, jump clearances, chokepoints, or tactical variety…"
         />
       </div>

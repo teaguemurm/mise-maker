@@ -7,6 +7,7 @@ import {
   useContextMenu,
 } from '../design/ContextMenu.tsx';
 import { PopoverMenu } from '../design/PopoverMenu.tsx';
+import { useWindowPointerDrag } from '../design/useWindowPointerDrag.ts';
 import {
   extractNarrativeEdges,
   getInputPinLocalPos,
@@ -172,6 +173,7 @@ export const NarrativeGraphCanvas: React.FC<NarrativeGraphCanvasProps> = ({
   } | null>(null);
 
   const ctxMenu = useContextMenu();
+  const { startWindowDrag } = useWindowPointerDrag();
   const autoPlacedSet = useMemo(() => new Set(autoPlacedIds), [autoPlacedIds]);
   const edges = useMemo(() => extractNarrativeEdges(graph), [graph]);
 
@@ -249,8 +251,9 @@ export const NarrativeGraphCanvas: React.FC<NarrativeGraphCanvasProps> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Space' && !e.repeat) {
-        const tag = (e.target as HTMLElement | null)?.tagName;
-        if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT' && !target?.isContentEditable) {
           setSpacePanning(true);
         }
       }
@@ -258,32 +261,41 @@ export const NarrativeGraphCanvas: React.FC<NarrativeGraphCanvasProps> = ({
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.code === 'Space') setSpacePanning(false);
     };
+    const onBlur = () => {
+      setSpacePanning(false);
+    };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
     };
   }, []);
 
-  const handleWheel = useCallback((e: React.WheelEvent<HTMLDivElement>) => {
-    e.preventDefault();
+  useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-    setViewport((prev) => {
-      const factor = e.deltaY < 0 ? 1.13 : 1 / 1.13;
-      const nextZoom = Math.max(0.28, Math.min(2.4, Math.round(prev.zoom * factor * 1000) / 1000));
-      const worldX = (mx - prev.panX) / prev.zoom;
-      const worldY = (my - prev.panY) / prev.zoom;
-      return {
-        zoom: nextZoom,
-        panX: mx - worldX * nextZoom,
-        panY: my - worldY * nextZoom,
-      };
-    });
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      setViewport((prev) => {
+        const factor = e.deltaY < 0 ? 1.13 : 1 / 1.13;
+        const nextZoom = Math.max(0.28, Math.min(2.4, Math.round(prev.zoom * factor * 1000) / 1000));
+        const worldX = (mx - prev.panX) / prev.zoom;
+        const worldY = (my - prev.panY) / prev.zoom;
+        return {
+          zoom: nextZoom,
+          panX: mx - worldX * nextZoom,
+          panY: my - worldY * nextZoom,
+        };
+      });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
   }, []);
 
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -310,16 +322,12 @@ export const NarrativeGraphCanvas: React.FC<NarrativeGraphCanvasProps> = ({
       if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true;
       setViewport((prev) => ({ ...prev, panX: origPanX + dx, panY: origPanY + dy }));
     };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
+    startWindowDrag(onMove, () => {
       setIsPanning(false);
       if (!moved) {
         onSelectEdge(null);
       }
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    });
   };
 
   const handleStageContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -398,16 +406,12 @@ export const NarrativeGraphCanvas: React.FC<NarrativeGraphCanvasProps> = ({
         setDragNodePreview({ nodeId: node.id, x: nx, y: ny });
       }
     };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
+    startWindowDrag(onMove, () => {
       setDragNodePreview(null);
       if (moved) {
         onMoveNode(node.id, { x: latestX, y: latestY });
       }
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    });
   };
 
   const findDropTargetNode = useCallback(
@@ -485,10 +489,9 @@ export const NarrativeGraphCanvas: React.FC<NarrativeGraphCanvasProps> = ({
       });
     };
 
-    const onUp = (ev: PointerEvent) => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
+    const onUp = (ev?: PointerEvent) => {
       setWireDrag(null);
+      if (!ev) return;
 
       const dist = Math.hypot(ev.clientX - startClientX, ev.clientY - startClientY);
       if (latestHover) {
@@ -542,8 +545,7 @@ export const NarrativeGraphCanvas: React.FC<NarrativeGraphCanvasProps> = ({
       }
     };
 
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    startWindowDrag(onMove, onUp);
   };
 
   const openPinContextMenu = (
@@ -823,7 +825,6 @@ export const NarrativeGraphCanvas: React.FC<NarrativeGraphCanvasProps> = ({
         ref={stageRef}
         data-testid="narrative-graph-canvas"
         className={`backdrop-${backdrop}`}
-        onWheel={handleWheel}
         onPointerDown={handleStagePointerDown}
         onContextMenu={handleStageContextMenu}
         style={{

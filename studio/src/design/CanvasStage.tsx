@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { PopoverMenu } from './PopoverMenu.tsx';
 
 export type StageBackdrop = 'dark' | 'checker' | 'light' | 'crypt';
@@ -38,6 +38,12 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   onStageClick,
 }) => {
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [isDragging, setIsDragging] = useState(false);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const onZoomChangeRef = useRef(onZoomChange);
+  onZoomChangeRef.current = onZoomChange;
   const dragRef = useRef<{ active: boolean; sx: number; sy: number; px: number; py: number; moved: boolean }>({
     active: false,
     sx: 0,
@@ -47,15 +53,18 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     moved: false,
   });
 
-  const handleWheel = useCallback(
-    (e: React.WheelEvent<HTMLDivElement>) => {
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const factor = e.deltaY < 0 ? 1.16 : 1 / 1.16;
-      const next = Math.max(minZoom, Math.min(maxZoom, Number((zoom * factor).toFixed(3))));
-      onZoomChange(next);
-    },
-    [zoom, minZoom, maxZoom, onZoomChange]
-  );
+      const next = Math.max(minZoom, Math.min(maxZoom, Number((zoomRef.current * factor).toFixed(3))));
+      onZoomChangeRef.current(next);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [minZoom, maxZoom]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.defaultPrevented) return;
@@ -68,6 +77,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       py: pan.y,
       moved: false,
     };
+    setIsDragging(true);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -80,9 +90,15 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     setPan({ x: dragRef.current.px + dx, y: dragRef.current.py + dy });
   };
 
+  const endDrag = () => {
+    if (!dragRef.current.active) return;
+    dragRef.current.active = false;
+    setIsDragging(false);
+  };
+
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     const wasDrag = dragRef.current.moved;
-    dragRef.current.active = false;
+    endDrag();
     if (!wasDrag && onStageClick) {
       onStageClick(e);
     }
@@ -171,17 +187,13 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       </div>
 
       <div
+        ref={stageRef}
         className={`backdrop-${backdrop}`}
-        onWheel={handleWheel}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onPointerCancel={() => {
-          dragRef.current.active = false;
-        }}
-        onPointerLeave={() => {
-          dragRef.current.active = false;
-        }}
+        onPointerCancel={endDrag}
+        onPointerLeave={endDrag}
         style={{
           position: 'relative',
           flex: 1,
@@ -189,7 +201,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          cursor: dragRef.current.active ? 'grabbing' : 'grab',
+          cursor: isDragging ? 'grabbing' : 'grab',
           userSelect: 'none',
         }}
       >
@@ -198,7 +210,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
           style={{
             transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
             transformOrigin: 'center center',
-            transition: dragRef.current.active ? 'none' : 'transform 0.05s ease-out',
+            transition: isDragging ? 'none' : 'transform 0.05s ease-out',
           }}
         >
           {children}

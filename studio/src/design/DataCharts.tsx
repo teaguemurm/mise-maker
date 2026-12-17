@@ -643,11 +643,13 @@ export const ScatterPlot: React.FC<ScatterPlotProps> = ({
               position: 'absolute',
               top: 8,
               right: 10,
-              background: 'rgba(17, 19, 24, 0.94)',
+              background: 'var(--bg-elevated)',
               border: '1px solid var(--border-strong)',
               borderRadius: 'var(--radius-sm)',
+              boxShadow: 'var(--shadow-popover)',
               padding: '5px 8px',
               fontSize: 11,
+              color: 'var(--text-primary)',
               pointerEvents: 'none',
               maxWidth: 240,
             }}
@@ -841,7 +843,7 @@ export const HeatmapGrid: React.FC<HeatmapGridProps> = ({
                       textAlign: 'center',
                       padding: '6px 5px',
                       background: heatmapBg(cell.value),
-                      border: isSel ? '2px solid var(--accent)' : '1px solid rgba(11, 13, 16, 0.7)',
+                      border: isSel ? '2px solid var(--accent)' : '1px solid var(--border-subtle)',
                       cursor: onSelectCell ? 'pointer' : 'default',
                       fontWeight: isSel ? 700 : 500,
                     }}

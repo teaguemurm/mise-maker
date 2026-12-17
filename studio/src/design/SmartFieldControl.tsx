@@ -75,14 +75,16 @@ export const SmartFieldControl: React.FC<SmartFieldControlProps> = ({
   const [playingAudio, setPlayingAudio] = useState(false);
   const [tagDraft, setTagDraft] = useState('');
   const mountedRef = useRef(true);
+  const playingAudioRef = useRef(false);
+  playingAudioRef.current = playingAudio;
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (playingAudio) stopSharedAudio();
+      if (playingAudioRef.current) stopSharedAudio();
     };
-  }, [playingAudio]);
+  }, []);
 
   const descriptor = useMemo(
     () =>

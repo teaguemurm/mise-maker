@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { subscribeSse } from './sseHub.ts';
 import {
   buildInboxBuckets,
@@ -221,36 +221,86 @@ export function useReviewLedger(): ReviewLedgerApi {
   const [items, setItems] = useState<AssetItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const ledgerRef = useRef<ReviewLedger>(EMPTY_LEDGER);
+  ledgerRef.current = ledger;
+  const itemsRef = useRef<AssetItem[]>([]);
+  itemsRef.current = items;
+  const loadAbortRef = useRef<AbortController | null>(null);
+  const loadSeqRef = useRef(0);
+
+  const postLedgerJson = useCallback(
+    async <T extends { ledger?: ReviewLedger } = { ledger?: ReviewLedger }>(
+      url: string,
+      body?: unknown,
+      method: 'POST' | 'DELETE' = 'POST'
+    ): Promise<T | null> => {
+      try {
+        const init: RequestInit = { method };
+        if (body !== undefined) {
+          init.headers = { 'Content-Type': 'application/json' };
+          init.body = JSON.stringify(body);
+        }
+        const resp = await fetch(url, init);
+        if (!resp.ok) {
+          const text = await resp.text().catch(() => resp.statusText);
+          setError(text || `Ledger update failed (${resp.status})`);
+          return null;
+        }
+        const data = (await resp.json()) as T;
+        if (data.ledger) setLedger(data.ledger);
+        setError(null);
+        return data;
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+        return null;
+      }
+    },
+    []
+  );
 
   const refresh = useCallback(async () => {
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError(null);
     try {
-      const resp = await fetch('/api/ledger');
+      const resp = await fetch('/api/ledger', { signal: controller.signal });
+      if (seq !== loadSeqRef.current || controller.signal.aborted) return;
       if (!resp.ok) throw new Error(await resp.text());
       const data = (await resp.json()) as { ledger: ReviewLedger; items: AssetItem[] };
+      if (seq !== loadSeqRef.current || controller.signal.aborted) return;
       setLedger(data.ledger);
       setItems(data.items);
     } catch (err) {
+      if (seq !== loadSeqRef.current || controller.signal.aborted) return;
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, []);
 
   const rescan = useCallback(async () => {
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError(null);
     try {
-      const resp = await fetch('/api/ledger/rescan', { method: 'POST' });
+      const resp = await fetch('/api/ledger/rescan', { method: 'POST', signal: controller.signal });
+      if (seq !== loadSeqRef.current || controller.signal.aborted) return;
       if (!resp.ok) throw new Error(await resp.text());
       const data = (await resp.json()) as { ledger: ReviewLedger; items: AssetItem[] };
+      if (seq !== loadSeqRef.current || controller.signal.aborted) return;
       setLedger(data.ledger);
       setItems(data.items);
     } catch (err) {
+      if (seq !== loadSeqRef.current || controller.signal.aborted) return;
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, []);
 
@@ -273,6 +323,8 @@ export function useReviewLedger(): ReviewLedgerApi {
     };
     window.addEventListener('focus', onFocus);
     return () => {
+      loadAbortRef.current?.abort();
+      loadSeqRef.current += 1;
       unsubscribe();
       window.removeEventListener('focus', onFocus);
     };
@@ -288,6 +340,7 @@ export function useReviewLedger(): ReviewLedgerApi {
       group?: string | null;
       winner_candidate?: string | null;
     }) => {
+      const prevItems = itemsRef.current;
       // Optimistic local update
       setItems((prev) =>
         prev.map((it) =>
@@ -310,17 +363,12 @@ export function useReviewLedger(): ReviewLedgerApi {
             : it
         )
       );
-      const resp = await fetch('/api/ledger/verdict', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (resp.ok) {
-        const data = (await resp.json()) as { ledger: ReviewLedger };
-        setLedger(data.ledger);
+      const data = await postLedgerJson<{ ledger: ReviewLedger }>('/api/ledger/verdict', payload);
+      if (!data) {
+        setItems(prevItems);
       }
     },
-    []
+    [postLedgerJson]
   );
 
   const manageAssetGroups = useCallback(
@@ -347,119 +395,58 @@ export function useReviewLedger(): ReviewLedgerApi {
 
   const setAnimationVerdict = useCallback(
     async (payload: { key: string; status?: ReviewStatus; tags?: string[]; note?: string }) => {
-      const resp = await fetch('/api/ledger/animation', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (resp.ok) {
-        const data = (await resp.json()) as { ledger: ReviewLedger };
-        setLedger(data.ledger);
-      }
+      await postLedgerJson('/api/ledger/animation', payload);
     },
-    []
+    [postLedgerJson]
   );
 
   const setCombatVerdict = useCallback(
     async (payload: { key: string; status?: ReviewStatus; tags?: string[]; note?: string }) => {
-      const resp = await fetch('/api/ledger/combat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (resp.ok) {
-        const data = (await resp.json()) as { ledger: ReviewLedger };
-        setLedger(data.ledger);
-      }
+      await postLedgerJson('/api/ledger/combat', payload);
     },
-    []
+    [postLedgerJson]
   );
 
   const setDataVerdict = useCallback(
     async (payload: { key: string; status?: ReviewStatus; tags?: string[]; note?: string }) => {
-      const resp = await fetch('/api/ledger/data', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (resp.ok) {
-        const data = (await resp.json()) as { ledger: ReviewLedger };
-        setLedger(data.ledger);
-      }
+      await postLedgerJson('/api/ledger/data', payload);
     },
-    []
+    [postLedgerJson]
   );
 
   const setDesignVerdict = useCallback(
     async (payload: { key: string; status?: ReviewStatus; tags?: string[]; note?: string }) => {
-      const resp = await fetch('/api/ledger/design', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (resp.ok) {
-        const data = (await resp.json()) as { ledger: ReviewLedger };
-        setLedger(data.ledger);
-      }
+      await postLedgerJson('/api/ledger/design', payload);
     },
-    []
+    [postLedgerJson]
   );
 
   const setSimulationVerdict = useCallback(
     async (payload: { key: string; status?: ReviewStatus; tags?: string[]; note?: string }) => {
-      const resp = await fetch('/api/ledger/simulation', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (resp.ok) {
-        const data = (await resp.json()) as { ledger: ReviewLedger };
-        setLedger(data.ledger);
-      }
+      await postLedgerJson('/api/ledger/simulation', payload);
     },
-    []
+    [postLedgerJson]
   );
 
   const setNarrativeVerdict = useCallback(
     async (payload: { key: string; status?: ReviewStatus; tags?: string[]; note?: string }) => {
-      const resp = await fetch('/api/ledger/narrative', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (resp.ok) {
-        const data = (await resp.json()) as { ledger: ReviewLedger };
-        setLedger(data.ledger);
-      }
+      await postLedgerJson('/api/ledger/narrative', payload);
     },
-    []
+    [postLedgerJson]
   );
 
-  const renameNarrativeKey = useCallback(async (fromKey: string, toKey: string) => {
-    const resp = await fetch('/api/ledger/narrative/rename', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fromKey, toKey }),
-    });
-    if (resp.ok) {
-      const data = (await resp.json()) as { ledger: ReviewLedger };
-      setLedger(data.ledger);
-    }
-  }, []);
+  const renameNarrativeKey = useCallback(
+    async (fromKey: string, toKey: string) => {
+      await postLedgerJson('/api/ledger/narrative/rename', { fromKey, toKey });
+    },
+    [postLedgerJson]
+  );
 
   const setPerfVerdict = useCallback(
     async (payload: { key: string; status?: ReviewStatus; tags?: string[]; note?: string }) => {
-      const resp = await fetch('/api/ledger/perf', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (resp.ok) {
-        const data = (await resp.json()) as { ledger: ReviewLedger };
-        setLedger(data.ledger);
-      }
+      await postLedgerJson('/api/ledger/perf', payload);
     },
-    []
+    [postLedgerJson]
   );
 
   const setCustomVerdict = useCallback(
@@ -467,17 +454,9 @@ export function useReviewLedger(): ReviewLedgerApi {
       tabId: string,
       payload: { key: string; status?: ReviewStatus; tags?: string[]; note?: string }
     ) => {
-      const resp = await fetch('/api/ledger/custom', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tabId, ...payload }),
-      });
-      if (resp.ok) {
-        const data = (await resp.json()) as { ledger: ReviewLedger };
-        setLedger(data.ledger);
-      }
+      await postLedgerJson('/api/ledger/custom', { tabId, ...payload });
     },
-    []
+    [postLedgerJson]
   );
 
   const getCustomTabBadgeCount = useCallback(
@@ -496,42 +475,23 @@ export function useReviewLedger(): ReviewLedgerApi {
 
   const saveLevelPin = useCallback(
     async (pin: Partial<LevelPin> & { level: string; x: number; y: number }) => {
-      const resp = await fetch('/api/ledger/pin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(pin),
-      });
-      if (resp.ok) {
-        const data = (await resp.json()) as { ledger: ReviewLedger };
-        setLedger(data.ledger);
-      }
+      await postLedgerJson('/api/ledger/pin', pin);
     },
-    []
+    [postLedgerJson]
   );
 
-  const removeLevelPin = useCallback(async (pinId: string) => {
-    const resp = await fetch(`/api/ledger/pin/${encodeURIComponent(pinId)}`, {
-      method: 'DELETE',
-    });
-    if (resp.ok) {
-      const data = (await resp.json()) as { ledger: ReviewLedger };
-      setLedger(data.ledger);
-    }
-  }, []);
+  const removeLevelPin = useCallback(
+    async (pinId: string) => {
+      await postLedgerJson(`/api/ledger/pin/${encodeURIComponent(pinId)}`, undefined, 'DELETE');
+    },
+    [postLedgerJson]
+  );
 
   const setCaptureVerdict = useCallback(
     async (payload: { rel: string; status?: ReviewStatus; tags?: string[]; note?: string }) => {
-      const resp = await fetch('/api/ledger/capture', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (resp.ok) {
-        const data = (await resp.json()) as { ledger: ReviewLedger };
-        setLedger(data.ledger);
-      }
+      await postLedgerJson('/api/ledger/capture', payload);
     },
-    []
+    [postLedgerJson]
   );
 
   const restoreCaptureState = useCallback(
@@ -551,17 +511,9 @@ export function useReviewLedger(): ReviewLedgerApi {
         previous_agent_fixes?: AgentFixMetadata[];
       };
     }) => {
-      const resp = await fetch('/api/ledger/capture/restore', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (resp.ok) {
-        const data = (await resp.json()) as { ledger: ReviewLedger };
-        setLedger(data.ledger);
-      }
+      await postLedgerJson('/api/ledger/capture/restore', payload);
     },
-    []
+    [postLedgerJson]
   );
 
   const saveCaptureAnnotation = useCallback(
@@ -571,93 +523,69 @@ export function useReviewLedger(): ReviewLedgerApi {
       cropPngBase64?: string;
       clearAgentFix?: boolean;
     }): Promise<CaptureAnnotation | null> => {
-      const resp = await fetch('/api/ledger/capture/annotation', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (resp.ok) {
-        const data = (await resp.json()) as {
-          ledger: ReviewLedger;
-          annotation: CaptureAnnotation;
-        };
-        setLedger(data.ledger);
-        return data.annotation;
-      }
-      return null;
+      const data = await postLedgerJson<{
+        ledger: ReviewLedger;
+        annotation: CaptureAnnotation;
+      }>('/api/ledger/capture/annotation', payload);
+      return data?.annotation ?? null;
     },
-    []
+    [postLedgerJson]
   );
 
-  const removeCaptureAnnotation = useCallback(async (rel: string, id: string) => {
-    const resp = await fetch('/api/ledger/capture/annotation', {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rel, id }),
-    });
-    if (resp.ok) {
-      const data = (await resp.json()) as { ledger: ReviewLedger };
-      setLedger(data.ledger);
-    }
-  }, []);
+  const removeCaptureAnnotation = useCallback(
+    async (rel: string, id: string) => {
+      await postLedgerJson('/api/ledger/capture/annotation', { rel, id }, 'DELETE');
+    },
+    [postLedgerJson]
+  );
 
-  const archiveCapture = useCallback(async (rel: string, archived = true): Promise<string | null> => {
-    const resp = await fetch('/api/captures/archive', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rel, archived }),
-    });
-    if (resp.ok) {
-      const data = (await resp.json()) as { rel?: string; ledger?: ReviewLedger };
-      if (data.ledger) setLedger(data.ledger);
-      return data.rel ?? null;
-    }
-    return null;
-  }, []);
+  const archiveCapture = useCallback(
+    async (rel: string, archived = true): Promise<string | null> => {
+      const data = await postLedgerJson<{ rel?: string; ledger?: ReviewLedger }>(
+        '/api/captures/archive',
+        { rel, archived }
+      );
+      return data?.rel ?? null;
+    },
+    [postLedgerJson]
+  );
 
   const setLevelEntityVerdict = useCallback(
     async (payload: { key: string; status?: ReviewStatus; tags?: string[]; note?: string }) => {
-      const resp = await fetch('/api/ledger/level-entity', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (resp.ok) {
-        const data = (await resp.json()) as { ledger: ReviewLedger };
-        setLedger(data.ledger);
-      }
+      await postLedgerJson('/api/ledger/level-entity', payload);
     },
-    []
+    [postLedgerJson]
   );
 
-  const setLevelGeneralFeedback = useCallback(async (levelId: string, text: string) => {
-    setLedger((prev) => ({
-      ...prev,
-      level_general_feedback: { ...prev.level_general_feedback, [levelId]: text },
-    }));
-    const resp = await fetch('/api/ledger/level-general', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ levelId, text }),
-    });
-    if (resp.ok) {
-      const data = (await resp.json()) as { ledger: ReviewLedger };
-      setLedger(data.ledger);
-    }
-  }, []);
+  const setLevelGeneralFeedback = useCallback(
+    async (levelId: string, text: string) => {
+      const prevText = ledgerRef.current.level_general_feedback?.[levelId];
+      setLedger((prev) => ({
+        ...prev,
+        level_general_feedback: { ...prev.level_general_feedback, [levelId]: text },
+      }));
+      const data = await postLedgerJson('/api/ledger/level-general', { levelId, text });
+      if (!data) {
+        setLedger((prev) => ({
+          ...prev,
+          level_general_feedback: { ...prev.level_general_feedback, [levelId]: prevText ?? '' },
+        }));
+      }
+    },
+    [postLedgerJson]
+  );
 
-  const setGeneralFeedback = useCallback(async (text: string) => {
-    setLedger((prev) => ({ ...prev, general_feedback: text }));
-    const resp = await fetch('/api/ledger/general-feedback', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ general_feedback: text }),
-    });
-    if (resp.ok) {
-      const data = (await resp.json()) as { ledger: ReviewLedger };
-      setLedger(data.ledger);
-    }
-  }, []);
+  const setGeneralFeedback = useCallback(
+    async (text: string) => {
+      const prevText = ledgerRef.current.general_feedback;
+      setLedger((prev) => ({ ...prev, general_feedback: text }));
+      const data = await postLedgerJson('/api/ledger/general-feedback', { general_feedback: text });
+      if (!data) {
+        setLedger((prev) => ({ ...prev, general_feedback: prevText }));
+      }
+    },
+    [postLedgerJson]
+  );
 
   const saveGeneralNote = useCallback(
     async (payload: {
@@ -670,80 +598,55 @@ export function useReviewLedger(): ReviewLedgerApi {
       replyText?: string;
       commit?: FeedbackCommitRef | string | null;
     }): Promise<GeneralFeedbackNote | null> => {
-      const resp = await fetch('/api/ledger/general-note', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (resp.ok) {
-        const data = (await resp.json()) as { ledger: ReviewLedger; note: GeneralFeedbackNote };
-        setLedger(data.ledger);
-        return data.note;
-      }
-      return null;
+      const data = await postLedgerJson<{ ledger: ReviewLedger; note: GeneralFeedbackNote }>(
+        '/api/ledger/general-note',
+        payload
+      );
+      return data?.note ?? null;
     },
-    []
+    [postLedgerJson]
   );
 
   const restoreGeneralNoteState = useCallback(
     async (payload: { id: string; snapshot: GeneralFeedbackNote }): Promise<GeneralFeedbackNote | null> => {
-      const resp = await fetch('/api/ledger/general-note/restore', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (resp.ok) {
-        const data = (await resp.json()) as { ledger: ReviewLedger; note: GeneralFeedbackNote };
-        setLedger(data.ledger);
-        return data.note;
-      }
-      return null;
+      const data = await postLedgerJson<{ ledger: ReviewLedger; note: GeneralFeedbackNote }>(
+        '/api/ledger/general-note/restore',
+        payload
+      );
+      return data?.note ?? null;
     },
-    []
+    [postLedgerJson]
   );
 
-  const removeGeneralNote = useCallback(async (noteId: string) => {
-    const resp = await fetch(`/api/ledger/general-note/${encodeURIComponent(noteId)}`, {
-      method: 'DELETE',
-    });
-    if (resp.ok) {
-      const data = (await resp.json()) as { ledger: ReviewLedger };
-      setLedger(data.ledger);
-    }
-  }, []);
+  const removeGeneralNote = useCallback(
+    async (noteId: string) => {
+      await postLedgerJson(`/api/ledger/general-note/${encodeURIComponent(noteId)}`, undefined, 'DELETE');
+    },
+    [postLedgerJson]
+  );
 
   const setQueuePreferences = useCallback(
     async (patch: Partial<QueuePreferences>): Promise<QueuePreferences | null> => {
-      const resp = await fetch('/api/ledger/queue-preferences', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      });
-      if (resp.ok) {
-        const data = (await resp.json()) as {
-          ledger: ReviewLedger;
-          queue_preferences: QueuePreferences;
-        };
-        setLedger(data.ledger);
-        return data.queue_preferences;
-      }
-      return null;
+      const data = await postLedgerJson<{
+        ledger: ReviewLedger;
+        queue_preferences: QueuePreferences;
+      }>('/api/ledger/queue-preferences', patch);
+      return data?.queue_preferences ?? null;
     },
-    []
+    [postLedgerJson]
   );
 
-  const setToolFeedback = useCallback(async (text: string) => {
-    setLedger((prev) => ({ ...prev, tool_feedback: text }));
-    const resp = await fetch('/api/ledger/tool-feedback', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tool_feedback: text }),
-    });
-    if (resp.ok) {
-      const data = (await resp.json()) as { ledger: ReviewLedger };
-      setLedger(data.ledger);
-    }
-  }, []);
+  const setToolFeedback = useCallback(
+    async (text: string) => {
+      const prevText = ledgerRef.current.tool_feedback;
+      setLedger((prev) => ({ ...prev, tool_feedback: text }));
+      const data = await postLedgerJson('/api/ledger/tool-feedback', { tool_feedback: text });
+      if (!data) {
+        setLedger((prev) => ({ ...prev, tool_feedback: prevText }));
+      }
+    },
+    [postLedgerJson]
+  );
 
   const buildReviewPromptMarkdown = useCallback(() => {
     const lines: string[] = [
@@ -1265,49 +1168,96 @@ export function useReviewLedger(): ReviewLedgerApi {
     [inbox.byTab]
   );
 
-  return {
-    ledger,
-    items,
-    loading,
-    error,
-    refresh,
-    rescan,
-    setAssetVerdict,
-    manageAssetGroups,
-    promoteAssetOption,
-    replaceAssetFile,
-    undoReplaceAssetFile,
-    setAnimationVerdict,
-    setCombatVerdict,
-    setDataVerdict,
-    setDesignVerdict,
-    setSimulationVerdict,
-    setNarrativeVerdict,
-    renameNarrativeKey,
-    setPerfVerdict,
-    setCustomVerdict,
-    getCustomTabBadgeCount,
-    getTabBadgeBreakdown,
-    setLevelEntityVerdict,
-    setLevelGeneralFeedback,
-    setGeneralFeedback,
-    saveGeneralNote,
-    restoreGeneralNoteState,
-    removeGeneralNote,
-    setQueuePreferences,
-    saveLevelPin,
-    removeLevelPin,
-    setCaptureVerdict,
-    restoreCaptureState,
-    saveCaptureAnnotation,
-    removeCaptureAnnotation,
-    archiveCapture,
-    setToolFeedback,
-    approveInboxItem,
-    reopenInboxItem,
-    dismissInboxItem,
-    buildReviewPromptMarkdown,
-    inbox,
-    badges,
-  };
+  return useMemo(
+    () => ({
+      ledger,
+      items,
+      loading,
+      error,
+      refresh,
+      rescan,
+      setAssetVerdict,
+      manageAssetGroups,
+      promoteAssetOption,
+      replaceAssetFile,
+      undoReplaceAssetFile,
+      setAnimationVerdict,
+      setCombatVerdict,
+      setDataVerdict,
+      setDesignVerdict,
+      setSimulationVerdict,
+      setNarrativeVerdict,
+      renameNarrativeKey,
+      setPerfVerdict,
+      setCustomVerdict,
+      getCustomTabBadgeCount,
+      getTabBadgeBreakdown,
+      setLevelEntityVerdict,
+      setLevelGeneralFeedback,
+      setGeneralFeedback,
+      saveGeneralNote,
+      restoreGeneralNoteState,
+      removeGeneralNote,
+      setQueuePreferences,
+      saveLevelPin,
+      removeLevelPin,
+      setCaptureVerdict,
+      restoreCaptureState,
+      saveCaptureAnnotation,
+      removeCaptureAnnotation,
+      archiveCapture,
+      setToolFeedback,
+      approveInboxItem,
+      reopenInboxItem,
+      dismissInboxItem,
+      buildReviewPromptMarkdown,
+      inbox,
+      badges,
+    }),
+    [
+      ledger,
+      items,
+      loading,
+      error,
+      refresh,
+      rescan,
+      setAssetVerdict,
+      manageAssetGroups,
+      promoteAssetOption,
+      replaceAssetFile,
+      undoReplaceAssetFile,
+      setAnimationVerdict,
+      setCombatVerdict,
+      setDataVerdict,
+      setDesignVerdict,
+      setSimulationVerdict,
+      setNarrativeVerdict,
+      renameNarrativeKey,
+      setPerfVerdict,
+      setCustomVerdict,
+      getCustomTabBadgeCount,
+      getTabBadgeBreakdown,
+      setLevelEntityVerdict,
+      setLevelGeneralFeedback,
+      setGeneralFeedback,
+      saveGeneralNote,
+      restoreGeneralNoteState,
+      removeGeneralNote,
+      setQueuePreferences,
+      saveLevelPin,
+      removeLevelPin,
+      setCaptureVerdict,
+      restoreCaptureState,
+      saveCaptureAnnotation,
+      removeCaptureAnnotation,
+      archiveCapture,
+      setToolFeedback,
+      approveInboxItem,
+      reopenInboxItem,
+      dismissInboxItem,
+      buildReviewPromptMarkdown,
+      inbox,
+      badges,
+    ]
+  );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   BevySnapshot,
   MiseDebugState,
@@ -33,21 +33,50 @@ export function useBevyRemote(pollIntervalMs = 1500): BevyRemoteApi {
   const [snapshot, setSnapshot] = useState<BevySnapshot | null>(null);
   const [telemetry, setTelemetry] = useState<PlaytestTelemetryData | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
+  const lastSnapshotJsonRef = useRef<string>('null');
+  const lastTelemetryJsonRef = useRef<string>('null');
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const callRpc = useCallback(async (method: string, params?: unknown) => {
-    const resp = await fetch('/api/bevy/rpc', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ method, params }),
-    });
-    const data = (await resp.json()) as {
-      connected: boolean;
-      result?: unknown;
-      error?: string;
-    };
-    setConnected(Boolean(data.connected));
-    if (data.error) setLastError(data.error);
-    return data;
+    try {
+      const resp = await fetch('/api/bevy/rpc', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ method, params }),
+      });
+      if (!resp.ok) {
+        const errMsg = `HTTP ${resp.status}`;
+        if (mountedRef.current) {
+          setConnected(false);
+          setLastError(errMsg);
+        }
+        return { connected: false, error: errMsg };
+      }
+      const data = (await resp.json()) as {
+        connected: boolean;
+        result?: unknown;
+        error?: string;
+      };
+      if (mountedRef.current) {
+        setConnected(Boolean(data.connected));
+        if (data.error) setLastError(data.error);
+      }
+      return data;
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      if (mountedRef.current) {
+        setConnected(false);
+        setLastError(errMsg);
+      }
+      return { connected: false, error: errMsg };
+    }
   }, []);
 
   const refreshTelemetry = useCallback(async () => {
@@ -55,11 +84,16 @@ export function useBevyRemote(pollIntervalMs = 1500): BevyRemoteApi {
       const res = await callRpc('mise/get_telemetry');
       const raw = res.result as Partial<PlaytestTelemetryData> | undefined;
       if (res.connected && !res.error && raw && Array.isArray(raw.breadcrumbs) && Array.isArray(raw.events)) {
-        setTelemetry({
+        const next: PlaytestTelemetryData = {
           breadcrumbs: raw.breadcrumbs,
           events: raw.events,
           room_dwell_secs: raw.room_dwell_secs || {},
-        });
+        };
+        const json = JSON.stringify(next);
+        if (mountedRef.current && json !== lastTelemetryJsonRef.current) {
+          lastTelemetryJsonRef.current = json;
+          setTelemetry(next);
+        }
       }
     } catch {
       // keep last recorded telemetry visible even after game window closes
@@ -69,36 +103,64 @@ export function useBevyRemote(pollIntervalMs = 1500): BevyRemoteApi {
   const pollNow = useCallback(async () => {
     try {
       const resp = await fetch('/api/bevy/status');
+      if (!resp.ok) return;
       const data = (await resp.json()) as {
         connected: boolean;
         url: string;
         result?: BevySnapshot;
         error?: string;
       };
-      setUrl(data.url || 'http://127.0.0.1:15702');
-      setConnected(Boolean(data.connected));
-      if (data.connected && data.result) {
-        setSnapshot(data.result);
-        setLastError(null);
+      if (!mountedRef.current) return;
+      const nextUrl = data.url || 'http://127.0.0.1:15702';
+      setUrl((prev) => (prev === nextUrl ? prev : nextUrl));
+      const isConn = Boolean(data.connected);
+      setConnected((prev) => (prev === isConn ? prev : isConn));
+      if (isConn && data.result) {
+        const json = JSON.stringify(data.result);
+        if (json !== lastSnapshotJsonRef.current) {
+          lastSnapshotJsonRef.current = json;
+          setSnapshot(data.result);
+        }
+        setLastError((prev) => (prev === null ? prev : null));
         void refreshTelemetry();
       } else {
-        setSnapshot(null);
-        setLastError(data.error || null);
+        if (lastSnapshotJsonRef.current !== 'null') {
+          lastSnapshotJsonRef.current = 'null';
+          setSnapshot(null);
+        }
+        const nextErr = data.error || null;
+        setLastError((prev) => (prev === nextErr ? prev : nextErr));
       }
     } catch (err) {
-      setConnected(false);
-      setSnapshot(null);
-      setLastError(err instanceof Error ? err.message : String(err));
+      if (!mountedRef.current) return;
+      setConnected((prev) => (prev ? false : prev));
+      if (lastSnapshotJsonRef.current !== 'null') {
+        lastSnapshotJsonRef.current = 'null';
+        setSnapshot(null);
+      }
+      const nextErr = err instanceof Error ? err.message : String(err);
+      setLastError((prev) => (prev === nextErr ? prev : nextErr));
     }
   }, [refreshTelemetry]);
 
   useEffect(() => {
     void pollNow();
+    const effectiveInterval = connected ? pollIntervalMs : Math.max(pollIntervalMs, 3000);
     const id = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       void pollNow();
-    }, pollIntervalMs);
-    return () => window.clearInterval(id);
-  }, [pollNow, pollIntervalMs]);
+    }, effectiveInterval);
+    const onVis = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        void pollNow();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [pollNow, pollIntervalMs, connected]);
 
   const teleportCamera = useCallback(
     async (x: number, y: number, zoom?: number) => {
@@ -205,24 +267,46 @@ export function useBevyRemote(pollIntervalMs = 1500): BevyRemoteApi {
     [callRpc]
   );
 
-  return {
-    connected,
-    url,
-    snapshot,
-    telemetry,
-    lastError,
-    pollNow,
-    refreshTelemetry,
-    clearTelemetry,
-    teleportCamera,
-    teleportPlayer,
-    setDebug,
-    stepFrame,
-    refillVitals,
-    respawnEnemies,
-    captureView,
-    reloadData,
-    setTransform,
-    callRpc,
-  };
+  return useMemo(
+    () => ({
+      connected,
+      url,
+      snapshot,
+      telemetry,
+      lastError,
+      pollNow,
+      refreshTelemetry,
+      clearTelemetry,
+      teleportCamera,
+      teleportPlayer,
+      setDebug,
+      stepFrame,
+      refillVitals,
+      respawnEnemies,
+      captureView,
+      reloadData,
+      setTransform,
+      callRpc,
+    }),
+    [
+      connected,
+      url,
+      snapshot,
+      telemetry,
+      lastError,
+      pollNow,
+      refreshTelemetry,
+      clearTelemetry,
+      teleportCamera,
+      teleportPlayer,
+      setDebug,
+      stepFrame,
+      refillVitals,
+      respawnEnemies,
+      captureView,
+      reloadData,
+      setTransform,
+      callRpc,
+    ]
+  );
 }

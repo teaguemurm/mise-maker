@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AssetModality,
   PipelineApiPayload,
@@ -37,11 +37,15 @@ export function usePipelineConfig(): PipelineConfigApi {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const configRef = useRef<PipelineConfig | null>(null);
+  configRef.current = config;
+  const abortRef = useRef<AbortController | null>(null);
+  const seqRef = useRef(0);
 
-  const refreshProvenance = useCallback(async () => {
+  const refreshProvenance = useCallback(async (signal?: AbortSignal) => {
     try {
-      const resp = await fetch('/api/pipeline/provenance');
-      if (resp.ok) {
+      const resp = await fetch('/api/pipeline/provenance', signal ? { signal } : undefined);
+      if (resp.ok && !signal?.aborted) {
         setProvenance((await resp.json()) as ProvenancePayload);
       }
     } catch {
@@ -50,33 +54,46 @@ export function usePipelineConfig(): PipelineConfigApi {
   }, []);
 
   const refresh = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const seq = ++seqRef.current;
     setLoading(true);
     try {
-      const resp = await fetch('/api/pipeline');
+      const resp = await fetch('/api/pipeline', { signal: controller.signal });
+      if (seq !== seqRef.current || controller.signal.aborted) return;
       if (resp.ok) {
         const data = (await resp.json()) as PipelineApiPayload;
+        if (seq !== seqRef.current || controller.signal.aborted) return;
         setConfigState(data.config);
         setExistsOnDisk(data.existsOnDisk);
         setAvailableLoras(data.availableLoras || []);
         setAvailablePalettes(data.availablePalettes || []);
         setDirty(false);
       }
-      await refreshProvenance();
+      await refreshProvenance(controller.signal);
+    } catch {
+      // ignore abort/network error
     } finally {
-      setLoading(false);
+      if (seq === seqRef.current) setLoading(false);
     }
   }, [refreshProvenance]);
 
   useEffect(() => {
     void refresh();
+    return () => {
+      abortRef.current?.abort();
+      seqRef.current += 1;
+    };
   }, [refresh]);
 
   const setConfig = useCallback((updater: (prev: PipelineConfig) => PipelineConfig) => {
+    if (!configRef.current) return;
     setConfigState((prev) => {
       if (!prev) return prev;
-      setDirty(true);
       return updater(structuredClone(prev));
     });
+    setDirty(true);
   }, []);
 
   const saveConfig = useCallback(
@@ -125,19 +142,36 @@ export function usePipelineConfig(): PipelineConfigApi {
     [config]
   );
 
-  return {
-    config,
-    existsOnDisk,
-    availableLoras,
-    availablePalettes,
-    provenance,
-    loading,
-    saving,
-    dirty,
-    setConfig,
-    saveConfig,
-    refresh,
-    refreshProvenance,
-    getTargetTiers,
-  };
+  return useMemo(
+    () => ({
+      config,
+      existsOnDisk,
+      availableLoras,
+      availablePalettes,
+      provenance,
+      loading,
+      saving,
+      dirty,
+      setConfig,
+      saveConfig,
+      refresh,
+      refreshProvenance: () => refreshProvenance(),
+      getTargetTiers,
+    }),
+    [
+      config,
+      existsOnDisk,
+      availableLoras,
+      availablePalettes,
+      provenance,
+      loading,
+      saving,
+      dirty,
+      setConfig,
+      saveConfig,
+      refresh,
+      refreshProvenance,
+      getTargetTiers,
+    ]
+  );
 }

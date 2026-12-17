@@ -651,7 +651,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                     fontSize: 12,
                     fontWeight: active ? 600 : 500,
                     color: active
-                      ? 'var(--accent)'
+                      ? 'var(--accent-text)'
                       : completed
                         ? 'var(--text-primary)'
                         : 'var(--text-muted)',
@@ -2082,8 +2082,8 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                 style={{
                   padding: '10px 12px',
                   borderRadius: 'var(--radius-md)',
-                  background: 'rgba(63, 185, 80, 0.1)',
-                  border: '1px solid rgba(63, 185, 80, 0.3)',
+                  background: 'var(--status-approved-soft)',
+                  border: '1px solid var(--status-approved-border)',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 6,
@@ -2172,7 +2172,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
           style={{
             padding: '12px 18px',
             borderTop: '1px solid var(--border-subtle)',
-            background: '#0e1016',
+            background: 'var(--bg-elevated)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',

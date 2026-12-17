@@ -49,7 +49,7 @@ export const Lightbox: React.FC<LightboxProps> = ({
         position: 'fixed',
         inset: 0,
         zIndex: 90,
-        background: 'rgba(6, 8, 12, 0.94)',
+        background: 'var(--bg-overlay, rgba(6, 8, 12, 0.94))',
         display: 'flex',
         flexDirection: 'column',
       }}

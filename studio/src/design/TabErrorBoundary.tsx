@@ -1,10 +1,11 @@
 import React from 'react';
-import { copyClipboardText } from './ContextMenu.tsx';
+import { copyToClipboard } from '../shared/clipboard.ts';
 
 export interface TabErrorBoundaryProps {
   resetKey: string;
   tabLabel: string;
   onFallback?: () => void;
+  fallbackLabel?: string;
   children: React.ReactNode;
 }
 
@@ -15,6 +16,7 @@ interface TabErrorBoundaryState {
 
 export class TabErrorBoundary extends React.Component<TabErrorBoundaryProps, TabErrorBoundaryState> {
   state: TabErrorBoundaryState = { error: null, copied: false };
+  private copyTimer: number | null = null;
 
   static getDerivedStateFromError(error: Error): Partial<TabErrorBoundaryState> {
     return { error };
@@ -23,6 +25,13 @@ export class TabErrorBoundary extends React.Component<TabErrorBoundaryProps, Tab
   componentDidUpdate(prevProps: TabErrorBoundaryProps): void {
     if (prevProps.resetKey !== this.props.resetKey && this.state.error) {
       this.setState({ error: null, copied: false });
+    }
+  }
+
+  componentWillUnmount(): void {
+    if (this.copyTimer !== null) {
+      window.clearTimeout(this.copyTimer);
+      this.copyTimer = null;
     }
   }
 
@@ -103,16 +112,20 @@ export class TabErrorBoundary extends React.Component<TabErrorBoundaryProps, Tab
             <button
               type="button"
               onClick={() => {
-                void copyClipboardText(details);
+                void copyToClipboard(details);
                 this.setState({ copied: true });
-                window.setTimeout(() => this.setState({ copied: false }), 1800);
+                if (this.copyTimer !== null) window.clearTimeout(this.copyTimer);
+                this.copyTimer = window.setTimeout(() => {
+                  this.copyTimer = null;
+                  this.setState({ copied: false });
+                }, 1800);
               }}
             >
               {copied ? 'Error copied' : 'Copy Error'}
             </button>
             {this.props.onFallback && (
               <button type="button" className="ghost" onClick={this.props.onFallback}>
-                Open Assets
+                {this.props.fallbackLabel || 'Open Home'}
               </button>
             )}
           </div>

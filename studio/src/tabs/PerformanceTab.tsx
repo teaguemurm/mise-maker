@@ -480,32 +480,46 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
     [config, toolRoot]
   );
 
-  const fetchSnapshot = useCallback(
-    async (file: string, force = false) => {
-      if (!file) return;
-      if (!force && snapshots[file]) return;
+  const snapshotsRef = useRef(snapshots);
+  snapshotsRef.current = snapshots;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const fetchSnapshot = useCallback(async (file: string, force = false) => {
+    if (!file) return;
+    if (!force && snapshotsRef.current[file]) return;
+    try {
       const resp = await fetch(`/api/perf/${encodeURIComponent(file)}`);
-      if (!resp.ok) return;
+      if (!resp.ok || !mountedRef.current) return;
       const json = (await resp.json()) as { file: string; snapshot: PerfRunSnapshot };
+      if (!mountedRef.current) return;
       setSnapshots((prev) => ({ ...prev, [file]: json.snapshot }));
-    },
-    [snapshots]
-  );
+    } catch {
+      // ignore offline/aborted fetch
+    }
+  }, []);
 
   const loadPerfOverview = useCallback(async (forceRefreshSnapshots = false) => {
     try {
       const resp = await fetch('/api/perf');
-      if (!resp.ok) return;
+      if (!resp.ok || !mountedRef.current) return;
       const json = (await resp.json()) as {
         runs?: PerfRunSummary[];
         hasRunner?: boolean;
         live?: LivePerfBrief;
       };
+      if (!mountedRef.current) return;
       const list = json.runs || [];
       setRuns(list);
       setHasRunner(Boolean(json.hasRunner));
       if (json.live) setLiveBrief(json.live);
       if (forceRefreshSnapshots) {
+        snapshotsRef.current = {};
         setSnapshots({});
       }
       setActiveFile((prev) => {
@@ -525,16 +539,19 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
           setSubViewState('live');
         }
       }
+    } catch {
+      // ignore offline sidecar
     } finally {
-      setLoaded(true);
+      if (mountedRef.current) setLoaded(true);
     }
   }, []);
 
   const loadLiveStatus = useCallback(async () => {
     try {
       const resp = await fetch('/api/perf/live');
-      if (!resp.ok) return;
+      if (!resp.ok || !mountedRef.current) return;
       const json = (await resp.json()) as LivePerfStatus;
+      if (!mountedRef.current) return;
       setLiveStatus(json);
       setLiveBrief({
         frame_count: json.frame_count,
@@ -555,19 +572,23 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
     setBudgetsLoading(true);
     try {
       const resp = await fetch('/api/perf/budgets');
-      if (!resp.ok) return;
+      if (!resp.ok || !mountedRef.current) return;
       const json = (await resp.json()) as AssetBudgetReport;
+      if (!mountedRef.current) return;
       setBudgets(json);
+    } catch {
+      // ignore transient errors
     } finally {
-      setBudgetsLoading(false);
+      if (mountedRef.current) setBudgetsLoading(false);
     }
   }, []);
 
   const pollProcess = useCallback(async () => {
     try {
       const resp = await fetch('/api/perf/process');
-      if (!resp.ok) return;
+      if (!resp.ok || !mountedRef.current) return;
       const sample = (await resp.json()) as ProcessPerfSample;
+      if (!mountedRef.current) return;
       setProcHistory((prev) => [...prev.slice(-59), sample]);
     } catch {
       // ignore
@@ -1199,7 +1220,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
           gap: 10,
           padding: '8px 14px',
           borderBottom: '1px solid var(--border-subtle)',
-          background: 'var(--bg-surface)',
+          background: 'var(--bg-panel)',
           flexWrap: 'wrap',
         }}
       >

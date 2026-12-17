@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { subscribeSse } from './sseHub.ts';
 import type { CustomTabManifest } from '../shared/types.ts';
 import type { StudioTabContext, StudioTabDefinition } from '../tabs/registry.ts';
@@ -50,19 +50,33 @@ export function useCustomTabs(): CustomTabsApi {
   const [manifests, setManifests] = useState<CustomTabManifest[]>([]);
   const [tabs, setTabs] = useState<StudioTabDefinition[]>([]);
   const [loading, setLoading] = useState(false);
+  const loadSeqRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   const loadAll = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     try {
-      const resp = await fetch('/api/custom-tabs');
+      const resp = await fetch('/api/custom-tabs', { signal: controller.signal });
+      if (seq !== loadSeqRef.current || controller.signal.aborted) return;
       if (!resp.ok) {
         setManifests([]);
         setTabs([]);
         return;
       }
       const data = (await resp.json()) as { tabs?: CustomTabManifest[] };
+      if (seq !== loadSeqRef.current || controller.signal.aborted) return;
       const list = Array.isArray(data.tabs) ? data.tabs : [];
       setManifests(list);
+
+      if (list.some((m) => !m.compileError)) {
+        const sdk = await import('../sdk/index.ts');
+        sdk.registerMiseMakerSdkGlobal();
+        if (seq !== loadSeqRef.current || controller.signal.aborted) return;
+      }
 
       const built: StudioTabDefinition[] = await Promise.all(
         list.map(async (m) => {
@@ -113,18 +127,20 @@ export function useCustomTabs(): CustomTabsApi {
         })
       );
 
+      if (seq !== loadSeqRef.current || controller.signal.aborted) return;
       setTabs(built);
     } catch {
+      if (seq !== loadSeqRef.current || controller.signal.aborted) return;
       setManifests([]);
       setTabs([]);
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void loadAll();
-    return subscribeSse('/api/custom-tabs/events', (evt) => {
+    const unsub = subscribeSse('/api/custom-tabs/events', (evt) => {
       try {
         const parsed = JSON.parse(evt.data) as { type?: string };
         if (parsed.type === 'changed') {
@@ -134,7 +150,12 @@ export function useCustomTabs(): CustomTabsApi {
         // ignore heartbeat/malformed
       }
     });
+    return () => {
+      abortRef.current?.abort();
+      loadSeqRef.current += 1;
+      unsub();
+    };
   }, [loadAll]);
 
-  return { manifests, tabs, loading, refresh: loadAll };
+  return useMemo(() => ({ manifests, tabs, loading, refresh: loadAll }), [manifests, tabs, loading, loadAll]);
 }

@@ -147,10 +147,13 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
         setEnemiesFile(enemies);
         setLoadHint(json.hint);
         hasCombat = weapons.weapons.length > 0 || enemies.enemies.length > 0;
-        if (weapons.weapons.length && !selectedWeaponId) {
-          setSelectedWeaponId(weapons.weapons[0].id);
-          setSelectedAttackId(weapons.weapons[0].attacks[0]?.id || '');
-        } else if (!weapons.weapons.length && enemies.enemies.length) {
+        if (weapons.weapons.length) {
+          setSelectedWeaponId((prev) => {
+            if (prev && weapons.weapons.some((w) => w.id === prev)) return prev;
+            setSelectedAttackId(weapons.weapons[0].attacks[0]?.id || '');
+            return weapons.weapons[0].id;
+          });
+        } else if (enemies.enemies.length) {
           setCombatSel({ kind: 'enemy', enemyId: enemies.enemies[0].id });
         }
       }
@@ -199,7 +202,7 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
     } finally {
       if (!signal.aborted) setLoaded(true);
     }
-  }, [selectedWeaponId]);
+  }, []);
 
   useEffect(() => {
     void loadAll();
@@ -770,7 +773,16 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
             </div>
           </div>
 
-          {saveMsg && <div style={{ fontSize: 12, color: 'var(--accent-cyan)' }}>{saveMsg}</div>}
+          {saveMsg && (
+            <div
+              style={{
+                fontSize: 12,
+                color: /fail|error/i.test(saveMsg) ? 'var(--status-redo)' : 'var(--status-approved)',
+              }}
+            >
+              {saveMsg}
+            </div>
+          )}
 
           {/* Jump Arc & Velocity Curves */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
@@ -1039,7 +1051,16 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
           </div>
         </div>
 
-        {saveMsg && <div style={{ fontSize: 12, color: 'var(--accent-cyan)' }}>{saveMsg}</div>}
+        {saveMsg && (
+          <div
+            style={{
+              fontSize: 12,
+              color: /fail|error/i.test(saveMsg) ? 'var(--status-redo)' : 'var(--status-approved)',
+            }}
+          >
+            {saveMsg}
+          </div>
+        )}
 
         {/* Interactive 60fps Frame Timeline */}
         <div

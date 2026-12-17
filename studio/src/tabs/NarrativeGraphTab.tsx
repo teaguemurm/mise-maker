@@ -117,6 +117,8 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
   const [copiedPrompt, setCopiedPrompt] = useState(false);
 
   const layoutSaveTimerRef = useRef<number | null>(null);
+  const pendingLayoutSaveRef = useRef<(() => void) | null>(null);
+  const draftLoadAbortRef = useRef<AbortController | null>(null);
   const isDirtyRef = useRef(false);
 
   const setupBundle = useMemo(
@@ -145,9 +147,14 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
       if (layoutSaveTimerRef.current !== null) {
         window.clearTimeout(layoutSaveTimerRef.current);
       }
+      const flush = () => {
+        void persistLayoutNow(rel, positions, validNodeIds);
+      };
+      pendingLayoutSaveRef.current = flush;
       layoutSaveTimerRef.current = window.setTimeout(() => {
         layoutSaveTimerRef.current = null;
-        void persistLayoutNow(rel, positions, validNodeIds);
+        pendingLayoutSaveRef.current = null;
+        flush();
       }, 350);
     },
     [persistLayoutNow]
@@ -156,8 +163,15 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
   useEffect(() => {
     return () => {
       loadAbortRef.current?.abort();
+      draftLoadAbortRef.current?.abort();
       if (layoutSaveTimerRef.current !== null) {
         window.clearTimeout(layoutSaveTimerRef.current);
+        layoutSaveTimerRef.current = null;
+      }
+      if (pendingLayoutSaveRef.current) {
+        const fn = pendingLayoutSaveRef.current;
+        pendingLayoutSaveRef.current = null;
+        fn();
       }
     };
   }, []);
@@ -245,34 +259,46 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
         const found: NarrativeFileEntry[] = [];
         const failedFiles: Array<{ rel: string; reason: string }> = [];
         const rawNarrativeWarnings: string[] = [];
-        for (const f of prioritized.slice(0, 40)) {
-          if (signal.aborted) return;
-          try {
-            const r = await fetch(`/api/data/file?path=${encodeURIComponent(f.rel)}`, { signal });
-            if (signal.aborted) return;
-            if (!r.ok) {
-              const reason = await readResponseError(r);
-              if (signal.aborted) return;
-              failedFiles.push({ rel: f.rel, reason });
-              continue;
-            }
-            const doc = (await r.json()) as TuningFileDocument;
-            if (signal.aborted) return;
-            if (doc.mode !== 'structured') {
-              if (doc.warning && /(dialogue|narrative|quest|story|event)/i.test(f.rel)) {
-                rawNarrativeWarnings.push(`${f.rel}: ${doc.warning}`);
+        const batch = prioritized.slice(0, 40);
+        const slots: Array<NarrativeFileEntry | null> = new Array(batch.length).fill(null);
+        let nextIdx = 0;
+        const CONCURRENCY = 6;
+        await Promise.all(
+          Array.from({ length: Math.min(CONCURRENCY, batch.length) }, async () => {
+            while (nextIdx < batch.length && !signal.aborted) {
+              const i = nextIdx++;
+              const f = batch[i];
+              try {
+                const r = await fetch(`/api/data/file?path=${encodeURIComponent(f.rel)}`, { signal });
+                if (signal.aborted) return;
+                if (!r.ok) {
+                  const reason = await readResponseError(r);
+                  if (signal.aborted) return;
+                  failedFiles.push({ rel: f.rel, reason });
+                  continue;
+                }
+                const doc = (await r.json()) as TuningFileDocument;
+                if (signal.aborted) return;
+                if (doc.mode !== 'structured') {
+                  if (doc.warning && /(dialogue|narrative|quest|story|event)/i.test(f.rel)) {
+                    rawNarrativeWarnings.push(`${f.rel}: ${doc.warning}`);
+                  }
+                  continue;
+                }
+                const graph = extractNarrativeGraph(f.rel, doc.data);
+                if (graph) slots[i] = { rel: f.rel, doc, graph };
+              } catch (err) {
+                if (signal.aborted) return;
+                failedFiles.push({
+                  rel: f.rel,
+                  reason: err instanceof Error ? err.message : String(err),
+                });
               }
-              continue;
             }
-            const graph = extractNarrativeGraph(f.rel, doc.data);
-            if (graph) found.push({ rel: f.rel, doc, graph });
-          } catch (err) {
-            if (signal.aborted) return;
-            failedFiles.push({
-              rel: f.rel,
-              reason: err instanceof Error ? err.message : String(err),
-            });
-          }
+          })
+        );
+        for (const item of slots) {
+          if (item) found.push(item);
         }
         if (signal.aborted) return;
 
@@ -321,8 +347,20 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
   const handleSelectFile = useCallback(
     (entry: NarrativeFileEntry) => {
       if (entry.rel === selectedRel) return;
+      if (layoutSaveTimerRef.current !== null) {
+        window.clearTimeout(layoutSaveTimerRef.current);
+        layoutSaveTimerRef.current = null;
+      }
+      if (pendingLayoutSaveRef.current) {
+        const fn = pendingLayoutSaveRef.current;
+        pendingLayoutSaveRef.current = null;
+        fn();
+      }
+      draftLoadAbortRef.current?.abort();
+      const controller = new AbortController();
+      draftLoadAbortRef.current = controller;
       setSelectedRel(entry.rel);
-      void loadFileIntoDraft(entry, false);
+      void loadFileIntoDraft(entry, false, controller.signal);
     },
     [selectedRel, loadFileIntoDraft]
   );
@@ -1159,7 +1197,7 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
                     whiteSpace: 'nowrap',
                     color: saveMsg.startsWith('Error') || saveMsg.startsWith('Fix')
                       ? 'var(--status-redo)'
-                      : 'var(--accent-cyan)',
+                      : 'var(--status-approved)',
                   }}
                 >
                   {saveMsg}
@@ -1489,7 +1527,7 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
                 fontSize: 12,
                 lineHeight: 1.5,
                 padding: 12,
-                background: 'var(--bg-canvas)',
+                background: 'var(--bg-input)',
                 color: 'var(--text-primary)',
                 border: `1px solid ${rawParseError ? 'var(--status-redo)' : 'var(--border-subtle)'}`,
                 borderRadius: 'var(--radius-md)',
@@ -1591,7 +1629,7 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
                   <div>
                     {playNode.speaker && (
                       <span
-                        style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent-cyan)' }}
+                        style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent-text)' }}
                       >
                         {playNode.speaker}
                       </span>

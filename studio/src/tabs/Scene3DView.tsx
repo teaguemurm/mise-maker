@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
+import { DebouncedLedgerTextarea } from '../design/DebouncedLedgerTextarea.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
 import { GroupAssignModal, MultiSelectionPanel } from '../design/MultiSelectionPanel.tsx';
 import { ObjectPropertyEditor } from '../design/ObjectPropertyEditor.tsx';
@@ -11,6 +12,7 @@ import { PopoverMenu } from '../design/PopoverMenu.tsx';
 import { useDataFieldContext } from '../design/useDataFieldContext.ts';
 import { ExternalEditBanner, useExternalFileGuard } from '../design/useExternalFileGuard.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
+import { disposeObject3D } from '../shared/threeDispose.ts';
 import type { BevyRemoteApi } from '../design/useBevyRemote.ts';
 import type { ReviewLedgerApi } from '../design/useReviewLedger.ts';
 import { VerdictPanel } from '../design/VerdictPanel.tsx';
@@ -166,12 +168,18 @@ function createProxyMesh(obj: SceneObject): THREE.Object3D {
   }
   const grp = new THREE.Group();
   const color = new THREE.Color(obj.color || '#4ecdc4');
-  const mat = new THREE.MeshStandardMaterial({
-    color,
-    roughness: 0.55,
-    metalness: 0.1,
-    flatShading: true,
-  });
+  let sharedMat: THREE.MeshStandardMaterial | null = null;
+  const getMat = () => {
+    if (!sharedMat) {
+      sharedMat = new THREE.MeshStandardMaterial({
+        color,
+        roughness: 0.55,
+        metalness: 0.1,
+        flatShading: true,
+      });
+    }
+    return sharedMat;
+  };
 
   const [sw, sh, sd] = obj.size || [1, 1, 1];
   let mesh: THREE.Mesh;
@@ -190,7 +198,7 @@ function createProxyMesh(obj: SceneObject): THREE.Object3D {
     ring.position.y = 0.02;
     grp.add(ring);
   } else if (obj.shape === 'spawn') {
-    mesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.75, 6, 12), mat);
+    mesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.75, 6, 12), getMat());
     mesh.position.y = 0.7;
     const arrow = new THREE.Mesh(
       new THREE.ConeGeometry(0.18, 0.45, 8),
@@ -200,19 +208,19 @@ function createProxyMesh(obj: SceneObject): THREE.Object3D {
     arrow.position.set(0, 0.7, 0.55);
     grp.add(arrow);
   } else if (obj.shape === 'capsule') {
-    mesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.7, 6, 12), mat);
+    mesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.7, 6, 12), getMat());
     mesh.position.y = 0.68;
   } else if (obj.shape === 'cylinder') {
-    mesh = new THREE.Mesh(new THREE.CylinderGeometry(sw * 0.45, sw * 0.5, sh, 10), mat);
+    mesh = new THREE.Mesh(new THREE.CylinderGeometry(sw * 0.45, sw * 0.5, sh, 10), getMat());
     mesh.position.y = sh * 0.5;
   } else if (obj.shape === 'sphere') {
-    mesh = new THREE.Mesh(new THREE.SphereGeometry(Math.max(sw, sh) * 0.45, 14, 10), mat);
+    mesh = new THREE.Mesh(new THREE.SphereGeometry(Math.max(sw, sh) * 0.45, 14, 10), getMat());
     mesh.position.y = Math.max(sw, sh) * 0.45;
   } else if (obj.shape === 'marker') {
-    mesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.38, 0), mat);
+    mesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.38, 0), getMat());
     mesh.position.y = 0.5;
   } else {
-    mesh = new THREE.Mesh(new THREE.BoxGeometry(sw, sh, sd), mat);
+    mesh = new THREE.Mesh(new THREE.BoxGeometry(sw, sh, sd), getMat());
     mesh.position.y = sh * 0.5;
   }
 
@@ -220,19 +228,6 @@ function createProxyMesh(obj: SceneObject): THREE.Object3D {
   mesh.receiveShadow = true;
   grp.add(mesh);
   return grp;
-}
-
-function disposeObject3D(root: THREE.Object3D): void {
-  root.traverse((child) => {
-    const mesh = child as THREE.Mesh;
-    if (mesh.geometry) mesh.geometry.dispose();
-    const mat = mesh.material;
-    if (Array.isArray(mat)) {
-      mat.forEach((m) => m.dispose());
-    } else if (mat) {
-      mat.dispose();
-    }
-  });
 }
 
 export const Scene3DView: React.FC<Scene3DViewProps> = ({
@@ -296,6 +291,9 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
         setSelectedIds([]);
         setSelectionAnchorId(null);
         setSelectedPinId(null);
+        setHiddenIds(new Set());
+        setHiddenKinds(new Set());
+        setCollapsedKinds(new Set());
         lastHandledNavRef.current = 0;
       }
       setStatusMsg('');
@@ -1124,7 +1122,10 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
           >();
           for (const it of snap.items) {
             finalById.set(it.id, {
-              position: [it.grp.position.x, it.grp.position.y, it.grp.position.z],
+              position: threePosToScene(
+                [it.grp.position.x, it.grp.position.y, it.grp.position.z],
+                curDoc.coordinateSystem
+              ),
               rotationDeg: [
                 it.grp.rotation.x * RAD_TO_DEG,
                 it.grp.rotation.y * RAD_TO_DEG,
@@ -1164,7 +1165,10 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
         const obj = curObjs.find((o) => o.id === entityId);
         if (obj && curDoc?.editable) {
           const tObj = transform.object;
-          const pos: [number, number, number] = [tObj.position.x, tObj.position.y, tObj.position.z];
+          const pos: [number, number, number] = threePosToScene(
+            [tObj.position.x, tObj.position.y, tObj.position.z],
+            curDoc.coordinateSystem
+          );
           const rotDeg: [number, number, number] = [
             tObj.rotation.x * RAD_TO_DEG,
             tObj.rotation.y * RAD_TO_DEG,
@@ -1435,9 +1439,21 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
       transform.dispose();
       orbit.dispose();
       disposeObject3D(objectsRoot);
-      disposeObject3D(pinsRoot);
-      disposeObject3D(selectionHelpersRoot);
+      disposeObject3D(pinsRoot, { disposeSharedResources: true });
+      disposeObject3D(selectionHelpersRoot, { disposeSharedResources: true });
+      disposeObject3D(ctx.liveCamRoot, { disposeSharedResources: true });
+      disposeObject3D(ctx.grid, { disposeSharedResources: true });
+      disposeObject3D(axes, { disposeSharedResources: true });
+      dir.shadow?.map?.dispose();
+      for (const promise of ctx.glbCache.values()) {
+        void promise.then((loaded) => {
+          if (loaded) disposeObject3D(loaded, { disposeSharedResources: true });
+        });
+      }
+      ctx.glbCache.clear();
       renderer.dispose();
+      renderer.forceContextLoss();
+      renderer.domElement.remove();
       threeRef.current = null;
       framedSceneKeyRef.current = '';
     };
@@ -1600,10 +1616,12 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
           const expectedSig = visualSig;
           const shouldFlipForward = coordSys === 'left-handed' && obj.shape !== 'camera';
           void cached.then((loadedScene) => {
-            if (!loadedScene || targetGrp.userData.visualSig !== expectedSig) return;
+            if (threeRef.current !== t || !loadedScene || targetGrp.userData.visualSig !== expectedSig) return;
             targetGrp.remove(proxy);
             disposeObject3D(proxy);
             const clone = loadedScene.clone(true);
+            // Tag cloned template so deleting one instance never disposes shared geometry/materials/textures
+            clone.userData.usesSharedAsset = true;
             if (shouldFlipForward) {
               clone.rotation.y += Math.PI;
             }
@@ -1813,9 +1831,10 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
       let cy = 0;
       let cz = 0;
       for (const o of movable) {
-        cx += o.position[0];
-        cy += o.position[1];
-        cz += o.position[2];
+        const [tx, ty, tz] = scenePosToThree(o.position, coordSys);
+        cx += tx;
+        cy += ty;
+        cz += tz;
       }
       t.selectionPivot.position.set(cx / movable.length, cy / movable.length, cz / movable.length);
       t.selectionPivot.rotation.set(0, 0, 0);
@@ -2566,7 +2585,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
                       label: 'Spawn Point',
                       kind: 'spawn',
                       shape: 'spawn',
-                      color: '#58d1eb',
+                      color: '#3fb950',
                     })
                   }
                 >
@@ -2964,10 +2983,11 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5 }}>
             Feedback for Agent
-            <textarea
+            <DebouncedLedgerTextarea
+              targetKey={`pin3d::${selectedPin.id}`}
               rows={4}
               value={selectedPin.note}
-              onChange={(e) => void ledgerApi.saveLevelPin({ ...selectedPin, note: e.target.value })}
+              onCommit={(val) => void ledgerApi.saveLevelPin({ ...selectedPin, note: val })}
               placeholder="Describe structural layout, lighting, or gameplay changes needed here…"
             />
           </label>
@@ -3184,11 +3204,12 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
         </p>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5 }}>
           General Scene Notes for Agent
-          <textarea
+          <DebouncedLedgerTextarea
+            targetKey={`scene3d-general::${sceneDoc?.id || fileRel}`}
             rows={5}
             value={(sceneDoc && ledgerApi.ledger.level_general_feedback?.[sceneDoc.id]) || ''}
-            onChange={(e) => {
-              if (sceneDoc) void ledgerApi.setLevelGeneralFeedback(sceneDoc.id, e.target.value);
+            onCommit={(val) => {
+              if (sceneDoc) void ledgerApi.setLevelGeneralFeedback(sceneDoc.id, val);
             }}
             placeholder="Overall notes on layout, lighting, scale, or encounter flow…"
           />

@@ -1283,9 +1283,9 @@ export const TuningTab: React.FC<StudioTabContext> = ({
               style={{
                 padding: '6px 10px',
                 borderRadius: 'var(--radius-sm)',
-                background: 'rgba(227, 179, 65, 0.1)',
-                border: '1px solid rgba(227, 179, 65, 0.35)',
-                color: 'var(--status-edit)',
+                background: 'var(--status-edit-soft)',
+                border: '1px solid var(--status-edit-border)',
+                color: 'var(--accent-text)',
                 fontSize: 11.5,
               }}
             >
@@ -1297,8 +1297,8 @@ export const TuningTab: React.FC<StudioTabContext> = ({
               style={{
                 padding: '6px 10px',
                 borderRadius: 'var(--radius-sm)',
-                background: 'rgba(248, 81, 73, 0.12)',
-                border: '1px solid rgba(248, 81, 73, 0.35)',
+                background: 'var(--status-redo-soft)',
+                border: '1px solid var(--status-redo-border)',
                 color: 'var(--status-redo)',
                 fontSize: 11.5,
               }}
@@ -1439,7 +1439,8 @@ export const TuningTab: React.FC<StudioTabContext> = ({
               fontSize: 12,
               lineHeight: 1.5,
               padding: 12,
-              background: '#0d0f14',
+              background: 'var(--bg-input)',
+              color: 'var(--text-primary)',
             }}
           />
         </div>

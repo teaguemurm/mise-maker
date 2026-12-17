@@ -1,13 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { copyToClipboard } from '../shared/clipboard.ts';
 import type { TabBadgeBreakdown } from '../shared/reviewQueue.ts';
 import type { CommandResult, ProjectSummary, StudioConfig } from '../shared/types.ts';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { LiveControlsMenu } from './LiveControlsMenu.tsx';
 import { MiseMascot } from './MiseMascot.tsx';
 import { MiseWordmark } from './MiseWordmark.tsx';
-import { OnboardingDrawer } from './OnboardingDrawer.tsx';
 import { ProjectSwitcher } from './ProjectSwitcher.tsx';
-import { ReviewInboxDrawer } from './ReviewInboxDrawer.tsx';
 import type { BevyRemoteApi } from './useBevyRemote.ts';
 import type { GameProcessApi } from './useGameProcess.ts';
 import type { McpStatusApi } from './useMcpStatus.ts';
@@ -15,6 +14,13 @@ import type { OnboardingApi } from './useOnboarding.ts';
 import type { ProjectsApi } from './useProjects.ts';
 import type { ReviewLedgerApi } from './useReviewLedger.ts';
 import { useTheme } from './useTheme.ts';
+
+const OnboardingDrawer = lazy(() =>
+  import('./OnboardingDrawer.tsx').then((m) => ({ default: m.OnboardingDrawer }))
+);
+const ReviewInboxDrawer = lazy(() =>
+  import('./ReviewInboxDrawer.tsx').then((m) => ({ default: m.ReviewInboxDrawer }))
+);
 
 export interface TabSummary {
   id: string;
@@ -352,12 +358,10 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   };
 
   const handleCopySetupCmd = async (cmdText: string) => {
-    try {
-      await navigator.clipboard.writeText(cmdText);
+    const ok = await copyToClipboard(cmdText);
+    if (ok) {
       setCopiedSetupCmd(true);
       window.setTimeout(() => setCopiedSetupCmd(false), 1600);
-    } catch {
-      // ignore clipboard errors
     }
   };
 
@@ -392,15 +396,21 @@ export const StudioShell: React.FC<StudioShellProps> = ({
         pendingPopupRef.current = popup;
       }
     }
-    const next = await gameProcApi.start();
-    if (next?.url) {
-      if (popup && !popup.closed) {
-        popup.location.href = next.url;
+    try {
+      const next = await gameProcApi.start();
+      if (next?.url) {
+        if (popup && !popup.closed) {
+          popup.location.href = next.url;
+          pendingPopupRef.current = null;
+        } else {
+          window.open(next.url, '_blank', 'noopener');
+        }
+      } else if (!next || next.state === 'exited' || next.state === 'stopped') {
+        if (popup && !popup.closed) popup.close();
         pendingPopupRef.current = null;
-      } else {
-        window.open(next.url, '_blank', 'noopener');
+        setBottomPanel('logs');
       }
-    } else if (next && (next.state === 'exited' || next.state === 'stopped')) {
+    } catch {
       if (popup && !popup.closed) popup.close();
       pendingPopupRef.current = null;
       setBottomPanel('logs');
@@ -990,7 +1000,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                         borderRadius: 'var(--radius-md)',
                         background: 'var(--bg-elevated)',
                         border: `1px solid ${unityLaunchNotice.ok ? 'var(--status-approved)' : 'var(--status-redo)'}`,
-                        boxShadow: 'var(--shadow-md)',
+                        boxShadow: 'var(--shadow-popover)',
                         fontSize: 12,
                         lineHeight: 1.45,
                         color: 'var(--text-primary)',
@@ -1780,41 +1790,49 @@ export const StudioShell: React.FC<StudioShellProps> = ({
       )}
 
       {/* Non-Blocking Quickstart Drawer & First-Visit Floating Pill */}
-      <OnboardingDrawer
-        config={config}
-        toolRoot={projectsApi.toolRoot}
-        onboarding={onboarding}
-        mcpStatusApi={mcpStatusApi}
-        isGameRunning={isRunning}
-        onPlayGame={handlePlay}
-        onOpenUnityEditor={isUnityProject ? () => void handleOpenInUnity() : undefined}
-        openingUnity={openingUnity}
-        onSelectTab={onSelectTab}
-        onOpenReviewQueue={() => {
-          onboarding.closeDrawer();
-          onboarding.markAutoSteps({ 'review-handoff': true });
-          setInboxOpen(true);
-        }}
-        onOpenNewGame={onOpenNewGame}
-        onOpenAttachProject={onOpenAttachProject}
-        onOpenHotkeys={onOpenHotkeys}
-      />
+      {(onboarding.state.drawerOpen || (!onboarding.state.workspacePromptDismissed && !onboarding.progress.allDone)) && (
+        <Suspense fallback={null}>
+          <OnboardingDrawer
+            config={config}
+            toolRoot={projectsApi.toolRoot}
+            onboarding={onboarding}
+            mcpStatusApi={mcpStatusApi}
+            isGameRunning={isRunning}
+            onPlayGame={handlePlay}
+            onOpenUnityEditor={isUnityProject ? () => void handleOpenInUnity() : undefined}
+            openingUnity={openingUnity}
+            onSelectTab={onSelectTab}
+            onOpenReviewQueue={() => {
+              onboarding.closeDrawer();
+              onboarding.markAutoSteps({ 'review-handoff': true });
+              setInboxOpen(true);
+            }}
+            onOpenNewGame={onOpenNewGame}
+            onOpenAttachProject={onOpenAttachProject}
+            onOpenHotkeys={onOpenHotkeys}
+          />
+        </Suspense>
+      )}
 
       {/* Mini Quick-Triage Review Queue Drawer */}
-      <ReviewInboxDrawer
-        open={inboxOpen}
-        onClose={() => setInboxOpen(false)}
-        ledgerApi={ledgerApi}
-        mcpStatusApi={mcpStatusApi}
-        onJumpToTab={onSelectTab}
-        onNavigate={onNavigate}
-        onOpenFullReview={() => {
-          setInboxOpen(false);
-          onSelectTab('review');
-        }}
-        onRunAction={onRunAction}
-        runningAction={runningAction}
-      />
+      {inboxOpen && (
+        <Suspense fallback={null}>
+          <ReviewInboxDrawer
+            open={inboxOpen}
+            onClose={() => setInboxOpen(false)}
+            ledgerApi={ledgerApi}
+            mcpStatusApi={mcpStatusApi}
+            onJumpToTab={onSelectTab}
+            onNavigate={onNavigate}
+            onOpenFullReview={() => {
+              setInboxOpen(false);
+              onSelectTab('review');
+            }}
+            onRunAction={onRunAction}
+            runningAction={runningAction}
+          />
+        </Suspense>
+      )}
       <ContextMenu {...ctxMenu.menuProps} />
     </div>
   );
