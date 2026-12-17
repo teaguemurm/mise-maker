@@ -110,6 +110,7 @@ import {
   writePipelineConfigAtomic,
 } from './pipeline.ts';
 import { focusOrOpenUnityEditor } from './unityEditor.ts';
+import { collectProjectInfo } from './projectInfo.ts';
 import {
   attachExistingProject,
   createNewProject,
@@ -2069,6 +2070,10 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' && pathname === '/api/changes') {
       const summary = await getChangesSummary(activeCtx, cache);
       return sendJson(res, 200, summary);
+    }
+    if (method === 'GET' && pathname === '/api/project/info') {
+      const info = await collectProjectInfo(activeCtx, cache);
+      return sendJson(res, 200, info);
     }
     if (method === 'GET' && pathname === '/api/overview') {
       if (cache.items.length === 0) {

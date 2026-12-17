@@ -237,14 +237,6 @@ function formatToastActionLabel(action: string, ok: boolean): string {
 
 const RAIL_STORAGE_KEY = 'mise-maker:rail-collapsed';
 
-function formatGenreLabel(raw: string): string {
-  const UPPER_TOKENS = new Set(['2d', '2.5d', '3d', 'rpg', 'fps', 'rts', 'ui']);
-  return raw
-    .split('-')
-    .map((w) => (UPPER_TOKENS.has(w.toLowerCase()) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)))
-    .join(' ');
-}
-
 export const StudioShell: React.FC<StudioShellProps> = ({
   config,
   tabs,
@@ -928,16 +920,6 @@ export const StudioShell: React.FC<StudioShellProps> = ({
               }}
             >
               {activeTab?.label || 'Studio'}
-            </span>
-            <span
-              className="hide-narrow"
-              style={{ color: 'var(--text-muted)', fontSize: 11, marginLeft: 4, whiteSpace: 'nowrap', flexShrink: 0 }}
-            >
-              {config.engine === 'unity'
-                ? 'Unity (C#)'
-                : config.engine === 'godot'
-                  ? 'Godot 4'
-                  : formatGenreLabel(config.genre)}
             </span>
           </div>
 

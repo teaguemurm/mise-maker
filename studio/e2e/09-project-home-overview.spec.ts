@@ -244,6 +244,17 @@ test.describe('Project Home (Dailies Feed & Agent Activity)', () => {
         timeout: 8000,
       });
 
+      // 7. Settings -> Project Info displays stack, bounded footprint, git status, and verification check
+      await page.getByTestId('rail-tab-pipeline').click();
+      await page.getByTestId('settings-section-info').click();
+      await expect(page.getByTestId('settings-project-info-view')).toBeVisible();
+      await expect(page.getByTestId('project-info-stack-card')).toContainText('TypeScript + Phaser 3', {
+        timeout: 8000,
+      });
+      await expect(page.getByTestId('project-info-footprint-card')).toContainText('Source Code');
+      await expect(page.getByTestId('project-info-git-card')).toBeVisible();
+      await expect(page.getByTestId('settings-smoke-btn')).toBeVisible();
+
       watcher.assertClean();
     } finally {
       temp.cleanup();

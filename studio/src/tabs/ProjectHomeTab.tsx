@@ -34,15 +34,6 @@ function formatRelativeTime(iso?: string | null): string {
   return new Date(ts).toLocaleDateString();
 }
 
-function formatGenreLabel(raw?: string): string {
-  if (!raw) return '';
-  const upper = new Set(['2d', '2.5d', '3d', 'rpg', 'fps', 'rts', 'ui']);
-  return raw
-    .split('-')
-    .map((w) => (upper.has(w.toLowerCase()) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)))
-    .join(' ');
-}
-
 function matchesActivityFilter(ev: ProjectActivityEvent, filter: ActivityFilter): boolean {
   if (filter === 'all') return true;
   if (filter === 'agent') return ev.kind === 'agent_fix' || ev.kind === 'mcp_tool' || ev.kind === 'capture_added';
@@ -263,15 +254,6 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
               >
                 {config.title}
               </h1>
-              {(config.engine === 'unity' || config.engine === 'godot' || config.genre) && (
-                <span className="badge-neutral">
-                  {config.engine === 'unity'
-                    ? 'Unity (C#)'
-                    : config.engine === 'godot'
-                      ? 'Godot 4'
-                      : formatGenreLabel(config.genre)}
-                </span>
-              )}
               {overview?.changes.branch && (
                 <span className="badge-neutral mono">{overview.changes.branch}</span>
               )}

@@ -12,15 +12,37 @@ import {
   type AssetPipelineRecipeId,
 } from '../shared/labSetupPrompts.ts';
 import { slugifyProjectName } from '../shared/projectPresets.ts';
-import type { SystemCapabilities, TierOptionConfig } from '../shared/types.ts';
+import type { ProjectInfoPayload, SystemCapabilities, TierOptionConfig } from '../shared/types.ts';
 import { CORE_TABS, TOGGLEABLE_WORKSPACE_TABS, type StudioTabContext } from './registry.ts';
 
-type PipelineSection = 'workspace' | 'sourcing';
+type PipelineSection = 'workspace' | 'sourcing' | 'info';
 
 const SECTIONS: Array<{ id: PipelineSection; label: string }> = [
   { id: 'workspace', label: 'Studio & Agent' },
   { id: 'sourcing', label: 'Assets & Sourcing' },
+  { id: 'info', label: 'Project Info' },
 ];
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function formatRelativeTime(iso?: string | null): string {
+  if (!iso) return '';
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return '';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 45) return 'just now';
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+  const days = Math.floor(diffSec / 86400);
+  if (days < 14) return `${days}d ago`;
+  return new Date(ts).toLocaleDateString();
+}
 
 export const PipelineTab: React.FC<StudioTabContext> = ({
   config,
@@ -58,6 +80,29 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
   });
   const [scanningLocalLib, setScanningLocalLib] = useState(false);
   const [localLibMsg, setLocalLibMsg] = useState('');
+  const [projectInfo, setProjectInfo] = useState<ProjectInfoPayload | null>(null);
+  const [projectInfoLoading, setProjectInfoLoading] = useState(false);
+  const [projectInfoError, setProjectInfoError] = useState<string | null>(null);
+
+  const loadProjectInfo = async () => {
+    setProjectInfoLoading(true);
+    setProjectInfoError(null);
+    try {
+      const resp = await fetch('/api/project/info');
+      if (!resp.ok) throw new Error(await resp.text());
+      const data = (await resp.json()) as ProjectInfoPayload;
+      setProjectInfo(data);
+    } catch (err) {
+      setProjectInfoError(err instanceof Error ? err.message : 'Failed to load project info');
+    } finally {
+      setProjectInfoLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (section !== 'info') return;
+    void loadProjectInfo();
+  }, [section, config.gameDir]);
 
   useEffect(() => {
     fetch('/api/system/capabilities')
@@ -295,6 +340,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
           <button
             key={sec.id}
             type="button"
+            data-testid={`settings-section-${sec.id}`}
             className="ghost"
             onClick={() => setSection(sec.id)}
             style={{
@@ -704,121 +750,6 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
               </Disclosure>
             </div>
           </section>
-
-          {/* Project Verification & Smoke Check */}
-          <div
-            data-testid="settings-verify-card"
-            style={{
-              padding: '12px 14px',
-              borderRadius: 'var(--radius-md)',
-              background: 'var(--bg-panel)',
-              border: '1px solid var(--border-subtle)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
-            }}
-          >
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span className="section-heading">Project Verification &amp; Parity Audit</span>
-                  {ledgerApi.ledger.last_verify ? (
-                    <span
-                      className={`pill ${ledgerApi.ledger.last_verify.ok ? 'pill-approved' : 'pill-redo'}`}
-                      title={ledgerApi.ledger.last_verify.summary || ledgerApi.ledger.last_verify.command}
-                    >
-                      {ledgerApi.ledger.last_verify.ok
-                        ? 'Passed'
-                        : `Failed (exit ${ledgerApi.ledger.last_verify.exit_code})`}
-                    </span>
-                  ) : (
-                    <span className="badge-neutral">Not run</span>
-                  )}
-                </div>
-                <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>
-                  Runs <span className="mono">commands.verify</span> (or <span className="mono">commands.linter</span>) plus the World &amp; Asset parity check.
-                </span>
-              </div>
-              <button
-                type="button"
-                data-testid="settings-smoke-btn"
-                disabled={runningVerify}
-                onClick={async () => {
-                  setRunningVerify(true);
-                  try {
-                    await runAction('verify');
-                    await ledgerApi.refresh();
-                  } finally {
-                    setRunningVerify(false);
-                  }
-                }}
-                style={{ height: 28, padding: '0 10px', fontSize: 12, flexShrink: 0 }}
-              >
-                {runningVerify ? 'Running…' : 'Run verification check'}
-              </button>
-            </div>
-            {ledgerApi.ledger.last_verify?.summary && (
-              <div
-                className="mono"
-                style={{
-                  fontSize: 11,
-                  color: 'var(--text-secondary)',
-                  padding: '6px 8px',
-                  borderRadius: 'var(--radius-sm)',
-                  background: 'var(--bg-input)',
-                  border: '1px solid var(--border-subtle)',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-                title={ledgerApi.ledger.last_verify.summary}
-              >
-                {ledgerApi.ledger.last_verify.summary}
-              </div>
-            )}
-          </div>
-
-          {/* Project Paths & Environment */}
-          <div
-            style={{
-              padding: '8px 14px',
-              borderRadius: 'var(--radius-md)',
-              background: 'var(--bg-panel)',
-              border: '1px solid var(--border-subtle)',
-            }}
-          >
-            <Disclosure title="Project Paths & Environment" defaultOpen={false}>
-              <div
-                style={{
-                  paddingTop: 8,
-                  fontSize: 11.5,
-                  color: 'var(--text-secondary)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 5,
-                }}
-              >
-                <div>
-                  <strong style={{ color: 'var(--text-primary)' }}>Directory:</strong>{' '}
-                  <span className="mono">{config.gameDir || config.project}</span>
-                </div>
-                <div style={{ color: 'var(--text-muted)' }}>
-                  Assets: <span className="mono">{config.assetsDir}</span> · Data: <span className="mono">{config.dataDir}</span> (
-                  {config.dataFormat.toUpperCase()}) · Captures: <span className="mono">{config.capturesDir}</span>
-                </div>
-                {capabilities && (
-                  <div style={{ color: 'var(--text-muted)' }}>
-                    Node <span className="mono">{capabilities.nodeVersion}</span> · Scanner:{' '}
-                    <span className="mono">{capabilities.scannerMode}</span> ·{' '}
-                    <span className="mono">
-                      git:{capabilities.hasGit ? 'ok' : 'no'} · ffmpeg:
-                      {capabilities.hasFfmpeg ? 'ok' : 'no'}
-                    </span>
-                  </div>
-                )}
-              </div>
-            </Disclosure>
-          </div>
         </>
       )}
 
@@ -1175,6 +1106,669 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
             </pre>
           </section>
         </>
+      )}
+
+      {/* SECTION 2: PROJECT INFO */}
+      {section === 'info' && (
+        <div data-testid="settings-project-info-view" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          {/* Header */}
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              paddingBottom: 14,
+              borderBottom: '1px solid var(--border-subtle)',
+            }}
+          >
+            <div>
+              <h2 style={{ margin: 0, fontSize: 'var(--text-md)', fontWeight: 600, color: 'var(--text-primary)' }}>
+                {projectInfo?.stack.title || config.title}
+              </h2>
+              <div style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 2 }}>
+                Stack, codebase &amp; asset footprint, git repository status, and verification checks
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              {projectInfo?.updatedAt && (
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  Updated {formatRelativeTime(projectInfo.updatedAt)}
+                </span>
+              )}
+              <button
+                type="button"
+                data-testid="project-info-refresh-btn"
+                disabled={projectInfoLoading}
+                onClick={() => void loadProjectInfo()}
+                style={{ height: 28, padding: '0 10px', fontSize: 12 }}
+              >
+                {projectInfoLoading ? 'Refreshing…' : '↻ Refresh'}
+              </button>
+            </div>
+          </div>
+
+          {projectInfoError && (
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--status-redo-soft)',
+                border: '1px solid var(--status-redo-border)',
+                color: 'var(--status-redo)',
+                fontSize: 12,
+              }}
+            >
+              {projectInfoError}
+            </div>
+          )}
+
+          {projectInfoLoading && !projectInfo ? (
+            <div style={{ fontSize: 12.5, color: 'var(--text-muted)', padding: '12px 0' }}>
+              Inspecting project stack, footprint, and git status…
+            </div>
+          ) : projectInfo ? (
+            <>
+              {/* 1. Stack & Configuration */}
+              <section
+                data-testid="project-info-stack-card"
+                style={{
+                  padding: 16,
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-panel)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 12,
+                }}
+              >
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <span className="section-heading">Stack &amp; Configuration</span>
+                  {projectInfo.stack.frameworks.length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {projectInfo.stack.frameworks.map((fw) => (
+                        <span key={fw} className="badge-neutral">
+                          {fw}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                    gap: 10,
+                  }}
+                >
+                  {[
+                    {
+                      label: 'Engine / Stack',
+                      value: projectInfo.stack.engineLabel,
+                      sub: projectInfo.stack.engineVersion || projectInfo.stack.engine,
+                      monoSub: true,
+                    },
+                    {
+                      label: 'Genre',
+                      value: projectInfo.stack.genreLabel,
+                      sub: projectInfo.stack.project,
+                      monoSub: true,
+                    },
+                    {
+                      label: 'Data Format',
+                      value: projectInfo.stack.dataFormat,
+                      sub: `${projectInfo.footprint.dataFiles} files · ${projectInfo.footprint.scenes} scenes`,
+                      monoSub: false,
+                    },
+                    {
+                      label: 'Custom Tabs',
+                      value: String(projectInfo.footprint.customTabsCount),
+                      sub:
+                        projectInfo.footprint.customTabLabels.length > 0
+                          ? projectInfo.footprint.customTabLabels.join(', ')
+                          : 'None yet',
+                      monoSub: false,
+                    },
+                  ].map((tile) => (
+                    <div
+                      key={tile.label}
+                      style={{
+                        padding: '10px 12px',
+                        borderRadius: 'var(--radius-sm)',
+                        background: 'var(--bg-elevated)',
+                        boxShadow: 'var(--shadow-card)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 3,
+                        minWidth: 0,
+                      }}
+                    >
+                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{tile.label}</span>
+                      <span
+                        className="num"
+                        style={{
+                          fontSize: 13,
+                          fontWeight: 600,
+                          color: 'var(--text-primary)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {tile.value}
+                      </span>
+                      <span
+                        className={tile.monoSub ? 'mono' : ''}
+                        title={tile.sub}
+                        style={{
+                          fontSize: 10.5,
+                          color: 'var(--text-tertiary)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {tile.sub}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                {projectInfo.stack.commands.length > 0 && (
+                  <div
+                    style={{
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid var(--border-subtle)',
+                      background: 'var(--bg-input)',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    {projectInfo.stack.commands.map((cmd, idx) => (
+                      <div
+                        key={cmd.id}
+                        style={{
+                          padding: '6px 10px',
+                          borderTop: idx > 0 ? '1px solid var(--border-subtle)' : 'none',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 12,
+                          fontSize: 11.5,
+                        }}
+                      >
+                        <span className="mono" style={{ color: 'var(--text-tertiary)', flexShrink: 0 }}>
+                          commands.{cmd.id}
+                        </span>
+                        <span
+                          className="mono"
+                          title={cmd.command}
+                          style={{
+                            color: 'var(--text-primary)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {cmd.command}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              {/* 2. Project Footprint */}
+              <section
+                data-testid="project-info-footprint-card"
+                style={{
+                  padding: 16,
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-panel)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 12,
+                }}
+              >
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <span className="section-heading">Project Footprint</span>
+                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    {projectInfo.footprint.sourceTruncated
+                      ? 'Capped at 2,500 source files (excludes vendor/build dirs)'
+                      : 'Excludes node_modules, build outputs & .git'}
+                  </span>
+                </div>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                    gap: 10,
+                  }}
+                >
+                  <div
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-elevated)',
+                      boxShadow: 'var(--shadow-card)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 3,
+                    }}
+                  >
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Source Code</span>
+                    <span className="num" style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
+                      {projectInfo.footprint.sourceLines.toLocaleString()}{' '}
+                      <span style={{ fontSize: 11.5, fontWeight: 400, color: 'var(--text-tertiary)' }}>LOC</span>
+                    </span>
+                    <span className="mono" style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
+                      {projectInfo.footprint.sourceFiles.toLocaleString()} files · {formatBytes(projectInfo.footprint.sourceBytes)}
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-elevated)',
+                      boxShadow: 'var(--shadow-card)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 3,
+                    }}
+                  >
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Assets on Disk</span>
+                    <span className="num" style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
+                      {formatBytes(projectInfo.footprint.assets.totalBytes)}
+                    </span>
+                    <span className="num" style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
+                      {projectInfo.footprint.assets.total.toLocaleString()} files (
+                      {projectInfo.footprint.assets.total > 0
+                        ? `${Math.round((projectInfo.footprint.assets.approved / projectInfo.footprint.assets.total) * 100)}%`
+                        : '0%'}{' '}
+                      approved)
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-elevated)',
+                      boxShadow: 'var(--shadow-card)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 3,
+                    }}
+                  >
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Playtest Captures</span>
+                    <span className="num" style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
+                      {formatBytes(projectInfo.footprint.capturesBytes)}
+                    </span>
+                    <span className="num" style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
+                      {projectInfo.footprint.capturesCount}{' '}
+                      {projectInfo.footprint.capturesCount === 1 ? 'capture' : 'captures'}
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-elevated)',
+                      boxShadow: 'var(--shadow-card)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 3,
+                    }}
+                  >
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Declarative Data</span>
+                    <span className="num" style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
+                      {projectInfo.footprint.dataFiles}{' '}
+                      <span style={{ fontSize: 11.5, fontWeight: 400, color: 'var(--text-tertiary)' }}>files</span>
+                    </span>
+                    <span className="num" style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
+                      {projectInfo.footprint.scenes} authored {projectInfo.footprint.scenes === 1 ? 'scene' : 'scenes'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Language & Asset Modality Breakdown */}
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                    gap: 14,
+                  }}
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                      Source by language
+                    </span>
+                    <div
+                      style={{
+                        borderRadius: 'var(--radius-sm)',
+                        border: '1px solid var(--border-subtle)',
+                        background: 'var(--bg-elevated)',
+                        padding: '2px 10px',
+                      }}
+                    >
+                      {projectInfo.footprint.languages.length === 0 ? (
+                        <div style={{ padding: '8px 0', fontSize: 11.5, color: 'var(--text-muted)' }}>
+                          No recognized source files found
+                        </div>
+                      ) : (
+                        projectInfo.footprint.languages.slice(0, 6).map((lang, idx) => (
+                          <div
+                            key={lang.language}
+                            style={{
+                              padding: '7px 0',
+                              borderTop: idx > 0 ? '1px solid var(--border-subtle)' : 'none',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 8,
+                              fontSize: 12,
+                            }}
+                          >
+                            <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{lang.language}</span>
+                            <span className="mono" style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
+                              {lang.files} files · {lang.lines.toLocaleString()} LOC · {formatBytes(lang.bytes)}
+                            </span>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                      Assets by modality
+                    </span>
+                    <div
+                      style={{
+                        borderRadius: 'var(--radius-sm)',
+                        border: '1px solid var(--border-subtle)',
+                        background: 'var(--bg-elevated)',
+                        padding: '2px 10px',
+                      }}
+                    >
+                      {(
+                        [
+                          ['model', '3D Models'],
+                          ['visual', '2D Visuals'],
+                          ['audio', 'Audio'],
+                        ] as const
+                      ).map(([mod, label], idx) => {
+                        const stat = projectInfo.footprint.assets.byModality[mod];
+                        return (
+                          <div
+                            key={mod}
+                            style={{
+                              padding: '7px 0',
+                              borderTop: idx > 0 ? '1px solid var(--border-subtle)' : 'none',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 8,
+                              fontSize: 12,
+                            }}
+                          >
+                            <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{label}</span>
+                            <span className="mono" style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
+                              {stat.count.toLocaleString()} files · {formatBytes(stat.bytes)}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              {/* 3. Git Repository */}
+              <section
+                data-testid="project-info-git-card"
+                style={{
+                  padding: 16,
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-panel)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                    <span className="section-heading">Git Repository</span>
+                    {projectInfo.git.isGitRepo ? (
+                      <>
+                        {projectInfo.git.branch && (
+                          <span className="badge-neutral mono">{projectInfo.git.branch}</span>
+                        )}
+                        <span className={`pill ${projectInfo.git.dirtyCount === 0 ? 'pill-approved' : 'pill-edit'} num`}>
+                          {projectInfo.git.dirtyCount === 0
+                            ? 'Clean tree'
+                            : `${projectInfo.git.dirtyCount} modified`}
+                        </span>
+                        {typeof projectInfo.git.ahead === 'number' && projectInfo.git.ahead > 0 && (
+                          <span className="badge-neutral mono">↑{projectInfo.git.ahead} ahead</span>
+                        )}
+                        {typeof projectInfo.git.behind === 'number' && projectInfo.git.behind > 0 && (
+                          <span className="badge-neutral mono">↓{projectInfo.git.behind} behind</span>
+                        )}
+                      </>
+                    ) : (
+                      <span className="badge-neutral">Not initialized</span>
+                    )}
+                  </div>
+                  {projectInfo.git.isGitRepo && projectInfo.git.commitCount !== null && (
+                    <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      {projectInfo.git.commitCount.toLocaleString()} commits
+                    </span>
+                  )}
+                </div>
+
+                {!projectInfo.git.isGitRepo ? (
+                  <div style={{ fontSize: 12, color: 'var(--text-tertiary)', lineHeight: 1.5 }}>
+                    This directory is not currently a Git repository. Initialize Git to track changed files by
+                    workspace, commit history, and commit links on Review &amp; Notes.
+                  </div>
+                ) : (
+                  <>
+                    {projectInfo.git.remoteUrl && (
+                      <div
+                        style={{
+                          padding: '6px 10px',
+                          borderRadius: 'var(--radius-sm)',
+                          border: '1px solid var(--border-subtle)',
+                          background: 'var(--bg-input)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          fontSize: 11.5,
+                        }}
+                      >
+                        <span style={{ color: 'var(--text-muted)', flexShrink: 0 }}>origin</span>
+                        <span
+                          className="mono"
+                          title={projectInfo.git.remoteUrl}
+                          style={{
+                            color: 'var(--text-secondary)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {projectInfo.git.remoteUrl}
+                        </span>
+                      </div>
+                    )}
+                    {projectInfo.git.recentCommits.length > 0 && (
+                      <div
+                        style={{
+                          borderRadius: 'var(--radius-sm)',
+                          border: '1px solid var(--border-subtle)',
+                          background: 'var(--bg-elevated)',
+                          padding: '2px 10px',
+                        }}
+                      >
+                        {projectInfo.git.recentCommits.slice(0, 6).map((c, idx) => (
+                          <div
+                            key={c.sha}
+                            style={{
+                              padding: '7px 0',
+                              borderTop: idx > 0 ? '1px solid var(--border-subtle)' : 'none',
+                              display: 'flex',
+                              alignItems: 'baseline',
+                              justifyContent: 'space-between',
+                              gap: 12,
+                              fontSize: 12,
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0, flex: 1 }}>
+                              <span className="mono" style={{ color: 'var(--text-muted)', flexShrink: 0 }}>
+                                {c.shortSha}
+                              </span>
+                              <span
+                                style={{
+                                  color: 'var(--text-primary)',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {c.subject}
+                              </span>
+                            </div>
+                            <span style={{ fontSize: 11, color: 'var(--text-muted)', flexShrink: 0 }}>
+                              {c.author}, {formatRelativeTime(c.at)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
+            </>
+          ) : null}
+
+          {/* 4. Verification, Paths & Toolchains */}
+          <section
+            data-testid="settings-verify-card"
+            style={{
+              padding: 16,
+              borderRadius: 'var(--radius-md)',
+              background: 'var(--bg-panel)',
+              border: '1px solid var(--border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span className="section-heading">Verification &amp; Parity Audit</span>
+                  {ledgerApi.ledger.last_verify ? (
+                    <span
+                      className={`pill ${ledgerApi.ledger.last_verify.ok ? 'pill-approved' : 'pill-redo'}`}
+                      title={ledgerApi.ledger.last_verify.summary || ledgerApi.ledger.last_verify.command}
+                    >
+                      {ledgerApi.ledger.last_verify.ok
+                        ? `Passed${ledgerApi.ledger.last_verify.ran_at ? ` · ${formatRelativeTime(ledgerApi.ledger.last_verify.ran_at)}` : ''}`
+                        : `Failed (exit ${ledgerApi.ledger.last_verify.exit_code})`}
+                    </span>
+                  ) : (
+                    <span className="badge-neutral">Not run</span>
+                  )}
+                </div>
+                <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>
+                  Runs <span className="mono">commands.verify</span> (or <span className="mono">commands.linter</span>) plus the World &amp; Asset parity check.
+                </span>
+              </div>
+              <button
+                type="button"
+                data-testid="settings-smoke-btn"
+                disabled={runningVerify}
+                onClick={async () => {
+                  setRunningVerify(true);
+                  try {
+                    await runAction('verify');
+                    await ledgerApi.refresh();
+                  } finally {
+                    setRunningVerify(false);
+                  }
+                }}
+                style={{ height: 28, padding: '0 10px', fontSize: 12, flexShrink: 0 }}
+              >
+                {runningVerify ? 'Running…' : 'Run verification check'}
+              </button>
+            </div>
+            {ledgerApi.ledger.last_verify?.summary && (
+              <div
+                className="mono"
+                style={{
+                  fontSize: 11,
+                  color: 'var(--text-secondary)',
+                  padding: '6px 8px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--bg-input)',
+                  border: '1px solid var(--border-subtle)',
+                  lineHeight: 1.45,
+                  wordBreak: 'break-word',
+                }}
+                title={ledgerApi.ledger.last_verify.summary}
+              >
+                {ledgerApi.ledger.last_verify.summary}
+              </div>
+            )}
+
+            <div
+              style={{
+                paddingTop: 10,
+                marginTop: 2,
+                borderTop: '1px solid var(--border-subtle)',
+                fontSize: 11.5,
+                color: 'var(--text-secondary)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 5,
+              }}
+            >
+              <span className="section-heading" style={{ marginBottom: 2 }}>
+                Paths &amp; Toolchains
+              </span>
+              <div>
+                <strong style={{ color: 'var(--text-primary)' }}>Directory:</strong>{' '}
+                <span className="mono">{projectInfo?.paths.gameDir || config.gameDir || config.project}</span>
+              </div>
+              <div style={{ color: 'var(--text-tertiary)' }}>
+                Assets: <span className="mono">{config.assetsDir}</span> · Data:{' '}
+                <span className="mono">{config.dataDir}</span> ({config.dataFormat.toUpperCase()}) · Captures:{' '}
+                <span className="mono">{config.capturesDir}</span>
+                {projectInfo?.paths.localLibraryPath && (
+                  <>
+                    {' '}
+                    · Local library: <span className="mono">{projectInfo.paths.localLibraryPath}</span>
+                  </>
+                )}
+              </div>
+              {capabilities && (
+                <div className="mono" style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
+                  Node {capabilities.nodeVersion} · Scanner: {capabilities.scannerMode} · git:{' '}
+                  {capabilities.hasGit ? 'ok' : 'no'} · ffmpeg: {capabilities.hasFfmpeg ? 'ok' : 'no'}
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
       )}
       </div>
     </div>

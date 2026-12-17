@@ -1756,6 +1756,67 @@ export interface ProjectOverviewPayload {
   updatedAt: string;
 }
 
+export interface ProjectLanguageStat {
+  language: string;
+  files: number;
+  lines: number;
+  bytes: number;
+}
+
+export interface ProjectInfoPayload {
+  stack: {
+    title: string;
+    project: string;
+    engine: string;
+    engineLabel: string;
+    engineVersion?: string;
+    genre: string;
+    genreLabel: string;
+    dataFormat: string;
+    frameworks: string[];
+    commands: Array<{ id: string; command: string }>;
+  };
+  footprint: {
+    sourceFiles: number;
+    sourceLines: number;
+    sourceBytes: number;
+    sourceTruncated: boolean;
+    languages: ProjectLanguageStat[];
+    assets: {
+      total: number;
+      approved: number;
+      totalBytes: number;
+      byModality: Record<'visual' | 'audio' | 'model', { count: number; bytes: number }>;
+    };
+    dataFiles: number;
+    scenes: number;
+    capturesCount: number;
+    capturesBytes: number;
+    customTabsCount: number;
+    customTabLabels: string[];
+  };
+  git: {
+    isGitRepo: boolean;
+    branch: string;
+    remoteUrl: string | null;
+    commitCount: number | null;
+    dirtyCount: number;
+    diffStat: string;
+    ahead: number | null;
+    behind: number | null;
+    recentCommits: OverviewCommitSummary[];
+  };
+  paths: {
+    gameDir: string;
+    assetsDir: string;
+    dataDir: string;
+    capturesDir: string;
+    ledgerPath: string;
+    localLibraryPath?: string;
+  };
+  updatedAt: string;
+}
+
 export interface TabNavigationTarget {
   tabId: string;
   key: string;
