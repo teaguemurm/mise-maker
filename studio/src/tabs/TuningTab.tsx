@@ -1215,7 +1215,8 @@ export const TuningTab: React.FC<StudioTabContext> = ({
                 className={viewMode === 'raw' ? 'active' : 'ghost'}
                 onClick={() => {
                   if (doc.format === 'json' && draftData !== null) {
-                    setDraftRaw(JSON.stringify(draftData, null, 2) + '\n');
+                    const formChanged = JSON.stringify(draftData) !== JSON.stringify(doc.data);
+                    setDraftRaw(formChanged ? JSON.stringify(draftData, null, 2) + '\n' : doc.rawText);
                   }
                   setViewMode('raw');
                 }}

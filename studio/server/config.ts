@@ -41,15 +41,7 @@ export function getAssetCacheRoot(): string {
   if (process.env.MISE_MAKER_CACHE) {
     return path.resolve(process.env.MISE_MAKER_CACHE.replace(/^~(?=\/|$)/, os.homedir()));
   }
-  if (process.env.DUNGEON_ASSET_CACHE) {
-    return path.resolve(process.env.DUNGEON_ASSET_CACHE.replace(/^~(?=\/|$)/, os.homedir()));
-  }
-  const modern = path.join(os.homedir(), '.cache', 'mise-maker');
-  const legacy = path.join(os.homedir(), '.cache', 'dungeon-assets');
-  if (!fs.existsSync(path.join(modern, 'projects.json')) && fs.existsSync(path.join(legacy, 'projects.json'))) {
-    return legacy;
-  }
-  return modern;
+  return path.join(os.homedir(), '.cache', 'mise-maker');
 }
 
 export function getProjectsRegistryPath(): string {
@@ -305,14 +297,6 @@ export function tryResolveGameDir(
   return null;
 }
 
-export function resolveGameDir(argv: string[] = process.argv.slice(2)): string {
-  const resolved = tryResolveGameDir(argv);
-  if (resolved) return resolved;
-  throw new Error(
-    'No game directory specified. Pass --game-dir <path> or set STUDIO_GAME_DIR=<path>.'
-  );
-}
-
 export const CORE_TAB_IDS = ['assets', 'tuning', 'captures', 'performance', 'pipeline'] as const;
 export const OPTIONAL_LAB_TAB_IDS = ['design', 'balance', 'simulations', 'narrative', 'sprites', 'levels', 'combat'] as const;
 const CORE_TAB_SET = new Set<string>(CORE_TAB_IDS);
@@ -532,10 +516,4 @@ export function tryLoadStudioContext(argv: string[] = process.argv.slice(2)): Re
   } catch {
     return null;
   }
-}
-
-export function loadStudioContext(argv: string[] = process.argv.slice(2)): ResolvedStudioContext {
-  const gameDir = resolveGameDir(argv);
-  const apiPort = getApiPort(argv);
-  return loadStudioContextForDir(gameDir, apiPort);
 }

@@ -348,11 +348,9 @@ export function createDefaultProjectRequest(
     sourcing: {
       allow_local_library: false,
       local_library_path: '',
-      allow_drive_reuse: false,
       allow_open_source: true,
       allow_paid_packs: false,
       allow_ai_generation: false,
-      sync_to_drive: false,
     },
     defaultVisualTier: 'tier0-opensource',
     defaultAudioTier: 'tier0-opensource',
@@ -465,8 +463,6 @@ export function buildKickoffPrompt(
 
   const effectiveTabs = req.tabs?.length ? req.tabs : getDefaultTabsForEngine(req.engine);
   const allSchemaLabs = ['balance', 'simulations', 'narrative', 'sprites', 'combat'];
-  const allOptionalTabs = ['design', ...allSchemaLabs];
-  const activeOptionalTabs = allOptionalTabs.filter((t) => effectiveTabs.includes(t));
   const disabledOptionalTabs = allSchemaLabs.filter((t) => !effectiveTabs.includes(t));
 
   const activeLabContracts: string[] = [];

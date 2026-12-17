@@ -12,7 +12,6 @@ import type {
   ProvenanceEntry,
   ReplaceAssetPayload,
   ReplaceAssetResponse,
-  ReviewLedger,
   UndoReplaceAssetResponse,
 } from '../src/shared/types.ts';
 import { resolveContainedPath } from './security.ts';

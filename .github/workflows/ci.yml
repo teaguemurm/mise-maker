@@ -11,8 +11,12 @@ concurrency:
 
 jobs:
   verify:
-    name: Core Tests, Docs Sync & Build
-    runs-on: ubuntu-latest
+    name: Core Tests, Docs Sync & Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -41,8 +45,62 @@ jobs:
       - name: Run unit, MCP, anti-drift & sidecar E2E tests
         run: npm test
 
-      - name: Typecheck
-        run: npm run typecheck
+      - name: Typecheck Studio & Node examples
+        run: |
+          npm run typecheck
+          npm --prefix examples/cinder-hop run typecheck
+          npm --prefix examples/ashenvale-chronicles run typecheck
+          npm --prefix examples/sunstone-keep run typecheck
 
       - name: Production UI build
         run: npm run build
+
+  e2e:
+    name: Playwright Browser E2E (Chromium)
+    runs-on: ubuntu-latest
+    needs: [verify]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: studio/package-lock.json
+
+      - name: Install studio dependencies & Chromium
+        run: |
+          npm --prefix studio ci
+          npx --prefix studio playwright install --with-deps chromium
+
+      - name: Run Playwright E2E suite
+        run: npm run test:e2e
+
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: studio/playwright-report/
+          retention-days: 7
+
+  site:
+    name: VitePress Docs Site Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: site/package-lock.json
+
+      - name: Install site dependencies & build
+        run: |
+          npm --prefix site ci
+          npm run site:build

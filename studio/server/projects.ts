@@ -1297,11 +1297,9 @@ function buildPipelineConfigFromRequest(req: CreateProjectRequest): PipelineConf
   // Starter asset folders/.zips provided during creation are copied into the game folder — never stored as a live external link
   cfg.sourcing.local_library_path = '';
   cfg.sourcing.allow_local_library = false;
-  cfg.sourcing.allow_drive_reuse = false;
   cfg.sourcing.allow_open_source = strictOnly ? false : Boolean(req.sourcing.allow_open_source);
   cfg.sourcing.allow_paid_packs = strictOnly ? false : Boolean(req.sourcing.allow_paid_packs);
   cfg.sourcing.allow_ai_generation = strictOnly ? false : Boolean(req.sourcing.allow_ai_generation);
-  cfg.sourcing.sync_to_drive = false;
 
   const fallbackTier = cfg.sourcing.allow_open_source ? 'tier0-opensource' : '';
   cfg.visual.default_tier = strictOnly
@@ -1363,7 +1361,6 @@ function buildStudioConfigFromRequest(
   slug: string
 ): Omit<StudioConfig, 'gameDir' | 'bevyRemoteUrl'> & { bevyRemoteUrl?: string } {
   const engine = ENGINE_PRESETS[req.engine] || ENGINE_PRESETS.custom;
-  const tabs = normalizeTabsList(req.tabs);
 
   const commands: NonNullable<StudioConfig['commands']> = {};
   if (engine.playCmd) commands.play = [...engine.playCmd];

@@ -219,7 +219,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
     });
   };
 
-  const toggleSource = (key: 'allow_local_library' | 'allow_drive_reuse' | 'allow_open_source' | 'allow_paid_packs' | 'allow_ai_generation' | 'sync_to_drive') => {
+  const toggleSource = (key: 'allow_local_library' | 'allow_open_source' | 'allow_paid_packs' | 'allow_ai_generation') => {
     setForm((prev) => ({
       ...prev,
       sourcing: {

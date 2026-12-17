@@ -94,7 +94,6 @@ import {
 } from './perf.ts';
 import {
   listAllTuningFiles,
-  listCaptures,
   listDataFiles,
   readSchemaFile,
   readTuningFile,

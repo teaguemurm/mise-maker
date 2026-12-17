@@ -92,8 +92,9 @@ On a fresh checkout with no projects yet, Mise Maker boots cleanly into the **We
 | ![World and Scene 3D editor in Sunstone Keep](docs/images/world-3d-scene.png) | ![Assets tab audio waveform and pitch-shift stress-tester](docs/images/assets-audio-triage.png) |
 | *Move, rotate, scale, and tweak placed objects directly without calling an LLM — with live sync back to the running game.* | *Pure-Node 2D, 3D `.glb`, and Web Audio triage with pitch-shift stress-testing, SHA-256 re-review, and provenance tracking.* |
 
-- **7 Core Workspaces (Default for Every New Project):**
+- **8 Core Workspaces (Default for Every New Project):**
   - **Home (`0`):** Project dailies feed, Human Quality Gate overview, recent agent activity, and git changed files mapped back to workspaces.
+  - **Review & Notes (`Q`):** Full-page unified director triage desk (Ready to verify & Open for agent), persistent human notes, agent delivery log, inline verification capture previews, and opt-in playtest toggle.
   - **Assets (`1`):** Pure-Node 2D, interactive 3D (`.glb`/glTF turntable), and Web Audio triage queue with SHA-256 automatic `re-review`, staging seed promotion, pitch stress-tester, and alpha/tile-seam checks.
   - **Tuning (`2`):** Schema-agnostic editor for JSON, RON (via `data_codec`), TOML, and YAML files under `data/` with smart `dataFields` widgets.
   - **World & Scene:** Direct 2D & 3D scene editor for moving, rotating, scaling, duplicating, deleting, and tweaking basic properties of placed objects (with Undo/Redo, non-destructive JSON/RON save, optional live preview sync to the running game window, and spatial review pins).
@@ -109,7 +110,7 @@ On a fresh checkout with no projects yet, Mise Maker boots cleanly into the **We
 ---
 
 ## Repository Boundary
-- **`mise-maker` (this repo):** 100% Node.js web studio UI (`studio/`), local API sidecar + bundled MCP server (`studio/server/`), single-source capability registry (`studio/src/shared/capabilities.ts`), harness-agnostic agent guides (`docs/agent/`, including `STACK_UNITY.md`), and five demo/test micro-games (`examples/`).
+- **`mise-maker` (this repo):** 100% Node.js web studio UI (`studio/`), local API sidecar + bundled MCP server (`studio/server/`), single-source capability registry (`studio/src/shared/capabilities.ts`), harness-agnostic agent guides (`docs/agent/`, including `STACK_UNITY.md`), and six demo/test micro-games (`examples/`).
 - **Any Game Repo (`<game-dir>/`):** Pure game code, declarative `data/`, `assets/`, `studio.config.json`, `pipeline.config.json`, `AGENTS.md` / `CLAUDE.md`, `docs/GAME_DESIGN.md`, `docs/review_ledger.json`, `docs/captures/`, `docs/perf/`, `docs/simulations/`, and per-game custom tabs in `.mise-maker/tabs/*.tsx`.
 
 ---

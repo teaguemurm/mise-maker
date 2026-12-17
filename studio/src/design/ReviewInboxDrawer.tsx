@@ -202,8 +202,6 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
   onJumpToTab,
   onNavigate,
   onOpenFullReview,
-  onRunAction,
-  runningAction,
 }) => {
   const [copied, setCopied] = useState(false);
   const [busyUid, setBusyUid] = useState<string | null>(null);

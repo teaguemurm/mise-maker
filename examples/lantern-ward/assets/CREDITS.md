@@ -3,12 +3,12 @@
 Generated automatically from `assets/provenance.json`.
 
 ## Lantern Ward Hero Art (Pixelized)
-- **Author:** Mise Maker Generator + pixelize.py
+- **Author:** Mise Maker Generator Pipeline (64x64 Pixel Finish)
 - **License:** `Generated-In-House`
 - **Assets (2):** `portraits/mara_innkeeper.png`, `portraits/relic_lantern.png`
 
 ## Lantern Ward Procedural Ambience
-- **Author:** FFmpeg DSP + gen_audio.py finish (ambience loop)
+- **Author:** FFmpeg Audio DSP Finish (ambience loop)
 - **License:** `Generated-In-House`
 - **Assets (1):** `audio/crypt_ambience.wav`
 

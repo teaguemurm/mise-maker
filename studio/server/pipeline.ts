@@ -14,12 +14,10 @@ export const DEFAULT_PIPELINE_CONFIG: PipelineConfig = {
   sourcing: {
     allow_local_library: false,
     local_library_path: '',
-    allow_drive_reuse: false,
     allow_open_source: true,
     allow_paid_packs: false,
     allow_ai_generation: false,
     auto_generate_credits: true,
-    sync_to_drive: false,
     preferred_licenses: ['CC0-1.0', 'MIT', 'Apache-2.0', 'CC-BY-4.0', 'Commercial'],
   },
   visual: {

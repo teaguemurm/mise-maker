@@ -432,8 +432,18 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                         }}
                       >
                         <div style={{ minWidth: 0, flex: '1 1 280px', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-                            <span className="mono" style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-primary)' }}>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                            <span
+                              className="mono"
+                              style={{
+                                fontSize: 12,
+                                fontWeight: 600,
+                                color: 'var(--text-primary)',
+                                overflowWrap: 'anywhere',
+                                wordBreak: 'break-word',
+                                maxWidth: '100%',
+                              }}
+                            >
                               {item.title}
                             </span>
                             <span className="badge-neutral">{item.sectionLabel}</span>

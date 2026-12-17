@@ -791,7 +791,7 @@ export interface TierOptionConfig {
   value: string;
   label: string;
   enabled: boolean;
-  kind: 'source_local' | 'source_drive' | 'source_open' | 'source_paid' | 'ai_gen' | 'finish' | 'procedural' | 'manual';
+  kind: 'source_local' | 'source_open' | 'source_paid' | 'ai_gen' | 'finish' | 'procedural' | 'manual';
 }
 
 export interface PipelineConfig {
@@ -799,12 +799,10 @@ export interface PipelineConfig {
   sourcing: {
     allow_local_library?: boolean;
     local_library_path?: string;
-    allow_drive_reuse: boolean;
     allow_open_source: boolean;
     allow_paid_packs: boolean;
     allow_ai_generation: boolean;
     auto_generate_credits: boolean;
-    sync_to_drive: boolean;
     preferred_licenses: string[];
   };
   visual: {
@@ -1134,11 +1132,9 @@ export interface CreateProjectRequest {
   sourcing: {
     allow_local_library?: boolean;
     local_library_path?: string;
-    allow_drive_reuse: boolean;
     allow_open_source: boolean;
     allow_paid_packs: boolean;
     allow_ai_generation: boolean;
-    sync_to_drive: boolean;
   };
   defaultVisualTier: string;
   defaultAudioTier: string;

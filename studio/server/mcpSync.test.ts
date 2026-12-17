@@ -116,4 +116,5 @@ test('anti-drift: docs/agent/*.md includes core & flagship stack blueprints for 
   assert.ok(docs.includes('STACK_THREE.md'), 'Expected docs/agent/STACK_THREE.md');
   assert.ok(docs.includes('STACK_MONOGAME.md'), 'Expected docs/agent/STACK_MONOGAME.md');
   assert.ok(docs.includes('STACK_BEVY.md'), 'Expected docs/agent/STACK_BEVY.md');
+  assert.ok(docs.includes('STACK_UNITY.md'), 'Expected docs/agent/STACK_UNITY.md');
 });

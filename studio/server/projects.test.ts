@@ -80,7 +80,7 @@ describe('projectPresets', () => {
 
 describe('projects server module', () => {
   it('scaffolds a JSON strategy game with custom sourcing and rejects duplicates with 409', async () => {
-    const root = makeTempDir('dc-proj-test-');
+    const root = makeTempDir('mise-maker-proj-test-');
     const regPath = path.join(root, 'projects.json');
     try {
       const req = createDefaultProjectRequest(root);
@@ -92,7 +92,6 @@ describe('projects server module', () => {
       req.engine = 'web';
       req.dataFormat = 'json';
       req.sourcing.allow_ai_generation = false;
-      req.sourcing.allow_drive_reuse = true;
       req.sourcing.allow_open_source = true;
       req.visualStyle = 'stylized-2d';
       req.initGit = false;
@@ -358,7 +357,7 @@ describe('projects server module', () => {
   });
 
   it('scaffolds flagship TS + Phaser project with AGENTS.md, CLAUDE.md, copied starter assets, and harness-agnostic prompt', async () => {
-    const root = makeTempDir('dc-phaser-test-');
+    const root = makeTempDir('mise-maker-phaser-test-');
     const regPath = path.join(root, 'projects.json');
     const libDir = path.join(root, 'my-asset-packs');
     fs.mkdirSync(path.join(libDir, 'sprites'), { recursive: true });
@@ -368,7 +367,6 @@ describe('projects server module', () => {
     try {
       const req = createDefaultProjectRequest(root);
       assert.equal(req.engine, 'phaser');
-      assert.equal(req.sourcing.allow_drive_reuse, false);
       assert.equal(req.sourcing.allow_ai_generation, false);
       assert.equal(req.sourcing.allow_local_library, false);
 

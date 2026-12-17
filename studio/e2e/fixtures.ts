@@ -46,7 +46,7 @@ const SKIP_EXAMPLE_COPY_DIRS = new Set(['node_modules', 'dist', 'bin', 'obj', 'O
 export function cloneExampleToTemp(
   slug: 'ashenvale-chronicles' | 'cinder-hop' | 'driftline' | 'hexbound' | 'lantern-ward' | 'sunstone-keep'
 ): TempProjectHandle {
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `dc-pw-${slug}-`));
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `mise-maker-pw-${slug}-`));
   const gameDir = path.join(tmpRoot, slug);
   const srcDir = path.join(TOOL_ROOT, 'examples', slug);
   fs.cpSync(srcDir, gameDir, {

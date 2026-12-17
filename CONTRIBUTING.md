@@ -1,6 +1,6 @@
 # Contributing to Mise Maker
 
-Thank you for your interest in contributing to **Mise Maker**! This repository contains the reusable, game-agnostic local Studio UI, sidecar API, bundled MCP server, and five reference micro-games under `examples/`.
+Thank you for your interest in contributing to **Mise Maker**! This repository contains the reusable, game-agnostic local Studio UI, sidecar API, bundled MCP server, and six reference micro-games under `examples/`.
 
 ---
 

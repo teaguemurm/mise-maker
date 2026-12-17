@@ -471,7 +471,7 @@ function collectGitAssetChanges(ctx: ResolvedStudioContext): Map<string, AssetGi
 }
 
 /**
- * Pure-Node fallback asset scanner matching tools/asset_review.py scan-json semantics:
+ * Pure-Node asset scanner for Mise Maker's Asset Review Gate:
  * - Walks ctx.assetsDir for visual/audio/model assets
  * - Computes SHA-256 and preserves verdicts / flips changed files to `re-review` with `previous_notes`
  * - Detects uncommitted/untracked git changes (`git_changed` / `git_status`) and preserves `group`

@@ -11,7 +11,6 @@ import {
   manageAssetGroups,
   promoteAssetOption,
   proposeAssetOptions,
-  readLedgerSync,
   updateAssetVerdict,
 } from './ledger.ts';
 import { readAssetFileMeta, readWavMetadata, scanAssetsNode, scanLocalAssetLibrary } from './nodeAssetScanner.ts';

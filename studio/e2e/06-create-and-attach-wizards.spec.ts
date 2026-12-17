@@ -8,7 +8,7 @@ test.describe('Create New Game & Attach Existing Project Wizards', () => {
   test('creates a new Phaser project with MCP docs and attaches an existing folder non-destructively', async ({
     page,
   }) => {
-    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-pw-wizards-'));
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-maker-pw-wizards-'));
     const newParentDir = path.join(tmpRoot, 'new-games');
     const existingDir = path.join(tmpRoot, 'legacy-game');
     fs.mkdirSync(newParentDir, { recursive: true });

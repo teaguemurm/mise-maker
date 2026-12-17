@@ -20,7 +20,6 @@ import { resolveSafeFile } from './files.ts';
 import { type LedgerStateCache, readLedgerSync, removeCaptureReview, writeLedgerAtomic } from './ledger.ts';
 import { resolveContainedPath } from './security.ts';
 
-const IMAGE_EXT_RE = /\.(png|jpg|jpeg|webp)$/i;
 const VIDEO_EXT_RE = /\.(mp4|webm|mov)$/i;
 const CAPTURE_MEDIA_EXT_RE = /\.(png|jpg|jpeg|webp|mp4|webm|mov)$/i;
 const MAX_CROP_BYTES = 10 * 1024 * 1024; // 10 MB

@@ -5,8 +5,8 @@ import {
   switchSidecarProject,
 } from './fixtures.ts';
 
-test.describe('Welcome Launcher & 3-Demo Full Tab Smoke Sweep', () => {
-  test('boots into Welcome Launcher and sweeps every active tab across all 3 bundled demos with zero errors', async ({
+test.describe('Welcome Launcher & 6-Demo Full Tab Smoke Sweep', () => {
+  test('boots into Welcome Launcher and sweeps every active tab across all 6 bundled demos with zero errors', async ({
     page,
   }) => {
     const watcher = attachErrorWatchers(page);
@@ -65,28 +65,32 @@ test.describe('Welcome Launcher & 3-Demo Full Tab Smoke Sweep', () => {
     await expect(page.getByTestId('welcome-demo-stack-driftline')).toHaveText('Unity (C#)');
 
     const demos: Array<{
-      slug: 'cinder-hop' | 'hexbound' | 'lantern-ward' | 'sunstone-keep' | 'driftline';
+      slug: 'cinder-hop' | 'ashenvale-chronicles' | 'hexbound' | 'lantern-ward' | 'sunstone-keep' | 'driftline';
       expectedTabs: string[];
     }> = [
       {
         slug: 'cinder-hop',
-        expectedTabs: ['home', 'assets', 'tuning', 'sprites', 'levels', 'combat', 'captures', 'performance', 'pipeline'],
+        expectedTabs: ['home', 'review', 'assets', 'tuning', 'sprites', 'levels', 'combat', 'captures', 'performance', 'pipeline'],
+      },
+      {
+        slug: 'ashenvale-chronicles',
+        expectedTabs: ['home', 'review', 'assets', 'tuning', 'balance', 'narrative', 'sprites', 'levels', 'quest-ledger', 'captures', 'performance', 'pipeline'],
       },
       {
         slug: 'hexbound',
-        expectedTabs: ['home', 'assets', 'tuning', 'balance', 'simulations', 'levels', 'deck-curve', 'captures', 'performance', 'pipeline'],
+        expectedTabs: ['home', 'review', 'assets', 'tuning', 'balance', 'simulations', 'levels', 'deck-curve', 'captures', 'performance', 'pipeline'],
       },
       {
         slug: 'lantern-ward',
-        expectedTabs: ['home', 'assets', 'tuning', 'design', 'narrative', 'levels', 'captures', 'performance', 'pipeline'],
+        expectedTabs: ['home', 'review', 'assets', 'tuning', 'design', 'narrative', 'levels', 'captures', 'performance', 'pipeline'],
       },
       {
         slug: 'sunstone-keep',
-        expectedTabs: ['home', 'assets', 'tuning', 'levels', 'captures', 'performance', 'pipeline'],
+        expectedTabs: ['home', 'review', 'assets', 'tuning', 'levels', 'captures', 'performance', 'pipeline'],
       },
       {
         slug: 'driftline',
-        expectedTabs: ['home', 'assets', 'tuning', 'levels', 'track-designer', 'captures', 'performance', 'pipeline'],
+        expectedTabs: ['home', 'review', 'assets', 'tuning', 'levels', 'track-designer', 'captures', 'performance', 'pipeline'],
       },
     ];
 
@@ -162,7 +166,7 @@ test.describe('Welcome Launcher & 3-Demo Full Tab Smoke Sweep', () => {
       await page.getByTestId('project-switcher-popover').getByRole('button', { name: /Cinder Hop/i }).first().click();
 
       await expect(page.getByTestId('project-switcher-trigger')).toContainText('Cinder Hop');
-      await page.waitForTimeout(300);
+      await expect(page.getByTestId('rail-tab-home')).toBeVisible();
 
       watcher.assertClean();
     } finally {

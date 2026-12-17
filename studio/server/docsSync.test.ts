@@ -114,10 +114,13 @@ test('anti-drift: generated technical reference docs match live source code', as
   }
 });
 
-test('anti-drift: all relative Markdown links and #heading anchors resolve across docs/, README.md, and ARCHITECTURE.md', () => {
+test('anti-drift: all relative Markdown links and #heading anchors resolve across docs/ and root .md files', () => {
   const files = [
     path.join(TOOL_ROOT, 'README.md'),
     path.join(TOOL_ROOT, 'ARCHITECTURE.md'),
+    path.join(TOOL_ROOT, 'CONTRIBUTING.md'),
+    path.join(TOOL_ROOT, 'ROADMAP.md'),
+    path.join(TOOL_ROOT, 'SECURITY.md'),
     ...walkMarkdownFiles(path.join(TOOL_ROOT, 'docs')),
   ];
 

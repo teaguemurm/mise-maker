@@ -8,7 +8,6 @@
   "capturesDir": "docs/captures",
   "ledgerPath": "docs/review_ledger.json",
   "stagingDir": "assets/_staging",
-  "bevyRemoteUrl": "http://127.0.0.1:15702",
   "tabs": [
     "assets",
     "tuning",

@@ -74,7 +74,7 @@ function copyExampleToTemp(slug: string): { dir: string; cleanup: () => void } {
 
 describe('bundled demo & test games (examples/)', () => {
   it('discovers all 6 bundled examples tagged isExample with distinct asset strategies', () => {
-    const tmpReg = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dc-ex-reg-')), 'projects.json');
+    const tmpReg = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mise-maker-ex-reg-')), 'projects.json');
     try {
       const list = discoverProjects(null, {
         toolRoot: TOOL_ROOT,
@@ -204,7 +204,7 @@ describe('bundled demo & test games (examples/)', () => {
       assert.ok(Object.keys(prov.assets).length >= 10);
       assert.ok(Object.values(prov.assets).every((e) => e.license === 'Generated-In-House'));
 
-      const { ledger, items } = scanAssetsNode(ctx);
+      const { items } = scanAssetsNode(ctx);
       const cardSfx = items.find((i) => i.rel === 'audio/card_play.wav');
       assert.ok(cardSfx, 'card_play.wav should be discovered');
       assert.equal(cardSfx.candidates?.length, 2, 'card_play.wav should link 2 staging candidates');
@@ -495,6 +495,10 @@ describe('bundled demo & test games (examples/)', () => {
     const { dir, cleanup } = copyExampleToTemp('driftline');
     try {
       const ctx = loadStudioContextForDir(dir);
+      const pipe = readPipelinePayload(ctx);
+      assert.equal(pipe.existsOnDisk, true);
+      assert.equal(pipe.config.sourcing.allow_open_source, true);
+      assert.equal(pipe.config.sourcing.allow_ai_generation, false);
       const inspected = inspectExistingProject(dir);
       assert.equal(inspected.detectedEngine, 'unity');
       assert.equal(inspected.detectedEngineVersion, 'Unity 6000.3.10f1');

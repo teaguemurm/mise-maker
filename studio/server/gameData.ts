@@ -391,18 +391,3 @@ export function listDataFiles(ctx: ResolvedStudioContext, subdir: string): strin
     .sort()
     .map((f) => path.posix.join(subdir, f));
 }
-
-export function listCaptures(ctx: ResolvedStudioContext): Array<{ name: string; rel: string; mtimeMs: number }> {
-  if (!fs.existsSync(ctx.capturesDir)) return [];
-  const results: Array<{ name: string; rel: string; mtimeMs: number }> = [];
-  for (const ent of fs.readdirSync(ctx.capturesDir, { withFileTypes: true })) {
-    if (!ent.isDirectory() || ent.name.startsWith('.') || ent.name === '_crops' || ent.name === '_archive') continue;
-    const sessionDir = path.join(ctx.capturesDir, ent.name);
-    for (const f of fs.readdirSync(sessionDir)) {
-      if (!/\.(png|jpg|jpeg|webp)$/i.test(f) || f.startsWith('.')) continue;
-      const st = fs.statSync(path.join(sessionDir, f));
-      results.push({ name: f.replace(/\.[^.]+$/, ''), rel: `${ent.name}/${f}`, mtimeMs: st.mtimeMs });
-    }
-  }
-  return results.sort((a, b) => b.mtimeMs - a.mtimeMs || a.rel.localeCompare(b.rel));
-}

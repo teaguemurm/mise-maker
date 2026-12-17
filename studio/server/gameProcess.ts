@@ -148,10 +148,6 @@ export class GameProcessManager {
     if (added > 0) this.emitLogsChanged();
   }
 
-  public pushBrowserLogs(rawEntries: BrowserLogIngestEntry[]): { accepted: number; errorCount: number; warnCount: number } {
-    return this.pushIngestedLogs(rawEntries);
-  }
-
   public pushIngestedLogs(rawEntries: BrowserLogIngestEntry[]): { accepted: number; errorCount: number; warnCount: number } {
     let accepted = 0;
     for (const raw of rawEntries.slice(0, 100)) {

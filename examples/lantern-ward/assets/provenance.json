@@ -35,7 +35,7 @@
     "portraits/mara_innkeeper.png": {
       "source_type": "generated",
       "license": "Generated-In-House",
-      "author": "Mise Maker Generator + pixelize.py",
+      "author": "Mise Maker Generator Pipeline (64x64 Pixel Finish)",
       "pack_name": "Lantern Ward Hero Art (Pixelized)",
       "source_url": "",
       "attribution_required": false,
@@ -45,7 +45,7 @@
     "portraits/relic_lantern.png": {
       "source_type": "generated",
       "license": "Generated-In-House",
-      "author": "Mise Maker Generator + pixelize.py",
+      "author": "Mise Maker Generator Pipeline (64x64 Pixel Finish)",
       "pack_name": "Lantern Ward Hero Art (Pixelized)",
       "source_url": "",
       "attribution_required": false,
@@ -125,7 +125,7 @@
     "audio/crypt_ambience.wav": {
       "source_type": "generated",
       "license": "Generated-In-House",
-      "author": "FFmpeg DSP + gen_audio.py finish (ambience loop)",
+      "author": "FFmpeg Audio DSP Finish (ambience loop)",
       "pack_name": "Lantern Ward Procedural Ambience",
       "source_url": "",
       "attribution_required": false,

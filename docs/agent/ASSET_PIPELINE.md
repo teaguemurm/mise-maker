@@ -41,7 +41,7 @@ Every game configures its allowed channels, style presets, and review dropdown t
     "default_tier": "ai-sfx",
     "candidates": 2,
     "foley_suffix": "close mic studio foley, atonal, no music, no chime",
-    "presets": { "...": "LUFS / EQ / fade-out presets read by gen_audio.py finish" }
+    "presets": { "...": "LUFS / EQ / fade-out presets read by your audio finishing script" }
   },
   "target_tiers": {
     "visual": [

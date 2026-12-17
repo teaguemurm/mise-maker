@@ -92,7 +92,7 @@ async function killChildCleanly(child: ChildProcess | null): Promise<void> {
 }
 
 test('Tier 1 E2E: spawned sidecar + SSE + Streamable HTTP /mcp + stdio mcp.ts + managed game process', async () => {
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-e2e-tier1-'));
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-maker-e2e-tier1-'));
   const cacheDir = path.join(tmpRoot, 'cache');
   const hexDir = path.join(tmpRoot, 'hexbound');
   const hopDir = path.join(tmpRoot, 'cinder-hop');

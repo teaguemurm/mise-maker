@@ -33,5 +33,5 @@ function serveStudioDirsPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [serveStudioDirsPlugin()],
-  server: { host: '127.0.0.1', port: 5184, strictPort: false },
+  server: { host: '127.0.0.1', port: 5182, strictPort: false },
 });

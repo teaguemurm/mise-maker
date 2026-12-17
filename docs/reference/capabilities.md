@@ -16,23 +16,23 @@ Mise Maker treats `capabilities.ts` as its canonical registry shared across the 
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `home` | **Home** | `0` | — | [`docs/agent/WORKFLOW.md`](../../docs/agent/WORKFLOW.md) | Project dailies feed, review status overview, recent agent activity, and changed files mapped to workspaces. |
 | `review` | **Review & Notes** | `q` | — | [`docs/agent/WORKFLOW.md`](../../docs/agent/WORKFLOW.md) | Unified director triage desk (Ready to verify & Open for agent), persistent human notes, agent delivery log, inline verification capture previews, and opt-in playtest toggle. |
-| `assets` | **Assets** | `1` | — | [`docs/agent/ASSET_PIPELINE.md`](../../docs/agent/ASSET_PIPELINE.md) | Visual 2D, 3D glTF/GLB/FBX, and audio review queue with agent-proposed multi-option comparison, staging promotion & provenance tracking. |
-| `tuning` | **Tuning** | `2` | `data/**/*.{json,ron,toml,yaml}` | — | Schema-agnostic inspector & editor for all JSON, RON, TOML, and YAML files under data/. |
-| `levels` | **World & Scene** | `3` | `data/{scenes,levels,maps,boards}/*.{json,ron,tmj,ldtk}` | [`docs/agent/WORLD_GRID.md`](../../docs/agent/WORLD_GRID.md) | Direct 2D & 3D scene editor for object placement, rotation, scale, basic properties, live game sync, and spatial review pins. |
-| `captures` | **Captures** | `6` | — | [`docs/agent/WORKFLOW.md`](../../docs/agent/WORKFLOW.md) | Live playtest screenshot inbox with drag-to-crop annotations and world-coordinate projection. |
-| `performance` | **Performance** | `7` | `docs/perf/*.json · /api/perf/ingest · assets/ budgets` | [`docs/agent/PERFORMANCE.md`](../../docs/agent/PERFORMANCE.md) | Frame-time timeline, hitch & phase attribution, live telemetry monitor, asset VRAM/size budgets, and baseline diffs. |
+| `assets` | **Assets** | — | — | [`docs/agent/ASSET_PIPELINE.md`](../../docs/agent/ASSET_PIPELINE.md) | Visual 2D, 3D glTF/GLB/FBX, and audio review queue with agent-proposed multi-option comparison, staging promotion & provenance tracking. |
+| `tuning` | **Tuning** | — | `data/**/*.{json,ron,toml,yaml}` | — | Schema-agnostic inspector & editor for all JSON, RON, TOML, and YAML files under data/. |
+| `levels` | **World & Scene** | — | `data/{scenes,levels,maps,boards}/*.{json,ron,tmj,ldtk}` | [`docs/agent/WORLD_GRID.md`](../../docs/agent/WORLD_GRID.md) | Direct 2D & 3D scene editor for object placement, rotation, scale, basic properties, live game sync, and spatial review pins. |
+| `captures` | **Captures** | — | — | [`docs/agent/WORKFLOW.md`](../../docs/agent/WORKFLOW.md) | Live playtest screenshot inbox with drag-to-crop annotations and world-coordinate projection. |
+| `performance` | **Performance** | — | `docs/perf/*.json · /api/perf/ingest · assets/ budgets` | [`docs/agent/PERFORMANCE.md`](../../docs/agent/PERFORMANCE.md) | Frame-time timeline, hitch & phase attribution, live telemetry monitor, asset VRAM/size budgets, and baseline diffs. |
 | `pipeline` | **Settings** | `,` | — | [`docs/agent/ASSET_PIPELINE.md`](../../docs/agent/ASSET_PIPELINE.md) | Workspace modules, MCP agent setup, custom tabs, asset sourcing channels & CREDITS.md provenance. |
 
 ### Optional Starter Labs (`tier: "lab"`)
 
 | ID | Label | Default Shortcut | Data / Schema Hint | Agent Contract | Description |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `design` | **Design Audit** | `3` | `docs/GAME_DESIGN.md · docs/design_audit.json` | [`docs/agent/DESIGN_AUDIT.md`](../../docs/agent/DESIGN_AUDIT.md) | Optional living GAME_DESIGN.md anchor, editable universal design rubric & agent self-analysis triage. |
-| `balance` | **Balance & Curves** | `4` | `data/**/*.{json,ron} (any array of records)` | — | Schema-agnostic cross-record scatter/curve plots, outlier highlights, and quick stat nudges across data/. |
-| `simulations` | **Simulations** | `4` | `docs/simulations/*.json` | [`docs/agent/SIMULATIONS.md`](../../docs/agent/SIMULATIONS.md) | Monte Carlo run snapshots, matchup heatmaps, before/after tuning diffs, and smell-test repro seeds. |
-| `narrative` | **Narrative Graph** | `5` | `data/{dialogue,narrative,quests}/*.json` | [`docs/agent/NARRATIVE.md`](../../docs/agent/NARRATIVE.md) | Auto-laid-out dialogue/quest flow graph, flag-driven playthrough preview, static dead-end linter, and per-node feedback. |
-| `sprites` | **2D Sprite Lab** | `3` | `data/sprites/*.{json,ron}` | — | 2D sprite-sheet frame slicer, foot anchor crosshair, and frame-by-frame hitbox overlays. |
-| `combat` | **Action & Feel Lab** | `5` | `data/combat/{weapons,enemies}.* · data/movement.*` | [`docs/agent/ACTION_FEEL.md`](../../docs/agent/ACTION_FEEL.md) | 60fps melee/ranged/enemy timing scrubber with parry overlay plus jump-arc, acceleration & dash feel curves. |
+| `design` | **Design Audit** | — | `docs/GAME_DESIGN.md · docs/design_audit.json` | [`docs/agent/DESIGN_AUDIT.md`](../../docs/agent/DESIGN_AUDIT.md) | Optional living GAME_DESIGN.md anchor, editable universal design rubric & agent self-analysis triage. |
+| `balance` | **Balance & Curves** | — | `data/**/*.{json,ron} (any array of records)` | — | Schema-agnostic cross-record scatter/curve plots, outlier highlights, and quick stat nudges across data/. |
+| `simulations` | **Simulations** | — | `docs/simulations/*.json` | [`docs/agent/SIMULATIONS.md`](../../docs/agent/SIMULATIONS.md) | Monte Carlo run snapshots, matchup heatmaps, before/after tuning diffs, and smell-test repro seeds. |
+| `narrative` | **Narrative Graph** | — | `data/{dialogue,narrative,quests}/*.json` | [`docs/agent/NARRATIVE.md`](../../docs/agent/NARRATIVE.md) | Auto-laid-out dialogue/quest flow graph, flag-driven playthrough preview, static dead-end linter, and per-node feedback. |
+| `sprites` | **2D Sprite Lab** | — | `data/sprites/*.{json,ron}` | — | 2D sprite-sheet frame slicer, foot anchor crosshair, and frame-by-frame hitbox overlays. |
+| `combat` | **Action & Feel Lab** | — | `data/combat/{weapons,enemies}.* · data/movement.*` | [`docs/agent/ACTION_FEEL.md`](../../docs/agent/ACTION_FEEL.md) | 60fps melee/ranged/enemy timing scrubber with parry overlay plus jump-arc, acceleration & dash feel curves. |
 
 > Shortcuts for active workbench tabs are dynamically numbered `1`–`9` in tab order at runtime (`Home` is fixed at `0`, `Settings` at `,`). See [`resolveActiveTabs`](../../studio/src/tabs/registry.ts).
 

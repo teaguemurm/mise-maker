@@ -1,30 +1,48 @@
 {
   "version": 1,
-  "project": "driftline",
-  "art_direction": {
-    "style_summary": "Crisp low-poly coastal arcade circuit racer built with Kenney Car Kit & Racing Kit CC0 meshes, bright daylight contrast, and unmistakable apex readability.",
-    "palette": ["#1c1e24", "#e63946", "#f4c430", "#4ecdc4", "#52c47d", "#f4efe6"],
-    "do_list": [
-      "Keep all Unity asset replacements in-place so sibling .meta GUIDs stay intact",
-      "Use Kenney Car Kit (.glb) and Racing Kit (.fbx) CC0 models with clean provenance",
-      "Keep track corners readable from the chase camera at 160+ km/h"
-    ],
-    "dont_list": [
-      "Never edit .unity YAML blindly from agents — edit data-driven Tracks/*.track.json or Tuning/*.json, or use Unity Editor APIs",
-      "Never commit Library/, Temp/, Logs/, or UserSettings/"
-    ]
-  },
   "sourcing": {
+    "allow_local_library": false,
+    "local_library_path": "",
     "allow_open_source": true,
+    "allow_paid_packs": false,
     "allow_ai_generation": false,
-    "preferred_licenses": ["CC0-1.0"],
-    "sources": ["Kenney Car Kit", "Kenney Racing Kit", "Kenney Sci-Fi Sounds", "Kenney Interface Sounds"]
+    "auto_generate_credits": true,
+    "preferred_licenses": ["CC0-1.0", "MIT", "Apache-2.0"]
   },
-  "budgets": {
-    "max_texture_size_px": 1024,
-    "max_model_kb": 512,
-    "max_audio_kb": 512,
-    "target_fps": 60,
-    "p95_frame_ms": 16.6
+  "visual": {
+    "default_tier": "tier0-opensource",
+    "local_model": "",
+    "gen_size": 512,
+    "steps": 16,
+    "quantize": 8,
+    "style_prefix": "Crisp low-poly coastal arcade circuit racer built with Kenney Car Kit & Racing Kit CC0 meshes, bright daylight contrast, and unmistakable apex readability.",
+    "style_suffix": "Keep all Unity asset replacements in-place so sibling .meta GUIDs stay intact.",
+    "palette": "",
+    "loras": [],
+    "pixelize": {
+      "size": 256,
+      "colors": 32,
+      "dither": "none",
+      "alpha_threshold": 128,
+      "auto_cutout_bg": false
+    },
+    "sprite_packer": {
+      "cell_w": 64,
+      "cell_h": 64,
+      "cols": 4,
+      "foot_margin": 2,
+      "target_height": 48,
+      "alpha_threshold": 128,
+      "auto_cutout_bg": false,
+      "align": "center"
+    }
+  },
+  "audio": {
+    "default_tier": "tier0-opensource",
+    "candidates": 2,
+    "foley_suffix": "crisp coastal arcade racing audio, clean engine and UI feedback",
+    "presets": {
+      "ui": { "mode": "sfx", "max_duration": 0.22, "target_lufs": -16.0, "highpass_hz": 80.0, "lowpass_hz": 4000.0, "fade_in_sec": 0, "fade_out_sec": 0.05, "trim_silence": true }
+    }
   }
 }

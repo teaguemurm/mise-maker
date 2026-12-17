@@ -14,6 +14,8 @@ __pycache__/
 .uv/
 
 # Node, Vite & TypeScript
+/node_modules/
+/package-lock.json
 studio/node_modules/
 studio/dist/
 studio/test-results/

@@ -2,12 +2,12 @@
 
 Generated automatically from `assets/provenance.json`.
 
-## FFmpeg DSP + gen_audio.py finish (impact_dry)
+## FFmpeg Audio DSP Finish (impact_dry)
 - **Author:** Mise Maker Generator Pipeline
 - **License:** `Generated-In-House`
 - **Assets (1):** `audio/attack_hit.wav`
 
-## FFmpeg DSP + gen_audio.py finish (ui)
+## FFmpeg Audio DSP Finish (ui)
 - **Author:** Mise Maker Generator Pipeline
 - **License:** `Generated-In-House`
 - **Assets (2):** `audio/card_play.wav`, `audio/hex_move.wav`

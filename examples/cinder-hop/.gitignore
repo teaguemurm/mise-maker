@@ -1,0 +1,4 @@
+node_modules/
+dist/
+assets/_staging/
+.DS_Store

@@ -234,7 +234,12 @@ const demos = [
   {
     name: 'Lantern Ward',
     stack: 'Rust + Bevy',
-    desc: 'RON data_codec, native GPU captures, and live bevy_remote RPC.',
+    desc: 'JSON levels & dialogue, native GPU captures, and live bevy_remote RPC.',
+  },
+  {
+    name: 'Driftline',
+    stack: 'Unity 6 + C#',
+    desc: 'Read-only 3D World Mirror, Track Designer custom tab & MiseBridge.cs captures.',
   },
 ];
 </script>
@@ -600,9 +605,9 @@ const demos = [
             <div class="lp-layer-row">
               <div>
                 <div class="lp-layer-name">Core Workspaces</div>
-                <div class="lp-layer-desc">Home, Assets, Tuning, World &amp; Scene, Captures, Performance, Settings.</div>
+                <div class="lp-layer-desc">Home, Review &amp; Notes, Assets, Tuning, World &amp; Scene, Captures, Performance, Settings.</div>
               </div>
-              <span class="lp-layer-tag">7 built-in</span>
+              <span class="lp-layer-tag">8 built-in</span>
             </div>
             <div class="lp-layer-row">
               <div>
@@ -650,12 +655,12 @@ const demos = [
     </section>
 
     <!-- =================================================================== -->
-    <!-- SECTION 5: FIVE BUNDLED DEMOS & ENGINE MATRIX                       -->
+    <!-- SECTION 5: SIX BUNDLED DEMOS & ENGINE MATRIX                        -->
     <!-- =================================================================== -->
     <section class="lp-section lp-bordered">
       <div class="lp-container lp-stack-md">
         <div class="lp-demos-head">
-          <h2 class="lp-h2 lp-h2-sm">Five bundled demos. Any engine. Any coding agent.</h2>
+          <h2 class="lp-h2 lp-h2-sm">Six bundled demos. Any engine. Any coding agent.</h2>
           <a :href="withBase('/handbook/integrations/engines')" class="lp-inline-link">Compare engine integrations</a>
         </div>
 

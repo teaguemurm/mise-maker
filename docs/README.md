@@ -11,7 +11,7 @@ This handbook explains **what Mise Maker does** (every workspace, workflow, and 
 ## Documentation Map
 
 ### 1. Getting Started
-- **[Mental Model & Core Loop](getting-started/mental-model.md)** — The Two-Repo Boundary, the Human ↔ Agent closed loop, why agents can never self-approve verdicts, and the 5 bundled demos feature map.
+- **[Mental Model & Core Loop](getting-started/mental-model.md)** — The Two-Repo Boundary, the Human ↔ Agent closed loop, why agents can never self-approve verdicts, and the 6 bundled demos feature map.
 - **[Setup & Daily Workflows](getting-started/setup-and-workflows.md)** — Installation, ports, zero-project Welcome Launcher boot, creating/attaching projects, and closed-loop MCP vs. clipboard workflows.
 
 ### 2. Practical Tutorials
@@ -24,7 +24,7 @@ This handbook explains **what Mise Maker does** (every workspace, workflow, and 
 
 ### 3. Workspaces
 - **[Workspaces Overview](workspaces/README.md)** — The 3-layer workspace system (Core Workspaces, Optional Starter Labs, Custom Tabs), shared UI primitives, keyboard grammar, and semantic color system.
-- **[Core Workspaces](workspaces/core-workspaces.md)** — Deep dive into **Home**, **Assets**, **Tuning** (+ Data Fields), **World & Scene**, **Captures** (images + video clips), **Performance**, and **Settings**.
+- **[Core Workspaces](workspaces/core-workspaces.md)** — Deep dive into **Home**, **Review & Notes**, **Assets**, **Tuning** (+ Data Fields), **World & Scene**, **Captures** (images + video clips), **Performance**, and **Settings**.
 - **[Human ↔ Agent Review Queue](workspaces/review-queue.md)** — The dual-column Review Queue drawer, verdict lifecycle, `agent_fix` summaries, verification captures, and smoke-check gating.
 - **[Optional Starter Labs](workspaces/starter-labs.md)** — **Design Audit**, **Balance & Curves**, **Simulations**, **Narrative Graph**, **2D Sprite Lab**, and **Action & Feel Lab**.
 - **[Per-Game Custom Tabs](workspaces/custom-tabs.md)** — Building game-specific tools in `.mise-maker/tabs/*.tsx` with `@mise-maker/sdk`, `tabMeta.mcp`, and `_<id>.mcp.ts` summary companions.
@@ -43,7 +43,7 @@ This handbook explains **what Mise Maker does** (every workspace, workflow, and 
 - **[Coding Agents & Harnesses](integrations/agents.md)** — Connecting **Claude Code**, **Cursor**, **Codex**, and **Antigravity** over Streamable HTTP MCP, `stdio`, or zero-setup clipboard prompts.
 
 ### 6. Technical Reference
-- **[Capabilities & Single-Source Registry](reference/capabilities.md)** *(auto-generated)* — Built-in tabs, all 15 ledger sections, allowlisted actions, and `@mise-maker/sdk` exports.
+- **[Capabilities & Single-Source Registry](reference/capabilities.md)** *(auto-generated)* — Built-in tabs, all 16 ledger sections, allowlisted actions, and `@mise-maker/sdk` exports.
 - **[Bundled MCP Server Reference](reference/mcp-reference.md)** *(auto-generated)* — All 16 MCP tools with input schemas, resources, resource templates, and workflow prompts.
 - **[Sidecar HTTP & SSE API Reference](reference/api-routes.md)** *(auto-generated)* — Complete catalog of all sidecar HTTP endpoints, SSE streams, and localhost CORS routes.
 - **[Configuration & On-Disk File Contracts](reference/config-and-files.md)** — Field-by-field schemas for `studio.config.json`, `pipeline.config.json`, `docs/review_ledger.json`, `docs/captures/*.meta.json`, `docs/perf/*.json`, `assets/provenance.json`, and `~/.cache/mise-maker/`.

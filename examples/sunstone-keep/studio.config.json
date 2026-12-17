@@ -7,7 +7,6 @@
   "dataDir": "data",
   "capturesDir": "docs/captures",
   "ledgerPath": "docs/review_ledger.json",
-  "bevyRemoteUrl": "http://127.0.0.1:15702",
   "tabs": [
     "assets",
     "tuning",

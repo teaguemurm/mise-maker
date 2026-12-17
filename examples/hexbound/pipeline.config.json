@@ -3,12 +3,10 @@
   "sourcing": {
     "allow_local_library": false,
     "local_library_path": "",
-    "allow_drive_reuse": false,
     "allow_open_source": false,
     "allow_paid_packs": false,
     "allow_ai_generation": true,
     "auto_generate_credits": true,
-    "sync_to_drive": false,
     "preferred_licenses": [
       "Generated-In-House"
     ]

@@ -8,8 +8,8 @@
 
 ```json
 {
-  "project": "cindervault",
-  "title": "Cindervault",
+  "project": "my-game",
+  "title": "My Game",
   "genre": "2d-action-roguelike",
   "defaultLevel": "wing_01",
   "assetsDir": "assets",
@@ -90,8 +90,9 @@ Every tab is composed exclusively from shared dark-studio primitives so dynamica
 Tabs register as `{ id, label, shortcut, tier, genres, badgeCount, Component }` and compose three layers:
 1. **Core Workspaces (`tier: "core"`):**
    - `home` (`0`): Project dailies feed, Human Quality Gate overview, recent agent activity, and changed files mapped to workspaces.
-   - `assets` (`1`): Visual 2D / 3D / Audio triage, Web Audio pitch stress-tester, staging seed selector, alpha-cutout preview, and SHA-256 auto re-review.
-   - `tuning` (`2`): Schema-agnostic inspector & editor for all JSON, RON, TOML, and YAML files under `data/` with smart `dataFields` widgets.
+   - `review` (`q`): Unified director triage desk (Ready to verify & Open for agent), persistent human notes, agent delivery log, inline verification capture previews, and opt-in playtest toggle.
+   - `assets`: Visual 2D / 3D / Audio triage, Web Audio pitch stress-tester, staging seed selector, alpha-cutout preview, and SHA-256 auto re-review.
+   - `tuning`: Schema-agnostic inspector & editor for all JSON, RON, TOML, and YAML files under `data/` with smart `dataFields` widgets.
    - `levels` (**World & Scene**): Direct 2D & 3D scene editor (`Scene2DView`, `Scene3DView`, `WorldGridView`) for placement, rotation, scale, live game sync, and spatial review pins.
    - `captures`: Live playtest screenshot & video clip inbox (SSE-synced, native disk + browser ingest), drag-to-crop region annotation, and screen-to-world coordinate projection.
    - `performance`: Frame-time timeline, hitch & phase attribution, live telemetry monitor (`/api/perf/ingest`), static asset/VRAM budgets, process RSS/CPU, and before/after benchmark diffs.
