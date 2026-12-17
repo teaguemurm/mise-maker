@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { TuningFileDocument, TuningFileSummary } from '../src/shared/types.ts';
+import { writeFileAtomic } from './atomicFs.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import { resolveContainedPath } from './security.ts';
 
@@ -59,20 +60,34 @@ export async function writeSchemaFile(
   const fullPath = resolveSafeDataPath(ctx, relDataPath, { forWrite: true });
   const jsonText = JSON.stringify(payload, null, 2) + '\n';
   if (ctx.config.dataFormat === 'json' || fullPath.endsWith('.json')) {
-    const tmp = `${fullPath}.tmp`;
-    fs.writeFileSync(tmp, jsonText, 'utf-8');
-    fs.renameSync(tmp, fullPath);
+    writeFileAtomic(fullPath, jsonText);
     return;
   }
   const binPath = await ensureCodecBinary(ctx);
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(binPath, ['json2ron', kind, fullPath], { cwd: ctx.gameDir });
+    const child = spawn(binPath, ['json2ron', kind, fullPath], { cwd: ctx.gameDir, windowsHide: true });
     let stderr = '';
+    const timer = setTimeout(() => {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+      reject(new Error('data_codec json2ron timed out after 30s'));
+    }, 30_000);
+    timer.unref();
     child.stderr.on('data', (d) => {
       stderr += String(d);
     });
-    child.on('error', reject);
+    child.stdin.on('error', () => {
+      // Ignore EPIPE when codec exits early; exit handler reports stderr
+    });
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
     child.on('close', (code) => {
+      clearTimeout(timer);
       if (code === 0) resolve();
       else reject(new Error(stderr.trim() || `data_codec exited with code ${code}`));
     });
@@ -303,9 +318,7 @@ export async function writeTuningFile(
   if (payload.mode === 'structured') {
     if (format === 'json') {
       const jsonText = stringifyCompactJson(payload.data);
-      const tmp = `${fullPath}.tmp`;
-      fs.writeFileSync(tmp, jsonText, 'utf-8');
-      fs.renameSync(tmp, fullPath);
+      writeFileAtomic(fullPath, jsonText);
       return readTuningFile(ctx, relDataPath);
     }
     if (format === 'ron') {
@@ -316,13 +329,29 @@ export async function writeTuningFile(
       const binPath = await ensureCodecBinary(ctx);
       const jsonText = stringifyCompactJson(payload.data);
       await new Promise<void>((resolve, reject) => {
-        const child = spawn(binPath, ['json2ron', kind, fullPath], { cwd: ctx.gameDir });
+        const child = spawn(binPath, ['json2ron', kind, fullPath], { cwd: ctx.gameDir, windowsHide: true });
         let stderr = '';
+        const timer = setTimeout(() => {
+          try {
+            child.kill('SIGKILL');
+          } catch {
+            // ignore
+          }
+          reject(Object.assign(new Error('data_codec json2ron timed out after 30s'), { statusCode: 504 }));
+        }, 30_000);
+        timer.unref();
         child.stderr.on('data', (d) => {
           stderr += String(d);
         });
-        child.on('error', reject);
+        child.stdin.on('error', () => {
+          // Ignore EPIPE when codec exits early
+        });
+        child.on('error', (err) => {
+          clearTimeout(timer);
+          reject(err);
+        });
         child.on('close', (code) => {
+          clearTimeout(timer);
           if (code === 0) resolve();
           else reject(Object.assign(new Error(stderr.trim() || `data_codec exited with code ${code}`), { statusCode: 400 }));
         });
@@ -348,9 +377,7 @@ export async function writeTuningFile(
     }
   }
   const normalized = rawText.endsWith('\n') ? rawText : rawText + '\n';
-  const tmp = `${fullPath}.tmp`;
-  fs.writeFileSync(tmp, normalized, 'utf-8');
-  fs.renameSync(tmp, fullPath);
+  writeFileAtomic(fullPath, normalized);
   return readTuningFile(ctx, relDataPath);
 }
 

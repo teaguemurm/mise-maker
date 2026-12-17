@@ -64,7 +64,13 @@ export function validateLoopbackRequest(
       : '';
   const method = (req.method || 'GET').toUpperCase();
   const pathname = (req.url || '/').split('?')[0];
-  if (secFetchSite === 'cross-site' && (!SAFE_HTTP_METHODS.has(method) || pathname === '/mcp')) {
+  const isSensitiveGet =
+    pathname === '/mcp' ||
+    pathname === '/api/config' ||
+    pathname.startsWith('/api/custom-tabs') ||
+    pathname.startsWith('/api/ledger') ||
+    pathname.startsWith('/api/data');
+  if (secFetchSite === 'cross-site' && (!SAFE_HTTP_METHODS.has(method) || isSensitiveGet)) {
     return {
       ok: false,
       statusCode: 403,
@@ -79,6 +85,7 @@ export function applyBaselineSecurityHeaders(res: http.ServerResponse): void {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
 }
 
 export function applyLocalhostCors(
@@ -93,6 +100,7 @@ export function applyLocalhostCors(
   const origin = req.headers.origin;
   if (typeof origin === 'string' && isAllowedLoopbackOrigin(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', opts?.methods ?? 'GET, POST, OPTIONS');
     res.setHeader(
@@ -189,8 +197,34 @@ export function isPathWithinRoot(
   return normCandidate.startsWith(rootPrefix);
 }
 
-function isWithinRoot(candidate: string, resolvedRoot: string, allowRoot: boolean): boolean {
-  return isPathWithinRoot(candidate, resolvedRoot, allowRoot);
+/**
+ * Resolves `rootDir` canonically even when `rootDir` itself does not yet exist on disk
+ * (by canonicalizing its nearest existing ancestor and re-appending remaining segments).
+ */
+function canonicalizeRootDir(rootDir: string): string {
+  const resolved = path.resolve(rootDir);
+  if (fs.existsSync(resolved)) {
+    return fs.realpathSync(resolved);
+  }
+  const suffixParts: string[] = [];
+  let cur = resolved;
+  while (true) {
+    try {
+      const st = fs.lstatSync(cur);
+      if (st.isSymbolicLink() || fs.existsSync(cur)) {
+        const realCur = fs.realpathSync(cur);
+        return path.join(realCur, ...suffixParts.reverse());
+      }
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        throw err;
+      }
+    }
+    const parent = path.dirname(cur);
+    if (parent === cur) return resolved;
+    suffixParts.push(path.basename(cur));
+    cur = parent;
+  }
 }
 
 export function resolveContainedPath(
@@ -204,10 +238,10 @@ export function resolveContainedPath(
   }
   const allowRoot = Boolean(opts.allowRoot);
   const denyStatus = opts.statusCode ?? 403;
-  const resolvedRoot = fs.existsSync(rootDir) ? fs.realpathSync(rootDir) : path.resolve(rootDir);
+  const resolvedRoot = canonicalizeRootDir(rootDir);
   const candidate = path.resolve(resolvedRoot, raw);
 
-  if (!isWithinRoot(candidate, resolvedRoot, allowRoot)) {
+  if (!isPathWithinRoot(candidate, resolvedRoot, allowRoot)) {
     throw Object.assign(new Error(`Path traversal denied for ${opts.label}`), {
       statusCode: denyStatus,
     });
@@ -236,7 +270,7 @@ export function resolveContainedPath(
         statusCode: denyStatus,
       });
     }
-    if (!isWithinRoot(realCandidate, resolvedRoot, allowRoot)) {
+    if (!isPathWithinRoot(realCandidate, resolvedRoot, allowRoot)) {
       throw Object.assign(new Error(`Symlink escape denied for ${opts.label}`), {
         statusCode: denyStatus,
       });
@@ -248,12 +282,28 @@ export function resolveContainedPath(
     throw Object.assign(new Error(`${opts.label} not found`), { statusCode: 404 });
   }
 
-  // Walk upward to the nearest existing ancestor to block creating files through symlinked parent dirs.
+  // Walk upward to the nearest existing ancestor (stopping at `resolvedRoot`) using lstatSync
+  // so broken symlinks pointing outside `resolvedRoot` cannot slip past `existsSync`.
   let ancestor = path.dirname(candidate);
-  while (true) {
-    if (fs.existsSync(ancestor)) {
-      const realAncestor = fs.realpathSync(ancestor);
-      if (!isWithinRoot(realAncestor, resolvedRoot, true)) {
+  while (isPathWithinRoot(ancestor, resolvedRoot, true)) {
+    let ancStat: fs.Stats | null = null;
+    try {
+      ancStat = fs.lstatSync(ancestor);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        throw err;
+      }
+    }
+    if (ancStat) {
+      let realAncestor: string;
+      try {
+        realAncestor = fs.realpathSync(ancestor);
+      } catch {
+        throw Object.assign(new Error(`Symlink escape denied for ${opts.label}`), {
+          statusCode: denyStatus,
+        });
+      }
+      if (!isPathWithinRoot(realAncestor, resolvedRoot, true)) {
         throw Object.assign(new Error(`Symlink escape denied for ${opts.label}`), {
           statusCode: denyStatus,
         });

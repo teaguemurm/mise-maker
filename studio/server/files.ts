@@ -9,10 +9,12 @@ const MIME_BY_EXT: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.gif': 'image/gif',
   '.svg': 'image/svg+xml',
   '.ogg': 'audio/ogg',
   '.wav': 'audio/wav',
   '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
   '.flac': 'audio/flac',
   '.mp4': 'video/mp4',
   '.webm': 'video/webm',
@@ -90,13 +92,27 @@ export function streamFileWithRange(
 
   if (range) {
     const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
-    if (!match) {
+    if (!match || (!match[1] && !match[2]) || total === 0) {
       res.writeHead(416, { 'Content-Range': `bytes */${total}` });
       res.end();
       return;
     }
-    const start = match[1] ? Number(match[1]) : 0;
-    const end = match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
+    let start: number;
+    let end: number;
+    if (!match[1] && match[2]) {
+      // RFC 9110 suffix-byte-range-spec: bytes=-N requests the final N bytes
+      const suffixLen = Number(match[2]);
+      if (!Number.isFinite(suffixLen) || suffixLen <= 0) {
+        res.writeHead(416, { 'Content-Range': `bytes */${total}` });
+        res.end();
+        return;
+      }
+      start = Math.max(0, total - suffixLen);
+      end = total - 1;
+    } else {
+      start = Number(match[1]);
+      end = match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
+    }
     if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= total) {
       res.writeHead(416, { 'Content-Range': `bytes */${total}` });
       res.end();

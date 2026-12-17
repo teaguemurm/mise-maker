@@ -21,6 +21,7 @@ interface CompiledTabEntry {
   manifest: CustomTabManifest;
   fullPath: string;
   code: string;
+  inputMtimes: Map<string, number>;
 }
 
 const compileCache = new Map<string, CompiledTabEntry>();
@@ -324,8 +325,7 @@ async function compileCustomTabFile(
 ): Promise<CompiledTabEntry> {
   const stat = fs.statSync(fullPath);
   const prevMtime = lastSeenMtime.get(fullPath);
-  const cacheKey = `${fullPath}:${stat.mtimeMs}`;
-  const cached = compileCache.get(cacheKey);
+  const cached = compileCache.get(fullPath);
 
   const enrich = (entry: CompiledTabEntry): CompiledTabEntry => {
     const rtErr = getCustomTabRuntimeError(gameDir, entry.manifest.id);
@@ -340,8 +340,22 @@ async function compileCustomTabFile(
     return { ...entry, manifest };
   };
 
-  if (cached) {
-    return enrich(cached);
+  if (cached && cached.manifest.mtimeMs === stat.mtimeMs) {
+    let inputsFresh = true;
+    for (const [depPath, depMtime] of cached.inputMtimes) {
+      try {
+        if (fs.statSync(depPath).mtimeMs !== depMtime) {
+          inputsFresh = false;
+          break;
+        }
+      } catch {
+        inputsFresh = false;
+        break;
+      }
+    }
+    if (inputsFresh) {
+      return enrich(cached);
+    }
   }
 
   const source = fs.readFileSync(fullPath, 'utf-8');
@@ -359,6 +373,7 @@ async function compileCustomTabFile(
     const result = await esbuild.build({
       entryPoints: [fullPath],
       bundle: true,
+      metafile: true,
       format: 'esm',
       jsx: 'automatic',
       platform: 'browser',
@@ -368,6 +383,15 @@ async function compileCustomTabFile(
       plugins: [miseMakerSdkPlugin],
     });
     const code = result.outputFiles?.[0]?.text || '';
+    const inputMtimes = new Map<string, number>();
+    for (const inp of Object.keys(result.metafile?.inputs || {})) {
+      const absInp = path.resolve(inp);
+      try {
+        inputMtimes.set(absInp, fs.statSync(absInp).mtimeMs);
+      } catch {
+        // ignore virtual inputs (e.g. @mise-maker/sdk shim)
+      }
+    }
     const entry: CompiledTabEntry = {
       manifest: {
         id: meta.id,
@@ -381,8 +405,9 @@ async function compileCustomTabFile(
       },
       fullPath,
       code,
+      inputMtimes,
     };
-    compileCache.set(cacheKey, entry);
+    compileCache.set(fullPath, entry);
     return enrich(entry);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -400,8 +425,9 @@ async function compileCustomTabFile(
       },
       fullPath,
       code: `export const tabMeta = ${JSON.stringify(meta)};\nexport default function BrokenTab() { throw new Error(${JSON.stringify(message)}); }\n`,
+      inputMtimes: new Map([[fullPath, stat.mtimeMs]]),
     };
-    compileCache.set(cacheKey, entry);
+    compileCache.set(fullPath, entry);
     return enrich(entry);
   }
 }
@@ -463,12 +489,22 @@ export async function runCustomTabMcpSummary(
       ledger,
     };
 
-    const result = await Promise.race([
-      Promise.resolve(fn(helperCtx)),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Custom tab MCP summary timed out after 5000ms')), 5000)
-      ),
-    ]);
+    let timeoutHandle: NodeJS.Timeout | null = null;
+    let result: unknown;
+    try {
+      result = await Promise.race([
+        Promise.resolve(fn(helperCtx)),
+        new Promise<never>((_, reject) => {
+          timeoutHandle = setTimeout(
+            () => reject(new Error('Custom tab MCP summary timed out after 5000ms')),
+            5000
+          );
+          timeoutHandle.unref();
+        }),
+      ]);
+    } finally {
+      if (timeoutHandle) clearTimeout(timeoutHandle);
+    }
 
     return {
       available: true,
@@ -604,8 +640,16 @@ export class CustomTabsWatcher {
 
     const attachTabsWatcher = () => {
       if (this.watcher || !fs.existsSync(tabsDir)) return;
+      if (this.parentWatcher) {
+        try {
+          this.parentWatcher.close();
+        } catch {
+          // ignore
+        }
+        this.parentWatcher = null;
+      }
       try {
-        this.watcher = fs.watch(tabsDir, () => {
+        this.watcher = fs.watch(tabsDir, { persistent: false }, () => {
           this.scheduleBroadcast();
         });
         this.watcher.on('error', () => {
@@ -621,14 +665,48 @@ export class CustomTabsWatcher {
       }
     };
 
-    if (fs.existsSync(tabsDir)) {
-      attachTabsWatcher();
-    } else if (fs.existsSync(miseDir)) {
+    const watchMiseParent = () => {
+      if (this.parentWatcher || !fs.existsSync(miseDir)) return;
       try {
-        this.parentWatcher = fs.watch(miseDir, () => {
+        this.parentWatcher = fs.watch(miseDir, { persistent: false }, () => {
           if (fs.existsSync(tabsDir)) {
             attachTabsWatcher();
             this.scheduleBroadcast();
+          }
+        });
+        this.parentWatcher.on('error', () => {
+          try {
+            this.parentWatcher?.close();
+          } catch {
+            // ignore
+          }
+          this.parentWatcher = null;
+        });
+      } catch {
+        this.parentWatcher = null;
+      }
+    };
+
+    if (fs.existsSync(tabsDir)) {
+      attachTabsWatcher();
+    } else if (fs.existsSync(miseDir)) {
+      watchMiseParent();
+    } else if (fs.existsSync(this.ctx.gameDir)) {
+      // Newly attached repos may not have `.mise-maker/` yet — watch gameDir until it appears.
+      try {
+        this.parentWatcher = fs.watch(this.ctx.gameDir, { persistent: false }, (_evt, name) => {
+          if (name && String(name) !== '.mise-maker') return;
+          if (fs.existsSync(tabsDir)) {
+            attachTabsWatcher();
+            this.scheduleBroadcast();
+          } else if (fs.existsSync(miseDir)) {
+            try {
+              this.parentWatcher?.close();
+            } catch {
+              // ignore
+            }
+            this.parentWatcher = null;
+            watchMiseParent();
           }
         });
         this.parentWatcher.on('error', () => {

@@ -13,10 +13,12 @@ import type {
   CaptureWatchStatus,
   ReviewLedger,
 } from '../src/shared/types.ts';
+import { canonicalPath, writeFileAtomic, writeJsonAtomic } from './atomicFs.ts';
 import { callBevyRemote } from './bevyProxy.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import { resolveSafeFile } from './files.ts';
 import { type LedgerStateCache, readLedgerSync, removeCaptureReview, writeLedgerAtomic } from './ledger.ts';
+import { resolveContainedPath } from './security.ts';
 
 const IMAGE_EXT_RE = /\.(png|jpg|jpeg|webp)$/i;
 const VIDEO_EXT_RE = /\.(mp4|webm|mov)$/i;
@@ -160,9 +162,7 @@ function sanitizeReproMeta(
     } else if (targetDir && baseName) {
       const sidecarName = `${baseName}.repro.json`;
       const sidecarPath = path.join(targetDir, sidecarName);
-      const tmpSidecar = `${sidecarPath}.tmp`;
-      fs.writeFileSync(tmpSidecar, serialized + '\n', 'utf-8');
-      fs.renameSync(tmpSidecar, sidecarPath);
+      writeFileAtomic(sidecarPath, serialized + '\n');
       out.state_file = sidecarName;
     }
   }
@@ -487,9 +487,7 @@ export function saveCropPng(
   fs.mkdirSync(cropsDir, { recursive: true });
   const fileName = `${annotationId}.png`;
   const target = path.join(cropsDir, fileName);
-  const tmp = `${target}.tmp`;
-  fs.writeFileSync(tmp, buf);
-  fs.renameSync(tmp, target);
+  writeFileAtomic(target, buf);
   return `_crops/${fileName}`;
 }
 
@@ -593,8 +591,14 @@ export async function snapLiveCapture(
     ? (capResp.result as Record<string, unknown>)
     : {}) as Record<string, unknown>;
   const rawRel = typeof resultObj.path === 'string' && resultObj.path ? resultObj.path : `${baseName}.png`;
-  const rawImgPath = path.join(ctx.capturesDir, rawRel);
+  const rawImgPath = resolveContainedPath(ctx.capturesDir, rawRel, {
+    label: 'Bevy capture output',
+    allowRoot: false,
+  });
   await waitForFileSettled(rawImgPath, 1800);
+  if (!fs.existsSync(rawImgPath)) {
+    return { ok: false, error: `Timed out waiting for Bevy screenshot file (${rawRel}).` };
+  }
 
   // Move BRP screenshot into the active session folder if it landed in root capturesDir
   const fileName = path.basename(rawRel);
@@ -623,9 +627,7 @@ export async function snapLiveCapture(
 
   const stem = fileName.replace(/\.[^.]+$/, '');
   const metaPath = path.join(sessionDir, `${stem}.meta.json`);
-  const tmpMeta = `${metaPath}.tmp`;
-  fs.writeFileSync(tmpMeta, JSON.stringify(meta, null, 2) + '\n', 'utf-8');
-  fs.renameSync(tmpMeta, metaPath);
+  writeJsonAtomic(metaPath, meta);
 
   return { ok: true, rel, meta };
 }
@@ -667,9 +669,7 @@ export function ingestPlaytestCapture(
   const fileName = `${baseName}.png`;
   const rel = `${sessionId}/${fileName}`;
   const imgPath = path.join(sessionDir, fileName);
-  const tmpImg = `${imgPath}.tmp`;
-  fs.writeFileSync(tmpImg, buf);
-  fs.renameSync(tmpImg, imgPath);
+  writeFileAtomic(imgPath, buf);
 
   let savedMeta: CaptureMeta | null = null;
   if (payload.meta && typeof payload.meta === 'object') {
@@ -679,9 +679,7 @@ export function ingestPlaytestCapture(
       baseName,
     });
     const metaPath = path.join(sessionDir, `${baseName}.meta.json`);
-    const tmpMeta = `${metaPath}.tmp`;
-    fs.writeFileSync(tmpMeta, JSON.stringify(savedMeta, null, 2) + '\n', 'utf-8');
-    fs.renameSync(tmpMeta, metaPath);
+    writeJsonAtomic(metaPath, savedMeta);
   }
 
   return { ok: true, rel, session: sessionId, meta: savedMeta };
@@ -728,9 +726,7 @@ export function ingestPlaytestMedia(
   const fileName = `${baseName}${ext}`;
   const rel = `${sessionId}/${fileName}`;
   const mediaPath = path.join(sessionDir, fileName);
-  const tmpMedia = `${mediaPath}.tmp`;
-  fs.writeFileSync(tmpMedia, buf);
-  fs.renameSync(tmpMedia, mediaPath);
+  writeFileAtomic(mediaPath, buf);
 
   const mediaType: 'image' | 'video' = VIDEO_EXT_RE.test(ext) ? 'video' : 'image';
   let savedMeta: CaptureMeta | null = null;
@@ -741,9 +737,7 @@ export function ingestPlaytestMedia(
       baseName,
     });
     const metaPath = path.join(sessionDir, `${baseName}.meta.json`);
-    const tmpMeta = `${metaPath}.tmp`;
-    fs.writeFileSync(tmpMeta, JSON.stringify(savedMeta, null, 2) + '\n', 'utf-8');
-    fs.renameSync(tmpMeta, metaPath);
+    writeJsonAtomic(metaPath, savedMeta);
   }
 
   return { ok: true, rel, session: sessionId, mediaType, meta: savedMeta };
@@ -953,6 +947,7 @@ export function archiveCaptureSession(
 export class CaptureWatcher {
   private ctx: ResolvedStudioContext | null;
   private watcher: fs.FSWatcher | null = null;
+  private subdirWatchers = new Map<string, fs.FSWatcher>();
   private clients = new Set<http.ServerResponse>();
   private debounceTimers = new Map<string, NodeJS.Timeout>();
   private heartbeat: NodeJS.Timeout;
@@ -964,7 +959,11 @@ export class CaptureWatcher {
       this.startWatch();
     }
     this.heartbeat = setInterval(() => {
-      for (const client of this.clients) {
+      for (const client of Array.from(this.clients)) {
+        if (client.destroyed || client.writableEnded) {
+          this.clients.delete(client);
+          continue;
+        }
         try {
           client.write(': keepalive\n\n');
         } catch {
@@ -972,6 +971,18 @@ export class CaptureWatcher {
         }
       }
     }, 20000);
+    this.heartbeat.unref();
+  }
+
+  private closeSubdirWatchers(): void {
+    for (const w of this.subdirWatchers.values()) {
+      try {
+        w.close();
+      } catch {
+        // ignore
+      }
+    }
+    this.subdirWatchers.clear();
   }
 
   private startWatch(): void {
@@ -1018,8 +1029,38 @@ export class CaptureWatcher {
     try {
       this.watcher = fs.watch(capturesDir, { persistent: false, recursive: true }, handleEvent);
     } catch {
+      // Linux / non-recursive fallback: watch root for new session folders and watch each session subfolder directly.
+      const attachSubdirWatcher = (dirName: string) => {
+        if (!dirName || dirName.startsWith('.') || dirName === '_crops' || this.subdirWatchers.has(dirName)) return;
+        const subAbs = path.join(capturesDir, dirName);
+        try {
+          if (!fs.statSync(subAbs).isDirectory()) return;
+          const sw = fs.watch(subAbs, { persistent: false }, (evt, childFile) => {
+            if (!childFile) return;
+            handleEvent(evt, `${dirName}/${String(childFile)}`);
+          });
+          sw.on('error', () => {
+            try {
+              sw.close();
+            } catch {
+              // ignore
+            }
+            this.subdirWatchers.delete(dirName);
+          });
+          this.subdirWatchers.set(dirName, sw);
+        } catch {
+          // ignore unreadable or removed subdir
+        }
+      };
+
       try {
-        this.watcher = fs.watch(capturesDir, { persistent: false }, handleEvent);
+        for (const ent of fs.readdirSync(capturesDir, { withFileTypes: true })) {
+          if (ent.isDirectory()) attachSubdirWatcher(ent.name);
+        }
+        this.watcher = fs.watch(capturesDir, { persistent: false }, (_evt, entryName) => {
+          if (!entryName) return;
+          attachSubdirWatcher(String(entryName));
+        });
       } catch (err) {
         console.warn(
           '[sidecar] capture directory watcher unavailable:',
@@ -1058,14 +1099,18 @@ export class CaptureWatcher {
     res.flushHeaders?.();
     res.write(`event: connected\ndata: ${JSON.stringify({ ok: true, ts: Date.now() })}\n\n`);
     this.clients.add(res);
-    req.on('close', () => {
+    const remove = () => {
       this.clients.delete(res);
-    });
+    };
+    req.on('close', remove);
+    res.on('close', remove);
+    res.on('error', remove);
   }
 
   public rebind(nextCtx: ResolvedStudioContext | null): void {
     for (const t of this.debounceTimers.values()) clearTimeout(t);
     this.debounceTimers.clear();
+    this.closeSubdirWatchers();
     try {
       this.watcher?.close();
     } catch {
@@ -1084,6 +1129,7 @@ export class CaptureWatcher {
     clearInterval(this.heartbeat);
     for (const t of this.debounceTimers.values()) clearTimeout(t);
     this.debounceTimers.clear();
+    this.closeSubdirWatchers();
     try {
       this.watcher?.close();
     } catch {
@@ -1208,9 +1254,10 @@ export class ExternalCaptureFolderWatcher {
 
     if (!nextCtx || !this.resolvedDir) return;
 
-    // Prevent self-ingestion loop if user pointed watchDir inside docs/captures
-    const normCap = path.resolve(nextCtx.capturesDir);
-    if (this.resolvedDir === normCap || this.resolvedDir.startsWith(`${normCap}${path.sep}`)) {
+    // Prevent self-ingestion loop if user pointed watchDir inside docs/captures (canonicalized)
+    const normCap = canonicalPath(nextCtx.capturesDir);
+    const normWatch = canonicalPath(this.resolvedDir);
+    if (normWatch === normCap || normWatch.startsWith(`${normCap}${path.sep}`)) {
       this.lastError = 'Watch folder cannot be inside docs/captures/ (would loop).';
       return;
     }
@@ -1303,26 +1350,31 @@ export class ExternalCaptureFolderWatcher {
         return;
       }
 
-      // Size stabilized across two consecutive checks -> safe to ingest
+      // Size stabilized across two consecutive checks -> read asynchronously so 100 MB videos never block event loop
       this.knownFiles.add(fileName);
-      try {
-        const buffer = fs.readFileSync(fullPath);
-        const ingested = ingestPlaytestMedia(this.ctx, {
-          filename: fileName,
-          buffer,
-          meta: {
-            source: 'watch_folder',
-            notes: `Auto-imported from ${this.watchDirRaw}`,
-          },
+      const targetCtx = this.ctx;
+      const watchDirLabel = this.watchDirRaw;
+      void fs.promises
+        .readFile(fullPath)
+        .then((buffer) => {
+          if (this.ctx !== targetCtx) return;
+          const ingested = ingestPlaytestMedia(targetCtx, {
+            filename: fileName,
+            buffer,
+            meta: {
+              source: 'watch_folder',
+              notes: `Auto-imported from ${watchDirLabel}`,
+            },
+          });
+          this.ingestedCount += 1;
+          this.lastIngestedRel = ingested.rel;
+          this.lastIngestedAt = new Date().toISOString();
+          this.lastError = null;
+          this.onIngested?.(targetCtx, ingested);
+        })
+        .catch((err) => {
+          this.lastError = `Could not import ${fileName}: ${err instanceof Error ? err.message : String(err)}`;
         });
-        this.ingestedCount += 1;
-        this.lastIngestedRel = ingested.rel;
-        this.lastIngestedAt = new Date().toISOString();
-        this.lastError = null;
-        this.onIngested?.(this.ctx, ingested);
-      } catch (err) {
-        this.lastError = `Could not import ${fileName}: ${err instanceof Error ? err.message : String(err)}`;
-      }
     }, this.stabilityMs);
 
     this.pendingTimers.set(fileName, timer);

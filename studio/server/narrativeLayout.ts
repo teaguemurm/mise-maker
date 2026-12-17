@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { NarrativePoint } from '../src/shared/narrativeGraph.ts';
+import { writeJsonAtomic } from './atomicFs.ts';
 import type { ResolvedStudioContext } from './config.ts';
 
 export const NARRATIVE_LAYOUT_REL_PATH = path.join('.mise-maker', 'narrative-layout.json');
@@ -129,10 +130,7 @@ export function writeNarrativeFileLayout(
   }
 
   const diskPath = getNarrativeLayoutDiskPath(ctx);
-  fs.mkdirSync(path.dirname(diskPath), { recursive: true });
-  const tmp = `${diskPath}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(store, null, 2) + '\n', 'utf-8');
-  fs.renameSync(tmp, diskPath);
+  writeJsonAtomic(diskPath, store);
 
   return store.files[norm] || { nodes: {} };
 }

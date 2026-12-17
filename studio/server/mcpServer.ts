@@ -37,6 +37,14 @@ import {
 } from './mcpShape.ts';
 import { ALLOWED_LIVE_RPC_PREFIXES, isAllowedLiveRpcMethod } from './security.ts';
 
+function imageMimeForRel(rel: string): string {
+  const lower = rel.toLowerCase();
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  return 'image/png';
+}
+
 function jsonText(obj: unknown): McpToolResult {
   return {
     content: [{ type: 'text', text: compactJson(obj) }],
@@ -464,7 +472,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
           const fullImg = await backend.readCapturePngBase64('full', found.rel);
           if (fullImg) {
             blocks.push({ type: 'text', text: `Full capture image (${found.rel}):` });
-            blocks.push({ type: 'image', data: fullImg.base64, mimeType: 'image/png' });
+            blocks.push({ type: 'image', data: fullImg.base64, mimeType: imageMimeForRel(found.rel) });
           }
         }
       }
@@ -478,7 +486,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
               type: 'text',
               text: `Crop for annotation ${ann.id} (${ann.label}, category=${ann.category}${typeof ann.timestamp_sec === 'number' ? `, timestamp=${ann.timestamp_sec.toFixed(2)}s` : ''}${ann.world_pos ? `, world_pos=(${ann.world_pos.x}, ${ann.world_pos.y})` : ''}):`,
             });
-            blocks.push({ type: 'image', data: cropImg.base64, mimeType: 'image/png' });
+            blocks.push({ type: 'image', data: cropImg.base64, mimeType: imageMimeForRel(ann.crop_image) });
           }
         }
       }
@@ -1697,8 +1705,14 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
       if (uri.startsWith('mise-maker://docs/')) {
         const rawRest = uri.slice('mise-maker://docs/'.length);
         const hashIdx = rawRest.indexOf('#');
-        const filename = decodeURIComponent(hashIdx >= 0 ? rawRest.slice(0, hashIdx) : rawRest);
-        const slug = hashIdx >= 0 ? decodeURIComponent(rawRest.slice(hashIdx + 1)) : '';
+        let filename: string;
+        let slug: string;
+        try {
+          filename = decodeURIComponent(hashIdx >= 0 ? rawRest.slice(0, hashIdx) : rawRest);
+          slug = hashIdx >= 0 ? decodeURIComponent(rawRest.slice(hashIdx + 1)) : '';
+        } catch {
+          throw Object.assign(new Error(`Malformed URI encoding in ${uri}`), { code: -32602 });
+        }
         const doc = backend.readAgentDoc(filename);
         if (slug) {
           const slice = extractMarkdownSection(doc, slug);

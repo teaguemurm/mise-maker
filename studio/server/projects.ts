@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { writeJsonAtomic } from './atomicFs.ts';
 import {
   buildAttachIntegrationPrompt,
   buildKickoffPrompt,
@@ -447,10 +448,7 @@ function readRegistry(registryPath: string): ProjectsRegistry {
 }
 
 function writeRegistryAtomic(registryPath: string, data: ProjectsRegistry): void {
-  fs.mkdirSync(path.dirname(registryPath), { recursive: true });
-  const tmp = `${registryPath}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf-8');
-  fs.renameSync(tmp, registryPath);
+  writeJsonAtomic(registryPath, data);
 }
 
 export function recordProjectOpened(
@@ -1213,9 +1211,7 @@ export function attachExistingProject(
         : {}),
     };
 
-    const tmp = `${studioCfgPath}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(studioObj, null, 2) + '\n', 'utf-8');
-    fs.renameSync(tmp, studioCfgPath);
+    writeJsonAtomic(studioCfgPath, studioObj);
     createdFiles.push('studio.config.json');
   }
 
@@ -1227,9 +1223,7 @@ export function attachExistingProject(
       pipelineObj.visual.default_tier = 'tier0-local-library';
       pipelineObj.audio.default_tier = 'tier0-local-library';
     }
-    const tmp = `${pipelineCfgPath}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(pipelineObj, null, 2) + '\n', 'utf-8');
-    fs.renameSync(tmp, pipelineCfgPath);
+    writeJsonAtomic(pipelineCfgPath, pipelineObj);
     createdFiles.push('pipeline.config.json');
   }
 

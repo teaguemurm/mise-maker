@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import {
   buildMcpToolActivityInput,
@@ -8,8 +9,10 @@ import {
   ProjectActivityStore,
   sectionToTabId,
 } from './activity.ts';
+import { canonicalPath, expandTilde, pathsEqual, writeFileAtomic } from './atomicFs.ts';
 import { callBevyRemote } from './bevyProxy.ts';
-import { probeToolchains } from './toolchains.ts';
+import { probeToolchainsAsync } from './toolchains.ts';
+import { SseClientHub } from './sseWatcher.ts';
 import { scaffoldUnityScriptsForContext } from './unityTemplates.ts';
 import {
   archiveCapture,
@@ -180,24 +183,15 @@ import {
 
 const apiPort = getApiPort();
 let ctx: ResolvedStudioContext | null = tryLoadStudioContext();
-const gameLogSseClients = new Set<http.ServerResponse>();
+const gameLogSse = new SseClientHub();
+const ledgerSse = new SseClientHub();
+const sceneSse = new SseClientHub();
+
 function broadcastGameLogUpdate(summary: { errorCount: number; warnCount: number; lastId: number }) {
   const payload = `data: ${JSON.stringify({ type: 'logs_updated', ...summary, ts: Date.now() })}\n\n`;
-  for (const client of Array.from(gameLogSseClients)) {
-    try {
-      client.write(payload);
-    } catch {
-      gameLogSseClients.delete(client);
-    }
-  }
+  gameLogSse.broadcastRaw(payload);
   // Multiplex onto existing /api/ledger/events SSE stream so browsers never hit HTTP/1.1 6-socket limits
-  for (const client of Array.from(ledgerSseClients)) {
-    try {
-      client.write(payload);
-    } catch {
-      ledgerSseClients.delete(client);
-    }
-  }
+  ledgerSse.broadcastRaw(payload);
 }
 function createGameProcess(nextCtx: ResolvedStudioContext): GameProcessManager {
   return new GameProcessManager(nextCtx, {
@@ -237,27 +231,11 @@ const cache: LedgerStateCache = {
   items: [],
   waveformCache: new Map(),
 };
-const ledgerSseClients = new Set<http.ServerResponse>();
 function broadcastLedgerUpdate(reason = 'updated', extra?: Record<string, unknown>) {
-  const payload = `data: ${JSON.stringify({ type: reason, ...(extra || {}), ts: Date.now() })}\n\n`;
-  for (const client of Array.from(ledgerSseClients)) {
-    try {
-      client.write(payload);
-    } catch {
-      ledgerSseClients.delete(client);
-    }
-  }
+  ledgerSse.broadcast({ type: reason, ...(extra || {}), ts: Date.now() });
 }
-const sceneSseClients = new Set<http.ServerResponse>();
 function broadcastSceneEvent(event: Record<string, unknown>) {
-  const payload = `data: ${JSON.stringify({ ...event, ts: event.ts ?? Date.now() })}\n\n`;
-  for (const client of Array.from(sceneSseClients)) {
-    try {
-      client.write(payload);
-    } catch {
-      sceneSseClients.delete(client);
-    }
-  }
+  sceneSse.broadcast({ ...event, ts: event.ts ?? Date.now() });
 }
 
 // Lightweight data/ watcher for external-edit conflict detection in Tuning, Narrative & World/Scene
@@ -266,11 +244,19 @@ let dataDirWatcher: fs.FSWatcher | null = null;
 const dataChangeTimers = new Map<string, NodeJS.Timeout>();
 
 function markStudioDataWrite(relPath: string): void {
+  const now = Date.now();
   const norm = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
-  recentStudioDataWrites.set(norm, Date.now());
+  recentStudioDataWrites.set(norm, now);
+  // Prune stale entries older than 10s so map stays bounded
+  if (recentStudioDataWrites.size > 64) {
+    for (const [k, ts] of recentStudioDataWrites) {
+      if (now - ts > 10_000) recentStudioDataWrites.delete(k);
+    }
+  }
 }
 
 function rebindDataDirWatcher(nextCtx: ResolvedStudioContext | null): void {
+  recentStudioDataWrites.clear();
   for (const t of dataChangeTimers.values()) clearTimeout(t);
   dataChangeTimers.clear();
   try {
@@ -374,7 +360,7 @@ async function requestWebCaptureViaSse(params: {
   namePrefix: string;
 }): Promise<{ ok: boolean; rel?: string; meta?: CaptureMeta | null; error?: string } | null> {
   const hasPollingBridge = isSseLiveBridgeActive();
-  if (sceneSseClients.size === 0 && !hasPollingBridge) return null;
+  if (sceneSse.size === 0 && !hasPollingBridge) return null;
   return new Promise((resolve) => {
     let settled = false;
     const onIngested: WebCaptureWaiter = (ingested) => {
@@ -522,6 +508,13 @@ async function dispatchLiveRpcUnified(
       if (typeof patch.god_mode === 'boolean') liveBridgeState.god_mode = patch.god_mode;
       liveBridgeState.updatedAt = Date.now();
     }
+    // Enqueue for HTTP-polling bridges (e.g. Unity MiseBridge.cs) AND broadcast over SSE for web bridges.
+    enqueueLiveCommand(
+      rpcMethod,
+      params && typeof params === 'object' && !Array.isArray(params)
+        ? (params as Record<string, unknown>)
+        : {}
+    );
     broadcastSceneEvent({
       type: 'live_command',
       method: rpcMethod,
@@ -593,20 +586,39 @@ function requireActiveCtx(): ResolvedStudioContext {
 function resolveCaptureTargetCtx(
   activeCtx: ResolvedStudioContext,
   projectSlug?: string
-): { targetCtx: ResolvedStudioContext; isActive: boolean } {
+): { targetCtx: ResolvedStudioContext; isActive: boolean } | null {
   const slug = (projectSlug || '').trim();
   if (!slug || slug === activeCtx.config.project) {
     return { targetCtx: activeCtx, isActive: true };
   }
   const found = discoverProjects(activeCtx.gameDir).projects.find((p) => p.project === slug);
   if (!found) {
-    return { targetCtx: activeCtx, isActive: true };
+    return null;
   }
   try {
     return { targetCtx: loadStudioContextForDir(found.gameDir, apiPort), isActive: false };
   } catch {
-    return { targetCtx: activeCtx, isActive: true };
+    return null;
   }
+}
+
+function rebindActiveProject(nextCtx: ResolvedStudioContext | null): void {
+  ctx = nextCtx;
+  gameProc = nextCtx ? createGameProcess(nextCtx) : null;
+  captureWatcher.rebind(nextCtx);
+  externalCaptureWatcher.rebind(nextCtx);
+  customTabsWatcher.rebind(nextCtx);
+  designDocsWatcher.rebind(nextCtx);
+  simulationsWatcher.rebind(nextCtx);
+  livePerfBuffer.setActiveProject(nextCtx ? nextCtx.config.project : null);
+  livePerfBuffer.clear();
+  liveBridgeState = null;
+  pendingLiveCommands.length = 0;
+  perfWatcher.rebind(nextCtx);
+  rebindDataDirWatcher(nextCtx);
+  cache.ledger = nextCtx ? readLedgerSync(nextCtx.ledgerPath) : readLedgerSync('');
+  cache.items = [];
+  cache.waveformCache.clear();
 }
 
 async function switchActiveProject(
@@ -616,22 +628,7 @@ async function switchActiveProject(
   const run = async () => {
     const nextCtx = loadStudioContextForDir(targetGameDir, apiPort);
     if (gameProc) await gameProc.stop();
-    ctx = nextCtx;
-    gameProc = createGameProcess(nextCtx);
-    captureWatcher.rebind(nextCtx);
-    externalCaptureWatcher.rebind(nextCtx);
-    customTabsWatcher.rebind(nextCtx);
-    designDocsWatcher.rebind(nextCtx);
-    simulationsWatcher.rebind(nextCtx);
-    livePerfBuffer.setActiveProject(nextCtx.config.project);
-    livePerfBuffer.clear();
-    liveBridgeState = null;
-    pendingLiveCommands.length = 0;
-    perfWatcher.rebind(nextCtx);
-    rebindDataDirWatcher(nextCtx);
-    cache.ledger = readLedgerSync(nextCtx.ledgerPath);
-    cache.items = [];
-    cache.waveformCache.clear();
+    rebindActiveProject(nextCtx);
     try {
       recordProjectOpened(nextCtx.gameDir);
     } catch {
@@ -671,27 +668,15 @@ async function removeProjectSerialized(
 ): Promise<RemoveProjectResponse> {
   let result!: RemoveProjectResponse;
   const run = async () => {
-    const removed = removeProjectFromConsole(reqBody);
-    let wasActive = false;
-    if (ctx && path.resolve(ctx.gameDir) === path.resolve(removed.gameDir)) {
-      wasActive = true;
+    const requestedDir = String(reqBody.gameDir || '').trim();
+    const wasActive = Boolean(ctx && requestedDir && pathsEqual(ctx.gameDir, requestedDir));
+    // Stop running game and unbind watchers BEFORE removing config files on disk.
+    if (wasActive) {
       if (gameProc) await gameProc.stop();
-      ctx = null;
-      gameProc = null;
-      captureWatcher.rebind(null);
-      externalCaptureWatcher.rebind(null);
-      customTabsWatcher.rebind(null);
-      designDocsWatcher.rebind(null);
-      simulationsWatcher.rebind(null);
-      livePerfBuffer.setActiveProject(null);
-      livePerfBuffer.clear();
-      liveBridgeState = null;
-      pendingLiveCommands.length = 0;
-      perfWatcher.rebind(null);
-      rebindDataDirWatcher(null);
-      cache.ledger = readLedgerSync('');
-      cache.items = [];
-      cache.waveformCache.clear();
+      rebindActiveProject(null);
+    }
+    const removed = removeProjectFromConsole(reqBody);
+    if (wasActive) {
       console.log(`[mise-maker sidecar] removed active project = ${removed.gameDir} (returned to launcher mode)`);
       broadcastLedgerUpdate('project_switched', { project: null, gameDir: null });
     } else {
@@ -722,30 +707,15 @@ async function resetDemoSerialized(reqBody: ResetDemoRequest): Promise<ResetDemo
     if (!targetDir) {
       throw Object.assign(new Error('Missing gameDir for Reset Demo.'), { statusCode: 400 });
     }
-    const wasActive = Boolean(ctx && path.resolve(ctx.gameDir) === path.resolve(targetDir));
+    const wasActive = Boolean(ctx && pathsEqual(ctx.gameDir, targetDir));
     if (wasActive && gameProc) {
       await gameProc.stop();
     }
     const reset = resetBundledDemo(targetDir);
     activityStore.clear(reset.gameDir);
     if (wasActive) {
-      const nextCtx = loadStudioContextForDir(reset.gameDir);
-      ctx = nextCtx;
-      gameProc = new GameProcessManager(nextCtx);
-      captureWatcher.rebind(nextCtx);
-      externalCaptureWatcher.rebind(nextCtx);
-      customTabsWatcher.rebind(nextCtx);
-      designDocsWatcher.rebind(nextCtx);
-      simulationsWatcher.rebind(nextCtx);
-      livePerfBuffer.setActiveProject(null);
-      livePerfBuffer.clear();
-      liveBridgeState = null;
-      pendingLiveCommands.length = 0;
-      perfWatcher.rebind(nextCtx);
-    rebindDataDirWatcher(nextCtx);
-      cache.ledger = readLedgerSync(nextCtx.ledgerPath);
-      cache.items = [];
-      cache.waveformCache.clear();
+      const nextCtx = loadStudioContextForDir(reset.gameDir, apiPort);
+      rebindActiveProject(nextCtx);
       await rescanAssets(nextCtx, cache);
       broadcastLedgerUpdate('demo_reset');
       broadcastSceneEvent({ type: 'data_saved', file: '*', ts: Date.now() });
@@ -792,6 +762,14 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown): void
 
 const DEFAULT_JSON_MAX_BYTES = 2 * 1024 * 1024;
 
+function safeDecodeURIComponent(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    throw Object.assign(new Error('Malformed URL encoding'), { statusCode: 400 });
+  }
+}
+
 async function readJsonBody(
   req: http.IncomingMessage,
   maxBytes = DEFAULT_JSON_MAX_BYTES
@@ -821,7 +799,7 @@ async function readJsonBody(
   assertJsonContentTypeIfBody(req, Buffer.byteLength(text));
   try {
     const parsed = JSON.parse(text);
-    if (!parsed || typeof parsed !== 'object') {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       throw Object.assign(new Error('Expected JSON object body'), { statusCode: 400 });
     }
     return parsed as Record<string, unknown>;
@@ -832,6 +810,12 @@ async function readJsonBody(
 }
 
 async function readRawBody(req: http.IncomingMessage, maxBytes = 100 * 1024 * 1024): Promise<Buffer> {
+  const declaredLen = Number(req.headers['content-length']);
+  if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
+    throw Object.assign(new Error(`Payload exceeds ${Math.round(maxBytes / (1024 * 1024))} MB limit`), {
+      statusCode: 413,
+    });
+  }
   const chunks: Buffer[] = [];
   let total = 0;
   for await (const chunk of req) {
@@ -954,7 +938,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (method === 'GET' && pathname === '/api/system/toolchains') {
       const force = url.searchParams.get('refresh') === '1';
-      return sendJson(res, 200, probeToolchains(force));
+      return sendJson(res, 200, await probeToolchainsAsync(force));
     }
     if (method === 'POST' && pathname === '/api/system/pick-directory') {
       const body = await readJsonBody(req);
@@ -975,37 +959,38 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, picked);
     }
     if (method === 'POST' && pathname === '/api/system/reveal') {
-      if (!ctx) return sendJson(res, 409, { error: 'No active project' });
+      const revealCtx = ctx;
+      if (!revealCtx) return sendJson(res, 409, { error: 'No active project' });
       const body = await readJsonBody(req);
       const slot = String(body.slot || 'asset');
+      const slotRoots: Record<string, string> = {
+        asset: revealCtx.assetsDir,
+        data: revealCtx.dataDir,
+        capture: revealCtx.capturesDir,
+      };
+      const baseDir = slotRoots[slot];
+      if (!baseDir) {
+        return sendJson(res, 400, { error: `Unknown reveal slot '${slot}'` });
+      }
       const rel = String(body.rel || '').replace(/^\/+/, '');
       if (!rel || rel.includes('\0') || rel.includes('..') || rel.includes('\\')) {
         return sendJson(res, 400, { error: 'Invalid file path' });
       }
-      const baseDir =
-        slot === 'data'
-          ? ctx.dataDir
-          : slot === 'capture'
-            ? ctx.capturesDir
-            : ctx.assetsDir;
-      const resolvedBase = fs.realpathSync(baseDir);
-      const candidate = path.resolve(resolvedBase, rel);
-      if (candidate !== resolvedBase && !candidate.startsWith(resolvedBase + path.sep)) {
-        return sendJson(res, 403, { error: 'Path traversal denied' });
-      }
-      if (!fs.existsSync(candidate)) {
-        return sendJson(res, 404, { error: 'File not found' });
-      }
-      const realTarget = fs.realpathSync(candidate);
-      if (realTarget !== resolvedBase && !realTarget.startsWith(resolvedBase + path.sep)) {
-        return sendJson(res, 403, { error: 'Symlink escape denied' });
-      }
+      const realTarget = resolveContainedPath(baseDir, rel, {
+        label: 'reveal target',
+        allowRoot: true,
+        mustExist: true,
+      });
       try {
         const child =
           process.platform === 'darwin'
             ? spawn('open', ['-R', realTarget], { detached: true, stdio: 'ignore' })
             : process.platform === 'win32'
-              ? spawn('explorer', [`/select,${realTarget}`], { detached: true, stdio: 'ignore' })
+              ? spawn('explorer.exe', [`/select,"${realTarget.replace(/"/g, '')}"`], {
+                  detached: true,
+                  stdio: 'ignore',
+                  windowsVerbatimArguments: true,
+                })
               : spawn(
                   'xdg-open',
                   [fs.statSync(realTarget).isDirectory() ? realTarget : path.dirname(realTarget)],
@@ -1086,6 +1071,22 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    // Ledger / Project-Switch SSE (available even in zero-project Welcome Launcher mode)
+    if (method === 'GET' && pathname === '/api/ledger/events') {
+      ledgerSse.add(
+        req,
+        res,
+        {
+          type: 'connected',
+          project: ctx?.config.project ?? null,
+          gameDir: ctx?.gameDir ?? null,
+          ts: Date.now(),
+        },
+        { cors: true }
+      );
+      return;
+    }
+
     // All routes below require an active project context
     const activeCtx = requireActiveCtx();
 
@@ -1129,12 +1130,12 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, tabId, runtimeError: recorded });
     }
     if (method === 'DELETE' && pathname.startsWith('/api/custom-tabs/runtime-error/')) {
-      const tabId = decodeURIComponent(pathname.slice('/api/custom-tabs/runtime-error/'.length));
+      const tabId = safeDecodeURIComponent(pathname.slice('/api/custom-tabs/runtime-error/'.length));
       clearCustomTabRuntimeError(activeCtx.gameDir, tabId);
       return sendJson(res, 200, { ok: true, tabId });
     }
     if (method === 'GET' && pathname.startsWith('/api/custom-tabs/') && pathname.endsWith('/mcp-summary')) {
-      const tabId = decodeURIComponent(
+      const tabId = safeDecodeURIComponent(
         pathname.slice('/api/custom-tabs/'.length, -'/mcp-summary'.length)
       );
       cache.ledger = readLedgerSync(activeCtx.ledgerPath);
@@ -1142,7 +1143,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, summary);
     }
     if (method === 'GET' && pathname.startsWith('/api/custom-tabs/')) {
-      const tabId = decodeURIComponent(pathname.slice('/api/custom-tabs/'.length));
+      const tabId = safeDecodeURIComponent(pathname.slice('/api/custom-tabs/'.length));
       const bundle = await getCompiledCustomTabBundle(activeCtx, tabId);
       if (!bundle) {
         return sendJson(res, 404, { error: `Custom tab not found: ${tabId}` });
@@ -1161,8 +1162,8 @@ const server = http.createServer(async (req, res) => {
       const rest = pathname.slice('/api/files/'.length);
       const slash = rest.indexOf('/');
       if (slash <= 0) return sendJson(res, 400, { error: 'Missing slot or path' });
-      const slot = decodeURIComponent(rest.slice(0, slash));
-      const rel = decodeURIComponent(rest.slice(slash + 1));
+      const slot = safeDecodeURIComponent(rest.slice(0, slash));
+      const rel = safeDecodeURIComponent(rest.slice(slash + 1));
       const full = resolveSafeFile(activeCtx, slot, rel);
       return streamFileWithRange(req, res, full);
     }
@@ -1177,27 +1178,6 @@ const server = http.createServer(async (req, res) => {
     }
 
     // Unified Ledger & Asset Scan
-    if (method === 'GET' && pathname === '/api/ledger/events') {
-      applyLocalhostCors(req, res, { methods: 'GET, OPTIONS' });
-      res.writeHead(200, {
-        'Content-Type': 'text/event-stream; charset=utf-8',
-        'Cache-Control': 'no-cache',
-        Connection: 'keep-alive',
-      });
-      res.write(
-        `data: ${JSON.stringify({
-          type: 'connected',
-          project: activeCtx.config.project,
-          gameDir: activeCtx.gameDir,
-          ts: Date.now(),
-        })}\n\n`
-      );
-      ledgerSseClients.add(res);
-      req.on('close', () => {
-        ledgerSseClients.delete(res);
-      });
-      return;
-    }
     if (method === 'GET' && pathname === '/api/ledger') {
       if (cache.items.length === 0) {
         await rescanAssets(activeCtx, cache);
@@ -1362,7 +1342,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ledger });
     }
     if (method === 'DELETE' && pathname.startsWith('/api/ledger/pin/')) {
-      const pinId = decodeURIComponent(pathname.slice('/api/ledger/pin/'.length));
+      const pinId = safeDecodeURIComponent(pathname.slice('/api/ledger/pin/'.length));
       const ledger = deleteLevelPin(activeCtx, cache, pinId);
       return sendJson(res, 200, { ledger });
     }
@@ -1411,7 +1391,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, out);
     }
     if (method === 'DELETE' && pathname.startsWith('/api/ledger/general-note/')) {
-      const noteId = decodeURIComponent(pathname.slice('/api/ledger/general-note/'.length));
+      const noteId = safeDecodeURIComponent(pathname.slice('/api/ledger/general-note/'.length));
       const ledger = deleteGeneralNote(activeCtx, cache, noteId);
       broadcastLedgerUpdate('general_note_deleted');
       return sendJson(res, 200, { ledger });
@@ -1538,12 +1518,12 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (method === 'GET' && pathname.startsWith('/api/simulations/')) {
-      const file = decodeURIComponent(pathname.slice('/api/simulations/'.length));
+      const file = safeDecodeURIComponent(pathname.slice('/api/simulations/'.length));
       const snapshot = readSimulationRun(activeCtx, file);
       return sendJson(res, 200, { file, snapshot });
     }
     if (method === 'DELETE' && pathname.startsWith('/api/simulations/')) {
-      const file = decodeURIComponent(pathname.slice('/api/simulations/'.length));
+      const file = safeDecodeURIComponent(pathname.slice('/api/simulations/'.length));
       deleteSimulationRun(activeCtx, file);
       simulationsWatcher.broadcast({ type: 'deleted', file, ts: Date.now() });
       return sendJson(res, 200, { ok: true });
@@ -1581,9 +1561,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, ...saved });
     }
     if (method === 'POST' && pathname === '/api/perf/live/clear') {
-      livePerfBuffer.setActiveProject(null);
       livePerfBuffer.clear();
-      liveBridgeState = null;
       return sendJson(res, 200, { ok: true });
     }
     if (method === 'GET' && pathname === '/api/perf/budgets') {
@@ -1594,12 +1572,12 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, sample);
     }
     if (method === 'GET' && pathname.startsWith('/api/perf/')) {
-      const file = decodeURIComponent(pathname.slice('/api/perf/'.length));
+      const file = safeDecodeURIComponent(pathname.slice('/api/perf/'.length));
       const snapshot = readPerfRun(activeCtx, file);
       return sendJson(res, 200, { file, snapshot });
     }
     if (method === 'DELETE' && pathname.startsWith('/api/perf/')) {
-      const file = decodeURIComponent(pathname.slice('/api/perf/'.length));
+      const file = safeDecodeURIComponent(pathname.slice('/api/perf/'.length));
       deletePerfRun(activeCtx, file);
       perfWatcher.broadcast({ type: 'deleted', file, ts: Date.now() });
       return sendJson(res, 200, { ok: true });
@@ -1653,9 +1631,7 @@ const server = http.createServer(async (req, res) => {
         allowRoot: false,
         rejectSymlinkLeaf: true,
       });
-      const tmpPath = `${targetPath}.tmp`;
-      fs.writeFileSync(tmpPath, buf);
-      fs.renameSync(tmpPath, targetPath);
+      writeFileAtomic(targetPath, buf);
       await rescanAssets(activeCtx, cache);
       broadcastLedgerUpdate('asset_upload');
       const rel = `${subdir}/${safeName}`;
@@ -1867,7 +1843,11 @@ const server = http.createServer(async (req, res) => {
         typeof body.project === 'string'
           ? body.project
           : String(req.headers['x-mise-project'] || url.searchParams.get('project') || '');
-      const { targetCtx, isActive } = resolveCaptureTargetCtx(activeCtx, reqProject);
+      const resolvedTarget = resolveCaptureTargetCtx(activeCtx, reqProject);
+      if (!resolvedTarget) {
+        return sendJson(res, 200, { ok: true, ignored: true, reason: 'project_mismatch' });
+      }
+      const { targetCtx, isActive } = resolvedTarget;
       const ingested = ingestPlaytestCapture(targetCtx, {
         pngBase64: String(body.pngBase64 || ''),
         namePrefix: typeof body.namePrefix === 'string' ? body.namePrefix : 'playtest',
@@ -1913,7 +1893,11 @@ const server = http.createServer(async (req, res) => {
           // ignore malformed optional meta header
         }
       }
-      const { targetCtx, isActive } = resolveCaptureTargetCtx(activeCtx, headerProject);
+      const resolvedTarget = resolveCaptureTargetCtx(activeCtx, headerProject);
+      if (!resolvedTarget) {
+        return sendJson(res, 200, { ok: true, ignored: true, reason: 'project_mismatch' });
+      }
+      const { targetCtx, isActive } = resolvedTarget;
       const ingested = ingestPlaytestMedia(targetCtx, {
         filename: headerFilename || 'capture.mp4',
         buffer: rawBuf,
@@ -1971,7 +1955,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, cropRel });
     }
     if (method === 'DELETE' && pathname.startsWith('/api/captures/')) {
-      const rel = decodeURIComponent(pathname.slice('/api/captures/'.length));
+      const rel = safeDecodeURIComponent(pathname.slice('/api/captures/'.length));
       const ledger = deleteCaptureBundle(activeCtx, cache, rel);
       captureWatcher.broadcast({ type: 'removed', rel, ts: Date.now() });
       broadcastLedgerUpdate('capture_deleted');
@@ -1980,23 +1964,16 @@ const server = http.createServer(async (req, res) => {
 
     // Managed Game Process (Play / Stop / Restart / Live Logs) & Change Tracker
     if (method === 'GET' && pathname === '/api/game/logs/events') {
-      applyLocalhostCors(req, res, { methods: 'GET, OPTIONS' });
-      res.writeHead(200, {
-        'Content-Type': 'text/event-stream; charset=utf-8',
-        'Cache-Control': 'no-cache',
-        Connection: 'keep-alive',
-      });
-      res.write(
-        `data: ${JSON.stringify({
+      gameLogSse.add(
+        req,
+        res,
+        {
           type: 'connected',
           project: activeCtx.config.project,
           ts: Date.now(),
-        })}\n\n`
+        },
+        { cors: true }
       );
-      gameLogSseClients.add(res);
-      req.on('close', () => {
-        gameLogSseClients.delete(res);
-      });
       return;
     }
     if (method === 'GET' && pathname === '/api/game/status') {
@@ -2012,11 +1989,15 @@ const server = http.createServer(async (req, res) => {
         rawStream === 'unity'
           ? rawStream
           : undefined;
-      return sendJson(res, 200, gameProc!.getStatus(since, { level, stream }));
+      const proc = gameProc;
+      if (!proc) return sendJson(res, 409, { error: 'No active project' });
+      return sendJson(res, 200, proc.getStatus(since, { level, stream }));
     }
     if (method === 'POST' && pathname === '/api/game/logs/ingest') {
       applyLocalhostCors(req, res);
       const body = await readJsonBody(req);
+      const proc = gameProc;
+      if (!proc) return sendJson(res, 409, { error: 'No active project' });
       const projectHeader = String(req.headers['x-mise-project'] || body.project || '').trim();
       if (projectHeader && projectHeader !== activeCtx.config.project) {
         return sendJson(res, 200, {
@@ -2024,7 +2005,7 @@ const server = http.createServer(async (req, res) => {
           ignored: true,
           reason: 'project_mismatch',
           accepted: 0,
-          errorCount: gameProc!.getStatus().errorCount,
+          errorCount: proc.getStatus().errorCount,
         });
       }
       const entries = Array.isArray(body.entries)
@@ -2032,41 +2013,56 @@ const server = http.createServer(async (req, res) => {
         : typeof body.message === 'string'
           ? [body]
           : [];
-      const result = gameProc!.pushIngestedLogs(entries);
+      const result = proc.pushIngestedLogs(entries);
       return sendJson(res, 200, { ok: true, ...result });
     }
     if (method === 'POST' && pathname === '/api/game/start') {
+      const proc = gameProc;
+      if (!proc) return sendJson(res, 409, { error: 'No active project' });
       startCaptureSession(activeCtx);
       captureWatcher.broadcast({ type: 'session_changed', ts: Date.now() });
-      return sendJson(res, 200, await gameProc!.startAndWait());
+      return sendJson(res, 200, await proc.startAndWait());
     }
     if (method === 'POST' && pathname === '/api/game/stop') {
-      const stopped = await gameProc!.stop();
+      const proc = gameProc;
+      if (!proc) return sendJson(res, 409, { error: 'No active project' });
+      const stopped = await proc.stop();
       liveBridgeState = null;
       pendingLiveCommands.length = 0;
       broadcastSceneEvent({ type: 'live_disconnected', ts: Date.now() });
       return sendJson(res, 200, stopped);
     }
     if (method === 'POST' && pathname === '/api/game/restart') {
+      const proc = gameProc;
+      if (!proc) return sendJson(res, 409, { error: 'No active project' });
       liveBridgeState = null;
       pendingLiveCommands.length = 0;
       startCaptureSession(activeCtx);
       captureWatcher.broadcast({ type: 'session_changed', ts: Date.now() });
-      return sendJson(res, 200, await gameProc!.restart());
+      return sendJson(res, 200, await proc.restart());
     }
     if (method === 'POST' && pathname === '/api/game/clear-logs') {
-      return sendJson(res, 200, gameProc!.clearLogs());
+      const proc = gameProc;
+      if (!proc) return sendJson(res, 409, { error: 'No active project' });
+      return sendJson(res, 200, proc.clearLogs());
     }
     if (method === 'GET' && pathname === '/api/game/preflight') {
+      const proc = gameProc;
+      if (!proc) return sendJson(res, 409, { error: 'No active project' });
       const force = url.searchParams.get('refresh') === '1';
-      return sendJson(res, 200, gameProc!.getPreflight(force));
+      await probeToolchainsAsync(force);
+      return sendJson(res, 200, proc.getPreflight(false));
     }
     if (method === 'POST' && pathname === '/api/game/setup') {
       const body = (await readJsonBody(req)) as { mode?: 'deps' | 'runtime-install' | 'custom-setup' };
-      return sendJson(res, 200, await gameProc!.runSetup(body.mode));
+      const proc = gameProc;
+      if (!proc) return sendJson(res, 409, { error: 'No active project' });
+      return sendJson(res, 200, await proc.runSetup(body.mode));
     }
     if (method === 'POST' && pathname === '/api/game/install') {
-      return sendJson(res, 200, await gameProc!.installDependencies());
+      const proc = gameProc;
+      if (!proc) return sendJson(res, 409, { error: 'No active project' });
+      return sendJson(res, 200, await proc.installDependencies());
     }
     if (method === 'POST' && pathname === '/api/unity/open-editor') {
       const result = await focusOrOpenUnityEditor(activeCtx.gameDir, {
@@ -2160,7 +2156,18 @@ const server = http.createServer(async (req, res) => {
       if (!libraryPath) {
         return sendJson(res, 400, { error: 'No local_library_path provided or configured.' });
       }
-      const outPath = path.join(activeCtx.gameDir, 'docs', 'local_asset_inventory.json');
+      const resolvedLib = canonicalPath(expandTilde(libraryPath));
+      const parsedLib = path.parse(resolvedLib);
+      if (resolvedLib === parsedLib.root || pathsEqual(resolvedLib, os.homedir())) {
+        return sendJson(res, 400, {
+          error: 'Refusing to scan filesystem root or home directory; pick a dedicated asset library folder.',
+        });
+      }
+      const outPath = resolveContainedPath(activeCtx.gameDir, 'docs/local_asset_inventory.json', {
+        label: 'local asset inventory path',
+        allowRoot: false,
+        rejectSymlinkLeaf: true,
+      });
       const inventory = scanLocalAssetLibrary(libraryPath, outPath);
       try {
         rememberDefaultLocalLibraryPath(libraryPath);
@@ -2239,27 +2246,21 @@ const server = http.createServer(async (req, res) => {
 
     // Live Scene Transform & Save Sync Stream (for browser games & live preview)
     if (method === 'GET' && pathname === '/api/scene/events') {
-      applyLocalhostCors(req, res, { methods: 'GET, OPTIONS' });
-      res.writeHead(200, {
-        'Content-Type': 'text/event-stream; charset=utf-8',
-        'Cache-Control': 'no-cache, no-transform',
-        Connection: 'keep-alive',
-      });
-      res.write(
-        `data: ${JSON.stringify({
+      sceneSse.add(
+        req,
+        res,
+        {
           type: 'connected',
           project: activeCtx.config.project,
           gameDir: activeCtx.gameDir,
           ts: Date.now(),
-        })}\n\n`
+        },
+        { cors: true }
       );
-      sceneSseClients.add(res);
-      req.on('close', () => {
-        sceneSseClients.delete(res);
-      });
       return;
     }
     if (method === 'POST' && pathname === '/api/scene/live-transform') {
+      applyLocalhostCors(req, res);
       const body = await readJsonBody(req);
       const event = {
         type: 'transform',
@@ -2275,27 +2276,28 @@ const server = http.createServer(async (req, res) => {
         ts: Date.now(),
       };
       broadcastSceneEvent(event);
-      if (body.forwardToBevy && ctx) {
-        void callBevyRemote(ctx, 'mise/set_transform', event, 1200).catch(() => {});
+      if (body.forwardToBevy) {
+        void callBevyRemote(activeCtx, 'mise/set_transform', event, 1200).catch(() => {});
       }
-      return sendJson(res, 200, { ok: true, clients: sceneSseClients.size });
+      return sendJson(res, 200, { ok: true, clients: sceneSse.size });
     }
 
     // Declarative Game Data (via Rust data_codec — zero TS RON parser!)
     if (method === 'GET' && pathname === '/api/data/levels') {
       const files = listDataFiles(activeCtx, 'levels');
+      const levelCaptures = listRichCaptures(activeCtx, cache.ledger);
       if (files.length === 0) {
-        return sendJson(res, 200, { levels: [], captures: listCaptures(activeCtx), missing: true });
+        return sendJson(res, 200, { levels: [], captures: levelCaptures, missing: true });
       }
       try {
         const levels = await Promise.all(
           files.map(async (rel) => ({ path: rel, data: await readSchemaFile(activeCtx, 'level', rel) }))
         );
-        return sendJson(res, 200, { levels, captures: listCaptures(activeCtx) });
+        return sendJson(res, 200, { levels, captures: levelCaptures });
       } catch (err) {
         return sendJson(res, 200, {
           levels: [],
-          captures: listCaptures(activeCtx),
+          captures: levelCaptures,
           missing: true,
           hint: err instanceof Error ? err.message : String(err),
         });
@@ -2321,7 +2323,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (method === 'PUT' && pathname === '/api/data/sprites') {
       const body = await readJsonBody(req);
-      await writeSchemaFile(activeCtx, 'sprite', String(body.path), body.data);
+      const rel = typeof body.path === 'string' ? body.path.trim() : '';
+      if (!rel) return sendJson(res, 400, { error: 'Missing path field' });
+      markStudioDataWrite(rel);
+      await writeSchemaFile(activeCtx, 'sprite', rel, body.data);
       return sendJson(res, 200, { ok: true });
     }
     if (method === 'GET' && pathname === '/api/data/combat') {
@@ -2353,13 +2358,17 @@ const server = http.createServer(async (req, res) => {
     if (method === 'PUT' && pathname === '/api/data/combat/weapons') {
       const body = await readJsonBody(req);
       const ext = activeCtx.config.dataFormat === 'json' ? 'json' : 'ron';
-      await writeSchemaFile(activeCtx, 'weapons', `combat/weapons.${ext}`, body);
+      const rel = `combat/weapons.${ext}`;
+      markStudioDataWrite(rel);
+      await writeSchemaFile(activeCtx, 'weapons', rel, body);
       return sendJson(res, 200, { ok: true });
     }
     if (method === 'PUT' && pathname === '/api/data/combat/enemies') {
       const body = await readJsonBody(req);
       const ext = activeCtx.config.dataFormat === 'json' ? 'json' : 'ron';
-      await writeSchemaFile(activeCtx, 'enemies', `combat/enemies.${ext}`, body);
+      const rel = `combat/enemies.${ext}`;
+      markStudioDataWrite(rel);
+      await writeSchemaFile(activeCtx, 'enemies', rel, body);
       return sendJson(res, 200, { ok: true });
     }
 
@@ -2384,7 +2393,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, ignored: true, reason: 'project_mismatch' });
       }
       if (expectedProject && !incomingProject && incomingSceneRaw) {
-        const KNOWN_DEMO_SCENES = new Set(['sunstone-keep', 'cinder-hop', 'hexbound', 'lantern-ward', 'ashenvale-chronicles']);
+        const KNOWN_DEMO_SCENES = new Set(['sunstone-keep', 'cinder-hop', 'hexbound', 'lantern-ward', 'ashenvale-chronicles', 'driftline']);
         const normScene = incomingSceneRaw.toLowerCase().replace(/_/g, '-');
         const normProj = expectedProject.toLowerCase().replace(/_/g, '-');
         if (KNOWN_DEMO_SCENES.has(normScene) && normScene !== normProj) {
@@ -2621,6 +2630,9 @@ const cleanup = async () => {
   designDocsWatcher.close();
   simulationsWatcher.close();
   perfWatcher.close();
+  ledgerSse.closeAll();
+  sceneSse.closeAll();
+  gameLogSse.closeAll();
   rebindDataDirWatcher(null);
   try {
     server.close();

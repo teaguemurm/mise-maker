@@ -1,8 +1,10 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import type { GameLogLine, GameProcessStatus, ProjectPreflightResult } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
+import { killProcessTree, spawnCommand } from './processUtils.ts';
 import { checkProjectPreflight } from './toolchains.ts';
 
 const MAX_LOG_LINES = 500;
@@ -53,6 +55,9 @@ export interface GameProcessOptions {
 export class GameProcessManager {
   private ctx: ResolvedStudioContext;
   private child: ChildProcess | null = null;
+  private setupChild: ChildProcess | null = null;
+  private setupInFlight: Promise<GameProcessStatus> | null = null;
+  private explicitStop = false;
   private state: GameProcessStatus['state'] = 'stopped';
   private url: string | null = null;
   private startedAt: string | null = null;
@@ -102,7 +107,8 @@ export class GameProcessManager {
   private pushLog(stream: GameLogLine['stream'], raw: string): void {
     const clean = raw.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '').replace(/\r\n/g, '\n');
     const lines = clean.split('\n');
-    const ignoredPorts = new Set<number>([this.ctx.apiPort || 4174, 5173]);
+    const uiPort = Number(process.env.VITE_PORT || process.env.STUDIO_UI_PORT || 5173);
+    const ignoredPorts = new Set<number>([this.ctx.apiPort || 4174, Number.isFinite(uiPort) ? uiPort : 5173]);
     let added = 0;
     for (const line of lines) {
       if (!line.trim()) continue;
@@ -334,21 +340,56 @@ export class GameProcessManager {
     this.url = null;
     this.startedAt = new Date().toISOString();
     this.state = 'starting';
+    this.explicitStop = false;
     this.pushLog('system', `Launching: ${cmd} ${args.join(' ')} (cwd: ${this.ctx.gameDir})`);
 
     const isWin = process.platform === 'win32';
-    const child = spawn(cmd, args, {
+    const child = spawnCommand(cmd, args, {
       cwd: this.ctx.gameDir,
       detached: !isWin,
-      shell: isWin && (isJsPkgManager || binName === 'npx'),
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env },
     });
     this.child = child;
 
-    child.stdout?.on('data', (chunk) => this.pushLog('stdout', String(chunk)));
-    child.stderr?.on('data', (chunk) => this.pushLog('stderr', String(chunk)));
+    const stdoutDecoder = new StringDecoder('utf8');
+    const stderrDecoder = new StringDecoder('utf8');
+    let stdoutBuf = '';
+    let stderrBuf = '';
+
+    const handleStreamChunk = (stream: 'stdout' | 'stderr', chunk: Buffer | string) => {
+      if (this.child !== child) return;
+      const decoded =
+        stream === 'stdout'
+          ? stdoutDecoder.write(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+          : stderrDecoder.write(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      const combined = (stream === 'stdout' ? stdoutBuf : stderrBuf) + decoded;
+      const lastNl = combined.lastIndexOf('\n');
+      if (lastNl >= 0) {
+        const complete = combined.slice(0, lastNl + 1);
+        const remainder = combined.slice(lastNl + 1);
+        if (stream === 'stdout') stdoutBuf = remainder;
+        else stderrBuf = remainder;
+        this.pushLog(stream, complete);
+      } else {
+        if (stream === 'stdout') stdoutBuf = combined;
+        else stderrBuf = combined;
+      }
+    };
+
+    const flushBuffers = () => {
+      const remOut = stdoutBuf + stdoutDecoder.end();
+      const remErr = stderrBuf + stderrDecoder.end();
+      stdoutBuf = '';
+      stderrBuf = '';
+      if (remOut.trim()) this.pushLog('stdout', remOut);
+      if (remErr.trim()) this.pushLog('stderr', remErr);
+    };
+
+    child.stdout?.on('data', (chunk) => handleStreamChunk('stdout', chunk));
+    child.stderr?.on('data', (chunk) => handleStreamChunk('stderr', chunk));
     child.on('error', (err) => {
+      if (this.child !== child) return;
       const code = (err as NodeJS.ErrnoException).code;
       if (code === 'ENOENT') {
         const hint =
@@ -365,15 +406,19 @@ export class GameProcessManager {
       }
       this.state = 'exited';
       this.exitCode = 1;
-      if (this.child === child) this.child = null;
+      this.child = null;
       this.notifyReadyWaiters();
     });
     child.on('close', (code, signal) => {
+      if (this.child !== child) return;
+      flushBuffers();
       this.pushLog('system', `Process exited (code=${code ?? 'null'}, signal=${signal ?? 'none'})`);
-      this.exitCode = code ?? 0;
+      const wasExplicitStop = this.explicitStop;
+      this.explicitStop = false;
+      this.exitCode = code ?? (wasExplicitStop ? 0 : signal ? 1 : 0);
       this.url = null;
-      this.state = signal ? 'stopped' : 'exited';
-      if (this.child === child) this.child = null;
+      this.state = wasExplicitStop ? 'stopped' : 'exited';
+      this.child = null;
       this.notifyReadyWaiters();
     });
 
@@ -394,12 +439,16 @@ export class GameProcessManager {
         resolve();
       };
       const timer = setTimeout(done, timeoutMs);
+      timer.unref();
       this.readyWaiters.push(done);
     });
     return this.getStatus();
   }
 
   public async stop(): Promise<GameProcessStatus> {
+    if (this.setupChild && this.setupChild.exitCode === null && this.setupChild.pid) {
+      killProcessTree(this.setupChild.pid, 'SIGTERM');
+    }
     const child = this.child;
     if (!child || child.exitCode !== null) {
       this.child = null;
@@ -407,26 +456,24 @@ export class GameProcessManager {
       return this.getStatus();
     }
     const pid = child.pid;
+    this.explicitStop = true;
     this.pushLog('system', `Stopping game process group (pid=${pid})…`);
 
     await new Promise<void>((resolve) => {
       let done = false;
+      let timer: NodeJS.Timeout | null = null;
       const finish = () => {
         if (done) return;
         done = true;
+        if (timer) clearTimeout(timer);
         resolve();
       };
       child.once('close', finish);
 
       const killTree = (signal: 'SIGTERM' | 'SIGKILL') => {
-        if (process.platform === 'win32' && pid) {
-          spawn('taskkill', ['/pid', String(pid), '/t', '/f'], { stdio: 'ignore' });
-          return;
-        }
-        try {
-          if (pid) process.kill(-pid, signal);
-          else child.kill(signal);
-        } catch {
+        if (pid) {
+          killProcessTree(pid, signal);
+        } else {
           try {
             child.kill(signal);
           } catch {
@@ -437,17 +484,20 @@ export class GameProcessManager {
 
       killTree('SIGTERM');
 
-      setTimeout(() => {
+      timer = setTimeout(() => {
         if (!done) {
           killTree('SIGKILL');
           finish();
         }
       }, 2000);
+      timer.unref();
     });
 
-    this.child = null;
-    this.url = null;
-    this.state = 'stopped';
+    if (this.child === child) {
+      this.child = null;
+      this.url = null;
+      this.state = 'stopped';
+    }
     return this.getStatus();
   }
 
@@ -457,60 +507,68 @@ export class GameProcessManager {
   }
 
   public async runSetup(mode?: 'deps' | 'runtime-install' | 'custom-setup'): Promise<GameProcessStatus> {
-    const preflight = this.getPreflight(true);
-    const setupCmd =
-      mode === 'custom-setup' && this.ctx.config.commands?.setup?.length
-        ? this.ctx.config.commands.setup
-        : preflight.setupCmd;
+    if (this.setupInFlight) return this.setupInFlight;
+    const run = async (): Promise<GameProcessStatus> => {
+      const preflight = this.getPreflight(true);
+      const setupCmd =
+        mode === 'custom-setup' && this.ctx.config.commands?.setup?.length
+          ? this.ctx.config.commands.setup
+          : preflight.setupCmd;
 
-    if (!setupCmd || setupCmd.length === 0) {
-      this.pushLog(
-        'stderr',
-        preflight.installHintCmd
-          ? `Automatic setup is unavailable on this platform. Run in your terminal: ${preflight.installHintCmd}`
-          : 'No setup command is configured or needed for this project.'
-      );
-      return this.getStatus();
-    }
+      if (!setupCmd || setupCmd.length === 0) {
+        this.pushLog(
+          'stderr',
+          preflight.installHintCmd
+            ? `Automatic setup is unavailable on this platform. Run in your terminal: ${preflight.installHintCmd}`
+            : 'No setup command is configured or needed for this project.'
+        );
+        return this.getStatus();
+      }
 
-    const [cmd, ...args] = setupCmd;
-    const binName = path.basename(cmd).toLowerCase().replace(/\.(cmd|exe|bat)$/i, '');
-    const isJsPkg = binName === 'npm' || binName === 'pnpm' || binName === 'yarn' || binName === 'bun';
-    this.needsInstall = false;
-    this.pushLog('system', `Running setup: ${setupCmd.join(' ')} (cwd: ${this.ctx.gameDir})`);
-    const isWin = process.platform === 'win32';
+      const [cmd, ...args] = setupCmd;
+      this.needsInstall = false;
+      this.pushLog('system', `Running setup: ${setupCmd.join(' ')} (cwd: ${this.ctx.gameDir})`);
 
-    await new Promise<void>((resolve) => {
-      const child = spawn(cmd, args, {
-        cwd: this.ctx.gameDir,
-        shell: isWin && isJsPkg,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env },
-      });
-      child.stdout?.on('data', (chunk) => this.pushLog('stdout', String(chunk)));
-      child.stderr?.on('data', (chunk) => this.pushLog('stderr', String(chunk)));
-      child.on('error', (err) => {
-        this.pushLog('stderr', `Failed to run "${setupCmd.join(' ')}": ${err.message}`);
-        this.needsInstall = true;
-        resolve();
-      });
-      child.on('close', (code) => {
-        if (code === 0) {
-          this.needsInstall = false;
-          this.pushLog('system', `Setup completed cleanly (${setupCmd.join(' ')}). Click Play to launch.`);
-        } else {
+      await new Promise<void>((resolve) => {
+        const child = spawnCommand(cmd, args, {
+          cwd: this.ctx.gameDir,
+          detached: process.platform !== 'win32',
+          stdio: ['ignore', 'pipe', 'pipe'],
+          env: { ...process.env },
+        });
+        this.setupChild = child;
+        child.stdout?.on('data', (chunk) => this.pushLog('stdout', String(chunk)));
+        child.stderr?.on('data', (chunk) => this.pushLog('stderr', String(chunk)));
+        child.on('error', (err) => {
+          if (this.setupChild === child) this.setupChild = null;
+          this.pushLog('stderr', `Failed to run "${setupCmd.join(' ')}": ${err.message}`);
           this.needsInstall = true;
-          this.pushLog('stderr', `Setup command exited with code ${code ?? 'unknown'}.`);
-        }
-        resolve();
+          resolve();
+        });
+        child.on('close', (code) => {
+          if (this.setupChild === child) this.setupChild = null;
+          if (code === 0) {
+            this.needsInstall = false;
+            this.pushLog('system', `Setup completed cleanly (${setupCmd.join(' ')}). Click Play to launch.`);
+          } else {
+            this.needsInstall = true;
+            this.pushLog('stderr', `Setup command exited with code ${code ?? 'unknown'}.`);
+          }
+          resolve();
+        });
       });
-    });
 
-    this.getPreflight(true);
-    return this.getStatus();
+      this.getPreflight(true);
+      return this.getStatus();
+    };
+    this.setupInFlight = run().finally(() => {
+      this.setupInFlight = null;
+    });
+    return this.setupInFlight;
   }
 
   public async installDependencies(): Promise<GameProcessStatus> {
+    if (this.setupInFlight) return this.setupInFlight;
     const preflight = this.getPreflight(true);
     if (preflight.setupCmd && preflight.setupCmd.length > 0 && preflight.setupMode !== 'runtime-install') {
       return this.runSetup(preflight.setupMode);
@@ -525,37 +583,45 @@ export class GameProcessManager {
     const pkgMgr =
       binName === 'pnpm' || binName === 'yarn' || binName === 'bun' ? binName : 'npm';
 
-    this.needsInstall = false;
-    this.pushLog('system', `Running: ${pkgMgr} install (cwd: ${this.ctx.gameDir})`);
-    const isWin = process.platform === 'win32';
+    const run = async (): Promise<GameProcessStatus> => {
+      this.needsInstall = false;
+      this.pushLog('system', `Running: ${pkgMgr} install (cwd: ${this.ctx.gameDir})`);
 
-    await new Promise<void>((resolve) => {
-      const child = spawn(pkgMgr, ['install'], {
-        cwd: this.ctx.gameDir,
-        shell: isWin,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env },
-      });
-      child.stdout?.on('data', (chunk) => this.pushLog('stdout', String(chunk)));
-      child.stderr?.on('data', (chunk) => this.pushLog('stderr', String(chunk)));
-      child.on('error', (err) => {
-        this.pushLog('stderr', `Failed to run ${pkgMgr} install: ${err.message}`);
-        this.needsInstall = true;
-        resolve();
-      });
-      child.on('close', (code) => {
-        if (code === 0) {
-          this.needsInstall = false;
-          this.pushLog('system', `Dependencies installed cleanly (${pkgMgr} install). Click Play to launch.`);
-        } else {
+      await new Promise<void>((resolve) => {
+        const child = spawnCommand(pkgMgr, ['install'], {
+          cwd: this.ctx.gameDir,
+          detached: process.platform !== 'win32',
+          stdio: ['ignore', 'pipe', 'pipe'],
+          env: { ...process.env },
+        });
+        this.setupChild = child;
+        child.stdout?.on('data', (chunk) => this.pushLog('stdout', String(chunk)));
+        child.stderr?.on('data', (chunk) => this.pushLog('stderr', String(chunk)));
+        child.on('error', (err) => {
+          if (this.setupChild === child) this.setupChild = null;
+          this.pushLog('stderr', `Failed to run ${pkgMgr} install: ${err.message}`);
           this.needsInstall = true;
-          this.pushLog('stderr', `${pkgMgr} install exited with code ${code ?? 'unknown'}.`);
-        }
-        resolve();
+          resolve();
+        });
+        child.on('close', (code) => {
+          if (this.setupChild === child) this.setupChild = null;
+          if (code === 0) {
+            this.needsInstall = false;
+            this.pushLog('system', `Dependencies installed cleanly (${pkgMgr} install). Click Play to launch.`);
+          } else {
+            this.needsInstall = true;
+            this.pushLog('stderr', `${pkgMgr} install exited with code ${code ?? 'unknown'}.`);
+          }
+          resolve();
+        });
       });
-    });
 
-    this.getPreflight(true);
-    return this.getStatus();
+      this.getPreflight(true);
+      return this.getStatus();
+    };
+    this.setupInFlight = run().finally(() => {
+      this.setupInFlight = null;
+    });
+    return this.setupInFlight;
   }
 }

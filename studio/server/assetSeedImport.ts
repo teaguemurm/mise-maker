@@ -15,6 +15,7 @@ const SKIP_FILE_NAMES = new Set(['.ds_store', 'thumbs.db', 'desktop.ini']);
 
 const MAX_COPY_FILES = 5000;
 const MAX_COPY_TOTAL_BYTES = 500 * 1024 * 1024; // 500 MB
+const MAX_SINGLE_ASSET_BYTES = 100 * 1024 * 1024; // 100 MB per single asset entry
 const MAX_UPLOAD_ZIP_BYTES = 100 * 1024 * 1024; // 100 MB
 const MAX_DOC_FILE_BYTES = 256 * 1024; // 256 KB
 
@@ -128,7 +129,7 @@ function parseZipCentralDirectory(buf: Buffer): ParsedZipEntry[] {
   return entries;
 }
 
-function readZipEntryBytes(buf: Buffer, entry: ParsedZipEntry): Buffer {
+function readZipEntryBytes(buf: Buffer, entry: ParsedZipEntry, maxOutputBytes: number): Buffer {
   const off = entry.localHeaderOffset;
   if (off + 30 > buf.length || buf.readUInt32LE(off) !== 0x04034b50) {
     throw new Error(`Corrupt .zip local header for ${entry.relPath}`);
@@ -142,9 +143,25 @@ function readZipEntryBytes(buf: Buffer, entry: ParsedZipEntry): Buffer {
   }
   const slice = buf.subarray(dataStart, dataEnd);
   if (entry.compressionMethod === 0) {
+    if (slice.length > maxOutputBytes) {
+      throw Object.assign(new Error(`Archive entry ${entry.relPath} exceeds maximum allowed size`), {
+        statusCode: 413,
+      });
+    }
     return Buffer.from(slice);
   }
-  return zlib.inflateRawSync(slice);
+  try {
+    return zlib.inflateRawSync(slice, { maxOutputLength: Math.max(1, maxOutputBytes) });
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === 'ERR_BUFFER_TOO_LARGE' || /maxOutputLength|Cannot create a Buffer larger/i.test(String(err))) {
+      throw Object.assign(
+        new Error(`Archive entry ${entry.relPath} exceeds maximum allowed uncompressed size (possible ZIP bomb).`),
+        { statusCode: 413 }
+      );
+    }
+    throw err;
+  }
 }
 
 function unwrapSingleRootSegment(relPaths: string[]): string | null {
@@ -301,7 +318,12 @@ function extractZipBufferPureNode(
       skippedCount += 1;
       continue;
     }
-    const data = readZipEntryBytes(zipBuf, entry);
+    const remainingBudget = Math.min(MAX_COPY_TOTAL_BYTES - totalBytes, MAX_SINGLE_ASSET_BYTES);
+    if (remainingBudget <= 0) {
+      skippedCount += 1;
+      continue;
+    }
+    const data = readZipEntryBytes(zipBuf, entry, remainingBudget);
     if (data.length === 0 || totalBytes + data.length > MAX_COPY_TOTAL_BYTES) {
       skippedCount += 1;
       continue;
@@ -324,12 +346,59 @@ function extractZipBufferPureNode(
   };
 }
 
+function assertSafeArchiveMemberList(memberLines: string[]): void {
+  for (const rawLine of memberLines) {
+    const clean = rawLine.trim().replace(/\\/g, '/');
+    if (!clean) continue;
+    if (clean.startsWith('/') || /^[a-zA-Z]:/.test(clean)) {
+      throw Object.assign(new Error(`Unsafe absolute path in archive: ${clean}`), { statusCode: 400 });
+    }
+    const segs = clean.split('/').filter(Boolean);
+    if (segs.some((s) => s === '..')) {
+      throw Object.assign(new Error(`Path traversal denied in archive: ${clean}`), { statusCode: 400 });
+    }
+  }
+}
+
 function extractZipViaTempOsFallback(
   zipFilePath: string,
   destAssetsRoot: string,
   assetsDirRel: string,
   sourceLabel: string
 ): ImportedStarterAssetsSummary {
+  // Pre-validate every archive member path before extracting to prevent ZipSlip or symlink escapes.
+  let listed = false;
+  try {
+    const out = execFileSync('tar', ['-tf', zipFilePath], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      encoding: 'utf-8',
+      timeout: 15_000,
+    });
+    assertSafeArchiveMemberList(out.split(/\r?\n/));
+    listed = true;
+  } catch (err) {
+    if ((err as { statusCode?: number })?.statusCode) throw err;
+  }
+  if (!listed) {
+    try {
+      const out = execFileSync('unzip', ['-Z1', zipFilePath], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        encoding: 'utf-8',
+        timeout: 15_000,
+      });
+      assertSafeArchiveMemberList(out.split(/\r?\n/));
+      listed = true;
+    } catch (err) {
+      if ((err as { statusCode?: number })?.statusCode) throw err;
+    }
+  }
+  if (!listed) {
+    throw Object.assign(
+      new Error(`Unable to inspect .zip archive "${sourceLabel}" safely before extraction.`),
+      { statusCode: 400 }
+    );
+  }
+
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-zip-seed-'));
   try {
     let extracted = false;
@@ -354,7 +423,7 @@ function extractZipViaTempOsFallback(
     const topItems = fs
       .readdirSync(tmpDir, { withFileTypes: true })
       .filter((e) => !e.name.startsWith('.') && !SKIP_DIR_NAMES.has(e.name.toLowerCase()));
-    if (topItems.length === 1 && topItems[0].isDirectory()) {
+    if (topItems.length === 1 && topItems[0].isDirectory() && !topItems[0].isSymbolicLink()) {
       walkRoot = path.join(tmpDir, topItems[0].name);
     }
 

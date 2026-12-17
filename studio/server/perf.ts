@@ -20,14 +20,32 @@ import type {
   PerfRunSummary,
   ProcessPerfSample,
 } from '../src/shared/types.ts';
+import { writeJsonAtomic } from './atomicFs.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import { classifyModality, readImageDimensions } from './nodeAssetScanner.ts';
 import { resolveContainedPath } from './security.ts';
+import { SseClientHub } from './sseWatcher.ts';
 
 const execFileAsync = promisify(execFile);
 
 const SAFE_PERF_FILE_RE = /^[a-zA-Z0-9._-]+\.json$/;
-const SKIP_ASSET_DIRS = new Set(['.git', 'node_modules', 'target', '_staging', '.godot', 'dist', '__pycache__']);
+const SKIP_ASSET_DIRS = new Set([
+  '.git',
+  'node_modules',
+  'target',
+  '_staging',
+  '_meshes',
+  '.godot',
+  'dist',
+  '__pycache__',
+  'Library',
+  'Temp',
+  'Logs',
+  'UserSettings',
+  'Builds',
+  'Obj',
+  'obj',
+]);
 const MAX_LIVE_FRAMES = 1800;
 
 export function getPerfDir(ctx: ResolvedStudioContext): string {
@@ -278,16 +296,14 @@ export function savePerfRunAtomic(
     label: labelOverride?.trim() || snapshot.label || rawLabel,
     created_at: snapshot.created_at || new Date().toISOString(),
   };
-  const tmp = `${full}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', 'utf-8');
-  fs.renameSync(tmp, full);
+  writeJsonAtomic(full, next);
   return { file, snapshot: next };
 }
 
 export class PerfWatcher {
   private ctx: ResolvedStudioContext | null;
   private watcher: fs.FSWatcher | null = null;
-  private clients = new Set<http.ServerResponse>();
+  private sse = new SseClientHub();
   private debounceTimer: NodeJS.Timeout | null = null;
 
   constructor(ctx: ResolvedStudioContext | null) {
@@ -309,7 +325,7 @@ export class PerfWatcher {
     const dir = getPerfDir(this.ctx);
     if (!fs.existsSync(dir)) return;
     try {
-      this.watcher = fs.watch(dir, (_evt, filename) => {
+      this.watcher = fs.watch(dir, { persistent: false }, (_evt, filename) => {
         if (filename && !String(filename).endsWith('.json')) return;
         if (this.debounceTimer) clearTimeout(this.debounceTimer);
         this.debounceTimer = setTimeout(() => {
@@ -343,47 +359,16 @@ export class PerfWatcher {
     if (!this.watcher && this.ctx && fs.existsSync(getPerfDir(this.ctx))) {
       this.start();
     }
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
-      Connection: 'keep-alive',
-    });
-    res.write(`data: ${JSON.stringify({ type: 'connected', ts: Date.now() })}\n\n`);
-    this.clients.add(res);
-    const keepalive = setInterval(() => {
-      try {
-        res.write(': ping\n\n');
-      } catch {
-        // ignore
-      }
-    }, 25000);
-    req.on('close', () => {
-      clearInterval(keepalive);
-      this.clients.delete(res);
-    });
+    this.sse.add(req, res, { type: 'connected', ts: Date.now() });
   }
 
   broadcast(payload: Record<string, unknown>): void {
-    const data = `data: ${JSON.stringify(payload)}\n\n`;
-    for (const client of this.clients) {
-      try {
-        client.write(data);
-      } catch {
-        this.clients.delete(client);
-      }
-    }
+    this.sse.broadcast(payload);
   }
 
   close(): void {
     this.stopWatcher();
-    for (const client of this.clients) {
-      try {
-        client.end();
-      } catch {
-        // ignore
-      }
-    }
-    this.clients.clear();
+    this.sse.closeAll();
   }
 }
 
@@ -447,7 +432,7 @@ export class LivePerfBuffer {
     if (expectedProject && !incomingProject && incomingScene) {
       const normalizedScene = incomingScene.toLowerCase().replace(/_/g, '-');
       const normalizedProj = expectedProject.toLowerCase().replace(/_/g, '-');
-      const KNOWN_DEMO_SCENES = new Set(['sunstone-keep', 'cinder-hop', 'hexbound', 'lantern-ward', 'ashenvale-chronicles']);
+      const KNOWN_DEMO_SCENES = new Set(['sunstone-keep', 'cinder-hop', 'hexbound', 'lantern-ward', 'ashenvale-chronicles', 'driftline']);
       if (KNOWN_DEMO_SCENES.has(normalizedScene) && normalizedScene !== normalizedProj) {
         return {
           accepted: 0,
@@ -590,8 +575,9 @@ export class LivePerfBuffer {
     if (this.frames.length === 0) {
       throw Object.assign(new Error('No live performance frames buffered yet.'), { statusCode: 400 });
     }
-    const git = await readGitInfoSafe(ctx.gameDir);
+    // Snapshot frames BEFORE awaiting git info so concurrent clear() or batches cannot mutate/empty it.
     const snap = this.asSnapshot(label);
+    const git = await readGitInfoSafe(ctx.gameDir);
     snap.created_at = new Date().toISOString();
     if (git) snap.git = git;
     return savePerfRunAtomic(ctx, snap, label);

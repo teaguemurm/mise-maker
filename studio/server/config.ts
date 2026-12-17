@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CaptureHotkeyConfig, StudioConfig } from '../src/shared/types.ts';
+import { expandTilde, writeJsonAtomic } from './atomicFs.ts';
 import { parseValidPort } from './processUtils.ts';
 import {
   resolveContainedPath,
@@ -84,11 +85,7 @@ export function writeRuntimeState(
   runtimePath: string = getRuntimeStatePath(state.apiPort)
 ): void {
   try {
-    const dir = path.dirname(runtimePath);
-    fs.mkdirSync(dir, { recursive: true });
-    const tmp = `${runtimePath}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(state, null, 2) + '\n', 'utf-8');
-    fs.renameSync(tmp, runtimePath);
+    writeJsonAtomic(runtimePath, state);
   } catch {
     // Non-fatal if cache dir is not writable
   }
@@ -151,16 +148,12 @@ export function writeInstallPointer(
   pointerPath: string = getInstallPointerPath()
 ): void {
   try {
-    const dir = path.dirname(pointerPath);
-    fs.mkdirSync(dir, { recursive: true });
     const payload: InstallPointer = {
       toolRoot: canonicalPathSafe(toolRoot),
       nodeBin: process.execPath,
       updatedAt: new Date().toISOString(),
     };
-    const tmp = `${pointerPath}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(payload, null, 2) + '\n', 'utf-8');
-    fs.renameSync(tmp, pointerPath);
+    writeJsonAtomic(pointerPath, payload);
   } catch {
     // Non-fatal if cache dir is not writable
   }
@@ -358,9 +351,7 @@ export function updateTabsConfigAtomic(
     : {};
   const normalized = normalizeTabsList(requestedTabs);
   raw.tabs = normalized;
-  const tmp = `${cfgPath}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(raw, null, 2) + '\n', 'utf-8');
-  fs.renameSync(tmp, cfgPath);
+  writeJsonAtomic(cfgPath, raw);
   ctx.config.tabs = normalized;
   return normalized;
 }
@@ -403,21 +394,27 @@ export function updateCaptureConfigAtomic(
     ...patch,
   });
   raw.capture = merged;
-  const tmp = `${cfgPath}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(raw, null, 2) + '\n', 'utf-8');
-  fs.renameSync(tmp, cfgPath);
+  writeJsonAtomic(cfgPath, raw);
   ctx.config.capture = merged;
   return merged;
 }
 
 export function loadStudioContextForDir(gameDirInput: string, apiPort = 4174): ResolvedStudioContext {
-  const resolvedInput = path.resolve(gameDirInput.replace(/^~(?=\/|$)/, os.homedir()));
+  const resolvedInput = path.resolve(expandTilde(gameDirInput));
   const gameDir = fs.existsSync(resolvedInput) ? fs.realpathSync(resolvedInput) : resolvedInput;
   const cfgPath = path.join(gameDir, 'studio.config.json');
   if (!fs.existsSync(cfgPath)) {
     throw Object.assign(new Error(`Missing studio.config.json at ${cfgPath}`), { statusCode: 404 });
   }
-  const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as Partial<StudioConfig>;
+  let parsed: Partial<StudioConfig>;
+  try {
+    parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as Partial<StudioConfig>;
+  } catch (err) {
+    throw Object.assign(
+      new Error(`Invalid JSON in studio.config.json: ${err instanceof Error ? err.message : String(err)}`),
+      { statusCode: 400 }
+    );
+  }
 
   const inferredEngine =
     parsed.engine ||
@@ -453,7 +450,7 @@ export function loadStudioContextForDir(gameDirInput: string, apiPort = 4174): R
     tabs:
       parsed.tabs && parsed.tabs.length > 0
         ? normalizeTabsList(parsed.tabs)
-        : ['assets', 'tuning', 'sprites', 'levels', 'combat', 'captures', 'pipeline'],
+        : normalizeTabsList(['sprites', 'levels', 'combat']),
     capture: normalizeCaptureConfig(parsed.capture),
     dataFormat: parsed.dataFormat || 'ron',
     codec: parsed.codec,

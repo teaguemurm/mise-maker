@@ -21,7 +21,7 @@ const apiUrl = (
 ).replace(/\/+$/, '');
 const explicitGameDirRaw = parseArg(argv, '--game-dir') || process.env.STUDIO_GAME_DIR;
 const gameDir = explicitGameDirRaw
-  ? path.resolve(explicitGameDirRaw.replace(/^~(?=\/|$)/, os.homedir()))
+  ? path.resolve(explicitGameDirRaw.replace(/^~(?=[/\\]|$)/, os.homedir()))
   : null;
 
 const backend = new HttpProxyMcpBackend({ apiUrl, gameDir });
@@ -43,17 +43,22 @@ function reportStdioActivity(event: {
       ...(toolArgsSummary ? { toolArgsSummary } : {}),
       ...(event.isError ? { isError: true } : {}),
     });
-    const req = http.request({
-      hostname: parsed.hostname,
-      port: parsed.port || 80,
-      path: parsed.pathname,
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Content-Length': Buffer.byteLength(payload),
+    const req = http.request(
+      {
+        hostname: parsed.hostname,
+        port: parsed.port || 80,
+        path: parsed.pathname,
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(payload),
+        },
+        timeout: 1500,
       },
-      timeout: 1500,
-    });
+      (res) => {
+        res.resume();
+      }
+    );
     req.on('error', () => {
       // ignore offline sidecar
     });
@@ -129,14 +134,19 @@ function scheduleReconnect(): void {
 }
 
 connectCustomTabEvents();
-mcpServer.startStdioLoop();
 
 const shutdown = () => {
+  if (closed) return;
   closed = true;
   if (reconnectTimer) clearTimeout(reconnectTimer);
   if (sseReq) sseReq.destroy();
   mcpServer.close();
   process.exit(0);
 };
+
+mcpServer.startStdioLoop(process.stdin, process.stdout, () => {
+  shutdown();
+});
+
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);

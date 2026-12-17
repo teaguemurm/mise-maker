@@ -5,6 +5,7 @@ import { deriveSimAlerts } from '../src/shared/simDiff.ts';
 import type { SimRunSnapshot, SimRunSummary } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import { resolveContainedPath } from './security.ts';
+import { SseClientHub } from './sseWatcher.ts';
 
 const SAFE_SIM_FILE_RE = /^[a-zA-Z0-9._-]+\.json$/;
 
@@ -133,7 +134,7 @@ export function deleteSimulationRun(ctx: ResolvedStudioContext, fileName: string
 export class SimulationsWatcher {
   private ctx: ResolvedStudioContext | null;
   private watcher: fs.FSWatcher | null = null;
-  private clients = new Set<http.ServerResponse>();
+  private sse = new SseClientHub();
   private debounceTimer: NodeJS.Timeout | null = null;
 
   constructor(ctx: ResolvedStudioContext | null) {
@@ -155,7 +156,7 @@ export class SimulationsWatcher {
     const dir = getSimulationsDir(this.ctx);
     if (!fs.existsSync(dir)) return;
     try {
-      this.watcher = fs.watch(dir, (_evt, filename) => {
+      this.watcher = fs.watch(dir, { persistent: false }, (_evt, filename) => {
         if (filename && !String(filename).endsWith('.json')) return;
         if (this.debounceTimer) clearTimeout(this.debounceTimer);
         this.debounceTimer = setTimeout(() => {
@@ -189,46 +190,15 @@ export class SimulationsWatcher {
     if (!this.watcher && this.ctx && fs.existsSync(getSimulationsDir(this.ctx))) {
       this.start();
     }
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
-      Connection: 'keep-alive',
-    });
-    res.write(`data: ${JSON.stringify({ type: 'connected', ts: Date.now() })}\n\n`);
-    this.clients.add(res);
-    const keepalive = setInterval(() => {
-      try {
-        res.write(': ping\n\n');
-      } catch {
-        // ignore
-      }
-    }, 25000);
-    req.on('close', () => {
-      clearInterval(keepalive);
-      this.clients.delete(res);
-    });
+    this.sse.add(req, res, { type: 'connected', ts: Date.now() });
   }
 
   broadcast(payload: Record<string, unknown>): void {
-    const data = `data: ${JSON.stringify(payload)}\n\n`;
-    for (const client of this.clients) {
-      try {
-        client.write(data);
-      } catch {
-        this.clients.delete(client);
-      }
-    }
+    this.sse.broadcast(payload);
   }
 
   close(): void {
     this.stopWatcher();
-    for (const client of this.clients) {
-      try {
-        client.end();
-      } catch {
-        // ignore
-      }
-    }
-    this.clients.clear();
+    this.sse.closeAll();
   }
 }

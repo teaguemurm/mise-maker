@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { writeFileAtomic } from './atomicFs.ts';
 import type { ResolvedStudioContext } from './config.ts';
 
 function escapeCSharpString(raw: string): string {
@@ -1725,10 +1726,7 @@ export function scaffoldUnityScripts(
       skipped.push(rel);
       return;
     }
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    const tmp = `${abs}.tmp`;
-    fs.writeFileSync(tmp, content, 'utf-8');
-    fs.renameSync(tmp, abs);
+    writeFileAtomic(abs, content);
     created.push(rel);
   };
 

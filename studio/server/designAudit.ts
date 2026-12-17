@@ -21,13 +21,16 @@ import type {
   DesignWorkspacePayload,
   ReviewLedger,
 } from '../src/shared/types.ts';
+import { writeFileAtomic } from './atomicFs.ts';
+import { listRichCaptures } from './captures.ts';
 import type { ResolvedStudioContext } from './config.ts';
-import { listAllTuningFiles, listCaptures } from './gameData.ts';
+import { listAllTuningFiles } from './gameData.ts';
 import {
   deleteSectionVerdict,
   type LedgerStateCache,
   updateSectionVerdict,
 } from './ledger.ts';
+import { SseClientHub } from './sseWatcher.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -62,10 +65,7 @@ export function getAuditPath(ctx: ResolvedStudioContext): string {
 }
 
 function writeTextAtomic(filePath: string, content: string): void {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.tmp`;
-  fs.writeFileSync(tmp, content, 'utf-8');
-  fs.renameSync(tmp, filePath);
+  writeFileAtomic(filePath, content);
 }
 
 function extractMarkdownHeadings(content: string): string[] {
@@ -485,8 +485,8 @@ export async function readDesignWorkspacePayload(
   const { rubric, existsOnDisk: rubricExistsOnDisk } = readDesignRubric(ctx);
   const { audit, existsOnDisk: auditExistsOnDisk } = readDesignAudit(ctx);
   const dataFileCount = listAllTuningFiles(ctx).length;
-  const captureCount = listCaptures(ctx).length;
-  const assetCount = cache.items.length;
+  const captureCount = listRichCaptures(ctx, cache.ledger).length;
+  const assetCount = cache.items.length || Object.keys(cache.ledger.assets || {}).length;
 
   return {
     gdd,
@@ -506,24 +506,13 @@ const WATCHED_DOCS = new Set(['GAME_DESIGN.md', 'design_rubric.json', 'design_au
 
 export class DesignDocsWatcher {
   private ctx: ResolvedStudioContext | null;
-  private clients = new Set<http.ServerResponse>();
+  private sse = new SseClientHub();
   private watcher: fs.FSWatcher | null = null;
   private debounceTimer: NodeJS.Timeout | null = null;
-  private heartbeatTimer: NodeJS.Timeout | null = null;
 
   constructor(ctx: ResolvedStudioContext | null) {
     this.ctx = ctx;
     this.startWatching();
-    this.heartbeatTimer = setInterval(() => {
-      for (const res of this.clients) {
-        try {
-          res.write(': ping\n\n');
-        } catch {
-          this.clients.delete(res);
-        }
-      }
-    }, 25000);
-    this.heartbeatTimer.unref?.();
   }
 
   rebind(nextCtx: ResolvedStudioContext | null): void {
@@ -536,35 +525,23 @@ export class DesignDocsWatcher {
   }
 
   addClient(req: http.IncomingMessage, res: http.ServerResponse): void {
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
-    });
-    res.write(`data: ${JSON.stringify({ type: 'connected', ts: Date.now() })}\n\n`);
-    this.clients.add(res);
-    req.on('close', () => {
-      this.clients.delete(res);
-    });
+    if (!this.watcher && this.ctx) {
+      this.startWatching();
+    }
+    this.sse.add(req, res, { type: 'connected', ts: Date.now() });
   }
 
   broadcast(payload: Record<string, unknown>): void {
-    const line = `data: ${JSON.stringify(payload)}\n\n`;
-    for (const res of this.clients) {
-      try {
-        res.write(line);
-      } catch {
-        this.clients.delete(res);
-      }
-    }
+    this.sse.broadcast(payload);
   }
 
   private startWatching(): void {
     if (!this.ctx) return;
     const docsDir = getDocsDir(this.ctx);
+    // Do not eagerly create an empty docs/ folder inside attached repos that don't have one yet.
+    if (!fs.existsSync(docsDir)) return;
     try {
-      fs.mkdirSync(docsDir, { recursive: true });
-      this.watcher = fs.watch(docsDir, (_eventType, filename) => {
+      this.watcher = fs.watch(docsDir, { persistent: false }, (_eventType, filename) => {
         if (!filename) return;
         const name = String(filename);
         if (!WATCHED_DOCS.has(name)) return;
@@ -574,7 +551,7 @@ export class DesignDocsWatcher {
         }, 180);
       });
       this.watcher.on('error', () => {
-        // non-fatal on rapid dir changes
+        this.stopWatching();
       });
     } catch {
       this.watcher = null;
@@ -598,17 +575,6 @@ export class DesignDocsWatcher {
 
   close(): void {
     this.stopWatching();
-    if (this.heartbeatTimer) {
-      clearInterval(this.heartbeatTimer);
-      this.heartbeatTimer = null;
-    }
-    for (const res of this.clients) {
-      try {
-        res.end();
-      } catch {
-        // ignore
-      }
-    }
-    this.clients.clear();
+    this.sse.closeAll();
   }
 }

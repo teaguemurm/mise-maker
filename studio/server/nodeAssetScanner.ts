@@ -17,6 +17,7 @@ import type {
   ReviewStatus,
   StagingCandidate,
 } from '../src/shared/types.ts';
+import { writeJsonAtomic } from './atomicFs.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import { resolveSafeFile } from './files.ts';
 import { readLedgerSync, writeLedgerAtomic } from './ledger.ts';
@@ -517,12 +518,19 @@ export function scanAssetsNode(ctx: ResolvedStudioContext): { ledger: ReviewLedg
     const proposal = parseAssetProposal(prevRaw?.proposal);
     const agentFix =
       prevRaw?.agent_fix && typeof prevRaw.agent_fix === 'object' ? prevRaw.agent_fix : undefined;
+    const previousAgentFixes =
+      Array.isArray(prevRaw?.previous_agent_fixes) && prevRaw.previous_agent_fixes.length > 0
+        ? prevRaw.previous_agent_fixes
+        : undefined;
     let updatedAt = typeof prevRaw?.updated_at === 'string' ? prevRaw.updated_at : now;
 
     const prevSha = typeof prevRaw?.sha256 === 'string' ? prevRaw.sha256 : '';
     if (!prevRaw) {
       ledgerDirty = true;
-    } else if (prevSha && prevSha !== digest) {
+    } else if (!prevSha) {
+      // Freshly promoted or manually replaced asset: persist new digest without flipping status
+      ledgerDirty = true;
+    } else if (prevSha !== digest) {
       // File changed on disk: archive prior review note and flip to re-review
       if (status === 'approved' || status === 'edit' || status === 'redo') {
         if (note.trim() || tags.length > 0 || status === 'edit' || status === 'redo') {
@@ -552,6 +560,7 @@ export function scanAssetsNode(ctx: ResolvedStudioContext): { ledger: ReviewLedg
       winner_candidate: winnerCandidate,
       previous_notes: previousNotes,
       ...(agentFix ? { agent_fix: agentFix } : {}),
+      ...(previousAgentFixes ? { previous_agent_fixes: previousAgentFixes } : {}),
       ...(proposal ? { proposal } : {}),
       updated_at: updatedAt,
     };
@@ -754,10 +763,7 @@ export function scanLocalAssetLibrary(
     items,
   };
 
-  fs.mkdirSync(path.dirname(outInventoryPath), { recursive: true });
-  const tmp = `${outInventoryPath}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(inventory, null, 2) + '\n', 'utf-8');
-  fs.renameSync(tmp, outInventoryPath);
+  writeJsonAtomic(outInventoryPath, inventory);
 
   return inventory;
 }

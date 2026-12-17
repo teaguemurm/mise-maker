@@ -6,6 +6,7 @@ import type {
   ProvenanceEntry,
   ProvenancePayload,
 } from '../src/shared/types.ts';
+import { readJsonOrQuarantine, writeFileAtomic, writeJsonAtomic } from './atomicFs.ts';
 import { getAssetCacheRoot, type ResolvedStudioContext } from './config.ts';
 
 export const DEFAULT_PIPELINE_CONFIG: PipelineConfig = {
@@ -97,6 +98,8 @@ export const DEFAULT_PIPELINE_CONFIG: PipelineConfig = {
   },
 };
 
+const FORBIDDEN_MERGE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function deepMerge<T>(base: T, override: unknown): T {
   if (typeof base !== 'object' || base === null || Array.isArray(base)) {
     return (override !== undefined ? override : base) as T;
@@ -104,7 +107,16 @@ function deepMerge<T>(base: T, override: unknown): T {
   const out: Record<string, unknown> = structuredClone(base as Record<string, unknown>);
   if (typeof override === 'object' && override !== null && !Array.isArray(override)) {
     for (const [k, v] of Object.entries(override as Record<string, unknown>)) {
-      if (k in out && typeof out[k] === 'object' && out[k] !== null && !Array.isArray(out[k]) && typeof v === 'object' && v !== null && !Array.isArray(v)) {
+      if (FORBIDDEN_MERGE_KEYS.has(k)) continue;
+      if (
+        Object.prototype.hasOwnProperty.call(out, k) &&
+        typeof out[k] === 'object' &&
+        out[k] !== null &&
+        !Array.isArray(out[k]) &&
+        typeof v === 'object' &&
+        v !== null &&
+        !Array.isArray(v)
+      ) {
         out[k] = deepMerge(out[k], v);
       } else if (v !== undefined) {
         out[k] = v;
@@ -174,9 +186,7 @@ export function writePipelineConfigAtomic(
   const merged = deepMerge(DEFAULT_PIPELINE_CONFIG, nextRaw);
   merged.version = 1;
   const cfgPath = getPipelineConfigPath(ctx);
-  const tmp = `${cfgPath}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(merged, null, 2) + '\n', 'utf-8');
-  fs.renameSync(tmp, cfgPath);
+  writeJsonAtomic(cfgPath, merged);
   return readPipelinePayload(ctx);
 }
 
@@ -275,9 +285,7 @@ export function rebuildCreditsMarkdown(ctx: ResolvedStudioContext): {
   const markdown = lines.join('\n').trimEnd() + '\n';
   fs.mkdirSync(ctx.assetsDir, { recursive: true });
   const creditsPath = path.join(ctx.assetsDir, 'CREDITS.md');
-  const tmp = `${creditsPath}.tmp`;
-  fs.writeFileSync(tmp, markdown, 'utf-8');
-  fs.renameSync(tmp, creditsPath);
+  writeFileAtomic(creditsPath, markdown);
   return { creditsPath, assetCount: entries.length, markdown };
 }
 
@@ -290,25 +298,19 @@ export function upsertAssetProvenance(
   rel: string,
   entry: Partial<ProvenanceEntry>
 ): { provPath: string; entry: ProvenanceEntry; rebuiltCredits: boolean } {
-  const cleanRel = rel.replace(/^assets\//, '').replace(/^\/+/, '').replace(/\\/g, '/');
+  const cleanRel = rel.replace(/^assets\//i, '').replace(/^\/+/, '').replace(/\\/g, '/');
   fs.mkdirSync(ctx.assetsDir, { recursive: true });
   const provPath = path.join(ctx.assetsDir, 'provenance.json');
 
-  let doc: { version?: number; assets: Record<string, ProvenanceEntry> } = { version: 1, assets: {} };
-  if (fs.existsSync(provPath)) {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(provPath, 'utf-8')) as {
-        version?: number;
-        assets?: Record<string, ProvenanceEntry>;
-      };
-      doc = {
-        version: parsed.version ?? 1,
-        assets: parsed.assets && typeof parsed.assets === 'object' ? { ...parsed.assets } : {},
-      };
-    } catch {
-      doc = { version: 1, assets: {} };
-    }
-  }
+  const parsed = readJsonOrQuarantine<{ version?: number; assets?: Record<string, ProvenanceEntry> }>(
+    provPath,
+    () => ({ version: 1, assets: {} }),
+    'provenance.json'
+  );
+  const doc: { version?: number; assets: Record<string, ProvenanceEntry> } = {
+    version: parsed.version ?? 1,
+    assets: parsed.assets && typeof parsed.assets === 'object' ? { ...parsed.assets } : {},
+  };
 
   const prev = doc.assets[cleanRel];
   const merged: ProvenanceEntry = {
@@ -327,9 +329,7 @@ export function upsertAssetProvenance(
   for (const k of Object.keys(doc.assets).sort((a, b) => a.localeCompare(b))) {
     sortedAssets[k] = doc.assets[k];
   }
-  const tmp = `${provPath}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ version: doc.version ?? 1, assets: sortedAssets }, null, 2) + '\n', 'utf-8');
-  fs.renameSync(tmp, provPath);
+  writeJsonAtomic(provPath, { version: doc.version ?? 1, assets: sortedAssets });
 
   const pipe = readPipelinePayload(ctx);
   const autoCredits = pipe.config.sourcing?.auto_generate_credits !== false;
@@ -356,19 +356,15 @@ export function restoreAssetProvenance(
     return { provPath: res.provPath, rebuiltCredits: res.rebuiltCredits };
   }
 
-  let doc: { version?: number; assets: Record<string, ProvenanceEntry> } = { version: 1, assets: {} };
-  try {
-    const parsed = JSON.parse(fs.readFileSync(provPath, 'utf-8')) as {
-      version?: number;
-      assets?: Record<string, ProvenanceEntry>;
-    };
-    doc = {
-      version: parsed.version ?? 1,
-      assets: parsed.assets && typeof parsed.assets === 'object' ? { ...parsed.assets } : {},
-    };
-  } catch {
-    doc = { version: 1, assets: {} };
-  }
+  const parsed = readJsonOrQuarantine<{ version?: number; assets?: Record<string, ProvenanceEntry> }>(
+    provPath,
+    () => ({ version: 1, assets: {} }),
+    'provenance.json'
+  );
+  const doc: { version?: number; assets: Record<string, ProvenanceEntry> } = {
+    version: parsed.version ?? 1,
+    assets: parsed.assets && typeof parsed.assets === 'object' ? { ...parsed.assets } : {},
+  };
 
   if (prevEntry) {
     doc.assets[cleanRel] = prevEntry;
@@ -380,9 +376,7 @@ export function restoreAssetProvenance(
   for (const k of Object.keys(doc.assets).sort((a, b) => a.localeCompare(b))) {
     sortedAssets[k] = doc.assets[k];
   }
-  const tmp = `${provPath}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ version: doc.version ?? 1, assets: sortedAssets }, null, 2) + '\n', 'utf-8');
-  fs.renameSync(tmp, provPath);
+  writeJsonAtomic(provPath, { version: doc.version ?? 1, assets: sortedAssets });
 
   const pipe = readPipelinePayload(ctx);
   const autoCredits = pipe.config.sourcing?.auto_generate_credits !== false;

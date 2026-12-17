@@ -8,6 +8,8 @@ export interface BrpProxyResponse {
   error?: string;
 }
 
+let nextRpcId = 1;
+
 export async function callBevyRemote(
   ctx: ResolvedStudioContext,
   method: string,
@@ -30,7 +32,7 @@ export async function callBevyRemote(
   try {
     const body = JSON.stringify({
       jsonrpc: '2.0',
-      id: Date.now(),
+      id: nextRpcId++,
       method,
       ...(params !== undefined ? { params } : {}),
     });
@@ -40,6 +42,14 @@ export async function callBevyRemote(
       body,
       signal: controller.signal,
     });
+    if (!resp.ok) {
+      const text = await resp.text().catch(() => '');
+      return {
+        connected: true,
+        url,
+        error: `Bevy Remote HTTP ${resp.status}${text ? `: ${text.slice(0, 160)}` : ''}`,
+      };
+    }
     const data = (await resp.json()) as { result?: unknown; error?: { message?: string } };
     if (data.error) {
       return { connected: true, url, error: data.error.message || JSON.stringify(data.error) };

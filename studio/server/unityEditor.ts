@@ -166,6 +166,12 @@ interface RunningUnityState {
   matchingAppPath?: string;
 }
 
+function matchesProjectPathInCmdLine(line: string, resolvedLower: string): boolean {
+  const escaped = resolvedLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(?:-projectPath\\s+["']?|^|["'\\s])${escaped}(?:["'\\s/\\\\]|$)`, 'i');
+  return re.test(line);
+}
+
 async function detectRunningUnity(gameDir: string, liveConnected = false): Promise<RunningUnityState> {
   const resolved = path.resolve(gameDir);
   const resolvedLower = resolved.toLowerCase();
@@ -190,7 +196,7 @@ async function detectRunningUnity(gameDir: string, liveConnected = false): Promi
         anyUnityRunning = true;
 
         const appMatch = line.match(/^(.+?\/Unity\.app)\/Contents\/MacOS\/Unity/);
-        if (line.toLowerCase().includes(resolvedLower)) {
+        if (matchesProjectPathInCmdLine(line, resolvedLower)) {
           openForProject = true;
           if (appMatch) matchingAppPath = appMatch[1];
           break;
@@ -200,7 +206,7 @@ async function detectRunningUnity(gameDir: string, liveConnected = false): Promi
         }
       }
 
-      if (!openForProject && anyUnityRunning && (hasLock || liveConnected)) {
+      if (!openForProject && anyUnityRunning && liveConnected) {
         openForProject = true;
       }
 
@@ -224,8 +230,8 @@ async function detectRunningUnity(gameDir: string, liveConnected = false): Promi
       const lines = stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
       const anyUnityRunning = lines.length > 0;
       const openForProject =
-        lines.some((l) => l.toLowerCase().includes(resolvedLower)) ||
-        (anyUnityRunning && (hasLock || liveConnected));
+        lines.some((l) => matchesProjectPathInCmdLine(l, resolvedLower)) ||
+        (anyUnityRunning && liveConnected);
       return { openForProject, anyUnityRunning };
     } catch {
       return { openForProject: liveConnected || hasLock, anyUnityRunning: liveConnected || hasLock };
@@ -247,20 +253,23 @@ async function focusUnityWindow(gameDir: string, matchingAppPath?: string): Prom
         await execFileAsync('open', ['-a', 'Unity'], { timeout: 3000 });
       }
       // Best-effort: raise the specific project window if multiple Unity instances are open.
-      const safeName = folderName.replace(/["\\]/g, '');
-      const script = `tell application "System Events"
-        set uProcs to (every process whose name is "Unity")
-        repeat with p in uProcs
-          repeat with w in windows of p
-            if name of w contains "${safeName}" then
-              set frontmost of p to true
-              perform action "AXRaise" of w
-              return "ok"
-            end if
+      // Pass folderName via osascript argv instead of string interpolation to prevent AppleScript injection.
+      const script = `on run argv
+        set targetName to item 1 of argv
+        tell application "System Events"
+          set uProcs to (every process whose name is "Unity")
+          repeat with p in uProcs
+            repeat with w in windows of p
+              if name of w contains targetName then
+                set frontmost of p to true
+                perform action "AXRaise" of w
+                return "ok"
+              end if
+            end repeat
           end repeat
-        end repeat
-      end tell`;
-      await execFileAsync('osascript', ['-e', script], { timeout: 1500 }).catch(() => undefined);
+        end tell
+      end run`;
+      await execFileAsync('osascript', ['-e', script, folderName], { timeout: 1500 }).catch(() => undefined);
       return true;
     } catch {
       return false;
@@ -269,7 +278,6 @@ async function focusUnityWindow(gameDir: string, matchingAppPath?: string): Prom
 
   if (process.platform === 'win32') {
     try {
-      const safeName = folderName.replace(/'/g, "''");
       const psScript = `
         Add-Type @"
         using System;
@@ -279,15 +287,20 @@ async function focusUnityWindow(gameDir: string, matchingAppPath?: string): Prom
           [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
         }
 "@
+        $folder = $env:MISE_UNITY_FOLDER
         $procs = Get-Process Unity -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }
-        $target = $procs | Where-Object { $_.MainWindowTitle -like '*${safeName}*' } | Select-Object -First 1
+        $target = $procs | Where-Object { $_.MainWindowTitle.IndexOf($folder, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 } | Select-Object -First 1
         if (-not $target) { $target = $procs | Select-Object -First 1 }
         if ($target) {
           [WinFocus]::ShowWindow($target.MainWindowHandle, 9) | Out-Null
           [WinFocus]::SetForegroundWindow($target.MainWindowHandle) | Out-Null
         }
       `;
-      await execFileAsync('powershell', ['-NoProfile', '-Command', psScript], { timeout: 3000 });
+      await execFileAsync('powershell', ['-NoProfile', '-Command', psScript], {
+        timeout: 3000,
+        env: { ...process.env, MISE_UNITY_FOLDER: folderName },
+        windowsHide: true,
+      });
       return true;
     } catch {
       return false;
@@ -339,12 +352,15 @@ export async function focusOrOpenUnityEditor(
           detached: true,
           stdio: 'ignore',
         });
+        child.on('error', () => {});
         child.unref();
       } else {
         const child = spawn(editor.binaryPath, ['-projectPath', resolvedDir], {
           detached: true,
           stdio: 'ignore',
+          windowsHide: true,
         });
+        child.on('error', () => {});
         child.unref();
       }
       const verLabel = editor.version ? `Unity ${editor.version}` : 'Unity Editor';
@@ -371,9 +387,11 @@ export async function focusOrOpenUnityEditor(
     try {
       if (process.platform === 'darwin') {
         const child = spawn('open', ['-a', hubPath], { detached: true, stdio: 'ignore' });
+        child.on('error', () => {});
         child.unref();
       } else {
-        const child = spawn(hubPath, [], { detached: true, stdio: 'ignore' });
+        const child = spawn(hubPath, [], { detached: true, stdio: 'ignore', windowsHide: true });
+        child.on('error', () => {});
         child.unref();
       }
       return {

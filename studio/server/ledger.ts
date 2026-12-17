@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -29,6 +30,7 @@ import type {
   SimpleReviewEntry,
   SystemCapabilities,
 } from '../src/shared/types.ts';
+import { readJsonOrQuarantine, withKeyedLock, writeFileAtomic, writeJsonAtomic } from './atomicFs.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import { resolveSafeFile } from './files.ts';
 import { classifyModality, normalizeAssetGroup, scanAssetsNode } from './nodeAssetScanner.ts';
@@ -116,76 +118,75 @@ export function defaultLedger(): ReviewLedger {
 
 export function readLedgerSync(ledgerPath: string): ReviewLedger {
   if (!fs.existsSync(ledgerPath)) return defaultLedger();
-  try {
-    const parsed = JSON.parse(fs.readFileSync(ledgerPath, 'utf-8')) as Partial<ReviewLedger>;
-    return {
-      version: parsed.version ?? 1,
-      updated_at: parsed.updated_at || new Date().toISOString(),
-      tool_feedback: typeof parsed.tool_feedback === 'string' ? parsed.tool_feedback : '',
-      general_feedback: typeof parsed.general_feedback === 'string' ? parsed.general_feedback : '',
-      general_notes: Array.isArray(parsed.general_notes) ? parsed.general_notes : [],
-      ...(parsed.last_verify && typeof parsed.last_verify === 'object'
-        ? { last_verify: parsed.last_verify }
-        : {}),
-      ...(parsed.queue_preferences &&
-      typeof parsed.queue_preferences === 'object' &&
-      parsed.queue_preferences.playtest_after_fixes === true
-        ? { queue_preferences: { playtest_after_fixes: true } }
-        : {}),
-      assets: parsed.assets && typeof parsed.assets === 'object' ? parsed.assets : {},
-      animation_reviews:
-        parsed.animation_reviews && typeof parsed.animation_reviews === 'object'
-          ? parsed.animation_reviews
-          : {},
-      level_pins: Array.isArray(parsed.level_pins) ? parsed.level_pins : [],
-      level_entity_reviews:
-        parsed.level_entity_reviews && typeof parsed.level_entity_reviews === 'object'
-          ? parsed.level_entity_reviews
-          : {},
-      level_general_feedback:
-        parsed.level_general_feedback && typeof parsed.level_general_feedback === 'object'
-          ? parsed.level_general_feedback
-          : {},
-      combat_reviews:
-        parsed.combat_reviews && typeof parsed.combat_reviews === 'object'
-          ? parsed.combat_reviews
-          : {},
-      capture_reviews:
-        parsed.capture_reviews && typeof parsed.capture_reviews === 'object'
-          ? parsed.capture_reviews
-          : {},
-      data_reviews:
-        parsed.data_reviews && typeof parsed.data_reviews === 'object'
-          ? parsed.data_reviews
-          : {},
-      design_reviews:
-        parsed.design_reviews && typeof parsed.design_reviews === 'object'
-          ? parsed.design_reviews
-          : {},
-      simulation_reviews:
-        parsed.simulation_reviews && typeof parsed.simulation_reviews === 'object'
-          ? parsed.simulation_reviews
-          : {},
-      narrative_reviews:
-        parsed.narrative_reviews && typeof parsed.narrative_reviews === 'object'
-          ? parsed.narrative_reviews
-          : {},
-      perf_reviews:
-        parsed.perf_reviews && typeof parsed.perf_reviews === 'object'
-          ? parsed.perf_reviews
-          : {},
-      custom_reviews:
-        parsed.custom_reviews && typeof parsed.custom_reviews === 'object'
-          ? parsed.custom_reviews
-          : {},
-    };
-  } catch {
-    return defaultLedger();
-  }
+  const parsed = readJsonOrQuarantine<Partial<ReviewLedger>>(
+    ledgerPath,
+    defaultLedger,
+    'review_ledger.json'
+  );
+  return {
+    version: parsed.version ?? 1,
+    updated_at: parsed.updated_at || new Date().toISOString(),
+    tool_feedback: typeof parsed.tool_feedback === 'string' ? parsed.tool_feedback : '',
+    general_feedback: typeof parsed.general_feedback === 'string' ? parsed.general_feedback : '',
+    general_notes: Array.isArray(parsed.general_notes) ? parsed.general_notes : [],
+    ...(parsed.last_verify && typeof parsed.last_verify === 'object'
+      ? { last_verify: parsed.last_verify }
+      : {}),
+    ...(parsed.queue_preferences &&
+    typeof parsed.queue_preferences === 'object' &&
+    parsed.queue_preferences.playtest_after_fixes === true
+      ? { queue_preferences: { playtest_after_fixes: true } }
+      : {}),
+    assets: parsed.assets && typeof parsed.assets === 'object' ? parsed.assets : {},
+    animation_reviews:
+      parsed.animation_reviews && typeof parsed.animation_reviews === 'object'
+        ? parsed.animation_reviews
+        : {},
+    level_pins: Array.isArray(parsed.level_pins) ? parsed.level_pins : [],
+    level_entity_reviews:
+      parsed.level_entity_reviews && typeof parsed.level_entity_reviews === 'object'
+        ? parsed.level_entity_reviews
+        : {},
+    level_general_feedback:
+      parsed.level_general_feedback && typeof parsed.level_general_feedback === 'object'
+        ? parsed.level_general_feedback
+        : {},
+    combat_reviews:
+      parsed.combat_reviews && typeof parsed.combat_reviews === 'object'
+        ? parsed.combat_reviews
+        : {},
+    capture_reviews:
+      parsed.capture_reviews && typeof parsed.capture_reviews === 'object'
+        ? parsed.capture_reviews
+        : {},
+    data_reviews:
+      parsed.data_reviews && typeof parsed.data_reviews === 'object'
+        ? parsed.data_reviews
+        : {},
+    design_reviews:
+      parsed.design_reviews && typeof parsed.design_reviews === 'object'
+        ? parsed.design_reviews
+        : {},
+    simulation_reviews:
+      parsed.simulation_reviews && typeof parsed.simulation_reviews === 'object'
+        ? parsed.simulation_reviews
+        : {},
+    narrative_reviews:
+      parsed.narrative_reviews && typeof parsed.narrative_reviews === 'object'
+        ? parsed.narrative_reviews
+        : {},
+    perf_reviews:
+      parsed.perf_reviews && typeof parsed.perf_reviews === 'object'
+        ? parsed.perf_reviews
+        : {},
+    custom_reviews:
+      parsed.custom_reviews && typeof parsed.custom_reviews === 'object'
+        ? parsed.custom_reviews
+        : {},
+  };
 }
 
 export function writeLedgerAtomic(ledgerPath: string, ledger: ReviewLedger): ReviewLedger {
-  fs.mkdirSync(path.dirname(ledgerPath), { recursive: true });
   const sortedAssets: Record<string, Record<string, unknown>> = {};
   for (const k of Object.keys(ledger.assets || {}).sort()) {
     sortedAssets[k] = ledger.assets[k];
@@ -214,9 +215,7 @@ export function writeLedgerAtomic(ledgerPath: string, ledger: ReviewLedger): Rev
     perf_reviews: ledger.perf_reviews || {},
     custom_reviews: ledger.custom_reviews || {},
   };
-  const tmp = `${ledgerPath}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', 'utf-8');
-  fs.renameSync(tmp, ledgerPath);
+  writeJsonAtomic(ledgerPath, next);
   return next;
 }
 
@@ -224,26 +223,22 @@ export async function rescanAssets(
   ctx: ResolvedStudioContext,
   cache: LedgerStateCache
 ): Promise<{ ledger: ReviewLedger; items: AssetItem[]; scanner: 'node-builtin' }> {
-  const out = scanAssetsNode(ctx);
-  cache.ledger = out.ledger;
-  cache.items = out.items;
-  return { ledger: out.ledger, items: out.items, scanner: 'node-builtin' };
+  return withKeyedLock(ctx.ledgerPath, () => {
+    const out = scanAssetsNode(ctx);
+    cache.ledger = out.ledger;
+    cache.items = out.items;
+    return { ledger: out.ledger, items: out.items, scanner: 'node-builtin' as const };
+  });
 }
 
 export async function getWaveform(
   _ctx: ResolvedStudioContext,
-  cache: LedgerStateCache,
+  _cache: LedgerStateCache,
   filePath: string
 ): Promise<unknown> {
-  const stat = fs.statSync(filePath);
-  const key = `${filePath}:${stat.mtimeMs}`;
-  if (cache.waveformCache.has(key)) {
-    return cache.waveformCache.get(key);
-  }
+  fs.statSync(filePath);
   // Waveforms are decoded natively in-browser via Web Audio API (zero Python dependency).
-  const fallback = { peaks: [], duration: 0, fallback: true };
-  cache.waveformCache.set(key, fallback);
-  return fallback;
+  return { peaks: [], duration: 0, fallback: true };
 }
 
 export function recordLastVerify(
@@ -324,6 +319,9 @@ export function updateAssetVerdict(
       item.target_tier = prev.target_tier as string;
       if (payload.group !== undefined) {
         item.group = normalizeAssetGroup(prev.group);
+      }
+      if (payload.status === 'approved') {
+        item.proposal = null;
       }
       item.winner_candidate = (prev.winner_candidate as string | null) ?? null;
       item.updated_at = now;
@@ -525,6 +523,9 @@ export function updateSectionVerdict(
   payload: { key: string; status?: ReviewStatus; tags?: string[]; note?: string }
 ): ReviewLedger {
   if (!payload.key) throw new Error('Missing review key');
+  if (payload.status && !VALID_STATUSES.has(payload.status)) {
+    throw Object.assign(new Error(`Invalid status: ${payload.status}`), { statusCode: 400 });
+  }
   const ledger = readLedgerSync(ctx.ledgerPath);
   const now = new Date().toISOString();
   const existing = ledger[section][payload.key] || {
@@ -555,15 +556,7 @@ export function updateSectionVerdict(
 export function deleteSectionVerdict(
   ctx: ResolvedStudioContext,
   cache: LedgerStateCache,
-  section:
-    | 'animation_reviews'
-    | 'combat_reviews'
-    | 'level_entity_reviews'
-    | 'data_reviews'
-    | 'design_reviews'
-    | 'simulation_reviews'
-    | 'narrative_reviews'
-    | 'perf_reviews',
+  section: LedgerSimpleSection,
   key: string
 ): ReviewLedger {
   if (!key) throw new Error('Missing review key');
@@ -611,12 +604,15 @@ export function upsertLevelPin(
 ): ReviewLedger {
   const ledger = readLedgerSync(ctx.ledgerPath);
   const now = new Date().toISOString();
-  const id = pin.id || `pin_${Date.now().toString(36)}`;
+  const id = pin.id || `pin_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
   const idx = ledger.level_pins.findIndex((p) => p.id === id);
   const prevPin = idx >= 0 ? ledger.level_pins[idx] : null;
   const nextStatus = pin.status || 'open';
+  const noteChanged = pin.note !== undefined && prevPin !== null && String(pin.note) !== prevPin.note;
+  const keepAgentFix =
+    nextStatus === 'open' && !noteChanged && prevPin?.agent_fix ? { agent_fix: prevPin.agent_fix } : {};
   const prevPinFixes =
-    prevPin?.agent_fix
+    (nextStatus !== 'open' || noteChanged) && prevPin?.agent_fix
       ? archiveAgentFix(prevPin.previous_agent_fixes, prevPin.agent_fix)
       : prevPin?.previous_agent_fixes;
   const nextPin: LevelPin = {
@@ -630,6 +626,7 @@ export function upsertLevelPin(
     status: nextStatus,
     category: pin.category || 'layout',
     note: pin.note || '',
+    ...keepAgentFix,
     ...(prevPinFixes?.length ? { previous_agent_fixes: prevPinFixes } : {}),
     updated_at: now,
   };
@@ -1700,6 +1697,13 @@ export function markLedgerItemAddressed(
       prevStatus === 'edit' || prevStatus === 'redo' || prevStatus === 'unreviewed'
         ? 're-review'
         : prevStatus;
+    if (prev.agent_fix) {
+      const archived = archiveAgentFix(
+        prev.previous_agent_fixes as AgentFixMetadata[] | undefined,
+        prev.agent_fix as AgentFixMetadata
+      );
+      if (archived) prev.previous_agent_fixes = archived;
+    }
     prev.status = nextStatus;
     prev.agent_fix = agentFix;
     prev.updated_at = now;
@@ -1721,9 +1725,13 @@ export function markLedgerItemAddressed(
       prev.status === 'edit' || prev.status === 'redo' || prev.status === 'unreviewed'
         ? 're-review'
         : prev.status;
+    const archived = prev.agent_fix
+      ? archiveAgentFix(prev.previous_agent_fixes, prev.agent_fix)
+      : prev.previous_agent_fixes;
     ledger[sec][key] = {
       ...prev,
       status: nextStatus,
+      ...(archived?.length ? { previous_agent_fixes: archived } : {}),
       agent_fix: agentFix,
       updated_at: now,
     };
@@ -1743,9 +1751,13 @@ export function markLedgerItemAddressed(
       prev.status === 'edit' || prev.status === 'redo' || prev.status === 'unreviewed'
         ? 're-review'
         : prev.status;
+    const archived = prev.agent_fix
+      ? archiveAgentFix(prev.previous_agent_fixes, prev.agent_fix)
+      : prev.previous_agent_fixes;
     ledger.custom_reviews[tabId][key] = {
       ...prev,
       status: nextStatus,
+      ...(archived?.length ? { previous_agent_fixes: archived } : {}),
       agent_fix: agentFix,
       updated_at: now,
     };
@@ -2143,9 +2155,8 @@ export async function promoteAssetOption(
     }
   }
 
-  // Copy winning candidate to canonical assets/
-  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-  fs.copyFileSync(candPath, targetPath);
+  // Atomically copy winning candidate to canonical assets/
+  writeFileAtomic(targetPath, fs.readFileSync(candPath));
 
   let provenanceUpdated = false;
   if (matchedProvenance) {

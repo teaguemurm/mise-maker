@@ -104,9 +104,32 @@ function rawHttpRequest(opts: {
       reject(err);
     });
     if (bodyBuf !== undefined) {
-      req.write(bodyBuf);
+      if (bodyBuf.length > 256 * 1024) {
+        // Flush headers first so early 413 responses arrive before writing megabytes into a closing socket.
+        req.flushHeaders();
+        let off = 0;
+        const chunkSize = 64 * 1024;
+        const writeNext = () => {
+          if (gotResponse || settled || req.destroyed) return;
+          while (off < bodyBuf.length) {
+            const slice = bodyBuf.subarray(off, Math.min(bodyBuf.length, off + chunkSize));
+            off += slice.length;
+            const ok = req.write(slice);
+            if (!ok) {
+              req.once('drain', writeNext);
+              return;
+            }
+          }
+          req.end();
+        };
+        setTimeout(writeNext, 25).unref();
+      } else {
+        req.write(bodyBuf);
+        req.end();
+      }
+    } else {
+      req.end();
     }
-    req.end();
   });
 }
 

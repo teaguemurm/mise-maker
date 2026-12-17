@@ -7,6 +7,7 @@ import type {
   ProjectActivityKind,
   SuggestedLabHint,
 } from '../src/shared/types.ts';
+import { writeJsonAtomic } from './atomicFs.ts';
 import { getAssetCacheRoot, type ResolvedStudioContext } from './config.ts';
 
 const MAX_EVENTS_PER_PROJECT = 80;
@@ -57,11 +58,7 @@ function readPersistedFile(filePath: string): PersistedActivityFile {
 
 function writePersistedFileAtomic(filePath: string, data: PersistedActivityFile): void {
   try {
-    const dir = path.dirname(filePath);
-    fs.mkdirSync(dir, { recursive: true });
-    const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf-8');
-    fs.renameSync(tmp, filePath);
+    writeJsonAtomic(filePath, data);
   } catch {
     // Non-fatal: never break studio APIs if cache dir is unwritable
   }
@@ -252,7 +249,7 @@ export class ProjectActivityStore {
 
   markSeen(gameDir: string, at?: string): string {
     const filePath = projectActivityFilePath(gameDir, this.cacheRoot);
-    const state = readPersistedFile(filePath);
+    const state = readOrSeedState(filePath, gameDir);
     const ts = at || new Date().toISOString();
     state.lastSeenAt = ts;
     writePersistedFileAtomic(filePath, state);
@@ -303,6 +300,10 @@ function truncateText(text: string, max = 120): string {
 }
 
 export function summarizeMcpToolArgs(toolName: string, args: Record<string, unknown>): string | undefined {
+  if (toolName === 'asset_propose_options') {
+    const targetRel = typeof args.targetRel === 'string' ? args.targetRel : '';
+    return targetRel ? truncateText(targetRel) : undefined;
+  }
   if (toolName === 'review_mark_addressed') {
     const key = typeof args.key === 'string' ? args.key : '';
     const summary = typeof args.summary === 'string' ? args.summary : '';
@@ -354,6 +355,21 @@ export function buildMcpToolActivityInput(params: {
     name: actorName || 'MCP Agent',
     ...(transport ? { transport } : {}),
   };
+
+  if (toolName === 'asset_propose_options') {
+    const targetRel = typeof args.targetRel === 'string' ? args.targetRel : toolArgsSummary;
+    const summary = typeof args.summary === 'string' ? args.summary : '';
+    return {
+      kind: 'agent_fix',
+      actor,
+      title: targetRel ? `Proposed options for ${targetRel}` : 'Proposed staged asset options',
+      detail: truncateText(summary || 'Ready for human comparison in Assets'),
+      tabId: 'assets',
+      targetKey: targetRel || undefined,
+      status: isError ? 'error' : 're-review',
+      meta: { toolName },
+    };
+  }
 
   if (toolName === 'review_mark_addressed') {
     const section = typeof args.section === 'string' ? args.section : '';

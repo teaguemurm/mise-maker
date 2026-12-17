@@ -224,7 +224,7 @@ function scanSourceFootprint(ctx: ResolvedStudioContext): {
 
     for (const ent of entries) {
       if (sourceTruncated) return;
-      if (ent.name.startsWith('.') && ent.name !== '.mise-maker') continue;
+      if (ent.name.startsWith('.')) continue;
       const full = path.join(dir, ent.name);
       if (ent.isDirectory()) {
         const lower = ent.name.toLowerCase();

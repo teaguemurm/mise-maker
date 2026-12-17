@@ -1,10 +1,14 @@
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import type { ProjectPreflightResult, ToolchainCheck, ToolchainReport } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
 
+const execFileAsync = promisify(execFile);
+
 let cachedReport: ToolchainReport | null = null;
+let inflightProbe: Promise<ToolchainReport> | null = null;
 
 function parseMajor(raw: string | null): number | null {
   if (!raw) return null;
@@ -60,6 +64,87 @@ function probeSimple(cmd: string, args = ['--version']): ToolchainCheck {
   const verMatch = first.match(/v?(\d+\.\d+(?:\.\d+)?)/);
   const version = verMatch ? verMatch[1] : first;
   return { installed: true, version, majorVersion: parseMajor(version) };
+}
+
+async function runVersionProbeAsync(cmd: string, args: string[]): Promise<string | null> {
+  try {
+    const { stdout, stderr } = await execFileAsync(cmd, args, {
+      encoding: 'utf-8',
+      timeout: 2500,
+      windowsHide: true,
+    });
+    const out = `${stdout || ''}\n${stderr || ''}`.trim();
+    return out || 'installed';
+  } catch {
+    return null;
+  }
+}
+
+async function probeDotnetAsync(): Promise<ToolchainCheck> {
+  const sdks = await runVersionProbeAsync('dotnet', ['--list-sdks']);
+  if (sdks) {
+    let bestVersion: string | null = null;
+    let bestMajor: number | null = null;
+    for (const line of sdks.split(/\r?\n/)) {
+      const m = line.trim().match(/^(\d+\.\d+\.\d+[^\s]*)/);
+      if (!m) continue;
+      const maj = parseMajor(m[1]);
+      if (maj !== null && (bestMajor === null || maj > bestMajor)) {
+        bestMajor = maj;
+        bestVersion = m[1];
+      }
+    }
+    if (bestVersion) {
+      return { installed: true, version: bestVersion, majorVersion: bestMajor };
+    }
+  }
+  const v = await runVersionProbeAsync('dotnet', ['--version']);
+  if (!v) return { installed: false, version: null, majorVersion: null };
+  const first = v.split(/\r?\n/)[0].trim();
+  return { installed: true, version: first, majorVersion: parseMajor(first) };
+}
+
+async function probeSimpleAsync(cmd: string, args = ['--version']): Promise<ToolchainCheck> {
+  const out = await runVersionProbeAsync(cmd, args);
+  if (!out) return { installed: false, version: null, majorVersion: null };
+  const first = out.split(/\r?\n/)[0].trim();
+  const verMatch = first.match(/v?(\d+\.\d+(?:\.\d+)?)/);
+  const version = verMatch ? verMatch[1] : first;
+  return { installed: true, version, majorVersion: parseMajor(version) };
+}
+
+/**
+ * Non-blocking parallel toolchain probe with in-flight deduplication.
+ * Warms `cachedReport` so sync callers (`checkProjectPreflight`) never block the HTTP event loop.
+ */
+export async function probeToolchainsAsync(forceRefresh = false): Promise<ToolchainReport> {
+  if (cachedReport && !forceRefresh) return cachedReport;
+  if (inflightProbe && !forceRefresh) return inflightProbe;
+  const platform = process.platform;
+  const nodeVer = process.version.replace(/^v/, '');
+  const run = async (): Promise<ToolchainReport> => {
+    const [dotnet, cargo, godot, wingetOut, brewOut] = await Promise.all([
+      probeDotnetAsync(),
+      probeSimpleAsync('cargo'),
+      probeSimpleAsync('godot'),
+      platform === 'win32' ? runVersionProbeAsync('winget', ['--version']) : Promise.resolve(null),
+      platform === 'darwin' ? runVersionProbeAsync('brew', ['--version']) : Promise.resolve(null),
+    ]);
+    cachedReport = {
+      platform,
+      node: { installed: true, version: nodeVer, majorVersion: parseMajor(nodeVer) },
+      dotnet,
+      cargo,
+      godot,
+      hasWinget: platform === 'win32' && Boolean(wingetOut),
+      hasBrew: platform === 'darwin' && Boolean(brewOut),
+    };
+    return cachedReport;
+  };
+  inflightProbe = run().finally(() => {
+    inflightProbe = null;
+  });
+  return inflightProbe;
 }
 
 export function probeToolchains(forceRefresh = false): ToolchainReport {
@@ -201,12 +286,17 @@ export function checkProjectPreflight(
           : report.platform === 'darwin'
             ? 'brew install --cask dotnet-sdk'
             : `curl -sSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel ${reqMajor}.0`;
-      const autoCmd =
-        report.hasWinget
-          ? ['winget', 'install', '--id', `Microsoft.DotNet.SDK.${reqMajor}`, '-e']
-          : report.hasBrew
-            ? ['brew', 'install', '--cask', 'dotnet-sdk']
-            : undefined;
+      const autoCmd = report.hasWinget
+        ? [
+            'winget',
+            'install',
+            '--id',
+            `Microsoft.DotNet.SDK.${reqMajor}`,
+            '-e',
+            '--accept-package-agreements',
+            '--accept-source-agreements',
+          ]
+        : undefined;
       return {
         status: 'missing-runtime',
         runtimeLabel: `.NET ${reqMajor} SDK`,
@@ -262,7 +352,17 @@ export function checkProjectPreflight(
           : report.platform === 'darwin'
             ? 'brew install rustup-init && rustup-init -y'
             : "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh";
-      const autoCmd = report.hasWinget ? ['winget', 'install', '--id', 'Rustlang.Rustup', '-e'] : undefined;
+      const autoCmd = report.hasWinget
+        ? [
+            'winget',
+            'install',
+            '--id',
+            'Rustlang.Rustup',
+            '-e',
+            '--accept-package-agreements',
+            '--accept-source-agreements',
+          ]
+        : undefined;
       return {
         status: 'missing-runtime',
         runtimeLabel: 'Rust / Cargo',
@@ -298,7 +398,12 @@ export function checkProjectPreflight(
       title: `Godot 4 CLI is required to launch ${ctx.config.title}`,
       detail: 'Install Godot 4 and ensure `godot` is in PATH (or launch directly from the Godot Editor).',
       docsUrl: 'https://godotengine.org/download',
-      installHintCmd: report.platform === 'darwin' ? 'brew install --cask godot' : 'winget install GodotEngine.GodotEngine',
+      installHintCmd:
+        report.platform === 'darwin'
+          ? 'brew install --cask godot'
+          : report.platform === 'win32'
+            ? 'winget install GodotEngine.GodotEngine'
+            : 'Install Godot 4 from https://godotengine.org/download or your distro package manager',
     };
   }
 

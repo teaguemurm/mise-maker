@@ -427,12 +427,15 @@ export class InProcessSidecarBackend implements McpBackend {
 
     const cache = this.h.getCache();
     cache.ledger = readLedgerSync(ctx.ledgerPath);
+    const shouldProbeBevy = ctx.config.engine === 'bevy' || Boolean(ctx.config.bevyRemoteUrl);
     const [changes, customRes, bevyResp] = await Promise.all([
       getChangesSummary(ctx, cache),
       listCustomTabs(ctx),
-      callBevyRemote(ctx, 'mise/get_snapshot').catch(
-        (): BrpProxyResponse => ({ connected: false, url: ctx.config.bevyRemoteUrl })
-      ),
+      shouldProbeBevy
+        ? callBevyRemote(ctx, 'mise/get_snapshot').catch(
+            (): BrpProxyResponse => ({ connected: false, url: ctx.config.bevyRemoteUrl })
+          )
+        : Promise.resolve<BrpProxyResponse>({ connected: false, url: '' }),
     ]);
 
     const proc = this.h.getGameProc()?.getStatus() || null;
@@ -572,7 +575,7 @@ export class InProcessSidecarBackend implements McpBackend {
   }) {
     const ctx = this.requireCtx();
     if (opts.camera) {
-      const tele = await callBevyRemote(ctx, 'mise/teleport_camera', {
+      const tele = await this.liveRpc('mise/teleport_camera', {
         x: opts.camera.x,
         y: opts.camera.y,
         ...(opts.camera.zoom !== undefined ? { zoom: opts.camera.zoom } : {}),
@@ -733,7 +736,8 @@ export class HttpProxyMcpBackend implements McpBackend {
 
   private async fetchSidecar<T>(
     endpoint: string,
-    init?: RequestInit
+    init?: RequestInit,
+    timeoutMs = 15_000
   ): Promise<{ online: true; status: number; data: T } | { online: false }> {
     try {
       const resp = await fetch(`${this.apiUrl}${endpoint}`, {
@@ -742,7 +746,7 @@ export class HttpProxyMcpBackend implements McpBackend {
           'Content-Type': 'application/json',
           ...(init?.headers || {}),
         },
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       const text = await resp.text();
       let data: unknown = {};
@@ -765,28 +769,39 @@ export class HttpProxyMcpBackend implements McpBackend {
       if ((err as { statusCode?: number })?.statusCode) {
         throw err;
       }
+      // Distinguish slow-request timeouts from connection refusal so we never falsely treat
+      // an in-progress sidecar mutation as "offline" and execute a duplicate write on disk.
+      const errName = (err as { name?: string })?.name;
+      if (errName === 'TimeoutError' || errName === 'AbortError') {
+        throw Object.assign(
+          new Error(`Mise Maker sidecar request ${endpoint} timed out after ${Math.round(timeoutMs / 1000)}s.`),
+          { statusCode: 504 }
+        );
+      }
       return { online: false };
     }
   }
 
   private async ensureProjectSynced(): Promise<boolean> {
     const health = await this.fetchSidecar<{ ok: boolean; active: boolean; gameDir: string | null }>(
-      '/api/health'
+      '/api/health',
+      undefined,
+      4_000
     );
     if (!health.online) return false;
-    if (
-      this.preferredGameDir &&
-      !this.syncedGameDir &&
-      health.data.gameDir !== this.preferredGameDir
-    ) {
-      try {
-        await this.fetchSidecar('/api/projects/switch', {
-          method: 'POST',
-          body: JSON.stringify({ gameDir: this.preferredGameDir }),
-        });
+    if (this.preferredGameDir && !this.syncedGameDir) {
+      if (health.data.gameDir === this.preferredGameDir) {
         this.syncedGameDir = true;
-      } catch {
-        // Non-fatal if preferred dir lacks studio.config.json yet
+      } else {
+        try {
+          await this.fetchSidecar('/api/projects/switch', {
+            method: 'POST',
+            body: JSON.stringify({ gameDir: this.preferredGameDir }),
+          });
+          this.syncedGameDir = true;
+        } catch {
+          // Non-fatal if preferred dir lacks studio.config.json yet
+        }
       }
     }
     return true;
@@ -929,16 +944,18 @@ export class HttpProxyMcpBackend implements McpBackend {
   }
 
   async switchProject(gameDir: string) {
-    this.preferredGameDir = path.resolve(gameDir);
+    const targetDir = path.resolve(gameDir);
     const res = await this.fetchSidecar<{ config: StudioConfig; projects: ProjectsListPayload }>(
       '/api/projects/switch',
-      { method: 'POST', body: JSON.stringify({ gameDir: this.preferredGameDir }) }
+      { method: 'POST', body: JSON.stringify({ gameDir: targetDir }) }
     );
     if (res.online) {
+      this.preferredGameDir = targetDir;
       this.syncedGameDir = true;
       return res.data;
     }
-    const ctx = loadStudioContextForDir(this.preferredGameDir);
+    const ctx = loadStudioContextForDir(targetDir);
+    this.preferredGameDir = targetDir;
     return { config: ctx.config, projects: discoverProjects(ctx.gameDir) };
   }
 
@@ -976,14 +993,13 @@ export class HttpProxyMcpBackend implements McpBackend {
         );
         if (resp.ok) {
           const buf = Buffer.from(await resp.arrayBuffer());
-          const status = await this.getStatus();
-          const absPath = status.config?.gameDir
-            ? path.join(status.config.gameDir, status.config.capturesDir || 'docs/captures', cleanRel)
-            : cleanRel;
-          return { base64: buf.toString('base64'), absPath };
+          return { base64: buf.toString('base64'), absPath: cleanRel };
+        }
+        if (resp.status === 404 || resp.status === 403 || resp.status === 400) {
+          return null;
         }
       } catch {
-        // fall through to disk
+        // fall through to offline disk only on transport error
       }
     }
     const ctx = this.getOfflineCtx();
@@ -1005,12 +1021,17 @@ export class HttpProxyMcpBackend implements McpBackend {
       if (res.online) return res.data;
     }
     const ctx = this.getOfflineCtx();
+    const resolvedCommit =
+      payload.resolvedCommit || (await resolveAddressedCommit(ctx.gameDir, payload.commit));
     const cache: LedgerStateCache = {
       ledger: readLedgerSync(ctx.ledgerPath),
       items: [],
       waveformCache: new Map(),
     };
-    const { updated } = markLedgerItemAddressed(ctx, cache, payload);
+    const { updated } = markLedgerItemAddressed(ctx, cache, {
+      ...payload,
+      ...(resolvedCommit ? { resolvedCommit } : {}),
+    });
     return { updated };
   }
 
@@ -1098,7 +1119,12 @@ export class HttpProxyMcpBackend implements McpBackend {
       if (res.online) return res.data;
       this.requireSidecarOnlineError('game_control');
     }
-    const res = await this.fetchSidecar<GameProcessStatus>(`/api/game/${action}`, { method: 'POST' });
+    const actionTimeoutMs = action === 'start' || action === 'restart' ? 120_000 : 30_000;
+    const res = await this.fetchSidecar<GameProcessStatus>(
+      `/api/game/${action}`,
+      { method: 'POST' },
+      actionTimeoutMs
+    );
     if (res.online) return res.data;
     this.requireSidecarOnlineError('game_control');
   }
@@ -1155,10 +1181,14 @@ export class HttpProxyMcpBackend implements McpBackend {
     if (!(await this.ensureProjectSynced())) {
       this.requireSidecarOnlineError('run_studio_action');
     }
-    const res = await this.fetchSidecar<CommandResult>('/api/actions/run', {
-      method: 'POST',
-      body: JSON.stringify({ action, params }),
-    });
+    const res = await this.fetchSidecar<CommandResult>(
+      '/api/actions/run',
+      {
+        method: 'POST',
+        body: JSON.stringify({ action, params }),
+      },
+      5 * 60 * 1000
+    );
     if (res.online) return res.data;
     this.requireSidecarOnlineError('run_studio_action');
   }

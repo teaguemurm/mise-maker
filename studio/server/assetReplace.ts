@@ -15,6 +15,7 @@ import type {
   ReviewLedger,
   UndoReplaceAssetResponse,
 } from '../src/shared/types.ts';
+import { resolveContainedPath } from './security.ts';
 import { getAssetCacheRoot, type ResolvedStudioContext } from './config.ts';
 import {
   getSystemCapabilities,
@@ -203,18 +204,17 @@ function normalizeReplaceTargetRel(ctx: ResolvedStudioContext, raw: string): str
 
 function resolveSafeTargetPath(ctx: ResolvedStudioContext, targetRel: string): string {
   fs.mkdirSync(ctx.assetsDir, { recursive: true });
-  const realAssets = fs.realpathSync(ctx.assetsDir);
-  const resolved = path.resolve(realAssets, targetRel);
-  if (resolved !== realAssets && !resolved.startsWith(realAssets + path.sep)) {
-    throw new AssetReplaceHttpError(403, 'Target path escapes assets directory.');
+  try {
+    return resolveContainedPath(ctx.assetsDir, targetRel, {
+      label: 'asset replace target',
+      allowRoot: false,
+      rejectSymlinkLeaf: true,
+      statusCode: 403,
+    });
+  } catch (err) {
+    const status = (err as { statusCode?: number })?.statusCode || 403;
+    throw new AssetReplaceHttpError(status, err instanceof Error ? err.message : 'Target path escapes assets directory.');
   }
-  if (fs.existsSync(resolved)) {
-    const realTarget = fs.realpathSync(resolved);
-    if (realTarget !== realAssets && !realTarget.startsWith(realAssets + path.sep)) {
-      throw new AssetReplaceHttpError(403, 'Target symlink escapes assets directory.');
-    }
-  }
-  return resolved;
 }
 
 function assertUnityReplaceAllowed(

@@ -116,6 +116,8 @@ export class McpProtocolServer {
   };
 
   private readonly sseClients = new Set<http.ServerResponse>();
+  private sseHeartbeat: NodeJS.Timeout | null = null;
+  private stdioRl: readline.Interface | null = null;
   private readonly sessions = new Map<string, { createdAt: number; lastSeenAt: number }>();
   private stdioWriter: ((line: string) => void) | null = null;
   private totalRequests = 0;
@@ -154,6 +156,7 @@ export class McpProtocolServer {
   }
 
   getConnectionStats(endpoint: string, nowMs = Date.now()): McpConnectionStatus {
+    this.pruneSessions(nowMs);
     const recentWindowMs = 10 * 60_000;
     const isRecentlyActive =
       this.lastActivityMs !== null && nowMs - this.lastActivityMs < recentWindowMs;
@@ -490,9 +493,32 @@ export class McpProtocolServer {
       });
       res.write(': mise-maker-mcp stream ready\n\n');
       this.sseClients.add(res);
-      req.on('close', () => {
+      if (!this.sseHeartbeat) {
+        this.sseHeartbeat = setInterval(() => {
+          for (const client of Array.from(this.sseClients)) {
+            if (client.destroyed || client.writableEnded) {
+              this.sseClients.delete(client);
+              continue;
+            }
+            try {
+              client.write(': keepalive\n\n');
+            } catch {
+              this.sseClients.delete(client);
+            }
+          }
+          if (this.sseClients.size === 0 && this.sseHeartbeat) {
+            clearInterval(this.sseHeartbeat);
+            this.sseHeartbeat = null;
+          }
+        }, 25_000);
+        this.sseHeartbeat.unref();
+      }
+      const removeClient = () => {
         this.sseClients.delete(res);
-      });
+      };
+      req.on('close', removeClient);
+      res.on('close', removeClient);
+      res.on('error', removeClient);
       return;
     }
 
@@ -601,7 +627,10 @@ export class McpProtocolServer {
         );
         return;
       }
+      // Re-insert to maintain true LRU ordering in Map iteration order
+      this.sessions.delete(sessionId);
       existing.lastSeenAt = Date.now();
+      this.sessions.set(sessionId, existing);
     }
 
     const messages = Array.isArray(parsed) ? parsed : [parsed];
@@ -632,45 +661,72 @@ export class McpProtocolServer {
 
   /**
    * Starts a newline-delimited JSON-RPC 2.0 loop over stdin/stdout (stdio MCP transport).
+   * Lines are processed strictly in FIFO order so sequential mutations cannot race.
    */
   startStdioLoop(
     input: NodeJS.ReadableStream = process.stdin,
-    output: NodeJS.WritableStream = process.stdout
+    output: NodeJS.WritableStream = process.stdout,
+    onClose?: () => void
   ): void {
     this.stdioWriter = (line: string) => {
       output.write(`${line}\n`);
     };
 
     const rl = readline.createInterface({ input, crlfDelay: Infinity });
+    this.stdioRl = rl;
+    let queue: Promise<void> = Promise.resolve();
+
     rl.on('line', (line) => {
       const trimmed = line.trim();
       if (!trimmed) return;
-      void (async () => {
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(trimmed);
-        } catch {
-          this.stdioWriter?.(
-            JSON.stringify({
-              jsonrpc: '2.0',
-              id: null,
-              error: { code: -32700, message: 'Parse error: invalid JSON line' },
-            })
-          );
-          return;
-        }
-        const messages = Array.isArray(parsed) ? parsed : [parsed];
-        for (const m of messages) {
-          const resp = await this.handleMessage(m, 'stdio');
-          if (resp) {
-            this.stdioWriter?.(JSON.stringify(resp));
+      queue = queue
+        .then(async () => {
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(trimmed);
+          } catch {
+            this.stdioWriter?.(
+              JSON.stringify({
+                jsonrpc: '2.0',
+                id: null,
+                error: { code: -32700, message: 'Parse error: invalid JSON line' },
+              })
+            );
+            return;
           }
-        }
-      })();
+          const messages = Array.isArray(parsed) ? parsed : [parsed];
+          for (const m of messages) {
+            const resp = await this.handleMessage(m, 'stdio');
+            if (resp) {
+              this.stdioWriter?.(JSON.stringify(resp));
+            }
+          }
+        })
+        .catch(() => {
+          // Keep FIFO queue alive after unexpected errors
+        });
+    });
+
+    rl.on('close', () => {
+      void queue.finally(() => {
+        onClose?.();
+      });
     });
   }
 
   close(): void {
+    if (this.sseHeartbeat) {
+      clearInterval(this.sseHeartbeat);
+      this.sseHeartbeat = null;
+    }
+    if (this.stdioRl) {
+      try {
+        this.stdioRl.close();
+      } catch {
+        // ignore
+      }
+      this.stdioRl = null;
+    }
     for (const res of this.sseClients) {
       try {
         res.end();
@@ -679,5 +735,6 @@ export class McpProtocolServer {
       }
     }
     this.sseClients.clear();
+    this.sessions.clear();
   }
 }
