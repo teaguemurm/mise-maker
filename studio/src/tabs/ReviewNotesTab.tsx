@@ -3,7 +3,13 @@ import { useHotkeys } from '../design/useHotkeys.ts';
 import { useProjectOverview } from '../design/useProjectOverview.ts';
 import { copyToClipboard } from '../shared/clipboard.ts';
 import { formatCaptureStatus, formatReviewStatus } from '../shared/reviewLabels.ts';
-import { GENERAL_NOTE_CATEGORIES, type InboxItem } from '../shared/reviewQueue.ts';
+import {
+  buildResolvedReviews,
+  GENERAL_NOTE_CATEGORIES,
+  type InboxItem,
+  type ResolvedArchiveGroup,
+  type ResolvedReviewItem,
+} from '../shared/reviewQueue.ts';
 import type {
   FeedbackCommitRef,
   GeneralFeedbackNote,
@@ -11,6 +17,8 @@ import type {
 } from '../shared/types.ts';
 import type { StudioTabContext } from './registry.ts';
 
+type ReviewQueueTab = 'reverify' | 'agent';
+type ArchiveSectionFilter = 'all' | ResolvedArchiveGroup;
 type ArchiveOriginFilter = 'all' | 'agent' | 'human';
 
 function captureFileUrl(rel: string): string {
@@ -113,6 +121,23 @@ function resolveTargetKey(item: InboxItem): string | undefined {
   return item.key || undefined;
 }
 
+function resolveResolvedTargetKey(item: ResolvedReviewItem): string | undefined {
+  if (item.section === 'capture_reviews' || item.section === 'capture_annotation') {
+    const rel = item.captureRel || item.key;
+    if (rel && item.annotation?.id) return `${rel}::ann::${item.annotation.id}`;
+    return rel;
+  }
+  if (item.section === 'level_pins') {
+    const lvl = item.pin?.level || item.key;
+    if (lvl && item.pin?.id) return `${lvl}::pin::${item.pin.id}`;
+    return lvl;
+  }
+  if (item.section === 'general_notes') {
+    return item.generalNote?.level_id || item.key;
+  }
+  return item.key || undefined;
+}
+
 function isCaptureInboxItem(item: InboxItem): boolean {
   return item.section === 'capture_reviews' || item.section === 'capture_annotation';
 }
@@ -124,11 +149,17 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
   onNavigate,
   navigationTarget,
 }) => {
+  const [activeQueueTab, setActiveQueueTab] = useState<ReviewQueueTab>(() =>
+    ledgerApi.inbox.counts.reVerify > 0 ? 'reverify' : 'agent'
+  );
+  const initialTabResolvedRef = useRef(!ledgerApi.loading);
+
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [renderArchiveBody, setRenderArchiveBody] = useState(false);
   const [visualArchiveOpen, setVisualArchiveOpen] = useState(false);
   const archiveFirstRenderRef = useRef(true);
 
+  const [archiveSectionFilter, setArchiveSectionFilter] = useState<ArchiveSectionFilter>('all');
   const [archiveOriginFilter, setArchiveOriginFilter] = useState<ArchiveOriginFilter>('all');
   const [archiveSearchQuery, setArchiveSearchQuery] = useState('');
 
@@ -211,6 +242,18 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
     [ledger.general_notes]
   );
 
+  // Pick initial tab once ledger finishes loading (Your Review if items wait for sign-off, else Agent Review)
+  useEffect(() => {
+    if (initialTabResolvedRef.current || ledgerApi.loading) return;
+    initialTabResolvedRef.current = true;
+    setActiveQueueTab(inbox.counts.reVerify > 0 ? 'reverify' : 'agent');
+  }, [ledgerApi.loading, inbox.counts.reVerify]);
+
+  const handleSelectQueueTab = (tab: ReviewQueueTab) => {
+    initialTabResolvedRef.current = true;
+    setActiveQueueTab(tab);
+  };
+
   // Focus a specific note card when deep-linked from Home / Activity / Mini Queue
   useEffect(() => {
     if (!navigationTarget || navigationTarget.tabId !== 'review' || !navigationTarget.key) return;
@@ -218,8 +261,13 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
     const targetNote = allGeneralNotes.find((n) => n.id === targetId);
     if (targetNote?.status === 'approved') {
       setArchiveOpen(true);
+      setArchiveSectionFilter('all');
       setArchiveOriginFilter('all');
       setArchiveSearchQuery('');
+    } else if (targetNote) {
+      const isReVerify = targetNote.status === 're-review' || Boolean(targetNote.agent_fix?.summary);
+      initialTabResolvedRef.current = true;
+      setActiveQueueTab(isReVerify ? 'reverify' : 'agent');
     }
     setHighlightedNoteId(targetId);
     const delay = targetNote?.status === 'approved' ? 120 : 60;
@@ -264,48 +312,62 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
   const reVerifyPct = Math.min(100 - approvedPct, Math.round((reVerifyCount / gateDenominator) * 100));
   const openAgentPct = Math.min(100 - approvedPct - reVerifyPct, Math.round((openAgentCount / gateDenominator) * 100));
 
-  // Strictly disjoint historical bucket: only approved general_notes live in the bottom archive
-  const approvedNotes = useMemo(() => {
-    const list = allGeneralNotes.filter((n) => n.status === 'approved');
-    return [...list].sort((a, b) => {
-      const bTs = Date.parse(b.approved_at || b.updated_at || '') || 0;
-      const aTs = Date.parse(a.approved_at || a.updated_at || '') || 0;
-      return bTs - aTs;
-    });
-  }, [allGeneralNotes]);
+  // Strictly disjoint historical bucket: all past/resolved reviews with history live in the collapsible archive
+  const resolvedReviews = useMemo(
+    () => buildResolvedReviews(ledger, ledgerApi.items),
+    [ledger, ledgerApi.items]
+  );
+
+  const archiveSectionCounts = useMemo(
+    () => ({
+      all: resolvedReviews.length,
+      notes: resolvedReviews.filter((r) => r.archiveGroup === 'notes').length,
+      captures: resolvedReviews.filter((r) => r.archiveGroup === 'captures').length,
+      other: resolvedReviews.filter((r) => r.archiveGroup === 'other').length,
+    }),
+    [resolvedReviews]
+  );
+
+  const sectionScopedResolved = useMemo(() => {
+    if (archiveSectionFilter === 'all') return resolvedReviews;
+    return resolvedReviews.filter((r) => r.archiveGroup === archiveSectionFilter);
+  }, [resolvedReviews, archiveSectionFilter]);
 
   const archiveCounts = useMemo(
     () => ({
-      all: approvedNotes.length,
-      agent: approvedNotes.filter((n) => n.source === 'agent').length,
-      human: approvedNotes.filter((n) => n.source !== 'agent').length,
+      all: sectionScopedResolved.length,
+      agent: sectionScopedResolved.filter((r) => r.origin === 'agent').length,
+      human: sectionScopedResolved.filter((r) => r.origin !== 'agent').length,
     }),
-    [approvedNotes]
+    [sectionScopedResolved]
   );
 
-  const filteredArchiveNotes = useMemo(() => {
+  const filteredResolvedReviews = useMemo(() => {
     const q = archiveSearchQuery.trim().toLowerCase();
-    return approvedNotes.filter((n) => {
-      const isAgent = n.source === 'agent';
+    return sectionScopedResolved.filter((item) => {
+      const isAgent = item.origin === 'agent';
       if (archiveOriginFilter === 'agent' && !isAgent) return false;
       if (archiveOriginFilter === 'human' && isAgent) return false;
       if (!q) return true;
+      const gnote = item.generalNote;
       const hay = [
-        n.category,
-        n.note,
-        n.agent_fix?.summary || '',
-        n.agent_fix?.verification_capture || '',
-        ...(n.previous_agent_fixes || []).map(
+        item.sectionLabel,
+        item.taskBadge || '',
+        item.title,
+        item.note,
+        item.agentSummary || '',
+        item.verificationCapture || '',
+        ...(item.previousAgentFixes || []).map(
           (f) => `${f.summary} ${f.commit?.shortSha || ''} ${f.commit?.subject || ''}`
         ),
-        ...(n.replies || []).map((r) => r.text),
-        n.commit ? `${n.commit.sha} ${n.commit.shortSha} ${n.commit.subject}` : '',
+        ...(gnote?.replies || []).map((r) => r.text),
+        item.commit ? `${item.commit.sha} ${item.commit.shortSha} ${item.commit.subject}` : '',
       ]
         .join(' ')
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [approvedNotes, archiveOriginFilter, archiveSearchQuery]);
+  }, [sectionScopedResolved, archiveOriginFilter, archiveSearchQuery]);
 
   const agentGroups = useMemo(() => groupOpenBySection(inbox.forAgent), [inbox.forAgent]);
 
@@ -382,6 +444,115 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
         setUndoEntry({
           label: 'Sent back to Open for agent — previous agent reply preserved',
           restore: restoreFn,
+        });
+      }
+      await refreshOverview();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleReopenResolved = async (item: ResolvedReviewItem) => {
+    if (item.generalNote) {
+      await handleNoteStatusChange(
+        item.generalNote,
+        'open',
+        'Re-opened archived note into Agent Review'
+      );
+      return;
+    }
+
+    setBusyId(item.uid);
+    try {
+      if (item.section === 'capture_annotation' && item.captureRel && item.annotation) {
+        const origRel = item.captureRel;
+        const wasArchived = Boolean(item.archivedCapture);
+        const snap = JSON.parse(JSON.stringify(item.annotation));
+        let targetRel = origRel;
+        if (wasArchived) {
+          const restoredRel = await ledgerApi.archiveCapture(origRel, false);
+          if (restoredRel) targetRel = restoredRel;
+        }
+        await ledgerApi.saveCaptureAnnotation({
+          rel: targetRel,
+          annotation: { ...item.annotation, status: 'open' },
+          clearAgentFix: true,
+        });
+        setUndoEntry({
+          label: `Re-opened ${item.taskBadge || item.title} into Agent Review`,
+          restore: async () => {
+            await ledgerApi.restoreCaptureState({
+              rel: targetRel,
+              annotationId: snap.id,
+              annotation: {
+                status: snap.status,
+                note: snap.note,
+                tags: snap.tags,
+                category: snap.category,
+                agent_fix: snap.agent_fix ?? null,
+                previous_agent_fixes: snap.previous_agent_fixes || [],
+              },
+            });
+            if (wasArchived && !targetRel.startsWith('_archive/')) {
+              await ledgerApi.archiveCapture(targetRel, true);
+            }
+            await refreshOverview();
+          },
+        });
+      } else if (item.section === 'capture_reviews' && item.captureRel) {
+        const origRel = item.captureRel;
+        const wasArchived = Boolean(item.archivedCapture);
+        const prev = ledger.capture_reviews?.[origRel];
+        const snap = prev ? JSON.parse(JSON.stringify(prev)) : null;
+        let targetRel = origRel;
+        if (wasArchived) {
+          const restoredRel = await ledgerApi.archiveCapture(origRel, false);
+          if (restoredRel) targetRel = restoredRel;
+        }
+        await ledgerApi.setCaptureVerdict({ rel: targetRel, status: 'edit' });
+        if (snap) {
+          setUndoEntry({
+            label: `Re-opened ${item.title} into Agent Review`,
+            restore: async () => {
+              await ledgerApi.restoreCaptureState({
+                rel: targetRel,
+                whole: {
+                  status: snap.status,
+                  tags: snap.tags,
+                  note: snap.note,
+                  agent_fix: snap.agent_fix ?? null,
+                  previous_agent_fixes: snap.previous_agent_fixes || [],
+                },
+              });
+              if (wasArchived && !targetRel.startsWith('_archive/')) {
+                await ledgerApi.archiveCapture(targetRel, true);
+              }
+              await refreshOverview();
+            },
+          });
+        }
+      } else {
+        const asInbox: InboxItem = {
+          uid: item.uid,
+          bucket: 'agent',
+          section: item.section,
+          tabId: item.tabId,
+          sectionLabel: item.sectionLabel,
+          key: item.key,
+          title: item.title,
+          status: 'approved',
+          note: item.note,
+          tags: [],
+          pin: item.pin,
+          customTabId: item.customTabId,
+        };
+        await ledgerApi.reopenInboxItem(asInbox);
+        setUndoEntry({
+          label: `Re-opened ${item.title} into Agent Review`,
+          restore: async () => {
+            await ledgerApi.approveInboxItem(asInbox);
+            await refreshOverview();
+          },
         });
       }
       await refreshOverview();
@@ -840,7 +1011,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
     );
   };
 
-  const latestApprovedAt = approvedNotes[0]?.approved_at || approvedNotes[0]?.updated_at;
+  const latestResolvedAt = resolvedReviews[0]?.resolvedAt;
 
   return (
     <div data-testid="review-notes-tab" className="home-scroll">
@@ -1023,87 +1194,94 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
           </div>
         )}
 
-        {/* Quick-Add Note Composer (Full-Width Bar) */}
-        <div className="review-desk-composer" data-testid="review-note-composer">
-          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-            <span className="section-heading">Add note for agent</span>
-            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-              Queues in Open for agent · archived once approved
+        {/* TWO-TAB SWITCHER: YOUR REVIEW | AGENT REVIEW */}
+        <div
+          className="review-tab-bar"
+          role="tablist"
+          aria-label="Review queue view"
+          data-testid="review-queue-tablist"
+        >
+          <button
+            type="button"
+            role="tab"
+            id="review-tab-reverify"
+            aria-controls="review-panel-reverify"
+            aria-selected={activeQueueTab === 'reverify'}
+            data-testid="review-tab-reverify"
+            data-active={activeQueueTab === 'reverify' ? 'true' : 'false'}
+            className="review-tab-btn"
+            onClick={() => handleSelectQueueTab('reverify')}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+              <span
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: '50%',
+                  background: 'var(--accent-cyan)',
+                  flexShrink: 0,
+                }}
+              />
+              <span style={{ whiteSpace: 'nowrap' }}>Your Review</span>
+              <span className="review-tab-subtitle">Ready to sign off</span>
             </span>
-          </div>
-          <div className="review-desk-composer-row">
-            <select
-              data-testid="review-note-category"
-              aria-label="General note category"
-              value={newNoteCategory}
-              onChange={(e) => setNewNoteCategory(e.target.value)}
-              style={{ width: 120, flexShrink: 0, fontSize: 12, padding: '5px 24px 5px 8px' }}
+            <span
+              data-testid="review-tab-count-reverify"
+              className={`pill ${reVerifyCount > 0 ? 'pill-re-review' : 'pill-approved'} num`}
             >
-              {GENERAL_NOTE_CATEGORIES.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-            <input
-              type="text"
-              data-testid="review-note-input"
-              value={newNoteDraft}
-              onChange={(e) => setNewNoteDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  void handleAddNote();
-                }
-              }}
-              placeholder="Describe a visual tweak, gameplay change, or follow-up…"
-              style={{ flex: 1, minWidth: 200, fontSize: 12, padding: '6px 9px' }}
-            />
-            <button
-              type="button"
-              data-testid="review-note-add-btn"
-              className="primary"
-              disabled={!newNoteDraft.trim() || addingNote}
-              onClick={() => void handleAddNote()}
-              style={{ height: 30, padding: '0 13px', fontSize: 12, flexShrink: 0 }}
+              {reVerifyCount}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            id="review-tab-agent"
+            aria-controls="review-panel-agent"
+            aria-selected={activeQueueTab === 'agent'}
+            data-testid="review-tab-agent"
+            data-active={activeQueueTab === 'agent' ? 'true' : 'false'}
+            className="review-tab-btn"
+            onClick={() => handleSelectQueueTab('agent')}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+              <span
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: '50%',
+                  background: 'var(--accent)',
+                  flexShrink: 0,
+                }}
+              />
+              <span style={{ whiteSpace: 'nowrap' }}>Agent Review</span>
+              <span className="review-tab-subtitle">Open for agent</span>
+            </span>
+            <span
+              data-testid="review-tab-count-agent"
+              className={`pill ${openAgentCount > 0 ? 'pill-edit' : 'pill-approved'} num`}
             >
-              {addingNote ? 'Adding…' : 'Add note'}
-            </button>
-          </div>
+              {openAgentCount}
+            </span>
+          </button>
         </div>
 
-        {/* ACTIVE WORKFLOW — SINGLE CANONICAL STREAM (Zero Duplication) */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 28, minWidth: 0 }}>
-          {/* 1. Ready to Verify */}
-          <section data-testid="review-reverify-section" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'baseline',
-                justifyContent: 'space-between',
-                gap: 8,
-                paddingBottom: 8,
-                borderBottom: '1px solid var(--border-subtle)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span className="section-heading">Ready to verify</span>
-                <span className={`pill ${reVerifyCount > 0 ? 'pill-re-review' : 'pill-approved'} num`}>
-                  {reVerifyCount}
-                </span>
-              </div>
-              <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
-                Agent fixes &amp; deliveries awaiting sign-off
-              </span>
-            </div>
-
+        {/* ACTIVE TAB PANEL (Zero Duplication) */}
+        {activeQueueTab === 'reverify' ? (
+          <section
+            id="review-panel-reverify"
+            role="tabpanel"
+            aria-labelledby="review-tab-reverify"
+            data-testid="review-reverify-section"
+            style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}
+          >
             {inbox.reVerify.length === 0 ? (
               <div
                 style={{
-                  padding: '15px 14px',
+                  padding: '16px 14px',
                   borderRadius: 'var(--radius-md)',
                   background: 'var(--bg-panel)',
-                  border: '1px solid var(--border-subtle)',
+                  border: '1px dashed var(--border-strong)',
                   display: 'flex',
                   flexWrap: 'wrap',
                   alignItems: 'center',
@@ -1115,13 +1293,25 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                   <strong style={{ color: 'var(--status-approved)', fontWeight: 600 }}>All caught up.</strong>{' '}
                   No agent fixes or deliveries waiting for sign-off.
                 </span>
-                <button
-                  type="button"
-                  onClick={() => navigate('captures')}
-                  style={{ height: 28, padding: '0 10px', fontSize: 12 }}
-                >
-                  Open Captures
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  {openAgentCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectQueueTab('agent')}
+                      style={{ height: 28, padding: '0 10px', fontSize: 12 }}
+                    >
+                      View Agent Review ({openAgentCount}) →
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={openAgentCount > 0 ? 'ghost' : ''}
+                    onClick={() => navigate('captures')}
+                    style={{ height: 28, padding: '0 10px', fontSize: 12 }}
+                  >
+                    Open Captures
+                  </button>
+                </div>
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -1502,28 +1692,61 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
               </div>
             )}
           </section>
-
-          {/* 2. Open for Agent */}
-          <section data-testid="review-agent-section" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'baseline',
-                justifyContent: 'space-between',
-                gap: 8,
-                paddingBottom: 8,
-                borderBottom: '1px solid var(--border-subtle)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span className="section-heading">Open for agent</span>
-                <span className={`pill ${openAgentCount > 0 ? 'pill-edit' : 'pill-approved'} num`}>
-                  {openAgentCount}
+        ) : (
+          <section
+            id="review-panel-agent"
+            role="tabpanel"
+            aria-labelledby="review-tab-agent"
+            data-testid="review-agent-section"
+            style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}
+          >
+            {/* Quick-Add Note Composer inside Agent Review */}
+            <div className="review-desk-composer" data-testid="review-note-composer">
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <span className="section-heading">Add note for agent</span>
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  Queues in Agent Review · archived once resolved
                 </span>
               </div>
-              <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
-                Across General Notes, Captures, Assets, Tuning &amp; World
-              </span>
+              <div className="review-desk-composer-row">
+                <select
+                  data-testid="review-note-category"
+                  aria-label="General note category"
+                  value={newNoteCategory}
+                  onChange={(e) => setNewNoteCategory(e.target.value)}
+                  style={{ width: 120, flexShrink: 0, fontSize: 12, padding: '5px 24px 5px 8px' }}
+                >
+                  {GENERAL_NOTE_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  data-testid="review-note-input"
+                  value={newNoteDraft}
+                  onChange={(e) => setNewNoteDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      void handleAddNote();
+                    }
+                  }}
+                  placeholder="Describe a visual tweak, gameplay change, or follow-up…"
+                  style={{ flex: 1, minWidth: 200, fontSize: 12, padding: '6px 9px' }}
+                />
+                <button
+                  type="button"
+                  data-testid="review-note-add-btn"
+                  className="primary"
+                  disabled={!newNoteDraft.trim() || addingNote}
+                  onClick={() => void handleAddNote()}
+                  style={{ height: 30, padding: '0 13px', fontSize: 12, flexShrink: 0 }}
+                >
+                  {addingNote ? 'Adding…' : 'Add note'}
+                </button>
+              </div>
             </div>
 
             {legacyGeneralText && (
@@ -1862,9 +2085,9 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
               </div>
             )}
           </section>
-        </div>
+        )}
 
-        {/* 3. COLLAPSIBLE APPROVED ARCHIVE AT BOTTOM (Old / Completed Stuff) */}
+        {/* COLLAPSIBLE PAST & RESOLVED REVIEWS ARCHIVE AT BOTTOM (Hidden by Default) */}
         <section className="review-archive-section" data-testid="review-archive-section">
           <button
             type="button"
@@ -1886,10 +2109,10 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                 </svg>
               </span>
               <span className="section-heading" style={{ color: 'var(--text-primary)' }}>
-                Approved archive
+                Past &amp; resolved reviews
               </span>
               <span className="pill pill-approved num" data-testid="review-archive-count">
-                {archiveCounts.all}
+                {archiveSectionCounts.all}
               </span>
               <span
                 style={{
@@ -1900,13 +2123,13 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                   whiteSpace: 'nowrap',
                 }}
               >
-                {archiveCounts.all > 0
-                  ? `Completed notes & agent deliveries${latestApprovedAt ? ` · Last approved ${formatRelativeTime(latestApprovedAt)}` : ''}`
-                  : 'Approved notes and agent deliveries appear here'}
+                {archiveSectionCounts.all > 0
+                  ? `Notes, deliveries, resolved captures, pins & reviewed assets${latestResolvedAt ? ` · Last resolved ${formatRelativeTime(latestResolvedAt)}` : ''}`
+                  : 'Resolved reviews appear here once approved'}
               </span>
             </div>
             <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)', flexShrink: 0 }}>
-              {archiveOpen ? 'Collapse' : 'Show archive'}
+              {archiveOpen ? 'Hide resolved' : 'Show resolved'}
             </span>
           </button>
 
@@ -1923,7 +2146,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
             >
               <div className="review-archive-collapse-inner">
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingTop: 2 }}>
-                  {/* Archive Filter & Search Row */}
+                  {/* Archive Section + Origin Filters & Search Row */}
                   <div
                     style={{
                       display: 'flex',
@@ -1933,28 +2156,55 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                       gap: 8,
                     }}
                   >
-                    <div className="seg-track" role="tablist" aria-label="Filter archived notes by origin">
-                      {(
-                        [
-                          ['all', `Any (${archiveCounts.all})`],
-                          ['agent', `Agent (${archiveCounts.agent})`],
-                          ['human', `You (${archiveCounts.human})`],
-                        ] as Array<[ArchiveOriginFilter, string]>
-                      ).map(([id, label]) => (
-                        <button
-                          key={id}
-                          type="button"
-                          role="tab"
-                          data-testid={`review-notes-origin-${id}`}
-                          aria-selected={archiveOriginFilter === id}
-                          className="seg-btn"
-                          data-active={archiveOriginFilter === id ? 'true' : 'false'}
-                          onClick={() => setArchiveOriginFilter(id)}
-                          style={{ fontSize: 11.5, padding: '3px 8px' }}
-                        >
-                          {label}
-                        </button>
-                      ))}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                      <div className="seg-track" role="tablist" aria-label="Filter resolved reviews by type">
+                        {(
+                          [
+                            ['all', `All (${archiveSectionCounts.all})`],
+                            ['notes', `Notes (${archiveSectionCounts.notes})`],
+                            ['captures', `Captures (${archiveSectionCounts.captures})`],
+                            ['other', `Assets & World (${archiveSectionCounts.other})`],
+                          ] as Array<[ArchiveSectionFilter, string]>
+                        ).map(([id, label]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            role="tab"
+                            data-testid={`review-archive-section-${id}`}
+                            aria-selected={archiveSectionFilter === id}
+                            className="seg-btn"
+                            data-active={archiveSectionFilter === id ? 'true' : 'false'}
+                            onClick={() => setArchiveSectionFilter(id)}
+                            style={{ fontSize: 11.5, padding: '3px 8px' }}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="seg-track" role="tablist" aria-label="Filter resolved reviews by origin">
+                        {(
+                          [
+                            ['all', `Any (${archiveCounts.all})`],
+                            ['agent', `Agent (${archiveCounts.agent})`],
+                            ['human', `You (${archiveCounts.human})`],
+                          ] as Array<[ArchiveOriginFilter, string]>
+                        ).map(([id, label]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            role="tab"
+                            data-testid={`review-notes-origin-${id}`}
+                            aria-selected={archiveOriginFilter === id}
+                            className="seg-btn"
+                            data-active={archiveOriginFilter === id ? 'true' : 'false'}
+                            onClick={() => setArchiveOriginFilter(id)}
+                            style={{ fontSize: 11.5, padding: '3px 8px' }}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
 
                     <input
@@ -1962,13 +2212,13 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                       data-testid="review-notes-search"
                       value={archiveSearchQuery}
                       onChange={(e) => setArchiveSearchQuery(e.target.value)}
-                      placeholder="Search archive, agent summaries, or commits…"
-                      style={{ flex: '1 1 220px', maxWidth: 360, fontSize: 12, padding: '5px 9px' }}
+                      placeholder="Search resolved reviews, fixes, or commits…"
+                      style={{ flex: '1 1 220px', maxWidth: 340, fontSize: 12, padding: '5px 9px' }}
                     />
                   </div>
 
-                  {/* Archived Note & Delivery Cards */}
-                  {filteredArchiveNotes.length === 0 ? (
+                  {/* Resolved Review Cards */}
+                  {filteredResolvedReviews.length === 0 ? (
                     <div
                       style={{
                         padding: '18px 14px',
@@ -1980,30 +2230,167 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                         lineHeight: 1.5,
                       }}
                     >
-                      {archiveCounts.all === 0
-                        ? 'No approved notes or agent deliveries yet. Once you approve a note or delivery, it moves here with its full implementation summary and commit history.'
-                        : 'No archived items match the current filter.'}
+                      {archiveSectionCounts.all === 0
+                        ? 'No past or resolved reviews yet. Once you approve a note, agent delivery, capture crop, pin, or reviewed asset, it moves here with its full fix summary and commit history.'
+                        : 'No resolved reviews match the current filter.'}
                     </div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                      {filteredArchiveNotes.map((note) => {
-                        const isAgentOrigin = note.source === 'agent';
-                        const busy = busyId === note.id;
-                        const confirmingRemove = confirmRemoveId === note.id;
-                        const isHighlighted = highlightedNoteId === note.id;
+                      {filteredResolvedReviews.map((item) => {
+                        const note = item.generalNote;
+                        if (note) {
+                          const isAgentOrigin = note.source === 'agent';
+                          const busy = busyId === note.id;
+                          const confirmingRemove = confirmRemoveId === note.id;
+                          const isHighlighted = highlightedNoteId === note.id;
+
+                          return (
+                            <article
+                              key={note.id}
+                              data-testid={`review-note-card-${note.id}`}
+                              className="review-archive-card"
+                              style={
+                                isHighlighted
+                                  ? { boxShadow: '0 0 0 1.5px var(--accent-cyan)' }
+                                  : undefined
+                              }
+                            >
+                              {/* Header: Origin, Category, Approved Pill, Commit Link, Time */}
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  flexWrap: 'wrap',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: 6,
+                                }}
+                              >
+                                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                                  {isAgentOrigin ? (
+                                    <span
+                                      className="pill pill-re-review"
+                                      title="Logged proactively by coding agent via MCP"
+                                    >
+                                      Agent delivery
+                                    </span>
+                                  ) : (
+                                    <span className="badge-neutral">Your note</span>
+                                  )}
+                                  <span className="badge-neutral">{note.category || 'Gameplay'}</span>
+                                  <span className="pill pill-approved">Approved</span>
+                                  {note.scope === 'level' && note.level_id && (
+                                    <span className="badge-neutral mono">{note.level_id}</span>
+                                  )}
+                                  {renderCommitControls(note, busy, true)}
+                                </div>
+
+                                <span style={{ fontSize: 10.5, color: 'var(--text-muted)', flexShrink: 0 }}>
+                                  {note.approved_at
+                                    ? `Approved ${formatRelativeTime(note.approved_at)}`
+                                    : formatRelativeTime(note.updated_at || note.created_at)}
+                                </span>
+                              </div>
+
+                              {/* Note headline / request */}
+                              <div
+                                style={{
+                                  fontSize: 12.5,
+                                  fontWeight: 500,
+                                  color: 'var(--text-primary)',
+                                  lineHeight: 1.45,
+                                  wordBreak: 'break-word',
+                                }}
+                              >
+                                {note.note}
+                              </div>
+
+                              {renderNoteHistoryBlocks(note)}
+                              {renderInlineReplyBox(note, busy, 'approved')}
+
+                              {/* Card Footer Actions */}
+                              <div className="review-card-actions">
+                                {confirmingRemove ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="ghost"
+                                      disabled={busy}
+                                      onClick={() => setConfirmRemoveId(null)}
+                                      style={{ fontSize: 11.5, padding: '3px 8px' }}
+                                    >
+                                      Cancel
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn-danger"
+                                      disabled={busy}
+                                      onClick={() => void handleRemoveNote(note.id)}
+                                      style={{ fontSize: 11.5, padding: '3px 9px' }}
+                                    >
+                                      Confirm remove
+                                    </button>
+                                  </>
+                                ) : (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="ghost"
+                                      data-testid={`review-note-reopen-${note.id}`}
+                                      disabled={busy}
+                                      onClick={() =>
+                                        void handleNoteStatusChange(
+                                          note,
+                                          'open',
+                                          'Re-opened archived note into Agent Review'
+                                        )
+                                      }
+                                      style={{ fontSize: 11.5, padding: '3px 8px' }}
+                                    >
+                                      Re-open
+                                    </button>
+                                    {replyingNoteId !== note.id && (
+                                      <button
+                                        type="button"
+                                        className="ghost"
+                                        data-testid={`review-note-reply-btn-${note.id}`}
+                                        disabled={busy}
+                                        onClick={() => {
+                                          setReplyingNoteId(note.id);
+                                          setReplyDraft('');
+                                        }}
+                                        style={{ fontSize: 11.5, padding: '3px 8px', color: 'var(--accent-text)' }}
+                                      >
+                                        Reply &amp; Re-open
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      className="btn-remove-ghost"
+                                      disabled={busy}
+                                      onClick={() => setConfirmRemoveId(note.id)}
+                                      style={{ fontSize: 11.5, padding: '3px 8px' }}
+                                    >
+                                      Remove
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </article>
+                          );
+                        }
+
+                        const busy = busyId === item.uid;
+                        const targetKey = resolveResolvedTargetKey(item);
+                        const hasDistinctVerify = Boolean(
+                          item.verificationCapture && item.verificationCapture !== item.captureRel
+                        );
 
                         return (
                           <article
-                            key={note.id}
-                            data-testid={`review-note-card-${note.id}`}
+                            key={item.uid}
+                            data-testid={`review-resolved-card-${item.uid}`}
                             className="review-archive-card"
-                            style={
-                              isHighlighted
-                                ? { boxShadow: '0 0 0 1.5px var(--accent-cyan)' }
-                                : undefined
-                            }
                           >
-                            {/* Header: Origin, Category, Approved Pill, Commit Link, Time */}
                             <div
                               style={{
                                 display: 'flex',
@@ -2014,114 +2401,118 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                               }}
                             >
                               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5, minWidth: 0 }}>
-                                {isAgentOrigin ? (
+                                <span className="badge-neutral">{item.sectionLabel}</span>
+                                {item.taskBadge && <span className="badge-neutral">{item.taskBadge}</span>}
+                                <span className="pill pill-approved">{item.statusLabel}</span>
+                                {item.archivedCapture && <span className="badge-neutral">Archived</span>}
+                                {item.commit && (
                                   <span
-                                    className="pill pill-re-review"
-                                    title="Logged proactively by coding agent via MCP"
+                                    className="badge-neutral mono"
+                                    title={`${item.commit.sha}${item.commit.subject ? ` — ${item.commit.subject}` : ''}`}
                                   >
-                                    Agent delivery
+                                    {item.commit.shortSha}
                                   </span>
-                                ) : (
-                                  <span className="badge-neutral">Your note</span>
                                 )}
-                                <span className="badge-neutral">{note.category || 'Gameplay'}</span>
-                                <span className="pill pill-approved">Approved</span>
-                                {note.scope === 'level' && note.level_id && (
-                                  <span className="badge-neutral mono">{note.level_id}</span>
+                              </div>
+                              {item.resolvedAt && (
+                                <span style={{ fontSize: 10.5, color: 'var(--text-muted)', flexShrink: 0 }}>
+                                  {item.statusLabel} {formatRelativeTime(item.resolvedAt)}
+                                </span>
+                              )}
+                            </div>
+
+                            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 12 }}>
+                              <div style={{ flex: '1 1 240px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                <div
+                                  className={item.isPathTitle ? 'mono' : ''}
+                                  title={item.title}
+                                  style={{
+                                    fontSize: 12.5,
+                                    fontWeight: 600,
+                                    color: 'var(--text-primary)',
+                                    lineHeight: 1.4,
+                                    wordBreak: 'break-word',
+                                  }}
+                                >
+                                  {item.title}
+                                </div>
+                                {item.note && (
+                                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                                    {item.note}
+                                  </div>
                                 )}
-                                {renderCommitControls(note, busy, true)}
+                                {item.agentSummary && (
+                                  <div
+                                    style={{
+                                      padding: '7px 10px',
+                                      borderRadius: 'var(--radius-sm)',
+                                      background: 'var(--bg-input)',
+                                      border: '1px solid var(--border-subtle)',
+                                      borderLeft: '2px solid var(--accent-cyan-border)',
+                                      fontSize: 12,
+                                      color: 'var(--text-secondary)',
+                                      lineHeight: 1.45,
+                                    }}
+                                  >
+                                    <strong style={{ fontSize: 11, color: 'var(--text-primary)' }}>
+                                      Agent implementation:{' '}
+                                    </strong>
+                                    {item.agentSummary}
+                                  </div>
+                                )}
                               </div>
 
-                              <span style={{ fontSize: 10.5, color: 'var(--text-muted)', flexShrink: 0 }}>
-                                {note.approved_at
-                                  ? `Approved ${formatRelativeTime(note.approved_at)}`
-                                  : formatRelativeTime(note.updated_at || note.created_at)}
-                              </span>
-                            </div>
-
-                            {/* Note headline / request */}
-                            <div
-                              style={{
-                                fontSize: 12.5,
-                                fontWeight: 500,
-                                color: 'var(--text-primary)',
-                                lineHeight: 1.45,
-                                wordBreak: 'break-word',
-                              }}
-                            >
-                              {note.note}
-                            </div>
-
-                            {renderNoteHistoryBlocks(note)}
-                            {renderInlineReplyBox(note, busy, 'approved')}
-
-                            {/* Card Footer Actions */}
-                            <div className="review-card-actions">
-                              {confirmingRemove ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    className="ghost"
-                                    disabled={busy}
-                                    onClick={() => setConfirmRemoveId(null)}
-                                    style={{ fontSize: 11.5, padding: '3px 8px' }}
-                                  >
-                                    Cancel
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn-danger"
-                                    disabled={busy}
-                                    onClick={() => void handleRemoveNote(note.id)}
-                                    style={{ fontSize: 11.5, padding: '3px 9px' }}
-                                  >
-                                    Confirm remove
-                                  </button>
-                                </>
-                              ) : (
-                                <>
-                                  <button
-                                    type="button"
-                                    className="ghost"
-                                    data-testid={`review-note-reopen-${note.id}`}
-                                    disabled={busy}
-                                    onClick={() =>
-                                      void handleNoteStatusChange(
-                                        note,
-                                        'open',
-                                        'Re-opened archived note into Open for agent'
-                                      )
-                                    }
-                                    style={{ fontSize: 11.5, padding: '3px 8px' }}
-                                  >
-                                    Re-open
-                                  </button>
-                                  {replyingNoteId !== note.id && (
-                                    <button
-                                      type="button"
-                                      className="ghost"
-                                      data-testid={`review-note-reply-btn-${note.id}`}
-                                      disabled={busy}
-                                      onClick={() => {
-                                        setReplyingNoteId(note.id);
-                                        setReplyDraft('');
-                                      }}
-                                      style={{ fontSize: 11.5, padding: '3px 8px', color: 'var(--accent-text)' }}
-                                    >
-                                      Reply &amp; Re-open
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    className="btn-remove-ghost"
-                                    disabled={busy}
-                                    onClick={() => setConfirmRemoveId(note.id)}
-                                    style={{ fontSize: 11.5, padding: '3px 8px' }}
-                                  >
-                                    Remove
-                                  </button>
-                                </>
+                              {(item.issueThumbRel || item.verificationCapture) && (
+                                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, flexShrink: 0, flexWrap: 'wrap' }}>
+                                  {item.issueThumbRel &&
+                                    renderCaptureThumb(item.issueThumbRel, {
+                                      width: 132,
+                                      height: 76,
+                                      badgeLabel: item.annotation?.crop_image
+                                        ? `Crop ${item.annotation.label} ↗`
+                                        : 'Issue shot ↗',
+                                      captionRel: item.captureRel || item.issueThumbRel,
+                                      navTargetKey: targetKey || item.captureRel || item.issueThumbRel,
+                                      testId: `review-resolved-issue-thumb-${item.uid}`,
+                                      title: `Inspect capture: ${item.captureRel || item.issueThumbRel}`,
+                                    })}
+                                  {hasDistinctVerify &&
+                                    item.verificationCapture &&
+                                    renderCaptureThumb(item.verificationCapture, {
+                                      width: 132,
+                                      height: 76,
+                                      badgeLabel: 'Verify shot ↗',
+                                      captionRel: item.verificationCapture,
+                                      navTargetKey: item.verificationCapture,
+                                      testId: `review-resolved-verify-thumb-${item.uid}`,
+                                      title: `Inspect verification capture: ${item.verificationCapture}`,
+                                    })}
+                                </div>
                               )}
+                            </div>
+
+                            <div className="review-card-actions">
+                              {item.tabId && item.tabId !== 'general' && (
+                                <button
+                                  type="button"
+                                  className="ghost"
+                                  disabled={busy}
+                                  onClick={() => navigate(item.tabId, targetKey)}
+                                  style={{ fontSize: 11.5, padding: '3px 8px' }}
+                                >
+                                  Inspect in {item.sectionLabel} →
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="ghost"
+                                data-testid={`review-resolved-reopen-${item.uid}`}
+                                disabled={busy}
+                                onClick={() => void handleReopenResolved(item)}
+                                style={{ fontSize: 11.5, padding: '3px 8px', color: 'var(--accent-text)' }}
+                              >
+                                Re-open
+                              </button>
                             </div>
                           </article>
                         );

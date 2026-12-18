@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AgentFixBanner } from '../design/AgentFixBanner.tsx';
 import { CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { DebouncedLedgerTextarea } from '../design/DebouncedLedgerTextarea.tsx';
@@ -44,13 +45,20 @@ import {
   type UndoState,
   undoStep,
 } from '../shared/sceneModel.ts';
-import type { LevelPin, ReviewStatus } from '../shared/types.ts';
+import type { GeneralFeedbackNote, LevelPin, ReviewStatus } from '../shared/types.ts';
+import {
+  SceneLevelNoteInspector,
+  SceneMapSwitcher,
+  SceneReviewQueueStrip,
+  type SceneMapOption,
+  type SceneReviewAlert,
+} from './SceneReviewControls.tsx';
 
 export interface Scene2DViewProps {
   fileRel: string;
   initialRawDoc: unknown;
   codecKind?: string;
-  allMapOptions: Array<{ key: string; label: string; kindBadge: string }>;
+  allMapOptions: SceneMapOption[];
   activeMapKey: string;
   onSelectMapKey: (key: string) => void;
   onSavedRawDoc: (fileRel: string, nextRawDoc: unknown) => void;
@@ -62,6 +70,10 @@ export interface Scene2DViewProps {
   engine?: string;
   onOpenUnityEditor?: () => void;
   navigationTarget?: { target: string; nonce: number } | null;
+  reviewAlerts?: SceneReviewAlert[];
+  onSelectReviewAlert?: (alert: SceneReviewAlert) => void;
+  selectedLevelNote?: GeneralFeedbackNote | null;
+  onClearLevelNote?: () => void;
 }
 
 export const Scene2DView: React.FC<Scene2DViewProps> = ({
@@ -80,6 +92,10 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
   engine,
   onOpenUnityEditor,
   navigationTarget,
+  reviewAlerts = [],
+  onSelectReviewAlert,
+  selectedLevelNote = null,
+  onClearLevelNote,
 }) => {
   const [undo, setUndo] = useState<UndoState<unknown>>(() => createUndoState(initialRawDoc));
   const [savedSnapshot, setSavedSnapshot] = useState<unknown>(initialRawDoc);
@@ -89,6 +105,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
   const [labelMode, setLabelMode] = useState<'auto' | 'all' | 'selected' | 'off'>('auto');
   const [hoveredObjId, setHoveredObjId] = useState<string | null>(null);
   const [groupByKind, setGroupByKind] = useState<boolean>(true);
+  const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [collapsedKinds, setCollapsedKinds] = useState<Set<string>>(new Set());
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
   const [backdrop, setBackdrop] = useState<StageBackdrop>('dark');
@@ -411,6 +428,14 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
       setSelectedPinId(null);
       setSelectedIds([objMatch.id]);
       setSelectionAnchorId(objMatch.id);
+      setCollapsedKinds((prev) => {
+        const grpKey = objMatch.group ? `group:${objMatch.group}` : `kind:${objMatch.kind}`;
+        if (!prev.has(grpKey) && !prev.has(objMatch.kind)) return prev;
+        const next = new Set(prev);
+        next.delete(grpKey);
+        next.delete(objMatch.kind);
+        return next;
+      });
     }
   }, [navigationTarget, objects, scenePins]);
 
@@ -428,11 +453,20 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
     [selectedPinId, scenePins]
   );
 
+  useEffect(() => {
+    if (selectedLevelNote) {
+      setSelectedIds([]);
+      setSelectionAnchorId(null);
+      setSelectedPinId(null);
+    }
+  }, [selectedLevelNote]);
+
   const selectSingle = useCallback((id: string) => {
     setSelectedPinId(null);
     setSelectedIds([id]);
     setSelectionAnchorId(id);
-  }, []);
+    onClearLevelNote?.();
+  }, [onClearLevelNote]);
 
   const clearSelection = useCallback(() => {
     setSelectedIds([]);
@@ -714,17 +748,35 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
     [sceneDoc, ledgerApi, ppu, objects]
   );
 
+  const flaggedObjectStatusById = useMemo(() => {
+    const map = new Map<string, 're-review' | 'edit' | 'redo'>();
+    const prefix = sceneDoc?.id || fileRel;
+    for (const o of objects) {
+      const rev =
+        ledgerApi.ledger.level_entity_reviews?.[`${prefix}::${o.kind}::${o.id}`] ||
+        ledgerApi.ledger.level_entity_reviews?.[`${prefix}::${o.id}`];
+      if (!rev) continue;
+      if (rev.status === 're-review') map.set(o.id, 're-review');
+      else if (rev.status === 'redo') map.set(o.id, 'redo');
+      else if (rev.status === 'edit' || (rev.status !== 'approved' && rev.status !== 'deferred' && rev.note?.trim())) {
+        map.set(o.id, 'edit');
+      }
+    }
+    return map;
+  }, [objects, sceneDoc?.id, fileRel, ledgerApi.ledger.level_entity_reviews]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return objects.filter(
       (o) =>
-        !q ||
-        o.id.toLowerCase().includes(q) ||
-        o.label.toLowerCase().includes(q) ||
-        o.kind.toLowerCase().includes(q) ||
-        (o.group && o.group.toLowerCase().includes(q))
+        (!flaggedOnly || flaggedObjectStatusById.has(o.id)) &&
+        (!q ||
+          o.id.toLowerCase().includes(q) ||
+          o.label.toLowerCase().includes(q) ||
+          o.kind.toLowerCase().includes(q) ||
+          (o.group && o.group.toLowerCase().includes(q)))
     );
-  }, [objects, search]);
+  }, [objects, search, flaggedOnly, flaggedObjectStatusById]);
 
   const groupedOutliner = useMemo(() => groupSceneObjects(filtered), [filtered]);
 
@@ -1256,47 +1308,68 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
 
   const leftPane = (
     <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 10, height: '100%' }}>
-      <div>
-        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
-          Scenes &amp; Maps ({allMapOptions.length})
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-          {allMapOptions.map((opt) => (
-            <button
-              key={opt.key}
-              type="button"
-              className={opt.key === activeMapKey ? 'active' : 'ghost'}
-              onClick={() => onSelectMapKey(opt.key)}
-              style={{ justifyContent: 'space-between', textAlign: 'left', fontSize: 12 }}
-            >
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{opt.label}</span>
-              <span className="pill pill-unreviewed" style={{ fontSize: 9.5, padding: '2px 6px' }}>
-                {opt.kindBadge}
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
+      <SceneMapSwitcher
+        allMapOptions={allMapOptions}
+        activeMapKey={activeMapKey}
+        onSelectMapKey={onSelectMapKey}
+      />
+
+      {onSelectReviewAlert && (
+        <SceneReviewQueueStrip
+          alerts={reviewAlerts}
+          activeMapKey={activeMapKey}
+          selectedAlertUid={
+            selectedLevelNote
+              ? `level_note:${selectedLevelNote.id}`
+              : selectedPin
+                ? `pin:${selectedPin.id}`
+                : selectedObject
+                  ? `entity:${sceneDoc?.id || fileRel}::${selectedObject.kind}::${selectedObject.id}`
+                  : null
+          }
+          onSelectAlert={onSelectReviewAlert}
+        />
+      )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1, minHeight: 0, borderTop: '1px solid var(--border-subtle)', paddingTop: 10 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>Objects ({filtered.length})</span>
-          <button
-            type="button"
-            className={groupByKind ? 'active' : 'ghost'}
-            data-testid="scene2d-toggle-group"
-            onClick={() => setGroupByKind((v) => !v)}
-            title="Group outliner items by object kind"
-            style={{ fontSize: 10, padding: '1px 6px' }}
-          >
-            {groupByKind ? 'Grouped' : 'Flat'}
-          </button>
+          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+            Objects ({filtered.length})
+          </span>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+            {flaggedObjectStatusById.size > 0 && (
+              <button
+                type="button"
+                className={flaggedOnly ? 'active' : 'ghost'}
+                data-testid="scene2d-filter-flagged"
+                onClick={() => setFlaggedOnly((v) => !v)}
+                title="Show only objects with review verdicts or notes"
+                style={{ fontSize: 10, padding: '1px 6px', whiteSpace: 'nowrap' }}
+              >
+                Review ({flaggedObjectStatusById.size})
+              </button>
+            )}
+            <button
+              type="button"
+              className={groupByKind ? 'active' : 'ghost'}
+              data-testid="scene2d-toggle-group"
+              onClick={() => setGroupByKind((v) => !v)}
+              title="Group outliner items by object kind"
+              style={{ fontSize: 10, padding: '1px 6px', whiteSpace: 'nowrap' }}
+            >
+              {groupByKind ? 'Grouped' : 'Flat'}
+            </button>
+          </div>
         </div>
         <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Filter objects…" />
         <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
           {(() => {
             const renderRow = (obj: SceneObject) => {
               const isSel = selectedIdSet.has(obj.id);
+              const revKey = `${sceneDoc?.id || fileRel}::${obj.kind}::${obj.id}`;
+              const rev =
+                ledgerApi.ledger.level_entity_reviews?.[revKey] ||
+                ledgerApi.ledger.level_entity_reviews?.[`${sceneDoc?.id || fileRel}::${obj.id}`];
               return (
                 <button
                   key={obj.id}
@@ -1315,9 +1388,15 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: hiddenIds.has(obj.id) ? 0.45 : 1 }}>{obj.label}</span>
                   </span>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
-                    <span className="mono" style={{ fontSize: 9.5, color: 'var(--text-muted)' }}>
-                      ({Math.round(obj.position[0])},{Math.round(obj.position[1])})
-                    </span>
+                    {rev && (rev.status !== 'unreviewed' || rev.note.trim()) ? (
+                      <span className={`pill pill-${rev.status}`} style={{ fontSize: 9, padding: '0 4px' }}>
+                        {rev.status}
+                      </span>
+                    ) : (
+                      <span className="mono" style={{ fontSize: 9.5, color: 'var(--text-muted)' }}>
+                        ({Math.round(obj.position[0])},{Math.round(obj.position[1])})
+                      </span>
+                    )}
                     <span
                       role="button"
                       tabIndex={-1}
@@ -1376,6 +1455,8 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
             }
             return groupedOutliner.map((grp) => {
               const collapsed = collapsedKinds.has(grp.key);
+              const grpHasReReview = grp.items.some((it) => flaggedObjectStatusById.get(it.id) === 're-review');
+              const grpHasOpen = !grpHasReReview && grp.items.some((it) => flaggedObjectStatusById.has(it.id));
               return (
                 <div key={grp.key} style={{ display: 'flex', flexDirection: 'column', gap: 1, marginBottom: 4 }}>
                   <button
@@ -1404,7 +1485,20 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
                       <span>{collapsed ? '▸' : '▾'}</span>
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{grp.label}</span>
                     </span>
-                    <span className="mono">{grp.items.length}</span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                      {(grpHasReReview || grpHasOpen) && (
+                        <span
+                          title={grpHasReReview ? 'Contains item ready to verify' : 'Contains flagged item'}
+                          style={{
+                            width: 6,
+                            height: 6,
+                            borderRadius: '50%',
+                            background: grpHasReReview ? 'var(--accent-cyan)' : 'var(--status-edit)',
+                          }}
+                        />
+                      )}
+                      <span className="mono">{grp.items.length}</span>
+                    </span>
                   </button>
                   {!collapsed && grp.items.map(renderRow)}
                 </div>
@@ -2455,9 +2549,31 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
 
   const rightPane = (() => {
     if (selectedPin) {
+      const pinHasFix = selectedPin.status === 'open' && Boolean(selectedPin.agent_fix?.summary);
       return (
         <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <strong>Spatial Pin ({selectedPin.x}, {selectedPin.y})</strong>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <strong>Spatial Pin ({selectedPin.x}, {selectedPin.y})</strong>
+            <span
+              className={`pill ${
+                selectedPin.status === 'open'
+                  ? pinHasFix
+                    ? 'pill-re-review'
+                    : 'pill-edit'
+                  : 'pill-approved'
+              }`}
+            >
+              {pinHasFix ? 're-review' : selectedPin.status}
+            </span>
+          </div>
+          {pinHasFix && (
+            <AgentFixBanner
+              status="re-review"
+              agentFix={selectedPin.agent_fix}
+              onApprove={() => void ledgerApi.saveLevelPin({ ...selectedPin, status: 'resolved' })}
+              onReopen={() => void ledgerApi.saveLevelPin({ ...selectedPin, status: 'open', agent_fix: undefined })}
+            />
+          )}
           <DebouncedLedgerTextarea
             targetKey={`pin2d::${selectedPin.id}`}
             rows={4}
@@ -2465,9 +2581,23 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
             onCommit={(val) => void ledgerApi.saveLevelPin({ ...selectedPin, note: val })}
             placeholder="Notes for agent…"
           />
-          <button type="button" className="ghost" onClick={() => { void ledgerApi.removeLevelPin(selectedPin.id); setSelectedPinId(null); }}>
-            Delete Pin
-          </button>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              className="primary"
+              onClick={() =>
+                void ledgerApi.saveLevelPin({
+                  ...selectedPin,
+                  status: selectedPin.status === 'open' ? 'resolved' : 'open',
+                })
+              }
+            >
+              {selectedPin.status === 'open' ? 'Resolve' : 'Reopen'}
+            </button>
+            <button type="button" className="ghost" onClick={() => { void ledgerApi.removeLevelPin(selectedPin.id); setSelectedPinId(null); }}>
+              Delete Pin
+            </button>
+          </div>
         </div>
       );
     }
@@ -2524,8 +2654,18 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
               'textureSize',
             ])
           : undefined;
+      const hasActiveVerdict =
+        rev.status === 're-review' ||
+        rev.status === 'edit' ||
+        rev.status === 'redo' ||
+        Boolean(rev.agent_fix?.summary) ||
+        Boolean(rev.note?.trim());
       const verdictSection = (
-        <Disclosure title="Review Verdict & Notes for Agent" defaultOpen={!sceneDoc.editable}>
+        <Disclosure
+          key={`verdict-${selectedObject.id}-${hasActiveVerdict ? 'open' : 'closed'}`}
+          title="Review Verdict & Notes for Agent"
+          defaultOpen={!sceneDoc.editable || hasActiveVerdict}
+        >
           <VerdictPanel
             title={selectedObject.label}
             subtitle={isUnityMirror ? 'Agent handoff note (includes Unity hierarchy & XY)' : 'Optional agent handoff note'}
@@ -2534,6 +2674,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
             status={rev.status}
             tags={rev.tags}
             note={rev.note}
+            agentFix={rev.agent_fix}
             onChange={(patch) => void ledgerApi.setLevelEntityVerdict({ key: revKey, ...patch })}
           />
         </Disclosure>
@@ -2646,6 +2787,16 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
             </div>
           )}
         </div>
+      );
+    }
+    if (selectedLevelNote) {
+      return (
+        <SceneLevelNoteInspector
+          note={selectedLevelNote}
+          sceneLabel={sceneDoc?.name || fileRel}
+          ledgerApi={ledgerApi}
+          onClose={() => onClearLevelNote?.()}
+        />
       );
     }
     return (

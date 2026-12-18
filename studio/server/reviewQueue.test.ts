@@ -1,0 +1,190 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { buildInboxBuckets, buildResolvedReviews } from '../src/shared/reviewQueue.ts';
+import type { AssetItem, ReviewLedger } from '../src/shared/types.ts';
+
+function emptyLedger(): ReviewLedger {
+  return {
+    version: 1,
+    updated_at: '2026-12-18T09:00:00.000Z',
+    tool_feedback: '',
+    general_feedback: '',
+    general_notes: [],
+    assets: {},
+    animation_reviews: {},
+    level_pins: [],
+    level_entity_reviews: {},
+    level_general_feedback: {},
+    combat_reviews: {},
+    capture_reviews: {},
+    data_reviews: {},
+    design_reviews: {},
+    simulation_reviews: {},
+    narrative_reviews: {},
+    perf_reviews: {},
+    custom_reviews: {},
+  };
+}
+
+function makeAsset(overrides: Partial<AssetItem> & { key: string }): AssetItem {
+  return {
+    key: overrides.key,
+    rel: overrides.rel ?? overrides.key,
+    slot: overrides.slot ?? overrides.key,
+    modality: overrides.modality ?? 'visual',
+    category: overrides.category ?? 'textures',
+    status: overrides.status ?? 'unreviewed',
+    tags: overrides.tags ?? [],
+    note: overrides.note ?? '',
+    target_tier: overrides.target_tier ?? '',
+    winner_candidate: overrides.winner_candidate ?? null,
+    previous_notes: overrides.previous_notes ?? [],
+    updated_at: overrides.updated_at ?? '2026-12-18T09:00:00.000Z',
+    mtimeMs: overrides.mtimeMs ?? 0,
+    sha256: overrides.sha256 ?? 'abc',
+    git_changed: overrides.git_changed ?? false,
+    ref_count: overrides.ref_count ?? 1,
+    refs: overrides.refs ?? [],
+    warnings: overrides.warnings ?? [],
+    raw_rel: overrides.raw_rel ?? null,
+    meta: overrides.meta ?? {},
+  };
+}
+
+test('buildResolvedReviews excludes untouched bulk-approved assets and stays disjoint from active buckets', () => {
+  const ledger = emptyLedger();
+  ledger.assets = {
+    'textures/stock_01.png': { status: 'approved', note: '', updated_at: '2026-12-18T08:00:00.000Z' },
+    'textures/hero.png': {
+      status: 'approved',
+      note: 'Boost rim highlight',
+      updated_at: '2026-12-18T09:30:00.000Z',
+      previous_agent_fixes: [
+        {
+          summary: 'Added +18% rim highlight.',
+          addressed_at: '2026-12-18T09:20:00.000Z',
+        },
+      ],
+    },
+    'audio/open.ogg': { status: 'redo', note: 'Too harsh', updated_at: '2026-12-18T09:40:00.000Z' },
+  };
+  const items: AssetItem[] = [
+    makeAsset({ key: 'textures/stock_01.png', status: 'approved', note: '' }),
+    makeAsset({
+      key: 'textures/hero.png',
+      status: 'approved',
+      note: 'Boost rim highlight',
+      updated_at: '2026-12-18T09:30:00.000Z',
+    }),
+    makeAsset({ key: 'audio/open.ogg', modality: 'audio', status: 'redo', note: 'Too harsh' }),
+  ];
+
+  const inbox = buildInboxBuckets(ledger, items);
+  const resolved = buildResolvedReviews(ledger, items);
+
+  assert.equal(inbox.forAgent.length, 1);
+  assert.equal(inbox.forAgent[0].key, 'audio/open.ogg');
+
+  assert.equal(resolved.length, 1);
+  assert.equal(resolved[0].key, 'textures/hero.png');
+  assert.equal(resolved[0].archiveGroup, 'other');
+  assert.equal(resolved[0].agentSummary, 'Added +18% rim highlight.');
+});
+
+test('buildResolvedReviews aggregates notes, agent deliveries, resolved captures (including archived), pins, and simple sections newest-first', () => {
+  const ledger = emptyLedger();
+  ledger.general_notes = [
+    {
+      id: 'gn_open',
+      scope: 'game',
+      category: 'Gameplay',
+      note: 'Still open note',
+      status: 'open',
+      updated_at: '2026-12-18T10:00:00.000Z',
+    },
+    {
+      id: 'gn_agent_done',
+      scope: 'game',
+      source: 'agent',
+      category: 'Visual',
+      note: 'Upgraded bloom pass',
+      status: 'approved',
+      approved_at: '2026-12-18T09:50:00.000Z',
+      updated_at: '2026-12-18T09:50:00.000Z',
+      previous_agent_fixes: [
+        {
+          summary: 'Added HDR selective bloom.',
+          addressed_at: '2026-12-18T09:45:00.000Z',
+          verification_capture: '2026-12-18_09-45/bloom.png',
+        },
+      ],
+    },
+  ];
+  ledger.capture_reviews = {
+    '_archive/2026-12-18_09-00/hud_01.png': {
+      status: 'approved',
+      tags: [],
+      note: 'Whole HUD alignment fixed',
+      updated_at: '2026-12-18T09:55:00.000Z',
+      annotations: [
+        {
+          id: 'ann_1',
+          label: '#1',
+          crop: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 },
+          crop_image: '_crops/ann_1.png',
+          category: 'UI / HUD',
+          tags: [],
+          note: 'Stamina bar overlaps reticle',
+          status: 'resolved',
+          updated_at: '2026-12-18T09:58:00.000Z',
+          previous_agent_fixes: [
+            { summary: 'Moved stamina bar 14px down.', addressed_at: '2026-12-18T09:56:00.000Z' },
+          ],
+        },
+      ],
+    },
+  };
+  ledger.level_pins = [
+    {
+      id: 'pin_resolved',
+      level: 'stage_01',
+      room_id: 'alley_north',
+      x: 100,
+      y: 200,
+      elevation: 0,
+      status: 'resolved',
+      category: 'navigation',
+      note: 'Bot gets stuck behind dumpster',
+      updated_at: '2026-12-18T09:10:00.000Z',
+    },
+  ];
+  ledger.data_reviews = {
+    'data/weapons.json': {
+      status: 'approved',
+      tags: [],
+      note: 'Shotgun spread tuned',
+      updated_at: '2026-12-18T09:20:00.000Z',
+    },
+    'data/clean.json': {
+      status: 'approved',
+      tags: [],
+      note: '',
+      updated_at: '2026-12-18T09:25:00.000Z',
+    },
+  };
+
+  const resolved = buildResolvedReviews(ledger, []);
+  const ids = resolved.map((r) => r.uid);
+
+  assert.deepEqual(ids, [
+    'resolved:capture_ann:_archive/2026-12-18_09-00/hud_01.png:ann_1',
+    'resolved:capture:_archive/2026-12-18_09-00/hud_01.png',
+    'resolved:general_notes:gn_agent_done',
+    'resolved:data_reviews:data/weapons.json',
+    'resolved:pin:pin_resolved',
+  ]);
+  assert.equal(resolved[0].archivedCapture, true);
+  assert.equal(resolved[0].issueThumbRel, '_crops/ann_1.png');
+  assert.equal(resolved[2].origin, 'agent');
+  assert.equal(resolved[2].verificationCapture, '2026-12-18_09-45/bloom.png');
+});

@@ -123,10 +123,16 @@ test.describe('Project Home (Dailies Feed & Agent Activity)', () => {
       await page.getByTestId('theme-toggle-btn').click();
       await expect(page.locator('html')).not.toHaveAttribute('data-theme', 'light');
 
-      // 6. Dedicated Review & Notes tab: human note lifecycle, agent-logged delivery + capture preview, playtest toggle, Re-open & Undo
+      // 6. Dedicated Review & Notes tab: 2-tab (Your Review | Agent Review) flow, agent-logged delivery + capture preview, playtest toggle, collapsible Past & resolved reviews, Re-open & Undo
       await page.getByTestId('rail-tab-review').click();
       await expect(page.getByTestId('review-notes-tab')).toBeVisible();
       await expect(page.getByTestId('rail-tab-review')).toHaveAttribute('data-active', 'true');
+      await expect(page.getByTestId('review-queue-tablist')).toBeVisible();
+      // Cinder Hop has seeded ready-to-verify items, so Review & Notes lands directly on Your Review
+      await expect(page.getByTestId('review-tab-reverify')).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByTestId('review-tab-agent')).toHaveAttribute('aria-selected', 'false');
+      const initialReVerifyCount = Number((await page.getByTestId('review-tab-count-reverify').textContent()) || '0');
+      expect(initialReVerifyCount).toBeGreaterThan(0);
 
       // Arm Playtest after fixes toggle and verify MCP review_get_queue & mise_status surface it
       const playtestToggle = page.getByTestId('review-playtest-toggle');
@@ -144,10 +150,13 @@ test.describe('Project Home (Dailies Feed & Agent Activity)', () => {
       expect(qWithPlaytest.playtestAfterFixes).toBe(true);
       expect(qWithPlaytest.playtestGuidance).toContain('running build');
 
-      // Capture baseline approved archive count before adding/approving new notes
+      // Capture baseline resolved archive count before adding/approving new notes (archive is hidden by default)
+      await expect(page.getByTestId('review-archive-toggle')).toHaveAttribute('aria-expanded', 'false');
       const initialArchiveCount = Number((await page.getByTestId('review-archive-count').textContent()) || '0');
 
-      // Add a human note — appears once (no duplication) inside Open for agent
+      // Switch to Agent Review and add a human note — appears once (no duplication) inside Agent Review
+      await page.getByTestId('review-tab-agent').click();
+      await expect(page.getByTestId('review-tab-agent')).toHaveAttribute('aria-selected', 'true');
       await page.getByTestId('review-note-input').fill('Add solo pause menu');
       await page.getByTestId('review-note-add-btn').click();
       await expect(page.getByTestId('review-agent-section')).toContainText('Add solo pause menu', { timeout: 8000 });
@@ -165,7 +174,7 @@ test.describe('Project Home (Dailies Feed & Agent Activity)', () => {
       const pauseCard = page.getByTestId(`review-note-card-${pauseNote!.id}`);
       await expect(pauseCard).toHaveCount(1);
 
-      // Mark addressed via MCP -> moves to Ready to verify as a single card (no duplicate)
+      // Mark addressed via MCP -> increments Your Review badge and moves into Your Review tab as a single card
       await callMcp('tools/call', {
         name: 'review_mark_addressed',
         arguments: {
@@ -175,13 +184,18 @@ test.describe('Project Home (Dailies Feed & Agent Activity)', () => {
         },
       });
 
+      await expect(page.getByTestId('review-tab-count-reverify')).toHaveText(String(initialReVerifyCount + 1), {
+        timeout: 8000,
+      });
+      await page.getByTestId('review-tab-reverify').click();
+      await expect(page.getByTestId('review-tab-reverify')).toHaveAttribute('aria-selected', 'true');
       await expect(pauseCard).toHaveCount(1, { timeout: 8000 });
       await expect(pauseCard).toContainText('Added Escape/P solo pause modal', { timeout: 8000 });
       await expect(page.getByTestId(`review-reverify-item-general_notes:${pauseNote!.id}`)).toBeVisible();
       await pauseCard.getByRole('button', { name: 'Approve', exact: true }).click();
       await expect(page.getByTestId('review-undo-bar')).toBeVisible({ timeout: 8000 });
 
-      // Approved archive is collapsed by default, shows the incremented count badge, and reveals the preserved card on expand
+      // Past & resolved reviews is collapsed by default, shows the incremented count badge, and reveals the preserved card on expand
       await expect(page.getByTestId('review-archive-toggle')).toHaveAttribute('aria-expanded', 'false');
       await expect(page.getByTestId('review-archive-count')).toHaveText(String(initialArchiveCount + 1));
       await expect(pauseCard).toHaveCount(0);
@@ -191,10 +205,11 @@ test.describe('Project Home (Dailies Feed & Agent Activity)', () => {
       await expect(pauseCard).toContainText('Add solo pause menu');
       await expect(pauseCard).toContainText('Added Escape/P solo pause modal');
 
-      // Reply & Re-open moves note back to Open for agent with follow-up reply, and Undo restores Approved in archive
+      // Reply & Re-open moves note back to Agent Review with follow-up reply, and Undo restores Approved in archive
       await page.getByTestId(`review-note-reply-btn-${pauseNote!.id}`).click();
       await page.getByTestId(`review-note-reply-input-${pauseNote!.id}`).fill('Add sensitivity slider too');
       await page.getByTestId(`review-note-reply-submit-${pauseNote!.id}`).click();
+      await page.getByTestId('review-tab-agent').click();
       await expect(page.getByTestId('review-agent-section')).toContainText('Add sensitivity slider too', {
         timeout: 8000,
       });
@@ -237,7 +252,11 @@ test.describe('Project Home (Dailies Feed & Agent Activity)', () => {
       expect(deliveryJson.ok).toBe(true);
       expect(deliveryJson.updated.source).toBe('agent');
 
-      // Live SSE shows the Agent Delivery once in Ready to verify with inline capture thumbnail & lightbox
+      // Live SSE updates Your Review tab badge; clicking Your Review shows the Agent Delivery once with inline capture thumbnail & lightbox
+      await expect(page.getByTestId('review-tab-count-reverify')).toHaveText(String(initialReVerifyCount + 1), {
+        timeout: 8000,
+      });
+      await page.getByTestId('review-tab-reverify').click();
       const deliveryReverify = page.getByTestId(`review-reverify-item-general_notes:${deliveryJson.updated.key}`);
       await expect(deliveryReverify).toBeVisible({ timeout: 8000 });
       await expect(page.getByTestId(`review-note-card-${deliveryJson.updated.key}`)).toHaveCount(1);
@@ -247,17 +266,20 @@ test.describe('Project Home (Dailies Feed & Agent Activity)', () => {
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('review-capture-lightbox')).toHaveCount(0);
 
-      // Approve the Agent delivery -> moves into Approved archive; Origin filter isolates Agent vs You
+      // Approve the Agent delivery -> moves into Past & resolved reviews; Section & Origin filters isolate Notes and Agent vs You
       await deliveryReverify.getByRole('button', { name: 'Approve', exact: true }).click();
       await expect(deliveryReverify).toHaveCount(0, { timeout: 8000 });
       await expect(page.getByTestId('review-archive-count')).toHaveText(String(initialArchiveCount + 2));
+      await page.getByTestId('review-archive-section-notes').click();
       await page.getByTestId('review-notes-origin-agent').click();
       await expect(page.getByTestId(`review-note-card-${deliveryJson.updated.key}`)).toBeVisible();
       await expect(pauseCard).toHaveCount(0);
       await page.getByTestId('review-notes-origin-all').click();
+      await page.getByTestId('review-archive-section-all').click();
 
-      // Re-open works on approved Agent deliveries and moves it back to Open for agent
+      // Re-open works on approved Agent deliveries and moves it back to Agent Review
       await page.getByTestId(`review-note-reopen-${deliveryJson.updated.key}`).click();
+      await page.getByTestId('review-tab-agent').click();
       await expect(page.getByTestId(`review-note-card-${deliveryJson.updated.key}`)).toContainText('Open', {
         timeout: 8000,
       });

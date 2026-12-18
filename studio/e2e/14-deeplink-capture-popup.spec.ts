@@ -1,4 +1,6 @@
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
   attachErrorWatchers,
@@ -185,6 +187,26 @@ test.describe('Deep-Link Selection, Issue Capture Display & Game-Agnostic UI-Inc
 
       // And the targeted annotation note should be visible in the inspector
       await expect(page.getByText('Cannot walk under carport')).toBeVisible();
+
+      // Return to Review & Notes -> lands on Your Review; resolving the capture crop moves it into the collapsed Past & resolved reviews archive
+      await page.getByTestId('rail-tab-review').click();
+      await expect(page.getByTestId('review-tab-reverify')).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByTestId('review-archive-toggle')).toHaveAttribute('aria-expanded', 'false');
+      await olderCard.getByRole('button', { name: 'Resolve', exact: true }).click();
+      await expect(olderCard).toHaveCount(0, { timeout: 8000 });
+
+      await page.getByTestId('review-archive-toggle').click();
+      await page.getByTestId('review-archive-section-captures').click();
+      const resolvedCropCard = page.getByTestId(`review-resolved-card-resolved:capture_ann:${older.rel}:${annId}`);
+      await expect(resolvedCropCard).toBeVisible({ timeout: 8000 });
+      await expect(resolvedCropCard).toContainText('Split carport collider boxes.');
+
+      // Re-open restores the capture crop into Agent Review
+      await page.getByTestId(`review-resolved-reopen-resolved:capture_ann:${older.rel}:${annId}`).click();
+      await page.getByTestId('review-tab-agent').click();
+      await expect(page.getByTestId(`review-agent-item-capture_ann:${older.rel}:${annId}`)).toBeVisible({
+        timeout: 8000,
+      });
 
       watcher.assertClean();
     } finally {
@@ -449,6 +471,130 @@ test.describe('Deep-Link Selection, Issue Capture Display & Game-Agnostic UI-Inc
       if (harnessServer) {
         await new Promise<void>((resolve) => harnessServer!.close(() => resolve()));
       }
+      temp.cleanup();
+    }
+  });
+
+  test('World & Scene surfaces per-scene notification badges and 1-click jump strip for pins, entities, and level notes', async ({
+    page,
+  }) => {
+    const temp = cloneExampleToTemp('sunstone-keep');
+    try {
+      // Add a second 3D scene so notifications span multiple scenes
+      const outpostScenePath = path.join(temp.gameDir, 'data', 'scenes', 'outpost.json');
+      fs.writeFileSync(
+        outpostScenePath,
+        JSON.stringify(
+          {
+            id: 'outpost',
+            name: 'Rusty Outpost',
+            dimension: '3d',
+            unitSize: 1,
+            objects: [
+              { id: 'watchtower_01', label: 'Watchtower North', kind: 'prop', position: [6, 0, -4], color: '#f4c430' },
+              { id: 'crate_02', label: 'Supply Crate', kind: 'prop', position: [-3, 0, 2], color: '#58d1eb' },
+            ],
+          },
+          null,
+          2
+        ),
+        'utf-8'
+      );
+
+      // Seed 3 World & Scene re-review notifications across both scenes:
+      // 1) Entity verdict in `outpost` (not initially selected)
+      // 2) 3D Pin with agent_fix in `courtyard`
+      // 3) Level-scoped general_notes delivery on `outpost`
+      const ledgerPath = path.join(temp.gameDir, 'docs', 'review_ledger.json');
+      const ledger = JSON.parse(fs.readFileSync(ledgerPath, 'utf-8')) as Record<string, unknown>;
+      ledger.level_entity_reviews = {
+        'outpost::prop::watchtower_01': {
+          status: 're-review',
+          tags: [],
+          note: 'Raise watchtower clearance slightly',
+          updated_at: '2026-12-18T08:00:00.000Z',
+          agent_fix: {
+            summary: 'Raised watchtower base clearance by +0.6m',
+            addressed_at: '2026-12-18T08:05:00.000Z',
+          },
+        },
+      };
+      ledger.level_pins = [
+        {
+          id: 'pin_courtyard_arch',
+          level: 'courtyard',
+          room_id: 'courtyard',
+          x: 2,
+          y: 1,
+          z: -3,
+          elevation: 0,
+          status: 'open',
+          category: 'lighting',
+          note: 'Archway shadow is too dark',
+          agent_fix: {
+            summary: 'Added warm fill torch near north archway',
+            addressed_at: '2026-12-18T08:06:00.000Z',
+          },
+        },
+      ];
+      ledger.general_notes = [
+        {
+          id: 'gnote_outpost_delivery',
+          scope: 'level',
+          level_id: 'outpost',
+          category: 'Visual',
+          source: 'agent',
+          status: 're-review',
+          note: 'Added perimeter cover crates and outpost lighting pass',
+          created_at: '2026-12-18T08:07:00.000Z',
+          updated_at: '2026-12-18T08:07:00.000Z',
+          agent_fix: {
+            summary: 'Completed outpost cover + warm floodlight pass',
+            addressed_at: '2026-12-18T08:07:00.000Z',
+          },
+        },
+      ];
+      fs.writeFileSync(ledgerPath, JSON.stringify(ledger, null, 2), 'utf-8');
+
+      await switchSidecarProject(temp.gameDir);
+      const watcher = attachErrorWatchers(page);
+
+      await page.goto('/');
+      await page.getByTestId('rail-tab-levels').click();
+
+      // 1. Per-scene cyan re-verify badges appear directly on Scenes & Maps rows
+      await expect(page.getByTestId('scene-map-reverify-scene::scenes/courtyard.json')).toContainText('1', {
+        timeout: 10000,
+      });
+      await expect(page.getByTestId('scene-map-reverify-scene::scenes/outpost.json')).toContainText('2');
+
+      // 2. Compact jump strip lists all 3 items with previews immediately
+      const strip = page.getByTestId('scene-review-queue-strip');
+      await expect(strip).toBeVisible();
+      await expect(strip).toContainText('3 to verify');
+
+      // 3. Click the entity alert in the OTHER scene (`outpost`) -> switches scene, selects object, auto-opens verdict & AgentFixBanner
+      await page.getByTestId('scene-review-alert-entity:outpost::prop::watchtower_01').click();
+      await expect(page.getByTestId('scene-outliner-watchtower_01')).toHaveClass(/active/, { timeout: 8000 });
+      await expect(page.getByTestId('agent-fix-banner')).toBeVisible();
+      await expect(page.getByTestId('agent-fix-banner')).toContainText('Raised watchtower base clearance');
+      await expect(page.getByTestId('scene3d-filter-flagged')).toContainText('Review (1)');
+
+      // 4. Click the 3D Pin alert in `courtyard` -> switches back to courtyard, selects pin, and shows AgentFixBanner
+      await page.getByTestId('scene-review-alert-pin:pin_courtyard_arch').click();
+      await expect(page.getByTestId('agent-fix-banner')).toContainText('Added warm fill torch', { timeout: 8000 });
+
+      // 5. Click the level-scoped general note alert -> opens SceneLevelNoteInspector and approves cleanly
+      await page.getByTestId('scene-review-alert-level_note:gnote_outpost_delivery').click();
+      const noteInspector = page.getByTestId('scene-level-note-inspector-gnote_outpost_delivery');
+      await expect(noteInspector).toBeVisible({ timeout: 8000 });
+      await expect(noteInspector).toContainText('Completed outpost cover');
+      await noteInspector.getByRole('button', { name: 'Approve' }).click();
+      await expect(noteInspector).toHaveCount(0, { timeout: 8000 });
+      await expect(strip).toContainText('2 to verify');
+
+      watcher.assertClean();
+    } finally {
       temp.cleanup();
     }
   });

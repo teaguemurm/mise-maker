@@ -27,6 +27,15 @@ import type { AssetGitStatus, LevelDef, LevelPin, TuningFileDocument, TuningFile
 import { parseWorldGrid, type WorldGridMap } from '../shared/worldGrid.ts';
 import type { StudioTabContext } from './registry.ts';
 import { Scene2DView } from './Scene2DView.tsx';
+import {
+  compileSceneReviewAlerts,
+  SceneLevelNoteInspector,
+  SceneMapSwitcher,
+  SceneReviewQueueStrip,
+  type SceneMapMatchInfo,
+  type SceneMapOption,
+  type SceneReviewAlert,
+} from './SceneReviewControls.tsx';
 import { WorldGridView } from './WorldGridView.tsx';
 
 // Strictly lazy-loaded so 2D games never download Three.js at boot
@@ -219,6 +228,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
   const [sceneDocs, setSceneDocs] = useState<SceneDocRecord[]>([]);
   const [activeMapKey, setActiveMapKey] = useState('');
   const [childNavTarget, setChildNavTarget] = useState<{ target: string; nonce: number } | null>(null);
+  const [selectedLevelNoteId, setSelectedLevelNoteId] = useState<string | null>(null);
   const [jumpDefaults, setJumpDefaults] = useState<{ peakPx: number; spanPx: number } | undefined>(undefined);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const { startWindowDrag } = useWindowPointerDrag();
@@ -558,6 +568,9 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
     );
     if (gridMatch) {
       setActiveMapKey(`grid::${gridMatch.fileRel}`);
+      if (restTarget) {
+        setChildNavTarget({ target: restTarget, nonce: navigationTarget.nonce });
+      }
       return;
     }
     const roomMatch = levels.find(
@@ -578,8 +591,15 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
       } else if (parts.length >= 3) {
         setSelected({ kind: 'entity', entityKind: parts[1] as EntityKind, id: parts.slice(2).join('::') });
       }
+      return;
     }
-  }, [navigationTarget, sceneDocs, gridDocs, levels, ledgerApi.ledger.level_pins]);
+    const gnoteMatch = (ledgerApi.ledger.general_notes || []).find(
+      (n) => n.id === raw && n.scope === 'level' && n.status !== 'approved'
+    );
+    if (gnoteMatch) {
+      setSelectedLevelNoteId(gnoteMatch.id);
+    }
+  }, [navigationTarget, sceneDocs, gridDocs, levels, ledgerApi.ledger.level_pins, ledgerApi.ledger.general_notes]);
 
   const activeLevelRec = useMemo(
     () => levels.find((l) => l.path === selectedPath) || levels[0] || null,
@@ -849,27 +869,6 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
     [level, activeLevelRec, commitRoom, bevyApi.connected]
   );
 
-  // Keyboard shortcuts when viewing Room Blueprint
-  const allMapOptions = useMemo(() => {
-    const gitSuffix = (st?: AssetGitStatus | null) =>
-      st === 'untracked' || st === 'added' ? ' · new' : st ? ' · mod' : '';
-    return [
-      ...levels.map((l) => ({ key: `room::${l.path}`, label: l.data.name || l.path, kindBadge: '2D Rooms' })),
-      ...gridDocs.map((g) => ({
-        key: `grid::${g.fileRel}`,
-        label: g.map.name,
-        kindBadge: `${
-          g.map.mode === 'tactical-hex' ? '2D Hex' : g.map.mode === 'tactical-square' ? '2D Grid' : '2D Tilemap'
-        }${gitSuffix(g.gitStatus)}`,
-      })),
-      ...sceneDocs.map((s) => ({
-        key: `scene::${s.fileRel}`,
-        label: s.scene.name,
-        kindBadge: `${s.scene.dimension === '3d' ? '3D Scene' : '2D Scene'}${gitSuffix(s.gitStatus)}`,
-      })),
-    ];
-  }, [levels, gridDocs, sceneDocs]);
-
   const selectedGridDoc = useMemo(() => {
     if (activeMapKey.startsWith('grid::')) {
       const rel = activeMapKey.slice('grid::'.length);
@@ -887,6 +886,101 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
     if (!activeMapKey && levels.length === 0 && gridDocs.length === 0 && sceneDocs.length > 0) return sceneDocs[0];
     return null;
   }, [activeMapKey, sceneDocs, levels.length, gridDocs.length]);
+
+  const effectiveActiveMapKey = selectedSceneDoc
+    ? `scene::${selectedSceneDoc.fileRel}`
+    : selectedGridDoc
+      ? `grid::${selectedGridDoc.fileRel}`
+      : activeLevelRec
+        ? `room::${activeLevelRec.path}`
+        : activeMapKey;
+
+  const mapMatchInfos = useMemo<SceneMapMatchInfo[]>(() => {
+    const out: SceneMapMatchInfo[] = [];
+    for (const l of levels) {
+      const objectLabels: Record<string, string> = { player_spawn: 'Player Spawn' };
+      for (const r of l.data.rooms || []) objectLabels[r.id] = r.name || r.id;
+      for (const t of l.data.torches || []) objectLabels[t.id] = t.id;
+      for (const s of l.data.spawns || []) objectLabels[s.id] = `${s.enemy_id} (${s.id})`;
+      for (const p of l.data.pickups || []) objectLabels[p.id] = `${p.kind} (${p.id})`;
+      for (const g of l.data.gates || []) objectLabels[g.id] = g.id;
+      for (const w of l.data.walls || []) objectLabels[w.id] = w.id;
+      out.push({
+        key: `room::${l.path}`,
+        label: l.data.name || l.path,
+        aliases: [l.data.id, l.path, `data/${l.path}`, l.path.replace(/^data\//, '')],
+        objectLabels,
+      });
+    }
+    for (const g of gridDocs) {
+      const objectLabels: Record<string, string> = {};
+      for (const ent of g.map.entities || []) objectLabels[ent.id] = ent.label;
+      out.push({
+        key: `grid::${g.fileRel}`,
+        label: g.map.name,
+        aliases: [g.map.id, g.fileRel, `data/${g.fileRel}`, g.fileRel.replace(/^data\//, '')],
+        objectLabels,
+      });
+    }
+    for (const s of sceneDocs) {
+      const objectLabels: Record<string, string> = {};
+      for (const obj of s.scene.objects || []) objectLabels[obj.id] = obj.label;
+      out.push({
+        key: `scene::${s.fileRel}`,
+        label: s.scene.name,
+        aliases: [s.scene.id, s.fileRel, `data/${s.fileRel}`, s.fileRel.replace(/^data\//, '')],
+        objectLabels,
+      });
+    }
+    return out;
+  }, [levels, gridDocs, sceneDocs]);
+
+  const compiledSceneReviews = useMemo(
+    () => compileSceneReviewAlerts(ledgerApi.ledger, mapMatchInfos, effectiveActiveMapKey),
+    [ledgerApi.ledger, mapMatchInfos, effectiveActiveMapKey]
+  );
+
+  const selectedLevelNote = useMemo(() => {
+    if (!selectedLevelNoteId) return null;
+    const found = (ledgerApi.ledger.general_notes || []).find(
+      (n) => n.id === selectedLevelNoteId && n.status !== 'approved'
+    );
+    return found || null;
+  }, [selectedLevelNoteId, ledgerApi.ledger.general_notes]);
+
+  const allMapOptions = useMemo<SceneMapOption[]>(() => {
+    const gitSuffix = (st?: AssetGitStatus | null) =>
+      st === 'untracked' || st === 'added' ? ' · new' : st ? ' · mod' : '';
+    const withCounts = (key: string, label: string, kindBadge: string): SceneMapOption => {
+      const c = compiledSceneReviews.countsByMapKey[key];
+      return {
+        key,
+        label,
+        kindBadge,
+        ...(c?.reVerify ? { reVerifyCount: c.reVerify } : {}),
+        ...(c?.forAgent ? { forAgentCount: c.forAgent } : {}),
+      };
+    };
+    return [
+      ...levels.map((l) => withCounts(`room::${l.path}`, l.data.name || l.path, '2D Rooms')),
+      ...gridDocs.map((g) =>
+        withCounts(
+          `grid::${g.fileRel}`,
+          g.map.name,
+          `${
+            g.map.mode === 'tactical-hex' ? '2D Hex' : g.map.mode === 'tactical-square' ? '2D Grid' : '2D Tilemap'
+          }${gitSuffix(g.gitStatus)}`
+        )
+      ),
+      ...sceneDocs.map((s) =>
+        withCounts(
+          `scene::${s.fileRel}`,
+          s.scene.name,
+          `${s.scene.dimension === '3d' ? '3D Scene' : '2D Scene'}${gitSuffix(s.gitStatus)}`
+        )
+      ),
+    ];
+  }, [levels, gridDocs, sceneDocs, compiledSceneReviews.countsByMapKey]);
 
   const isViewingRoom = !selectedGridDoc && !selectedSceneDoc;
 
@@ -1012,6 +1106,32 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
     setActiveMapKey(key);
     if (key.startsWith('room::')) setSelectedPath(key.slice('room::'.length));
     setSelected(null);
+    setSelectedLevelNoteId(null);
+  };
+
+  const handleSelectReviewAlert = (alert: SceneReviewAlert) => {
+    if (alert.mapKey && alert.mapKey !== effectiveActiveMapKey) {
+      setActiveMapKey(alert.mapKey);
+      if (alert.mapKey.startsWith('room::')) {
+        setSelectedPath(alert.mapKey.slice('room::'.length));
+      }
+    }
+    if (alert.kind === 'level_note' && alert.generalNote) {
+      setSelected(null);
+      setSelectedLevelNoteId(alert.generalNote.id);
+      return;
+    }
+    setSelectedLevelNoteId(null);
+    const targetMapKey = alert.mapKey || effectiveActiveMapKey;
+    if (targetMapKey.startsWith('room::')) {
+      if (alert.kind === 'pin' && alert.pin) {
+        setSelected({ kind: 'pin', id: alert.pin.id, pin: alert.pin });
+      } else if (alert.kind === 'entity' && alert.entityKind && alert.entityId) {
+        setSelected({ kind: 'entity', entityKind: alert.entityKind as EntityKind, id: alert.entityId });
+      }
+      return;
+    }
+    setChildNavTarget({ target: alert.target, nonce: Date.now() + Math.random() });
   };
 
   const handleSavedGridDoc = (fileRel: string, nextRawDoc: unknown) => {
@@ -1061,6 +1181,10 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
             engine={config.engine}
             onOpenUnityEditor={isUnityProject ? handleOpenUnityEditor : undefined}
             navigationTarget={childNavTarget}
+            reviewAlerts={compiledSceneReviews.alerts}
+            onSelectReviewAlert={handleSelectReviewAlert}
+            selectedLevelNote={selectedLevelNote}
+            onClearLevelNote={() => setSelectedLevelNoteId(null)}
           />
         </React.Suspense>
       );
@@ -1082,6 +1206,10 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
         engine={config.engine}
         onOpenUnityEditor={isUnityProject ? handleOpenUnityEditor : undefined}
         navigationTarget={childNavTarget}
+        reviewAlerts={compiledSceneReviews.alerts}
+        onSelectReviewAlert={handleSelectReviewAlert}
+        selectedLevelNote={selectedLevelNote}
+        onClearLevelNote={() => setSelectedLevelNoteId(null)}
       />
     );
   }
@@ -1101,6 +1229,11 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
         jumpDefaults={jumpDefaults}
         onCopySetupPrompt={() => void handleCopySetup()}
         copiedPrompt={copiedPrompt}
+        navigationTarget={childNavTarget}
+        reviewAlerts={compiledSceneReviews.alerts}
+        onSelectReviewAlert={handleSelectReviewAlert}
+        selectedLevelNote={selectedLevelNote}
+        onClearLevelNote={() => setSelectedLevelNoteId(null)}
       />
     );
   }
@@ -1358,24 +1491,17 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
 
   const leftPane = (
     <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 12, height: '100%' }}>
-      <div>
-        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
-          Scenes &amp; Maps ({allMapOptions.length})
-        </div>
-        {allMapOptions.map((opt) => (
-          <button
-            key={opt.key}
-            className={opt.key === (activeMapKey || (activeLevelRec ? `room::${activeLevelRec.path}` : '')) ? 'active' : 'ghost'}
-            onClick={() => handleSelectMapKey(opt.key)}
-            style={{ width: '100%', justifyContent: 'space-between', padding: '6px 8px', marginBottom: 3, fontSize: 12 }}
-          >
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{opt.label}</span>
-            <span className="pill pill-unreviewed" style={{ fontSize: 9.5, padding: '2px 6px' }}>
-              {opt.kindBadge}
-            </span>
-          </button>
-        ))}
-      </div>
+      <SceneMapSwitcher
+        allMapOptions={allMapOptions}
+        activeMapKey={activeMapKey || (activeLevelRec ? `room::${activeLevelRec.path}` : '')}
+        onSelectMapKey={handleSelectMapKey}
+      />
+      <SceneReviewQueueStrip
+        alerts={compiledSceneReviews.alerts}
+        activeMapKey={effectiveActiveMapKey}
+        selectedAlertUid={selectedLevelNote ? `level_note:${selectedLevelNote.id}` : selected?.kind === 'pin' ? `pin:${selected.id}` : null}
+        onSelectAlert={handleSelectReviewAlert}
+      />
 
       {/* Filterable Objects Explorer */}
       {level && (
@@ -2543,6 +2669,13 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
             />
           </Disclosure>
         </div>
+      ) : selectedLevelNote ? (
+        <SceneLevelNoteInspector
+          note={selectedLevelNote}
+          sceneLabel={level?.name || null}
+          ledgerApi={ledgerApi}
+          onClose={() => setSelectedLevelNoteId(null)}
+        />
       ) : (
         <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>

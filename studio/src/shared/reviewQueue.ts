@@ -3,6 +3,7 @@ import type {
   AssetItem,
   CaptureAnnotation,
   CaptureReviewEntry,
+  FeedbackCommitRef,
   GeneralFeedbackNote,
   LevelPin,
   ReviewLedger,
@@ -142,17 +143,44 @@ function classifySimpleEntry(entry: SimpleReviewEntry): InboxBucket | null {
   return null;
 }
 
+function asCommitRef(raw: unknown): FeedbackCommitRef | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.sha !== 'string' || !obj.sha.trim()) return undefined;
+  const shortSha =
+    typeof obj.shortSha === 'string' && obj.shortSha.trim() ? obj.shortSha.trim() : obj.sha.trim().slice(0, 7);
+  return {
+    sha: obj.sha.trim(),
+    shortSha,
+    subject: typeof obj.subject === 'string' ? obj.subject : '',
+    ...(typeof obj.author === 'string' ? { author: obj.author } : {}),
+    ...(typeof obj.at === 'string' ? { at: obj.at } : {}),
+  };
+}
+
 function asAgentFix(raw: unknown): AgentFixMetadata | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const obj = raw as Record<string, unknown>;
   if (typeof obj.summary !== 'string' || !obj.summary.trim()) return undefined;
+  const commit = asCommitRef(obj.commit);
   return {
     summary: obj.summary,
     ...(typeof obj.verification_capture === 'string' && obj.verification_capture.trim()
       ? { verification_capture: obj.verification_capture.trim() }
       : {}),
     addressed_at: typeof obj.addressed_at === 'string' ? obj.addressed_at : '',
+    ...(commit ? { commit } : {}),
   };
+}
+
+function asAgentFixList(raw: unknown): AgentFixMetadata[] {
+  if (!Array.isArray(raw)) return [];
+  const out: AgentFixMetadata[] = [];
+  for (const entry of raw) {
+    const parsed = asAgentFix(entry);
+    if (parsed) out.push(parsed);
+  }
+  return out;
 }
 
 /**
@@ -407,4 +435,285 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
       total: reVerify.length + forAgent.length,
     },
   };
+}
+
+export type ResolvedArchiveGroup = 'notes' | 'captures' | 'other';
+
+export interface ResolvedReviewItem {
+  uid: string;
+  section: InboxItemSection;
+  archiveGroup: ResolvedArchiveGroup;
+  tabId: string;
+  sectionLabel: string;
+  key: string;
+  title: string;
+  isPathTitle?: boolean;
+  taskBadge?: string;
+  statusLabel: string;
+  note: string;
+  origin: 'agent' | 'human';
+  resolvedAt: string;
+  agentSummary?: string;
+  verificationCapture?: string;
+  issueThumbRel?: string;
+  archivedCapture?: boolean;
+  previousAgentFixes?: AgentFixMetadata[];
+  captureRel?: string;
+  annotation?: CaptureAnnotation;
+  generalNote?: GeneralFeedbackNote;
+  pin?: LevelPin;
+  customTabId?: string;
+  commit?: FeedbackCommitRef;
+}
+
+function latestFixFrom(
+  current?: AgentFixMetadata,
+  previous?: AgentFixMetadata[]
+): AgentFixMetadata | undefined {
+  if (current?.summary?.trim()) return current;
+  if (previous && previous.length > 0) {
+    for (let i = previous.length - 1; i >= 0; i -= 1) {
+      if (previous[i]?.summary?.trim()) return previous[i];
+    }
+  }
+  return undefined;
+}
+
+function formatPinTitle(pin: LevelPin): string {
+  return typeof pin.z === 'number'
+    ? `3D Pin · ${!pin.room_id || pin.room_id.startsWith('pt_') || pin.room_id.startsWith('world (') ? `(${pin.x}, ${pin.y}, ${pin.z})` : `${pin.room_id} (${pin.x}, ${pin.y}, ${pin.z})`} (${pin.category})`
+    : `Pin in ${pin.room_id} (${pin.category})`;
+}
+
+/**
+ * Collects past/resolved review interactions across the ledger for the hidden-by-default
+ * collapsible archive on Review & Notes.
+ *
+ * Strictly disjoint from `buildInboxBuckets` (only completed `approved`/`resolved` entries)
+ * and intentionally excludes untouched bulk-approved assets/files that never carried critique
+ * or an agent fix, so large asset libraries never drown real review history.
+ */
+export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): ResolvedReviewItem[] {
+  const resolved: ResolvedReviewItem[] = [];
+
+  // 1. Approved General Notes & Proactive Agent Deliveries
+  for (const gnote of ledger.general_notes || []) {
+    if (!gnote || gnote.status !== 'approved') continue;
+    const isAgent = gnote.source === 'agent';
+    const fix = latestFixFrom(gnote.agent_fix, gnote.previous_agent_fixes);
+    const scopeSuffix = gnote.scope === 'level' && gnote.level_id ? ` · ${gnote.level_id}` : '';
+    resolved.push({
+      uid: `resolved:general_notes:${gnote.id}`,
+      section: 'general_notes',
+      archiveGroup: 'notes',
+      tabId: gnote.scope === 'level' ? 'levels' : 'general',
+      sectionLabel: isAgent ? 'Agent Delivery' : 'General notes',
+      key: gnote.id,
+      title: gnote.note || `General note${scopeSuffix}`,
+      isPathTitle: false,
+      taskBadge: gnote.category || 'Gameplay',
+      statusLabel: 'Approved',
+      note: gnote.note || '',
+      origin: isAgent ? 'agent' : 'human',
+      resolvedAt: gnote.approved_at || gnote.updated_at || gnote.created_at || '',
+      agentSummary: fix?.summary,
+      verificationCapture: fix?.verification_capture,
+      previousAgentFixes: gnote.previous_agent_fixes,
+      generalNote: gnote,
+      commit: gnote.commit || fix?.commit,
+    });
+  }
+
+  // 2. Resolved Capture Annotations & Approved Whole-Capture Reviews (including archived captures)
+  for (const [rel, rev] of Object.entries(ledger.capture_reviews || {})) {
+    if (!rev) continue;
+    const archivedCapture = isArchivedCaptureRel(rel);
+    const resolvedAnns = (rev.annotations || []).filter((a) => a && a.status === 'resolved');
+    for (const ann of resolvedAnns) {
+      const fix = latestFixFrom(ann.agent_fix, ann.previous_agent_fixes);
+      resolved.push({
+        uid: `resolved:capture_ann:${rel}:${ann.id}`,
+        section: 'capture_annotation',
+        archiveGroup: 'captures',
+        tabId: 'captures',
+        sectionLabel: 'Captures',
+        key: rel,
+        title: rel,
+        isPathTitle: true,
+        taskBadge: `Crop ${ann.label} · ${ann.category}`,
+        statusLabel: 'Resolved',
+        note: ann.note || '',
+        origin: 'human',
+        resolvedAt: ann.updated_at || fix?.addressed_at || rev.updated_at || '',
+        agentSummary: fix?.summary,
+        verificationCapture: fix?.verification_capture,
+        issueThumbRel: ann.crop_image || rel,
+        archivedCapture,
+        previousAgentFixes: ann.previous_agent_fixes,
+        captureRel: rel,
+        annotation: ann,
+        commit: fix?.commit,
+      });
+    }
+
+    const wholeFix = latestFixFrom(rev.agent_fix, rev.previous_agent_fixes);
+    const hasWholeHistory = Boolean(
+      rev.note?.trim() || wholeFix?.summary || (rev.previous_agent_fixes && rev.previous_agent_fixes.length > 0)
+    );
+    if (rev.status === 'approved' && hasWholeHistory) {
+      resolved.push({
+        uid: `resolved:capture:${rel}`,
+        section: 'capture_reviews',
+        archiveGroup: 'captures',
+        tabId: 'captures',
+        sectionLabel: 'Captures',
+        key: rel,
+        title: rel,
+        isPathTitle: true,
+        taskBadge: 'Whole screenshot',
+        statusLabel: 'Resolved',
+        note: rev.note || '',
+        origin: 'human',
+        resolvedAt: rev.updated_at || wholeFix?.addressed_at || '',
+        agentSummary: wholeFix?.summary,
+        verificationCapture: wholeFix?.verification_capture,
+        issueThumbRel: rel,
+        archivedCapture,
+        previousAgentFixes: rev.previous_agent_fixes,
+        captureRel: rel,
+        commit: wholeFix?.commit,
+      });
+    }
+  }
+
+  // 3. Resolved Level Spatial Pins
+  for (const pin of ledger.level_pins || []) {
+    if (!pin || pin.status !== 'resolved') continue;
+    const fix = latestFixFrom(pin.agent_fix, pin.previous_agent_fixes);
+    resolved.push({
+      uid: `resolved:pin:${pin.id}`,
+      section: 'level_pins',
+      archiveGroup: 'other',
+      tabId: 'levels',
+      sectionLabel: 'World & Scene',
+      key: pin.id,
+      title: formatPinTitle(pin),
+      isPathTitle: false,
+      taskBadge: `Pin · ${pin.category}`,
+      statusLabel: 'Resolved',
+      note: pin.note || '',
+      origin: 'human',
+      resolvedAt: pin.updated_at || fix?.addressed_at || '',
+      agentSummary: fix?.summary,
+      verificationCapture: fix?.verification_capture,
+      previousAgentFixes: pin.previous_agent_fixes,
+      pin,
+      commit: fix?.commit,
+    });
+  }
+
+  // 4. Approved Assets that carry review history (skip untouched bulk-approved assets)
+  for (const it of items) {
+    const raw = ledger.assets?.[it.key] as Record<string, unknown> | undefined;
+    const status = (it.status || (raw?.status as ReviewStatus) || 'unreviewed') as ReviewStatus;
+    if (status !== 'approved') continue;
+    const currentFix = asAgentFix(raw?.agent_fix);
+    const prevFixes = asAgentFixList(raw?.previous_agent_fixes);
+    const fix = latestFixFrom(currentFix, prevFixes);
+    const noteText =
+      (it.note || '').trim() ||
+      (it.previous_notes && it.previous_notes.length > 0
+        ? (it.previous_notes[it.previous_notes.length - 1]?.note || '').trim()
+        : '');
+    const hasHistory = Boolean(noteText || fix?.summary || prevFixes.length > 0 || (it.previous_notes?.length || 0) > 0);
+    if (!hasHistory) continue;
+    const updatedAt =
+      (typeof raw?.updated_at === 'string' && raw.updated_at) || it.updated_at || fix?.addressed_at || '';
+    resolved.push({
+      uid: `resolved:assets:${it.key}`,
+      section: 'assets',
+      archiveGroup: 'other',
+      tabId: 'assets',
+      sectionLabel: 'Assets',
+      key: it.key,
+      title: it.rel || it.key,
+      isPathTitle: true,
+      taskBadge: it.modality ? it.modality[0].toUpperCase() + it.modality.slice(1) : undefined,
+      statusLabel: 'Approved',
+      note: noteText,
+      origin: 'human',
+      resolvedAt: updatedAt,
+      agentSummary: fix?.summary,
+      verificationCapture: fix?.verification_capture,
+      previousAgentFixes: prevFixes.length > 0 ? prevFixes : undefined,
+      commit: fix?.commit,
+    });
+  }
+
+  // 5. Simple Ledger Sections (Tuning, Performance, World entities, Starter Labs) with history
+  for (const meta of SIMPLE_SECTION_META) {
+    const record = ledger[meta.section] || {};
+    for (const [key, entry] of Object.entries(record)) {
+      if (!entry || entry.status !== 'approved') continue;
+      const fix = latestFixFrom(entry.agent_fix, entry.previous_agent_fixes);
+      const hasHistory = Boolean(entry.note?.trim() || fix?.summary || (entry.previous_agent_fixes?.length || 0) > 0);
+      if (!hasHistory) continue;
+      resolved.push({
+        uid: `resolved:${meta.section}:${key}`,
+        section: meta.section,
+        archiveGroup: 'other',
+        tabId: meta.tabId,
+        sectionLabel: meta.label,
+        key,
+        title: key,
+        isPathTitle: true,
+        statusLabel: 'Approved',
+        note: entry.note || '',
+        origin: 'human',
+        resolvedAt: entry.updated_at || fix?.addressed_at || '',
+        agentSummary: fix?.summary,
+        verificationCapture: fix?.verification_capture,
+        previousAgentFixes: entry.previous_agent_fixes,
+        commit: fix?.commit,
+      });
+    }
+  }
+
+  // 6. Per-Game Custom Tabs (custom_reviews) with history
+  for (const [customTabId, entries] of Object.entries(ledger.custom_reviews || {})) {
+    for (const [key, entry] of Object.entries(entries || {})) {
+      if (!entry || entry.status !== 'approved') continue;
+      const fix = latestFixFrom(entry.agent_fix, entry.previous_agent_fixes);
+      const hasHistory = Boolean(entry.note?.trim() || fix?.summary || (entry.previous_agent_fixes?.length || 0) > 0);
+      if (!hasHistory) continue;
+      resolved.push({
+        uid: `resolved:custom:${customTabId}:${key}`,
+        section: 'custom_reviews',
+        archiveGroup: 'other',
+        tabId: customTabId,
+        sectionLabel: `Custom · ${customTabId}`,
+        key,
+        title: key,
+        isPathTitle: true,
+        statusLabel: 'Approved',
+        note: entry.note || '',
+        origin: 'human',
+        resolvedAt: entry.updated_at || fix?.addressed_at || '',
+        agentSummary: fix?.summary,
+        verificationCapture: fix?.verification_capture,
+        previousAgentFixes: entry.previous_agent_fixes,
+        customTabId,
+        commit: fix?.commit,
+      });
+    }
+  }
+
+  resolved.sort((a, b) => {
+    const bTs = Date.parse(b.resolvedAt || '') || 0;
+    const aTs = Date.parse(a.resolvedAt || '') || 0;
+    if (bTs !== aTs) return bTs - aTs;
+    return a.uid.localeCompare(b.uid);
+  });
+
+  return resolved;
 }

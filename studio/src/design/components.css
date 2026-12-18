@@ -494,7 +494,75 @@ button.demo-row:hover:not(:disabled) {
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 22px;
+}
+
+.review-tab-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border-radius: calc(var(--radius-sm) + 3px);
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+}
+
+button.review-tab-btn {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+  font-weight: 500;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  transition:
+    background 140ms var(--ease-out),
+    border-color 140ms var(--ease-out),
+    color 140ms var(--ease-out),
+    box-shadow 140ms var(--ease-out);
+}
+
+button.review-tab-btn:hover:not(:disabled) {
+  background: var(--surface-tint);
+  border-color: transparent;
+  color: var(--text-primary);
+}
+
+button.review-tab-btn[data-active='true'] {
+  background: var(--bg-elevated);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+  font-weight: 600;
+  box-shadow: var(--shadow-card);
+}
+
+button.review-tab-btn[data-active='true']:hover:not(:disabled) {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+}
+
+.review-tab-subtitle {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 640px) {
+  .review-tab-bar {
+    grid-template-columns: 1fr;
+  }
+  .review-tab-subtitle {
+    display: none;
+  }
 }
 
 .review-desk-composer {
@@ -855,6 +923,7 @@ button.option-filmstrip-btn[data-selected='true'] {
   .queue-category-chevron,
   .queue-category-collapse,
   .queue-category-collapse-inner,
+  .review-tab-btn,
   .review-archive-chevron,
   .review-archive-collapse,
   .review-archive-collapse-inner {

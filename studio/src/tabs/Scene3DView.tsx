@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { AgentFixBanner } from '../design/AgentFixBanner.tsx';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { DebouncedLedgerTextarea } from '../design/DebouncedLedgerTextarea.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
@@ -46,13 +47,20 @@ import {
   type UndoState,
   undoStep,
 } from '../shared/sceneModel.ts';
-import type { LevelPin, ReviewStatus } from '../shared/types.ts';
+import type { GeneralFeedbackNote, LevelPin, ReviewStatus } from '../shared/types.ts';
+import {
+  SceneLevelNoteInspector,
+  SceneMapSwitcher,
+  SceneReviewQueueStrip,
+  type SceneMapOption,
+  type SceneReviewAlert,
+} from './SceneReviewControls.tsx';
 
 export interface Scene3DViewProps {
   fileRel: string;
   initialRawDoc: unknown;
   codecKind?: string;
-  allMapOptions: Array<{ key: string; label: string; kindBadge: string }>;
+  allMapOptions: SceneMapOption[];
   activeMapKey: string;
   onSelectMapKey: (key: string) => void;
   onSavedRawDoc: (fileRel: string, nextRawDoc: unknown) => void;
@@ -64,6 +72,10 @@ export interface Scene3DViewProps {
   engine?: string;
   onOpenUnityEditor?: () => void;
   navigationTarget?: { target: string; nonce: number } | null;
+  reviewAlerts?: SceneReviewAlert[];
+  onSelectReviewAlert?: (alert: SceneReviewAlert) => void;
+  selectedLevelNote?: GeneralFeedbackNote | null;
+  onClearLevelNote?: () => void;
 }
 
 type ToolMode = 'translate' | 'rotate' | 'scale' | 'pin';
@@ -246,6 +258,10 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
   engine,
   onOpenUnityEditor,
   navigationTarget,
+  reviewAlerts = [],
+  onSelectReviewAlert,
+  selectedLevelNote = null,
+  onClearLevelNote,
 }) => {
   const [undo, setUndo] = useState<UndoState<unknown>>(() => createUndoState(initialRawDoc));
   const [savedSnapshot, setSavedSnapshot] = useState<unknown>(initialRawDoc);
@@ -264,6 +280,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
   const [groupModalTargets, setGroupModalTargets] = useState<SceneObject[]>([]);
   const savedEditorCamRef = useRef<{ pos: [number, number, number]; target: [number, number, number]; fov: number } | null>(null);
   const [search, setSearch] = useState('');
+  const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [hiddenKinds, setHiddenKinds] = useState<Set<string>>(new Set());
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
@@ -294,6 +311,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
         setHiddenIds(new Set());
         setHiddenKinds(new Set());
         setCollapsedKinds(new Set());
+        setFlaggedOnly(false);
         lastHandledNavRef.current = 0;
       }
       setStatusMsg('');
@@ -368,9 +386,27 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
 
   const uniqueKinds = useMemo(() => Array.from(new Set(objects.map((o) => o.kind))).sort(), [objects]);
 
+  const flaggedObjectStatusById = useMemo(() => {
+    const map = new Map<string, 're-review' | 'edit' | 'redo'>();
+    const prefix = sceneDoc?.id || fileRel;
+    for (const o of objects) {
+      const rev =
+        ledgerApi.ledger.level_entity_reviews?.[`${prefix}::${o.kind}::${o.id}`] ||
+        ledgerApi.ledger.level_entity_reviews?.[`${prefix}::${o.id}`];
+      if (!rev) continue;
+      if (rev.status === 're-review') map.set(o.id, 're-review');
+      else if (rev.status === 'redo') map.set(o.id, 'redo');
+      else if (rev.status === 'edit' || (rev.status !== 'approved' && rev.status !== 'deferred' && rev.note?.trim())) {
+        map.set(o.id, 'edit');
+      }
+    }
+    return map;
+  }, [objects, sceneDoc?.id, fileRel, ledgerApi.ledger.level_entity_reviews]);
+
   const filteredObjects = useMemo(() => {
     const q = search.trim().toLowerCase();
     return objects.filter((o) => {
+      if (flaggedOnly && !flaggedObjectStatusById.has(o.id)) return false;
       if (hiddenKinds.has(o.kind)) return false;
       if (
         q &&
@@ -383,7 +419,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
       }
       return true;
     });
-  }, [objects, hiddenKinds, search]);
+  }, [objects, hiddenKinds, search, flaggedOnly, flaggedObjectStatusById]);
 
   const groupedOutliner = useMemo(() => groupSceneObjects(filteredObjects), [filteredObjects]);
   const existingGroups = useMemo(() => listCustomGroups(objects), [objects]);
@@ -411,11 +447,20 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
     [selectedPinId, scenePins]
   );
 
+  useEffect(() => {
+    if (selectedLevelNote) {
+      setSelectedIds([]);
+      setSelectionAnchorId(null);
+      setSelectedPinId(null);
+    }
+  }, [selectedLevelNote]);
+
   const selectSingle = useCallback((id: string) => {
     setSelectedPinId(null);
     setSelectedIds([id]);
     setSelectionAnchorId(id);
-  }, []);
+    onClearLevelNote?.();
+  }, [onClearLevelNote]);
 
   const clearSelection = useCallback(() => {
     setSelectedIds([]);
@@ -804,6 +849,20 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
       setSelectedPinId(null);
       setSelectedIds([objMatch.id]);
       setSelectionAnchorId(objMatch.id);
+      setHiddenKinds((prev) => {
+        if (!prev.has(objMatch.kind)) return prev;
+        const next = new Set(prev);
+        next.delete(objMatch.kind);
+        return next;
+      });
+      setCollapsedKinds((prev) => {
+        const grpKey = objMatch.group ? `group:${objMatch.group}` : `kind:${objMatch.kind}`;
+        if (!prev.has(grpKey) && !prev.has(objMatch.kind)) return prev;
+        const next = new Set(prev);
+        next.delete(grpKey);
+        next.delete(objMatch.kind);
+        return next;
+      });
       if (threeRef.current && needsCameraFocus) {
         lastFocusedNavNonceRef.current = navigationTarget.nonce;
         framedSceneKeyRef.current = `${fileRel}::${coordSys}`;
@@ -2195,50 +2254,73 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
 
   const leftPane = (
     <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 10, height: '100%' }}>
-      <div>
-        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
-          Scenes &amp; Maps ({allMapOptions.length})
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-          {allMapOptions.map((opt) => (
-            <button
-              key={opt.key}
-              type="button"
-              className={opt.key === activeMapKey ? 'active' : 'ghost'}
-              onClick={() => onSelectMapKey(opt.key)}
-              style={{ justifyContent: 'space-between', textAlign: 'left', fontSize: 12 }}
-            >
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{opt.label}</span>
-              <span className="pill pill-unreviewed" style={{ fontSize: 9.5, padding: '2px 6px' }}>
-                {opt.kindBadge}
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
+      <SceneMapSwitcher
+        allMapOptions={allMapOptions}
+        activeMapKey={activeMapKey}
+        onSelectMapKey={onSelectMapKey}
+      />
+
+      {onSelectReviewAlert && (
+        <SceneReviewQueueStrip
+          alerts={reviewAlerts}
+          activeMapKey={activeMapKey}
+          selectedAlertUid={
+            selectedLevelNote
+              ? `level_note:${selectedLevelNote.id}`
+              : selectedPin
+                ? `pin:${selectedPin.id}`
+                : selectedObject
+                  ? `entity:${sceneDoc?.id || fileRel}::${selectedObject.kind}::${selectedObject.id}`
+                  : null
+          }
+          onSelectAlert={onSelectReviewAlert}
+        />
+      )}
 
       {/* Objects Outliner */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1, minHeight: 0, borderTop: '1px solid var(--border-subtle)', paddingTop: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
-          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>
+          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
             Objects ({filteredObjects.length})
           </span>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
             <button
               type="button"
               className={groupByKind ? 'active' : 'ghost'}
               data-testid="scene3d-toggle-group"
               onClick={() => setGroupByKind((v) => !v)}
               title="Group outliner items by group or object kind"
-              style={{ fontSize: 10, padding: '1px 6px' }}
+              style={{ fontSize: 10, padding: '1px 6px', whiteSpace: 'nowrap' }}
             >
               {groupByKind ? 'Grouped' : 'Flat'}
             </button>
-            <button type="button" className="ghost" style={{ fontSize: 10.5, padding: '2px 5px' }} onClick={clearSelection}>
+            <button
+              type="button"
+              className="ghost"
+              style={{ fontSize: 10.5, padding: '2px 5px', whiteSpace: 'nowrap' }}
+              onClick={() => {
+                clearSelection();
+                onClearLevelNote?.();
+              }}
+            >
               Scene Notes
             </button>
           </div>
         </div>
+        {flaggedObjectStatusById.size > 0 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <button
+              type="button"
+              className={flaggedOnly ? 'active' : 'ghost'}
+              data-testid="scene3d-filter-flagged"
+              onClick={() => setFlaggedOnly((v) => !v)}
+              title="Show only objects with review verdicts or notes"
+              style={{ fontSize: 10.5, padding: '2px 7px', whiteSpace: 'nowrap' }}
+            >
+              Review ({flaggedObjectStatusById.size})
+            </button>
+          </div>
+        )}
         <input
           type="search"
           value={search}
@@ -2278,7 +2360,9 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
             const renderRow = (obj: SceneObject) => {
               const isSel = selectedIdSet.has(obj.id);
               const revKey = `${sceneDoc?.id || fileRel}::${obj.kind}::${obj.id}`;
-              const rev = ledgerApi.ledger.level_entity_reviews?.[revKey];
+              const rev =
+                ledgerApi.ledger.level_entity_reviews?.[revKey] ||
+                ledgerApi.ledger.level_entity_reviews?.[`${sceneDoc?.id || fileRel}::${obj.id}`];
               return (
                 <button
                   key={obj.id}
@@ -2375,6 +2459,8 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
             }
             return groupedOutliner.map((grp) => {
               const collapsed = collapsedKinds.has(grp.key);
+              const grpHasReReview = grp.items.some((it) => flaggedObjectStatusById.get(it.id) === 're-review');
+              const grpHasOpen = !grpHasReReview && grp.items.some((it) => flaggedObjectStatusById.has(it.id));
               return (
                 <div key={grp.key} style={{ display: 'flex', flexDirection: 'column', gap: 1, marginBottom: 4 }}>
                   <button
@@ -2403,7 +2489,20 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
                       <span>{collapsed ? '▸' : '▾'}</span>
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{grp.label}</span>
                     </span>
-                    <span className="mono">{grp.items.length}</span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                      {(grpHasReReview || grpHasOpen) && (
+                        <span
+                          title={grpHasReReview ? 'Contains item ready to verify' : 'Contains flagged item'}
+                          style={{
+                            width: 6,
+                            height: 6,
+                            borderRadius: '50%',
+                            background: grpHasReReview ? 'var(--accent-cyan)' : 'var(--status-edit)',
+                          }}
+                        />
+                      )}
+                      <span className="mono">{grp.items.length}</span>
+                    </span>
                   </button>
                   {!collapsed && grp.items.map(renderRow)}
                 </div>
@@ -2435,8 +2534,17 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {pin.note || `${pin.category} (${pin.x}, ${pin.y}, ${pin.z ?? 0})`}
                 </span>
-                <span className={`pill ${pin.status === 'open' ? 'pill-edit' : 'pill-approved'}`} style={{ fontSize: 9 }}>
-                  {pin.status}
+                <span
+                  className={`pill ${
+                    pin.status === 'open'
+                      ? pin.agent_fix?.summary
+                        ? 'pill-re-review'
+                        : 'pill-edit'
+                      : 'pill-approved'
+                  }`}
+                  style={{ fontSize: 9 }}
+                >
+                  {pin.status === 'open' && pin.agent_fix?.summary ? 'verify' : pin.status}
                 </span>
               </button>
             ))}
@@ -2957,14 +3065,31 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
 
   const rightPane = (() => {
     if (selectedPin) {
+      const pinHasFix = selectedPin.status === 'open' && Boolean(selectedPin.agent_fix?.summary);
       return (
         <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <strong style={{ fontSize: 13 }}>3D Spatial Pin</strong>
-            <span className={`pill ${selectedPin.status === 'open' ? 'pill-edit' : 'pill-approved'}`}>
-              {selectedPin.status}
+            <span
+              className={`pill ${
+                selectedPin.status === 'open'
+                  ? pinHasFix
+                    ? 'pill-re-review'
+                    : 'pill-edit'
+                  : 'pill-approved'
+              }`}
+            >
+              {pinHasFix ? 're-review' : selectedPin.status}
             </span>
           </div>
+          {pinHasFix && (
+            <AgentFixBanner
+              status="re-review"
+              agentFix={selectedPin.agent_fix}
+              onApprove={() => void ledgerApi.saveLevelPin({ ...selectedPin, status: 'resolved' })}
+              onReopen={() => void ledgerApi.saveLevelPin({ ...selectedPin, status: 'open', agent_fix: undefined })}
+            />
+          )}
           <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
             World ({selectedPin.x}, {selectedPin.y}, {selectedPin.z ?? 0})
           </div>
@@ -3059,8 +3184,18 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
           selectedObject.layer ||
           selectedObject.components?.length
       );
+      const hasActiveVerdict =
+        rev.status === 're-review' ||
+        rev.status === 'edit' ||
+        rev.status === 'redo' ||
+        Boolean(rev.agent_fix?.summary) ||
+        Boolean(rev.note?.trim());
       const verdictSection = (
-        <Disclosure title="Review Verdict & Notes for Agent" defaultOpen={!sceneDoc.editable}>
+        <Disclosure
+          key={`verdict-${selectedObject.id}-${hasActiveVerdict ? 'open' : 'closed'}`}
+          title="Review Verdict & Notes for Agent"
+          defaultOpen={!sceneDoc.editable || hasActiveVerdict}
+        >
           <VerdictPanel
             title={selectedObject.label}
             subtitle={isUnityMirror ? 'Agent handoff note (includes Unity hierarchy & XYZ)' : 'Optional agent handoff note'}
@@ -3069,6 +3204,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
             status={rev.status}
             tags={rev.tags}
             note={rev.note}
+            agentFix={rev.agent_fix}
             onChange={(patch) => void ledgerApi.setLevelEntityVerdict({ key: revKey, ...patch })}
           />
         </Disclosure>
@@ -3169,6 +3305,17 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
           />
           {sceneDoc.editable && verdictSection}
         </div>
+      );
+    }
+
+    if (selectedLevelNote) {
+      return (
+        <SceneLevelNoteInspector
+          note={selectedLevelNote}
+          sceneLabel={sceneDoc?.name || fileRel}
+          ledgerApi={ledgerApi}
+          onClose={() => onClearLevelNote?.()}
+        />
       );
     }
 

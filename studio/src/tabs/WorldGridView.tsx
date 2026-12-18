@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AgentFixBanner } from '../design/AgentFixBanner.tsx';
 import { CanvasStage, type StageBackdrop } from '../design/CanvasStage.tsx';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { DebouncedLedgerTextarea } from '../design/DebouncedLedgerTextarea.tsx';
@@ -20,7 +21,14 @@ import {
   type UndoState,
   undoStep,
 } from '../shared/sceneModel.ts';
-import type { LevelPin, ReviewStatus } from '../shared/types.ts';
+import type { GeneralFeedbackNote, LevelPin, ReviewStatus } from '../shared/types.ts';
+import {
+  SceneLevelNoteInspector,
+  SceneMapSwitcher,
+  SceneReviewQueueStrip,
+  type SceneMapOption,
+  type SceneReviewAlert,
+} from './SceneReviewControls.tsx';
 import {
   deleteWorldGridEntity,
   duplicateWorldGridEntity,
@@ -36,7 +44,7 @@ export interface WorldGridViewProps {
   fileRel: string;
   initialRawDoc: unknown;
   codecKind?: string;
-  allMapOptions: Array<{ key: string; label: string; kindBadge: string }>;
+  allMapOptions: SceneMapOption[];
   activeMapKey: string;
   onSelectMapKey: (key: string) => void;
   onSavedRawDoc: (fileRel: string, nextRawDoc: unknown) => void;
@@ -45,6 +53,11 @@ export interface WorldGridViewProps {
   jumpDefaults?: { peakPx: number; spanPx: number };
   onCopySetupPrompt: () => void;
   copiedPrompt: boolean;
+  navigationTarget?: { target: string; nonce: number } | null;
+  reviewAlerts?: SceneReviewAlert[];
+  onSelectReviewAlert?: (alert: SceneReviewAlert) => void;
+  selectedLevelNote?: GeneralFeedbackNote | null;
+  onClearLevelNote?: () => void;
 }
 
 type GridSelection =
@@ -105,6 +118,11 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
   jumpDefaults,
   onCopySetupPrompt,
   copiedPrompt,
+  navigationTarget,
+  reviewAlerts = [],
+  onSelectReviewAlert,
+  selectedLevelNote = null,
+  onClearLevelNote,
 }) => {
   const [undo, setUndo] = useState<UndoState<unknown>>(() => createUndoState(initialRawDoc));
   const [savedSnapshot, setSavedSnapshot] = useState<unknown>(initialRawDoc);
@@ -157,6 +175,35 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
     () => (map ? (ledgerApi.ledger.level_pins || []).filter((p) => p.level === map.id) : []),
     [ledgerApi.ledger.level_pins, map]
   );
+
+  const lastHandledNavRef = useRef<number>(0);
+  useEffect(() => {
+    if (!navigationTarget || !navigationTarget.target || navigationTarget.nonce === lastHandledNavRef.current || !map) return;
+    const raw = navigationTarget.target.trim();
+    if (!raw) return;
+    if (raw.startsWith('pin::')) {
+      const pinId = raw.slice('pin::'.length);
+      const pinMatch = mapPins.find((p) => p.id === pinId);
+      if (pinMatch) {
+        lastHandledNavRef.current = navigationTarget.nonce;
+        setSelected({ kind: 'pin', pin: pinMatch });
+      }
+      return;
+    }
+    const parts = raw.split('::');
+    const entityId = parts.length >= 2 ? parts[parts.length - 1] : raw;
+    const entMatch = map.entities.find((e) => e.id === entityId || e.id === raw);
+    if (entMatch) {
+      lastHandledNavRef.current = navigationTarget.nonce;
+      setSelected({ kind: 'entity', id: entMatch.id });
+    }
+  }, [navigationTarget, map, mapPins]);
+
+  useEffect(() => {
+    if (selectedLevelNote) {
+      setSelected(null);
+    }
+  }, [selectedLevelNote]);
 
   const selectedEntity = useMemo<WorldGridEntity | null>(
     () => (selected?.kind === 'entity' && map ? map.entities.find((e) => e.id === selected.id) || null : null),
@@ -570,27 +617,28 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
 
   const leftPane = (
     <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div>
-        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
-          Scenes &amp; Maps ({allMapOptions.length})
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          {allMapOptions.map((opt) => (
-            <button
-              key={opt.key}
-              type="button"
-              className={opt.key === activeMapKey ? 'active' : 'ghost'}
-              onClick={() => onSelectMapKey(opt.key)}
-              style={{ justifyContent: 'space-between', textAlign: 'left', fontSize: 12 }}
-            >
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{opt.label}</span>
-              <span className="pill pill-unreviewed" style={{ fontSize: 9.5, padding: '2px 6px' }}>
-                {opt.kindBadge}
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
+      <SceneMapSwitcher
+        allMapOptions={allMapOptions}
+        activeMapKey={activeMapKey}
+        onSelectMapKey={onSelectMapKey}
+      />
+
+      {onSelectReviewAlert && (
+        <SceneReviewQueueStrip
+          alerts={reviewAlerts}
+          activeMapKey={activeMapKey}
+          selectedAlertUid={
+            selectedLevelNote
+              ? `level_note:${selectedLevelNote.id}`
+              : selected?.kind === 'pin'
+                ? `pin:${selected.pin.id}`
+                : selectedEntity
+                  ? `entity:${map.id}::${selectedEntity.kind}::${selectedEntity.id}`
+                  : null
+          }
+          onSelectAlert={onSelectReviewAlert}
+        />
+      )}
 
       {/* Legend */}
       {map.legend.length > 0 && (
@@ -629,23 +677,33 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
           {map.entities.map((ent) => {
             const isSel = selected?.kind === 'entity' && selected.id === ent.id;
+            const rev = ledgerApi.ledger.level_entity_reviews?.[`${map.id}::${ent.kind}::${ent.id}`];
             return (
               <button
                 key={ent.id}
                 type="button"
                 data-testid={`scene-outliner-${ent.id}`}
                 className={isSel ? 'active' : 'ghost'}
-                onClick={() => setSelected({ kind: 'entity', id: ent.id })}
+                onClick={() => {
+                  onClearLevelNote?.();
+                  setSelected({ kind: 'entity', id: ent.id });
+                }}
                 onContextMenu={(e) => openEntityContextMenu(e, ent)}
-                style={{ justifyContent: 'space-between', fontSize: 11.5 }}
+                style={{ justifyContent: 'space-between', fontSize: 11.5, gap: 4 }}
               >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: ent.color }} />
-                  {ent.label}
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, overflow: 'hidden', minWidth: 0 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: ent.color, flexShrink: 0 }} />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ent.label}</span>
                 </span>
-                <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-                  ({Math.round(ent.col)},{Math.round(ent.row)})
-                </span>
+                {rev && (rev.status !== 'unreviewed' || rev.note.trim()) ? (
+                  <span className={`pill pill-${rev.status}`} style={{ fontSize: 9, padding: '0 4px', flexShrink: 0 }}>
+                    {rev.status}
+                  </span>
+                ) : (
+                  <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)', flexShrink: 0 }}>
+                    ({Math.round(ent.col)},{Math.round(ent.row)})
+                  </span>
+                )}
               </button>
             );
           })}
@@ -670,7 +728,17 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {pin.note || `${pin.category} @ ${pin.room_id}`}
               </span>
-              <span className={`pill ${pin.status === 'open' ? 'pill-edit' : 'pill-approved'}`}>{pin.status}</span>
+              <span
+                className={`pill ${
+                  pin.status === 'open'
+                    ? pin.agent_fix?.summary
+                      ? 'pill-re-review'
+                      : 'pill-edit'
+                    : 'pill-approved'
+                }`}
+              >
+                {pin.status === 'open' && pin.agent_fix?.summary ? 'verify' : pin.status}
+              </span>
             </button>
           ))}
         </div>
@@ -1162,8 +1230,26 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
         <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <strong style={{ fontSize: 13 }}>Spatial Pin — {pin.room_id}</strong>
-            <span className={`pill ${pin.status === 'open' ? 'pill-edit' : 'pill-approved'}`}>{pin.status}</span>
+            <span
+              className={`pill ${
+                pin.status === 'open'
+                  ? pin.agent_fix?.summary
+                    ? 'pill-re-review'
+                    : 'pill-edit'
+                  : 'pill-approved'
+              }`}
+            >
+              {pin.status === 'open' && pin.agent_fix?.summary ? 're-review' : pin.status}
+            </span>
           </div>
+          {pin.status === 'open' && Boolean(pin.agent_fix?.summary) && (
+            <AgentFixBanner
+              status="re-review"
+              agentFix={pin.agent_fix}
+              onApprove={() => void ledgerApi.saveLevelPin({ ...pin, status: 'resolved' })}
+              onReopen={() => void ledgerApi.saveLevelPin({ ...pin, status: 'open', agent_fix: undefined })}
+            />
+          )}
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5 }}>
             Category
             <select
@@ -1241,7 +1327,17 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
             onDuplicate={() => handleDuplicateEntity(selectedEntity)}
             onDelete={() => handleDeleteEntity(selectedEntity)}
           />
-          <Disclosure title="Review Verdict & Notes for Agent">
+          <Disclosure
+            key={`verdict-${selectedEntity.id}-${rev.status === 're-review' || rev.status === 'edit' || rev.status === 'redo' || Boolean(rev.agent_fix?.summary) || Boolean(rev.note?.trim()) ? 'open' : 'closed'}`}
+            title="Review Verdict & Notes for Agent"
+            defaultOpen={
+              rev.status === 're-review' ||
+              rev.status === 'edit' ||
+              rev.status === 'redo' ||
+              Boolean(rev.agent_fix?.summary) ||
+              Boolean(rev.note?.trim())
+            }
+          >
             <VerdictPanel
               title={`${selectedEntity.label} (${selectedEntity.kind})`}
               subtitle={`Grid (${Math.round(selectedEntity.col)}, ${Math.round(selectedEntity.row)}) · ${map.fileRel}`}
@@ -1250,6 +1346,7 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
               status={rev.status}
               tags={rev.tags}
               note={rev.note}
+              agentFix={rev.agent_fix}
               onChange={(patch) => void ledgerApi.setLevelEntityVerdict({ key, ...patch })}
             />
           </Disclosure>
@@ -1275,6 +1372,17 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
           tags={rev.tags}
           note={rev.note}
           onChange={(patch) => void ledgerApi.setLevelEntityVerdict({ key, ...patch })}
+        />
+      );
+    }
+
+    if (selectedLevelNote) {
+      return (
+        <SceneLevelNoteInspector
+          note={selectedLevelNote}
+          sceneLabel={map.name}
+          ledgerApi={ledgerApi}
+          onClose={() => onClearLevelNote?.()}
         />
       );
     }
