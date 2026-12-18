@@ -930,3 +930,44 @@ button.option-filmstrip-btn[data-selected='true'] {
     transition: none;
   }
 }
+
+/* Studio Feedback Modal Category Toggle Pills */
+button.feedback-cat-btn {
+  justify-content: center;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-tint);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+button.feedback-cat-btn:hover:not(:disabled) {
+  background: var(--surface-tint-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+button.feedback-cat-btn[data-active='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+button.feedback-cat-btn[data-active='true']:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+}
+
+.feedback-diag-card {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-tint);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

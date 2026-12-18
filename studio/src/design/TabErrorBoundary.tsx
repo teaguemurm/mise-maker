@@ -1,11 +1,13 @@
 import React from 'react';
 import { copyToClipboard } from '../shared/clipboard.ts';
+import type { FeedbackCrashContext } from '../shared/feedback.ts';
 
 export interface TabErrorBoundaryProps {
   resetKey: string;
   tabLabel: string;
   onFallback?: () => void;
   fallbackLabel?: string;
+  onReportBug?: (crash: FeedbackCrashContext) => void;
   children: React.ReactNode;
 }
 
@@ -123,6 +125,21 @@ export class TabErrorBoundary extends React.Component<TabErrorBoundaryProps, Tab
             >
               {copied ? 'Error copied' : 'Copy Error'}
             </button>
+            {this.props.onReportBug && (
+              <button
+                type="button"
+                data-testid="tab-error-report-btn"
+                onClick={() =>
+                  this.props.onReportBug?.({
+                    tabLabel: this.props.tabLabel,
+                    message: error.message || String(error),
+                    stack: error.stack,
+                  })
+                }
+              >
+                Report Studio Bug
+              </button>
+            )}
             {this.props.onFallback && (
               <button type="button" className="ghost" onClick={this.props.onFallback}>
                 {this.props.fallbackLabel || 'Open Home'}

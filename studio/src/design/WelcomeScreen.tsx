@@ -18,6 +18,7 @@ export interface WelcomeScreenProps {
   onStartGuidedDemo: (project: ProjectSummary) => Promise<void>;
   onRequestRemoveProject: (project: ProjectSummary) => void;
   onRequestResetDemo?: (project: ProjectSummary) => void;
+  onOpenFeedback?: () => void;
 }
 
 function formatStackBadge(stack?: NewGameEngine): string | null {
@@ -40,6 +41,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   onStartGuidedDemo,
   onRequestRemoveProject,
   onRequestResetDemo,
+  onOpenFeedback,
 }) => {
   const userProjects = projectsApi.projects.filter((p) => !p.isExample);
   const bundledDemos = projectsApi.projects.filter((p) => p.isExample);
@@ -132,6 +134,22 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+              {onOpenFeedback && (
+                <button
+                  type="button"
+                  data-testid="welcome-feedback-btn"
+                  className="ghost"
+                  onClick={onOpenFeedback}
+                  title="Send Mise Maker feedback or report a Studio bug"
+                  style={{
+                    fontSize: 12,
+                    padding: '6px 12px',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  Feedback
+                </button>
+              )}
               <button
                 type="button"
                 data-testid="welcome-reopen-setup-btn"

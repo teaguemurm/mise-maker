@@ -41,11 +41,14 @@ import {
   resolveGitCommitRef,
 } from './changes.ts';
 import { runAllowlistedCommand } from './commands.ts';
+import { MISE_MAKER_VERSION } from '../src/shared/capabilities.ts';
+import type { StudioDiagnosticsSnapshot } from '../src/shared/feedback.ts';
 import {
   DEFAULT_CAPTURE_CONFIG,
   getApiPort,
   loadStudioContextForDir,
   type ResolvedStudioContext,
+  TOOL_ROOT,
   tryLoadStudioContext,
   updateAssetsIgnoreAtomic,
   updateCaptureConfigAtomic,
@@ -1039,6 +1042,49 @@ const server = http.createServer(async (req, res) => {
         ...(Number.isInteger(rawRunnerPid) && rawRunnerPid > 0 ? { runnerPid: rawRunnerPid } : {}),
         ...(Number.isInteger(rawUiPort) && rawUiPort > 0 ? { uiPort: rawUiPort } : {}),
       });
+    }
+    if (method === 'GET' && pathname === '/api/diagnostics') {
+      const mcpStats = mcpServer.getConnectionStats(`http://127.0.0.1:${apiPort}/mcp`);
+      const gameStatus = gameProc ? gameProc.getStatus(Number.MAX_SAFE_INTEGER) : null;
+      let project: StudioDiagnosticsSnapshot['project'] = { active: false };
+      if (ctx) {
+        const examplesDir = path.join(TOOL_ROOT, 'examples');
+        const examplesRoot = fs.existsSync(examplesDir) ? canonicalPath(examplesDir) : null;
+        const gameCanon = canonicalPath(ctx.gameDir);
+        const isDemo = Boolean(
+          examplesRoot && (gameCanon === examplesRoot || gameCanon.startsWith(examplesRoot + path.sep))
+        );
+        const customTabsCount = await listCustomTabs(ctx)
+          .then((r) => r.tabs.length)
+          .catch(() => 0);
+        project = {
+          active: true,
+          isDemo,
+          demoId: isDemo ? ctx.config.project : null,
+          stack: ctx.config.demo?.stack ?? ctx.config.engine ?? null,
+          tabsCount: Array.isArray(ctx.config.tabs) ? ctx.config.tabs.length : 0,
+          customTabsCount,
+        };
+      }
+      const snapshot: StudioDiagnosticsSnapshot = {
+        version: MISE_MAKER_VERSION,
+        nodeVersion: process.version,
+        platform: os.platform(),
+        release: os.release(),
+        arch: os.arch(),
+        project,
+        mcp: {
+          connected: Boolean(mcpStats.connected),
+          activeSessions: mcpStats.activeSessions ?? 0,
+          totalRequests: mcpStats.totalRequests ?? 0,
+          lastTransport: mcpStats.lastClient?.transport ?? null,
+        },
+        gameProcess: {
+          state: gameStatus?.state ?? 'stopped',
+          recentErrorCount: gameStatus?.errorCount ?? 0,
+        },
+      };
+      return sendJson(res, 200, snapshot);
     }
     if (method === 'POST' && pathname === '/api/system/shutdown') {
       sendJson(res, 200, { ok: true, shuttingDown: true });

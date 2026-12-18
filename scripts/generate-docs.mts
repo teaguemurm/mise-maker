@@ -381,7 +381,13 @@ const ROUTE_GROUP_ORDER = [
 ] as const;
 
 function classifyRouteGroup(routePath: string): (typeof ROUTE_GROUP_ORDER)[number] {
-  if (routePath === '/mcp' || routePath.startsWith('/api/mcp') || routePath === '/api/health' || routePath === '/api/capabilities') {
+  if (
+    routePath === '/mcp' ||
+    routePath.startsWith('/api/mcp') ||
+    routePath === '/api/health' ||
+    routePath === '/api/diagnostics' ||
+    routePath === '/api/capabilities'
+  ) {
     return 'Health, Capabilities & MCP';
   }
   if (routePath.startsWith('/api/system')) return 'System & Toolchains';

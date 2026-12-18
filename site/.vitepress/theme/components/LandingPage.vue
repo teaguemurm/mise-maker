@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { withBase } from 'vitepress';
+import { buildSiteFeedbackUrl } from '../../feedback';
 import MiseMascot, { type MiseMood } from './MiseMascot.vue';
 import MiseWordmark from './MiseWordmark.vue';
+
+const LANDING_FEEDBACK_URL = buildSiteFeedbackUrl('/');
 
 const CLONE_URL = 'https://github.com/teaguemurm/mise-maker.git';
 const SETUP_CMD = 'cd mise-maker && npm run setup && npm start';
@@ -705,6 +708,14 @@ const demos = [
             class="lp-btn lp-btn-secondary"
           >
             Star on GitHub
+          </a>
+          <a
+            :href="LANDING_FEEDBACK_URL"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="lp-inline-link"
+          >
+            Send Feedback ↗
           </a>
           <a href="#quickstart-cmd" class="lp-inline-link">Get Quickstart ↑</a>
         </div>

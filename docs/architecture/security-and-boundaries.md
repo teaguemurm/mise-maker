@@ -54,3 +54,10 @@ Neither the browser UI (`POST /api/actions/run`) nor MCP (`run_studio_action`) c
 
 - **Non-Destructive Existing-Project Attachment (`agentDocs.ts`, `projects.ts`):** Attaching an existing game repo never overwrites existing `CLAUDE.md` or `AGENTS.md` files; it writes Mise Maker guidance into `docs/MISE_MAKER.md` and only appends guarded `<!-- mise-maker:start -->` blocks when opted in.
 - **Human Quality Gate (`ledger.ts`, `mcpServer.ts`):** Agents can move open review items to `re-review` with `agent_fix` evidence, but **only human UI actions can write `approved`**. Modified approved assets automatically revert to `re-review` via SHA-256 verification.
+
+---
+
+## 6. Redacted Diagnostics & Zero-Telemetry Feedback (`GET /api/diagnostics`)
+
+- **Loopback-Only, Non-CORS Endpoint:** `GET /api/diagnostics` returns only non-sensitive environment metadata (Mise Maker version, OS/arch/Node version, active stack & tab counts, demo slug when inside `examples/`, MCP session count/transport, and game process state/error count). It never returns absolute filesystem paths, usernames, environment variables, or private project names/titles.
+- **Explicit User-Triggered Reporting:** Feedback links (`studio/src/shared/feedback.ts`) open an external pre-filled Google Form or GitHub Issue in a new browser tab strictly on explicit user click—Mise Maker performs zero background telemetry or outbound HTTP calls from the sidecar.

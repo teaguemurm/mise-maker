@@ -12,6 +12,7 @@ import { usePipelineConfig } from './design/usePipelineConfig.ts';
 import { type ProjectsApi, useProjects } from './design/useProjects.ts';
 import { useReviewLedger } from './design/useReviewLedger.ts';
 import type { WizardStep } from './design/WelcomeSetupWizard.tsx';
+import type { FeedbackCrashContext } from './shared/feedback.ts';
 import type {
   CaptureHotkeyConfig,
   CommandResult,
@@ -26,6 +27,9 @@ import { resolveActiveTabs } from './tabs/registry.ts';
 
 const AttachProjectModal = lazy(() =>
   import('./design/AttachProjectModal.tsx').then((m) => ({ default: m.AttachProjectModal }))
+);
+const FeedbackModal = lazy(() =>
+  import('./design/FeedbackModal.tsx').then((m) => ({ default: m.FeedbackModal }))
 );
 const HotkeyHelpModal = lazy(() =>
   import('./design/HotkeyHelpModal.tsx').then((m) => ({ default: m.HotkeyHelpModal }))
@@ -55,6 +59,7 @@ interface StudioWorkspaceProps {
   onOpenAttachProject: () => void;
   onRequestRemoveProject: (project: ProjectSummary) => void;
   onRequestResetDemo: (project: ProjectSummary) => void;
+  onOpenFeedback: (contextLabel: string, crash?: FeedbackCrashContext | null) => void;
   updateCaptureConfig: (patch: Partial<CaptureHotkeyConfig>) => Promise<void>;
   updateTabsConfig: (tabs: string[]) => Promise<void>;
   updateAssetsIgnoreConfig: (patterns: string[]) => Promise<{ assetsTotal?: number; ignoredAssets?: number }>;
@@ -72,6 +77,7 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   onOpenAttachProject,
   onRequestRemoveProject,
   onRequestResetDemo,
+  onOpenFeedback,
   updateCaptureConfig,
   updateTabsConfig,
   updateAssetsIgnoreConfig,
@@ -262,6 +268,7 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         onRequestRemoveProject={onRequestRemoveProject}
         onRequestResetDemo={onRequestResetDemo}
         onOpenHotkeys={() => setHotkeysOpen(true)}
+        onOpenFeedback={(contextLabel) => onOpenFeedback(contextLabel, null)}
         onRunAction={runAction}
         runningAction={runningAction}
         lastToast={lastToast}
@@ -274,6 +281,7 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           tabLabel={activeTab.label}
           fallbackLabel="Open Home"
           onFallback={() => setActiveTabId('home')}
+          onReportBug={(crash) => onOpenFeedback(`Studio · Tab Crash (${crash.tabLabel})`, crash)}
         >
           <Suspense
             fallback={
@@ -366,6 +374,11 @@ export const App: React.FC = () => {
   const [attachInitialPath, setAttachInitialPath] = useState<string | undefined>(undefined);
   const [removeTarget, setRemoveTarget] = useState<ProjectSummary | null>(null);
   const [resetDemoTarget, setResetDemoTarget] = useState<ProjectSummary | null>(null);
+  const [feedbackState, setFeedbackState] = useState<{
+    open: boolean;
+    contextLabel: string;
+    crash: FeedbackCrashContext | null;
+  }>({ open: false, contextLabel: 'Studio', crash: null });
   const [workspaceResetNonce, setWorkspaceResetNonce] = useState(0);
   const [launcherOpen, setLauncherOpenState] = useState<boolean>(readLauncherOpen);
   const setLauncherOpen = useCallback((next: boolean) => {
@@ -692,7 +705,7 @@ export const App: React.FC = () => {
           projectsApi={projectsApi}
           mcpStatusApi={mcpStatusApi}
           onboarding={onboarding}
-          modalOpen={newGameOpen || attachOpen || Boolean(removeTarget) || Boolean(resetDemoTarget)}
+          modalOpen={newGameOpen || attachOpen || Boolean(removeTarget) || Boolean(resetDemoTarget) || feedbackState.open}
           onSwitchProject={handleSwitchProject}
           onReturnToLauncher={() => setLauncherOpen(true)}
           onOpenNewGame={handleOpenNewGame}
@@ -705,6 +718,9 @@ export const App: React.FC = () => {
             onboarding.closeDrawer();
             setResetDemoTarget(p);
           }}
+          onOpenFeedback={(contextLabel, crash = null) =>
+            setFeedbackState({ open: true, contextLabel, crash })
+          }
           updateCaptureConfig={updateCaptureConfig}
           updateTabsConfig={updateTabsConfig}
           updateAssetsIgnoreConfig={updateAssetsIgnoreConfig}
@@ -774,6 +790,9 @@ export const App: React.FC = () => {
             onStartGuidedDemo={handleStartGuidedDemo}
             onRequestRemoveProject={(p) => setRemoveTarget(p)}
             onRequestResetDemo={(p) => setResetDemoTarget(p)}
+            onOpenFeedback={() =>
+              setFeedbackState({ open: true, contextLabel: 'Studio · Welcome Launcher', crash: null })
+            }
           />
         </Suspense>
       )}
@@ -824,6 +843,16 @@ export const App: React.FC = () => {
             onClose={() => setResetDemoTarget(null)}
             projectsApi={projectsApi}
             onReset={handleResetDemo}
+          />
+        </Suspense>
+      )}
+      {feedbackState.open && (
+        <Suspense fallback={null}>
+          <FeedbackModal
+            open={feedbackState.open}
+            contextLabel={feedbackState.contextLabel}
+            crash={feedbackState.crash}
+            onClose={() => setFeedbackState((prev) => ({ ...prev, open: false, crash: null }))}
           />
         </Suspense>
       )}

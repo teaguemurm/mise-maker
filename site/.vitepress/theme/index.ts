@@ -13,12 +13,14 @@ import MiseWordmark from './components/MiseWordmark.vue';
 import MiseMascot from './components/MiseMascot.vue';
 import LandingPage from './components/LandingPage.vue';
 import HandbookQuickStart from './components/HandbookQuickStart.vue';
+import FeedbackBar from './components/FeedbackBar.vue';
 
 export default {
   extends: DefaultTheme,
   Layout() {
     return h(DefaultTheme.Layout, null, {
       'nav-bar-title-before': () => h(MiseWordmark),
+      'doc-footer-before': () => h(FeedbackBar),
     });
   },
   enhanceApp({ app }) {
@@ -26,5 +28,6 @@ export default {
     app.component('MiseMascot', MiseMascot);
     app.component('LandingPage', LandingPage);
     app.component('HandbookQuickStart', HandbookQuickStart);
+    app.component('FeedbackBar', FeedbackBar);
   },
 } satisfies Theme;

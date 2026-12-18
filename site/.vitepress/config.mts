@@ -143,7 +143,8 @@ export default withMermaid(
         text: 'Edit this page on GitHub',
       },
       footer: {
-        message: 'Licensed under Apache-2.0. Your games stay yours.',
+        message:
+          'Licensed under Apache-2.0. Your games stay yours. · <a href="https://docs.google.com/forms/d/e/1FAIpQLSdyEfu8ojGqiY-7Et391Xa8sRSsOhKgO9kxAJIdfEbLzSm9ng/viewform?usp=pp_url&amp;entry.2044351039=Website+%C2%B7+Footer" target="_blank" rel="noopener noreferrer">Send Feedback</a>',
         copyright: 'Mise Maker — Local Game Studio Companion',
       },
     },

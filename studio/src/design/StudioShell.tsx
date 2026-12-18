@@ -54,6 +54,7 @@ export interface StudioShellProps {
   onRequestRemoveProject: (project: ProjectSummary) => void;
   onRequestResetDemo?: (project: ProjectSummary) => void;
   onOpenHotkeys: () => void;
+  onOpenFeedback?: (contextLabel: string) => void;
   onRunAction: (action: string, params?: Record<string, unknown>) => Promise<CommandResult>;
   runningAction: string | null;
   lastToast: CommandResult | null;
@@ -267,6 +268,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   onRequestRemoveProject,
   onRequestResetDemo,
   onOpenHotkeys,
+  onOpenFeedback,
   onRunAction,
   runningAction,
   lastToast,
@@ -913,6 +915,44 @@ export const StudioShell: React.FC<StudioShellProps> = ({
               {!railCollapsed && <span style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--text-secondary)' }}>Shortcuts</span>}
             </span>
           </button>
+          {onOpenFeedback && (
+            <button
+              type="button"
+              data-testid="rail-feedback-btn"
+              onClick={() => onOpenFeedback(`Studio · ${activeTab?.label || activeTabId}`)}
+              title="Send Mise Maker Feedback or Report a Bug"
+              className="ghost"
+              style={{
+                width: railCollapsed ? 34 : '100%',
+                height: 32,
+                padding: railCollapsed ? 0 : '0 9px',
+                justifyContent: railCollapsed ? 'center' : 'space-between',
+                borderRadius: 8,
+                fontSize: 12,
+                fontWeight: 500,
+                color: 'var(--text-muted)',
+              }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                <span style={{ width: 18, display: 'inline-flex', justifyContent: 'center' }}>
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                  </svg>
+                </span>
+                {!railCollapsed && <span style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--text-secondary)' }}>Feedback</span>}
+              </span>
+            </button>
+          )}
           {railCollapsed && (
             <button
               className="ghost"
