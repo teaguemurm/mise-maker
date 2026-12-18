@@ -660,6 +660,8 @@ describe('projects server module', () => {
       const threeAgents = fs.readFileSync(path.join(threeRes.project.gameDir, 'AGENTS.md'), 'utf-8');
       assert.match(threeAgents, /STACK_THREE\.md/);
       assert.match(threeRes.kickoffPrompt, /STACK_THREE\.md/);
+      assert.match(threeRes.kickoffPrompt, /\/api\/bridge\/browser\.js/);
+      assert.match(threeRes.kickoffPrompt, /includeUi: true/);
       assert.match(threeRes.kickoffPrompt, /toDataURL/);
       assert.match(threeRes.kickoffPrompt, /\/api\/captures\/ingest/);
       assert.match(threeRes.kickoffPrompt, /\/api\/scene\/events/);
@@ -743,6 +745,8 @@ describe('projects server module', () => {
         { toolRoot: fakeToolRoot, registryPath: regPath }
       );
       assert.match(attachedThree.integrationPrompt, /STACK_THREE\.md/);
+      assert.match(attachedThree.integrationPrompt, /\/api\/bridge\/browser\.js/);
+      assert.match(attachedThree.integrationPrompt, /includeUi: true/);
       assert.match(attachedThree.integrationPrompt, /toDataURL/);
 
       const inspectedMg = inspectExistingProject(mgDir, { toolRoot: fakeToolRoot });

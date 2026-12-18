@@ -63,7 +63,7 @@ Content-Type: application/json
 }
 ```
 
-Drop this ~40-line helper into any Phaser 3 game (dev-only) and call `attachMiseBridge(game, getMeta)` on boot:
+Drop this helper into any Phaser 3 game (dev-only) and call `attachMiseBridge(game, getMeta)` on boot — it delegates to `/api/bridge/browser.js` so HTML/CSS/SVG HUD overlays are included by default (`includeUi: true`) alongside Phaser's `renderer.snapshot(...)` frame:
 
 ```ts
 import type Phaser from 'phaser';
@@ -86,16 +86,67 @@ export interface MiseSnapshotMeta {
   entities?: Array<{ id: string; kind: string; x: number; y: number; hp?: number }>;
 }
 
-const STUDIO_INGEST_URL = 'http://127.0.0.1:4174/api/captures/ingest';
+interface MiseBrowserBridge {
+  captureAndUpload: (opts: {
+    apiUrl: string;
+    canvas?: HTMLCanvasElement | null;
+    captureBasePng?: () => string | Promise<string>;
+    namePrefix?: string;
+    paused?: boolean;
+    source?: 'hotkey' | 'studio';
+    includeUi?: boolean;
+    getMeta?: () => Record<string, unknown>;
+    showPopup?: boolean;
+  }) => Promise<{ ok: boolean; rel?: string; error?: string }>;
+  fetchCaptureConfig: (apiUrl: string) => Promise<{
+    silentHotkey: string;
+    pauseHotkey: string;
+    includeUi: boolean;
+  }>;
+}
+
+const STUDIO_API = 'http://127.0.0.1:4174';
 
 export function attachMiseBridge(
   game: Phaser.Game,
   getSnapshotMeta: () => MiseSnapshotMeta
 ): () => void {
+  let captureCfg = { silentHotkey: 'Backslash', pauseHotkey: 'F10', includeUi: true };
+  let helperPromise: Promise<MiseBrowserBridge | null> | null = null;
+
+  const loadHelper = (): Promise<MiseBrowserBridge | null> => {
+    if (!helperPromise) {
+      helperPromise = (import(/* @vite-ignore */ `${STUDIO_API}/api/bridge/browser.js`) as Promise<MiseBrowserBridge>).catch(
+        () => {
+          helperPromise = null;
+          return null;
+        }
+      );
+    }
+    return helperPromise;
+  };
+
+  void loadHelper().then(async (helper) => {
+    if (!helper) return;
+    const cfg = await helper.fetchCaptureConfig(STUDIO_API);
+    captureCfg = {
+      silentHotkey: cfg.silentHotkey || 'Backslash',
+      pauseHotkey: cfg.pauseHotkey || 'F10',
+      includeUi: cfg.includeUi !== false,
+    };
+  });
+
+  const snapshotPhaserPng = (): Promise<string> =>
+    new Promise((resolve) => {
+      game.renderer.snapshot((image) => {
+        resolve(image instanceof HTMLImageElement ? image.src : '');
+      });
+    });
+
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.repeat) return;
-    const isSilent = e.code === 'Backslash';
-    const isPauseSnap = e.code === 'F10';
+    const isSilent = e.code === captureCfg.silentHotkey;
+    const isPauseSnap = e.code === captureCfg.pauseHotkey;
     if (!isSilent && !isPauseSnap) return;
     e.preventDefault();
 
@@ -104,8 +155,27 @@ export function attachMiseBridge(
       activeScene.scene.pause();
     }
 
-    game.renderer.snapshot((image) => {
-      if (!(image instanceof HTMLImageElement)) return;
+    void loadHelper().then(async (helper) => {
+      if (helper) {
+        await helper.captureAndUpload({
+          apiUrl: STUDIO_API,
+          canvas: game.canvas,
+          captureBasePng: snapshotPhaserPng,
+          namePrefix: 'playtest',
+          paused: isPauseSnap,
+          source: 'hotkey',
+          includeUi: captureCfg.includeUi,
+          getMeta: () => ({
+            viewport: { width: game.scale.width, height: game.scale.height },
+            ...getSnapshotMeta(),
+          }),
+          showPopup: true,
+        });
+        return;
+      }
+      // Offline / fallback path if browser.js cannot be loaded
+      const pngBase64 = await snapshotPhaserPng();
+      if (!pngBase64) return;
       const meta = {
         captured_at: new Date().toISOString(),
         source: 'hotkey' as const,
@@ -113,17 +183,11 @@ export function attachMiseBridge(
         viewport: { width: game.scale.width, height: game.scale.height },
         ...getSnapshotMeta(),
       };
-      void fetch(STUDIO_INGEST_URL, {
+      void fetch(`${STUDIO_API}/api/captures/ingest`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          pngBase64: image.src,
-          namePrefix: 'playtest',
-          meta,
-        }),
-      }).catch(() => {
-        // Mise Maker sidecar not running — ignore silently
-      });
+        body: JSON.stringify({ pngBase64, namePrefix: 'playtest', meta }),
+      }).catch(() => {});
     });
   };
 
@@ -132,7 +196,7 @@ export function attachMiseBridge(
 }
 ```
 
-> **Tip:** Make sure `preserveDrawingBuffer` isn't needed—`game.renderer.snapshot(...)` captures the WebGL/Canvas frame cleanly inside Phaser's render loop!
+> **Tip:** Passing `captureBasePng: snapshotPhaserPng` to `/api/bridge/browser.js` captures the Phaser WebGL/Canvas frame cleanly without `preserveDrawingBuffer: true` *and* composites all visible HTML/CSS/SVG HUD overlays on top by default (`includeUi: true`)!
 
 ### Forwarding Browser Runtime & Asset Errors to Mise Maker
 Web games can also forward `window` `error` / `unhandledrejection` and Phaser `loaderror` events to:

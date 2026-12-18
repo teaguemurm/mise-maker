@@ -1571,7 +1571,7 @@ export function attachMiseBridge(opts: {
   apiUrl?: string;
   canvas?: HTMLCanvasElement | null;
   renderFrame?: () => void;
-  capturePng: () => string;
+  capturePng: () => string | Promise<string>;
   getMeta: () => Record<string, unknown>;
   getLiveState?: () => Record<string, unknown>;
   onSceneEvent?: (ev: MiseSceneEvent) => void;
@@ -1583,7 +1583,10 @@ export function attachMiseBridge(opts: {
   const loadHelper = (): Promise<MiseBrowserBridgeModule | null> => {
     if (!helperPromise) {
       helperPromise = (import(/* @vite-ignore */ \`\${API}/api/bridge/browser.js\`) as Promise<MiseBrowserBridgeModule>).catch(
-        () => null
+        () => {
+          helperPromise = null;
+          return null;
+        }
       );
     }
     return helperPromise;
@@ -1625,7 +1628,8 @@ export function attachMiseBridge(opts: {
       });
       return;
     }
-    const pngBase64 = opts.capturePng();
+    const pngBase64 = await opts.capturePng();
+    if (!pngBase64) return;
     await fetch(\`\${API}/api/captures/ingest\`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1842,7 +1846,14 @@ attachMiseBridge({
   project: ${safeJsSlug},
   engine: 'phaser',
   canvas: game.canvas,
-  capturePng: () => game.canvas.toDataURL('image/png'),
+  capturePng: () =>
+    new Promise((resolve) => {
+      if (game.renderer && typeof game.renderer.snapshot === 'function') {
+        game.renderer.snapshot((img) => resolve(img instanceof HTMLImageElement ? img.src : ''));
+      } else {
+        resolve(game.canvas ? game.canvas.toDataURL('image/png') : '');
+      }
+    }),
   getMeta: () => ({ level_id: 'starter', camera: { x: 480, y: 270, zoom: 1 }, viewport: { width: 960, height: 540 } }),
   getLiveState: () => ({ level_id: 'starter', paused: false, show_gizmos: false, god_mode: false, capabilities: [] }),
 });

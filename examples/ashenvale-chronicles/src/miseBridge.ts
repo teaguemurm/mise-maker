@@ -44,7 +44,8 @@ const API = 'http://127.0.0.1:4174';
 export function attachMiseBridge(opts: {
   project: string;
   engine: 'three' | 'phaser';
-  capturePng: () => string;
+  canvas?: HTMLCanvasElement | null;
+  capturePng: () => string | Promise<string>;
   getMeta: () => Record<string, unknown>;
   getLiveState?: () => Record<string, unknown>;
   getPerfSample?: () => PerfSample;
@@ -55,7 +56,10 @@ export function attachMiseBridge(opts: {
   const loadHelper = (): Promise<MiseBrowserBridgeModule | null> => {
     if (!helperPromise) {
       helperPromise = (import(/* @vite-ignore */ `${API}/api/bridge/browser.js`) as Promise<MiseBrowserBridgeModule>).catch(
-        () => null
+        () => {
+          helperPromise = null;
+          return null;
+        }
       );
     }
     return helperPromise;
@@ -84,6 +88,7 @@ export function attachMiseBridge(opts: {
     if (helper) {
       await helper.captureAndUpload({
         apiUrl: API,
+        canvas: opts.canvas,
         captureBasePng: opts.capturePng,
         namePrefix: overrideOpts?.namePrefix || opts.project,
         project: opts.project,
@@ -95,7 +100,7 @@ export function attachMiseBridge(opts: {
       });
       return;
     }
-    const pngBase64 = opts.capturePng();
+    const pngBase64 = await opts.capturePng();
     if (!pngBase64) return;
     await fetch(`${API}/api/captures/ingest`, {
       method: 'POST',

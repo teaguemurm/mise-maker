@@ -30,7 +30,7 @@ Start lean with JSON data files (zero codec boilerplate) and graduate to a multi
 ## 2. Native Playtest Capture Hotkey (`docs/captures/`)
 
 Read `capture.silentHotkey` (default `Backslash`) and `capture.pauseHotkey` (default `F10`) from `studio.config.json` (or default to `KeyCode::Backslash` / `KeyCode::F10`):
-- Trigger Bevy's built-in `Screenshot::primary_window()` saved to `docs/captures/playtest_<timestamp>.png`.
+- Trigger Bevy's built-in `Screenshot::primary_window()` saved to `docs/captures/playtest_<timestamp>.png` (captures the full window including Bevy UI/HUD by default).
 - Write a companion `docs/captures/playtest_<timestamp>.meta.json` containing `{ captured_at, source: "hotkey", paused_on_capture, level_id, room_id, camera: { x, y, zoom }, viewport: { width, height }, player, entities }`.
 - Mise Maker watches `docs/captures/` via `fs.watch` and pops new frames into the **Captures** tab automatically with screen-to-world coordinate projection.
 

@@ -2650,7 +2650,13 @@ const server = http.createServer(async (req, res) => {
         updatedAt: Date.now(),
       };
       const commands = drainPendingLiveCommands();
-      return sendJson(res, 200, { ok: true, connected: true, commands, snapshot: buildLiveBridgeSnapshot() });
+      return sendJson(res, 200, {
+        ok: true,
+        connected: true,
+        commands,
+        capture: activeCtx.config.capture,
+        snapshot: buildLiveBridgeSnapshot(),
+      });
     }
 
     // Unity 1-Click Non-Destructive Bridge, Tuning Sync, Scene Mirror & Log Stream Scaffolding

@@ -118,8 +118,8 @@ For behavioral architecture, see [Real-Time Sync & Live Engine Bridge](../archit
 | `POST` | `/api/game/setup` | — | [`index.ts#L2250`](../../studio/server/index.ts#L2250) |
 | `POST` | `/api/game/install` | — | [`index.ts#L2256`](../../studio/server/index.ts#L2256) |
 | `POST` | `/api/game/live-state` | `Localhost CORS` | [`index.ts#L2567`](../../studio/server/index.ts#L2567) |
-| `GET` | `/api/bevy/status` | — | [`index.ts#L2680`](../../studio/server/index.ts#L2680) |
-| `POST` | `/api/bevy/rpc` | — | [`index.ts#L2691`](../../studio/server/index.ts#L2691) |
+| `GET` | `/api/bevy/status` | — | [`index.ts#L2686`](../../studio/server/index.ts#L2686) |
+| `POST` | `/api/bevy/rpc` | — | [`index.ts#L2697`](../../studio/server/index.ts#L2697) |
 
 ## World & Scene
 
@@ -227,13 +227,13 @@ For behavioral architecture, see [Real-Time Sync & Live Engine Bridge](../archit
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/unity/open-editor` | — | [`index.ts#L2261`](../../studio/server/index.ts#L2261) |
-| `POST` | `/api/unity/scaffold-bridge` | — | [`index.ts#L2657`](../../studio/server/index.ts#L2657) |
+| `POST` | `/api/unity/scaffold-bridge` | — | [`index.ts#L2663`](../../studio/server/index.ts#L2663) |
 
 ## Studio Actions
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/actions/run` | — | [`index.ts#L2705`](../../studio/server/index.ts#L2705) |
+| `POST` | `/api/actions/run` | — | [`index.ts#L2711`](../../studio/server/index.ts#L2711) |
 
 ## Other
 

@@ -359,6 +359,90 @@ test.describe('Deep-Link Selection, Issue Capture Display & Game-Agnostic UI-Inc
         timeout: 8000,
       });
 
+      // Also verify realistic SPA/Phaser layout: opaque #app wrapper around a cleared WebGL-like canvas
+      // with async captureBasePng + HTML HUD + SVG HUD overlay -> composites BOTH game frame & UI cleanly!
+      const wrappedShot = await gamePage.evaluate(async (apiUrl) => {
+        // Prepare a green PNG simulating Phaser's renderer.snapshot() while live <canvas> is blank/cleared
+        const off = document.createElement('canvas');
+        off.width = 640;
+        off.height = 360;
+        const octx = off.getContext('2d')!;
+        octx.fillStyle = 'rgb(20, 180, 70)';
+        octx.fillRect(0, 0, 640, 360);
+        const snapDataUrl = off.toDataURL('image/png');
+
+        // Replace body with opaque #app wrapper + cleared canvas + HTML HUD + SVG HUD
+        document.body.innerHTML = '';
+        const app = document.createElement('div');
+        app.id = 'app';
+        app.style.cssText = 'position:fixed;inset:0;background:rgb(15,23,42);';
+        const c = document.createElement('canvas');
+        c.id = 'cleared-webgl-canvas';
+        c.width = 640;
+        c.height = 360;
+        c.style.cssText = 'position:fixed;inset:0;width:640px;height:360px;display:block;';
+        const hud = document.createElement('div');
+        hud.style.cssText =
+          'position:fixed;top:12px;left:12px;width:140px;height:44px;background:rgb(235,30,30);z-index:20;';
+        hud.textContent = 'HUD';
+        const svgHud = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svgHud.setAttribute('width', '60');
+        svgHud.setAttribute('height', '40');
+        svgHud.setAttribute('style', 'position:fixed;top:12px;left:180px;z-index:20;');
+        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        rect.setAttribute('x', '0');
+        rect.setAttribute('y', '0');
+        rect.setAttribute('width', '60');
+        rect.setAttribute('height', '40');
+        rect.setAttribute('fill', 'rgb(240, 210, 20)');
+        svgHud.appendChild(rect);
+        app.appendChild(c);
+        app.appendChild(hud);
+        app.appendChild(svgHud);
+        document.body.appendChild(app);
+
+        const mod = await import(`${apiUrl}/api/bridge/browser.js`);
+        return mod.captureAndUpload({
+          apiUrl,
+          canvas: c,
+          captureBasePng: async () => snapDataUrl,
+          namePrefix: 'wrapped_spa_ui',
+          paused: false,
+        });
+      }, E2E_API_URL);
+
+      expect(wrappedShot.ok).toBe(true);
+      expect(wrappedShot.includedUi).toBe(true);
+      const wrappedPixels = await page.evaluate(async (capRel) => {
+        const img = new Image();
+        const url = `/api/files/capture/${capRel.split('/').map(encodeURIComponent).join('/')}`;
+        await new Promise<void>((resolve, reject) => {
+          img.onload = () => resolve();
+          img.onerror = reject;
+          img.src = url;
+        });
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth;
+        c.height = img.naturalHeight;
+        const ctx = c.getContext('2d')!;
+        ctx.drawImage(img, 0, 0);
+        const sx = img.naturalWidth / 640;
+        const sy = img.naturalHeight / 360;
+        return {
+          hudPx: Array.from(ctx.getImageData(Math.round(18 * sx), Math.round(18 * sy), 1, 1).data),
+          svgPx: Array.from(ctx.getImageData(Math.round(200 * sx), Math.round(24 * sy), 1, 1).data),
+          canvasPx: Array.from(ctx.getImageData(Math.round(320 * sx), Math.round(200 * sy), 1, 1).data),
+        };
+      }, wrappedShot.rel);
+      // Red HTML HUD, yellow SVG HUD, AND green captureBasePng canvas (not obscured by #app slate or cleared canvas!)
+      expect(wrappedPixels.hudPx[0]).toBeGreaterThan(180);
+      expect(wrappedPixels.hudPx[1]).toBeLessThan(80);
+      expect(wrappedPixels.svgPx[0]).toBeGreaterThan(180);
+      expect(wrappedPixels.svgPx[1]).toBeGreaterThan(160);
+      expect(wrappedPixels.svgPx[2]).toBeLessThan(80);
+      expect(wrappedPixels.canvasPx[1]).toBeGreaterThan(130);
+      expect(wrappedPixels.canvasPx[0]).toBeLessThan(80);
+
       await gamePage.close();
       watcher.assertClean();
     } finally {

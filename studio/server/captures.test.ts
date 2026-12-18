@@ -411,4 +411,14 @@ test('buildBrowserBridgeScript exposes UI-included capture and Shadow DOM popup 
   assert.ok(js.includes('attachShadow'));
   assert.ok(js.includes('foreignObject'));
   assert.ok(js.includes('window.__miseMakerBridge'));
+  // Ensure opaque canvas ancestors are forced transparent and captureBasePng takes priority
+  assert.ok(js.includes('loadDataUrlImage(baseCanvasPng)'));
+  assert.ok(js.includes('anc = cloneC.parentElement'));
+  assert.ok(js.includes('stripInvalidXmlChars'));
+  assert.ok(js.includes('child instanceof Element'));
+  // Validate generated JS syntax cleanly (strip ESM export syntax for Function parse check)
+  const checkable = js
+    .replace(/\bexport\s+default\s+/g, '')
+    .replace(/\bexport\s+(?=(?:async\s+)?function\b)/g, '');
+  assert.doesNotThrow(() => new Function(checkable));
 });

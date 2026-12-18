@@ -47,13 +47,13 @@ Because browsers cannot write directly to disk, Mise Maker exposes:
 - *(Optional)* `POST http://127.0.0.1:4174/api/perf/ingest` — streams live frame-time telemetry into **Performance** (`PERFORMANCE.md`; pass `project: '<slug>'` so frames stay scoped to your project)
 - *(Optional)* `POST http://127.0.0.1:4174/api/game/logs/ingest` — forwards browser `error`, `unhandledrejection`, and `.glb` load failures into the Studio Console drawer and MCP `game_control({ action: "logs", stream: "browser" })`
 
-Drop this helper into your project (dev-only) and wire it on boot:
+Drop this helper into your project (dev-only) and wire it on boot — it delegates to `/api/bridge/browser.js` so HTML/CSS/SVG HUD overlays are composited over the WebGL canvas by default (`includeUi: true`):
 
 ```ts
 import type * as THREE from 'three';
 
 export interface MiseSceneEvent {
-  type: 'transform' | 'data_saved' | 'live_command';
+  type: 'transform' | 'data_saved' | 'live_command' | 'capture_config';
   file?: string;
   entityId?: string;
   kind?: string;
@@ -63,6 +63,26 @@ export interface MiseSceneEvent {
   props?: Record<string, unknown>;
   method?: string;
   params?: Record<string, unknown>;
+  capture?: { silentHotkey?: string; pauseHotkey?: string; includeUi?: boolean };
+}
+
+interface MiseBrowserBridge {
+  captureAndUpload: (opts: {
+    apiUrl: string;
+    canvas?: HTMLCanvasElement | null;
+    renderFrame?: () => void;
+    namePrefix?: string;
+    paused?: boolean;
+    source?: 'hotkey' | 'studio';
+    includeUi?: boolean;
+    getMeta?: () => Record<string, unknown>;
+    showPopup?: boolean;
+  }) => Promise<{ ok: boolean; rel?: string; error?: string }>;
+  fetchCaptureConfig: (apiUrl: string) => Promise<{
+    silentHotkey: string;
+    pauseHotkey: string;
+    includeUi: boolean;
+  }>;
 }
 
 export interface MiseBridgeOptions {
@@ -80,14 +100,62 @@ export interface MiseBridgeOptions {
 const MISE_API = 'http://127.0.0.1:4174';
 
 export function attachMiseBridge(opts: MiseBridgeOptions): () => void {
-  const sendCapture = async (paused: boolean) => {
+  let captureCfg = { silentHotkey: 'Backslash', pauseHotkey: 'F10', includeUi: true };
+  let helperPromise: Promise<MiseBrowserBridge | null> | null = null;
+
+  const loadHelper = (): Promise<MiseBrowserBridge | null> => {
+    if (!helperPromise) {
+      helperPromise = (import(/* @vite-ignore */ `${MISE_API}/api/bridge/browser.js`) as Promise<MiseBrowserBridge>).catch(
+        () => {
+          helperPromise = null;
+          return null;
+        }
+      );
+    }
+    return helperPromise;
+  };
+
+  const syncCaptureConfig = () => {
+    void loadHelper().then(async (helper) => {
+      if (!helper) return;
+      const cfg = await helper.fetchCaptureConfig(MISE_API);
+      captureCfg = {
+        silentHotkey: cfg.silentHotkey || 'Backslash',
+        pauseHotkey: cfg.pauseHotkey || 'F10',
+        includeUi: cfg.includeUi !== false,
+      };
+    });
+  };
+  syncCaptureConfig();
+
+  const sendCapture = async (
+    paused: boolean,
+    overrideOpts?: { source?: 'hotkey' | 'studio'; namePrefix?: string; includeUi?: boolean }
+  ) => {
     if (paused) opts.onPauseToggle?.(true);
-    // Render immediately before reading canvas so preserveDrawingBuffer is not required
+    const includeUi =
+      typeof overrideOpts?.includeUi === 'boolean' ? overrideOpts.includeUi : captureCfg.includeUi;
+    const helper = await loadHelper();
+    if (helper) {
+      await helper.captureAndUpload({
+        apiUrl: MISE_API,
+        canvas: opts.renderer.domElement,
+        renderFrame: () => opts.renderer.render(opts.scene, opts.camera),
+        namePrefix: overrideOpts?.namePrefix || 'playtest',
+        paused,
+        source: overrideOpts?.source || 'hotkey',
+        includeUi,
+        getMeta: opts.getMeta,
+        showPopup: true,
+      });
+      return;
+    }
+    // Offline fallback if browser.js cannot be loaded
     opts.renderer.render(opts.scene, opts.camera);
     const pngBase64 = opts.renderer.domElement.toDataURL('image/png');
     const meta = {
       captured_at: new Date().toISOString(),
-      source: 'hotkey' as const,
+      source: overrideOpts?.source || ('hotkey' as const),
       paused_on_capture: paused,
       viewport: {
         width: opts.renderer.domElement.clientWidth,
@@ -98,7 +166,7 @@ export function attachMiseBridge(opts: MiseBridgeOptions): () => void {
     await fetch(`${MISE_API}/api/captures/ingest`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pngBase64, namePrefix: 'playtest', meta }),
+      body: JSON.stringify({ pngBase64, namePrefix: overrideOpts?.namePrefix || 'playtest', meta }),
     }).catch(() => {
       // Sidecar not running — ignore silently
     });
@@ -106,12 +174,12 @@ export function attachMiseBridge(opts: MiseBridgeOptions): () => void {
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.repeat) return;
-    if (e.code === 'Backslash') {
+    if (e.code === captureCfg.silentHotkey) {
       e.preventDefault();
-      void sendCapture(false);
-    } else if (e.code === 'F10') {
+      void sendCapture(false, { source: 'hotkey' });
+    } else if (e.code === captureCfg.pauseHotkey) {
       e.preventDefault();
-      void sendCapture(true);
+      void sendCapture(true, { source: 'hotkey' });
     }
   };
   window.addEventListener('keydown', onKeyDown);
@@ -128,15 +196,27 @@ export function attachMiseBridge(opts: MiseBridgeOptions): () => void {
   };
   if (typeof EventSource !== 'undefined') {
     es = new EventSource(`${MISE_API}/api/scene/events`);
-    es.onopen = pushLiveState;
+    es.onopen = () => {
+      pushLiveState();
+      syncCaptureConfig();
+    };
     es.onmessage = (raw) => {
       try {
         const msg = JSON.parse(raw.data) as MiseSceneEvent;
+        if (msg.type === 'capture_config' && msg.capture) {
+          if (typeof msg.capture.silentHotkey === 'string') captureCfg.silentHotkey = msg.capture.silentHotkey;
+          if (typeof msg.capture.pauseHotkey === 'string') captureCfg.pauseHotkey = msg.capture.pauseHotkey;
+          if (typeof msg.capture.includeUi === 'boolean') captureCfg.includeUi = msg.capture.includeUi;
+        }
         if (msg.type === 'transform') opts.onLiveTransform?.(msg);
         if (msg.type === 'data_saved') opts.onDataSaved?.(msg);
         if (msg.type === 'live_command' && msg.method) {
           if (msg.method === 'mise/snap_capture') {
-            void sendCapture(Boolean(msg.params?.pause));
+            void sendCapture(Boolean(msg.params?.pause), {
+              source: 'studio',
+              namePrefix: typeof msg.params?.namePrefix === 'string' ? msg.params.namePrefix : undefined,
+              includeUi: typeof msg.params?.includeUi === 'boolean' ? msg.params.includeUi : undefined,
+            });
           } else {
             opts.onLiveCommand?.(msg.method, msg.params || {});
           }

@@ -25,6 +25,20 @@ function escapeAttr(val) {
     .replace(/>/g, '&gt;');
 }
 
+function stripInvalidXmlChars(val) {
+  return String(val || '').replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uFFFE\\uFFFF]/g, '');
+}
+
+function loadDataUrlImage(dataUrl) {
+  if (!dataUrl) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const im = new Image();
+    im.onload = () => resolve(im);
+    im.onerror = () => resolve(null);
+    im.src = dataUrl;
+  });
+}
+
 function resolveDefaultCanvas(explicitCanvas) {
   if (explicitCanvas && typeof explicitCanvas.toDataURL === 'function') return explicitCanvas;
   const canvases = Array.from(document.querySelectorAll('canvas'));
@@ -72,15 +86,16 @@ function hasVisibleDomUi(primaryCanvas) {
   const skipTags = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'LINK', 'META', 'TEMPLATE']);
   const walk = (node) => {
     for (const child of Array.from(node.children || [])) {
-      if (!(child instanceof HTMLElement)) continue;
-      if (skipTags.has(child.tagName)) continue;
+      if (!(child instanceof Element)) continue;
+      const tag = String(child.tagName || '').toUpperCase();
+      if (skipTags.has(tag)) continue;
       if (child.getAttribute('data-mise-overlay') === 'true') continue;
       if (child === primaryCanvas) continue;
       const st = window.getComputedStyle(child);
       if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity || '1') <= 0) {
         continue;
       }
-      if (child.tagName === 'CANVAS') {
+      if (tag === 'CANVAS') {
         const rect = child.getBoundingClientRect();
         if (rect.width > 0 && rect.height > 0) return true;
         continue;
@@ -192,33 +207,38 @@ export async function captureViewportPng(opts = {}) {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, vw, vh);
 
-  // Paint primary game canvas synchronously (or via base PNG image)
+  // Paint primary game canvas (prefer explicit captureBasePng when provided so WebGL
+  // canvases with preserveDrawingBuffer:false never paint a cleared/blank buffer)
   if (canvas) {
     const rect = canvas.getBoundingClientRect();
     const dx = rect.width > 0 ? rect.left : 0;
     const dy = rect.height > 0 ? rect.top : 0;
     const dw = rect.width > 0 ? rect.width : vw;
     const dh = rect.height > 0 ? rect.height : vh;
-    try {
-      ctx.drawImage(canvas, dx, dy, dw, dh);
-    } catch {
-      if (baseCanvasPng) {
-        const baseImg = await new Promise((resolve, reject) => {
-          const im = new Image();
-          im.onload = () => resolve(im);
-          im.onerror = reject;
-          im.src = baseCanvasPng;
-        }).catch(() => null);
-        if (baseImg) ctx.drawImage(baseImg, dx, dy, dw, dh);
+    let painted = false;
+    if (typeof opts.captureBasePng === 'function' && baseCanvasPng) {
+      const baseImg = await loadDataUrlImage(baseCanvasPng);
+      if (baseImg) {
+        ctx.drawImage(baseImg, dx, dy, dw, dh);
+        painted = true;
+      }
+    }
+    if (!painted) {
+      try {
+        ctx.drawImage(canvas, dx, dy, dw, dh);
+        painted = true;
+      } catch {
+        if (baseCanvasPng) {
+          const baseImg = await loadDataUrlImage(baseCanvasPng);
+          if (baseImg) {
+            ctx.drawImage(baseImg, dx, dy, dw, dh);
+            painted = true;
+          }
+        }
       }
     }
   } else if (baseCanvasPng) {
-    const baseImg = await new Promise((resolve, reject) => {
-      const im = new Image();
-      im.onload = () => resolve(im);
-      im.onerror = reject;
-      im.src = baseCanvasPng;
-    }).catch(() => null);
+    const baseImg = await loadDataUrlImage(baseCanvasPng);
     if (baseImg) ctx.drawImage(baseImg, 0, 0, vw, vh);
   }
 
@@ -233,6 +253,7 @@ export async function captureViewportPng(opts = {}) {
 
   try {
     const liveCanvases = Array.from(document.body.querySelectorAll('canvas'));
+    const liveVideos = Array.from(document.body.querySelectorAll('video'));
     const liveImgs = Array.from(document.body.querySelectorAll('img'));
     const liveInputs = Array.from(document.body.querySelectorAll('input, textarea, select'));
 
@@ -261,7 +282,9 @@ export async function captureViewportPng(opts = {}) {
       }
     }
 
-    // Hide primary canvas in clone (already painted underneath) and snapshot any secondary canvases
+    // Hide primary canvas in clone (already painted underneath), force its ancestor containers
+    // (such as #app / #root / #game) transparent so their page background never paints over
+    // the game canvas, and snapshot any secondary canvases.
     const cloneCanvases = Array.from(bodyClone.querySelectorAll('canvas'));
     for (let i = 0; i < Math.min(liveCanvases.length, cloneCanvases.length); i++) {
       const liveC = liveCanvases[i];
@@ -269,6 +292,15 @@ export async function captureViewportPng(opts = {}) {
       if (liveC === canvas) {
         cloneC.style.setProperty('visibility', 'hidden', 'important');
         cloneC.style.setProperty('opacity', '0', 'important');
+        cloneC.style.setProperty('background', 'transparent', 'important');
+        let anc = cloneC.parentElement;
+        while (anc && anc !== bodyClone) {
+          anc.style.setProperty('background', 'transparent', 'important');
+          anc.style.setProperty('background-color', 'transparent', 'important');
+          anc.style.setProperty('background-image', 'none', 'important');
+          anc.style.setProperty('box-shadow', 'none', 'important');
+          anc = anc.parentElement;
+        }
         continue;
       }
       try {
@@ -286,17 +318,55 @@ export async function captureViewportPng(opts = {}) {
       }
     }
 
-    // Inline visible same-origin <img> tags so SVG foreignObject can render them
+    // Snapshot any visible <video> elements into data-URL <img> elements or hide cleanly
+    const cloneVideos = Array.from(bodyClone.querySelectorAll('video'));
+    for (let i = 0; i < Math.min(liveVideos.length, cloneVideos.length); i++) {
+      const liveV = liveVideos[i];
+      const cloneV = cloneVideos[i];
+      try {
+        if (liveV.videoWidth > 0 && liveV.videoHeight > 0) {
+          const vCanvas = document.createElement('canvas');
+          vCanvas.width = liveV.videoWidth;
+          vCanvas.height = liveV.videoHeight;
+          const vCtx = vCanvas.getContext('2d');
+          if (vCtx) {
+            vCtx.drawImage(liveV, 0, 0);
+            const imgRep = document.createElement('img');
+            imgRep.src = vCanvas.toDataURL('image/png');
+            imgRep.className = cloneV.className;
+            imgRep.setAttribute('style', cloneV.getAttribute('style') || '');
+            const r = liveV.getBoundingClientRect();
+            if (r.width > 0) imgRep.style.width = r.width + 'px';
+            if (r.height > 0) imgRep.style.height = r.height + 'px';
+            cloneV.replaceWith(imgRep);
+            continue;
+          }
+        }
+      } catch {
+        // cross-origin video — hide cleanly
+      }
+      cloneV.style.setProperty('visibility', 'hidden', 'important');
+    }
+
+    // Inline visible same-origin <img> tags so SVG foreignObject can render them without tainting
     const cloneImgs = Array.from(bodyClone.querySelectorAll('img'));
     for (let i = 0; i < Math.min(liveImgs.length, cloneImgs.length); i++) {
       const dataUrl = inlineImageToDataUrl(liveImgs[i]);
       if (dataUrl) {
         cloneImgs[i].setAttribute('src', dataUrl);
+      } else {
+        const rawSrc = cloneImgs[i].getAttribute('src') || '';
+        if (rawSrc && !rawSrc.startsWith('data:')) {
+          cloneImgs[i].removeAttribute('src');
+          cloneImgs[i].style.setProperty('visibility', 'hidden', 'important');
+        }
       }
     }
 
-    // Strip scripts and Mise Maker's own overlay popup
-    for (const el of Array.from(bodyClone.querySelectorAll('script, noscript, template, [data-mise-overlay="true"]'))) {
+    // Strip scripts, embeds, and Mise Maker's own overlay popup
+    for (const el of Array.from(
+      bodyClone.querySelectorAll('script, noscript, template, iframe, object, embed, audio, [data-mise-overlay="true"]')
+    )) {
       el.remove();
     }
     if (bodyClone instanceof HTMLElement) {
@@ -308,13 +378,13 @@ export async function captureViewportPng(opts = {}) {
       bodyClone.style.setProperty('overflow', 'hidden', 'important');
     }
 
-    const cssText = collectDocumentCss().replace(/]]>/g, ']]]]><![CDATA[>');
+    const cssText = stripInvalidXmlChars(collectDocumentCss()).replace(/]]>/g, ']]]]><![CDATA[>');
     const htmlEl = document.documentElement;
     const htmlClass = escapeAttr(htmlEl.className || '');
     const htmlStyle = escapeAttr(htmlEl.getAttribute('style') || '');
     const bodyClass = escapeAttr(document.body.className || '');
     const bodyStyle = escapeAttr(document.body.getAttribute('style') || '');
-    const serializedBody = new XMLSerializer().serializeToString(bodyClone);
+    const serializedBody = stripInvalidXmlChars(new XMLSerializer().serializeToString(bodyClone));
 
     const svgMarkup = [
       '<svg xmlns="http://www.w3.org/2000/svg" width="' + vw + '" height="' + vh + '" viewBox="0 0 ' + vw + ' ' + vh + '">',
@@ -336,8 +406,15 @@ export async function captureViewportPng(opts = {}) {
     ctx.drawImage(overlayImg, 0, 0, vw, vh);
     const mergedPng = composite.toDataURL('image/png');
     return { pngBase64: mergedPng, includedUi: true, fallback: false };
-  } catch {
+  } catch (err) {
     // Graceful fail-safe: return canvas-only PNG so captures never fail
+    try {
+      if (typeof console !== 'undefined' && console.warn) {
+        console.warn('[MiseBridge] UI overlay capture fell back to canvas-only:', err);
+      }
+    } catch {
+      // ignore console errors
+    }
     try {
       return { pngBase64: baseCanvasPng || composite.toDataURL('image/png'), includedUi: false, fallback: true };
     } catch {

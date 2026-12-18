@@ -40,7 +40,7 @@ Mise Maker edits and reviews raw files directly inside `assets/` and `data/`. To
 ## 2. Native Playtest Capture Hotkey (`docs/captures/`)
 
 Listen for `Keys.OemPipe` (`\` silent snap) and `Keys.F10` (pause+snap) on key-press transition:
-1. Render the current frame to a `RenderTarget2D` (or copy the backbuffer into a `Texture2D`) and call `target.SaveAsPng(stream, target.Width, target.Height)` into `docs/captures/playtest_<timestamp>.png`.
+1. Render the **full composed frame (including HUD/UI overlays by default)** to a `RenderTarget2D` (or copy the backbuffer into a `Texture2D`) and call `target.SaveAsPng(stream, target.Width, target.Height)` into `docs/captures/playtest_<timestamp>.png`.
 2. Write a companion `docs/captures/playtest_<timestamp>.meta.json` containing `{ captured_at, source: "hotkey", paused_on_capture, level_id, room_id, camera: { x, y, zoom }, viewport: { width, height }, player, entities }`.
 3. Mise Maker watches `docs/captures/` via `fs.watch` and pops new frames into **Captures** automatically with screen-to-world crop projection.
 

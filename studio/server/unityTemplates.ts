@@ -252,6 +252,14 @@ namespace MiseMaker
             if (req.result == UnityWebRequest.Result.Success && !_capturing)
             {
                 string resp = req.downloadHandler.text ?? string.Empty;
+                int capIdx = resp.IndexOf("\\"capture\\":", StringComparison.Ordinal);
+                if (capIdx >= 0)
+                {
+                    int snapIdx = resp.IndexOf("\\"snapshot\\":", capIdx, StringComparison.Ordinal);
+                    string capSlice = snapIdx > capIdx ? resp.Substring(capIdx, snapIdx - capIdx) : resp.Substring(capIdx);
+                    if (capSlice.Contains("\\"includeUi\\":false")) includeUi = false;
+                    else if (capSlice.Contains("\\"includeUi\\":true")) includeUi = true;
+                }
                 if (resp.Contains("mise/snap_capture"))
                 {
                     bool shouldPause = resp.Contains("\\"pause\\":true");

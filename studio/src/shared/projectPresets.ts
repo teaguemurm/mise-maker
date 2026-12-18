@@ -618,27 +618,27 @@ export function buildKickoffPrompt(
   if (req.enableCaptureHotkey) {
     if (req.engine === 'phaser') {
       lines.push(
-        '- **Step 3 (Playtest Capture & Live Scene Bridge):** Wire `\\` (silent) and `F10` (pause+snap) via `game.renderer.snapshot(...)` POSTing `{ pngBase64, meta }` to `http://127.0.0.1:4174/api/captures/ingest` (see `STACK_PHASER.md`), and optionally subscribe to `GET http://127.0.0.1:4174/api/scene/events` (`WORLD_GRID.md`) for live **World & Scene** edits.'
+        '- **Step 3 (Playtest Capture & Live Scene Bridge):** Wire `\\` (silent) and `F10` (pause+snap) using `http://127.0.0.1:4174/api/bridge/browser.js` (`captureAndUpload` with `includeUi: true` by default so HTML/CSS UI & HUD overlays are included alongside `game.renderer.snapshot(...)`, posting `{ pngBase64, meta }` to `http://127.0.0.1:4174/api/captures/ingest` — see `STACK_PHASER.md`), and optionally subscribe to `GET http://127.0.0.1:4174/api/scene/events` (`WORLD_GRID.md`) for live **World & Scene** edits.'
       );
     } else if (req.engine === 'three') {
       lines.push(
-        '- **Step 3 (Playtest Capture & 3D Live Scene Bridge):** Wire `\\` (silent) and `F10` (pause+snap) via `renderer.render(scene, camera)` + `renderer.domElement.toDataURL(\'image/png\')` POSTing `{ pngBase64, meta }` to `http://127.0.0.1:4174/api/captures/ingest`, and subscribe to `GET http://127.0.0.1:4174/api/scene/events` for live 3D **World & Scene** sync (see `STACK_THREE.md` and `WORLD_GRID.md`).'
+        '- **Step 3 (Playtest Capture & 3D Live Scene Bridge):** Wire `\\` (silent) and `F10` (pause+snap) using `http://127.0.0.1:4174/api/bridge/browser.js` (`captureAndUpload` with `includeUi: true` by default so HTML/CSS UI & HUD overlays are composited over `renderer.render(scene, camera)` + `renderer.domElement.toDataURL(\'image/png\')`, posting `{ pngBase64, meta }` to `http://127.0.0.1:4174/api/captures/ingest`), and subscribe to `GET http://127.0.0.1:4174/api/scene/events` for live 3D **World & Scene** sync (see `STACK_THREE.md` and `WORLD_GRID.md`).'
       );
     } else if (req.engine === 'web') {
       lines.push(
-        '- **Step 3 (Playtest Capture & Live Scene Bridge):** Wire `\\` (silent) and `F10` (pause+snap) snapshotting the game canvas and POSTing `{ pngBase64, meta }` to `http://127.0.0.1:4174/api/captures/ingest`, and optionally subscribe to `GET http://127.0.0.1:4174/api/scene/events` (`WORLD_GRID.md`) for live **World & Scene** edits.'
+        '- **Step 3 (Playtest Capture & Live Scene Bridge):** Wire `\\` (silent) and `F10` (pause+snap) using `http://127.0.0.1:4174/api/bridge/browser.js` (`captureAndUpload` with `includeUi: true` by default so visible HTML/CSS UI & HUD overlays are composited with the game canvas and POSTed to `http://127.0.0.1:4174/api/captures/ingest`), and optionally subscribe to `GET http://127.0.0.1:4174/api/scene/events` (`WORLD_GRID.md`) for live **World & Scene** edits.'
       );
     } else if (req.engine === 'monogame') {
       lines.push(
-        '- **Step 3 (Playtest Screenshots & Live Scene Sync):** Support `\\` (silent) and `F10` (pause+snap) saving PNG frames (+ optional `.meta.json`) directly into `docs/captures/`, and optionally subscribe to `GET http://127.0.0.1:4174/api/scene/events` for live **World & Scene** sync (see `STACK_MONOGAME.md`).'
+        '- **Step 3 (Playtest Screenshots & Live Scene Sync):** Support `\\` (silent) and `F10` (pause+snap) saving full-frame PNGs **including HUD/UI by default** (+ optional `.meta.json`) directly into `docs/captures/`, and optionally subscribe to `GET http://127.0.0.1:4174/api/scene/events` for live **World & Scene** sync (see `STACK_MONOGAME.md`).'
       );
     } else if (req.engine === 'unity') {
       lines.push(
-        '- **Step 3 (Unity MiseBridge.cs & ScriptableObject ↔ JSON Tuning):** Drop in `Assets/MiseMaker/MiseBridge.cs` from `STACK_UNITY.md` so pressing `\\` / `F10` in Unity Play Mode POSTs PNG + full scene/camera/player/viewport metadata to `http://127.0.0.1:4174/api/captures/ingest`, streams frame timings to `/api/perf/ingest`, and forwards Unity Console errors to Studio. If using ScriptableObjects for balance, add `Assets/MiseMaker/Editor/MiseTuningSync.cs` to mirror them two-way with JSON in `Assets/StreamingAssets/`.'
+        '- **Step 3 (Unity MiseBridge.cs & ScriptableObject ↔ JSON Tuning):** Drop in `Assets/MiseMaker/MiseBridge.cs` from `STACK_UNITY.md` (`includeUi = true` by default so Screen Space Overlay UI/HUD is captured) so pressing `\\` / `F10` in Unity Play Mode POSTs PNG + full scene/camera/player/viewport metadata to `http://127.0.0.1:4174/api/captures/ingest`, streams frame timings to `/api/perf/ingest`, and forwards Unity Console errors to Studio. If using ScriptableObjects for balance, add `Assets/MiseMaker/Editor/MiseTuningSync.cs` to mirror them two-way with JSON in `Assets/StreamingAssets/`.'
       );
     } else {
       lines.push(
-        '- **Step 3 (Playtest Screenshots):** Support `\\` (silent) and `F10` (pause+snap) saving PNG frames (+ optional `.meta.json`) into `docs/captures/` so playtest feedback can be cropped and annotated in the console.'
+        '- **Step 3 (Playtest Screenshots):** Support `\\` (silent) and `F10` (pause+snap) saving full-frame PNGs **including HUD/UI by default** (+ optional `.meta.json`) into `docs/captures/` so playtest feedback can be cropped and annotated in the console.'
       );
     }
   }
@@ -725,18 +725,18 @@ export function buildAttachIntegrationPrompt(
     '## Requested Onboarding Plan (Tiered)',
     '0. **Connect & Verify Mise Maker MCP:** Confirm you can reach the local Mise Maker MCP server (`http://127.0.0.1:4174/mcp`, or offline `stdio` via `npm run mcp`) by calling `mise_status`. If MCP is not registered in your agent client yet, give me the exact one-line config/command to connect it before proceeding.',
     '1. **Tier 0 Config Completion (Zero Game Code Changes):** Inspect the actual repository structure and fill in / correct `studio.config.json` (`assetsDir`, `dataDir`, `dataFormat`, `commands.play`, `commands.linter`, `commands.setup`, `tabs`) so every Studio tab points at this repo\'s real folders and build/test commands (never force a rigid folder layout onto an existing game).',
-    `2. **Tier 1 Bindings (Playtest Captures & Telemetry):** Propose and wire a minimal \`\\\` (silent) and \`F10\` (pause+snap) capture hotkey:${
+    `2. **Tier 1 Bindings (Playtest Captures & Telemetry):** Propose and wire a minimal \`\\\` (silent) and \`F10\` (pause+snap) capture hotkey (including game UI/HUD by default):${
       req.engine === 'phaser'
-        ? ' snapshot the canvas and `POST` `{ pngBase64, meta }` to `http://127.0.0.1:4174/api/captures/ingest` (see `STACK_PHASER.md`).'
+        ? ' delegate to `http://127.0.0.1:4174/api/bridge/browser.js` (`captureAndUpload` with `includeUi: true` by default so HTML/CSS HUD overlays are composited over `game.renderer.snapshot(...)`, posting `{ pngBase64, meta }` to `http://127.0.0.1:4174/api/captures/ingest` — see `STACK_PHASER.md`).'
         : req.engine === 'three'
-          ? ' render and `POST` `renderer.domElement.toDataURL(\'image/png\')` + `meta` to `http://127.0.0.1:4174/api/captures/ingest` (see `STACK_THREE.md`).'
+          ? ' delegate to `http://127.0.0.1:4174/api/bridge/browser.js` (`captureAndUpload` with `includeUi: true` by default so HTML/CSS HUD overlays are composited over `renderer.render(scene, camera)` + `renderer.domElement.toDataURL(\'image/png\')`, posting to `http://127.0.0.1:4174/api/captures/ingest` — see `STACK_THREE.md`).'
           : req.engine === 'web'
-            ? ' snapshot the canvas and `POST` `{ pngBase64, meta }` to `http://127.0.0.1:4174/api/captures/ingest`.'
+            ? ' delegate to `http://127.0.0.1:4174/api/bridge/browser.js` (`captureAndUpload` with `includeUi: true` by default so visible HTML/CSS HUD overlays are composited with the game canvas and POSTed to `http://127.0.0.1:4174/api/captures/ingest`).'
             : req.engine === 'monogame'
-              ? ' write `docs/captures/playtest_<timestamp>.png` and optional companion `.meta.json` directly on disk (see `STACK_MONOGAME.md`).'
+              ? ' write full-frame `docs/captures/playtest_<timestamp>.png` (including HUD/UI by default) and optional companion `.meta.json` directly on disk (see `STACK_MONOGAME.md`).'
               : req.engine === 'unity'
-                ? ' add `Assets/MiseMaker/MiseBridge.cs` (`ScreenCapture.CaptureScreenshotAsTexture` + `UnityWebRequest` → `http://127.0.0.1:4174/api/captures/ingest` with scene/camera/player/viewport metadata, plus console error & frame-time forwarding — see `STACK_UNITY.md`). Optionally add `MiseTuningSync.cs` to mirror existing ScriptableObjects two-way with JSON under `Assets/StreamingAssets/` so **Tuning** edits them live. Preserve all `.meta` files.'
-                : ' write `docs/captures/playtest_<timestamp>.png` and optional companion `.meta.json` directly on disk.'
+                ? ' add `Assets/MiseMaker/MiseBridge.cs` (`includeUi = true` by default via `ScreenCapture.CaptureScreenshotIntoRenderTexture` / `CaptureScreenshotAsTexture` + `UnityWebRequest` → `http://127.0.0.1:4174/api/captures/ingest` with scene/camera/player/viewport metadata, plus console error & frame-time forwarding — see `STACK_UNITY.md`). Optionally add `MiseTuningSync.cs` to mirror existing ScriptableObjects two-way with JSON under `Assets/StreamingAssets/` so **Tuning** edits them live. Preserve all `.meta` files.'
+                : ' write full-frame `docs/captures/playtest_<timestamp>.png` (including HUD/UI by default) and optional companion `.meta.json` directly on disk.'
     }`,
     '3. **Tier 2 Studio Mutation (Custom Tabs & MCP Discoverability):** After inspecting the game\'s mechanics and data files, propose **1–2 custom tabs** (`.mise-maker/tabs/*.tsx` using `@mise-maker/sdk` — when building one, read `mise-maker://docs/CUSTOM_TABS.md#2-mise-makersdk-api`, `#5-mcp-discoverability`, and one recipe `#recipe-a`/`#recipe-b`/`#recipe-c`) tailored to this specific game. Populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `llmGuidance`), ensure every chart includes a clear title, 1-line takeaway subtitle, units, and labeled reference lines, and verify via `custom_tabs_inspect`.',
     '4. **Playtest Connection & Verify Tabs:** Once Tier 0–1 are wired, verify `mise_status`, confirm Assets/Tuning/Captures/Performance (and any custom tabs) populate cleanly, and share a short pass/fail check before we playtest.',

@@ -173,7 +173,10 @@ export function attachMiseBridge(opts: MiseBridgeOptions): {
   const loadHelper = (): Promise<MiseBrowserBridgeModule | null> => {
     if (!helperPromise) {
       helperPromise = (import(/* @vite-ignore */ `${apiUrl}/api/bridge/browser.js`) as Promise<MiseBrowserBridgeModule>).catch(
-        () => null
+        () => {
+          helperPromise = null;
+          return null;
+        }
       );
     }
     return helperPromise;

@@ -1032,10 +1032,16 @@ async function boot() {
   miseBridgeRef = attachMiseBridge({
     project: 'ashenvale-chronicles',
     engine: 'phaser',
-    capturePng: () => {
-      const canvas = game.canvas;
-      return canvas ? canvas.toDataURL('image/png') : '';
-    },
+    canvas: game.canvas,
+    capturePng: () =>
+      new Promise<string>((resolve) => {
+        if (game.renderer && typeof game.renderer.snapshot === 'function') {
+          game.renderer.snapshot((img) => resolve(img instanceof HTMLImageElement ? img.src : ''));
+        } else {
+          const canvas = game.canvas;
+          resolve(canvas ? canvas.toDataURL('image/png') : '');
+        }
+      }),
     getMeta: () => {
       const sc = worldSceneRef;
       const cam = sc?.cameras?.main;

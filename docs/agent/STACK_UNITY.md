@@ -43,7 +43,7 @@ Unity projects typically launch Play Mode directly inside the **Unity Editor** r
 
 Drop `Assets/MiseMaker/MiseBridge.cs` onto a persistent bootstrap `GameObject` (dev builds / `#if UNITY_EDITOR || DEVELOPMENT_BUILD`). It uses only built-in `UnityEngine` APIs (`ScreenCapture`, `UnityWebRequest`, `Application.logMessageReceived`):
 
-- **`\` (Backslash):** Silent playtest screenshot + active scene, camera, and player coordinates → `POST http://127.0.0.1:4174/api/captures/ingest`
+- **`\` (Backslash):** Silent playtest screenshot (**including Unity Screen Space Overlay UI/HUD by default**, `includeUi = true`) + active scene, camera, and player coordinates → `POST http://127.0.0.1:4174/api/captures/ingest-media` (or `/api/captures/ingest`)
 - **`F10`:** Pause (`Time.timeScale = 0`) + screenshot capture
 - **Live Play Mode Heartbeat & Remote `Snap Now`:** Heartbeats `POST /api/game/live-state` every `1.2s` (`capabilities: ["snap_capture"]`) so Mise Maker's top bar shows **`● Unity Editor · Live`** and Studio's **Snap Now** / MCP `capture_snap` trigger Unity captures remotely (zero C# SSE boilerplate)
 - **Console Error & Log Streaming:** `Assets/MiseMaker/Editor/MiseLogStream.cs` (`[InitializeOnLoad]`) streams Unity Editor, Play Mode, and C# compiler logs live to Mise Maker's **Logs** drawer (`stream="unity"`, with level filters & `(×N)` burst collapsing) and MCP `game_control({ action: "logs", stream: "unity" })` — zero GameObject setup required. `MiseBridge.cs` handles batched log forwarding in standalone Development Builds (`#if !UNITY_EDITOR`).
@@ -70,6 +70,8 @@ namespace MiseMaker
         public Transform playerTransform;
         public KeyCode silentCaptureKey = KeyCode.Backslash;
         public KeyCode pauseCaptureKey = KeyCode.F10;
+        [Tooltip("Include Unity Screen Space Overlay UI in screenshots by default.")]
+        public bool includeUi = true;
 
         private readonly List<float> _frameBatch = new List<float>(90);
         private float _perfFlushTimer;
