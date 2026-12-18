@@ -285,6 +285,63 @@ test.describe('Project Home (Dailies Feed & Agent Activity)', () => {
       });
       await expect(page.getByTestId('review-agent-section')).toContainText('Upgraded bloom & rain puddle reflections');
 
+      // 6b. Split external agent deliveries: proactive data_reviews (file::recordId) + level-scoped note + atomic code note with verifyHint
+      const splitBatch = await callMcp<{ content: Array<{ text: string }> }>('tools/call', {
+        name: 'review_mark_addressed',
+        arguments: {
+          items: [
+            {
+              section: 'data_reviews',
+              key: 'combat/enemies.json::ash_knight',
+              summary: 'Tuned Ash Patrol HP and windup timing.',
+              verifyHint: 'Fight Ash Patrol in stage_01 and confirm readable 24-frame windup.',
+            },
+            {
+              section: 'general_notes',
+              scope: 'level',
+              levelId: 'stage_01',
+              note: 'Widened stage_01 jump landing ledge',
+              category: 'Gameplay',
+              summary: 'Added 24px landing margin near the central torch gap.',
+              verifyHint: 'Jump across central gap in stage_01 at base speed.',
+            },
+          ],
+        },
+      });
+      const splitJson = JSON.parse(splitBatch.content[0].text || '{}') as {
+        ok: boolean;
+        updated: Array<{ section: string; key: string; created?: boolean }>;
+      };
+      expect(splitJson.ok).toBe(true);
+      expect(splitJson.updated.length).toBe(2);
+      const levelNoteId = splitJson.updated.find((u) => u.section === 'general_notes')!.key;
+
+      await page.getByTestId('review-tab-reverify').click();
+      const dataCard = page.getByTestId('review-reverify-item-data_reviews:combat/enemies.json::ash_knight');
+      const levelCard = page.getByTestId(`review-reverify-item-general_notes:${levelNoteId}`);
+      await expect(dataCard).toBeVisible({ timeout: 8000 });
+      await expect(dataCard).toContainText('Agent delivery');
+      await expect(dataCard).toContainText('Delivery summary:');
+      await expect(dataCard).toContainText('Fight Ash Patrol in stage_01');
+      await expect(levelCard).toBeVisible({ timeout: 8000 });
+      await expect(levelCard).toContainText('stage_01');
+      await expect(levelCard).toContainText('Jump across central gap in stage_01');
+
+      // Inspect in Tuning & Data jumps straight to combat/enemies.json::ash_knight with cyan re-review badge & AgentFixBanner
+      await dataCard.getByRole('button', { name: /Inspect in Tuning & Data/ }).click();
+      await expect(page.getByTestId('tuning-file-rereview-combat/enemies.json')).toBeVisible({ timeout: 8000 });
+      await expect(page.getByTestId('agent-fix-banner')).toContainText('Agent delivery', { timeout: 8000 });
+      await expect(page.getByTestId('agent-fix-verify-hint')).toContainText('Fight Ash Patrol in stage_01');
+
+      // Return to Review & Notes: approving data_reviews item leaves level-scoped item untouched, and Inspect in World & Scene jumps cleanly
+      await page.getByTestId('rail-tab-review').click();
+      await page.getByTestId('review-tab-reverify').click();
+      await dataCard.getByRole('button', { name: 'Approve', exact: true }).click();
+      await expect(dataCard).toHaveCount(0, { timeout: 8000 });
+      await expect(levelCard).toBeVisible();
+      await page.getByTestId(`review-note-inspect-level-${levelNoteId}`).click();
+      await expect(page.getByTestId('rail-tab-levels')).toHaveAttribute('data-active', 'true', { timeout: 8000 });
+
       // 7. Settings -> Project Info displays stack, bounded footprint, git status, and verification check
       await page.getByTestId('rail-tab-pipeline').click();
       await page.getByTestId('settings-section-info').click();

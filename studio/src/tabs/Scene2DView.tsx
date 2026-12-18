@@ -2675,6 +2675,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
             tags={rev.tags}
             note={rev.note}
             agentFix={rev.agent_fix}
+            source={rev.source}
             onChange={(patch) => void ledgerApi.setLevelEntityVerdict({ key: revKey, ...patch })}
           />
         </Disclosure>

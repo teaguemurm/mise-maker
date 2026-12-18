@@ -1347,6 +1347,7 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
               tags={rev.tags}
               note={rev.note}
               agentFix={rev.agent_fix}
+              source={rev.source}
               onChange={(patch) => void ledgerApi.setLevelEntityVerdict({ key, ...patch })}
             />
           </Disclosure>

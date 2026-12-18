@@ -19,6 +19,7 @@ import type { ResolvedStudioContext } from './config.ts';
 import {
   buildOpenReviewQueue,
   deleteGeneralNote,
+  detectBundledDeliveryHint,
   dismissLedgerQueueItem,
   markLedgerItemAddressed,
   readLedgerSync,
@@ -26,7 +27,9 @@ import {
   restoreCaptureState,
   restoreGeneralNoteState,
   updateCaptureReview,
+  updateCustomSectionVerdict,
   updateQueuePreferences,
+  updateSectionVerdict,
   upsertCaptureAnnotation,
   upsertGeneralNote,
   writeLedgerAtomic,
@@ -683,6 +686,149 @@ test('re-opening captures and approving general notes preserves previous_agent_f
     );
     updateQueuePreferences(env.ctx, env.cache, { playtest_after_fixes: false });
     assert.equal(readLedgerSync(env.ctx.ledgerPath).queue_preferences, undefined);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('proactive domain-native routing, verifyHint persistence, and bundled delivery granularity hints', () => {
+  const env = makeTempCtx();
+  try {
+    // Seed a real data file and custom tab on disk
+    fs.writeFileSync(
+      path.join(env.ctx.dataDir, 'weapons.json'),
+      JSON.stringify({ weapons: [{ id: 'greatsword', damage: 28 }] }, null, 2),
+      'utf-8'
+    );
+    fs.mkdirSync(path.join(env.ctx.gameDir, '.mise-maker', 'tabs'), { recursive: true });
+    fs.writeFileSync(
+      path.join(env.ctx.gameDir, '.mise-maker', 'tabs', 'deck-curve.tsx'),
+      'export default function Tab() { return null; }\n',
+      'utf-8'
+    );
+
+    // 1. Proactive data_reviews upsert normalizes optional data/ prefix, validates file existence, and preserves source='agent'
+    const dataDelivery = markLedgerItemAddressed(env.ctx, env.cache, {
+      section: 'data_reviews',
+      key: 'data/weapons.json::greatsword',
+      summary: 'Increased greatsword base damage from 24 to 28.',
+      verifyHint: 'Land a heavy slash on a dummy in Courtyard and confirm 28 damage.',
+    });
+    assert.equal(dataDelivery.updated.created, true);
+    assert.equal(dataDelivery.updated.source, 'agent');
+    assert.equal(dataDelivery.updated.key, 'weapons.json::greatsword');
+    assert.equal(dataDelivery.updated.status, 're-review');
+    const savedDataEntry = readLedgerSync(env.ctx.ledgerPath).data_reviews['weapons.json::greatsword'];
+    assert.equal(savedDataEntry.source, 'agent');
+    assert.equal(
+      savedDataEntry.agent_fix?.verify_hint,
+      'Land a heavy slash on a dummy in Courtyard and confirm 28 damage.'
+    );
+
+    // Approving then re-opening preserves source='agent' and archives verify_hint
+    updateSectionVerdict(env.ctx, env.cache, 'data_reviews', {
+      key: 'weapons.json::greatsword',
+      status: 'approved',
+    });
+    const approvedDataEntry = readLedgerSync(env.ctx.ledgerPath).data_reviews['weapons.json::greatsword'];
+    assert.equal(approvedDataEntry.source, 'agent');
+    assert.equal(
+      approvedDataEntry.previous_agent_fixes?.[0]?.verify_hint,
+      'Land a heavy slash on a dummy in Courtyard and confirm 28 damage.'
+    );
+
+    // Typo safety: nonexistent data file still throws 404
+    assert.throws(
+      () =>
+        markLedgerItemAddressed(env.ctx, env.cache, {
+          section: 'data_reviews',
+          key: 'nonexistent_typo.json',
+          summary: 'Oops typo',
+        }),
+      (err: unknown) => (err as { statusCode?: number }).statusCode === 404
+    );
+
+    // 2. Proactive level_entity_reviews validates '::' structure
+    assert.throws(
+      () =>
+        markLedgerItemAddressed(env.ctx, env.cache, {
+          section: 'level_entity_reviews',
+          key: 'courtyard_no_separator',
+          summary: 'Malformed entity key',
+        }),
+      (err: unknown) => (err as { statusCode?: number }).statusCode === 400
+    );
+    const entityDelivery = markLedgerItemAddressed(env.ctx, env.cache, {
+      section: 'level_entity_reviews',
+      key: 'courtyard::spawn::ambush_1',
+      summary: 'Added ambush archer spawn behind north archway.',
+      verifyHint: 'Enter north courtyard gate and check archer sightline.',
+    });
+    assert.equal(entityDelivery.updated.created, true);
+    assert.equal(entityDelivery.updated.source, 'agent');
+
+    // 3. Proactive custom_reviews checks tab exists on disk/ledger and preserves source='agent'
+    assert.throws(
+      () =>
+        markLedgerItemAddressed(env.ctx, env.cache, {
+          section: 'custom_reviews',
+          tabId: 'missing-tab',
+          key: 'card_1',
+          summary: 'Should fail',
+        }),
+      (err: unknown) => (err as { statusCode?: number }).statusCode === 404
+    );
+    const customDelivery = markLedgerItemAddressed(env.ctx, env.cache, {
+      section: 'custom_reviews',
+      tabId: 'deck-curve',
+      key: 'fireball',
+      summary: 'Lowered Fireball cost from 4 to 3 mana.',
+    });
+    assert.equal(customDelivery.updated.created, true);
+    assert.equal(customDelivery.updated.source, 'agent');
+    updateCustomSectionVerdict(env.ctx, env.cache, 'deck-curve', { key: 'fireball', status: 'approved' });
+    assert.equal(readLedgerSync(env.ctx.ledgerPath).custom_reviews['deck-curve'].fireball.source, 'agent');
+
+    // 4. Hard guardrail: agents still cannot approve on proactive upserts
+    assert.throws(
+      () =>
+        markLedgerItemAddressed(env.ctx, env.cache, {
+          section: 'data_reviews',
+          key: 'weapons.json',
+          summary: 'Attempt self-approve',
+          status: 'approved',
+        }),
+      /cannot approve/i
+    );
+
+    // 5. Soft granularity hint triggers on bundled multi-item notes, stays quiet on atomic notes
+    assert.equal(
+      detectBundledDeliveryHint(
+        'Hit-stop freeze on melee crit',
+        'Added 45ms hit-stop and gold spark burst on 3rd-hit critical strike.'
+      ),
+      undefined
+    );
+    assert.ok(
+      detectBundledDeliveryHint(
+        'Session updates',
+        '- Added hit-stop VFX\n- Retuned dodge roll speed\n- Fixed pause menu focus'
+      )?.includes('bulleted')
+    );
+    assert.ok(
+      detectBundledDeliveryHint(
+        'Balance & art pass',
+        'Updated data/weapons.json damage values and replaced assets/sfx/swing.wav with sharper steel clang.'
+      )?.includes('data_reviews')
+    );
+    const bundled = markLedgerItemAddressed(env.ctx, env.cache, {
+      section: 'general_notes',
+      note: 'Combat + UI + audio pass',
+      category: 'Gameplay',
+      summary: '1. Added parry window flash\n2. Reworked stamina HUD bar\n3. Fixed slope sliding bug',
+    });
+    assert.equal(bundled.updated.created, true);
+    assert.ok(typeof bundled.updated.granularity_hint === 'string');
   } finally {
     env.cleanup();
   }

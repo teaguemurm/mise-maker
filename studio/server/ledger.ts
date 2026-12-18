@@ -650,6 +650,7 @@ export function updateSectionVerdict(
       : existing.previous_agent_fixes;
   ledger[section][payload.key] = {
     status: nextStatus,
+    ...(existing.source ? { source: existing.source } : {}),
     tags: payload.tags !== undefined ? Array.from(new Set(payload.tags.filter(Boolean))).sort() : existing.tags,
     note: payload.note !== undefined ? String(payload.note) : existing.note,
     ...keepAgentFix,
@@ -1116,6 +1117,7 @@ export function updateCustomSectionVerdict(
       : existing.previous_agent_fixes;
   ledger.custom_reviews[cleanTab][payload.key] = {
     status: nextStatus,
+    ...(existing.source ? { source: existing.source } : {}),
     tags:
       payload.tags !== undefined
         ? Array.from(new Set(payload.tags.map((t) => t.trim()).filter(Boolean))).sort()
@@ -1727,6 +1729,7 @@ export interface MarkAddressedPayload {
   section: string;
   key?: string;
   summary: string;
+  verifyHint?: string;
   note?: string;
   category?: string;
   scope?: GeneralNoteScope;
@@ -1737,6 +1740,79 @@ export interface MarkAddressedPayload {
   commit?: string;
   resolvedCommit?: FeedbackCommitRef;
   status?: string;
+}
+
+/**
+ * Soft, non-blocking check for proactive `general_notes` deliveries that look like
+ * multiple distinct changes bundled into one card. Returns actionable guidance so
+ * agents split future deliveries into individually verifiable items.
+ */
+export function detectBundledDeliveryHint(note: string, summary: string): string | undefined {
+  const cleanNote = String(note || '').trim();
+  const cleanSummary = String(summary || '').trim();
+  const combinedLines = `${cleanNote}\n${cleanSummary}`.split(/\r?\n/);
+  const listItemCount = combinedLines.filter((line) => /^\s*(?:[-*•]|\d+[.)])\s+\S/.test(line)).length;
+  if (listItemCount >= 2) {
+    return 'This general_notes delivery lists multiple bulleted items. Prefer splitting independently verifiable changes into separate review_mark_addressed items[] (one per feature/fix, or route asset/data/scene edits to assets, data_reviews, or level_entity_reviews) so each can be verified and approved individually.';
+  }
+
+  const fileRefs = cleanSummary.match(/(?:^|[\s(`'"])(?:assets|data)\/[a-zA-Z0-9_./-]+\.[a-z0-9]{2,5}/gi) || [];
+  if (fileRefs.length >= 2 || (fileRefs.length >= 1 && cleanSummary.length > 180)) {
+    return 'This general_notes delivery references assets/ or data/ files. Prefer routing file-backed changes to section="assets" or section="data_reviews" (and splitting code/gameplay changes into separate atomic general_notes items) so the human can jump straight to each workspace.';
+  }
+
+  const sentenceOrClauseBreaks = (cleanSummary.match(/(?:[.!?](?:\s+|$)|;\s+|\r?\n)/g) || []).length;
+  if (cleanSummary.length > 360 && sentenceOrClauseBreaks >= 3) {
+    return 'This general_notes delivery summary is long and covers multiple clauses. Split multi-part chat work into separate atomic items[] (one per independently verifiable change) with a short verifyHint on each.';
+  }
+
+  const headlineSeps = (cleanNote.match(/(?:;|\s\+\s|\s\/\s|,\s+and\s+)/gi) || []).length;
+  if (headlineSeps >= 2 && cleanSummary.length > 220) {
+    return 'This general_notes headline combines multiple topics. Split distinct features or fixes into separate items[] entries so the human can approve or send back each piece individually.';
+  }
+
+  return undefined;
+}
+
+function resolveProactiveDataReviewKey(ctx: ResolvedStudioContext, rawKey: string): string {
+  const normalizedSlashes = rawKey.trim().replace(/\\/g, '/').replace(/^\/+/, '');
+  const dataDirPrefix = `${ctx.config.dataDir.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')}/`;
+  let cleaned = normalizedSlashes;
+  if (dataDirPrefix !== '/' && cleaned.startsWith(dataDirPrefix)) {
+    cleaned = cleaned.slice(dataDirPrefix.length);
+  } else if (cleaned.startsWith('data/')) {
+    cleaned = cleaned.slice('data/'.length);
+  }
+  const [baseRel] = cleaned.split('::');
+  if (
+    !baseRel ||
+    baseRel.includes('\0') ||
+    baseRel.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')
+  ) {
+    throw Object.assign(new Error(`Invalid data_reviews key: '${rawKey}'`), { statusCode: 400 });
+  }
+  const rootReal = fs.existsSync(ctx.dataDir) ? fs.realpathSync(ctx.dataDir) : path.resolve(ctx.dataDir);
+  const candidate = path.resolve(rootReal, baseRel);
+  if (candidate !== rootReal && !candidate.startsWith(rootReal + path.sep)) {
+    throw Object.assign(new Error(`Data file path escapes ${ctx.config.dataDir}: '${rawKey}'`), {
+      statusCode: 400,
+    });
+  }
+  let isFile = false;
+  try {
+    isFile = fs.existsSync(candidate) && fs.statSync(candidate).isFile();
+  } catch {
+    isFile = false;
+  }
+  if (!isFile) {
+    throw Object.assign(
+      new Error(
+        `Data file '${baseRel}' not found under ${ctx.config.dataDir}; verify the relative path or log a general_notes delivery for code changes.`
+      ),
+      { statusCode: 404 }
+    );
+  }
+  return cleaned;
 }
 
 /**
@@ -1778,8 +1854,13 @@ export function markLedgerItemAddressed(
   const verificationCaptureExists = cleanVerificationCapture
     ? fs.existsSync(path.join(ctx.capturesDir, cleanVerificationCapture))
     : true;
+  const cleanVerifyHint =
+    typeof payload.verifyHint === 'string' && payload.verifyHint.trim()
+      ? payload.verifyHint.trim().slice(0, 280)
+      : undefined;
   const agentFix: AgentFixMetadata = {
     summary,
+    ...(cleanVerifyHint ? { verify_hint: cleanVerifyHint } : {}),
     ...(cleanVerificationCapture ? { verification_capture: cleanVerificationCapture } : {}),
     ...(payload.resolvedCommit ? { commit: payload.resolvedCommit } : {}),
     addressed_at: now,
@@ -1825,25 +1906,58 @@ export function markLedgerItemAddressed(
     }
   } else if ((LEDGER_SIMPLE_SECTIONS as readonly string[]).includes(rawSec)) {
     const sec = rawSec as LedgerSimpleSection;
-    const prev = ledger[sec][key];
-    if (!prev) {
-      throw Object.assign(new Error(`Item '${key}' not found in ${sec}`), { statusCode: 404 });
+    let resolvedKey = key;
+    let prev = ledger[sec][resolvedKey];
+    if (!prev && sec === 'data_reviews') {
+      resolvedKey = resolveProactiveDataReviewKey(ctx, key);
+      prev = ledger[sec][resolvedKey];
     }
-    const nextStatus: ReviewStatus =
-      prev.status === 'edit' || prev.status === 'redo' || prev.status === 'unreviewed'
-        ? 're-review'
-        : prev.status;
-    const archived = prev.agent_fix
-      ? archiveAgentFix(prev.previous_agent_fixes, prev.agent_fix)
-      : prev.previous_agent_fixes;
-    ledger[sec][key] = {
-      ...prev,
-      status: nextStatus,
-      ...(archived?.length ? { previous_agent_fixes: archived } : {}),
-      agent_fix: agentFix,
-      updated_at: now,
-    };
-    updated = { section: sec, key, status: nextStatus, agent_fix: agentFix };
+    if (!prev) {
+      if (sec === 'level_entity_reviews') {
+        const parts = resolvedKey.split('::').map((p) => p.trim());
+        if (parts.length < 2 || parts.some((p) => !p)) {
+          throw Object.assign(
+            new Error(
+              `Invalid level_entity_reviews key '${key}'. Use '<sceneOrLevelId>::<kind>::<id>' (or '<sceneId>::<id>'), or log a level-scoped general_notes delivery with scope="level" and levelId.`
+            ),
+            { statusCode: 400 }
+          );
+        }
+      }
+      const cleanNote = typeof payload.note === 'string' ? payload.note.trim() : '';
+      ledger[sec][resolvedKey] = {
+        status: 're-review',
+        source: 'agent',
+        tags: [],
+        note: cleanNote,
+        agent_fix: agentFix,
+        updated_at: now,
+      };
+      updated = {
+        section: sec,
+        key: resolvedKey,
+        created: true,
+        source: 'agent',
+        status: 're-review',
+        agent_fix: agentFix,
+      };
+    } else {
+      const nextStatus: ReviewStatus =
+        prev.status === 'edit' || prev.status === 'redo' || prev.status === 'unreviewed'
+          ? 're-review'
+          : prev.status;
+      const archived = prev.agent_fix
+        ? archiveAgentFix(prev.previous_agent_fixes, prev.agent_fix)
+        : prev.previous_agent_fixes;
+      ledger[sec][resolvedKey] = {
+        ...prev,
+        status: nextStatus,
+        ...(archived?.length ? { previous_agent_fixes: archived } : {}),
+        agent_fix: agentFix,
+        updated_at: now,
+      };
+      updated = { section: sec, key: resolvedKey, status: nextStatus, agent_fix: agentFix };
+    }
   } else if (rawSec === 'custom_reviews' || rawSec === 'custom') {
     const tabId = String(payload.tabId || '').trim();
     if (!tabId || !VALID_CUSTOM_TAB_RE.test(tabId)) {
@@ -1851,25 +1965,51 @@ export function markLedgerItemAddressed(
     }
     const prev = ledger.custom_reviews[tabId]?.[key];
     if (!prev) {
-      throw Object.assign(new Error(`Item '${key}' not found in custom_reviews[${tabId}]`), {
-        statusCode: 404,
-      });
+      const tabExistsOnDisk = fs.existsSync(path.join(ctx.gameDir, '.mise-maker', 'tabs', `${tabId}.tsx`));
+      const tabExistsInLedger = Boolean(ledger.custom_reviews[tabId]);
+      if (!tabExistsOnDisk && !tabExistsInLedger) {
+        throw Object.assign(new Error(`Custom tab '${tabId}' not found under .mise-maker/tabs/.`), {
+          statusCode: 404,
+        });
+      }
+      if (!ledger.custom_reviews[tabId]) {
+        ledger.custom_reviews[tabId] = {};
+      }
+      const cleanNote = typeof payload.note === 'string' ? payload.note.trim() : '';
+      ledger.custom_reviews[tabId][key] = {
+        status: 're-review',
+        source: 'agent',
+        tags: [],
+        note: cleanNote,
+        agent_fix: agentFix,
+        updated_at: now,
+      };
+      updated = {
+        section: 'custom_reviews',
+        tabId,
+        key,
+        created: true,
+        source: 'agent',
+        status: 're-review',
+        agent_fix: agentFix,
+      };
+    } else {
+      const nextStatus: ReviewStatus =
+        prev.status === 'edit' || prev.status === 'redo' || prev.status === 'unreviewed'
+          ? 're-review'
+          : prev.status;
+      const archived = prev.agent_fix
+        ? archiveAgentFix(prev.previous_agent_fixes, prev.agent_fix)
+        : prev.previous_agent_fixes;
+      ledger.custom_reviews[tabId][key] = {
+        ...prev,
+        status: nextStatus,
+        ...(archived?.length ? { previous_agent_fixes: archived } : {}),
+        agent_fix: agentFix,
+        updated_at: now,
+      };
+      updated = { section: 'custom_reviews', tabId, key, status: nextStatus, agent_fix: agentFix };
     }
-    const nextStatus: ReviewStatus =
-      prev.status === 'edit' || prev.status === 'redo' || prev.status === 'unreviewed'
-        ? 're-review'
-        : prev.status;
-    const archived = prev.agent_fix
-      ? archiveAgentFix(prev.previous_agent_fixes, prev.agent_fix)
-      : prev.previous_agent_fixes;
-    ledger.custom_reviews[tabId][key] = {
-      ...prev,
-      status: nextStatus,
-      ...(archived?.length ? { previous_agent_fixes: archived } : {}),
-      agent_fix: agentFix,
-      updated_at: now,
-    };
-    updated = { section: 'custom_reviews', tabId, key, status: nextStatus, agent_fix: agentFix };
   } else if (rawSec === 'capture_reviews' || rawSec === 'captures') {
     const entry = ledger.capture_reviews[key];
     if (!entry) {
@@ -1943,6 +2083,7 @@ export function markLedgerItemAddressed(
       const list = Array.isArray(ledger.general_notes) ? [...ledger.general_notes] : [];
       list.unshift(createdNote);
       ledger.general_notes = list;
+      const granularityHint = detectBundledDeliveryHint(noteText, summary);
       updated = {
         section: 'general_notes',
         key: createdId,
@@ -1950,6 +2091,7 @@ export function markLedgerItemAddressed(
         source: 'agent',
         status: createdNote.status,
         agent_fix: agentFix,
+        ...(granularityHint ? { granularity_hint: granularityHint } : {}),
       };
     } else {
       const note = (ledger.general_notes || []).find((n) => n.id === key);

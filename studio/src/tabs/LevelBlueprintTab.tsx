@@ -2635,6 +2635,8 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
               status={selectedEntityRev.status}
               tags={selectedEntityRev.tags}
               note={selectedEntityRev.note}
+              agentFix={selectedEntityRev.agent_fix}
+              source={selectedEntityRev.source}
               onChange={(patch) =>
                 void ledgerApi.setLevelEntityVerdict({
                   key: entityReviewKey(level.id, selectedEntityItem.kind, selectedEntityItem.id),

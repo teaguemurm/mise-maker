@@ -1444,7 +1444,14 @@ const server = http.createServer(async (req, res) => {
       const stats = mcpServer.getConnectionStats(`http://127.0.0.1:${apiPort}/mcp`);
       const updatedKey = String((out.updated as Record<string, unknown>)?.key || body.key || '');
       const createdDelivery = Boolean((out.updated as Record<string, unknown>)?.created);
-      const deliveryHeadline = (body.note || body.summary || 'General update').replace(/\s+/g, ' ').trim();
+      const deliveryHeadline = (body.note || updatedKey || body.summary || 'General update')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const resolvedTabId =
+        body.scope === 'level' &&
+        (body.section === 'general_notes' || body.section === 'general' || body.section === 'general_feedback')
+          ? 'levels'
+          : sectionToTabId(body.section, body.tabId);
       activityStore.record(activeCtx.gameDir, {
         kind: 'agent_fix',
         actor: {
@@ -1458,7 +1465,7 @@ const server = http.createServer(async (req, res) => {
             ? `Marked ${updatedKey} addressed`
             : 'Marked review item addressed',
         detail: body.summary || 'Ready for human verification',
-        tabId: sectionToTabId(body.section, body.tabId),
+        tabId: resolvedTabId,
         targetKey: updatedKey || undefined,
         status: 're-review',
         meta: { toolName: 'review_mark_addressed' },

@@ -305,10 +305,24 @@ export function summarizeMcpToolArgs(toolName: string, args: Record<string, unkn
     return targetRel ? truncateText(targetRel) : undefined;
   }
   if (toolName === 'review_mark_addressed') {
+    if (Array.isArray(args.items) && args.items.length > 0) {
+      const labels = (args.items as Array<Record<string, unknown>>)
+        .slice(0, 4)
+        .map((it) => {
+          const k = typeof it?.key === 'string' ? it.key.trim() : '';
+          const n = typeof it?.note === 'string' ? it.note.trim() : '';
+          const s = typeof it?.summary === 'string' ? it.summary.trim() : '';
+          return n || k || s || String(it?.section || 'item');
+        })
+        .filter(Boolean);
+      const extra = args.items.length > 4 ? ` +${args.items.length - 4} more` : '';
+      return truncateText(`${args.items.length} items: ${labels.join(', ')}${extra}`);
+    }
     const key = typeof args.key === 'string' ? args.key : '';
+    const note = typeof args.note === 'string' ? args.note : '';
     const summary = typeof args.summary === 'string' ? args.summary : '';
     if (key && summary) return truncateText(`${key} — ${summary}`);
-    return truncateText(summary || key) || undefined;
+    return truncateText(note || summary || key) || undefined;
   }
   if (toolName === 'run_studio_action') {
     return typeof args.action === 'string' ? args.action : undefined;
@@ -372,11 +386,44 @@ export function buildMcpToolActivityInput(params: {
   }
 
   if (toolName === 'review_mark_addressed') {
+    if (Array.isArray(args.items) && args.items.length > 0) {
+      const batch = args.items as Array<Record<string, unknown>>;
+      const labels = batch
+        .slice(0, 4)
+        .map((it) => {
+          const k = typeof it?.key === 'string' ? it.key.trim() : '';
+          const n = typeof it?.note === 'string' ? it.note.trim() : '';
+          const s = typeof it?.summary === 'string' ? it.summary.trim() : '';
+          return n || k || s || String(it?.section || 'item');
+        })
+        .filter(Boolean);
+      const extra = batch.length > 4 ? ` (+${batch.length - 4} more)` : '';
+      return {
+        kind: 'agent_fix',
+        actor,
+        title: `Logged ${batch.length} ${batch.length === 1 ? 'item' : 'items'} for verification`,
+        detail: truncateText(
+          labels.length > 0 ? `${labels.join(' · ')}${extra}` : toolArgsSummary || 'Ready for human verification'
+        ),
+        tabId: 'review',
+        status: isError ? 'error' : 're-review',
+        meta: { toolName },
+      };
+    }
     const section = typeof args.section === 'string' ? args.section : '';
     const key = typeof args.key === 'string' ? args.key : '';
     const note = typeof args.note === 'string' ? args.note : '';
     const summary = typeof args.summary === 'string' ? args.summary : '';
-    const tabId = sectionToTabId(section, typeof args.customTabId === 'string' ? args.customTabId : undefined);
+    const customTab =
+      typeof args.tabId === 'string'
+        ? args.tabId
+        : typeof args.customTabId === 'string'
+          ? args.customTabId
+          : undefined;
+    const isLevelGeneral =
+      args.scope === 'level' &&
+      (section === 'general_notes' || section === 'general' || section === 'general_feedback');
+    const tabId = isLevelGeneral ? 'levels' : sectionToTabId(section, customTab);
     const isNewDelivery =
       !key && (section === 'general_notes' || section === 'general' || section === 'general_feedback');
     return {
@@ -389,7 +436,7 @@ export function buildMcpToolActivityInput(params: {
           : 'Marked review item addressed',
       detail: truncateText(summary || toolArgsSummary || 'Ready for human verification'),
       tabId,
-      targetKey: key || undefined,
+      targetKey: key || (isLevelGeneral && typeof args.levelId === 'string' ? args.levelId : undefined),
       status: isError ? 'error' : 're-review',
       meta: { toolName },
     };

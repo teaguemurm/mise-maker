@@ -95,6 +95,7 @@ export interface FeedbackCommitRef {
 
 export interface AgentFixMetadata {
   summary: string;
+  verify_hint?: string;
   verification_capture?: string;
   addressed_at: string;
   commit?: FeedbackCommitRef;
@@ -102,6 +103,7 @@ export interface AgentFixMetadata {
 
 export interface SimpleReviewEntry {
   status: ReviewStatus;
+  source?: GeneralNoteSource;
   tags: string[];
   note: string;
   updated_at: string;

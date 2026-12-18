@@ -5,6 +5,7 @@ import type {
   CaptureReviewEntry,
   FeedbackCommitRef,
   GeneralFeedbackNote,
+  GeneralNoteSource,
   LevelPin,
   ReviewLedger,
   ReviewStatus,
@@ -42,6 +43,8 @@ export interface InboxItem {
   tags: string[];
   agentFix?: AgentFixMetadata;
   previousAgentFixes?: AgentFixMetadata[];
+  /** Origin when proactively logged by an agent outside the review queue */
+  source?: GeneralNoteSource;
   /** Compact neutral context badge (e.g. 'Whole screenshot', 'Crop #1 · collision', 'Gameplay') */
   taskBadge?: string;
   /** True when the title is a workspace file/asset path suitable for monospace styling */
@@ -165,6 +168,9 @@ function asAgentFix(raw: unknown): AgentFixMetadata | undefined {
   const commit = asCommitRef(obj.commit);
   return {
     summary: obj.summary,
+    ...(typeof obj.verify_hint === 'string' && obj.verify_hint.trim()
+      ? { verify_hint: obj.verify_hint.trim() }
+      : {}),
     ...(typeof obj.verification_capture === 'string' && obj.verification_capture.trim()
       ? { verification_capture: obj.verification_capture.trim() }
       : {}),
@@ -334,6 +340,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
       isPathTitle: false,
       taskBadge: gnote.category || 'Gameplay',
       status: isReVerify ? 're-review' : 'open',
+      ...(gnote.source ? { source: gnote.source } : {}),
       note: gnote.note || '',
       tags: [],
       agentFix: gnote.agent_fix,
@@ -358,6 +365,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
         title: key,
         isPathTitle: true,
         status: entry.status,
+        ...(entry.source ? { source: entry.source } : {}),
         note: entry.note || '',
         tags: entry.tags || [],
         agentFix: entry.agent_fix,
@@ -380,6 +388,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
         title: key,
         isPathTitle: true,
         status: entry.status,
+        ...(entry.source ? { source: entry.source } : {}),
         note: entry.note || '',
         tags: entry.tags || [],
         agentFix: entry.agent_fix,
@@ -454,6 +463,7 @@ export interface ResolvedReviewItem {
   origin: 'agent' | 'human';
   resolvedAt: string;
   agentSummary?: string;
+  verifyHint?: string;
   verificationCapture?: string;
   issueThumbRel?: string;
   archivedCapture?: boolean;
@@ -517,6 +527,7 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
       origin: isAgent ? 'agent' : 'human',
       resolvedAt: gnote.approved_at || gnote.updated_at || gnote.created_at || '',
       agentSummary: fix?.summary,
+      verifyHint: fix?.verify_hint,
       verificationCapture: fix?.verification_capture,
       previousAgentFixes: gnote.previous_agent_fixes,
       generalNote: gnote,
@@ -546,6 +557,7 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
         origin: 'human',
         resolvedAt: ann.updated_at || fix?.addressed_at || rev.updated_at || '',
         agentSummary: fix?.summary,
+        verifyHint: fix?.verify_hint,
         verificationCapture: fix?.verification_capture,
         issueThumbRel: ann.crop_image || rel,
         archivedCapture,
@@ -576,6 +588,7 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
         origin: 'human',
         resolvedAt: rev.updated_at || wholeFix?.addressed_at || '',
         agentSummary: wholeFix?.summary,
+        verifyHint: wholeFix?.verify_hint,
         verificationCapture: wholeFix?.verification_capture,
         issueThumbRel: rel,
         archivedCapture,
@@ -605,6 +618,7 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
       origin: 'human',
       resolvedAt: pin.updated_at || fix?.addressed_at || '',
       agentSummary: fix?.summary,
+      verifyHint: fix?.verify_hint,
       verificationCapture: fix?.verification_capture,
       previousAgentFixes: pin.previous_agent_fixes,
       pin,
@@ -644,6 +658,7 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
       origin: 'human',
       resolvedAt: updatedAt,
       agentSummary: fix?.summary,
+      verifyHint: fix?.verify_hint,
       verificationCapture: fix?.verification_capture,
       previousAgentFixes: prevFixes.length > 0 ? prevFixes : undefined,
       commit: fix?.commit,
@@ -669,9 +684,10 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
         isPathTitle: true,
         statusLabel: 'Approved',
         note: entry.note || '',
-        origin: 'human',
+        origin: entry.source === 'agent' ? 'agent' : 'human',
         resolvedAt: entry.updated_at || fix?.addressed_at || '',
         agentSummary: fix?.summary,
+        verifyHint: fix?.verify_hint,
         verificationCapture: fix?.verification_capture,
         previousAgentFixes: entry.previous_agent_fixes,
         commit: fix?.commit,
@@ -697,9 +713,10 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
         isPathTitle: true,
         statusLabel: 'Approved',
         note: entry.note || '',
-        origin: 'human',
+        origin: entry.source === 'agent' ? 'agent' : 'human',
         resolvedAt: entry.updated_at || fix?.addressed_at || '',
         agentSummary: fix?.summary,
+        verifyHint: fix?.verify_hint,
         verificationCapture: fix?.verification_capture,
         previousAgentFixes: entry.previous_agent_fixes,
         customTabId,

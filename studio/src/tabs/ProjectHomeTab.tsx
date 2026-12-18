@@ -612,7 +612,7 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                         <div style={{ minWidth: 0, flex: '1 1 280px', display: 'flex', flexDirection: 'column', gap: 4 }}>
                           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, minWidth: 0 }}>
                             <span
-                              className="mono"
+                              className={item.isPathTitle ? 'mono' : undefined}
                               style={{
                                 fontSize: 12,
                                 fontWeight: 600,
@@ -624,6 +624,9 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                             >
                               {item.title}
                             </span>
+                            {item.source === 'agent' && item.sectionLabel !== 'Agent Delivery' && (
+                              <span className="pill pill-re-review">Agent delivery</span>
+                            )}
                             <span className="badge-neutral">{item.sectionLabel}</span>
                             {item.agentFix?.verification_capture && (
                               <span className="badge-neutral">Verification shot</span>
@@ -645,6 +648,20 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                           >
                             {item.agentFix?.summary || item.note || 'File changed since last approval — ready for re-verification.'}
                           </p>
+                          {item.agentFix?.verify_hint && (
+                            <p
+                              style={{
+                                margin: 0,
+                                fontSize: 11.5,
+                                color: 'var(--text-tertiary)',
+                                maxWidth: '66ch',
+                                lineHeight: 1.4,
+                              }}
+                            >
+                              <strong style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Verify: </strong>
+                              {item.agentFix.verify_hint}
+                            </p>
+                          )}
                         </div>
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, flexWrap: 'wrap' }}>

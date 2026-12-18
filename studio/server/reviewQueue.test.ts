@@ -161,9 +161,17 @@ test('buildResolvedReviews aggregates notes, agent deliveries, resolved captures
   ledger.data_reviews = {
     'data/weapons.json': {
       status: 'approved',
+      source: 'agent',
       tags: [],
       note: 'Shotgun spread tuned',
       updated_at: '2026-12-18T09:20:00.000Z',
+      previous_agent_fixes: [
+        {
+          summary: 'Tightened shotgun pellet spread from 18deg to 12deg.',
+          verify_hint: 'Fire shotgun at target dummy from 6m.',
+          addressed_at: '2026-12-18T09:18:00.000Z',
+        },
+      ],
     },
     'data/clean.json': {
       status: 'approved',
@@ -187,4 +195,6 @@ test('buildResolvedReviews aggregates notes, agent deliveries, resolved captures
   assert.equal(resolved[0].issueThumbRel, '_crops/ann_1.png');
   assert.equal(resolved[2].origin, 'agent');
   assert.equal(resolved[2].verificationCapture, '2026-12-18_09-45/bloom.png');
+  assert.equal(resolved[3].origin, 'agent');
+  assert.equal(resolved[3].verifyHint, 'Fire shotgun at target dummy from 6m.');
 });

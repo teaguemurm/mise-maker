@@ -18,18 +18,18 @@ Generated directly by introspecting [`createMiseMcpServer()`](../../studio/serve
 | [`mise_switch_project`](#mise_switch_project) | List known game projects (omit `gameDir`) or switch Mise Maker to a project directory (`gameDir`). |
 | [`review_get_queue`](#review_get_queue) | Open human review items from docs/review_ledger.json (excludes `re-review` by default). Notes are Feedback for Agent. |
 | [`review_inspect_capture`](#review_inspect_capture) | List open captures or inspect one capture (.meta.json + inline PNGs for open crops/full frame). |
-| [`review_mark_addressed`](#review_mark_addressed) | Mark item(s) addressed (`re-review`) or log an agent delivery (`section: "general_notes"`, omit `key`, pass `note`+`summary`). Batch `items[]` (max 25). Never approves. |
+| [`review_mark_addressed`](#review_mark_addressed) | Mark item(s) addressed (`re-review`) or log chat-driven deliveries. For multi-part external work, batch `items[]` (max 25)—1 atomic item per verifiable change (route edits to `assets`/`data_reviews`/`level_entity_reviews`/`custom_reviews`; split code/VFX/UI into separate `general_notes` omitting `key`). Never approves. |
 | [`asset_propose_options`](#asset_propose_options) | Propose 1–12 staged candidates (`assets/_staging/`) for an existing or new asset slot (`re-review`). Never approves human verdicts. |
 | [`asset_groups`](#asset_groups) | List/filter assets or organize virtual groups in docs/review_ledger.json (never moves files). |
-| [`game_control`](#game_control) | Start, stop, restart, check status, or tail runtime/editor logs (including forwarded web-game browser errors on stream="browser" and live Unity Editor/Play Mode/Compiler logs on stream="unity") for the managed game process. |
-| [`capture_snap`](#capture_snap) | Trigger a live verification screenshot + .meta.json via the engine bridge (optionally teleporting the camera first) and return the PNG inline. |
+| [`game_control`](#game_control) | Start/stop/restart/status/tail logs (stdout/stderr/browser/unity) for the managed game process. |
+| [`capture_snap`](#capture_snap) | Trigger a live screenshot + .meta.json via the engine bridge (optional camera pose) and return inline PNG. |
 | [`game_live_rpc`](#game_live_rpc) | Call a safe live runtime RPC on the running game bridge (`mise/*`, `bevy/query`, `bevy/get`, `bevy/list`). |
-| [`run_studio_action`](#run_studio_action) | Run an allowlisted local action (rescan, verify, parity-audit, linter, capture-views, rebuild-credits, promote-seed, simulate, benchmark). Never executes arbitrary shell commands. |
+| [`run_studio_action`](#run_studio_action) | Run an allowlisted local action (rescan, verify, parity-audit, linter, capture-views, rebuild-credits, promote-seed, simulate, benchmark). |
 | [`game_data`](#game_data) | List, read, patch, or write declarative data/ files (JSON, RON via data_codec, TOML, YAML). Prefer `patch` for targeted edits. |
 | [`simulations_inspect`](#simulations_inspect) | Inspect Monte Carlo simulation snapshots under docs/simulations/*.json: list runs, read one run, or diff two runs. |
-| [`performance_inspect`](#performance_inspect) | Inspect performance runs (docs/perf/*.json), before/after diffs, live frame buffer, static asset/VRAM budgets, or managed process CPU/RSS. |
-| [`custom_tabs_inspect`](#custom_tabs_inspect) | Inspect per-game custom tabs (.mise-maker/tabs/*.tsx): tabMeta.mcp, compile/runtime errors, custom_reviews feedback, mcpReadiness, and _<tabId>.mcp.ts summaries. |
-| [`pipeline_get_rules`](#pipeline_get_rules) | Read pipeline.config.json sourcing rules, style/audio presets, provenance, and local asset inventory summary. Defaults to compact `summary` section. |
+| [`performance_inspect`](#performance_inspect) | Inspect perf runs (docs/perf/*.json), diffs, live buffer, asset/VRAM budgets, or process CPU/RSS. |
+| [`custom_tabs_inspect`](#custom_tabs_inspect) | Inspect .mise-maker/tabs/*.tsx: tabMeta.mcp, errors, custom_reviews, mcpReadiness, and _<tabId>.mcp.ts summaries. |
+| [`pipeline_get_rules`](#pipeline_get_rules) | Read pipeline.config.json sourcing rules, presets, provenance, and local inventory (default `summary`). |
 
 ### `mise_status`
 
@@ -71,21 +71,24 @@ List open captures or inspect one capture (.meta.json + inline PNGs for open cro
 
 ### `review_mark_addressed`
 
-Mark item(s) addressed (`re-review`) or log an agent delivery (`section: "general_notes"`, omit `key`, pass `note`+`summary`). Batch `items[]` (max 25). Never approves.
+Mark item(s) addressed (`re-review`) or log chat-driven deliveries. For multi-part external work, batch `items[]` (max 25)—1 atomic item per verifiable change (route edits to `assets`/`data_reviews`/`level_entity_reviews`/`custom_reviews`; split code/VFX/UI into separate `general_notes` omitting `key`). Never approves.
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | `section` | `string` | No | assets \| capture_reviews \| general_notes \| level_pins \| custom_reviews \| *_reviews. |
 | `key` | `string` | No | Item key/rel/id (omit to create general_notes delivery). |
-| `summary` | `string` | No | Fix/delivery & verification summary. |
-| `note` | `string` | No | Headline for new general_notes delivery. |
-| `category` | `string` | No | Category for new general_notes delivery. |
+| `summary` | `string` | No | Concise fix/delivery summary. |
+| `verifyHint` | `string` | No | Short "How to verify" cue for the human. |
+| `note` | `string` | No | Short headline for new general_notes. |
+| `category` | `string` | No | Category for new general_notes. |
+| `scope` | `"game"` \| `"level"` \| `"studio"` | No | Scope for new general_notes. |
+| `levelId` | `string` | No | Scene/level ID when scope="level". |
 | `tabId` | `string` | No | For custom_reviews. |
 | `annotationId` | `string` | No | Crop ID for capture_reviews. |
 | `verificationCapture` | `string` | No | Optional post-fix capture rel. |
 | `commit` | `string` | No | Optional git commit SHA. |
-| `items` | `array` | No | Batch `[{ section, key?, note?, category?, summary, tabId?, annotationId?, verificationCapture?, commit? }]`. |
-| `runVerify` | `boolean` | No | Run smoke verify once after batch/item. |
+| `items` | `array` | No | Batch `[{ section, key?, note?, category?, scope?, levelId?, summary, verifyHint?, tabId?, annotationId?, verificationCapture?, commit? }]`. |
+| `runVerify` | `boolean` | No | Run verify once after batch/item. |
 
 ### `asset_propose_options`
 
@@ -118,27 +121,27 @@ List/filter assets or organize virtual groups in docs/review_ledger.json (never 
 
 ### `game_control`
 
-Start, stop, restart, check status, or tail runtime/editor logs (including forwarded web-game browser errors on stream="browser" and live Unity Editor/Play Mode/Compiler logs on stream="unity") for the managed game process.
+Start/stop/restart/status/tail logs (stdout/stderr/browser/unity) for the managed game process.
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | `action` | `"start"` \| `"stop"` \| `"restart"` \| `"status"` \| `"logs"` | **Yes** |  |
-| `since` | `number` | No | Log cursor ID for `logs`/`status`. |
-| `tail` | `number` | No | Max recent log lines (default 80, max 500). |
+| `since` | `number` | No | Log cursor ID. |
+| `tail` | `number` | No | Max lines (default 80, max 500). |
 | `level` | `"info"` \| `"warn"` \| `"error"` | No |  |
 | `stream` | `"stdout"` \| `"stderr"` \| `"system"` \| `"browser"` \| `"unity"` | No |  |
 
 ### `capture_snap`
 
-Trigger a live verification screenshot + .meta.json via the engine bridge (optionally teleporting the camera first) and return the PNG inline.
+Trigger a live screenshot + .meta.json via the engine bridge (optional camera pose) and return inline PNG.
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `pause` | `boolean` | No | Pause game on capture (default false). |
+| `pause` | `boolean` | No | Pause on capture (default false). |
 | `namePrefix` | `string` | No | Filename prefix (default "verify"). |
-| `camera` | `object` | No | Optional camera pose before snapping. |
+| `camera` | `object` | No | Optional camera pose. |
 | `includeUi` | `boolean` | No | Include UI/HUD (default true). |
-| `includeImage` | `boolean` | No | Return inline PNG block (default true). |
+| `includeImage` | `boolean` | No | Return inline PNG (default true). |
 
 ### `game_live_rpc`
 
@@ -151,13 +154,13 @@ Call a safe live runtime RPC on the running game bridge (`mise/*`, `bevy/query`,
 
 ### `run_studio_action`
 
-Run an allowlisted local action (rescan, verify, parity-audit, linter, capture-views, rebuild-credits, promote-seed, simulate, benchmark). Never executes arbitrary shell commands.
+Run an allowlisted local action (rescan, verify, parity-audit, linter, capture-views, rebuild-credits, promote-seed, simulate, benchmark).
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | `action` | `"rescan"` \| `"verify"` \| `"parity-audit"` \| `"linter"` \| `"capture-views"` \| `"rebuild-credits"` \| `"promote-seed"` \| `"simulate"` \| `"benchmark"` | **Yes** |  |
-| `params` | `object` | No | Action params (e.g. `{ label, seeds, suite }` for simulate, `{ label, durationS }` for benchmark). |
-| `fullOutput` | `boolean` | No | Return uncapped stdout/stderr and full extra metadata (default false). |
+| `params` | `object` | No | Action params (`{ label, seeds, suite }` / `{ label, durationS }`). |
+| `fullOutput` | `boolean` | No | Uncapped stdout/stderr + extra metadata (default false). |
 
 ### `game_data`
 
@@ -186,33 +189,33 @@ Inspect Monte Carlo simulation snapshots under docs/simulations/*.json: list run
 
 ### `performance_inspect`
 
-Inspect performance runs (docs/perf/*.json), before/after diffs, live frame buffer, static asset/VRAM budgets, or managed process CPU/RSS.
+Inspect perf runs (docs/perf/*.json), diffs, live buffer, asset/VRAM budgets, or process CPU/RSS.
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `view` | `"overview"` \| `"run"` \| `"diff"` \| `"live"` \| `"budgets"` \| `"process"` | No | Performance view (default: overview). |
-| `file` | `string` | No | Run filename under docs/perf/ (for run/diff). |
-| `baselineFile` | `string` | No | Baseline filename (for diff). |
-| `includeOk` | `boolean` | No | For view="budgets": include severity="ok" assets (default false). |
-| `limit` | `number` | No | For view="budgets": max asset rows returned (default 50, max 500). |
+| `view` | `"overview"` \| `"run"` \| `"diff"` \| `"live"` \| `"budgets"` \| `"process"` | No | View (default overview). |
+| `file` | `string` | No | Run filename (run/diff). |
+| `baselineFile` | `string` | No | Baseline filename (diff). |
+| `includeOk` | `boolean` | No | budgets: include ok assets (default false). |
+| `limit` | `number` | No | budgets: max rows (default 50, max 500). |
 
 ### `custom_tabs_inspect`
 
-Inspect per-game custom tabs (.mise-maker/tabs/*.tsx): tabMeta.mcp, compile/runtime errors, custom_reviews feedback, mcpReadiness, and _<tabId>.mcp.ts summaries.
+Inspect .mise-maker/tabs/*.tsx: tabMeta.mcp, errors, custom_reviews, mcpReadiness, and _<tabId>.mcp.ts summaries.
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `tabId` | `string` | No | Custom tab ID to inspect in detail (omit to list all). |
-| `includeSummary` | `boolean` | No | Run _<tabId>.mcp.ts summarize(ctx) (default true when tabId set, false in list mode). |
-| `includeSdkExports` | `boolean` | No | In list mode, include full @mise-maker/sdk export list (default false). |
+| `tabId` | `string` | No | Tab ID (omit to list all). |
+| `includeSummary` | `boolean` | No | Run _<tabId>.mcp.ts summarize (default true with tabId). |
+| `includeSdkExports` | `boolean` | No | Include @mise-maker/sdk exports in list mode (default false). |
 
 ### `pipeline_get_rules`
 
-Read pipeline.config.json sourcing rules, style/audio presets, provenance, and local asset inventory summary. Defaults to compact `summary` section.
+Read pipeline.config.json sourcing rules, presets, provenance, and local inventory (default `summary`).
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `section` | `"summary"` \| `"visual"` \| `"audio"` \| `"tiers"` \| `"provenance"` \| `"full"` | No | Slice to return (default: summary). |
+| `section` | `"summary"` \| `"visual"` \| `"audio"` \| `"tiers"` \| `"provenance"` \| `"full"` | No | Slice (default summary). |
 
 ---
 

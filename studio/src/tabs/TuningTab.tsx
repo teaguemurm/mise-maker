@@ -504,6 +504,7 @@ export const TuningTab: React.FC<StudioTabContext> = ({
   const [draftData, setDraftData] = useState<unknown>(null);
   const [draftRaw, setDraftRaw] = useState('');
   const [selectedRecord, setSelectedRecord] = useState<{ arrayPath: JsonPath; index: number; id: string; label: string } | null>(null);
+  const [pendingRecordTarget, setPendingRecordTarget] = useState<{ rel: string; recordId: string } | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState('');
@@ -588,13 +589,15 @@ export const TuningTab: React.FC<StudioTabContext> = ({
       return;
     }
     if (!navigationTarget.key) return;
-    const [rawRel] = navigationTarget.key.split('::');
+    const [rawRel, rawRecordId] = navigationTarget.key.split('::');
     const norm = rawRel.replace(/^data\//, '');
     const match = files.find((f) => f.rel === norm || f.rel === rawRel || f.name === norm);
     if (match) {
       setFileSearch('');
       setGitOnly(false);
       setSelectedRel(match.rel);
+      const cleanRecordId = (rawRecordId || '').trim();
+      setPendingRecordTarget(cleanRecordId ? { rel: match.rel, recordId: cleanRecordId } : null);
     }
   }, [navigationTarget, files]);
 
@@ -640,6 +643,26 @@ export const TuningTab: React.FC<StudioTabContext> = ({
     () => (doc?.mode === 'structured' ? extractRecordGroups(draftData) : []),
     [doc?.mode, draftData]
   );
+
+  // Auto-select deep-linked sub-record (e.g. `weapons.json::greatsword`) once the document loads
+  useEffect(() => {
+    if (!pendingRecordTarget || !doc || doc.rel !== pendingRecordTarget.rel) return;
+    if (recordGroups.length === 0) return;
+    for (const group of recordGroups) {
+      const found = group.items.find((it) => it.id === pendingRecordTarget.recordId);
+      if (found) {
+        setSelectedRecord({
+          arrayPath: group.arrayPath,
+          index: found.index,
+          id: found.id,
+          label: found.label,
+        });
+        setPendingRecordTarget(null);
+        return;
+      }
+    }
+    setPendingRecordTarget(null);
+  }, [pendingRecordTarget, doc, recordGroups]);
 
   const isDirty = useMemo(() => {
     if (!doc) return false;
@@ -787,15 +810,19 @@ export const TuningTab: React.FC<StudioTabContext> = ({
     return Array.from(map.entries());
   }, [filteredFiles]);
 
-  const getFileBadgeCount = useCallback(
+  const getFileBadgeCounts = useCallback(
     (rel: string) => {
-      let count = 0;
+      let openCount = 0;
+      let reReviewCount = 0;
       for (const [k, v] of Object.entries(ledgerApi.ledger.data_reviews || {})) {
-        if ((k === rel || k.startsWith(`${rel}::`)) && (v.status === 'redo' || v.status === 'edit')) {
-          count++;
+        if (k !== rel && !k.startsWith(`${rel}::`)) continue;
+        if (v.status === 're-review') {
+          reReviewCount++;
+        } else if (v.status === 'redo' || v.status === 'edit') {
+          openCount++;
         }
       }
-      return count;
+      return { openCount, reReviewCount };
     },
     [ledgerApi.ledger.data_reviews]
   );
@@ -1046,13 +1073,16 @@ export const TuningTab: React.FC<StudioTabContext> = ({
           </div>
           {folderFiles.map((f) => {
             const active = f.rel === selectedRel;
-            const badge = getFileBadgeCount(f.rel);
+            const { openCount, reReviewCount } = getFileBadgeCounts(f.rel);
             return (
               <button
                 key={f.rel}
                 type="button"
                 className={active ? 'active' : 'ghost'}
-                onClick={() => setSelectedRel(f.rel)}
+                onClick={() => {
+                  setPendingRecordTarget(null);
+                  setSelectedRel(f.rel);
+                }}
                 onContextMenu={(e) => {
                   setSelectedRel(f.rel);
                   const curStatus = ledgerApi.ledger.data_reviews?.[f.rel]?.status || 'unreviewed';
@@ -1129,9 +1159,19 @@ export const TuningTab: React.FC<StudioTabContext> = ({
                   </span>
                 </span>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
-                  {badge > 0 && (
+                  {reReviewCount > 0 && (
+                    <span
+                      className="pill pill-re-review"
+                      data-testid={`tuning-file-rereview-${f.rel}`}
+                      title={`${reReviewCount} ready to verify`}
+                      style={{ fontSize: 9, padding: '0 4px' }}
+                    >
+                      {reReviewCount}
+                    </span>
+                  )}
+                  {openCount > 0 && (
                     <span className="pill pill-edit" style={{ fontSize: 9, padding: '0 4px' }}>
-                      {badge}
+                      {openCount}
                     </span>
                   )}
                   <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
@@ -1559,6 +1599,7 @@ export const TuningTab: React.FC<StudioTabContext> = ({
       tags={reviewEntry.tags}
       note={reviewEntry.note}
       agentFix={reviewEntry.agent_fix}
+      source={reviewEntry.source}
       onChange={(patch) => void ledgerApi.setDataVerdict({ key: reviewKey, ...patch })}
     />
   ) : null;

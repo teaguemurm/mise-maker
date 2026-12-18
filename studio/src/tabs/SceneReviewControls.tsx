@@ -515,6 +515,7 @@ export const SceneLevelNoteInspector: React.FC<SceneLevelNoteInspectorProps> = (
       <AgentFixBanner
         status={isReVerify ? 're-review' : note.status}
         agentFix={note.agent_fix}
+        isAgentDelivery={note.source === 'agent'}
         onApprove={() => {
           void ledgerApi.saveGeneralNote({ id: note.id, status: 'approved' }).then(() => onClose());
         }}

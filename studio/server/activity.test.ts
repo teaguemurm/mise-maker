@@ -175,6 +175,39 @@ test('buildMcpToolActivityInput filters noisy reads and classifies substantive a
   assert.equal(deliveryEv.kind, 'agent_fix');
   assert.equal(deliveryEv.tabId, 'review');
   assert.match(deliveryEv.title, /^Logged delivery: Upgraded Three\.js bloom/);
+
+  const batchEv = buildMcpToolActivityInput({
+    toolName: 'review_mark_addressed',
+    args: {
+      items: [
+        { section: 'data_reviews', key: 'movement.json', summary: 'Tuned jump buffer.' },
+        { section: 'general_notes', note: 'Hit-stop sparks', summary: 'Added 45ms hit-stop.' },
+        { section: 'general_notes', scope: 'level', levelId: 'stage_01', note: 'Shrine lighting', summary: 'Raised torch intensity.' },
+      ],
+    },
+    actorName: 'Antigravity',
+    transport: 'http',
+  });
+  assert.ok(batchEv);
+  assert.equal(batchEv.tabId, 'review');
+  assert.equal(batchEv.title, 'Logged 3 items for verification');
+  assert.ok(batchEv.detail?.includes('movement.json'));
+  assert.ok(batchEv.detail?.includes('Hit-stop sparks'));
+
+  const levelNoteEv = buildMcpToolActivityInput({
+    toolName: 'review_mark_addressed',
+    args: {
+      section: 'general_notes',
+      scope: 'level',
+      levelId: 'courtyard',
+      note: 'Widened archway clearance',
+      summary: 'Widened gate gap by 24px.',
+    },
+    actorName: 'Claude Code',
+  });
+  assert.ok(levelNoteEv);
+  assert.equal(levelNoteEv.tabId, 'levels');
+  assert.equal(levelNoteEv.targetKey, 'courtyard');
 });
 
 test('getRecentGitCommits parses commit history and marks commits newer than lastSeenAt', async () => {

@@ -5,6 +5,7 @@ import { MiseMascot } from './MiseMascot.tsx';
 export interface AgentFixBannerProps {
   status?: string;
   agentFix?: AgentFixMetadata;
+  isAgentDelivery?: boolean;
   onApprove: () => void;
   onApproveAndArchive?: () => void;
   onReopen: () => void;
@@ -22,6 +23,7 @@ export interface AgentFixBannerProps {
 export const AgentFixBanner: React.FC<AgentFixBannerProps> = ({
   status,
   agentFix,
+  isAgentDelivery = false,
   onApprove,
   onApproveAndArchive,
   onReopen,
@@ -52,8 +54,13 @@ export const AgentFixBanner: React.FC<AgentFixBannerProps> = ({
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
           {!compact && <MiseMascot mood="inspect" size={24} />}
+          {isAgentDelivery && (
+            <span className="pill pill-re-review" title="Logged proactively by coding agent via MCP">
+              Agent delivery
+            </span>
+          )}
           <span className="pill pill-re-review">
             Ready to verify
           </span>
@@ -120,12 +127,24 @@ export const AgentFixBanner: React.FC<AgentFixBannerProps> = ({
 
       {agentFix?.summary ? (
         <div style={{ fontSize: 12, color: 'var(--text-primary)', lineHeight: 1.45 }}>
-          <strong style={{ color: 'var(--accent-cyan)', fontSize: 11.5 }}>Agent fix: </strong>
+          <strong style={{ color: 'var(--accent-cyan)', fontSize: 11.5 }}>
+            {isAgentDelivery ? 'Delivery summary: ' : 'Agent fix: '}
+          </strong>
           {agentFix.summary}
         </div>
       ) : (
         <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
           File updated on disk — check the updated asset before approving.
+        </div>
+      )}
+
+      {agentFix?.verify_hint && (
+        <div
+          data-testid="agent-fix-verify-hint"
+          style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}
+        >
+          <strong style={{ color: 'var(--text-primary)', fontSize: 11 }}>Verify: </strong>
+          {agentFix.verify_hint}
         </div>
       )}
 

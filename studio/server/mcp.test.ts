@@ -1030,14 +1030,17 @@ test('MCP token-efficient shaping: game_data select/patch, open-only capture cro
       );
       assert.ok(deliveryUpdate && deliveryUpdate.key.startsWith('gnote_'));
 
-      // Single-call agent delivery creation without key
+      // Single-call agent delivery creation without key (with scope, levelId, verifyHint, and soft granularity_hint)
       const singleDelivery = JSON.parse(
         (
           await call('review_mark_addressed', {
             section: 'general_notes',
             note: 'Refactored pathfinding cache',
             category: 'Gameplay',
+            scope: 'level',
+            levelId: 'courtyard',
             summary: 'Eliminated per-frame nav grid allocations.',
+            verifyHint: 'Run 60s around Courtyard and watch frame graph for GC spikes.',
           })
         ).content[0].text || '{}'
       );
@@ -1045,6 +1048,48 @@ test('MCP token-efficient shaping: game_data select/patch, open-only capture cro
       assert.equal(singleDelivery.updated.created, true);
       assert.equal(singleDelivery.updated.source, 'agent');
       assert.equal(singleDelivery.updated.status, 're-review');
+      assert.equal(singleDelivery.updated.granularity_hint, undefined);
+      assert.equal(
+        singleDelivery.updated.agent_fix.verify_hint,
+        'Run 60s around Courtyard and watch frame graph for GC spikes.'
+      );
+      const savedLevelNote = readLedgerSync(path.join(tmpDir, 'docs', 'review_ledger.json')).general_notes.find(
+        (n) => n.id === singleDelivery.updated.key
+      );
+      assert.equal(savedLevelNote?.scope, 'level');
+      assert.equal(savedLevelNote?.level_id, 'courtyard');
+
+      // Batch proactive domain-native routing + soft granularity_hint on bundled note
+      const proactiveBatch = JSON.parse(
+        (
+          await call('review_mark_addressed', {
+            items: [
+              {
+                section: 'data_reviews',
+                key: 'tuning_test.json::slime',
+                summary: 'Tuned slime HP to 32.',
+                verifyHint: 'Confirm slime takes 4 light hits.',
+              },
+              {
+                section: 'level_entity_reviews',
+                key: 'courtyard::spawn::slime_1',
+                summary: 'Moved slime spawn 3m east.',
+              },
+              {
+                section: 'general_notes',
+                note: 'Mega bundled update',
+                category: 'Gameplay',
+                summary: '- Reworked jump arc\n- Added crit sparks\n- Fixed pause audio',
+              },
+            ],
+          })
+        ).content[0].text || '{}'
+      );
+      assert.equal(proactiveBatch.ok, true);
+      assert.equal(proactiveBatch.updated.length, 3);
+      assert.equal(proactiveBatch.updated[0].created, true);
+      assert.equal(proactiveBatch.updated[1].created, true);
+      assert.ok(typeof proactiveBatch.granularity_hint === 'string');
 
       // Queue preferences: playtestAfterFixes surfaced in mise_status & review_get_queue only when enabled
       const statusOff = JSON.parse((await call('mise_status', {})).content[0].text || '{}');

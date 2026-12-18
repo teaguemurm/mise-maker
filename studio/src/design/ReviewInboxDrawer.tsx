@@ -746,7 +746,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                             </div>
                           </div>
 
-                          {item.note && item.generalNote?.source !== 'agent' && (
+                          {item.note && item.source !== 'agent' && (
                             <div style={{ fontSize: 12, color: 'var(--text-tertiary)', lineHeight: 1.45 }}>
                               <strong style={{ color: 'var(--text-secondary)' }}>Your note:</strong> {item.note}
                             </div>
@@ -762,8 +762,18 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                                 lineHeight: 1.45,
                               }}
                             >
-                              <strong style={{ color: 'var(--text-primary)', fontSize: 11.5 }}>Agent fix: </strong>
+                              <strong style={{ color: 'var(--text-primary)', fontSize: 11.5 }}>
+                                {item.source === 'agent' ? 'Delivery summary: ' : 'Agent fix: '}
+                              </strong>
                               {item.agentFix.summary}
+                              {item.agentFix.verify_hint && (
+                                <div style={{ marginTop: 3, fontSize: 11.5, color: 'var(--text-tertiary)' }}>
+                                  <strong style={{ color: 'var(--text-secondary)', fontSize: 11 }}>
+                                    Verify:{' '}
+                                  </strong>
+                                  {item.agentFix.verify_hint}
+                                </div>
+                              )}
                             </div>
                           ) : (
                             <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>

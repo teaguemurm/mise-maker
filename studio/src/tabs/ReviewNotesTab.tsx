@@ -356,9 +356,10 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
         item.title,
         item.note,
         item.agentSummary || '',
+        item.verifyHint || '',
         item.verificationCapture || '',
         ...(item.previousAgentFixes || []).map(
-          (f) => `${f.summary} ${f.commit?.shortSha || ''} ${f.commit?.subject || ''}`
+          (f) => `${f.summary} ${f.verify_hint || ''} ${f.commit?.shortSha || ''} ${f.commit?.subject || ''}`
         ),
         ...(gnote?.replies || []).map((r) => r.text),
         item.commit ? `${item.commit.sha} ${item.commit.shortSha} ${item.commit.subject}` : '',
@@ -917,6 +918,12 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
               <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
                 {fx.summary}
               </div>
+              {fx.verify_hint && (
+                <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)', lineHeight: 1.4 }}>
+                  <strong style={{ color: 'var(--text-secondary)', fontSize: 11 }}>Verify: </strong>
+                  {fx.verify_hint}
+                </div>
+              )}
               {fx.verification_capture && renderCaptureThumb(fx.verification_capture, 164, 92)}
             </div>
           ))}
@@ -1398,12 +1405,29 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                   lineHeight: 1.5,
                                 }}
                               >
-                                <strong style={{ color: 'var(--accent-cyan)', fontSize: 11.5 }}>
-                                  {isAgentDelivery ? 'Delivery summary: ' : 'Agent fix: '}
-                                </strong>
-                                {gnote.agent_fix?.summary ||
-                                  'Addressed by agent — ready for your verification.'}
-                              </div>
+                                  <strong style={{ color: 'var(--accent-cyan)', fontSize: 11.5 }}>
+                                    {isAgentDelivery ? 'Delivery summary: ' : 'Agent fix: '}
+                                  </strong>
+                                  {gnote.agent_fix?.summary ||
+                                    'Addressed by agent — ready for your verification.'}
+                                  {gnote.agent_fix?.verify_hint && (
+                                    <div
+                                      data-testid={`review-verify-hint-${gnote.id}`}
+                                      style={{
+                                        marginTop: 5,
+                                        paddingTop: 5,
+                                        borderTop: '1px solid var(--accent-cyan-border)',
+                                        fontSize: 11.5,
+                                        color: 'var(--text-secondary)',
+                                      }}
+                                    >
+                                      <strong style={{ color: 'var(--text-primary)', fontSize: 11 }}>
+                                        Verify:{' '}
+                                      </strong>
+                                      {gnote.agent_fix.verify_hint}
+                                    </div>
+                                  )}
+                                </div>
                             </div>
 
                             {verifyRel && renderCaptureThumb(verifyRel, 188, 108)}
@@ -1414,7 +1438,19 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
 
                           {/* Actions */}
                           <div className="review-card-actions" style={{ justifyContent: 'space-between' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              {gnote.scope === 'level' && gnote.level_id && (
+                                <button
+                                  type="button"
+                                  className="ghost"
+                                  data-testid={`review-note-inspect-level-${gnote.id}`}
+                                  disabled={busy}
+                                  onClick={() => navigate('levels', gnote.level_id)}
+                                  style={{ fontSize: 11.5, padding: '4px 8px' }}
+                                >
+                                  Inspect in World &amp; Scene →
+                                </button>
+                              )}
                               {replyingNoteId !== gnote.id && (
                                 <button
                                   type="button"
@@ -1523,6 +1559,14 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                         }}
                       >
                         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                          {item.source === 'agent' && (
+                            <span
+                              className="pill pill-re-review"
+                              title="Logged proactively by coding agent via MCP"
+                            >
+                              Agent delivery
+                            </span>
+                          )}
                           <span className="badge-neutral">{item.sectionLabel}</span>
                           {item.taskBadge && <span className="badge-neutral">{item.taskBadge}</span>}
                           {commitRef && (
@@ -1579,9 +1623,28 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                               lineHeight: 1.5,
                             }}
                           >
-                            <strong style={{ color: 'var(--accent-cyan)', fontSize: 11.5 }}>Agent fix: </strong>
+                            <strong style={{ color: 'var(--accent-cyan)', fontSize: 11.5 }}>
+                              {item.source === 'agent' ? 'Delivery summary: ' : 'Agent fix: '}
+                            </strong>
                             {item.agentFix?.summary ||
                               'File changed since last approval — ready for re-verification.'}
+                            {item.agentFix?.verify_hint && (
+                              <div
+                                data-testid={`review-verify-hint-${item.uid}`}
+                                style={{
+                                  marginTop: 5,
+                                  paddingTop: 5,
+                                  borderTop: '1px solid var(--accent-cyan-border)',
+                                  fontSize: 11.5,
+                                  color: 'var(--text-secondary)',
+                                }}
+                              >
+                                <strong style={{ color: 'var(--text-primary)', fontSize: 11 }}>
+                                  Verify:{' '}
+                                </strong>
+                                {item.agentFix.verify_hint}
+                              </div>
+                            )}
                           </div>
                         </div>
 
@@ -2401,6 +2464,14 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                               }}
                             >
                               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                                {item.origin === 'agent' && (
+                                  <span
+                                    className="pill pill-re-review"
+                                    title="Logged proactively by coding agent via MCP"
+                                  >
+                                    Agent delivery
+                                  </span>
+                                )}
                                 <span className="badge-neutral">{item.sectionLabel}</span>
                                 {item.taskBadge && <span className="badge-neutral">{item.taskBadge}</span>}
                                 <span className="pill pill-approved">{item.statusLabel}</span>
@@ -2458,6 +2529,14 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                       Agent implementation:{' '}
                                     </strong>
                                     {item.agentSummary}
+                                    {item.verifyHint && (
+                                      <div style={{ marginTop: 4, fontSize: 11.5, color: 'var(--text-tertiary)' }}>
+                                        <strong style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                                          Verify:{' '}
+                                        </strong>
+                                        {item.verifyHint}
+                                      </div>
+                                    )}
                                   </div>
                                 )}
                               </div>

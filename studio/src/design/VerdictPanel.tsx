@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { formatReviewStatus } from '../shared/reviewLabels.ts';
-import type { AgentFixMetadata, AssetModality, PreviousNote, ReviewStatus } from '../shared/types.ts';
+import type { AgentFixMetadata, AssetModality, GeneralNoteSource, PreviousNote, ReviewStatus } from '../shared/types.ts';
 import { AgentFixBanner } from './AgentFixBanner.tsx';
 import { Disclosure } from './Disclosure.tsx';
 
@@ -72,6 +72,7 @@ export interface VerdictPanelProps {
   onGroupChange?: (group: string | null) => void;
   previousNotes?: PreviousNote[];
   agentFix?: AgentFixMetadata;
+  source?: GeneralNoteSource;
   /** Suppress the default AgentFixBanner (e.g., when a custom proposal panel renders in topSlot). */
   hideAgentFixBanner?: boolean;
   /** Optional panel rendered above verdict buttons (e.g., Agent-Proposed Options controls). */
@@ -109,6 +110,7 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
   onGroupChange,
   previousNotes = [],
   agentFix,
+  source,
   hideAgentFixBanner = false,
   topSlot,
   notePlaceholder,
@@ -190,6 +192,7 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
         <AgentFixBanner
           status={status}
           agentFix={agentFix}
+          isAgentDelivery={source === 'agent'}
           compact
           onApprove={() => onChange({ status: 'approved' })}
           onReopen={() => onChange({ status: 'edit' })}

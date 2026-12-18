@@ -499,15 +499,18 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   server.registerTool({
     name: 'review_mark_addressed',
     description:
-      'Mark item(s) addressed (`re-review`) or log an agent delivery (`section: "general_notes"`, omit `key`, pass `note`+`summary`). Batch `items[]` (max 25). Never approves.',
+      'Mark item(s) addressed (`re-review`) or log chat-driven deliveries. For multi-part external work, batch `items[]` (max 25)—1 atomic item per verifiable change (route edits to `assets`/`data_reviews`/`level_entity_reviews`/`custom_reviews`; split code/VFX/UI into separate `general_notes` omitting `key`). Never approves.',
     inputSchema: {
       type: 'object',
       properties: {
         section: { type: 'string', description: 'assets | capture_reviews | general_notes | level_pins | custom_reviews | *_reviews.' },
         key: { type: 'string', description: 'Item key/rel/id (omit to create general_notes delivery).' },
-        summary: { type: 'string', description: 'Fix/delivery & verification summary.' },
-        note: { type: 'string', description: 'Headline for new general_notes delivery.' },
-        category: { type: 'string', description: 'Category for new general_notes delivery.' },
+        summary: { type: 'string', description: 'Concise fix/delivery summary.' },
+        verifyHint: { type: 'string', description: 'Short "How to verify" cue for the human.' },
+        note: { type: 'string', description: 'Short headline for new general_notes.' },
+        category: { type: 'string', description: 'Category for new general_notes.' },
+        scope: { type: 'string', enum: ['game', 'level', 'studio'], description: 'Scope for new general_notes.' },
+        levelId: { type: 'string', description: 'Scene/level ID when scope="level".' },
         tabId: { type: 'string', description: 'For custom_reviews.' },
         annotationId: { type: 'string', description: 'Crop ID for capture_reviews.' },
         verificationCapture: { type: 'string', description: 'Optional post-fix capture rel.' },
@@ -516,10 +519,10 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
           type: 'array',
           minItems: 1,
           maxItems: 25,
-          description: 'Batch `[{ section, key?, note?, category?, summary, tabId?, annotationId?, verificationCapture?, commit? }]`.',
+          description: 'Batch `[{ section, key?, note?, category?, scope?, levelId?, summary, verifyHint?, tabId?, annotationId?, verificationCapture?, commit? }]`.',
           items: { type: 'object' },
         },
-        runVerify: { type: 'boolean', description: 'Run smoke verify once after batch/item.' },
+        runVerify: { type: 'boolean', description: 'Run verify once after batch/item.' },
       },
       additionalProperties: false,
     },
@@ -559,20 +562,28 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
           };
         }
 
-        const updated: Array<{ section: string; key: string; status: string }> = [];
+        const updated: Array<{ section: string; key: string; status: string; created?: boolean }> = [];
         const failed: Array<{ section: string; key: string; error: string }> = [];
+        let granularityHint: string | undefined;
 
         for (const raw of batch) {
           const section = String(raw?.section || '');
           const key = typeof raw?.key === 'string' ? raw.key : '';
           const summary = String(raw?.summary || '');
+          const rawScope =
+            raw?.scope === 'game' || raw?.scope === 'level' || raw?.scope === 'studio'
+              ? raw.scope
+              : undefined;
           try {
             const res = await backend.markAddressed({
               section,
               ...(key ? { key } : {}),
               summary,
+              verifyHint: typeof raw?.verifyHint === 'string' ? raw.verifyHint : undefined,
               note: typeof raw?.note === 'string' ? raw.note : undefined,
               category: typeof raw?.category === 'string' ? raw.category : undefined,
+              scope: rawScope,
+              levelId: typeof raw?.levelId === 'string' ? raw.levelId : undefined,
               tabId: typeof raw?.tabId === 'string' ? raw.tabId : undefined,
               annotationId: typeof raw?.annotationId === 'string' ? raw.annotationId : undefined,
               verificationCapture:
@@ -580,10 +591,14 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
               commit: typeof raw?.commit === 'string' ? raw.commit : undefined,
             });
             const updatedObj = res.updated as Record<string, unknown>;
+            if (!granularityHint && typeof updatedObj?.granularity_hint === 'string') {
+              granularityHint = updatedObj.granularity_hint;
+            }
             updated.push({
               section,
               key: String(updatedObj?.key || key),
               status: String(updatedObj?.status || 're-review'),
+              ...(updatedObj?.created === true ? { created: true } : {}),
             });
           } catch (err) {
             failed.push({
@@ -604,6 +619,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
                 ok: failed.length === 0,
                 updated,
                 ...(failed.length > 0 ? { failed } : {}),
+                ...(granularityHint ? { granularity_hint: granularityHint } : {}),
                 ...(verifyResult ? { verify: verifyResult } : {}),
               }),
             },
@@ -630,12 +646,19 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         };
       }
 
+      const singleScope =
+        args.scope === 'game' || args.scope === 'level' || args.scope === 'studio'
+          ? args.scope
+          : undefined;
       const res = await backend.markAddressed({
         section: singleSection,
         ...(singleKey ? { key: singleKey } : {}),
         summary: String(args.summary || ''),
+        verifyHint: typeof args.verifyHint === 'string' ? args.verifyHint : undefined,
         note: typeof args.note === 'string' ? args.note : undefined,
         category: typeof args.category === 'string' ? args.category : undefined,
+        scope: singleScope,
+        levelId: typeof args.levelId === 'string' ? args.levelId : undefined,
         tabId: typeof args.tabId === 'string' ? args.tabId : undefined,
         annotationId: typeof args.annotationId === 'string' ? args.annotationId : undefined,
         verificationCapture:
@@ -798,14 +821,14 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   server.registerTool({
     name: 'game_control',
     description:
-      'Start, stop, restart, check status, or tail runtime/editor logs (including forwarded web-game browser errors on stream="browser" and live Unity Editor/Play Mode/Compiler logs on stream="unity") for the managed game process.',
+      'Start/stop/restart/status/tail logs (stdout/stderr/browser/unity) for the managed game process.',
     inputSchema: {
       type: 'object',
       required: ['action'],
       properties: {
         action: { type: 'string', enum: ['start', 'stop', 'restart', 'status', 'logs'] },
-        since: { type: 'number', description: 'Log cursor ID for `logs`/`status`.' },
-        tail: { type: 'number', description: 'Max recent log lines (default 80, max 500).' },
+        since: { type: 'number', description: 'Log cursor ID.' },
+        tail: { type: 'number', description: 'Max lines (default 80, max 500).' },
         level: { type: 'string', enum: ['info', 'warn', 'error'] },
         stream: { type: 'string', enum: ['stdout', 'stderr', 'system', 'browser', 'unity'] },
       },
@@ -855,15 +878,15 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   server.registerTool({
     name: 'capture_snap',
     description:
-      'Trigger a live verification screenshot + .meta.json via the engine bridge (optionally teleporting the camera first) and return the PNG inline.',
+      'Trigger a live screenshot + .meta.json via the engine bridge (optional camera pose) and return inline PNG.',
     inputSchema: {
       type: 'object',
       properties: {
-        pause: { type: 'boolean', description: 'Pause game on capture (default false).' },
+        pause: { type: 'boolean', description: 'Pause on capture (default false).' },
         namePrefix: { type: 'string', description: 'Filename prefix (default "verify").' },
         camera: {
           type: 'object',
-          description: 'Optional camera pose before snapping.',
+          description: 'Optional camera pose.',
           properties: {
             x: { type: 'number' },
             y: { type: 'number' },
@@ -874,7 +897,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
           additionalProperties: false,
         },
         includeUi: { type: 'boolean', description: 'Include UI/HUD (default true).' },
-        includeImage: { type: 'boolean', description: 'Return inline PNG block (default true).' },
+        includeImage: { type: 'boolean', description: 'Return inline PNG (default true).' },
       },
       additionalProperties: false,
     },
@@ -937,7 +960,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   // 9. run_studio_action
   server.registerTool({
     name: 'run_studio_action',
-    description: `Run an allowlisted local action (${ALLOWLISTED_STUDIO_ACTIONS.map((a) => a.id).join(', ')}). Never executes arbitrary shell commands.`,
+    description: `Run an allowlisted local action (${ALLOWLISTED_STUDIO_ACTIONS.map((a) => a.id).join(', ')}).`,
     inputSchema: {
       type: 'object',
       required: ['action'],
@@ -948,11 +971,11 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         },
         params: {
           type: 'object',
-          description: 'Action params (e.g. `{ label, seeds, suite }` for simulate, `{ label, durationS }` for benchmark).',
+          description: 'Action params (`{ label, seeds, suite }` / `{ label, durationS }`).',
         },
         fullOutput: {
           type: 'boolean',
-          description: 'Return uncapped stdout/stderr and full extra metadata (default false).',
+          description: 'Uncapped stdout/stderr + extra metadata (default false).',
         },
       },
       additionalProperties: false,
@@ -1237,24 +1260,24 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   server.registerTool({
     name: 'performance_inspect',
     description:
-      'Inspect performance runs (docs/perf/*.json), before/after diffs, live frame buffer, static asset/VRAM budgets, or managed process CPU/RSS.',
+      'Inspect perf runs (docs/perf/*.json), diffs, live buffer, asset/VRAM budgets, or process CPU/RSS.',
     inputSchema: {
       type: 'object',
       properties: {
         view: {
           type: 'string',
           enum: ['overview', 'run', 'diff', 'live', 'budgets', 'process'],
-          description: 'Performance view (default: overview).',
+          description: 'View (default overview).',
         },
-        file: { type: 'string', description: 'Run filename under docs/perf/ (for run/diff).' },
-        baselineFile: { type: 'string', description: 'Baseline filename (for diff).' },
+        file: { type: 'string', description: 'Run filename (run/diff).' },
+        baselineFile: { type: 'string', description: 'Baseline filename (diff).' },
         includeOk: {
           type: 'boolean',
-          description: 'For view="budgets": include severity="ok" assets (default false).',
+          description: 'budgets: include ok assets (default false).',
         },
         limit: {
           type: 'number',
-          description: 'For view="budgets": max asset rows returned (default 50, max 500).',
+          description: 'budgets: max rows (default 50, max 500).',
         },
       },
       additionalProperties: false,
@@ -1364,21 +1387,21 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   server.registerTool({
     name: 'custom_tabs_inspect',
     description:
-      'Inspect per-game custom tabs (.mise-maker/tabs/*.tsx): tabMeta.mcp, compile/runtime errors, custom_reviews feedback, mcpReadiness, and _<tabId>.mcp.ts summaries.',
+      'Inspect .mise-maker/tabs/*.tsx: tabMeta.mcp, errors, custom_reviews, mcpReadiness, and _<tabId>.mcp.ts summaries.',
     inputSchema: {
       type: 'object',
       properties: {
         tabId: {
           type: 'string',
-          description: 'Custom tab ID to inspect in detail (omit to list all).',
+          description: 'Tab ID (omit to list all).',
         },
         includeSummary: {
           type: 'boolean',
-          description: 'Run _<tabId>.mcp.ts summarize(ctx) (default true when tabId set, false in list mode).',
+          description: 'Run _<tabId>.mcp.ts summarize (default true with tabId).',
         },
         includeSdkExports: {
           type: 'boolean',
-          description: 'In list mode, include full @mise-maker/sdk export list (default false).',
+          description: 'Include @mise-maker/sdk exports in list mode (default false).',
         },
       },
       additionalProperties: false,
@@ -1454,14 +1477,14 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   server.registerTool({
     name: 'pipeline_get_rules',
     description:
-      'Read pipeline.config.json sourcing rules, style/audio presets, provenance, and local asset inventory summary. Defaults to compact `summary` section.',
+      'Read pipeline.config.json sourcing rules, presets, provenance, and local inventory (default `summary`).',
     inputSchema: {
       type: 'object',
       properties: {
         section: {
           type: 'string',
           enum: ['summary', 'visual', 'audio', 'tiers', 'provenance', 'full'],
-          description: 'Slice to return (default: summary).',
+          description: 'Slice (default summary).',
         },
       },
       additionalProperties: false,
