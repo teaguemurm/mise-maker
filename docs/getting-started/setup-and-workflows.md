@@ -82,29 +82,29 @@ Point at any existing game repository. Mise Maker inspects the directory (`POST 
 
 Best for day-to-day development with **Claude Code**, **Cursor**, **Codex**, or **Antigravity**:
 
-1. **Connect MCP once:** Copy a one-click config from the **Welcome Launcher**, **Quickstart** drawer, or **Settings (`,`)** — for example:
+1. **Connect MCP once:** Copy a one-click config from the **Quickstart** drawer, **Settings (`,`)**, or the **Create / Attach Project** handoff screen — for example:
    ```bash
    claude mcp add --transport http mise-maker http://127.0.0.1:4174/mcp
    ```
-   The top-bar badge flips to **`● Agent Connected`** (cyan) as soon as the agent handshakes.
-2. **Playtest & triage:** Click **▶ Play** in the top bar. While playing, press `\` (silent capture) or `F10` (pause + capture). Drag-crop bugs in **Captures**, adjust entities or drop spatial pins in **World & Scene**, tune values in **Tuning**, or mark assets in **Assets** (`A`/`E`/`R`/`D`).
-3. **Hand off with one sentence:** Tell your coding agent:
+   The live MCP status indicator in **Home**, **Review & Notes**, **Review Queue**, **Quickstart**, and **Settings** flips to cyan **Agent Connected** as soon as the agent handshakes.
+2. **Playtest & triage:** Click **▶ Play** in the top bar (or **Open in Unity ↗** for Unity projects). While playing, press `\` (silent capture) or `F10` (pause + capture) for a UI-included screenshot — click **Inspect →** on the **"Capture saved"** popup to drag-crop bugs in **Captures**, adjust entities or drop spatial pins in **World & Scene**, tune values in **Tuning**, mark assets in **Assets** (`A`/`E`/`R`/`D`), or add general notes in **Review & Notes (`Q`)**.
+3. **Hand off with one sentence:** Optionally arm **Playtest after fixes** in **Review & Notes (`Q`)** (or the top-bar **Review Queue** drawer), then tell your coding agent:
    > *"Check Mise Maker for open review items and fix them."*
 4. **Agent closes the loop over MCP:**
-   - Calls `mise_status` and `review_get_queue` to read all open items.
+   - Calls `mise_status` and `review_get_queue` to read all open items (including `playtestAfterFixes` when armed).
    - Calls `review_inspect_capture` to view cropped PNGs inline with `.meta.json` world coordinates and nearby entities.
    - Checks `game_control({ action: "logs" })` for runtime or forwarded browser errors.
    - Edits game code or `data/` files (using `game_data` when validated RON writes are needed).
    - Runs `run_studio_action({ action: "verify" })` (smoke check + parity audit) and optionally `capture_snap` for a post-fix screenshot.
    - Calls `review_mark_addressed` with a concise fix summary, transitioning each item to **`re-review`**.
-5. **Re-verify & sign off:** The Studio updates live over SSE with a cyan **`N re-verify`** badge. Review the summary (and Before/After capture comparison) in **Review Queue** or **Home**, then click **Approve** or **Send Back**.
+5. **Re-verify & sign off:** Studio updates live over SSE with a cyan **`N to verify`** badge on **Review & Notes (`Q`)** and the top-bar **Review Queue**. Review the fix summary (and Before/After capture comparison) in **Review & Notes**, **Review Queue**, or **Home**, then click **Approve** or **Send back**.
 
 ### Workflow B — Zero-Setup Clipboard Prompt Fallback
 
 Prefer not to configure MCP? Mise Maker compiles the exact same structured review queue into a ready-to-paste Markdown prompt:
 
-1. Leave feedback across **Captures**, **Assets**, **Tuning**, **World & Scene**, **Performance**, or custom tabs.
-2. Open **Review Queue** in the top-right bar and click **Copy for Agent**.
+1. Leave feedback across **Review & Notes (`Q`)**, **Captures**, **Assets**, **Tuning**, **World & Scene**, **Performance**, or custom tabs.
+2. Open **Review & Notes (`Q`)** or the top-right **Review Queue** drawer, optionally arm **Playtest after fixes**, and click **Copy for Agent**.
 3. Paste into any coding agent or chat UI. Mise Maker includes every open crop path, world coordinate, verdict, and note from `docs/review_ledger.json`.
 4. After the agent applies fixes, run **Verify** / playtest and mark items **Approved**.
 

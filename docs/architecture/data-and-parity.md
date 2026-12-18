@@ -50,7 +50,7 @@ Games represent levels in wildly different schemas—Tiled `.tmj`, LDtk `.ldtk`,
 
 A classic failure mode in AI-assisted game dev is **editor/runtime drift**: an agent edits `data/scenes/level_1.json` for Mise Maker, while leaving hardcoded walls, lights, or inline synthesized audio inside `src/Scene.ts`—so what you edit in **World & Scene** no longer matches what runs in the game.
 
-`sceneParity.ts` (run via `run_studio_action("parity-audit")`, automatically included in `verify`, and enforced on all 5 bundled demos by `studio/server/examples.test.ts`) performs stack-aware static and structural verification across `data/`, `assets/`, and runtime source files:
+`sceneParity.ts` (run via `run_studio_action("parity-audit")`, automatically included in `verify`, and enforced on all 6 bundled demos by `studio/server/examples.test.ts`) performs stack-aware static and structural verification across `data/`, `assets/`, and runtime source files:
 
 | Issue Code | Severity | What It Catches |
 | :--- | :--- | :--- |

@@ -32,19 +32,19 @@ export const ONBOARDING_STEPS: readonly OnboardingStepDef[] = [
     id: 'play-game',
     title: 'Launch the game (▶ Play)',
     summary: 'Runs commands.play with live browser/stdout logs streamed to the bottom drawer.',
-    autoHint: 'Auto-checked when the game process starts',
+    autoHint: 'Auto-checked when the game runs or Unity Play Mode connects',
   },
   {
     id: 'capture-and-annotate',
-    title: 'Snap a capture (\\) or flag a review item',
-    summary: 'Press \\ in-game to ingest a screenshot + world coords, then drag-crop or set a verdict.',
+    title: 'Snap a capture (\\ or F10) or flag a review item',
+    summary: 'Press \\ (silent) or F10 (pause + snap) in-game for a UI-included screenshot + world coords, then drag-crop or set a verdict.',
     autoHint: 'Auto-checked when you save an annotation or review verdict',
   },
   {
     id: 'review-handoff',
-    title: 'Inspect Review Queue & Re-Verify loop',
-    summary: 'Agents read open items, fix code, and mark re-review — only the human can Approve.',
-    autoHint: 'Auto-checked when you open Review Queue',
+    title: 'Inspect Review & Notes (Q) & Re-Verify loop',
+    summary: 'Review agent fixes in Review & Notes (Q) or the top-bar Review Queue — only the human can Approve.',
+    autoHint: 'Auto-checked when you open Review & Notes or Review Queue',
   },
   {
     id: 'own-project',
@@ -75,7 +75,7 @@ export function getOnboardingStepCopy(
   if (step.id === 'capture-and-annotate' && isUnityNoPlay) {
     return {
       title: 'Snap a capture (\\ or F10) or flag a review item',
-      summary: 'Capture from Unity Play Mode to ingest a screenshot + world coords, then drag-crop or leave a verdict.',
+      summary: 'Capture from Unity Play Mode to ingest a UI-included screenshot + world coords, then drag-crop or leave a verdict.',
     };
   }
   return { title: step.title, summary: step.summary };

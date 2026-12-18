@@ -837,7 +837,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
               if (!onboarding.state.drawerOpen) setInboxOpen(false);
               onboarding.toggleDrawer();
             }}
-            title={`Tester Quickstart (${onboarding.progress.completed}/${onboarding.progress.total})`}
+            title={`Quickstart Guide (${onboarding.progress.completed}/${onboarding.progress.total})`}
             className="ghost"
             style={{
               width: railCollapsed ? 34 : '100%',
@@ -1945,6 +1945,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
             onboarding={onboarding}
             mcpStatusApi={mcpStatusApi}
             isGameRunning={isRunning}
+            hasCaptureToast={Boolean(captureToast)}
             onPlayGame={handlePlay}
             onOpenUnityEditor={isUnityProject ? () => void handleOpenInUnity() : undefined}
             openingUnity={openingUnity}

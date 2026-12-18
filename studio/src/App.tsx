@@ -98,10 +98,16 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   }, [onboarding.markAutoSteps, onboarding.completeWelcomeSetup]);
 
   useEffect(() => {
-    if (gameProcApi.status.state === 'running') {
+    if (gameProcApi.status.state === 'running' || bevyApi.connected) {
       onboarding.markAutoSteps({ 'play-game': true });
     }
-  }, [gameProcApi.status.state, onboarding.markAutoSteps]);
+  }, [gameProcApi.status.state, bevyApi.connected, onboarding.markAutoSteps]);
+
+  useEffect(() => {
+    if (activeTabId === 'review') {
+      onboarding.markAutoSteps({ 'review-handoff': true });
+    }
+  }, [activeTabId, onboarding.markAutoSteps]);
 
   useEffect(() => {
     if (ledgerApi.loading) return;
@@ -760,7 +766,6 @@ export const App: React.FC = () => {
           <WelcomeScreen
             projectsApi={projectsApi}
             onboarding={onboarding}
-            mcpStatusApi={mcpStatusApi}
             wizardStep={welcomeWizardStep}
             onWizardStepChange={setWelcomeWizardStep}
             onOpenNewGame={handleOpenNewGame}

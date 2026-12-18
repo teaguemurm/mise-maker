@@ -12,6 +12,7 @@ export interface OnboardingDrawerProps {
   onboarding: OnboardingApi;
   mcpStatusApi: McpStatusApi;
   isGameRunning: boolean;
+  hasCaptureToast?: boolean;
   onPlayGame: () => Promise<void>;
   onOpenUnityEditor?: () => void;
   openingUnity?: boolean;
@@ -28,6 +29,7 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
   onboarding,
   mcpStatusApi,
   isGameRunning,
+  hasCaptureToast = false,
   onPlayGame,
   onOpenUnityEditor,
   openingUnity = false,
@@ -55,7 +57,7 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
         style={{
           position: 'fixed',
           right: 12,
-          bottom: 34,
+          bottom: hasCaptureToast ? 104 : 34,
           zIndex: 60,
           display: 'inline-flex',
           alignItems: 'center',
@@ -66,6 +68,7 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
           border: '1px solid var(--border-strong)',
           boxShadow: 'var(--shadow-popover)',
           maxWidth: 'calc(100vw - 24px)',
+          transition: 'bottom 160ms var(--ease-out)',
         }}
       >
         <MiseMascot mood="inspect" size={20} />
@@ -81,7 +84,7 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
             width: 7,
             height: 7,
             borderRadius: '50%',
-            background: mcpConnected ? 'var(--status-approved)' : 'var(--text-muted)',
+            background: mcpConnected ? 'var(--accent-cyan)' : 'var(--text-muted)',
             flexShrink: 0,
           }}
         />
@@ -213,7 +216,22 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
 
     if (stepId === 'review-handoff') {
       return (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+          <button
+            type="button"
+            data-testid="onboarding-action-review-notes"
+            className="ghost"
+            onClick={() => {
+              onboarding.markAutoSteps({ 'review-handoff': true });
+              onSelectTab('review');
+            }}
+            style={{
+              fontSize: 11,
+              padding: '3px 8px',
+            }}
+          >
+            Open Review &amp; Notes (Q)
+          </button>
           <button
             type="button"
             data-testid="onboarding-action-review-queue"
@@ -222,6 +240,7 @@ export const OnboardingDrawer: React.FC<OnboardingDrawerProps> = ({
             style={{
               fontSize: 11,
               padding: '3px 8px',
+              color: 'var(--text-muted)',
             }}
           >
             Open Review Queue

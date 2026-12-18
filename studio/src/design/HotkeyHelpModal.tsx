@@ -12,6 +12,7 @@ const SECTIONS = [
     title: 'Navigation',
     rows: [
       ['0', 'Open Project Home (Dailies Feed)'],
+      ['Q', 'Open Review & Notes (Director Triage Desk)'],
       ['1 – 9', 'Switch active workspaces (Assets, Tuning, World & Scene, Labs, Captures)'],
       [',', 'Open Studio & Asset Settings'],
       ['/', 'Focus search / filter input'],
@@ -47,7 +48,7 @@ const SECTIONS = [
       ['X / H', 'Switch between Crop & Comment tool and Pan tool'],
       ['Space + Drag', 'Temporarily pan canvas while in Crop tool'],
       ['Cmd/Ctrl + Enter', 'Save active crop annotation comment'],
-      ['\\ (configurable)', 'Trigger live capture (customizable in Captures → Hotkeys)'],
+      ['\\ / F10', 'Trigger live capture (\\ silent, F10 pause + snap; customizable in Captures → Hotkeys)'],
     ],
   },
 ];

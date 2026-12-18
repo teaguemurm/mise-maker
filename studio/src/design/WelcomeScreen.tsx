@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import type { NewGameEngine, ProjectSummary, ToolchainReport } from '../shared/types.ts';
 import { MiseMascot } from './MiseMascot.tsx';
 import { MiseWordmark } from './MiseWordmark.tsx';
-import type { McpStatusApi } from './useMcpStatus.ts';
 import type { OnboardingApi } from './useOnboarding.ts';
 import type { ProjectsApi } from './useProjects.ts';
 import { useTheme } from './useTheme.ts';
@@ -11,7 +10,6 @@ import { MISE_TAGLINE, WelcomeSetupWizard, type WizardStep } from './WelcomeSetu
 export interface WelcomeScreenProps {
   projectsApi: ProjectsApi;
   onboarding: OnboardingApi;
-  mcpStatusApi: McpStatusApi;
   wizardStep: WizardStep;
   onWizardStepChange: (step: WizardStep) => void;
   onOpenNewGame: () => void;
@@ -34,7 +32,6 @@ function formatStackBadge(stack?: NewGameEngine): string | null {
 export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   projectsApi,
   onboarding,
-  mcpStatusApi,
   wizardStep,
   onWizardStepChange,
   onOpenNewGame,
@@ -75,9 +72,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
     return (
       <WelcomeSetupWizard
         onboarding={onboarding}
-        mcpStatusApi={mcpStatusApi}
-        toolRoot={projectsApi.toolRoot}
         bundledDemos={bundledDemos}
+        toolchains={toolchains}
         projectsLoading={projectsApi.loading}
         projectsError={projectsApi.error}
         onRetryProjects={() => void projectsApi.refresh()}
@@ -445,10 +441,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                     >
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: 1 }}>
                         <strong style={{ fontSize: 13.5, color: 'var(--accent-text)' }}>
-                          60-second guided tour
+                          2-minute guided tour
                         </strong>
                         <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                          Walk through Play, live capture cropping, and the Review Queue in {tourDemo.title}.
+                          Walk through Play, live capture cropping, and Review &amp; Notes in {tourDemo.title}.
                         </span>
                       </div>
                       <button

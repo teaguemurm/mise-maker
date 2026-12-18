@@ -72,7 +72,7 @@ export const McpConnectPanel: React.FC<McpConnectPanelProps> = ({
         padding: isCompact ? '10px 12px' : '14px 16px',
         borderRadius: 'var(--radius-md)',
         background: isCompact ? 'var(--bg-elevated)' : 'var(--bg-panel)',
-        border: `1px solid ${isConnected ? 'var(--status-approved-border)' : 'var(--border-subtle)'}`,
+        border: `1px solid ${isConnected ? 'var(--accent-cyan-border)' : 'var(--border-subtle)'}`,
         display: 'flex',
         flexDirection: 'column',
         gap: isCompact ? 8 : 10,
@@ -93,7 +93,7 @@ export const McpConnectPanel: React.FC<McpConnectPanelProps> = ({
           {isConnected ? (
             <span
               data-testid="mcp-live-status-pill"
-              className="pill pill-approved"
+              className="pill pill-re-review"
               style={{ fontSize: 10.5, gap: 5 }}
             >
               <span>●</span>

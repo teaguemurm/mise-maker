@@ -46,9 +46,9 @@ test.describe('Developer Onboarding & Non-Blocking Quickstart Drawer', () => {
 
       // Refresh live MCP panel inside the drawer so we don't wait for the 4s poll
       await page.getByTestId('onboarding-mcp-panel').getByTitle('Refresh live MCP connection status').click();
-      await expect(
-        page.getByTestId('onboarding-mcp-panel').getByTestId('mcp-live-status-pill')
-      ).toContainText(/Agent Connected/i);
+      const mcpPill = page.getByTestId('onboarding-mcp-panel').getByTestId('mcp-live-status-pill');
+      await expect(mcpPill).toContainText(/Agent Connected/i);
+      await expect(mcpPill).toHaveClass(/pill-re-review/);
       await expect(page.getByTestId('onboarding-step-connect-mcp')).toHaveAttribute('data-completed', 'true');
 
       // Also verify /api/mcp/status directly reports the dynamic E2E endpoint
@@ -69,11 +69,20 @@ test.describe('Developer Onboarding & Non-Blocking Quickstart Drawer', () => {
       await expect(page.getByTestId('onboarding-drawer')).toBeVisible();
       await expect(page.getByTestId('onboarding-step-review-handoff')).toHaveAttribute('data-completed', 'true');
 
-      // 5. Manual checkbox toggle and Reset Checklist work cleanly
+      // 5. Manual checkbox toggle, Reset Checklist, and Review & Notes (Q) auto-detection
       await page.getByTestId('onboarding-toggle-play-game').click();
       await expect(page.getByTestId('onboarding-step-play-game')).toHaveAttribute('data-completed', 'true');
       await page.getByTestId('onboarding-reset-btn').click();
       await expect(page.getByTestId('onboarding-step-play-game')).toHaveAttribute('data-completed', 'false');
+      await expect(page.getByTestId('onboarding-step-review-handoff')).toHaveAttribute('data-completed', 'false');
+
+      // Navigating to Review & Notes (Q) from Quickstart auto-checks review-handoff
+      await page.getByTestId('onboarding-action-review-notes').click();
+      await expect(page.getByTestId('rail-tab-review')).toHaveAttribute('data-active', 'true');
+      await expect(page.getByTestId('onboarding-step-review-handoff')).toHaveAttribute('data-completed', 'true');
+
+      // Rail Quickstart tooltip reflects user-facing Quickstart Guide copy
+      await expect(page.getByTestId('rail-quickstart-btn')).toHaveAttribute('title', /^Quickstart Guide \(\d+\/\d+\)$/);
 
       // 6. Close drawer & dismiss floating pill -> persists across reload, rail button still reopens drawer
       await page.getByTestId('onboarding-drawer-close-btn').click();

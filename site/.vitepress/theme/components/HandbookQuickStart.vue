@@ -4,7 +4,7 @@ import { withBase } from 'vitepress';
 const cards = [
   {
     title: 'Mental Model & Core Loop',
-    desc: 'Two-repo boundary, human-only approval gate, and the 5 bundled demos.',
+    desc: 'Two-repo boundary, human-only approval gate, and the 6 bundled demos.',
     href: '/handbook/getting-started/mental-model',
   },
   {

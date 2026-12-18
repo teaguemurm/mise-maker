@@ -7,7 +7,7 @@ A harness-agnostic, AI-extensible **local game studio companion** for agent-nati
 ![Mise Maker Studio — Project Home & Human Quality Gate](docs/images/home-quality-gate.png)
 *Project Home showing the Human Quality Gate, live MCP agent status, items ready for human sign-off, latest playtest frame, and smoke checks.*
 
-Four flagship engine presets ship with runnable bundled demos — plus built-in **Unity** Editor & C# bridge support — with playtest capture, live telemetry, World & Scene sync, and tuning parity:
+Five flagship engine stacks ship with **6 runnable bundled demos** — with playtest capture, live telemetry, World & Scene sync, and tuning parity:
 - **TypeScript + Phaser (Vite)** — 2D web engine: instant browser hot-reload, JSON tuning, live `\` / `F10` screenshot + metadata capture (`POST /api/captures/ingest`), and live SSE scene sync — needs only Node.js.
 - **TypeScript + Three.js (Vite)** — 3D web engine: `.glb` assets, 3D **World & Scene** live SSE transform sync, and `\` / `F10` captures (`POST /api/captures/ingest`).
 - **C# + MonoGame** — mature native 2D/3D engine: stable cross-platform desktop API, fast `dotnet` builds/tests, raw `assets/` + JSON tuning, native `docs/captures/`, and live SSE scene sync.
@@ -40,15 +40,15 @@ On a fresh checkout with no projects yet, Mise Maker boots cleanly into the **We
 - **Driftline (Unity)** (`examples/driftline`, *Unity 6 C# · 100% Open-Source CC0 Kenney*) — 3D arcade circuit racer showcasing Unity’s **1-Way Read-Only 3D World Mirror** (`MiseSceneSync.cs` + Unity-native `(X, Y, Z)` spatial pins & hierarchy inspection), an interactive custom **Track Designer** tab (`.mise-maker/tabs/track-designer.tsx` + `_track-designer.mcp.ts`) feeding `TrackSplineBuilder.cs`, two-way `ScriptableObject` vehicle handling tuning (`MiseTuningSync.cs`), `MiseBridge.cs` captures/perf, and `.meta`-safe Kenney `.glb`/`.fbx`/`.ogg` asset review.
 
 ### 2. Connect Your Coding Agent (MCP or Clipboard Prompts)
-- **Bundled Local MCP (Recommended):** Already live at `http://127.0.0.1:4174/mcp` whenever `npm start` is running. Copy one-click configs for **Claude Code**, **Cursor**, **Codex**, or **Antigravity** (with a live **Agent Connected** indicator) right from the **Welcome Launcher**, the **Quickstart** drawer, or **Settings (`,`)**, or run:
+- **Bundled Local MCP (Recommended):** Already live at `http://127.0.0.1:4174/mcp` whenever `npm start` is running. Copy one-click configs for **Claude Code**, **Cursor**, **Codex**, or **Antigravity** (with a live **Agent Connected** indicator) right from the **Quickstart** drawer, **Settings (`,`)**, or the **Create New Game / Attach Existing Project** completion step, or run:
   ```bash
   claude mcp add --transport http mise-maker http://127.0.0.1:4174/mcp
   ```
   Your agent gets 16 focused tools (`mise_status`, `review_get_queue`, `review_inspect_capture` with inline PNG crops + world coordinates, `review_mark_addressed`, `asset_propose_options`, `asset_groups`, `performance_inspect`, `simulations_inspect`, `custom_tabs_inspect`, `game_data`, `game_control`, `capture_snap`, `run_studio_action`, `pipeline_get_rules`, etc.) — while **never being allowed to self-approve human verdicts**.
-- **Zero-Setup Fallback:** Prefer not to wire MCP yet? Open **Review Queue** from the top bar and click **Copy for Agent** to copy a structured Markdown prompt compiled directly from `docs/review_ledger.json`.
+- **Zero-Setup Fallback:** Prefer not to wire MCP yet? Open **Review & Notes (`Q`)** or the top-bar **Review Queue** drawer and click **Copy for Agent** to copy a structured Markdown prompt compiled directly from `docs/review_ledger.json`.
 
 ### 3. Create or Attach a Game & Mutate the Studio Per Game
-- **Create New Game:** Pick a stack (**TypeScript + Phaser**, **TypeScript + Three.js**, **C# + MonoGame**, **Rust + Bevy**, or **Custom**), optionally point at a **Local Asset Library folder** (pre-indexed into `docs/local_asset_inventory.json`), and scaffold `studio.config.json`, `pipeline.config.json`, `AGENTS.md`, `CLAUDE.md`, `.mise-maker/README.md`, and a tailored **Kickoff Prompt**.
+- **Create New Game:** Pick a stack (**TypeScript + Phaser**, **TypeScript + Three.js**, **C# + MonoGame**, **Rust + Bevy**, **Unity**, or **Custom**), optionally point at a **Local Asset Library folder** (pre-indexed into `docs/local_asset_inventory.json`), and scaffold `studio.config.json`, `pipeline.config.json`, `AGENTS.md`, `CLAUDE.md`, `.mise-maker/README.md`, and a tailored **Kickoff Prompt**.
 - **Attach Existing Project:** Point at any existing game folder. Mise Maker auto-detects engine, assets, and data folders non-destructively (never overwriting existing `CLAUDE.md` / `AGENTS.md`), writes `docs/MISE_MAKER.md`, and generates a tiered **Integration Prompt**.
 - **Self-Mutating Custom Tabs (`.mise-maker/tabs/*.tsx`):** Ask your agent (or use **Settings → + Build Custom Tab Prompt** / MCP prompt `author_custom_tab`) to build custom React + TypeScript tabs using `@mise-maker/sdk`. They compile on demand with `esbuild`, hot-reload live into the studio, report compile/runtime errors back to MCP for 1-turn self-healing, and declare `tabMeta.mcp` (+ optional `_<id>.mcp.ts` `summarize(ctx)` companions) so future LLM sessions automatically discover and use them.
 
@@ -57,26 +57,26 @@ On a fresh checkout with no projects yet, Mise Maker boots cleanly into the **We
 ## Example Workflows
 
 ### Workflow A — Zero-Setup Playtest & Triage (Ending with Copy Prompt)
-*Best for trying Mise Maker in 60 seconds without configuring MCP.*
+*Best for trying Mise Maker in 2 minutes without configuring MCP.*
 
-1. **Launch a demo:** On the **Welcome Launcher**, click **Start Guided Test in Cinder Hop →** (Node.js only) and press **▶ Play** in the top bar.
-2. **Capture an issue live:** While playing, spot a bug or feel tweak and press `\` — Mise Maker ingests a screenshot alongside its `.meta.json` (camera, world coordinates, and repro state) into `docs/captures/`.
-3. **Crop & annotate:** Open **Captures**, drag a marquee box over a runtime, hitbox, or rendering issue (static placement tweaks you can drag directly with gizmos in **World & Scene**), and leave a note (e.g., *"Slash VFX spawns behind the knight when facing left, and knockback clips the player into the wall"*). Optionally triage an asset in **Assets** (`E` for `edit`, `R` for `redo`).
-4. **Copy the structured prompt:** Click **Review Queue** in the top-right bar, then click **Copy for Agent**. Mise Maker compiles every open crop path, world coordinate, verdict, and note from `docs/review_ledger.json` into one ready-to-paste Markdown prompt.
+1. **Launch a demo:** In the **Welcome Setup Wizard** (or **Welcome Launcher**), click **Start Guided Test in Cinder Hop** (or **Start Tour**, Node.js only) and press **▶ Play** in the top bar.
+2. **Capture an issue live:** While playing, spot a bug or feel tweak and press `\` (silent) or `F10` (pause + snap) — Mise Maker ingests a UI-included screenshot alongside its `.meta.json` (camera, world coordinates, and repro state) into `docs/captures/` and surfaces a **"Capture saved"** popup with **Inspect →**.
+3. **Crop & annotate:** Open **Captures** (or click **Inspect →** on the capture popup), drag a marquee box over a runtime, hitbox, or rendering issue (static placement tweaks you can drag directly with gizmos in **World & Scene**), and leave a note (e.g., *"Slash VFX spawns behind the knight when facing left, and knockback clips the player into the wall"*). Optionally triage an asset in **Assets** (`E` for `edit`, `R` for `redo`).
+4. **Copy the structured prompt:** Open **Review & Notes (`Q`)** or click **Review Queue** in the top-right bar, optionally arm **Playtest after fixes**, and click **Copy for Agent**. Mise Maker compiles every open crop path, world coordinate, verdict, and note from `docs/review_ledger.json` into one ready-to-paste Markdown prompt.
 5. **Paste & verify:** Paste the prompt into **Claude Code**, **Cursor**, **Codex**, or **Antigravity**. Once your agent makes the fix, reload/playtest in Mise Maker and click **Approve**.
 
 ### Workflow B — Closed-Loop Iteration (Using Bundled Local MCP)
 *Best for day-to-day development — zero copy-pasting, inline crop images, and structured human re-verification.*
 
-1. **Wire MCP once:** Copy a config from the **Welcome Launcher**, **Quickstart** drawer, or **Settings (`,`)** (e.g. `claude mcp add --transport http mise-maker http://127.0.0.1:4174/mcp`), or simply ask your coding agent to connect to the local MCP server at `http://127.0.0.1:4174/mcp`. The live status badge flips to **`● Agent Connected`** on the first handshake.
-2. **Leave feedback naturally:** Playtest with **▶ Play**, snap with `\`, crop issues in **Captures**, drop a spatial pin in **World & Scene**, or leave a tuning note in **Tuning** — all saved automatically to `docs/review_ledger.json`.
+1. **Wire MCP once:** Copy a config from the **Quickstart** drawer, **Settings (`,`)**, or the **Create / Attach Project** handoff screen (e.g. `claude mcp add --transport http mise-maker http://127.0.0.1:4174/mcp`), or simply ask your coding agent to connect to the local MCP server at `http://127.0.0.1:4174/mcp`. The live MCP status indicator in **Home**, **Review & Notes**, **Review Queue**, **Quickstart**, and **Settings** flips to cyan **Agent Connected** on the first handshake.
+2. **Leave feedback naturally:** Playtest with **▶ Play**, snap with `\` or `F10`, crop issues in **Captures**, drop a spatial pin in **World & Scene**, leave a tuning note in **Tuning**, or jot a note in **Review & Notes (`Q`)** — all saved automatically to `docs/review_ledger.json`.
 3. **Hand off with a one-liner:** Tell your coding agent: *"Check Mise Maker for open review items and fix them."*
 4. **Agent executes the loop over MCP:**
-   - Calls `mise_status` and `review_get_queue` to read all open human feedback.
+   - Calls `mise_status` and `review_get_queue` to read all open human feedback (and checks `playtestAfterFixes` if armed).
    - Calls `review_inspect_capture` to view cropped PNGs inline with exact `world_pos`, nearby entities, and repro parameters (plus `game_control({ action: "logs" })` for runtime/browser errors).
    - Edits code or `data/` files, runs `run_studio_action({ action: "verify" })`, and optionally triggers `capture_snap` for a verification screenshot.
    - Calls `review_mark_addressed` with a fix summary (and optional `verificationCapture`), moving each item to **`re-review`** — agents can never self-approve human verdicts.
-5. **Re-verify & approve:** The top-bar **Review Queue** updates live via SSE with a cyan **`N re-verify`** badge. Review the fix summary (or drag the **Before / After** swipe slider in **Captures**) and click **Approve** or **Re-open**.
+5. **Re-verify & approve:** **Review & Notes (`Q`)** and the top-bar **Review Queue** update live via SSE with a cyan **`N to verify`** badge. Review the fix summary (or drag the **Before / After** swipe slider in **Captures**) and click **Approve** or **Send back**.
 
 ---
 
@@ -101,8 +101,8 @@ On a fresh checkout with no projects yet, Mise Maker boots cleanly into the **We
   - **Captures:** Session-organized playtest screenshot & video clip inbox (`docs/captures/<session>/`, `\` silent snap, `F10` pause+snap), drag-to-crop issue annotations, screen-to-world coordinate projection + optional **Repro State** snapshots, session archiving, and **Before / After Swipe & Side-by-Side Comparison** for verification.
   - **Performance:** Frame-time timeline, hitch & phase attribution, live telemetry monitor (`/api/perf/ingest`), static asset/VRAM budgets, process RSS/CPU, and before/after benchmark diffs.
   - **Settings (`,`):** **Agent, MCP & Workspaces** (one-click MCP configs, custom tab prompt builder with `@mise-maker/sdk` recipes) and **Assets & Sourcing** (Local Asset Library, compliance policies, and pure-Node `assets/CREDITS.md` builder).
-- **Human ↔ Agent Review Queue (Always Visible):**
-  - Single drawer split into two side-by-side columns (**Your Review** for `re-review` sign-off vs. **Agent Queue** for open `edit`/`redo` items) backed by `docs/review_ledger.json`, live SSE updates, `agent_fix` + `verification_capture` previews, project smoke-check status (`commands.verify`), and one-click **Approve / Send back** — agents can never self-approve.
+- **Top-Bar `Review Queue` Drawer (Always Reachable Alongside `Review & Notes`):**
+  - Dual-column slide-over shortcut (**Your Review** for `re-review` sign-off on the left vs. **Agent Queue** + quick-add note composer on the right) backed by `docs/review_ledger.json`, live SSE updates, `agent_fix` + `verification_capture` previews, opt-in **Playtest after fixes** toggle, project smoke-check status (`commands.verify`), and **`Open full page →`** jumping to **Review & Notes (`Q`)** — agents can never self-approve.
 - **Unlimited Per-Game Custom Tabs (`.mise-maker/tabs/*.tsx`):** Game-specific tools built by your agent using 3 starter `@mise-maker/sdk` recipes and automatically exposed via MCP (`mise-maker://custom-tabs/<id>`).
 - **Optional Starter Labs (Lazy-Loaded Examples, Off by Default):**
   - Toggleable reference examples (**Design Audit**, **Balance & Curves**, **Simulations**, **Narrative Graph**, **2D Sprite Lab**, **Action & Feel Lab**) tucked inside Settings for inspiration or quick prototyping.

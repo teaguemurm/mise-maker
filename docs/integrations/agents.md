@@ -16,7 +16,7 @@ http://127.0.0.1:4174/mcp
 
 ### Quick Setup Snippets
 
-One-click copy buttons are always available inside the **Welcome Launcher**, **Quickstart** drawer, and **Settings (`,`)** (`studio/src/shared/mcpSnippets.ts`):
+One-click copy buttons are always available inside the **Quickstart** drawer, **Settings (`,`)**, and the **Create New Game / Attach Existing Project** completion step (`studio/src/shared/mcpSnippets.ts`):
 
 - **Claude Code:**
   ```bash
@@ -39,7 +39,7 @@ One-click copy buttons are always available inside the **Welcome Launcher**, **Q
   ```
 - **Antigravity:** Point an HTTP MCP entry at `http://127.0.0.1:4174/mcp`.
 
-As soon as the client completes an MCP handshake, Mise Maker's top-bar status indicator transitions to cyan **`● Agent Connected`** (backed by `GET /api/mcp/status`).
+As soon as the client completes an MCP handshake, Mise Maker's live MCP status indicators (in **Home**, **Review & Notes**, **Review Queue**, **Quickstart**, and **Settings**) transition to cyan **`● Agent Connected`** (backed by `GET /api/mcp/status`).
 
 ---
 
@@ -60,8 +60,8 @@ How `studio/server/mcp.ts` behaves at runtime:
 ## 3. Zero-Setup Clipboard Fallback
 
 If you don't want to configure MCP at all:
-1. Open the **Review Queue** drawer in the top-right bar.
-2. Click **Copy for Agent**.
+1. Open **Review & Notes (`Q`)** or the top-right **Review Queue** drawer.
+2. Optionally arm **Playtest after fixes**, then click **Copy for Agent**.
 3. Mise Maker compiles every open item from `docs/review_ledger.json`—including crop PNG paths, projected world coordinates, asset verdicts, and notes—into a single structured Markdown prompt you can paste into any chat or IDE agent.
 
 ---

@@ -540,7 +540,7 @@ const demos = [
       <div class="lp-container lp-stack-lg">
         <div class="lp-ws-header">
           <div class="lp-section-intro">
-            <h2 class="lp-h2">Seven core workspaces, built for real game assets</h2>
+            <h2 class="lp-h2">Eight core workspaces, built for real game assets</h2>
             <p class="lp-body">
               Inspect 3D scenes, marquee-crop playtest frames, stress-test audio pitch shifts, and tune declarative data
               directly — without burning an LLM turn on simple placement tweaks.
@@ -1859,7 +1859,7 @@ const demos = [
 .tok-str { color: #52c47d; }
 .tok-fn { color: #4ecdc4; }
 
-/* Five Bundled Demos */
+/* Six Bundled Demos */
 .lp-demos-head {
   display: flex;
   flex-wrap: wrap;

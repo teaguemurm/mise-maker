@@ -1,8 +1,7 @@
 import React from 'react';
-import type { NewGameEngine, ProjectSummary } from '../shared/types.ts';
+import type { NewGameEngine, ProjectSummary, ToolchainReport } from '../shared/types.ts';
 import { MiseMascot } from './MiseMascot.tsx';
 import { MiseWordmark } from './MiseWordmark.tsx';
-import type { McpStatusApi } from './useMcpStatus.ts';
 import type { OnboardingApi } from './useOnboarding.ts';
 import { useTheme } from './useTheme.ts';
 
@@ -12,9 +11,8 @@ export type WizardStep = 1 | 2;
 
 export interface WelcomeSetupWizardProps {
   onboarding: OnboardingApi;
-  mcpStatusApi: McpStatusApi;
-  toolRoot?: string;
   bundledDemos: ProjectSummary[];
+  toolchains?: ToolchainReport | null;
   projectsLoading?: boolean;
   projectsError?: string | null;
   onRetryProjects?: () => void;
@@ -82,6 +80,7 @@ function formatStackShort(stack?: NewGameEngine): string | null {
 export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
   onboarding,
   bundledDemos,
+  toolchains = null,
   projectsLoading = false,
   projectsError = null,
   onRetryProjects,
@@ -96,6 +95,18 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
 
   const cinderHopDemo = bundledDemos.find((p) => p.project === 'cinder-hop');
   const otherDemos = bundledDemos.filter((p) => p.project !== 'cinder-hop');
+
+  const getDemoReadiness = (stack?: NewGameEngine): { label: string } | null => {
+    if (!toolchains || !stack) return null;
+    if (stack === 'monogame') {
+      const ok = toolchains.dotnet.installed && (toolchains.dotnet.majorVersion === null || toolchains.dotnet.majorVersion >= 8);
+      return ok ? null : { label: 'Needs .NET 8 SDK' };
+    }
+    if (stack === 'bevy') {
+      return toolchains.cargo.installed ? null : { label: 'Needs Rust' };
+    }
+    return null;
+  };
 
   return (
     <div data-testid="welcome-screen" className="launcher-desk">
@@ -424,11 +435,12 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
                         <span className="badge-neutral">TS + Phaser</span>
                         <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>Node.js only</span>
                       </div>
-                      <span className="pill pill-approved">Recommended tour</span>
+                      <span className="pill pill-edit">Recommended tour</span>
                     </div>
                     <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
                       Opens with the non-blocking Quickstart checklist so you can hit <strong>Play</strong>, snap a
-                      capture (<span className="kbd">\</span>), crop an issue, and try the Review Queue live.
+                      capture (<span className="kbd">\</span> or <span className="kbd">F10</span>), crop an issue, and try{' '}
+                      <strong>Review &amp; Notes</strong> live.
                     </span>
                     <div>
                       <button
@@ -451,6 +463,7 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(176px, 1fr))', gap: 8 }}>
                       {otherDemos.map((demo) => {
                         const stackLabel = formatStackShort(demo.demo?.stack);
+                        const readiness = getDemoReadiness(demo.demo?.stack);
                         return (
                           <button
                             key={demo.gameDir}
@@ -472,9 +485,28 @@ export const WelcomeSetupWizard: React.FC<WelcomeSetupWizardProps> = ({
                             }}
                           >
                             <strong style={{ fontSize: 13, color: 'var(--text-primary)' }}>{demo.title}</strong>
-                            {stackLabel && (
-                              <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>{stackLabel}</span>
-                            )}
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              {stackLabel && (
+                                <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>{stackLabel}</span>
+                              )}
+                              {readiness && (
+                                <span
+                                  className="badge-neutral"
+                                  title="All Studio tabs work without this runtime; install it to click Play."
+                                  style={{ fontSize: 10, padding: '1px 6px', gap: 4 }}
+                                >
+                                  <span
+                                    style={{
+                                      width: 5,
+                                      height: 5,
+                                      borderRadius: '50%',
+                                      background: 'var(--accent)',
+                                    }}
+                                  />
+                                  {readiness.label}
+                                </span>
+                              )}
+                            </div>
                           </button>
                         );
                       })}

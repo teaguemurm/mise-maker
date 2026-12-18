@@ -35,7 +35,7 @@ flowchart TB
     OfflineBE -.->|"Reads config, ledger, data, captures"| Disk["&lt;game-dir&gt;/"]
 ```
 
-- **Protocol Layer (`studio/server/mcpProtocol.ts`):** Implements MCP protocol versions `2025-03-26` and `2024-11-05`, session management, Streamable HTTP (`GET`/`POST`/`DELETE /mcp`) + SSE notification broadcast (`notifications/resources/list_changed`), `stdio` newline-delimited JSON-RPC, and live client activity telemetry (`GET /api/mcp/status`, `POST /api/mcp/activity`) powering the cyan **`● Agent Connected`** top-bar indicator.
+- **Protocol Layer (`studio/server/mcpProtocol.ts`):** Implements MCP protocol versions `2025-03-26` and `2024-11-05`, session management, Streamable HTTP (`GET`/`POST`/`DELETE /mcp`) + SSE notification broadcast (`notifications/resources/list_changed`), `stdio` newline-delimited JSON-RPC, and live client activity telemetry (`GET /api/mcp/status`, `POST /api/mcp/activity`) powering the cyan **`● Agent Connected`** indicators across **Home**, **Review & Notes**, **Review Queue**, **Quickstart**, and **Settings**.
 - **Tool, Resource & Prompt Layer (`studio/server/mcpServer.ts`, `studio/server/mcpShape.ts`):** Registers **16 curated tools**, **6 static resources** (including `mise-maker://docs/index`), **3 resource templates** (including `#section` doc slicing), **all `docs/agent/*.md` files**, **dynamic per-game `mise-maker://custom-tabs/<id>` resources**, and **4 workflow prompts**. See the auto-generated [MCP Reference](../reference/mcp-reference.md) for exact schemas.
 - **Online Proxy + Offline Fallback (`studio/server/mcpBackend.ts`, `studio/server/mcp.ts`):**
   - When `npm start` is running, the sidecar serves `/mcp` directly against live in-memory state (process logs, live telemetry, SSE broadcast).
