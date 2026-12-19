@@ -12,6 +12,7 @@ import type {
   StudioConfig,
   UnattachedSiblingFolder,
 } from '../shared/types.ts';
+import { subscribeSse } from './sseHub.ts';
 
 export interface ProjectsApi {
   projects: ProjectSummary[];
@@ -302,6 +303,33 @@ export function useProjects(): ProjectsApi {
 
   useEffect(() => {
     void refresh();
+    let timer: number | null = null;
+    const scheduleRefresh = () => {
+      if (timer !== null) return;
+      timer = window.setTimeout(() => {
+        timer = null;
+        void refresh();
+      }, 250);
+    };
+    const unsubscribe = subscribeSse('/api/ledger/events', (ev) => {
+      try {
+        const msg = JSON.parse(ev.data) as { type?: string };
+        if (
+          msg.type &&
+          msg.type !== 'connected' &&
+          msg.type !== 'project_switched' &&
+          msg.type !== 'logs_updated'
+        ) {
+          scheduleRefresh();
+        }
+      } catch {
+        // ignore keepalive
+      }
+    });
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      unsubscribe();
+    };
   }, [refresh]);
 
   const switchProject = useCallback(

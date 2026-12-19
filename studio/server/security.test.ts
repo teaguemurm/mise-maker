@@ -561,6 +561,54 @@ test('sidecar HTTP, SSE, /api/files SVG CSP, and /mcp enforce Host, Origin, CSRF
       body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'ping' }),
     });
     assert.equal(mcpPing.status, 200);
+
+    // X-Mise-Game-Dir validation: missing dir -> 404, non-project dir -> 404, file path -> 400
+    const missingDir = await rawHttpRequest({
+      port: apiPort,
+      path: '/api/ledger/open-queue',
+      headers: { 'X-Mise-Game-Dir': path.join(tmpRoot, 'does-not-exist') },
+    });
+    assert.equal(missingDir.status, 404);
+
+    const nonProjectDir = await rawHttpRequest({
+      port: apiPort,
+      path: '/api/ledger/open-queue',
+      headers: { 'X-Mise-Game-Dir': outsideDir },
+    });
+    assert.equal(nonProjectDir.status, 404);
+
+    const fileAsDir = await rawHttpRequest({
+      port: apiPort,
+      path: '/api/ledger/open-queue',
+      headers: { 'X-Mise-Game-Dir': path.join(gameDir, 'studio.config.json') },
+    });
+    assert.equal(fileAsDir.status, 400);
+
+    // Valid sibling project fails closed (409) on live-only & active-UI mutation routes
+    const bgProjDir = path.join(tmpRoot, 'bg-game');
+    fs.mkdirSync(bgProjDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(bgProjDir, 'studio.config.json'),
+      JSON.stringify({ project: 'bg-game', title: 'BG Game', genre: 'other', tabs: ['assets'], assetsDir: 'assets', dataDir: 'data', capturesDir: 'docs/captures', ledgerPath: 'docs/review_ledger.json', dataFormat: 'json' }),
+      'utf-8'
+    );
+    const bgStop = await rawHttpRequest({
+      port: apiPort,
+      method: 'POST',
+      path: '/api/game/stop',
+      headers: { 'Content-Type': 'application/json', 'X-Mise-Game-Dir': bgProjDir },
+      body: '{}',
+    });
+    assert.equal(bgStop.status, 409);
+
+    const bgAction = await rawHttpRequest({
+      port: apiPort,
+      method: 'POST',
+      path: '/api/actions/run',
+      headers: { 'Content-Type': 'application/json', 'X-Mise-Game-Dir': bgProjDir },
+      body: JSON.stringify({ action: 'rescan' }),
+    });
+    assert.equal(bgAction.status, 409);
   } finally {
     await killChildCleanly(sidecar);
     fs.rmSync(tmpRoot, { recursive: true, force: true });

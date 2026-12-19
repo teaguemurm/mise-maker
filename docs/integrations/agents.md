@@ -41,6 +41,13 @@ One-click copy buttons are always available inside the **Quickstart** drawer, **
 
 As soon as the client completes an MCP handshake, Mise Maker's live MCP status indicators (in **Home**, **Review & Notes**, **Review Queue**, **Quickstart**, and **Settings**) transition to cyan **`● Agent Connected`** (backed by `GET /api/mcp/status`).
 
+### Running Multiple Projects in Parallel
+
+You can run separate coding agents on different games against one running Mise Maker sidecar without them fighting over the active UI project:
+- **Project-Pinned HTTP MCP:** Toggle **Pin to project** in the MCP connect panel (or append `?gameDir=<encoded-path>` to `http://127.0.0.1:4174/mcp`, or send `X-Mise-Game-Dir`). The session stays scoped to that game's review queue, assets, captures, and data without switching the active Studio tab.
+- **Per-Call `gameDir` Override:** `review_get_queue` and `review_mark_addressed` accept an optional `gameDir` parameter and always return `project: { project, title, gameDir }`.
+- **Live Controls Stay Active-Project Safe:** `game_control`, `capture_snap`, `game_live_rpc`, and `run_studio_action` reject background-pinned requests (`409`) so an agent in Game B cannot stop or restart Game A while you playtest it—call `mise_switch_project({ gameDir })` first when switching the live game.
+
 ---
 
 ## 2. Standalone `stdio` MCP Transport (Online Proxy + Offline Fallback)
@@ -52,7 +59,7 @@ npm --prefix /path/to/mise-maker run --silent mcp -- --game-dir /path/to/your-ga
 ```
 
 How `studio/server/mcp.ts` behaves at runtime:
-- **When Studio Sidecar (`:4174`) is running:** Transparently proxies tool/resource calls to the live sidecar so the agent gets live process logs, SSE broadcast, and live bridge access, and reports `stdio` activity to `/api/mcp/activity`.
+- **When Studio Sidecar (`:4174`) is running:** Transparently proxies tool/resource calls to the live sidecar with `X-Mise-Game-Dir` set to `--game-dir`—keeping the session pinned to its own project without hijacking the active Studio UI project—and reports `stdio` activity against that project via `/api/mcp/activity`.
 - **When Studio Sidecar is offline:** Falls back to a **read-only disk backend** against `--game-dir`, letting the agent still read `studio.config.json`, `docs/review_ledger.json`, `data/`, `docs/captures/`, `docs/perf/`, `docs/simulations/`, and `docs/agent/*.md`.
 
 ---

@@ -37,8 +37,14 @@ function reportStdioActivity(event: {
     const parsed = new URL(`${apiUrl}/api/mcp/activity`);
     const toolArgsSummary =
       event.toolName && event.toolArgs ? summarizeMcpToolArgs(event.toolName, event.toolArgs) : undefined;
+    const argGameDir =
+      typeof event.toolArgs?.gameDir === 'string' && event.toolArgs.gameDir.trim()
+        ? event.toolArgs.gameDir.trim()
+        : null;
+    const effectiveGameDir = argGameDir || gameDir;
     const payload = JSON.stringify({
       ...(event.client ? { client: event.client } : {}),
+      ...(effectiveGameDir ? { gameDir: effectiveGameDir } : {}),
       ...(event.toolName ? { toolName: event.toolName } : {}),
       ...(toolArgsSummary ? { toolArgsSummary } : {}),
       ...(event.isError ? { isError: true } : {}),

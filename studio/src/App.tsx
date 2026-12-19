@@ -90,7 +90,7 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [captureToast, setCaptureToast] = useState<{ rel: string; ts: number } | null>(null);
   const lastCaptureToastRef = useRef<{ rel: string; at: number } | null>(null);
 
-  const ledgerApi = useReviewLedger();
+  const ledgerApi = useReviewLedger({ title: config.title, gameDir: config.gameDir });
   const bevyApi = useBevyRemote();
   const gameProcApi = useGameProcess();
   const pipelineApi = usePipelineConfig();

@@ -1122,3 +1122,183 @@ test('MCP token-efficient shaping: game_data select/patch, open-only capture cro
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('multi-project queue scoping: per-call gameDir, HTTP session pinning, and live-tool guard', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-multi-proj-mcp-'));
+  const dirA = path.join(root, 'game-a');
+  const dirB = path.join(root, 'game-b');
+  try {
+    fs.cpSync(path.join(TOOL_ROOT, 'examples', 'cinder-hop'), dirA, {
+      recursive: true,
+      filter: (p) => !/node_modules|\/dist\/|\.git\//.test(p),
+    });
+    fs.cpSync(path.join(TOOL_ROOT, 'examples', 'cinder-hop'), dirB, {
+      recursive: true,
+      filter: (p) => !/node_modules|\/dist\/|\.git\//.test(p),
+    });
+
+    const cfgA = JSON.parse(fs.readFileSync(path.join(dirA, 'studio.config.json'), 'utf-8')) as Record<string, unknown>;
+    cfgA.project = 'game-a';
+    cfgA.title = 'Game Alpha';
+    fs.writeFileSync(path.join(dirA, 'studio.config.json'), JSON.stringify(cfgA, null, 2), 'utf-8');
+
+    const cfgB = JSON.parse(fs.readFileSync(path.join(dirB, 'studio.config.json'), 'utf-8')) as Record<string, unknown>;
+    cfgB.project = 'game-b';
+    cfgB.title = 'Game Beta';
+    fs.writeFileSync(path.join(dirB, 'studio.config.json'), JSON.stringify(cfgB, null, 2), 'utf-8');
+
+    const ledgerA = readLedgerSync(path.join(dirA, 'docs', 'review_ledger.json'));
+    ledgerA.data_reviews['movement.json'] = {
+      status: 'edit',
+      tags: [],
+      note: 'Alpha jump tweak',
+      updated_at: '2026-01-01T00:00:00.000Z',
+    };
+    fs.writeFileSync(path.join(dirA, 'docs', 'review_ledger.json'), JSON.stringify(ledgerA, null, 2), 'utf-8');
+
+    const ledgerB = readLedgerSync(path.join(dirB, 'docs', 'review_ledger.json'));
+    ledgerB.data_reviews['movement.json'] = {
+      status: 'edit',
+      tags: [],
+      note: 'Beta jump tweak',
+      updated_at: '2026-01-01T00:00:00.000Z',
+    };
+    fs.writeFileSync(path.join(dirB, 'docs', 'review_ledger.json'), JSON.stringify(ledgerB, null, 2), 'utf-8');
+
+    let activeCtx = loadStudioContextForDir(dirA, 4174);
+    const activeCache: LedgerStateCache = {
+      ledger: readLedgerSync(activeCtx.ledgerPath),
+      items: [],
+      waveformCache: new Map(),
+    };
+    const bgEvents: string[] = [];
+    const livePerf = new LivePerfBuffer();
+    const backend = new InProcessSidecarBackend({
+      getCtx: () => activeCtx,
+      getGameProc: () => null,
+      getCache: () => activeCache,
+      getLivePerfBuffer: () => livePerf,
+      switchProject: async (nextDir) => {
+        activeCtx = loadStudioContextForDir(nextDir, 4174);
+        activeCache.ledger = readLedgerSync(activeCtx.ledgerPath);
+        return { config: activeCtx.config, projects: discoverProjects(activeCtx.gameDir) };
+      },
+      broadcastCaptureUpdate: () => {},
+      broadcastProjectQueueUpdated: (g) => bgEvents.push(g),
+      apiPort: 4174,
+    });
+    const mcp = createMiseMcpServer(backend);
+    try {
+      const callTool = async (name: string, args: Record<string, unknown> = {}) => {
+        const resp = await mcp.handleMessage(
+          { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } },
+          'http'
+        );
+        return resp?.result as { isError?: boolean; content: Array<{ type: string; text?: string }> };
+      };
+
+      // Per-call gameDir override reads & marks Game B while Game A remains active
+      const qB = JSON.parse((await callTool('review_get_queue', { gameDir: dirB })).content[0].text || '{}');
+      assert.equal(qB.project.project, 'game-b');
+      assert.equal(qB.sections.data_reviews['movement.json'].note, 'Beta jump tweak');
+      assert.equal(activeCtx.config.project, 'game-a');
+
+      const markB = JSON.parse(
+        (
+          await callTool('review_mark_addressed', {
+            gameDir: dirB,
+            section: 'data_reviews',
+            key: 'movement.json',
+            summary: 'Updated Beta jump curve',
+          })
+        ).content[0].text || '{}'
+      );
+      assert.equal(markB.ok, true);
+      assert.equal(markB.project.project, 'game-b');
+      assert.equal(bgEvents.length, 1);
+      assert.equal(activeCtx.config.project, 'game-a');
+
+      // Game A's item is completely untouched
+      const qA = JSON.parse((await callTool('review_get_queue', {})).content[0].text || '{}');
+      assert.equal(qA.project.project, 'game-a');
+      assert.equal(qA.sections.data_reviews['movement.json'].status, 'edit');
+
+      // Reject runVerify: true combined with per-call gameDir override
+      const verifyErr = await callTool('review_mark_addressed', {
+        gameDir: dirB,
+        section: 'general_notes',
+        note: 'Test',
+        summary: 'Test summary',
+        runVerify: true,
+      });
+      assert.equal(verifyErr.isError, true);
+
+      // HTTP session pinning via /mcp?gameDir=<dirB> keeps live tools blocked without hijacking Game A
+      const httpServer = http.createServer(async (req, res) => {
+        await mcp.handleHttpRequest(req, res);
+      });
+      await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', () => resolve()));
+      try {
+        const addr = httpServer.address();
+        assert.ok(addr && typeof addr !== 'string');
+        const mcpUrl = `http://127.0.0.1:${addr.port}/mcp?gameDir=${encodeURIComponent(dirB)}`;
+
+        const initResp = await fetch(mcpUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'initialize',
+            params: { protocolVersion: '2025-03-26', clientInfo: { name: 'pin-test', version: '1.0' } },
+          }),
+        });
+        assert.equal(initResp.status, 200);
+        const sid = initResp.headers.get('mcp-session-id') || '';
+        assert.ok(sid.length > 0);
+
+        const baseMcpUrl = `http://127.0.0.1:${addr.port}/mcp`;
+        const pinnedQResp = await fetch(baseMcpUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Mcp-Session-Id': sid },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 2,
+            method: 'tools/call',
+            params: { name: 'review_get_queue', arguments: { include_re_review: true } },
+          }),
+        });
+        const pinnedQJson = (await pinnedQResp.json()) as {
+          result: { content: Array<{ text: string }> };
+        };
+        const pinnedQueue = JSON.parse(pinnedQJson.result.content[0].text);
+        assert.equal(pinnedQueue.project.project, 'game-b');
+        assert.equal(pinnedQueue.sections.data_reviews['movement.json'].status, 're-review');
+        assert.equal(activeCtx.config.project, 'game-a');
+
+        // Live control tool refuses on background-pinned session
+        const liveErrResp = await fetch(baseMcpUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Mcp-Session-Id': sid },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 3,
+            method: 'tools/call',
+            params: { name: 'game_control', arguments: { action: 'stop' } },
+          }),
+        });
+        const liveErrJson = (await liveErrResp.json()) as {
+          result: { isError?: boolean; content: Array<{ text: string }> };
+        };
+        assert.equal(liveErrJson.result.isError, true);
+        assert.match(liveErrJson.result.content[0].text, /mise_switch_project/);
+      } finally {
+        await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+      }
+    } finally {
+      mcp.close();
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -18,8 +18,34 @@ import type {
 import type { StudioTabContext } from './registry.ts';
 
 type ReviewQueueTab = 'reverify' | 'agent';
+type ActiveSectionFilter = 'all' | 'notes' | 'captures' | 'assets' | 'levels' | 'tuning' | 'other';
 type ArchiveSectionFilter = 'all' | ResolvedArchiveGroup;
 type ArchiveOriginFilter = 'all' | 'agent' | 'human';
+
+const ACTIVE_SECTION_OPTIONS: Array<{ id: ActiveSectionFilter; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'notes', label: 'Notes' },
+  { id: 'captures', label: 'Captures' },
+  { id: 'assets', label: 'Assets' },
+  { id: 'levels', label: 'World' },
+  { id: 'tuning', label: 'Tuning' },
+  { id: 'other', label: 'Other' },
+];
+
+function classifyActiveSection(item: InboxItem): Exclude<ActiveSectionFilter, 'all'> {
+  if (item.section === 'general_notes') return 'notes';
+  if (item.section === 'capture_reviews' || item.section === 'capture_annotation') return 'captures';
+  if (item.section === 'assets') return 'assets';
+  if (item.section === 'level_entity_reviews' || item.section === 'level_pins') return 'levels';
+  if (item.section === 'data_reviews') return 'tuning';
+  return 'other';
+}
+
+function getItemNoteCategory(item: InboxItem): string | null {
+  if (item.section !== 'general_notes') return null;
+  const cat = item.generalNote?.category?.trim();
+  return cat || 'Gameplay';
+}
 
 function captureFileUrl(rel: string): string {
   const encoded = rel
@@ -143,6 +169,7 @@ function isCaptureInboxItem(item: InboxItem): boolean {
 }
 
 export const ReviewNotesTab: React.FC<StudioTabContext> = ({
+  config,
   ledgerApi,
   mcpStatusApi,
   onSelectTab,
@@ -153,6 +180,9 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
     ledgerApi.inbox.counts.reVerify > 0 ? 'reverify' : 'agent'
   );
   const initialTabResolvedRef = useRef(!ledgerApi.loading);
+
+  const [activeSectionFilter, setActiveSectionFilter] = useState<ActiveSectionFilter>('all');
+  const [activeCategoryFilter, setActiveCategoryFilter] = useState<string>('all');
 
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [renderArchiveBody, setRenderArchiveBody] = useState(false);
@@ -184,6 +214,12 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
     label: string;
     restore: () => Promise<void>;
   } | null>(null);
+
+  // Reset active queue filters cleanly when switching projects
+  useEffect(() => {
+    setActiveSectionFilter('all');
+    setActiveCategoryFilter('all');
+  }, [config.gameDir]);
 
   const { overview, refresh: refreshOverview } = useProjectOverview({
     ledgerStamp: ledgerApi.ledger.updated_at,
@@ -370,7 +406,72 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
     });
   }, [sectionScopedResolved, archiveOriginFilter, archiveSearchQuery]);
 
-  const agentGroups = useMemo(() => groupOpenBySection(inbox.forAgent), [inbox.forAgent]);
+  const currentBucketItems = activeQueueTab === 'reverify' ? inbox.reVerify : inbox.forAgent;
+
+  const activeSectionCounts = useMemo(() => {
+    const counts: Record<Exclude<ActiveSectionFilter, 'all'>, number> = {
+      notes: 0,
+      captures: 0,
+      assets: 0,
+      levels: 0,
+      tuning: 0,
+      other: 0,
+    };
+    for (const item of currentBucketItems) {
+      counts[classifyActiveSection(item)] += 1;
+    }
+    return counts;
+  }, [currentBucketItems]);
+
+  const nonZeroActiveSections = useMemo(
+    () =>
+      ACTIVE_SECTION_OPTIONS.filter(
+        (opt) => opt.id !== 'all' && activeSectionCounts[opt.id] > 0
+      ),
+    [activeSectionCounts]
+  );
+
+  const activeCategoryCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    if (activeSectionFilter !== 'all' && activeSectionFilter !== 'notes') return counts;
+    for (const item of currentBucketItems) {
+      const cat = getItemNoteCategory(item);
+      if (!cat) continue;
+      counts.set(cat, (counts.get(cat) || 0) + 1);
+    }
+    return counts;
+  }, [currentBucketItems, activeSectionFilter]);
+
+  const nonZeroActiveCategories = useMemo(
+    () => Array.from(activeCategoryCounts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
+    [activeCategoryCounts]
+  );
+
+  const isActiveFiltered = activeSectionFilter !== 'all' || activeCategoryFilter !== 'all';
+  const showActiveFilterBar =
+    nonZeroActiveSections.length >= 2 || nonZeroActiveCategories.length >= 2 || isActiveFiltered;
+
+  const applyActiveFilters = (list: InboxItem[]) =>
+    list.filter((item) => {
+      if (activeSectionFilter !== 'all' && classifyActiveSection(item) !== activeSectionFilter) {
+        return false;
+      }
+      if (activeCategoryFilter !== 'all') {
+        const cat = getItemNoteCategory(item);
+        if (cat !== activeCategoryFilter) return false;
+      }
+      return true;
+    });
+
+  const visibleReVerify = useMemo(
+    () => applyActiveFilters(inbox.reVerify),
+    [inbox.reVerify, activeSectionFilter, activeCategoryFilter]
+  );
+  const visibleForAgent = useMemo(
+    () => applyActiveFilters(inbox.forAgent),
+    [inbox.forAgent, activeSectionFilter, activeCategoryFilter]
+  );
+  const agentGroups = useMemo(() => groupOpenBySection(visibleForAgent), [visibleForAgent]);
 
   const buildUndoRestore = (item: InboxItem): (() => Promise<void>) | null => {
     if (item.section === 'capture_reviews') {
@@ -1273,6 +1374,115 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
           </button>
         </div>
 
+        {/* Conditional lightweight active queue filter bar (shown when 2+ sections/categories exist or a filter is active) */}
+        {showActiveFilterBar && (
+          <div
+            data-testid="review-active-filter-bar"
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+            }}
+          >
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5 }}>
+              {nonZeroActiveSections.length >= 2 || activeSectionFilter !== 'all' ? (
+                <>
+                  <button
+                    type="button"
+                    data-testid="review-filter-section-all"
+                    aria-pressed={activeSectionFilter === 'all'}
+                    className={activeSectionFilter === 'all' ? 'active' : 'ghost'}
+                    onClick={() => {
+                      setActiveSectionFilter('all');
+                      setActiveCategoryFilter('all');
+                    }}
+                    style={{ fontSize: 11, padding: '3px 8px', height: 24 }}
+                  >
+                    All <span className="num" style={{ opacity: 0.75 }}>{currentBucketItems.length}</span>
+                  </button>
+                  {nonZeroActiveSections.map((opt) => {
+                    const selected = activeSectionFilter === opt.id;
+                    const count = opt.id === 'all' ? currentBucketItems.length : activeSectionCounts[opt.id];
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        data-testid={`review-filter-section-${opt.id}`}
+                        aria-pressed={selected}
+                        className={selected ? 'active' : 'ghost'}
+                        onClick={() => {
+                          setActiveSectionFilter(selected ? 'all' : opt.id);
+                          if (opt.id !== 'notes') setActiveCategoryFilter('all');
+                        }}
+                        style={{ fontSize: 11, padding: '3px 8px', height: 24 }}
+                      >
+                        {opt.label} <span className="num" style={{ opacity: 0.75 }}>{count}</span>
+                      </button>
+                    );
+                  })}
+                </>
+              ) : null}
+
+              {(nonZeroActiveCategories.length >= 2 || activeCategoryFilter !== 'all') && (
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: 4,
+                    paddingLeft: nonZeroActiveSections.length >= 2 || activeSectionFilter !== 'all' ? 8 : 0,
+                    marginLeft: nonZeroActiveSections.length >= 2 || activeSectionFilter !== 'all' ? 4 : 0,
+                    borderLeft:
+                      nonZeroActiveSections.length >= 2 || activeSectionFilter !== 'all'
+                        ? '1px solid var(--border-subtle)'
+                        : 'none',
+                  }}
+                >
+                  {nonZeroActiveCategories.map(([cat, count]) => {
+                    const selected = activeCategoryFilter === cat;
+                    const slug = cat.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        data-testid={`review-filter-category-${slug}`}
+                        aria-pressed={selected}
+                        className={selected ? 'active' : 'ghost'}
+                        onClick={() => {
+                          setActiveCategoryFilter(selected ? 'all' : cat);
+                          if (!selected && activeSectionFilter !== 'all' && activeSectionFilter !== 'notes') {
+                            setActiveSectionFilter('notes');
+                          }
+                        }}
+                        style={{ fontSize: 11, padding: '3px 7px', height: 24 }}
+                      >
+                        {cat} <span className="num" style={{ opacity: 0.75 }}>{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {isActiveFiltered && (
+              <button
+                type="button"
+                className="ghost"
+                data-testid="review-filter-clear-btn"
+                onClick={() => {
+                  setActiveSectionFilter('all');
+                  setActiveCategoryFilter('all');
+                }}
+                style={{ fontSize: 11, padding: '2px 7px', height: 24, color: 'var(--text-secondary)' }}
+              >
+                Clear filter
+              </button>
+            )}
+          </div>
+        )}
+
         {/* ACTIVE TAB PANEL (Zero Duplication) */}
         {activeQueueTab === 'reverify' ? (
           <section
@@ -1320,9 +1530,37 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                   </button>
                 </div>
               </div>
+            ) : visibleReVerify.length === 0 ? (
+              <div
+                style={{
+                  padding: '14px',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-panel)',
+                  border: '1px dashed var(--border-strong)',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  fontSize: 12.5,
+                  color: 'var(--text-tertiary)',
+                }}
+              >
+                <span>No items awaiting verification match the current filter.</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveSectionFilter('all');
+                    setActiveCategoryFilter('all');
+                  }}
+                  style={{ height: 26, padding: '0 9px', fontSize: 11.5 }}
+                >
+                  Clear filter
+                </button>
+              </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                {inbox.reVerify.map((item) => {
+                {visibleReVerify.map((item) => {
                   const gnote = item.section === 'general_notes' ? item.generalNote : undefined;
                   const busy = busyId === item.uid || (gnote ? busyId === gnote.id : false);
                   const isAgentDelivery = gnote?.source === 'agent';
@@ -1857,6 +2095,34 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                 }}
               >
                 Agent queue is clear — add a note above or annotate a capture/asset to queue work.
+              </div>
+            ) : visibleForAgent.length === 0 ? (
+              <div
+                style={{
+                  padding: '14px',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-panel)',
+                  border: '1px dashed var(--border-strong)',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  fontSize: 12.5,
+                  color: 'var(--text-tertiary)',
+                }}
+              >
+                <span>No open agent items match the current filter.</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveSectionFilter('all');
+                    setActiveCategoryFilter('all');
+                  }}
+                  style={{ height: 26, padding: '0 9px', fontSize: 11.5 }}
+                >
+                  Clear filter
+                </button>
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>

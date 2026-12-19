@@ -874,6 +874,12 @@ export interface ProvenancePayload {
   creditsMarkdown: string;
 }
 
+export interface ProjectQueueSummary {
+  reVerify: number;
+  forAgent: number;
+  total: number;
+}
+
 export interface ProjectSummary {
   project: string;
   title: string;
@@ -886,6 +892,7 @@ export interface ProjectSummary {
   isExample?: boolean;
   demoDirty?: boolean;
   demo?: StudioConfig['demo'];
+  queue?: ProjectQueueSummary;
 }
 
 export interface UnattachedSiblingFolder {

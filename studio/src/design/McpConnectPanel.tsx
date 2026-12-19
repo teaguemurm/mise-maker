@@ -32,6 +32,7 @@ export const McpConnectPanel: React.FC<McpConnectPanelProps> = ({
   dataTestId,
 }) => {
   const [client, setClient] = useState<ClientPreset>('claude-http');
+  const [pinToProject, setPinToProject] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showSetupWhenConnected, setShowSetupWhenConnected] = useState(false);
 
@@ -41,8 +42,9 @@ export const McpConnectPanel: React.FC<McpConnectPanelProps> = ({
         endpoint: status?.endpoint,
         toolRoot,
         gameDir,
+        pinToProject: pinToProject && client !== 'stdio-json',
       }),
-    [status?.endpoint, toolRoot, gameDir]
+    [status?.endpoint, toolRoot, gameDir, pinToProject, client]
   );
 
   const activeSnippet = useMemo(() => {
@@ -115,8 +117,29 @@ export const McpConnectPanel: React.FC<McpConnectPanelProps> = ({
           )}
         </div>
 
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-          <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            minWidth: 0,
+            maxWidth: '100%',
+            flex: '0 1 auto',
+          }}
+        >
+          <span
+            className="mono"
+            title={snippets.endpoint}
+            style={{
+              fontSize: 11,
+              color: 'var(--text-muted)',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              minWidth: 0,
+              maxWidth: isCompact ? 220 : 380,
+            }}
+          >
             {snippets.endpoint}
           </span>
           {onRefreshStatus && (
@@ -125,7 +148,7 @@ export const McpConnectPanel: React.FC<McpConnectPanelProps> = ({
               className="ghost icon-btn"
               onClick={() => void onRefreshStatus()}
               title="Refresh live MCP connection status"
-              style={{ fontSize: 12 }}
+              style={{ fontSize: 12, flexShrink: 0 }}
             >
               ↻
             </button>
@@ -135,7 +158,7 @@ export const McpConnectPanel: React.FC<McpConnectPanelProps> = ({
               type="button"
               className="ghost"
               onClick={() => setShowSetupWhenConnected((v) => !v)}
-              style={{ fontSize: 11, padding: '2px 7px', color: 'var(--text-secondary)' }}
+              style={{ fontSize: 11, padding: '2px 7px', color: 'var(--text-secondary)', flexShrink: 0 }}
             >
               {showSetupWhenConnected ? 'Hide setup' : 'Config ▾'}
             </button>
@@ -206,7 +229,21 @@ export const McpConnectPanel: React.FC<McpConnectPanelProps> = ({
             })}
           </div>
 
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0, flexWrap: 'wrap' }}>
+            {gameDir && client !== 'stdio-json' && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={pinToProject}
+                data-testid="mcp-pin-project-toggle"
+                className={pinToProject ? 'active' : 'ghost'}
+                title="Append ?gameDir= to the MCP URL so this agent stays scoped to this project without switching the Studio UI"
+                onClick={() => setPinToProject((v) => !v)}
+                style={{ fontSize: 11, padding: '3px 8px' }}
+              >
+                {pinToProject ? 'Pinned to project' : 'Pin to project'}
+              </button>
+            )}
             <button
               type="button"
               className={!isConnected ? 'primary' : ''}

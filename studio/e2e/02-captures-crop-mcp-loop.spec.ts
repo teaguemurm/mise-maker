@@ -32,6 +32,7 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
         cwd: temp.gameDir,
         env: { ...process.env },
         stdio: ['ignore', 'pipe', 'pipe'],
+        detached: process.platform !== 'win32',
       });
       const gameUrl = `http://127.0.0.1:${gamePort}/?miseApi=${encodeURIComponent(E2E_API_URL)}`;
       for (let i = 0; i < 60; i++) {
@@ -196,7 +197,31 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
       watcher.assertClean();
     } finally {
       if (gameProc && gameProc.exitCode === null) {
-        gameProc.kill('SIGTERM');
+        const exited = new Promise<void>((resolve) => {
+          gameProc!.once('exit', () => resolve());
+        });
+        const pid = gameProc.pid;
+        try {
+          if (process.platform !== 'win32' && pid) {
+            process.kill(-pid, 'SIGTERM');
+          } else {
+            gameProc.kill('SIGTERM');
+          }
+        } catch {
+          // process already gone
+        }
+        await Promise.race([exited, new Promise((r) => setTimeout(r, 2500))]);
+        if (gameProc.exitCode === null) {
+          try {
+            if (process.platform !== 'win32' && pid) {
+              process.kill(-pid, 'SIGKILL');
+            } else {
+              gameProc.kill('SIGKILL');
+            }
+          } catch {
+            // process already gone
+          }
+        }
       }
       temp.cleanup();
     }

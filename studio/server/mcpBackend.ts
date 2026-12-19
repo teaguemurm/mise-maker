@@ -49,6 +49,7 @@ import { readDesignWorkspacePayload } from './designAudit.ts';
 import { resolveSafeFile } from './files.ts';
 import { listAllTuningFiles, readTuningFile, writeTuningFile } from './gameData.ts';
 import type { GameProcessManager } from './gameProcess.ts';
+import { getPinnedMcpGameDir } from './mcpContext.ts';
 import {
   type AssetGroupSummaryItem,
   buildOpenReviewQueue,
@@ -203,10 +204,15 @@ export interface McpBackend {
   getCapabilities(): Promise<CapabilitiesPayload>;
   listProjects(): Promise<ProjectsListPayload>;
   switchProject(gameDir: string): Promise<{ config: StudioConfig; projects: ProjectsListPayload }>;
-  getOpenReviewQueue(section?: string, opts?: { includeReReview?: boolean }): Promise<OpenReviewQueueResult>;
+  getOpenReviewQueue(
+    section?: string,
+    opts?: { includeReReview?: boolean; gameDir?: string }
+  ): Promise<OpenReviewQueueResult>;
   listCaptures(): Promise<CaptureGalleryItem[]>;
   readCapturePngBase64(kind: 'full' | 'crop', rel: string): Promise<{ base64: string; absPath: string } | null>;
-  markAddressed(payload: MarkAddressedPayload): Promise<{ updated: Record<string, unknown> }>;
+  markAddressed(
+    payload: MarkAddressedPayload & { gameDir?: string }
+  ): Promise<{ updated: Record<string, unknown>; project?: { project: string; title: string; gameDir: string } }>;
   proposeAssetOptions(payload: ProposeAssetOptionsPayload): Promise<{
     key: string;
     targetRel: string;
@@ -347,14 +353,47 @@ function summarizeCustomTabsForStatus(
   });
 }
 
+function canonicalizeExistingDir(dirInput: string): string {
+  const clean = String(dirInput || '').trim();
+  if (!clean || clean.includes('\0')) {
+    throw Object.assign(new Error('Invalid gameDir'), { statusCode: 400 });
+  }
+  const resolved = path.resolve(clean);
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(resolved);
+  } catch {
+    throw Object.assign(new Error(`Project directory not found: ${resolved}`), { statusCode: 404 });
+  }
+  if (!stat.isDirectory()) {
+    throw Object.assign(new Error(`Project path is not a directory: ${resolved}`), { statusCode: 400 });
+  }
+  return fs.realpathSync(resolved);
+}
+
+function sameDir(a: string, b: string): boolean {
+  if (process.platform === 'win32') return a.toLowerCase() === b.toLowerCase();
+  return a === b;
+}
+
+function projectMeta(ctx: ResolvedStudioContext): { project: string; title: string; gameDir: string } {
+  return {
+    project: ctx.config.project,
+    title: ctx.config.title,
+    gameDir: ctx.gameDir,
+  };
+}
+
 export interface InProcessSidecarHandles {
   getCtx: () => ResolvedStudioContext | null;
   getGameProc: () => GameProcessManager | null;
   getCache: () => LedgerStateCache;
   getLivePerfBuffer: () => LivePerfBuffer;
   switchProject: (gameDir: string) => Promise<{ config: StudioConfig; projects: ProjectsListPayload }>;
+  resolveBackgroundProject?: (gameDir: string) => { ctx: ResolvedStudioContext; cache: LedgerStateCache };
   broadcastCaptureUpdate: (rel: string) => void;
   broadcastLedgerUpdate?: () => void;
+  broadcastProjectQueueUpdated?: (gameDir: string) => void;
   dispatchLiveRpc?: (method: string, params?: unknown) => Promise<BrpProxyResponse>;
   requestWebCapture?: (params: {
     pause: boolean;
@@ -364,8 +403,11 @@ export interface InProcessSidecarHandles {
   apiPort: number;
 }
 
+const MAX_FALLBACK_BG_CACHES = 16;
+
 export class InProcessSidecarBackend implements McpBackend {
   private readonly h: InProcessSidecarHandles;
+  private readonly bgCaches = new Map<string, LedgerStateCache>();
 
   constructor(handles: InProcessSidecarHandles) {
     this.h = handles;
@@ -375,45 +417,107 @@ export class InProcessSidecarBackend implements McpBackend {
     return this.h.getCtx()?.toolRoot || TOOL_ROOT;
   }
 
-  private requireCtx(): ResolvedStudioContext {
-    const ctx = this.h.getCtx();
-    if (!ctx) {
-      throw new Error(
-        'No active game project selected in Mise Maker. Call `mise_switch_project` with a gameDir or select a project in the Studio UI.'
+  private getOrCreateFallbackBgCache(targetCtx: ResolvedStudioContext): LedgerStateCache {
+    const key = process.platform === 'win32' ? targetCtx.gameDir.toLowerCase() : targetCtx.gameDir;
+    const existing = this.bgCaches.get(key);
+    if (existing) {
+      this.bgCaches.delete(key);
+      this.bgCaches.set(key, existing);
+      existing.ledger = readLedgerSync(targetCtx.ledgerPath);
+      return existing;
+    }
+    const created: LedgerStateCache = {
+      ledger: readLedgerSync(targetCtx.ledgerPath),
+      items: [],
+      waveformCache: new Map(),
+    };
+    this.bgCaches.set(key, created);
+    while (this.bgCaches.size > MAX_FALLBACK_BG_CACHES) {
+      const oldest = this.bgCaches.keys().next().value;
+      if (oldest === undefined) break;
+      this.bgCaches.delete(oldest);
+    }
+    return created;
+  }
+
+  private resolveTarget(overrideGameDir?: string): {
+    ctx: ResolvedStudioContext;
+    cache: LedgerStateCache;
+    isActive: boolean;
+  } {
+    const activeCtx = this.h.getCtx();
+    const requested = (overrideGameDir ?? getPinnedMcpGameDir() ?? '').trim();
+    if (!requested) {
+      if (!activeCtx) {
+        throw new Error(
+          'No active game project selected in Mise Maker. Call `mise_switch_project` with a gameDir or select a project in the Studio UI.'
+        );
+      }
+      return { ctx: activeCtx, cache: this.h.getCache(), isActive: true };
+    }
+    const canon = canonicalizeExistingDir(requested);
+    if (activeCtx && sameDir(canon, activeCtx.gameDir)) {
+      return { ctx: activeCtx, cache: this.h.getCache(), isActive: true };
+    }
+    if (this.h.resolveBackgroundProject) {
+      const resolved = this.h.resolveBackgroundProject(canon);
+      return { ctx: resolved.ctx, cache: resolved.cache, isActive: false };
+    }
+    const bgCtx = loadStudioContextForDir(canon, this.h.apiPort);
+    const bgCache = this.getOrCreateFallbackBgCache(bgCtx);
+    return { ctx: bgCtx, cache: bgCache, isActive: false };
+  }
+
+  private requireActiveTarget(feature: string): ResolvedStudioContext {
+    const target = this.resolveTarget();
+    if (!target.isActive) {
+      const activeTitle = this.h.getCtx()?.config.title || 'none';
+      throw Object.assign(
+        new Error(
+          `\`${feature}\` targets the active Studio project (${activeTitle}), not background-pinned project ${target.ctx.config.title}. Call \`mise_switch_project({ gameDir: "${target.ctx.gameDir}" })\` first.`
+        ),
+        { statusCode: 409 }
       );
     }
-    return ctx;
+    return target.ctx;
   }
 
   async getCapabilities(): Promise<CapabilitiesPayload> {
-    const ctx = this.h.getCtx();
-    const customTabs = ctx ? (await listCustomTabs(ctx)).tabs : [];
+    const requested = getPinnedMcpGameDir();
+    let targetCtx: ResolvedStudioContext | null = null;
+    if (requested) {
+      targetCtx = this.resolveTarget(requested).ctx;
+    } else {
+      targetCtx = this.h.getCtx();
+    }
+    const customTabs = targetCtx ? (await listCustomTabs(targetCtx)).tabs : [];
     return {
       version: MISE_MAKER_VERSION,
-      toolRoot: this.getToolRoot(),
-      active: Boolean(ctx),
-      project: ctx
+      toolRoot: targetCtx?.toolRoot || TOOL_ROOT,
+      active: Boolean(targetCtx),
+      project: targetCtx
         ? {
-            project: ctx.config.project,
-            title: ctx.config.title,
-            genre: ctx.config.genre,
-            gameDir: ctx.gameDir,
-            dataFormat: ctx.config.dataFormat,
-            tabs: ctx.config.tabs,
+            project: targetCtx.config.project,
+            title: targetCtx.config.title,
+            genre: targetCtx.config.genre,
+            gameDir: targetCtx.gameDir,
+            dataFormat: targetCtx.config.dataFormat,
+            tabs: targetCtx.config.tabs,
           }
         : null,
       builtinTabs: BUILTIN_TABS_META,
       allowlistedActions: ALLOWLISTED_STUDIO_ACTIONS,
       ledgerSections: LEDGER_ALL_SECTIONS,
       sdkExports: MISE_MAKER_SDK_EXPORTS,
-      agentDocs: listAgentDocsOnDisk(this.getToolRoot()),
+      agentDocs: listAgentDocsOnDisk(targetCtx?.toolRoot || TOOL_ROOT),
       customTabs,
     };
   }
 
   async getStatus(): Promise<MiseStatusPayload> {
-    const ctx = this.h.getCtx();
-    if (!ctx) {
+    const activeCtx = this.h.getCtx();
+    const pinned = getPinnedMcpGameDir();
+    if (!activeCtx && !pinned) {
       return {
         mode: 'in-process',
         sidecarUrl: `http://127.0.0.1:${this.h.apiPort}`,
@@ -428,9 +532,10 @@ export class InProcessSidecarBackend implements McpBackend {
       };
     }
 
-    const cache = this.h.getCache();
+    const { ctx, cache, isActive } = this.resolveTarget();
     await ensureFreshAssetsCache(ctx, cache);
-    const shouldProbeBevy = ctx.config.engine === 'bevy' || Boolean(ctx.config.bevyRemoteUrl);
+    const shouldProbeBevy =
+      isActive && (ctx.config.engine === 'bevy' || Boolean(ctx.config.bevyRemoteUrl));
     const [changes, customRes, bevyResp] = await Promise.all([
       getChangesSummary(ctx, cache),
       listCustomTabs(ctx),
@@ -441,7 +546,7 @@ export class InProcessSidecarBackend implements McpBackend {
         : Promise.resolve<BrpProxyResponse>({ connected: false, url: '' }),
     ]);
 
-    const proc = this.h.getGameProc()?.getStatus() || null;
+    const proc = isActive ? this.h.getGameProc()?.getStatus() || null : null;
     const gameProcess = proc
       ? {
           state: proc.state,
@@ -462,10 +567,15 @@ export class InProcessSidecarBackend implements McpBackend {
       config: ctx.config,
       changes,
       gameProcess,
-      bevyOnline: Boolean(bevyResp.connected && !bevyResp.error),
-      livePerf: this.h.getLivePerfBuffer().getSummaryBrief(),
+      bevyOnline: isActive ? Boolean(bevyResp.connected && !bevyResp.error) : false,
+      livePerf: isActive ? this.h.getLivePerfBuffer().getSummaryBrief() : null,
       ...(cache.ledger.queue_preferences?.playtest_after_fixes === true ? { playtestAfterFixes: true } : {}),
       customTabs: summarizeCustomTabsForStatus(customRes.tabs, cache.ledger),
+      ...(!isActive
+        ? {
+            hint: `Pinned to background project (${ctx.config.title}). Live game controls require switching active project via \`mise_switch_project\`.`,
+          }
+        : {}),
     };
   }
 
@@ -477,17 +587,20 @@ export class InProcessSidecarBackend implements McpBackend {
     return this.h.switchProject(gameDir);
   }
 
-  async getOpenReviewQueue(section = 'all', opts: { includeReReview?: boolean } = {}): Promise<OpenReviewQueueResult> {
-    const ctx = this.requireCtx();
-    const cache = this.h.getCache();
-    await ensureFreshAssetsCache(ctx, cache);
-    return buildOpenReviewQueue(cache.ledger, section, opts);
+  async getOpenReviewQueue(
+    section = 'all',
+    opts: { includeReReview?: boolean; gameDir?: string } = {}
+  ): Promise<OpenReviewQueueResult> {
+    const { ctx, cache } = this.resolveTarget(opts.gameDir);
+    cache.ledger = readLedgerSync(ctx.ledgerPath);
+    const queue = buildOpenReviewQueue(cache.ledger, section, { includeReReview: opts.includeReReview });
+    return { ...queue, project: projectMeta(ctx) };
   }
 
   async listCaptures(): Promise<CaptureGalleryItem[]> {
-    const ctx = this.requireCtx();
+    const { ctx, cache } = this.resolveTarget();
     const ledger = readLedgerSync(ctx.ledgerPath);
-    this.h.getCache().ledger = ledger;
+    cache.ledger = ledger;
     return listRichCaptures(ctx, ledger);
   }
 
@@ -495,7 +608,7 @@ export class InProcessSidecarBackend implements McpBackend {
     kind: 'full' | 'crop',
     rel: string
   ): Promise<{ base64: string; absPath: string } | null> {
-    const ctx = this.requireCtx();
+    const { ctx } = this.resolveTarget();
     const cleanRel =
       kind === 'crop' && !rel.startsWith('_crops/') && !rel.includes('/')
         ? `_crops/${rel}`
@@ -510,22 +623,31 @@ export class InProcessSidecarBackend implements McpBackend {
     }
   }
 
-  async markAddressed(payload: MarkAddressedPayload) {
-    const ctx = this.requireCtx();
+  async markAddressed(payload: MarkAddressedPayload & { gameDir?: string }) {
+    const { gameDir, ...ledgerPayload } = payload;
+    const { ctx, cache, isActive } = this.resolveTarget(gameDir);
     const resolvedCommit =
-      payload.resolvedCommit || (await resolveAddressedCommit(ctx.gameDir, payload.commit));
-    const { updated } = markLedgerItemAddressed(ctx, this.h.getCache(), {
-      ...payload,
+      ledgerPayload.resolvedCommit || (await resolveAddressedCommit(ctx.gameDir, ledgerPayload.commit));
+    const { updated } = markLedgerItemAddressed(ctx, cache, {
+      ...ledgerPayload,
       ...(resolvedCommit ? { resolvedCommit } : {}),
     });
-    this.h.broadcastLedgerUpdate?.();
-    return { updated };
+    if (isActive) {
+      this.h.broadcastLedgerUpdate?.();
+    } else {
+      this.h.broadcastProjectQueueUpdated?.(ctx.gameDir);
+    }
+    return { updated, project: projectMeta(ctx) };
   }
 
   async proposeAssetOptions(payload: ProposeAssetOptionsPayload) {
-    const ctx = this.requireCtx();
-    const out = await proposeAssetOptions(ctx, this.h.getCache(), payload);
-    this.h.broadcastLedgerUpdate?.();
+    const { ctx, cache, isActive } = this.resolveTarget();
+    const out = await proposeAssetOptions(ctx, cache, payload);
+    if (isActive) {
+      this.h.broadcastLedgerUpdate?.();
+    } else {
+      this.h.broadcastProjectQueueUpdated?.(ctx.gameDir);
+    }
     return {
       key: out.key,
       targetRel: out.targetRel,
@@ -536,16 +658,19 @@ export class InProcessSidecarBackend implements McpBackend {
   }
 
   async listAssetsAndGroups(filters?: ListAssetsFilters): Promise<ListAssetsAndGroupsResult> {
-    const ctx = this.requireCtx();
-    const cache = this.h.getCache();
+    const { ctx, cache } = this.resolveTarget();
     await ensureFreshAssetsCache(ctx, cache);
     return filterAndSortAssetItems(cache.items, filters);
   }
 
   async manageAssetGroups(payload: ManageAssetGroupsPayload) {
-    const ctx = this.requireCtx();
-    const out = manageAssetGroups(ctx, this.h.getCache(), payload);
-    this.h.broadcastLedgerUpdate?.();
+    const { ctx, cache, isActive } = this.resolveTarget();
+    const out = manageAssetGroups(ctx, cache, payload);
+    if (isActive) {
+      this.h.broadcastLedgerUpdate?.();
+    } else {
+      this.h.broadcastProjectQueueUpdated?.(ctx.gameDir);
+    }
     return {
       groups: out.groups,
       ungroupedCount: out.ungroupedCount,
@@ -558,7 +683,7 @@ export class InProcessSidecarBackend implements McpBackend {
     since = 0,
     filters?: { level?: GameLogLine['level']; stream?: GameLogLine['stream'] }
   ): Promise<GameProcessStatus> {
-    this.requireCtx();
+    this.requireActiveTarget('game_control');
     const proc = this.h.getGameProc();
     if (!proc) throw new Error('Game process manager unavailable');
     if (action === 'start') return proc.startAndWait();
@@ -573,7 +698,7 @@ export class InProcessSidecarBackend implements McpBackend {
     includeUi?: boolean;
     camera?: { x: number; y: number; zoom?: number; follow_player?: boolean };
   }) {
-    const ctx = this.requireCtx();
+    const ctx = this.requireActiveTarget('capture_snap');
     if (opts.camera) {
       const tele = await this.liveRpc('mise/teleport_camera', {
         x: opts.camera.x,
@@ -601,15 +726,15 @@ export class InProcessSidecarBackend implements McpBackend {
   }
 
   async liveRpc(method: string, params?: unknown) {
+    const ctx = this.requireActiveTarget('game_live_rpc');
     if (this.h.dispatchLiveRpc) {
       return this.h.dispatchLiveRpc(method, params);
     }
-    const ctx = this.requireCtx();
     return callBevyRemote(ctx, method, params);
   }
 
   async runAction(action: string, params: Record<string, unknown> = {}): Promise<CommandResult> {
-    const ctx = this.requireCtx();
+    const ctx = this.requireActiveTarget('run_studio_action');
     const res = await runAllowlistedCommand(ctx, this.h.getCache(), action, params);
     if (action === 'verify' || action === 'linter' || action === 'rescan' || action === 'promote-seed') {
       this.h.broadcastLedgerUpdate?.();
@@ -618,12 +743,12 @@ export class InProcessSidecarBackend implements McpBackend {
   }
 
   async listGameData() {
-    const ctx = this.requireCtx();
+    const { ctx } = this.resolveTarget();
     return { dataDir: ctx.config.dataDir, files: listAllTuningFiles(ctx) };
   }
 
   async readGameData(rel: string) {
-    const ctx = this.requireCtx();
+    const { ctx } = this.resolveTarget();
     return readTuningFile(ctx, rel);
   }
 
@@ -634,12 +759,12 @@ export class InProcessSidecarBackend implements McpBackend {
     rawText?: string;
     codecKind?: string;
   }) {
-    const ctx = this.requireCtx();
+    const { ctx } = this.resolveTarget();
     return writeTuningFile(ctx, payload);
   }
 
   async listSimulations() {
-    const ctx = this.requireCtx();
+    const { ctx } = this.resolveTarget();
     return {
       runs: listSimulationRuns(ctx),
       hasRunner: Boolean(ctx.config.commands?.simulate?.length),
@@ -647,54 +772,56 @@ export class InProcessSidecarBackend implements McpBackend {
   }
 
   async readSimulation(file: string) {
-    const ctx = this.requireCtx();
+    const { ctx } = this.resolveTarget();
     return { file, snapshot: readSimulationRun(ctx, file) };
   }
 
   async getPerfOverview() {
-    const ctx = this.requireCtx();
+    const { ctx, isActive } = this.resolveTarget();
     return {
       runs: listPerfRuns(ctx),
       hasRunner: Boolean(ctx.config.commands?.benchmark?.length),
-      live: this.h.getLivePerfBuffer().getSummaryBrief(),
+      live: isActive ? this.h.getLivePerfBuffer().getSummaryBrief() : null,
     };
   }
 
   async getPerfLive() {
-    this.requireCtx();
+    const { isActive } = this.resolveTarget();
+    if (!isActive) return null;
     return this.h.getLivePerfBuffer().getLiveStatus();
   }
 
   async getPerfBudgets() {
-    const ctx = this.requireCtx();
+    const { ctx } = this.resolveTarget();
     return auditAssetBudgets(ctx);
   }
 
   async getPerfProcess() {
-    this.requireCtx();
+    const { isActive } = this.resolveTarget();
+    if (!isActive) return null;
     return sampleProcessPerf(this.h.getGameProc()?.getStatus() || null);
   }
 
   async readPerfRun(file: string) {
-    const ctx = this.requireCtx();
+    const { ctx } = this.resolveTarget();
     return { file, snapshot: readPerfRun(ctx, file) };
   }
 
   async listCustomTabs() {
-    const ctx = this.requireCtx();
+    const { ctx } = this.resolveTarget();
     const res = await listCustomTabs(ctx);
     const ledger = readLedgerSync(ctx.ledgerPath);
     return { ...res, ledger };
   }
 
   async runCustomTabSummary(tabId: string) {
-    const ctx = this.requireCtx();
+    const { ctx } = this.resolveTarget();
     const ledger = readLedgerSync(ctx.ledgerPath);
     return runCustomTabMcpSummary(ctx, tabId, ledger);
   }
 
   async getPipelineRules() {
-    const ctx = this.requireCtx();
+    const { ctx } = this.resolveTarget();
     return {
       pipeline: readPipelinePayload(ctx),
       provenance: readProvenancePayload(ctx),
@@ -703,8 +830,8 @@ export class InProcessSidecarBackend implements McpBackend {
   }
 
   async getDesignWorkspace() {
-    const ctx = this.requireCtx();
-    return readDesignWorkspacePayload(ctx, this.h.getCache());
+    const { ctx, cache } = this.resolveTarget();
+    return readDesignWorkspacePayload(ctx, cache);
   }
 
   listAgentDocs(): string[] {
@@ -718,13 +845,13 @@ export class InProcessSidecarBackend implements McpBackend {
 
 /**
  * Stdio CLI backend: proxies requests to the running sidecar HTTP API (so the
- * browser UI updates live via SSE), and automatically falls back to direct
- * read-only disk inspection when `--game-dir` is set and the sidecar is offline.
+ * browser UI updates live via SSE) without hijacking the active Studio UI project,
+ * sending `X-Mise-Game-Dir` for pinned/per-call scoping. Automatically falls back
+ * to direct disk inspection when `--game-dir` is set and the sidecar is offline.
  */
 export class HttpProxyMcpBackend implements McpBackend {
   private readonly apiUrl: string;
   private preferredGameDir: string | null;
-  private syncedGameDir = false;
 
   constructor(opts: { apiUrl?: string; gameDir?: string | null } = {}) {
     this.apiUrl = (opts.apiUrl || process.env.MISE_API_URL || 'http://127.0.0.1:4174').replace(/\/+$/, '');
@@ -735,16 +862,32 @@ export class HttpProxyMcpBackend implements McpBackend {
     return TOOL_ROOT;
   }
 
+  private resolveHeaderGameDir(endpoint: string, gameDirOverride?: string): string | null {
+    const override = gameDirOverride?.trim();
+    if (override) return path.resolve(override);
+    if (
+      endpoint === '/api/health' ||
+      endpoint === '/api/projects' ||
+      endpoint === '/api/projects/switch'
+    ) {
+      return null;
+    }
+    return this.preferredGameDir;
+  }
+
   private async fetchSidecar<T>(
     endpoint: string,
     init?: RequestInit,
-    timeoutMs = 15_000
+    timeoutMs = 15_000,
+    gameDirOverride?: string
   ): Promise<{ online: true; status: number; data: T } | { online: false }> {
+    const targetGameDir = this.resolveHeaderGameDir(endpoint, gameDirOverride);
     try {
       const resp = await fetch(`${this.apiUrl}${endpoint}`, {
         ...init,
         headers: {
           'Content-Type': 'application/json',
+          ...(targetGameDir ? { 'X-Mise-Game-Dir': targetGameDir } : {}),
           ...(init?.headers || {}),
         },
         signal: AbortSignal.timeout(timeoutMs),
@@ -789,32 +932,17 @@ export class HttpProxyMcpBackend implements McpBackend {
       undefined,
       4_000
     );
-    if (!health.online) return false;
-    if (this.preferredGameDir && !this.syncedGameDir) {
-      if (health.data.gameDir === this.preferredGameDir) {
-        this.syncedGameDir = true;
-      } else {
-        try {
-          await this.fetchSidecar('/api/projects/switch', {
-            method: 'POST',
-            body: JSON.stringify({ gameDir: this.preferredGameDir }),
-          });
-          this.syncedGameDir = true;
-        } catch {
-          // Non-fatal if preferred dir lacks studio.config.json yet
-        }
-      }
-    }
-    return true;
+    return health.online;
   }
 
-  private getOfflineCtx(): ResolvedStudioContext {
-    if (!this.preferredGameDir) {
+  private getOfflineCtx(gameDirOverride?: string): ResolvedStudioContext {
+    const rawTarget = gameDirOverride?.trim() ? path.resolve(gameDirOverride.trim()) : this.preferredGameDir;
+    if (!rawTarget) {
       throw new Error(
         `Mise Maker sidecar is offline (${this.apiUrl}) and no --game-dir / STUDIO_GAME_DIR was provided. Start Mise Maker with \`npm start\` or pass --game-dir <path> for read-only disk fallback.`
       );
     }
-    return loadStudioContextForDir(this.preferredGameDir);
+    return loadStudioContextForDir(rawTarget);
   }
 
   private requireSidecarOnlineError(feature: string): never {
@@ -952,7 +1080,6 @@ export class HttpProxyMcpBackend implements McpBackend {
     );
     if (res.online) {
       this.preferredGameDir = targetDir;
-      this.syncedGameDir = true;
       return res.data;
     }
     const ctx = loadStudioContextForDir(targetDir);
@@ -960,16 +1087,26 @@ export class HttpProxyMcpBackend implements McpBackend {
     return { config: ctx.config, projects: discoverProjects(ctx.gameDir) };
   }
 
-  async getOpenReviewQueue(section = 'all', opts: { includeReReview?: boolean } = {}): Promise<OpenReviewQueueResult> {
+  async getOpenReviewQueue(
+    section = 'all',
+    opts: { includeReReview?: boolean; gameDir?: string } = {}
+  ): Promise<OpenReviewQueueResult> {
+    const overrideDir = opts.gameDir?.trim() ? path.resolve(opts.gameDir.trim()) : undefined;
     if (await this.ensureProjectSynced()) {
       const inc = opts.includeReReview ? '&includeReReview=1' : '';
       const res = await this.fetchSidecar<OpenReviewQueueResult>(
-        `/api/ledger/open-queue?section=${encodeURIComponent(section)}${inc}`
+        `/api/ledger/open-queue?section=${encodeURIComponent(section)}${inc}`,
+        undefined,
+        15_000,
+        overrideDir
       );
       if (res.online) return res.data;
     }
-    const ctx = this.getOfflineCtx();
-    return buildOpenReviewQueue(readLedgerSync(ctx.ledgerPath), section, opts);
+    const ctx = this.getOfflineCtx(overrideDir);
+    const queue = buildOpenReviewQueue(readLedgerSync(ctx.ledgerPath), section, {
+      includeReReview: opts.includeReReview,
+    });
+    return { ...queue, project: projectMeta(ctx) };
   }
 
   async listCaptures(): Promise<CaptureGalleryItem[]> {
@@ -990,7 +1127,10 @@ export class HttpProxyMcpBackend implements McpBackend {
       try {
         const resp = await fetch(
           `${this.apiUrl}/api/files/capture/${cleanRel.split('/').map(encodeURIComponent).join('/')}`,
-          { signal: AbortSignal.timeout(10000) }
+          {
+            headers: this.preferredGameDir ? { 'X-Mise-Game-Dir': this.preferredGameDir } : undefined,
+            signal: AbortSignal.timeout(10000),
+          }
         );
         if (resp.ok) {
           const buf = Buffer.from(await resp.arrayBuffer());
@@ -1013,27 +1153,34 @@ export class HttpProxyMcpBackend implements McpBackend {
     }
   }
 
-  async markAddressed(payload: MarkAddressedPayload) {
+  async markAddressed(payload: MarkAddressedPayload & { gameDir?: string }) {
+    const { gameDir, ...ledgerPayload } = payload;
+    const overrideDir = gameDir?.trim() ? path.resolve(gameDir.trim()) : undefined;
     if (await this.ensureProjectSynced()) {
-      const res = await this.fetchSidecar<{ updated: Record<string, unknown> }>(
+      const res = await this.fetchSidecar<{
+        updated: Record<string, unknown>;
+        project?: { project: string; title: string; gameDir: string };
+      }>(
         '/api/ledger/agent-addressed',
-        { method: 'POST', body: JSON.stringify(payload) }
+        { method: 'POST', body: JSON.stringify(ledgerPayload) },
+        15_000,
+        overrideDir
       );
       if (res.online) return res.data;
     }
-    const ctx = this.getOfflineCtx();
+    const ctx = this.getOfflineCtx(overrideDir);
     const resolvedCommit =
-      payload.resolvedCommit || (await resolveAddressedCommit(ctx.gameDir, payload.commit));
+      ledgerPayload.resolvedCommit || (await resolveAddressedCommit(ctx.gameDir, ledgerPayload.commit));
     const cache: LedgerStateCache = {
       ledger: readLedgerSync(ctx.ledgerPath),
       items: [],
       waveformCache: new Map(),
     };
     const { updated } = markLedgerItemAddressed(ctx, cache, {
-      ...payload,
+      ...ledgerPayload,
       ...(resolvedCommit ? { resolvedCommit } : {}),
     });
-    return { updated };
+    return { updated, project: projectMeta(ctx) };
   }
 
   async proposeAssetOptions(payload: ProposeAssetOptionsPayload) {

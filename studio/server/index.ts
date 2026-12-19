@@ -64,6 +64,7 @@ import {
 } from './customTabs.ts';
 import { resolveDataFieldContext } from './dataFields.ts';
 import { InProcessSidecarBackend } from './mcpBackend.ts';
+import { getPinnedMcpGameDir, runWithMcpProjectScope } from './mcpContext.ts';
 import { createMiseMcpServer } from './mcpServer.ts';
 import {
   DesignDocsWatcher,
@@ -237,8 +238,114 @@ const cache: LedgerStateCache = {
   items: [],
   waveformCache: new Map(),
 };
+const backgroundCaches = new Map<string, LedgerStateCache>();
+const MAX_BACKGROUND_CACHES = 16;
+
+function normalizeDirKey(p: string): string {
+  return process.platform === 'win32' ? p.toLowerCase() : p;
+}
+
+function resolveValidatedBackgroundProject(rawGameDir: string): {
+  ctx: ResolvedStudioContext;
+  cache: LedgerStateCache;
+} {
+  const clean = String(rawGameDir || '').trim();
+  if (!clean || clean.includes('\0')) {
+    throw Object.assign(new Error('Invalid X-Mise-Game-Dir header'), { statusCode: 400 });
+  }
+  const resolved = path.resolve(clean);
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(resolved);
+  } catch {
+    throw Object.assign(new Error(`Project directory not found: ${resolved}`), { statusCode: 404 });
+  }
+  if (!stat.isDirectory()) {
+    throw Object.assign(new Error(`Project path is not a directory: ${resolved}`), { statusCode: 400 });
+  }
+  const canon = fs.realpathSync(resolved);
+  const bgCtx = loadStudioContextForDir(canon, apiPort);
+  const key = normalizeDirKey(bgCtx.gameDir);
+  let bgCache = backgroundCaches.get(key);
+  if (bgCache) {
+    backgroundCaches.delete(key);
+    backgroundCaches.set(key, bgCache);
+    bgCache.ledger = readLedgerSync(bgCtx.ledgerPath);
+  } else {
+    bgCache = {
+      ledger: readLedgerSync(bgCtx.ledgerPath),
+      items: [],
+      waveformCache: new Map(),
+    };
+    backgroundCaches.set(key, bgCache);
+    while (backgroundCaches.size > MAX_BACKGROUND_CACHES) {
+      const oldest = backgroundCaches.keys().next().value;
+      if (oldest === undefined) break;
+      backgroundCaches.delete(oldest);
+    }
+  }
+  return { ctx: bgCtx, cache: bgCache };
+}
+
+function extractRequestedGameDir(req: http.IncomingMessage, url: URL): string | null {
+  const rawHeader = req.headers['x-mise-game-dir'];
+  const headerVal = (Array.isArray(rawHeader) ? rawHeader[0] : rawHeader)?.trim() || '';
+  if (headerVal) return headerVal;
+  const queryVal = url.searchParams.get('gameDir')?.trim() || '';
+  return queryVal || null;
+}
+
+function isBackgroundSafeRoute(method: string, pathname: string): boolean {
+  if (method === 'GET') {
+    if (
+      pathname === '/api/custom-tabs' ||
+      pathname === '/api/ledger' ||
+      pathname === '/api/ledger/open-queue' ||
+      pathname === '/api/assets/groups' ||
+      pathname === '/api/captures' ||
+      pathname === '/api/design' ||
+      pathname === '/api/simulations' ||
+      pathname === '/api/perf' ||
+      pathname === '/api/perf/budgets' ||
+      pathname === '/api/pipeline' ||
+      pathname === '/api/pipeline/provenance' ||
+      pathname === '/api/data/all' ||
+      pathname === '/api/data/file' ||
+      pathname === '/api/changes'
+    ) {
+      return true;
+    }
+    if (pathname.startsWith('/api/custom-tabs/') && pathname.endsWith('/mcp-summary')) return true;
+    if (pathname.startsWith('/api/files/')) return true;
+    if (pathname.startsWith('/api/simulations/') && pathname !== '/api/simulations/events') return true;
+    if (
+      pathname.startsWith('/api/perf/') &&
+      pathname !== '/api/perf/events' &&
+      pathname !== '/api/perf/live' &&
+      pathname !== '/api/perf/process'
+    ) {
+      return true;
+    }
+    return false;
+  }
+  if (method === 'POST') {
+    return (
+      pathname === '/api/ledger/agent-addressed' ||
+      pathname === '/api/assets/groups' ||
+      pathname === '/api/assets/propose-options'
+    );
+  }
+  if (method === 'PUT') {
+    return pathname === '/api/data/file';
+  }
+  return false;
+}
+
 function broadcastLedgerUpdate(reason = 'updated', extra?: Record<string, unknown>) {
   ledgerSse.broadcast({ type: reason, ...(extra || {}), ts: Date.now() });
+}
+function broadcastProjectQueueUpdated(gameDir: string) {
+  ledgerSse.broadcast({ type: 'project_queue_updated', gameDir, ts: Date.now() });
 }
 function broadcastSceneEvent(event: Record<string, unknown>) {
   sceneSse.broadcast({ ...event, ts: event.ts ?? Date.now() });
@@ -678,9 +785,11 @@ const mcpBackend = new InProcessSidecarBackend({
   getCache: () => cache,
   getLivePerfBuffer: () => livePerfBuffer,
   switchProject: (targetGameDir) => switchActiveProject(targetGameDir),
+  resolveBackgroundProject: (targetGameDir) => resolveValidatedBackgroundProject(targetGameDir),
   broadcastCaptureUpdate: (rel) =>
     captureWatcher.broadcast({ type: 'added_or_updated', rel, ts: Date.now() }),
   broadcastLedgerUpdate: () => broadcastLedgerUpdate('agent_addressed'),
+  broadcastProjectQueueUpdated: (targetGameDir) => broadcastProjectQueueUpdated(targetGameDir),
   dispatchLiveRpc: async (rpcMethod, params) => {
     const activeCtx = requireActiveCtx();
     return dispatchLiveRpcUnified(activeCtx, rpcMethod, params);
@@ -690,7 +799,20 @@ const mcpBackend = new InProcessSidecarBackend({
 });
 const mcpServer = createMiseMcpServer(mcpBackend);
 mcpServer.setActivityListener((event) => {
-  if (!ctx || event.method !== 'tools/call' || !event.toolName) return;
+  if (event.method !== 'tools/call' || !event.toolName) return;
+  const argDir = typeof event.toolArgs?.gameDir === 'string' ? event.toolArgs.gameDir.trim() : '';
+  const targetDir = argDir || getPinnedMcpGameDir() || ctx?.gameDir || '';
+  if (!targetDir) return;
+  let recordDir = ctx?.gameDir || '';
+  if (!ctx || normalizeDirKey(path.resolve(targetDir)) !== normalizeDirKey(ctx.gameDir)) {
+    try {
+      const resolved = resolveValidatedBackgroundProject(targetDir);
+      recordDir = resolved.ctx.gameDir;
+    } catch {
+      return;
+    }
+  }
+  if (!recordDir) return;
   const input = buildMcpToolActivityInput({
     toolName: event.toolName,
     args: event.toolArgs,
@@ -699,7 +821,7 @@ mcpServer.setActivityListener((event) => {
     isError: event.isError,
   });
   if (input) {
-    activityStore.record(ctx.gameDir, { ...input, at: event.at });
+    activityStore.record(recordDir, { ...input, at: event.at });
   }
 });
 
@@ -768,6 +890,7 @@ async function switchActiveProject(
   let result!: { config: StudioConfig; projects: ProjectsListPayload };
   const run = async () => {
     const nextCtx = loadStudioContextForDir(targetGameDir, apiPort);
+    backgroundCaches.delete(normalizeDirKey(nextCtx.gameDir));
     if (gameProc) await gameProc.stop();
     rebindActiveProject(nextCtx);
     try {
@@ -1123,7 +1246,20 @@ const server = http.createServer(async (req, res) => {
         ...(client ? { client } : {}),
         ...(toolName ? { toolName } : {}),
       });
-      if (ctx && toolName) {
+      const bodyGameDir = typeof body.gameDir === 'string' && body.gameDir.trim() ? body.gameDir.trim() : '';
+      let activityDir = ctx?.gameDir || '';
+      if (bodyGameDir) {
+        if (ctx && normalizeDirKey(path.resolve(bodyGameDir)) === normalizeDirKey(ctx.gameDir)) {
+          activityDir = ctx.gameDir;
+        } else {
+          try {
+            activityDir = resolveValidatedBackgroundProject(bodyGameDir).ctx.gameDir;
+          } catch {
+            activityDir = '';
+          }
+        }
+      }
+      if (activityDir && toolName) {
         const input = buildMcpToolActivityInput({
           toolName,
           toolArgsSummary,
@@ -1132,7 +1268,7 @@ const server = http.createServer(async (req, res) => {
           isError,
         });
         if (input) {
-          activityStore.record(ctx.gameDir, input);
+          activityStore.record(activityDir, input);
         }
       }
       res.writeHead(204);
@@ -1212,10 +1348,16 @@ const server = http.createServer(async (req, res) => {
       }
       return sendJson(res, 200, { ok: true, path: realTarget });
     }
+    const requestedGameDir = extractRequestedGameDir(req, url);
     if (method === 'GET' && pathname === '/api/capabilities') {
-      return sendJson(res, 200, await mcpBackend.getCapabilities());
+      const payload = await runWithMcpProjectScope(requestedGameDir, () => mcpBackend.getCapabilities());
+      return sendJson(res, 200, payload);
     }
     if (method === 'GET' && pathname === '/api/config') {
+      if (requestedGameDir) {
+        const bg = resolveValidatedBackgroundProject(requestedGameDir);
+        return sendJson(res, 200, bg.ctx.config);
+      }
       if (!ctx) {
         return sendJson(res, 200, { active: false, config: null });
       }
@@ -1294,8 +1436,29 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // All routes below require an active project context
-    const activeCtx = requireActiveCtx();
+    // Resolve active vs background-pinned project context (allows concurrent agents via X-Mise-Game-Dir)
+    let activeCtx: ResolvedStudioContext;
+    let activeCache: LedgerStateCache = cache;
+    let isActiveProject = true;
+    if (requestedGameDir) {
+      const bg = resolveValidatedBackgroundProject(requestedGameDir);
+      if (ctx && normalizeDirKey(bg.ctx.gameDir) === normalizeDirKey(ctx.gameDir)) {
+        activeCtx = ctx;
+        activeCache = cache;
+        isActiveProject = true;
+      } else {
+        if (!isBackgroundSafeRoute(method, pathname)) {
+          return sendJson(res, 409, {
+            error: `Project '${bg.ctx.config.title}' is pinned in background while active Studio project is '${ctx?.config.title || 'none'}'. Call mise_switch_project({ gameDir: "${bg.ctx.gameDir}" }) before running live controls or UI-scoped mutations.`,
+          });
+        }
+        activeCtx = bg.ctx;
+        activeCache = bg.cache;
+        isActiveProject = false;
+      }
+    } else {
+      activeCtx = requireActiveCtx();
+    }
 
     if (method === 'PUT' && pathname === '/api/config/capture') {
       const body = await readJsonBody(req);
@@ -1375,8 +1538,8 @@ const server = http.createServer(async (req, res) => {
       const tabId = safeDecodeURIComponent(
         pathname.slice('/api/custom-tabs/'.length, -'/mcp-summary'.length)
       );
-      cache.ledger = readLedgerSync(activeCtx.ledgerPath);
-      const summary = await runCustomTabMcpSummary(activeCtx, tabId, cache.ledger);
+      activeCache.ledger = readLedgerSync(activeCtx.ledgerPath);
+      const summary = await runCustomTabMcpSummary(activeCtx, tabId, activeCache.ledger);
       return sendJson(res, 200, summary);
     }
     if (method === 'GET' && pathname.startsWith('/api/custom-tabs/')) {
@@ -1416,11 +1579,11 @@ const server = http.createServer(async (req, res) => {
 
     // Unified Ledger & Asset Scan
     if (method === 'GET' && pathname === '/api/ledger') {
-      await ensureFreshAssetsCache(activeCtx, cache);
+      await ensureFreshAssetsCache(activeCtx, activeCache);
       return sendJson(res, 200, {
-        ledger: cache.ledger,
-        items: cache.items,
-        ignoredCount: cache.ignoredAssetCount || 0,
+        ledger: activeCache.ledger,
+        items: activeCache.items,
+        ignoredCount: activeCache.ignoredAssetCount || 0,
       });
     }
     if (method === 'POST' && pathname === '/api/ledger/rescan') {
@@ -1430,14 +1593,22 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' && pathname === '/api/ledger/open-queue') {
       const section = url.searchParams.get('section') || 'all';
       const includeReReview = url.searchParams.get('includeReReview') === '1' || url.searchParams.get('includeReReview') === 'true';
-      cache.ledger = readLedgerSync(activeCtx.ledgerPath);
-      return sendJson(res, 200, buildOpenReviewQueue(cache.ledger, section, { includeReReview }));
+      activeCache.ledger = readLedgerSync(activeCtx.ledgerPath);
+      const queue = buildOpenReviewQueue(activeCache.ledger, section, { includeReReview });
+      return sendJson(res, 200, {
+        ...queue,
+        project: {
+          project: activeCtx.config.project,
+          title: activeCtx.config.title,
+          gameDir: activeCtx.gameDir,
+        },
+      });
     }
     if (method === 'POST' && pathname === '/api/ledger/agent-addressed') {
       const body = (await readJsonBody(req)) as unknown as MarkAddressedPayload;
       const resolvedCommit =
         body.resolvedCommit || (await resolveAddressedCommit(activeCtx.gameDir, body.commit));
-      const out = markLedgerItemAddressed(activeCtx, cache, {
+      const out = markLedgerItemAddressed(activeCtx, activeCache, {
         ...body,
         ...(resolvedCommit ? { resolvedCommit } : {}),
       });
@@ -1470,8 +1641,19 @@ const server = http.createServer(async (req, res) => {
         status: 're-review',
         meta: { toolName: 'review_mark_addressed' },
       });
-      broadcastLedgerUpdate('agent_addressed');
-      return sendJson(res, 200, out);
+      if (isActiveProject) {
+        broadcastLedgerUpdate('agent_addressed');
+      } else {
+        broadcastProjectQueueUpdated(activeCtx.gameDir);
+      }
+      return sendJson(res, 200, {
+        ...out,
+        project: {
+          project: activeCtx.config.project,
+          title: activeCtx.config.title,
+          gameDir: activeCtx.gameDir,
+        },
+      });
     }
     if (method === 'POST' && pathname === '/api/ledger/queue-preferences') {
       const body = (await readJsonBody(req)) as Record<string, unknown>;
@@ -1714,7 +1896,7 @@ const server = http.createServer(async (req, res) => {
 
     // Optional Game Design Self-Analysis Suite (docs/GAME_DESIGN.md, design_rubric.json, design_audit.json)
     if (method === 'GET' && pathname === '/api/design') {
-      const payload = await readDesignWorkspacePayload(activeCtx, cache);
+      const payload = await readDesignWorkspacePayload(activeCtx, activeCache);
       return sendJson(res, 200, payload);
     }
     if (method === 'GET' && pathname === '/api/design/events') {
@@ -1778,7 +1960,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         runs: listPerfRuns(activeCtx),
         hasRunner: Boolean(activeCtx.config.commands?.benchmark?.length),
-        live: livePerfBuffer.getSummaryBrief(),
+        live: isActiveProject ? livePerfBuffer.getSummaryBrief() : null,
       });
     }
     if (method === 'GET' && pathname === '/api/perf/events') {
@@ -1945,7 +2127,7 @@ const server = http.createServer(async (req, res) => {
 
     if (method === 'POST' && pathname === '/api/assets/propose-options') {
       const body = (await readJsonBody(req)) as unknown as ProposeAssetOptionsPayload;
-      const out = await proposeAssetOptions(activeCtx, cache, body);
+      const out = await proposeAssetOptions(activeCtx, activeCache, body);
       const stats = mcpServer.getConnectionStats(`http://127.0.0.1:${apiPort}/mcp`);
       activityStore.record(activeCtx.gameDir, {
         kind: 'agent_fix',
@@ -1965,7 +2147,11 @@ const server = http.createServer(async (req, res) => {
           isNewAsset: String(out.isNewAsset),
         },
       });
-      broadcastLedgerUpdate('asset_options_proposed');
+      if (isActiveProject) {
+        broadcastLedgerUpdate('asset_options_proposed');
+      } else {
+        broadcastProjectQueueUpdated(activeCtx.gameDir);
+      }
       return sendJson(res, 200, {
         ok: true,
         key: out.key,
@@ -1978,14 +2164,18 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === 'GET' && pathname === '/api/assets/groups') {
-      await ensureFreshAssetsCache(activeCtx, cache);
-      return sendJson(res, 200, listAssetGroups(cache.items));
+      await ensureFreshAssetsCache(activeCtx, activeCache);
+      return sendJson(res, 200, listAssetGroups(activeCache.items));
     }
 
     if (method === 'POST' && pathname === '/api/assets/groups') {
       const body = (await readJsonBody(req)) as unknown as ManageAssetGroupsPayload;
-      const out = manageAssetGroups(activeCtx, cache, body);
-      broadcastLedgerUpdate('asset_groups');
+      const out = manageAssetGroups(activeCtx, activeCache, body);
+      if (isActiveProject) {
+        broadcastLedgerUpdate('asset_groups');
+      } else {
+        broadcastProjectQueueUpdated(activeCtx.gameDir);
+      }
       return sendJson(res, 200, {
         ok: true,
         groups: out.groups,
@@ -2029,9 +2219,9 @@ const server = http.createServer(async (req, res) => {
 
     // Playtest Captures Gallery, Live Watcher (SSE), Sessions, Snap, Ingest & Crop Export
     if (method === 'GET' && pathname === '/api/captures') {
-      cache.ledger = readLedgerSync(activeCtx.ledgerPath);
+      activeCache.ledger = readLedgerSync(activeCtx.ledgerPath);
       const includeArchived = url.searchParams.get('includeArchived') === '1';
-      const captures = listRichCaptures(activeCtx, cache.ledger, { includeArchived });
+      const captures = listRichCaptures(activeCtx, activeCache.ledger, { includeArchived });
       const sessions = summarizeCaptureSessions(activeCtx, captures, { includeArchived });
       return sendJson(res, 200, {
         captures,
@@ -2318,7 +2508,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, result);
     }
     if (method === 'GET' && pathname === '/api/changes') {
-      const summary = await getChangesSummary(activeCtx, cache);
+      const summary = await getChangesSummary(activeCtx, activeCache);
       return sendJson(res, 200, summary);
     }
     if (method === 'GET' && pathname === '/api/project/info') {
@@ -2450,7 +2640,9 @@ const server = http.createServer(async (req, res) => {
     if (method === 'PUT' && pathname === '/api/data/file') {
       const body = await readJsonBody(req, 10 * 1024 * 1024);
       const savedPath = String(body.path || '');
-      markStudioDataWrite(savedPath);
+      if (isActiveProject) {
+        markStudioDataWrite(savedPath);
+      }
       const doc = await writeTuningFile(activeCtx, {
         path: savedPath,
         mode: body.mode === 'structured' ? 'structured' : 'raw',
@@ -2458,7 +2650,9 @@ const server = http.createServer(async (req, res) => {
         rawText: typeof body.rawText === 'string' ? body.rawText : undefined,
         codecKind: typeof body.codecKind === 'string' ? body.codecKind : undefined,
       });
-      broadcastSceneEvent({ type: 'data_saved', path: savedPath });
+      if (isActiveProject) {
+        broadcastSceneEvent({ type: 'data_saved', path: savedPath });
+      }
       return sendJson(res, 200, doc);
     }
 

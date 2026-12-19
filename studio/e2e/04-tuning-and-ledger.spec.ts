@@ -113,7 +113,7 @@ test.describe('Tuning Data Editor & Review Ledger Persistence', () => {
 
       // Verify World & Scene 3D inspector shares the exact same smart Loot dropdown on relic_chest
       await page.getByTestId('rail-tab-levels').click();
-      await page.getByRole('button', { name: /Sunstone Relic Chest/i }).click();
+      await page.getByTestId('scene-outliner-relic_chest').click();
       const sceneLootSelect = page.getByTestId('prop-loot');
       await expect(sceneLootSelect).toBeVisible();
       await expect(sceneLootSelect).toHaveValue('Gilded Goblet');

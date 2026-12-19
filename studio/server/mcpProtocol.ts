@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type http from 'node:http';
 import readline from 'node:readline';
 import type { McpClientSummary, McpConnectionStatus } from '../src/shared/types.ts';
+import { runWithMcpProjectScope } from './mcpContext.ts';
 import {
   applyBaselineSecurityHeaders,
   applyLocalhostCors,
@@ -118,7 +119,10 @@ export class McpProtocolServer {
   private readonly sseClients = new Set<http.ServerResponse>();
   private sseHeartbeat: NodeJS.Timeout | null = null;
   private stdioRl: readline.Interface | null = null;
-  private readonly sessions = new Map<string, { createdAt: number; lastSeenAt: number }>();
+  private readonly sessions = new Map<
+    string,
+    { createdAt: number; lastSeenAt: number; pinnedGameDir?: string | null }
+  >();
   private stdioWriter: ((line: string) => void) | null = null;
   private totalRequests = 0;
   private lastActivityMs: number | null = null;
@@ -475,7 +479,7 @@ export class McpProtocolServer {
     const method = (req.method || 'GET').toUpperCase();
     applyLocalhostCors(req, res, {
       methods: 'GET, POST, DELETE, OPTIONS',
-      headers: 'Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version',
+      headers: 'Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, X-Mise-Game-Dir',
       exposeHeaders: 'Mcp-Session-Id',
     });
 
@@ -602,7 +606,19 @@ export class McpProtocolServer {
     }
 
     this.pruneSessions();
+    const rawHeaderGameDir = req.headers['x-mise-game-dir'];
+    const headerGameDir = (Array.isArray(rawHeaderGameDir) ? rawHeaderGameDir[0] : rawHeaderGameDir)?.trim() || null;
+    let queryGameDir: string | null = null;
+    try {
+      const parsedUrl = new URL(req.url || '/mcp', 'http://127.0.0.1');
+      queryGameDir = parsedUrl.searchParams.get('gameDir')?.trim() || null;
+    } catch {
+      queryGameDir = null;
+    }
+    const reqPinnedGameDir = headerGameDir || queryGameDir;
+
     let sessionId = String(req.headers['mcp-session-id'] || '').trim();
+    let sessionPinnedGameDir: string | null = null;
     const isInit =
       !Array.isArray(parsed) &&
       typeof parsed === 'object' &&
@@ -612,7 +628,12 @@ export class McpProtocolServer {
     if (isInit) {
       const now = Date.now();
       sessionId = crypto.randomUUID();
-      this.sessions.set(sessionId, { createdAt: now, lastSeenAt: now });
+      sessionPinnedGameDir = reqPinnedGameDir;
+      this.sessions.set(sessionId, {
+        createdAt: now,
+        lastSeenAt: now,
+        ...(reqPinnedGameDir ? { pinnedGameDir: reqPinnedGameDir } : {}),
+      });
       this.pruneSessions(now);
     } else if (sessionId) {
       const existing = this.sessions.get(sessionId);
@@ -627,18 +648,22 @@ export class McpProtocolServer {
         );
         return;
       }
+      sessionPinnedGameDir = existing.pinnedGameDir ?? null;
       // Re-insert to maintain true LRU ordering in Map iteration order
       this.sessions.delete(sessionId);
       existing.lastSeenAt = Date.now();
       this.sessions.set(sessionId, existing);
     }
 
+    const effectivePinnedGameDir = reqPinnedGameDir ?? sessionPinnedGameDir;
     const messages = Array.isArray(parsed) ? parsed : [parsed];
     const responses: JsonRpcResponse[] = [];
-    for (const m of messages) {
-      const resp = await this.handleMessage(m, 'http');
-      if (resp) responses.push(resp);
-    }
+    await runWithMcpProjectScope(effectivePinnedGameDir, async () => {
+      for (const m of messages) {
+        const resp = await this.handleMessage(m, 'http');
+        if (resp) responses.push(resp);
+      }
+    });
 
     if (responses.length === 0) {
       const headers: Record<string, string> = {};

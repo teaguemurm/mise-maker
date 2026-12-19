@@ -61,7 +61,23 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
 
   const userList = projectsApi.projects.filter((p) => !p.isExample);
   const demoList = projectsApi.projects.filter((p) => p.isExample);
-  const visibleCount = hideDemos ? userList.length : projectsApi.projects.length;
+  const visibleList = hideDemos ? userList : projectsApi.projects;
+  const visibleCount = visibleList.length;
+
+  let otherReVerify = 0;
+  let otherForAgent = 0;
+  for (const p of visibleList) {
+    if (p.active || !p.queue) continue;
+    otherReVerify += p.queue.reVerify || 0;
+    otherForAgent += p.queue.forAgent || 0;
+  }
+  const hasOtherQueue = otherReVerify > 0 || otherForAgent > 0;
+  const otherQueueTooltipParts: string[] = [];
+  if (otherReVerify > 0) otherQueueTooltipParts.push(`${otherReVerify} to verify`);
+  if (otherForAgent > 0) otherQueueTooltipParts.push(`${otherForAgent} open for agent`);
+  const triggerTooltip = hasOtherQueue
+    ? `Switch game project (other projects: ${otherQueueTooltipParts.join(' · ')})`
+    : 'Switch game project or start a new game';
 
   useEffect(() => {
     if (!open) return;
@@ -107,7 +123,7 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
           setOpen((v) => !v);
         }}
         disabled={projectsApi.switching}
-        title="Switch game project or start a new game"
+        title={triggerTooltip}
         style={{
           padding: '4px 8px',
           fontSize: 13.5,
@@ -117,6 +133,19 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
         }}
       >
         <span>{projectsApi.switching ? 'Switching…' : config.title}</span>
+        {hasOtherQueue && (
+          <span
+            data-testid="project-switcher-other-queue-dot"
+            aria-hidden="true"
+            style={{
+              width: 6,
+              height: 6,
+              borderRadius: '50%',
+              background: otherReVerify > 0 ? 'var(--accent-cyan)' : 'var(--accent)',
+              flexShrink: 0,
+            }}
+          />
+        )}
         <span style={{ fontSize: 10, opacity: 0.7 }}>▾</span>
       </button>
 
@@ -282,11 +311,33 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
                           </span>
                         </div>
                       </div>
-                      {p.active && (
-                        <span style={{ fontSize: 11, color: 'var(--accent-text)', fontWeight: 700, flexShrink: 0 }}>
-                          ✓
-                        </span>
-                      )}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                        {p.queue && p.queue.reVerify > 0 && (
+                          <span
+                            data-testid={`switcher-queue-verify-${p.project}`}
+                            className="pill pill-re-review num"
+                            title={`${p.queue.reVerify} ready for your sign-off`}
+                            style={{ fontSize: 10, padding: '0 5px', flexShrink: 0 }}
+                          >
+                            {p.queue.reVerify}
+                          </span>
+                        )}
+                        {p.queue && p.queue.forAgent > 0 && (
+                          <span
+                            data-testid={`switcher-queue-agent-${p.project}`}
+                            className="pill pill-edit num"
+                            title={`${p.queue.forAgent} open for agent`}
+                            style={{ fontSize: 10, padding: '0 5px', flexShrink: 0 }}
+                          >
+                            {p.queue.forAgent}
+                          </span>
+                        )}
+                        {p.active && (
+                          <span style={{ fontSize: 11, color: 'var(--accent-text)', fontWeight: 700, flexShrink: 0 }}>
+                            ✓
+                          </span>
+                        )}
+                      </div>
                     </button>
                     {p.isExample && onRequestResetDemo && (
                       <button

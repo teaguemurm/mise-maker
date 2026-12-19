@@ -465,10 +465,10 @@ export const StudioShell: React.FC<StudioShellProps> = ({
 
   return (
     <div style={{ display: 'flex', height: '100%', width: '100%', overflow: 'hidden' }}>
-      {/* Collapsible Left Navigation Sidebar (208px expanded, 56px icon rail collapsed — unified with stage canvas) */}
+      {/* Collapsible Left Navigation Sidebar (232px expanded, 56px icon rail collapsed — unified with stage canvas) */}
       <aside
         style={{
-          width: railCollapsed ? 56 : 208,
+          width: railCollapsed ? 56 : 232,
           background: 'var(--bg-rail)',
           borderRight: '1px solid var(--border-subtle)',
           display: 'flex',
@@ -701,9 +701,9 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                           data-testid={`rail-badge-${tab.id}`}
                           title={badgeTooltipParts.join(' · ')}
                           style={{
-                            padding: '1px 7px',
+                            padding: '1px 6px',
                             fontSize: 11,
-                            gap: 5,
+                            gap: 4,
                             flexShrink: 0,
                           }}
                         >

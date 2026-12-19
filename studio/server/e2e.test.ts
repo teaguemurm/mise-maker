@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { STUDIO_ROOT, TOOL_ROOT } from './config.ts';
+import { HttpProxyMcpBackend } from './mcpBackend.ts';
 
 const TINY_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
@@ -730,6 +731,103 @@ test('Tier 1 E2E: spawned sidecar + SSE + Streamable HTTP /mcp + stdio mcp.ts + 
     sseCaptures?.close();
     ssePerf?.close();
     await killChildCleanly(mcpStdio);
+    await killChildCleanly(sidecar);
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('Tier 1 E2E: concurrent stdio-proxy agents target separate project queues without hijacking active UI', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-maker-multi-agent-e2e-'));
+  const cacheDir = path.join(tmpRoot, 'cache');
+  const dirA = path.join(tmpRoot, 'alpha-game');
+  const dirB = path.join(tmpRoot, 'beta-game');
+  fs.mkdirSync(cacheDir, { recursive: true });
+  const copyClean = (srcDir: string, dstDir: string) => {
+    fs.cpSync(srcDir, dstDir, {
+      recursive: true,
+      filter: (p) => !/node_modules|\/dist\/|\.git\//.test(p),
+    });
+  };
+  copyClean(path.join(TOOL_ROOT, 'examples', 'cinder-hop'), dirA);
+  copyClean(path.join(TOOL_ROOT, 'examples', 'cinder-hop'), dirB);
+
+  const rewriteCfg = (dir: string, slug: string, title: string) => {
+    const p = path.join(dir, 'studio.config.json');
+    const cfg = JSON.parse(fs.readFileSync(p, 'utf-8')) as Record<string, unknown>;
+    cfg.project = slug;
+    cfg.title = title;
+    fs.writeFileSync(p, JSON.stringify(cfg, null, 2), 'utf-8');
+  };
+  rewriteCfg(dirA, 'alpha-game', 'Alpha Game');
+  rewriteCfg(dirB, 'beta-game', 'Beta Game');
+
+  fs.writeFileSync(
+    path.join(dirA, 'docs', 'review_ledger.json'),
+    JSON.stringify({
+      version: 1,
+      updated_at: '2026-01-01T00:00:00.000Z',
+      data_reviews: { 'movement.json': { status: 'edit', tags: [], note: 'Alpha tweak', updated_at: '2026-01-01T00:00:00.000Z' } },
+    }),
+    'utf-8'
+  );
+  fs.writeFileSync(
+    path.join(dirB, 'docs', 'review_ledger.json'),
+    JSON.stringify({
+      version: 1,
+      updated_at: '2026-01-01T00:00:00.000Z',
+      data_reviews: { 'movement.json': { status: 'edit', tags: [], note: 'Beta tweak', updated_at: '2026-01-01T00:00:00.000Z' } },
+    }),
+    'utf-8'
+  );
+
+  const apiPort = await getFreePort();
+  const baseUrl = `http://127.0.0.1:${apiPort}`;
+  let sidecar: ChildProcess | null = null;
+  let sseLedger: ReturnType<typeof openSseWatcher> | null = null;
+  try {
+    sidecar = spawn(
+      process.execPath,
+      ['--experimental-strip-types', 'server/index.ts', '--game-dir', dirA],
+      {
+        cwd: STUDIO_ROOT,
+        env: { ...process.env, STUDIO_API_PORT: String(apiPort), MISE_MAKER_CACHE: cacheDir },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }
+    );
+    await waitForHealth(baseUrl);
+    sseLedger = openSseWatcher(`${baseUrl}/api/ledger/events`);
+    await sseLedger.waitForEvent('"type":"connected"');
+
+    const agentA = new HttpProxyMcpBackend({ apiUrl: baseUrl, gameDir: dirA });
+    const agentB = new HttpProxyMcpBackend({ apiUrl: baseUrl, gameDir: dirB });
+
+    const [qA, qB] = await Promise.all([agentA.getOpenReviewQueue(), agentB.getOpenReviewQueue()]);
+    assert.equal(qA.project?.project, 'alpha-game');
+    assert.equal(qB.project?.project, 'beta-game');
+    assert.equal(qA.sections.data_reviews?.['movement.json']?.note, 'Alpha tweak');
+    assert.equal(qB.sections.data_reviews?.['movement.json']?.note, 'Beta tweak');
+
+    // Marking Beta addressed must emit project_queue_updated (NOT switch active project away from Alpha)
+    await agentB.markAddressed({
+      section: 'data_reviews',
+      key: 'movement.json',
+      summary: 'Fixed Beta jump tuning',
+    });
+    await sseLedger.waitForEvent('"type":"project_queue_updated"');
+
+    const healthAfter = (await (await fetch(`${baseUrl}/api/health`)).json()) as { project: string };
+    assert.equal(healthAfter.project, 'alpha-game');
+
+    // Alpha stays edit; Beta is now re-review
+    const qAAfter = await agentA.getOpenReviewQueue('all', { includeReReview: true });
+    const qBAfter = await agentB.getOpenReviewQueue('all', { includeReReview: true });
+    assert.equal(qAAfter.sections.data_reviews?.['movement.json']?.status, 'edit');
+    assert.equal(qBAfter.sections.data_reviews?.['movement.json']?.status, 're-review');
+
+    // Background agent live control fails closed with 409
+    await assert.rejects(() => agentB.gameControl('stop'), /mise_switch_project/i);
+  } finally {
+    sseLedger?.close();
     await killChildCleanly(sidecar);
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }

@@ -59,6 +59,7 @@ An asset-review-style sanity check for code and architectural decisions — espe
 ## 6. Team Collaboration & Audit Readiness
 
 Evolve Mise Maker from a single-developer local tool into something multi-dev teams and publishers can share without heavy SaaS lock-in:
+- **Named Queues & Workstreams *(Planned Paid Team Upgrade)*:** Multiple opt-in queues/workstreams within a single project (e.g., *Art Director*, *Audio Pass*, *Milestone Blockers*, or dedicated lanes for parallel specialist agents and teammates) with queue-scoped MCP queries (`review_get_queue({ queue })`) and reviewer/owner routing. Designed as an additive, zero-migration ledger extension (`queues[]` metadata + optional `queue?: string` on items, defaulting to the project's primary queue in Base so repositories remain seamlessly compatible across Base and Team).
 - **Git-Safe Sharded Ledger:** Split monolithic `docs/review_ledger.json` into per-item/domain files or append-only events to eliminate merge conflicts across branches.
 - **Reviewer Identity & Sign-Off Trail:** Populate real `reviewer` / `approved_by` / `updated_by` attribution (from git config or Studio profile) plus `assigned_to`, turning reviews into an auditable human sign-off log alongside `assets/provenance.json`.
 - **Shared vs. Local Config Split & LFS Presets:** Keep `studio.config.json` and `pipeline.config.json` portable across teammates, move machine paths into gitignored `.mise-maker/local.json`, and provide `.gitattributes` / session-pruning presets for `docs/captures/`.

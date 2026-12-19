@@ -2,6 +2,7 @@ export interface McpSnippetOptions {
   endpoint?: string | null;
   toolRoot?: string | null;
   gameDir?: string | null;
+  pinToProject?: boolean;
 }
 
 export interface McpSnippetsBundle {
@@ -17,7 +18,11 @@ export interface McpSnippetsBundle {
 export const DEFAULT_MCP_HTTP_ENDPOINT = 'http://127.0.0.1:4174/mcp';
 
 export function buildMcpSnippets(opts: McpSnippetOptions = {}): McpSnippetsBundle {
-  const endpoint = (opts.endpoint || DEFAULT_MCP_HTTP_ENDPOINT).trim() || DEFAULT_MCP_HTTP_ENDPOINT;
+  const baseEndpoint = (opts.endpoint || DEFAULT_MCP_HTTP_ENDPOINT).trim() || DEFAULT_MCP_HTTP_ENDPOINT;
+  const endpoint =
+    opts.pinToProject && opts.gameDir
+      ? `${baseEndpoint}${baseEndpoint.includes('?') ? '&' : '?'}gameDir=${encodeURIComponent(opts.gameDir)}`
+      : baseEndpoint;
   const claudeHttpCmd = `claude mcp add --transport http mise-maker ${endpoint}`;
   const codexTomlConfig = `[mcp_servers.mise-maker]\nurl = "${endpoint}"`;
   const httpJsonConfig = JSON.stringify(

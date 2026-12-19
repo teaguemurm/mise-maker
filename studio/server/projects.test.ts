@@ -1143,4 +1143,87 @@ describe('projects server module', () => {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it('computes isolated per-project queue summaries without mutating malformed ledgers', async () => {
+    const root = makeTempDir('mise-proj-queues-');
+    const regPath = path.join(root, 'projects.json');
+    const fakeToolRoot = path.join(root, 'mise-maker');
+    try {
+      const reqA = createDefaultProjectRequest(root);
+      reqA.title = 'Alpha Quest';
+      reqA.slug = 'alpha-quest';
+      reqA.parentDir = root;
+      reqA.initGit = false;
+      const projA = await createNewProject(reqA, { toolRoot: fakeToolRoot, registryPath: regPath });
+
+      const reqB = createDefaultProjectRequest(root);
+      reqB.title = 'Beta Drift';
+      reqB.slug = 'beta-drift';
+      reqB.parentDir = root;
+      reqB.initGit = false;
+      const projB = await createNewProject(reqB, { toolRoot: fakeToolRoot, registryPath: regPath });
+
+      const reqC = createDefaultProjectRequest(root);
+      reqC.title = 'Gamma Broken';
+      reqC.slug = 'gamma-broken';
+      reqC.parentDir = root;
+      reqC.initGit = false;
+      const projC = await createNewProject(reqC, { toolRoot: fakeToolRoot, registryPath: regPath });
+
+      // Alpha: 2 open for agent, 1 ready to verify
+      fs.writeFileSync(
+        path.join(projA.project.gameDir, 'docs', 'review_ledger.json'),
+        JSON.stringify({
+          version: 1,
+          updated_at: '2026-01-01T00:00:00.000Z',
+          general_notes: [
+            { id: 'n1', scope: 'game', category: 'Gameplay', note: 'Open 1', status: 'open', created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z' },
+            { id: 'n2', scope: 'game', category: 'Visual', note: 'Fixed 1', status: 're-review', agent_fix: { summary: 'Done', addressed_at: '2026-01-01T00:00:00.000Z' }, created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z' },
+          ],
+          data_reviews: {
+            'movement.json': { status: 'edit', tags: [], note: 'Tune jump', updated_at: '2026-01-01T00:00:00.000Z' },
+          },
+        }),
+        'utf-8'
+      );
+
+      // Beta: 0 open for agent, 2 ready to verify
+      fs.writeFileSync(
+        path.join(projB.project.gameDir, 'docs', 'review_ledger.json'),
+        JSON.stringify({
+          version: 1,
+          updated_at: '2026-01-01T00:00:00.000Z',
+          assets: {
+            'assets/a.png': { status: 're-review', tags: [], note: '', updated_at: '2026-01-01T00:00:00.000Z' },
+            'assets/b.png': { status: 're-review', tags: [], note: '', updated_at: '2026-01-01T00:00:00.000Z' },
+          },
+        }),
+        'utf-8'
+      );
+
+      // Gamma: malformed JSON ledger must NOT be quarantined during discoverProjects()
+      const brokenLedgerPath = path.join(projC.project.gameDir, 'docs', 'review_ledger.json');
+      fs.writeFileSync(brokenLedgerPath, '{ not valid json', 'utf-8');
+
+      const listed = discoverProjects(projA.project.gameDir, {
+        toolRoot: fakeToolRoot,
+        scanParentDir: root,
+        registryPath: regPath,
+      });
+      const sumA = listed.projects.find((p) => p.project === 'alpha-quest');
+      const sumB = listed.projects.find((p) => p.project === 'beta-drift');
+      const sumC = listed.projects.find((p) => p.project === 'gamma-broken');
+
+      assert.deepEqual(sumA?.queue, { reVerify: 1, forAgent: 2, total: 3 });
+      assert.deepEqual(sumB?.queue, { reVerify: 2, forAgent: 0, total: 2 });
+      assert.deepEqual(sumC?.queue, { reVerify: 0, forAgent: 0, total: 0 });
+      assert.equal(fs.readFileSync(brokenLedgerPath, 'utf-8'), '{ not valid json');
+      assert.equal(
+        fs.readdirSync(path.join(projC.project.gameDir, 'docs')).some((f) => f.includes('corrupt')),
+        false
+      );
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

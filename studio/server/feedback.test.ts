@@ -183,14 +183,14 @@ test('feedback: formatDiagnosticsText omits private project names and redacts cr
       contextLabel: 'Studio · Tab Crash (World & Scene)',
       crash: {
         tabLabel: 'World & Scene',
-        message: 'Failed reading /Users/privateuser/my-secret-rpg/scene.json',
-        stack: 'at parse (/Users/privateuser/my-secret-rpg/parser.ts:12:4)',
+        message: 'Failed reading /Users/alice/my-secret-rpg/scene.json',
+        stack: 'at parse (/Users/alice/my-secret-rpg/parser.ts:12:4)',
       },
     }
   );
   assert.match(text, /Chrome 134 \(macOS\)/);
   assert.match(text, /Local project · unity, 9 tabs, 2 custom/);
-  assert.doesNotMatch(text, /privateuser|my-secret-rpg/i);
+  assert.doesNotMatch(text, /alice|my-secret-rpg/i);
   assert.match(text, /parser\.ts:12:4/);
 });
 

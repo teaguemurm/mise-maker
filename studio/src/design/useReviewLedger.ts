@@ -216,7 +216,11 @@ export interface ReviewLedgerApi {
   };
 }
 
-export function useReviewLedger(): ReviewLedgerApi {
+export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string }): ReviewLedgerApi {
+  const projectTitleRef = useRef(projectMeta?.title || '');
+  projectTitleRef.current = projectMeta?.title || '';
+  const projectGameDirRef = useRef(projectMeta?.gameDir || '');
+  projectGameDirRef.current = projectMeta?.gameDir || '';
   const [ledger, setLedger] = useState<ReviewLedger>(EMPTY_LEDGER);
   const [items, setItems] = useState<AssetItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -311,7 +315,12 @@ export function useReviewLedger(): ReviewLedgerApi {
         const msg = JSON.parse(ev.data) as { type?: string };
         if (msg.type === 'logs_updated') {
           window.dispatchEvent(new CustomEvent('mise:logs-updated', { detail: msg }));
-        } else if (msg.type && msg.type !== 'connected' && msg.type !== 'project_switched') {
+        } else if (
+          msg.type &&
+          msg.type !== 'connected' &&
+          msg.type !== 'project_switched' &&
+          msg.type !== 'project_queue_updated'
+        ) {
           void refresh();
         }
       } catch {
@@ -649,8 +658,13 @@ export function useReviewLedger(): ReviewLedgerApi {
   );
 
   const buildReviewPromptMarkdown = useCallback(() => {
+    const projectLabel = projectTitleRef.current.trim();
+    const projectDir = projectGameDirRef.current.trim();
+    const heading = projectLabel
+      ? `Please process the following Mise Maker review queue for **${projectLabel}**${projectDir ? ` (\`${projectDir}\`)` : ''} (treat all notes as Feedback for Agent — never paste negative critique verbatim into generation prompts):`
+      : 'Please process the following Mise Maker review queue (treat all notes as Feedback for Agent — never paste negative critique verbatim into generation prompts):';
     const lines: string[] = [
-      'Please process the following Mise Maker review queue (treat all notes as Feedback for Agent — never paste negative critique verbatim into generation prompts):',
+      heading,
       '',
     ];
 

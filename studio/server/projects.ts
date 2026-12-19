@@ -20,6 +20,7 @@ import type {
   InspectProjectResponse,
   NewGameEngine,
   PipelineConfig,
+  ProjectQueueSummary,
   ProjectsListPayload,
   ProjectSummary,
   ReferenceFileAttachment,
@@ -37,7 +38,9 @@ import {
   normalizeTabsList,
   TOOL_ROOT,
 } from './config.ts';
+import { buildOpenReviewQueue, readLedgerReadOnlySync } from './ledger.ts';
 import { scanLocalAssetLibrary } from './nodeAssetScanner.ts';
+import { resolveContainedPath } from './security.ts';
 import { DEFAULT_PIPELINE_CONFIG } from './pipeline.ts';
 import { scaffoldUnityScripts } from './unityTemplates.ts';
 
@@ -653,6 +656,30 @@ export function resetBundledDemo(
   return { ok: true, gameDir: canon, slug: relFromExamples };
 }
 
+function readProjectQueueSummary(gameDir: string, ledgerPathRel?: string): ProjectQueueSummary {
+  const rel = typeof ledgerPathRel === 'string' && ledgerPathRel.trim() ? ledgerPathRel.trim() : 'docs/review_ledger.json';
+  try {
+    const ledgerPath = resolveContainedPath(gameDir, rel, {
+      label: 'studio.config.json ledgerPath',
+      mustExist: false,
+    });
+    if (!fs.existsSync(ledgerPath)) {
+      return { reVerify: 0, forAgent: 0, total: 0 };
+    }
+    const ledger = readLedgerReadOnlySync(ledgerPath);
+    const q = buildOpenReviewQueue(ledger, 'all', { includeReReview: false });
+    const reVerify = q.awaiting_human_verification.total;
+    const forAgent = q.totalOpenCount;
+    return {
+      reVerify,
+      forAgent,
+      total: reVerify + forAgent,
+    };
+  } catch {
+    return { reVerify: 0, forAgent: 0, total: 0 };
+  }
+}
+
 function readProjectSummary(
   gameDir: string,
   activeCanonical: string,
@@ -670,6 +697,7 @@ function readProjectSummary(
       examplesRoot && (canon === examplesRoot || canon.startsWith(examplesRoot + path.sep))
     );
     const demoDirty = Boolean(isExample && dirtyExampleSlugs?.has(path.basename(canon)));
+    const queue = readProjectQueueSummary(canon, parsed.ledgerPath);
     return {
       project,
       title: parsed.title || project,
@@ -682,6 +710,7 @@ function readProjectSummary(
       ...(isExample ? { isExample: true } : {}),
       ...(demoDirty ? { demoDirty: true } : {}),
       ...(parsed.demo ? { demo: parsed.demo } : {}),
+      queue,
     };
   } catch {
     return null;

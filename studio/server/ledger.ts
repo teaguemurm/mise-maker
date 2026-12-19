@@ -121,6 +121,71 @@ export function defaultLedger(): ReviewLedger {
   };
 }
 
+function normalizeLedgerObject(parsed: Partial<ReviewLedger> | null | undefined): ReviewLedger {
+  const safe = parsed && typeof parsed === 'object' ? parsed : {};
+  return {
+    version: safe.version ?? 1,
+    updated_at: safe.updated_at || new Date().toISOString(),
+    tool_feedback: typeof safe.tool_feedback === 'string' ? safe.tool_feedback : '',
+    general_feedback: typeof safe.general_feedback === 'string' ? safe.general_feedback : '',
+    general_notes: Array.isArray(safe.general_notes) ? safe.general_notes : [],
+    ...(safe.last_verify && typeof safe.last_verify === 'object'
+      ? { last_verify: safe.last_verify }
+      : {}),
+    ...(safe.queue_preferences &&
+    typeof safe.queue_preferences === 'object' &&
+    safe.queue_preferences.playtest_after_fixes === true
+      ? { queue_preferences: { playtest_after_fixes: true } }
+      : {}),
+    assets: safe.assets && typeof safe.assets === 'object' ? safe.assets : {},
+    animation_reviews:
+      safe.animation_reviews && typeof safe.animation_reviews === 'object'
+        ? safe.animation_reviews
+        : {},
+    level_pins: Array.isArray(safe.level_pins) ? safe.level_pins : [],
+    level_entity_reviews:
+      safe.level_entity_reviews && typeof safe.level_entity_reviews === 'object'
+        ? safe.level_entity_reviews
+        : {},
+    level_general_feedback:
+      safe.level_general_feedback && typeof safe.level_general_feedback === 'object'
+        ? safe.level_general_feedback
+        : {},
+    combat_reviews:
+      safe.combat_reviews && typeof safe.combat_reviews === 'object'
+        ? safe.combat_reviews
+        : {},
+    capture_reviews:
+      safe.capture_reviews && typeof safe.capture_reviews === 'object'
+        ? safe.capture_reviews
+        : {},
+    data_reviews:
+      safe.data_reviews && typeof safe.data_reviews === 'object'
+        ? safe.data_reviews
+        : {},
+    design_reviews:
+      safe.design_reviews && typeof safe.design_reviews === 'object'
+        ? safe.design_reviews
+        : {},
+    simulation_reviews:
+      safe.simulation_reviews && typeof safe.simulation_reviews === 'object'
+        ? safe.simulation_reviews
+        : {},
+    narrative_reviews:
+      safe.narrative_reviews && typeof safe.narrative_reviews === 'object'
+        ? safe.narrative_reviews
+        : {},
+    perf_reviews:
+      safe.perf_reviews && typeof safe.perf_reviews === 'object'
+        ? safe.perf_reviews
+        : {},
+    custom_reviews:
+      safe.custom_reviews && typeof safe.custom_reviews === 'object'
+        ? safe.custom_reviews
+        : {},
+  };
+}
+
 export function readLedgerSync(ledgerPath: string): ReviewLedger {
   if (!fs.existsSync(ledgerPath)) return defaultLedger();
   const parsed = readJsonOrQuarantine<Partial<ReviewLedger>>(
@@ -128,67 +193,22 @@ export function readLedgerSync(ledgerPath: string): ReviewLedger {
     defaultLedger,
     'review_ledger.json'
   );
-  return {
-    version: parsed.version ?? 1,
-    updated_at: parsed.updated_at || new Date().toISOString(),
-    tool_feedback: typeof parsed.tool_feedback === 'string' ? parsed.tool_feedback : '',
-    general_feedback: typeof parsed.general_feedback === 'string' ? parsed.general_feedback : '',
-    general_notes: Array.isArray(parsed.general_notes) ? parsed.general_notes : [],
-    ...(parsed.last_verify && typeof parsed.last_verify === 'object'
-      ? { last_verify: parsed.last_verify }
-      : {}),
-    ...(parsed.queue_preferences &&
-    typeof parsed.queue_preferences === 'object' &&
-    parsed.queue_preferences.playtest_after_fixes === true
-      ? { queue_preferences: { playtest_after_fixes: true } }
-      : {}),
-    assets: parsed.assets && typeof parsed.assets === 'object' ? parsed.assets : {},
-    animation_reviews:
-      parsed.animation_reviews && typeof parsed.animation_reviews === 'object'
-        ? parsed.animation_reviews
-        : {},
-    level_pins: Array.isArray(parsed.level_pins) ? parsed.level_pins : [],
-    level_entity_reviews:
-      parsed.level_entity_reviews && typeof parsed.level_entity_reviews === 'object'
-        ? parsed.level_entity_reviews
-        : {},
-    level_general_feedback:
-      parsed.level_general_feedback && typeof parsed.level_general_feedback === 'object'
-        ? parsed.level_general_feedback
-        : {},
-    combat_reviews:
-      parsed.combat_reviews && typeof parsed.combat_reviews === 'object'
-        ? parsed.combat_reviews
-        : {},
-    capture_reviews:
-      parsed.capture_reviews && typeof parsed.capture_reviews === 'object'
-        ? parsed.capture_reviews
-        : {},
-    data_reviews:
-      parsed.data_reviews && typeof parsed.data_reviews === 'object'
-        ? parsed.data_reviews
-        : {},
-    design_reviews:
-      parsed.design_reviews && typeof parsed.design_reviews === 'object'
-        ? parsed.design_reviews
-        : {},
-    simulation_reviews:
-      parsed.simulation_reviews && typeof parsed.simulation_reviews === 'object'
-        ? parsed.simulation_reviews
-        : {},
-    narrative_reviews:
-      parsed.narrative_reviews && typeof parsed.narrative_reviews === 'object'
-        ? parsed.narrative_reviews
-        : {},
-    perf_reviews:
-      parsed.perf_reviews && typeof parsed.perf_reviews === 'object'
-        ? parsed.perf_reviews
-        : {},
-    custom_reviews:
-      parsed.custom_reviews && typeof parsed.custom_reviews === 'object'
-        ? parsed.custom_reviews
-        : {},
-  };
+  return normalizeLedgerObject(parsed);
+}
+
+/**
+ * Passive, side-effect-free ledger read for multi-project listings (never quarantines
+ * or writes files on disk if a sibling project has a missing or malformed ledger).
+ */
+export function readLedgerReadOnlySync(ledgerPath: string): ReviewLedger {
+  if (!fs.existsSync(ledgerPath)) return defaultLedger();
+  try {
+    const raw = fs.readFileSync(ledgerPath, 'utf-8');
+    const parsed = JSON.parse(raw) as Partial<ReviewLedger>;
+    return normalizeLedgerObject(parsed);
+  } catch {
+    return defaultLedger();
+  }
 }
 
 export function writeLedgerAtomic(ledgerPath: string, ledger: ReviewLedger): ReviewLedger {
@@ -1433,6 +1453,11 @@ export const PLAYTEST_AFTER_FIXES_GUIDANCE =
 export interface OpenReviewQueueResult {
   feedbackSemantics: string;
   updatedAt: string;
+  project?: {
+    project: string;
+    title: string;
+    gameDir: string;
+  };
   totalOpenCount: number;
   counts: Record<string, number>;
   awaiting_human_verification: {

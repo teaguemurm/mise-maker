@@ -382,7 +382,29 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                               {p.gameDir}
                             </span>
                           </div>
-                          <span style={{ fontSize: 12, color: 'var(--text-secondary)', flexShrink: 0 }}>Open</span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                            {p.queue && p.queue.reVerify > 0 && (
+                              <span
+                                data-testid={`welcome-queue-verify-${p.project}`}
+                                className="pill pill-re-review num"
+                                title={`${p.queue.reVerify} ready for your sign-off`}
+                                style={{ fontSize: 10.5, padding: '0 6px' }}
+                              >
+                                {p.queue.reVerify} to verify
+                              </span>
+                            )}
+                            {p.queue && p.queue.forAgent > 0 && (
+                              <span
+                                data-testid={`welcome-queue-agent-${p.project}`}
+                                className="pill pill-edit num"
+                                title={`${p.queue.forAgent} open for agent`}
+                                style={{ fontSize: 10.5, padding: '0 6px' }}
+                              >
+                                {p.queue.forAgent} open
+                              </span>
+                            )}
+                            <span style={{ fontSize: 12, color: 'var(--text-secondary)', flexShrink: 0 }}>Open</span>
+                          </div>
                         </button>
                         <button
                           type="button"

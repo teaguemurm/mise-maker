@@ -55,6 +55,7 @@ Open human review items from docs/review_ledger.json (excludes `re-review` by de
 | :--- | :--- | :--- | :--- |
 | `section` | `string` | No | all \| assets \| captures \| tuning \| design \| simulations \| narrative \| perf \| sprites \| combat \| levels \| custom \| general |
 | `include_re_review` | `boolean` | No | Include `re-review` items (default false). |
+| `gameDir` | `string` | No | Optional project dir. |
 
 ### `review_inspect_capture`
 
@@ -87,6 +88,7 @@ Mark item(s) addressed (`re-review`) or log chat-driven deliveries. For multi-pa
 | `annotationId` | `string` | No | Crop ID for capture_reviews. |
 | `verificationCapture` | `string` | No | Optional post-fix capture rel. |
 | `commit` | `string` | No | Optional git commit SHA. |
+| `gameDir` | `string` | No | Optional project dir. |
 | `items` | `array` | No | Batch `[{ section, key?, note?, category?, scope?, levelId?, summary, verifyHint?, tabId?, annotationId?, verificationCapture?, commit? }]`. |
 | `runVerify` | `boolean` | No | Run verify once after batch/item. |
 

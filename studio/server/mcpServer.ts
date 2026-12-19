@@ -278,6 +278,14 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
                 dataFormat: p.dataFormat,
                 active: p.active || undefined,
                 isExample: p.isExample || undefined,
+                ...(p.queue && p.queue.total > 0
+                  ? {
+                      queue: pruneShallow({
+                        open: p.queue.forAgent || undefined,
+                        toVerify: p.queue.reVerify || undefined,
+                      }),
+                    }
+                  : {}),
               },
               new Set(['title', 'gameDir'])
             )
@@ -312,16 +320,19 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
           description: 'all | assets | captures | tuning | design | simulations | narrative | perf | sprites | combat | levels | custom | general',
         },
         include_re_review: { type: 'boolean', description: 'Include `re-review` items (default false).' },
+        gameDir: { type: 'string', description: 'Optional project dir.' },
       },
       additionalProperties: false,
     },
     handler: async (args) => {
       const section = typeof args.section === 'string' && args.section.trim() ? args.section.trim() : 'all';
       const includeReReview = args.include_re_review === true;
-      const res = await backend.getOpenReviewQueue(section, { includeReReview });
+      const gameDir = typeof args.gameDir === 'string' && args.gameDir.trim() ? args.gameDir.trim() : undefined;
+      const res = await backend.getOpenReviewQueue(section, { includeReReview, gameDir });
       return jsonText({
         feedbackSemantics:
           'Notes are Feedback for Agent—translate critiques into concrete code/data/positive asset specs; never approve human verdicts.',
+        ...(res.project ? { project: res.project } : {}),
         updatedAt: res.updatedAt,
         totalOpenCount: res.totalOpenCount,
         counts: nonZeroCounts(res.counts),
@@ -515,6 +526,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         annotationId: { type: 'string', description: 'Crop ID for capture_reviews.' },
         verificationCapture: { type: 'string', description: 'Optional post-fix capture rel.' },
         commit: { type: 'string', description: 'Optional git commit SHA.' },
+        gameDir: { type: 'string', description: 'Optional project dir.' },
         items: {
           type: 'array',
           minItems: 1,
@@ -529,10 +541,18 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
     handler: async (args) => {
       const hasBatch = Array.isArray(args.items);
       const hasSingle = Boolean(args.section || args.key || args.summary || args.note);
+      const gameDirOverride =
+        typeof args.gameDir === 'string' && args.gameDir.trim() ? args.gameDir.trim() : undefined;
 
       const runSmokeVerify = async () => {
         if (args.runVerify !== true) return undefined;
-        const vr = await backend.runAction('verify', {});
+        const vr = await (gameDirOverride
+          ? Promise.reject(
+              new Error(
+                '`runVerify: true` cannot be combined with a per-call `gameDir` override. Switch the active Studio project via `mise_switch_project` before running `verify`.'
+              )
+            )
+          : backend.runAction('verify', {}));
         const summary = (vr.ok ? vr.stdout : vr.stderr || vr.stdout)
           .split(/\r?\n/)
           .filter((l) => l.trim().length > 0)
@@ -565,6 +585,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         const updated: Array<{ section: string; key: string; status: string; created?: boolean }> = [];
         const failed: Array<{ section: string; key: string; error: string }> = [];
         let granularityHint: string | undefined;
+        let batchProject: { project: string; title: string; gameDir: string } | undefined;
 
         for (const raw of batch) {
           const section = String(raw?.section || '');
@@ -589,7 +610,9 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
               verificationCapture:
                 typeof raw?.verificationCapture === 'string' ? raw.verificationCapture : undefined,
               commit: typeof raw?.commit === 'string' ? raw.commit : undefined,
+              ...(gameDirOverride ? { gameDir: gameDirOverride } : {}),
             });
+            if (!batchProject && res.project) batchProject = res.project;
             const updatedObj = res.updated as Record<string, unknown>;
             if (!granularityHint && typeof updatedObj?.granularity_hint === 'string') {
               granularityHint = updatedObj.granularity_hint;
@@ -617,6 +640,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
               type: 'text',
               text: compactJson({
                 ok: failed.length === 0,
+                ...(batchProject ? { project: batchProject } : {}),
                 updated,
                 ...(failed.length > 0 ? { failed } : {}),
                 ...(granularityHint ? { granularity_hint: granularityHint } : {}),
@@ -664,6 +688,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         verificationCapture:
           typeof args.verificationCapture === 'string' ? args.verificationCapture : undefined,
         commit: typeof args.commit === 'string' ? args.commit : undefined,
+        ...(gameDirOverride ? { gameDir: gameDirOverride } : {}),
       });
       const verifyResult = await runSmokeVerify();
       return jsonText({ ok: true, ...res, ...(verifyResult ? { verify: verifyResult } : {}) });
