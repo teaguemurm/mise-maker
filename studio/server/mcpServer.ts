@@ -216,6 +216,31 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         )
       );
 
+      const studioDriftOut =
+        status.studioDrift && status.studioDrift.items.length > 0
+          ? status.studioDrift.items.map((d) =>
+              pruneShallow({
+                kind: d.kind,
+                title: d.title,
+                detail: d.detail,
+                ...(d.action?.kind === 'assets_ignore' ? { pattern: d.action.pattern } : {}),
+              })
+            )
+          : undefined;
+      const sinceCheckInOut =
+        status.sinceCheckIn &&
+        (status.sinceCheckIn.commitCount > 0 ||
+          status.sinceCheckIn.uncommittedCount > 0 ||
+          status.sinceCheckIn.newAssets.length > 0 ||
+          status.sinceCheckIn.unloggedCommitShas.length > 0)
+          ? nonZeroCounts({
+              commitCount: status.sinceCheckIn.commitCount,
+              uncommittedCount: status.sinceCheckIn.uncommittedCount,
+              newAssetCount: status.sinceCheckIn.newAssets.length,
+              unloggedCommitCount: status.sinceCheckIn.unloggedCommitShas.length,
+            })
+          : undefined;
+
       return jsonText(
         pruneShallow(
           {
@@ -233,6 +258,8 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
             commands,
             open,
             changes: changesOut,
+            ...(sinceCheckInOut && Object.keys(sinceCheckInOut).length > 0 ? { sinceCheckIn: sinceCheckInOut } : {}),
+            ...(studioDriftOut ? { studioDrift: studioDriftOut } : {}),
             gameProcess: proc,
             ...(cfg.engine === 'bevy' || status.bevyOnline ? { bevyOnline: status.bevyOnline } : {}),
             ...(status.livePerf && status.livePerf.frame_count > 0 ? { livePerf: status.livePerf } : {}),

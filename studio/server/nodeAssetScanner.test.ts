@@ -531,4 +531,47 @@ describe('pure-Node asset scanner, local library indexer & browser capture inges
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('excludes case-insensitive Assets/_Staging/ from canonical items while preserving staging candidates', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-unity-staging-test-'));
+    try {
+      fs.mkdirSync(path.join(dir, 'Assets', 'Audio'), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'Assets', '_Staging'), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'Assets', 'StreamingAssets'), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'studio.config.json'),
+        JSON.stringify(
+          {
+            project: 'unity-staging-test',
+            title: 'Unity Staging Test',
+            genre: 'racing',
+            engine: 'unity',
+            assetsDir: 'Assets',
+            dataDir: 'Assets/StreamingAssets',
+            capturesDir: 'docs/captures',
+            ledgerPath: 'docs/review_ledger.json',
+            stagingDir: 'Assets/_Staging',
+            tabs: ['assets', 'tuning', 'pipeline'],
+            dataFormat: 'json',
+          },
+          null,
+          2
+        ),
+        'utf-8'
+      );
+      fs.writeFileSync(path.join(dir, 'Assets', 'Audio', 'boss_hit.ogg'), Buffer.from('OggS'));
+      fs.writeFileSync(path.join(dir, 'Assets', '_Staging', 'boss_hit_v1.ogg'), Buffer.from('OggS'));
+
+      const ctx = loadStudioContextForDir(dir);
+      const res = scanAssetsNode(ctx);
+      assert.deepEqual(
+        res.items.map((i) => i.key),
+        ['assets/Audio/boss_hit.ogg']
+      );
+      assert.equal(res.items[0].candidates?.length, 1);
+      assert.equal(res.items[0].candidates?.[0].rel, 'boss_hit_v1.ogg');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

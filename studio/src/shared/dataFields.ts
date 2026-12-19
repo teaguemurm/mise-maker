@@ -100,12 +100,14 @@ export interface ResolvedFieldDescriptor {
   assetModality?: AssetModality;
   assetPrefix?: string;
   assetExtensions?: string[];
-  /** Range / unit metadata */
+  /** Numeric range / unit hints */
   min?: number;
   max?: number;
   step?: number;
   unit?: string;
   unitTooltip?: string;
+  /** Human-readable drift hint when live values exceed configured data-fields.json bounds/enums */
+  schemaDrift?: string;
   /** Identity lock (true for `id` keys unless overridden) */
   protectedIdentity?: boolean;
   readOnly?: boolean;
@@ -648,6 +650,61 @@ export function resolveFieldDescriptor(input: ResolveFieldInput): ResolvedFieldD
         ? `${value} frames (~${Math.round((value / 60) * 1000)}ms @ 60fps)`
         : unitInfo.tooltip;
 
+    let effectiveMin = rule.min;
+    let effectiveMax = rule.max;
+    let schemaDrift: string | undefined;
+
+    if (rule.widget === 'range' && (typeof rule.min === 'number' || typeof rule.max === 'number')) {
+      const observedNums: number[] = [];
+      if (typeof value === 'number' && Number.isFinite(value)) observedNums.push(value);
+      if (Array.isArray(siblingRecords)) {
+        for (const rec of siblingRecords) {
+          const sv = rec?.[keyName];
+          if (typeof sv === 'number' && Number.isFinite(sv)) observedNums.push(sv);
+        }
+      }
+      if (observedNums.length > 0) {
+        const obsMin = Math.min(...observedNums);
+        const obsMax = Math.max(...observedNums);
+        const driftParts: string[] = [];
+        if (typeof rule.max === 'number' && obsMax > rule.max) {
+          effectiveMax = obsMax;
+          driftParts.push(`max auto-expanded to ${obsMax} (rule max: ${rule.max})`);
+        }
+        if (typeof rule.min === 'number' && obsMin < rule.min) {
+          effectiveMin = obsMin;
+          driftParts.push(`min auto-expanded to ${obsMin} (rule min: ${rule.min})`);
+        }
+        if (driftParts.length > 0) {
+          schemaDrift = driftParts.join('; ');
+        }
+      }
+    }
+
+    if (rule.widget === 'enum' && !rule.source && Array.isArray(rule.options)) {
+      const existingValues = new Set(options.map((o) => o.value));
+      const unlisted: string[] = [];
+      const addIfUnlisted = (candidate: unknown) => {
+        if (typeof candidate !== 'string') return;
+        const clean = candidate.trim();
+        if (!clean || existingValues.has(clean)) return;
+        existingValues.add(clean);
+        unlisted.push(clean);
+      };
+      addIfUnlisted(value);
+      if (Array.isArray(siblingRecords)) {
+        for (const rec of siblingRecords) addIfUnlisted(rec?.[keyName]);
+      }
+      if (unlisted.length > 0) {
+        unlisted.sort((a, b) => a.localeCompare(b));
+        options = [
+          ...options,
+          ...unlisted.map((v) => ({ value: v, label: v, detail: 'not in data-fields.json' })),
+        ];
+        schemaDrift = `Includes ${unlisted.length} unlisted ${unlisted.length === 1 ? 'value' : 'values'} missing from data-fields.json`;
+      }
+    }
+
     return {
       widget: rule.widget,
       source: 'schema',
@@ -661,11 +718,12 @@ export function resolveFieldDescriptor(input: ResolveFieldInput): ResolvedFieldD
       assetModality: rule.modality ?? (rule.widget === 'asset' ? inferAssetModality(keyName, value) : undefined),
       assetPrefix: rule.prefix,
       assetExtensions: rule.extensions,
-      min: rule.min,
-      max: rule.max,
+      min: effectiveMin,
+      max: effectiveMax,
       step: rule.step ?? (typeof value === 'number' ? smartNumberStep(value, keyName) : undefined),
       unit: effectiveUnit,
       unitTooltip,
+      schemaDrift,
       protectedIdentity: keyName === 'id' && rule.readOnly !== false,
       readOnly: rule.readOnly,
       colorFormat,

@@ -62,6 +62,7 @@ export interface ReviewLedgerApi {
     group?: string | null;
     winner_candidate?: string | null;
   }) => Promise<void>;
+  batchSetAssetStatus: (keys: string[], status: ReviewStatus) => Promise<{ updatedKeys: string[] }>;
   manageAssetGroups: (
     payload:
       | { action: 'assign'; keys: string[]; group: string | null }
@@ -376,6 +377,27 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       if (!data) {
         setItems(prevItems);
       }
+    },
+    [postLedgerJson]
+  );
+
+  const batchSetAssetStatus = useCallback(
+    async (keys: string[], status: ReviewStatus): Promise<{ updatedKeys: string[] }> => {
+      if (keys.length === 0) return { updatedKeys: [] };
+      const keySet = new Set(keys);
+      const prevItems = itemsRef.current;
+      setItems((prev) =>
+        prev.map((it) => (keySet.has(it.key) ? { ...it, status } : it))
+      );
+      const data = await postLedgerJson<{ ok: boolean; updatedKeys: string[]; ledger: ReviewLedger }>(
+        '/api/ledger/assets/batch-status',
+        { keys, status }
+      );
+      if (!data) {
+        setItems(prevItems);
+        return { updatedKeys: [] };
+      }
+      return { updatedKeys: data.updatedKeys || [] };
     },
     [postLedgerJson]
   );
@@ -1191,6 +1213,7 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       refresh,
       rescan,
       setAssetVerdict,
+      batchSetAssetStatus,
       manageAssetGroups,
       promoteAssetOption,
       replaceAssetFile,
@@ -1236,6 +1259,7 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       refresh,
       rescan,
       setAssetVerdict,
+      batchSetAssetStatus,
       manageAssetGroups,
       promoteAssetOption,
       replaceAssetFile,

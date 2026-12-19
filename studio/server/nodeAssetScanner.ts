@@ -27,7 +27,7 @@ const VISUAL_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg', '.gif']);
 const AUDIO_EXTS = new Set(['.wav', '.ogg', '.mp3', '.flac', '.m4a']);
 const MODEL_EXTS = new Set(['.glb', '.gltf', '.fbx', '.obj']);
 const LICENSE_FILE_RE = /^(license|licence|readme|credits|attribution)(\.(txt|md))?$/i;
-const SKIP_DIRS = new Set([
+const SKIP_DIRS_LOWER = new Set([
   '.git',
   'node_modules',
   'target',
@@ -36,12 +36,12 @@ const SKIP_DIRS = new Set([
   '.godot',
   'dist',
   '__pycache__',
-  'Library',
-  'Temp',
-  'Logs',
-  'UserSettings',
-  'Builds',
-  'Obj',
+  'library',
+  'temp',
+  'logs',
+  'usersettings',
+  'builds',
+  'obj',
 ]);
 
 export function classifyModality(ext: string): AssetModality | null {
@@ -338,7 +338,7 @@ function countIgnoredMediaFiles(dirPath: string, depth: number, cap = 5000): num
       if (count >= cap) return;
       if (ent.name.startsWith('.')) continue;
       if (ent.isDirectory()) {
-        if (SKIP_DIRS.has(ent.name)) continue;
+        if (SKIP_DIRS_LOWER.has(ent.name.toLowerCase())) continue;
         walk(path.join(cur, ent.name), d + 1);
       } else if (ent.isFile()) {
         if (classifyModality(path.extname(ent.name))) {
@@ -354,7 +354,8 @@ function countIgnoredMediaFiles(dirPath: string, depth: number, cap = 5000): num
 function collectFiles(
   rootDir: string,
   ignorePatterns?: string[],
-  maxFiles = 5000
+  maxFiles = 5000,
+  skipAbsDirs?: Set<string>
 ): { files: string[]; ignoredCount: number } {
   const results: string[] = [];
   let ignoredCount = 0;
@@ -374,7 +375,8 @@ function collectFiles(
       const full = path.join(cur, ent.name);
       const rel = path.relative(rootDir, full).replace(/\\/g, '/');
       if (ent.isDirectory()) {
-        if (SKIP_DIRS.has(ent.name)) continue;
+        if (SKIP_DIRS_LOWER.has(ent.name.toLowerCase())) continue;
+        if (skipAbsDirs && skipAbsDirs.has(path.resolve(full))) continue;
         if (matchesCompiledIgnore(rel, compiled, true)) {
           ignoredCount += countIgnoredMediaFiles(full, depth + 1);
           continue;
@@ -584,6 +586,13 @@ function collectGitAssetChanges(ctx: ResolvedStudioContext): Map<string, AssetGi
     });
     const tokens = rawStatus.split('\0');
     const prefix = relAssets && relAssets !== '.' ? `${relAssets}/` : '';
+    let stagingRelPrefix = '';
+    if (ctx.stagingDir) {
+      const relStaging = path.relative(ctx.assetsDir, ctx.stagingDir).replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+      if (relStaging && !relStaging.startsWith('..')) {
+        stagingRelPrefix = `${relStaging.toLowerCase()}/`;
+      }
+    }
     for (let i = 0; i < tokens.length; i++) {
       const entry = tokens[i];
       if (!entry || entry.length < 4) continue;
@@ -594,7 +603,7 @@ function collectGitAssetChanges(ctx: ResolvedStudioContext): Map<string, AssetGi
       }
       if (xy[0] === 'D' || xy[1] === 'D') continue;
       const rel = prefix && rawPath.startsWith(prefix) ? rawPath.slice(prefix.length) : prefix ? '' : rawPath;
-      if (!rel || rel.startsWith('_staging/')) continue;
+      if (!rel || /(?:^|\/)_staging\//i.test(rel) || (stagingRelPrefix && rel.toLowerCase().startsWith(stagingRelPrefix))) continue;
       let status: AssetGitStatus = 'modified';
       if (xy === '??') status = 'untracked';
       else if (xy[0] === 'A' || xy[1] === 'A') status = 'added';
@@ -620,7 +629,8 @@ export function scanAssetsNode(
 ): { ledger: ReviewLedger; items: AssetItem[]; ignoredCount: number } {
   const ledger = readLedgerSync(ctx.ledgerPath);
   const now = new Date().toISOString();
-  const { files, ignoredCount } = collectFiles(ctx.assetsDir, ctx.config.assetsIgnore);
+  const skipAbsDirs = ctx.stagingDir ? new Set([path.resolve(ctx.stagingDir)]) : undefined;
+  const { files, ignoredCount } = collectFiles(ctx.assetsDir, ctx.config.assetsIgnore, 5000, skipAbsDirs);
   const stagingByStem = scanStagingCandidates(ctx.stagingDir);
   const gitChanges = collectGitAssetChanges(ctx);
   const items: AssetItem[] = [];
@@ -849,7 +859,7 @@ export function scanLocalAssetLibrary(
       if (ent.name.startsWith('.')) continue;
       const full = path.join(cur, ent.name);
       if (ent.isDirectory()) {
-        if (SKIP_DIRS.has(ent.name)) continue;
+        if (SKIP_DIRS_LOWER.has(ent.name.toLowerCase())) continue;
         walk(full, depth + 1);
       } else if (ent.isFile()) {
         const rel = path.relative(resolvedLib, full).replace(/\\/g, '/');

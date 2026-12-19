@@ -628,11 +628,13 @@ export function detectSuggestedLabs(ctx: ResolvedStudioContext): SuggestedLabHin
 
   if (!enabled.has('simulations')) {
     const found = hasAnyMatchingFile(path.join(ctx.gameDir, 'docs', 'simulations'), ['.json']);
-    if (found) {
+    const hasSimulateCmd =
+      Array.isArray(ctx.config.commands?.simulate) && ctx.config.commands.simulate.length > 0;
+    if (found || hasSimulateCmd) {
       hints.push({
         tabId: 'simulations',
         label: 'Simulations',
-        reason: `Found docs/simulations/${found}`,
+        reason: found ? `Found docs/simulations/${found}` : 'Found commands.simulate in studio.config.json',
       });
     }
   }

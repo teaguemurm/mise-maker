@@ -493,6 +493,7 @@ export const TuningTab: React.FC<StudioTabContext> = ({
   const [selectedRel, setSelectedRel] = useState('');
   const [fileSearch, setFileSearch] = useState('');
   const [gitOnly, setGitOnly] = useState(false);
+  const [sinceCheckInPaths, setSinceCheckInPaths] = useState<string[] | null>(null);
   const [fieldFilter, setFieldFilter] = useState('');
 
   const [doc, setDoc] = useState<TuningFileDocument | null>(null);
@@ -581,8 +582,24 @@ export const TuningTab: React.FC<StudioTabContext> = ({
 
   useEffect(() => {
     if (!navigationTarget || navigationTarget.tabId !== 'tuning' || files.length === 0) return;
+    if (navigationTarget.filter === 'since_checkin' && !navigationTarget.key) {
+      setFileSearch('');
+      setGitOnly(false);
+      const nextPaths =
+        Array.isArray(navigationTarget.paths) && navigationTarget.paths.length > 0
+          ? navigationTarget.paths
+          : null;
+      setSinceCheckInPaths(nextPaths);
+      if (nextPaths) {
+        const pathSet = new Set(nextPaths.map((p) => p.replace(/^data\//, '')));
+        const firstMatch = files.find((f) => pathSet.has(f.rel));
+        if (firstMatch) setSelectedRel(firstMatch.rel);
+      }
+      return;
+    }
     if (navigationTarget.filter === 'git_changed' && !navigationTarget.key) {
       setFileSearch('');
+      setSinceCheckInPaths(null);
       setGitOnly(true);
       const firstChanged = files.find((f) => f.git_changed);
       if (firstChanged) setSelectedRel(firstChanged.rel);
@@ -591,10 +608,13 @@ export const TuningTab: React.FC<StudioTabContext> = ({
     if (!navigationTarget.key) return;
     const [rawRel, rawRecordId] = navigationTarget.key.split('::');
     const norm = rawRel.replace(/^data\//, '');
-    const match = files.find((f) => f.rel === norm || f.rel === rawRel || f.name === norm);
+    const match =
+      files.find((f) => f.rel === norm || f.rel === rawRel) ||
+      files.find((f) => f.name === norm);
     if (match) {
       setFileSearch('');
       setGitOnly(false);
+      setSinceCheckInPaths(null);
       setSelectedRel(match.rel);
       const cleanRecordId = (rawRecordId || '').trim();
       setPendingRecordTarget(cleanRecordId ? { rel: match.rel, recordId: cleanRecordId } : null);
@@ -792,12 +812,17 @@ export const TuningTab: React.FC<StudioTabContext> = ({
 
   const filteredFiles = useMemo(() => {
     const q = fileSearch.trim().toLowerCase();
+    const checkInSet =
+      sinceCheckInPaths && sinceCheckInPaths.length > 0
+        ? new Set(sinceCheckInPaths.map((p) => p.replace(/^data\//, '')))
+        : null;
     return files.filter((f) => {
       if (gitOnly && !f.git_changed) return false;
+      if (checkInSet && !checkInSet.has(f.rel)) return false;
       if (q && !f.rel.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [files, fileSearch, gitOnly]);
+  }, [files, fileSearch, gitOnly, sinceCheckInPaths]);
 
   const groupedFiles = useMemo(() => {
     const map = new Map<string, TuningFileSummary[]>();
@@ -1034,17 +1059,30 @@ export const TuningTab: React.FC<StudioTabContext> = ({
         </button>
       </div>
 
-      {gitChangedCount > 0 && (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-          <button
-            type="button"
-            data-testid="tuning-git-changed-toggle"
-            className={gitOnly ? 'active' : 'ghost'}
-            onClick={() => setGitOnly((v) => !v)}
-            style={{ height: 24, padding: '0 8px', fontSize: 11.5 }}
-          >
-            Changed ({gitChangedCount})
-          </button>
+      {(gitChangedCount > 0 || (sinceCheckInPaths && sinceCheckInPaths.length > 0)) && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+          {sinceCheckInPaths && sinceCheckInPaths.length > 0 && (
+            <button
+              type="button"
+              data-testid="tuning-since-checkin-chip"
+              className="active"
+              onClick={() => setSinceCheckInPaths(null)}
+              style={{ height: 24, padding: '0 8px', fontSize: 11.5 }}
+            >
+              Since check-in ({filteredFiles.length}) ×
+            </button>
+          )}
+          {gitChangedCount > 0 && (
+            <button
+              type="button"
+              data-testid="tuning-git-changed-toggle"
+              className={gitOnly ? 'active' : 'ghost'}
+              onClick={() => setGitOnly((v) => !v)}
+              style={{ height: 24, padding: '0 8px', fontSize: 11.5 }}
+            >
+              Changed ({gitChangedCount})
+            </button>
+          )}
           {gitOnly && (
             <button
               type="button"

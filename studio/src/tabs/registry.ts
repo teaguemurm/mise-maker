@@ -71,7 +71,11 @@ export interface StudioTabContext {
   updateTabsConfig: (tabs: string[]) => Promise<void>;
   updateAssetsIgnoreConfig?: (patterns: string[]) => Promise<{ assetsTotal?: number; ignoredAssets?: number }>;
   onSelectTab: (tabId: string) => void;
-  onNavigate?: (tabId: string, targetKey?: string, opts?: { filter?: TabNavigationFilter }) => void;
+  onNavigate?: (
+    tabId: string,
+    targetKey?: string,
+    opts?: { filter?: TabNavigationFilter; paths?: string[] }
+  ) => void;
   navigationTarget?: TabNavigationTarget | null;
 }
 

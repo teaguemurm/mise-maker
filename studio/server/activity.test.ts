@@ -9,7 +9,9 @@ import {
   ProjectActivityStore,
   sectionToTabId,
 } from './activity.ts';
-import { classifyFileTarget, getRecentGitCommits } from './changes.ts';
+import { buildSinceCheckInSummary, classifyFileTarget, getChangesSummary, getRecentGitCommits } from './changes.ts';
+import { loadStudioContextForDir } from './config.ts';
+import { defaultLedger, type LedgerStateCache } from './ledger.ts';
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -247,11 +249,280 @@ test('getRecentGitCommits parses commit history and marks commits newer than las
     assert.equal(commits.length, 2);
     assert.equal(commits[0].subject, 'Tune player dash speed');
     assert.equal(commits[0].isNew, true);
+    assert.ok(commits[0].files?.some((f) => f.path === 'README.md' && f.status === 'M'));
     assert.equal(commits[1].subject, 'Initial game setup');
     assert.equal(commits[1].isNew, false);
+    assert.ok(commits[1].files?.some((f) => f.path === 'README.md' && f.status === 'A'));
   } finally {
     fs.rmSync(nonGitDir, { recursive: true, force: true });
     fs.rmSync(gitDir, { recursive: true, force: true });
+  }
+});
+
+test('buildSinceCheckInSummary rolls up clean-tree commits, detects newAssets, and filters assetsIgnore', async () => {
+  const gameDir = makeTempDir('mise-checkin-');
+  try {
+    fs.mkdirSync(path.join(gameDir, 'assets', 'audio'), { recursive: true });
+    fs.mkdirSync(path.join(gameDir, 'assets', 'polygon_raw'), { recursive: true });
+    fs.mkdirSync(path.join(gameDir, 'data'), { recursive: true });
+    fs.mkdirSync(path.join(gameDir, 'docs'), { recursive: true });
+    fs.writeFileSync(
+      path.join(gameDir, 'studio.config.json'),
+      JSON.stringify({
+        project: 'checkin-demo',
+        title: 'Checkin Demo',
+        assetsDir: 'assets',
+        assetsIgnore: ['polygon_*'],
+        dataDir: 'data',
+        capturesDir: 'docs/captures',
+        ledgerPath: 'docs/review_ledger.json',
+      }),
+      'utf-8'
+    );
+    fs.writeFileSync(path.join(gameDir, 'assets', 'audio', 'boom.wav'), Buffer.from('RIFF....WAVE'));
+    fs.writeFileSync(path.join(gameDir, 'assets', 'polygon_raw', 'ignored.wav'), Buffer.from('RIFF....WAVE'));
+    fs.writeFileSync(path.join(gameDir, 'data', 'classes.json'), JSON.stringify({ classes: [] }), 'utf-8');
+
+    execFileSync('git', ['init'], { cwd: gameDir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'dev@example.com'], { cwd: gameDir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.name', 'Test Dev'], { cwd: gameDir, stdio: 'ignore' });
+    execFileSync('git', ['add', '.'], { cwd: gameDir, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'Add diver classes and boom SFX'], {
+      cwd: gameDir,
+      stdio: 'ignore',
+      env: {
+        ...process.env,
+        GIT_AUTHOR_DATE: '2026-12-19T12:00:00Z',
+        GIT_COMMITTER_DATE: '2026-12-19T12:00:00Z',
+      },
+    });
+
+    const ctx = loadStudioContextForDir(gameDir);
+    const cache: LedgerStateCache = {
+      ledger: defaultLedger(),
+      items: [
+        {
+          key: 'assets/audio/boom.wav',
+          rel: 'audio/boom.wav',
+          slot: 'asset',
+          modality: 'audio',
+          category: 'audio',
+          status: 'unreviewed',
+          tags: [],
+          note: '',
+          target_tier: '',
+          group: null,
+          winner_candidate: null,
+          previous_notes: [],
+          updated_at: '2026-12-19T12:00:00Z',
+          mtimeMs: Date.now(),
+          sha256: 'abc',
+          git_changed: false,
+          git_status: null,
+          ref_count: 0,
+          refs: [],
+          warnings: [],
+          raw_rel: null,
+          meta: { size_bytes: 12, ext: 'wav' },
+        },
+      ],
+      waveformCache: new Map(),
+    };
+    const changes = await getChangesSummary(ctx, cache);
+    assert.equal(changes.files.length, 0, 'Working tree should be clean');
+
+    const commits = await getRecentGitCommits(gameDir, 5, '2026-12-19T10:00:00Z');
+    const summary = buildSinceCheckInSummary(ctx, cache, changes, commits, '2026-12-19T10:00:00Z', []);
+    assert.equal(summary.usedFallbackWindow, false);
+    assert.equal(summary.commitCount, 1);
+    assert.equal(summary.uncommittedCount, 0);
+    assert.equal(summary.newAssets.length, 1);
+    assert.equal(summary.newAssets[0].key, 'assets/audio/boom.wav');
+    assert.equal(
+      summary.files.some((f) => f.path.includes('polygon_raw')),
+      false,
+      'assetsIgnore must filter ignored assets out of sinceCheckIn files'
+    );
+    assert.equal(summary.unloggedCommitShas.length, 1);
+  } finally {
+    fs.rmSync(gameDir, { recursive: true, force: true });
+  }
+});
+
+test('classifyFileTarget & getRecentGitCommits handle Unity nested StreamingAssets, Godot .import sidecars, dist/, and assetsIgnore without truncating real files', async () => {
+  // Unity nested dataDir inside assetsDir
+  assert.deepEqual(
+    classifyFileTarget('Assets/StreamingAssets/Tuning/cars.json', {
+      assetsDir: 'Assets',
+      dataDir: 'Assets/StreamingAssets',
+    }),
+    { bucket: 'data', tabId: 'tuning', targetKey: 'Tuning/cars.json' }
+  );
+  // Unity C# script under Assets/Scripts routes to code, NOT assets
+  assert.deepEqual(
+    classifyFileTarget('Assets/Scripts/DriftTelemetry.cs', {
+      assetsDir: 'Assets',
+      dataDir: 'Assets/StreamingAssets',
+    }),
+    { bucket: 'code' }
+  );
+  // Unity .meta, Godot .import, and Vite dist/ build output are ignored/not classified as assets or code
+  assert.equal(classifyFileTarget('Assets/Audio/turbo.wav.meta', { assetsDir: 'Assets' }).tabId, undefined);
+  assert.equal(classifyFileTarget('assets/sprites/hero.png.import').tabId, undefined);
+  assert.equal(classifyFileTarget('dist/assets/index-123.js').bucket, 'other');
+  assert.deepEqual(classifyFileTarget('scripts/spore_boss.gd'), { bucket: 'code' });
+
+  // Commit with 85 ignored vendor pack files + boss_slime.png + spore_boss.gd must NOT drop real files
+  const dir = makeTempDir('mise-multistack-commit-');
+  try {
+    fs.mkdirSync(path.join(dir, 'assets', 'godot_raw_pack'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'assets', 'sprites'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'scripts'), { recursive: true });
+    for (let i = 0; i < 85; i++) {
+      fs.writeFileSync(path.join(dir, 'assets', 'godot_raw_pack', `icon_${String(i).padStart(2, '0')}.png`), 'x');
+      fs.writeFileSync(path.join(dir, 'assets', 'godot_raw_pack', `icon_${String(i).padStart(2, '0')}.png.import`), 'x');
+    }
+    fs.writeFileSync(path.join(dir, 'assets', 'sprites', 'spore_boss.png'), 'x');
+    fs.writeFileSync(path.join(dir, 'scripts', 'spore_boss.gd'), 'extends Node2D\n');
+    execFileSync('git', ['init'], { cwd: dir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'eval@example.com'], { cwd: dir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.name', 'Eval Dev'], { cwd: dir, stdio: 'ignore' });
+    execFileSync('git', ['add', '.'], { cwd: dir, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'Add Spore Boss and raw pack'], { cwd: dir, stdio: 'ignore' });
+
+    const commits = await getRecentGitCommits(dir, 5, null, {
+      assetsDir: 'assets',
+      dataDir: 'data',
+      assetsIgnore: ['godot_raw_pack'],
+    });
+    assert.equal(commits.length, 1);
+    const paths = (commits[0].files || []).map((f) => f.path);
+    assert.ok(paths.includes('assets/sprites/spore_boss.png'), 'boss sprite must not be truncated');
+    assert.ok(paths.includes('scripts/spore_boss.gd'), 'GDScript file must not be truncated');
+    assert.ok(!paths.some((p) => p.endsWith('.import')), '.import sidecars must be excluded');
+    assert.ok(!paths.some((p) => p.includes('godot_raw_pack')), 'ignored pack files must be excluded');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('changes & sinceCheckIn exclude case-insensitive Assets/_Staging/ and custom stagingDir', async () => {
+  const dir = makeTempDir('mise-staging-exclusion-');
+  try {
+    fs.mkdirSync(path.join(dir, 'Assets', 'Audio'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'Assets', '_Staging'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'Assets', 'CustomStage'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'Assets', 'StreamingAssets'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'studio.config.json'),
+      JSON.stringify({
+        project: 'staging-excl',
+        title: 'Staging Exclusion',
+        genre: 'racing',
+        engine: 'unity',
+        assetsDir: 'Assets',
+        dataDir: 'Assets/StreamingAssets',
+        stagingDir: 'Assets/CustomStage',
+        capturesDir: 'docs/captures',
+        ledgerPath: 'docs/review_ledger.json',
+        tabs: ['assets', 'tuning', 'pipeline'],
+        dataFormat: 'json',
+      }),
+      'utf-8'
+    );
+    fs.writeFileSync(path.join(dir, 'Assets', 'Audio', 'boss_hit.ogg'), Buffer.from('OggS'));
+    fs.writeFileSync(path.join(dir, 'Assets', '_Staging', 'boss_hit_v1.ogg'), Buffer.from('OggS'));
+    fs.writeFileSync(path.join(dir, 'Assets', 'CustomStage', 'clip.ogg'), Buffer.from('OggS'));
+
+    execFileSync('git', ['init'], { cwd: dir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'eval@example.com'], { cwd: dir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.name', 'Eval Dev'], { cwd: dir, stdio: 'ignore' });
+    execFileSync('git', ['add', '.'], { cwd: dir, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'Add audio and staging files'], { cwd: dir, stdio: 'ignore' });
+
+    // Also add an uncommitted file in _Staging and CustomStage
+    fs.writeFileSync(path.join(dir, 'Assets', '_Staging', 'untracked_v2.ogg'), Buffer.from('OggS'));
+    fs.writeFileSync(path.join(dir, 'Assets', 'CustomStage', 'untracked_custom.ogg'), Buffer.from('OggS'));
+
+    const ctx = loadStudioContextForDir(dir);
+    const cache: LedgerStateCache = {
+      ledger: defaultLedger(),
+      items: [
+        {
+          key: 'assets/Audio/boss_hit.ogg',
+          rel: 'Audio/boss_hit.ogg',
+          slot: 'asset',
+          modality: 'audio',
+          category: 'Audio',
+          status: 'unreviewed',
+          tags: [],
+          note: '',
+          target_tier: '',
+          group: null,
+          winner_candidate: null,
+          previous_notes: [],
+          updated_at: '2026-12-19T12:00:00Z',
+          mtimeMs: Date.now(),
+          sha256: 'abc',
+          git_changed: false,
+          git_status: null,
+          ref_count: 0,
+          refs: [],
+          warnings: [],
+          raw_rel: null,
+          meta: { size_bytes: 4, ext: 'ogg' },
+        },
+        {
+          key: 'assets/_Staging/boss_hit_v1.ogg',
+          rel: '_Staging/boss_hit_v1.ogg',
+          slot: 'asset',
+          modality: 'audio',
+          category: '_Staging',
+          status: 'unreviewed',
+          tags: [],
+          note: '',
+          target_tier: '',
+          group: null,
+          winner_candidate: null,
+          previous_notes: [],
+          updated_at: '2026-12-19T12:00:00Z',
+          mtimeMs: Date.now(),
+          sha256: 'def',
+          git_changed: false,
+          git_status: null,
+          ref_count: 0,
+          refs: [],
+          warnings: [],
+          raw_rel: null,
+          meta: { size_bytes: 4, ext: 'ogg' },
+        },
+      ],
+      waveformCache: new Map(),
+    };
+
+    const commits = await getRecentGitCommits(dir, 5, null, {
+      assetsDir: 'Assets',
+      dataDir: 'Assets/StreamingAssets',
+      stagingDir: 'Assets/CustomStage',
+    });
+    const commitPaths = (commits[0].files || []).map((f) => f.path);
+    assert.ok(commitPaths.includes('Assets/Audio/boss_hit.ogg'));
+    assert.ok(!commitPaths.some((p) => p.includes('_Staging')));
+    assert.ok(!commitPaths.some((p) => p.includes('CustomStage')));
+
+    const changes = await getChangesSummary(ctx, cache);
+    assert.ok(!changes.files.some((f) => f.path.includes('_Staging')));
+    assert.ok(!changes.files.some((f) => f.path.includes('CustomStage')));
+
+    const summary = buildSinceCheckInSummary(ctx, cache, changes, commits, null, []);
+    assert.deepEqual(
+      summary.newAssets.map((a) => a.key),
+      ['assets/Audio/boss_hit.ogg']
+    );
+    assert.ok(!summary.files.some((f) => f.path.includes('_Staging')));
+    assert.ok(!summary.files.some((f) => f.path.includes('CustomStage')));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

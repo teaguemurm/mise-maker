@@ -513,14 +513,17 @@ const AudioPlayerStage: React.FC<{
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: 12,
+          flexWrap: 'wrap',
+          rowGap: 6,
+          columnGap: 10,
+          minWidth: 0,
           padding: '8px 12px',
           background: 'var(--bg-panel)',
           border: '1px solid var(--border-subtle)',
           borderRadius: 'var(--radius-md)',
         }}
       >
-        <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+        <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap', flexShrink: 0 }}>
           Audition Volume
         </span>
         <input
@@ -530,15 +533,15 @@ const AudioPlayerStage: React.FC<{
           step={0.02}
           value={volume}
           onChange={(e) => setVolume(Number(e.target.value))}
-          style={{ flex: 1, accentColor: 'var(--accent)' }}
+          style={{ flex: '1 1 80px', minWidth: 80, accentColor: 'var(--accent)' }}
         />
-        <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)', minWidth: 38, textAlign: 'right' }}>
+        <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)', minWidth: 38, textAlign: 'right', flexShrink: 0 }}>
           {Math.round(volume * 100)}%
         </span>
         <a
           href={fileUrl}
           download={item.key.split('/').pop()}
-          style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--text-secondary)', textDecoration: 'none', whiteSpace: 'nowrap' }}
+          style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--text-secondary)', textDecoration: 'none', whiteSpace: 'nowrap', flexShrink: 0 }}
         >
           Download
         </a>
@@ -566,6 +569,7 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
     'all' | 'options' | 're-review' | 'agent' | 'unreviewed' | 'approved'
   >('all');
   const [gitOnly, setGitOnly] = useState(false);
+  const [sinceCheckInPaths, setSinceCheckInPaths] = useState<string[] | null>(null);
   const initialPrefs = useMemo(() => loadAssetsPrefs(config.project), [config.project]);
   const [sortBy, setSortBy] = useState<AssetSortBy>(initialPrefs.sortBy);
   const [sortDir, setSortDir] = useState<AssetSortDir>(initialPrefs.sortDir);
@@ -679,12 +683,27 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
   useEffect(() => {
     if (!navigationTarget || navigationTarget.tabId !== 'assets') return;
     if (navigationTarget.nonce === lastHandledNavNonceRef.current) return;
+    if (navigationTarget.filter === 'since_checkin' && !navigationTarget.key) {
+      lastHandledNavNonceRef.current = navigationTarget.nonce;
+      pendingDeepLinkKeyRef.current = null;
+      setSearch('');
+      setModalityFilter('all');
+      setStatusFilter('all');
+      setGitOnly(false);
+      setSinceCheckInPaths(
+        Array.isArray(navigationTarget.paths) && navigationTarget.paths.length > 0
+          ? navigationTarget.paths
+          : null
+      );
+      return;
+    }
     if (navigationTarget.filter === 'git_changed' && !navigationTarget.key) {
       lastHandledNavNonceRef.current = navigationTarget.nonce;
       pendingDeepLinkKeyRef.current = null;
       setSearch('');
       setModalityFilter('all');
       setStatusFilter('all');
+      setSinceCheckInPaths(null);
       setGitOnly(true);
       return;
     }
@@ -694,6 +713,7 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
       setSearch('');
       setModalityFilter('all');
       setStatusFilter('re-review');
+      setSinceCheckInPaths(null);
       setGitOnly(false);
       return;
     }
@@ -968,9 +988,22 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const checkInSet =
+      sinceCheckInPaths && sinceCheckInPaths.length > 0
+        ? new Set(
+            sinceCheckInPaths.flatMap((p) => {
+              const norm = normalizeAssetMatchPath(p);
+              const stripped = norm.replace(/^assets\//, '');
+              return [norm, stripped, `assets/${stripped}`];
+            })
+          )
+        : null;
     const list = ledgerApi.items.filter((it) => {
       if (modalityFilter !== 'all' && it.modality !== modalityFilter) return false;
       if (gitOnly && !it.git_changed) return false;
+      if (checkInSet && !checkInSet.has(normalizeAssetMatchPath(it.key)) && !checkInSet.has(normalizeAssetMatchPath(it.rel))) {
+        return false;
+      }
       if (statusFilter === 'options' && !(it.candidates && it.candidates.length > 0)) return false;
       if (statusFilter === 're-review' && it.status !== 're-review') return false;
       if (statusFilter === 'agent' && it.status !== 'redo' && it.status !== 'edit') return false;
@@ -1004,7 +1037,7 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
       return cmp !== 0 ? cmp * dir : a.key.localeCompare(b.key);
     });
     return list;
-  }, [ledgerApi.items, modalityFilter, gitOnly, statusFilter, search, sortBy, sortDir]);
+  }, [ledgerApi.items, modalityFilter, gitOnly, sinceCheckInPaths, statusFilter, search, sortBy, sortDir]);
 
   const groupedBuckets = useMemo(() => {
     if (groupBy === 'none') {
@@ -1417,6 +1450,18 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
             <span className="section-heading">
               Status
             </span>
+            {sinceCheckInPaths && sinceCheckInPaths.length > 0 && (
+              <button
+                type="button"
+                data-testid="assets-since-checkin-chip"
+                className="active"
+                onClick={() => setSinceCheckInPaths(null)}
+                title="Clear Since check-in filter"
+                style={{ padding: '1px 7px', fontSize: 10.5 }}
+              >
+                Since check-in ({filtered.length}) ×
+              </button>
+            )}
             {statusCounts.gitChanged > 0 && (
               <button
                 type="button"

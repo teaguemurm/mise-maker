@@ -113,7 +113,16 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
   };
 
   return (
-    <div ref={rootRef} style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+    <div
+      ref={rootRef}
+      style={{
+        position: 'relative',
+        display: 'inline-flex',
+        alignItems: 'center',
+        minWidth: 0,
+        maxWidth: '100%',
+      }}
+    >
       <button
         type="button"
         data-testid="project-switcher-trigger"
@@ -129,10 +138,21 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
           fontSize: 13.5,
           fontWeight: 600,
           color: open ? 'var(--accent-text)' : 'var(--text-primary)',
-          gap: 6,
+          gap: 7,
+          minWidth: 0,
+          maxWidth: 280,
         }}
       >
-        <span>{projectsApi.switching ? 'Switching…' : config.title}</span>
+        <span
+          style={{
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+            minWidth: 0,
+          }}
+        >
+          {projectsApi.switching ? 'Switching…' : config.title}
+        </span>
         {hasOtherQueue && (
           <span
             data-testid="project-switcher-other-queue-dot"
@@ -146,7 +166,7 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
             }}
           />
         )}
-        <span style={{ fontSize: 10, opacity: 0.7 }}>▾</span>
+        <span style={{ fontSize: 10, opacity: 0.7, flexShrink: 0 }}>▾</span>
       </button>
 
       {open && (

@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { ResolvedStudioContext } from './config.ts';
 import { scanAssetsNode } from './nodeAssetScanner.ts';
 import { inspectExistingProject } from './projects.ts';
+import { detectStudioDrift } from './studioDrift.ts';
 
 export type ParitySeverity = 'error' | 'warn';
 
@@ -11,7 +12,11 @@ export interface ParityIssue {
     | 'data-missing-asset'
     | 'code-missing-asset'
     | 'inline-only-audio'
-    | 'hardcoded-scene-entity';
+    | 'hardcoded-scene-entity'
+    | 'data-field-range-clip'
+    | 'data-field-enum-missing'
+    | 'noisy-asset-folder'
+    | 'uncovered-data-file';
   severity: ParitySeverity;
   file: string;
   line?: number;
@@ -164,7 +169,7 @@ export function auditProjectParity(ctx: ResolvedStudioContext): ParityAuditRepor
   const warnings: ParityIssue[] = [];
 
   // 1. Scan real assets on disk
-  const { items } = scanAssetsNode(ctx);
+  const { ledger, items } = scanAssetsNode(ctx);
   const assetCounts = { total: items.length, visual: 0, audio: 0, model: 0 };
   for (const it of items) {
     if (it.modality === 'visual') assetCounts.visual++;
@@ -346,6 +351,72 @@ export function auditProjectParity(ctx: ResolvedStudioContext): ParityAuditRepor
       message: `Game synthesizes Web Audio inline with 0 audio files in assets/ — nothing appears under Audio in the Assets tab.`,
       hint: `Add real .ogg/.wav sound files under assets/audio/ (logged in assets/provenance.json) and play them from code.`,
     });
+  }
+
+function collectCustomTabDataFilesSync(gameDir: string): { hasCustomTabs: boolean; dataFiles: string[] } {
+  const tabsDir = path.join(gameDir, '.mise-maker', 'tabs');
+  if (!fs.existsSync(tabsDir)) return { hasCustomTabs: false, dataFiles: [] };
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(tabsDir, { withFileTypes: true });
+  } catch {
+    return { hasCustomTabs: false, dataFiles: [] };
+  }
+  let hasCustomTabs = false;
+  const files = new Set<string>();
+  for (const ent of entries) {
+    if (!ent.isFile() || ent.name.startsWith('_') || ent.name.startsWith('.')) continue;
+    if (!/\.(tsx|ts|jsx|js)$/i.test(ent.name)) continue;
+    hasCustomTabs = true;
+    try {
+      const src = fs.readFileSync(path.join(tabsDir, ent.name), 'utf-8');
+      for (const m of src.matchAll(/\buseGameData(?:\s*<[^>]*>)?\s*\(\s*(['"`])([^'"`]+)\1/g)) {
+        if (m[2]?.trim()) files.add(m[2].trim());
+      }
+      const dfMatch = src.match(/\bdataFiles\s*:\s*\[([\s\S]*?)\]/);
+      if (dfMatch?.[1]) {
+        for (const m of dfMatch[1].matchAll(/(['"`])([^'"`]+)\1/g)) {
+          if (m[2]?.trim()) files.add(m[2].trim());
+        }
+      }
+    } catch {
+      // ignore unreadable tab
+    }
+  }
+  return { hasCustomTabs, dataFiles: Array.from(files) };
+}
+
+  // 4. Append warning-only Studio Drift checks (never fails parity.ok)
+  const assetsLabel = (ctx.config.assetsDir || 'assets').replace(/\\/g, '/').replace(/\/+$/, '');
+  const dataLabel = (ctx.config.dataDir || 'data').replace(/\\/g, '/').replace(/\/+$/, '');
+  const customTabCoverage = collectCustomTabDataFilesSync(ctx.gameDir);
+  const driftReport = detectStudioDrift(ctx, { ledger, items, waveformCache: new Map() }, {
+    hasCustomTabs: customTabCoverage.hasCustomTabs,
+    customTabDataFiles: customTabCoverage.dataFiles,
+  });
+  for (const d of driftReport.items) {
+    if (
+      d.kind === 'data-field-range-clip' ||
+      d.kind === 'data-field-enum-missing' ||
+      d.kind === 'noisy-asset-folder' ||
+      d.kind === 'uncovered-data-file'
+    ) {
+      warnings.push({
+        code: d.kind,
+        severity: 'warn',
+        file:
+          d.kind === 'noisy-asset-folder'
+            ? `${assetsLabel}/${d.targetKey || ''}`
+            : `${dataLabel}/${d.targetKey || ''}`,
+        message: `${d.title} — ${d.detail}`,
+        hint:
+          d.kind === 'noisy-asset-folder' && d.action?.kind === 'assets_ignore'
+            ? `Add "${d.action.pattern}" to studio.config.json#assetsIgnore to hide raw source packs.`
+            : d.kind === 'uncovered-data-file'
+              ? `Add bindings in .mise-maker/data-fields.json or a custom tab under .mise-maker/tabs/.`
+              : `Update .mise-maker/data-fields.json to match live values in ${dataLabel}/.`,
+      });
+    }
   }
 
   return {

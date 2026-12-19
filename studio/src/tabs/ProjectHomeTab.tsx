@@ -1,10 +1,18 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useProjectOverview } from '../design/useProjectOverview.ts';
+import { copyToClipboard } from '../shared/clipboard.ts';
 import type { InboxItem } from '../shared/reviewQueue.ts';
-import type { ProjectActivityEvent, TabNavigationFilter } from '../shared/types.ts';
+import { buildStudioSyncPrompt } from '../shared/studioDriftPrompt.ts';
+import type {
+  OverviewChangedFile,
+  ProjectActivityEvent,
+  StudioDriftItem,
+  TabNavigationFilter,
+} from '../shared/types.ts';
 import { resolveActiveTabs, type StudioTabContext } from './registry.ts';
 
 type ActivityFilter = 'all' | 'agent' | 'files' | 'checks';
+type ChangesSourceFilter = 'all' | 'uncommitted' | 'commits';
 
 const TAB_LABELS: Record<string, string> = {
   review: 'Review & Notes',
@@ -63,23 +71,56 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
   customTabsApi,
   mcpStatusApi,
   updateTabsConfig,
+  updateAssetsIgnoreConfig,
   onSelectTab,
   onNavigate,
 }) => {
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>('all');
+  const [changesFilter, setChangesFilter] = useState<ChangesSourceFilter>('all');
+  const [driftExpanded, setDriftExpanded] = useState(true);
+  const [syncDrawerOpen, setSyncDrawerOpen] = useState(false);
+  const [copiedSyncPrompt, setCopiedSyncPrompt] = useState(false);
   const [busyUid, setBusyUid] = useState<string | null>(null);
+  const [busyAssetKey, setBusyAssetKey] = useState<string | null>(null);
+  const [busyDriftId, setBusyDriftId] = useState<string | null>(null);
+  const [promotingNewAssets, setPromotingNewAssets] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedErrorTabId, setCopiedErrorTabId] = useState<string | null>(null);
   const [enablingLab, setEnablingLab] = useState<string | null>(null);
   const [expandedChangeGroups, setExpandedChangeGroups] = useState<Record<string, boolean>>({});
+  const [expandedCommits, setExpandedCommits] = useState<Record<string, boolean>>({});
   const [showAllInGroup, setShowAllInGroup] = useState<Record<string, boolean>>({});
+  const [homeToast, setHomeToast] = useState<{ msg: string; onUndo?: () => void } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const changesSectionRef = useRef<HTMLElement | null>(null);
 
-  const { overview, refresh, markSeen } = useProjectOverview({
+  const dismissToast = () => {
+    setHomeToast(null);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+  };
+
+  const showToast = (msg: string, onUndo?: () => void) => {
+    setHomeToast({ msg, onUndo });
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setHomeToast(null);
+      toastTimerRef.current = null;
+    }, onUndo ? 10000 : 2800);
+  };
+
+  const { overview, loading: overviewLoading, refresh, markSeen } = useProjectOverview({
     ledgerStamp: ledgerApi.ledger.updated_at,
     mcpRequests: mcpStatusApi?.status?.totalRequests,
   });
 
-  const navigate = (tabId: string, targetKey?: string, opts?: { filter?: TabNavigationFilter }) => {
+  const navigate = (
+    tabId: string,
+    targetKey?: string,
+    opts?: { filter?: TabNavigationFilter; paths?: string[] }
+  ) => {
     if (onNavigate) {
       onNavigate(tabId, targetKey, opts);
     } else {
@@ -106,16 +147,15 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
     [customTabsApi?.manifests]
   );
 
-  // Group modified git files by destination Studio workspace with quiet delta counts
-  const changeGroups = useMemo(() => {
-    const files = overview?.changes.files || [];
+  // Group changed files by destination Studio workspace (supports both merged Since Check-In & Uncommitted views)
+  const buildChangeGroups = (files: OverviewChangedFile[]) => {
     const byGroup = new Map<
       string,
       {
         key: string;
         tabId?: string;
         label: string;
-        files: typeof files;
+        files: OverviewChangedFile[];
         added: number;
         modified: number;
         deleted: number;
@@ -156,7 +196,50 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
       byGroup.set(key, existing);
     }
     return Array.from(byGroup.values());
-  }, [overview?.changes.files, customTabsApi?.tabs, inbox.reVerify, brokenCustomTabs]);
+  };
+
+  const sinceCheckIn = overview?.sinceCheckIn;
+  const driftItems = overview?.studioDrift?.items || [];
+  const driftCount = driftItems.length;
+
+  const uncommittedFiles = overview?.changes.files || [];
+  const mergedSinceFiles = sinceCheckIn?.files || uncommittedFiles;
+  const activeChangeFiles =
+    changesFilter === 'uncommitted' ? uncommittedFiles : mergedSinceFiles;
+
+  const changeGroups = useMemo(
+    () => buildChangeGroups(activeChangeFiles),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeChangeFiles, customTabsApi?.tabs, inbox.reVerify, brokenCustomTabs]
+  );
+
+  const newAssetsSinceCheckIn = sinceCheckIn?.newAssets || [];
+  const unreviewedNewAssets = useMemo(
+    () =>
+      newAssetsSinceCheckIn.filter((a) => {
+        const liveStatus = (ledger.assets?.[a.key] as Record<string, unknown> | undefined)?.status;
+        return (typeof liveStatus === 'string' && liveStatus ? liveStatus : a.status) === 'unreviewed';
+      }),
+    [newAssetsSinceCheckIn, ledger.assets]
+  );
+  const windowCommits = useMemo(() => {
+    const all = overview?.recentCommits || [];
+    if (!sinceCheckIn) return all.slice(0, 6);
+    if (sinceCheckIn.usedFallbackWindow) return all.slice(0, Math.max(sinceCheckIn.commitCount, 5));
+    const newer = all.filter((c) => c.isNew);
+    return newer.length > 0 ? newer : all.slice(0, 5);
+  }, [overview?.recentCommits, sinceCheckIn]);
+
+  const syncPromptMarkdown = useMemo(
+    () =>
+      buildStudioSyncPrompt({
+        projectTitle: config.title,
+        drift: overview?.studioDrift || { items: [], updatedAt: '' },
+        sinceCheckIn,
+        recentCommits: overview?.recentCommits || [],
+      }),
+    [config.title, overview?.studioDrift, sinceCheckIn, overview?.recentCommits]
+  );
 
   const totalWaveDeltas = useMemo(() => {
     let added = 0;
@@ -223,7 +306,6 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
 
   const commits = overview?.recentCommits || [];
   const hasNewCommits = commits.some((c) => c.isNew);
-  const totalFilesModified = overview?.changes.files.length || 0;
   const latestCapture = overview?.latestCaptures[0] || null;
 
   // Human Quality Gate progress math
@@ -273,6 +355,99 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
     } finally {
       setEnablingLab(null);
     }
+  };
+
+  const handleDriftAction = async (item: StudioDriftItem) => {
+    const act = item.action;
+    if (!act) return;
+    if (act.kind === 'assets_ignore') {
+      if (!updateAssetsIgnoreConfig) {
+        navigate('pipeline', 'assets-ignore');
+        return;
+      }
+      const prevPatterns = config.assetsIgnore || [];
+      if (prevPatterns.includes(act.pattern)) return;
+      setBusyDriftId(item.id);
+      try {
+        await updateAssetsIgnoreConfig([...prevPatterns, act.pattern]);
+        await ledgerApi.refresh();
+        await refresh();
+        showToast(`Excluded ${act.pattern} (${act.fileCount.toLocaleString()} files)`, () => {
+          void updateAssetsIgnoreConfig(prevPatterns).then(async () => {
+            await ledgerApi.refresh();
+            await refresh();
+            showToast(`Restored ${act.pattern}`);
+          });
+        });
+      } finally {
+        setBusyDriftId(null);
+      }
+      return;
+    }
+    if (act.kind === 'navigate') {
+      navigate(act.tabId, act.targetKey, act.filter ? { filter: act.filter } : undefined);
+      return;
+    }
+    if (act.kind === 'view_commits') {
+      setChangesFilter('commits');
+      changesSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  const handlePromoteNewAssets = async () => {
+    const keys = unreviewedNewAssets.map((a) => a.key);
+    if (keys.length === 0) return;
+    setPromotingNewAssets(true);
+    try {
+      const res = await ledgerApi.batchSetAssetStatus(keys, 're-review');
+      if (res.updatedKeys.length > 0) {
+        await refresh();
+        showToast(`Promoted ${res.updatedKeys.length} new ${res.updatedKeys.length === 1 ? 'asset' : 'assets'} to Ready to verify`, () => {
+          void ledgerApi.batchSetAssetStatus(res.updatedKeys, 'unreviewed').then(() => refresh());
+        });
+      }
+    } finally {
+      setPromotingNewAssets(false);
+    }
+  };
+
+  const handlePromoteSingleAsset = async (asset: { key: string; rel: string }) => {
+    setBusyAssetKey(asset.key);
+    try {
+      const res = await ledgerApi.batchSetAssetStatus([asset.key], 're-review');
+      if (res.updatedKeys.length > 0) {
+        await refresh();
+        const fileName = asset.rel.split('/').pop() || asset.rel;
+        showToast(`Promoted ${fileName} to Ready to verify`, () => {
+          void ledgerApi.batchSetAssetStatus(res.updatedKeys, 'unreviewed').then(() => refresh());
+        });
+      }
+    } finally {
+      setBusyAssetKey(null);
+    }
+  };
+
+  const handleReturnAssetToNew = async (item: InboxItem) => {
+    setBusyUid(item.uid);
+    try {
+      const res = await ledgerApi.batchSetAssetStatus([item.key], 'unreviewed');
+      if (res.updatedKeys.length > 0) {
+        await refresh();
+        const fileName = item.key.split('/').pop() || item.key;
+        showToast(`Returned ${fileName} to unreviewed`, () => {
+          void ledgerApi.batchSetAssetStatus(res.updatedKeys, 're-review').then(() => refresh());
+        });
+      }
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  const handleCopySyncPrompt = async () => {
+    await copyToClipboard(syncPromptMarkdown);
+    setCopiedSyncPrompt(true);
+    showToast('Copied Studio Sync Prompt to clipboard');
+    window.setTimeout(() => setCopiedSyncPrompt(false), 1800);
   };
 
   const describeWorkspace = (tabId: string): string => {
@@ -436,8 +611,12 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                 >
                   {reVerifyCount} ready to verify
                 </span>
-                <span style={{ color: openAgentCount > 0 ? 'var(--accent-text)' : 'var(--text-muted)' }}>
-                  {openAgentCount} open for agent
+                <span style={{ color: openAgentCount > 0 ? 'var(--accent-text)' : driftCount > 0 ? 'var(--accent-text)' : 'var(--text-muted)' }}>
+                  {openAgentCount > 0
+                    ? `${openAgentCount} open for agent`
+                    : driftCount > 0
+                      ? `${driftCount} sync ${driftCount === 1 ? 'gap' : 'gaps'}`
+                      : '0 open for agent'}
                 </span>
               </div>
             </div>
@@ -524,6 +703,119 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                 </div>
               );
             })}
+          </section>
+        )}
+
+        {/* Collapsible Studio Sync & Drift Callout (Option A — Canary Gold left border, zero cyan) */}
+        {driftCount > 0 && (
+          <section data-testid="home-studio-drift" className="home-drift-callout" aria-label="Studio sync needed">
+            <div
+              style={{
+                padding: '10px 14px',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                borderBottom: driftExpanded ? '1px solid var(--border-subtle)' : 'none',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setDriftExpanded((v) => !v)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  padding: 0,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  color: 'var(--text-primary)',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <span
+                  aria-hidden="true"
+                  style={{ fontSize: 12, lineHeight: 1, color: 'var(--text-tertiary)', width: 12, flexShrink: 0, textAlign: 'center' }}
+                >
+                  {driftExpanded ? '▾' : '▸'}
+                </span>
+                <span style={{ fontSize: 12.5, fontWeight: 600 }}>Studio sync needed</span>
+                <span className="pill pill-edit num">
+                  {driftCount} {driftCount === 1 ? 'gap' : 'gaps'}
+                </span>
+                <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
+                  Changes landed outside current Mise bindings
+                </span>
+              </button>
+              <button
+                type="button"
+                data-testid="home-sync-prompt-btn"
+                className="primary"
+                onClick={() => setSyncDrawerOpen(true)}
+                style={{ height: 26, padding: '0 10px', fontSize: 12 }}
+              >
+                Copy sync prompt
+              </button>
+            </div>
+            {driftExpanded && (
+              <div>
+                {driftItems.map((item) => {
+                  const kindLabel =
+                    item.kind === 'noisy-asset-folder'
+                      ? 'Noisy folder'
+                      : item.kind === 'data-field-range-clip'
+                        ? 'Schema drift'
+                        : item.kind === 'data-field-enum-missing'
+                          ? 'Missing enum'
+                          : item.kind === 'uncovered-data-file'
+                            ? 'Uncovered data'
+                            : 'Unlogged commits';
+                  const isPrimaryIgnore = item.action?.kind === 'assets_ignore';
+                  return (
+                    <div
+                      key={item.id}
+                      data-testid={`home-drift-item-${item.id}`}
+                      className="home-row"
+                      style={{
+                        padding: '10px 14px',
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                      }}
+                    >
+                      <div style={{ minWidth: 0, flex: '1 1 280px' }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                          <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+                            {item.title}
+                          </span>
+                          <span className="badge-neutral">{kindLabel}</span>
+                        </div>
+                        <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--text-tertiary)', lineHeight: 1.4 }}>
+                          {item.detail}
+                        </p>
+                      </div>
+                      {item.action && (
+                        <button
+                          type="button"
+                          data-testid={`home-drift-action-${item.id}`}
+                          className={isPrimaryIgnore ? 'primary' : ''}
+                          disabled={busyDriftId === item.id}
+                          onClick={() => void handleDriftAction(item)}
+                          style={{ height: 26, padding: '0 10px', fontSize: 12, flexShrink: 0 }}
+                        >
+                          {busyDriftId === item.id ? 'Working…' : item.action.label}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
         )}
 
@@ -646,7 +938,12 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                               lineHeight: 1.45,
                             }}
                           >
-                            {item.agentFix?.summary || item.note || 'File changed since last approval — ready for re-verification.'}
+                            {item.agentFix?.summary ||
+                              item.note ||
+                              (item.section === 'assets' &&
+                              !((ledger.assets?.[item.key] as Record<string, unknown> | undefined)?.previous_notes as unknown[] | undefined)?.length
+                                ? 'New asset — ready for verification.'
+                                : 'File changed since last approval — ready for re-verification.')}
                           </p>
                           {item.agentFix?.verify_hint && (
                             <p
@@ -696,6 +993,20 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                               Approve
                             </button>
                           )}
+                          {item.section === 'assets' &&
+                            !item.agentFix &&
+                            !((ledger.assets?.[item.key] as Record<string, unknown> | undefined)?.previous_notes as unknown[] | undefined)?.length && (
+                              <button
+                                type="button"
+                                className="ghost"
+                                data-testid={`home-reverify-return-${item.key}`}
+                                disabled={busyUid === item.uid}
+                                onClick={() => void handleReturnAssetToNew(item)}
+                                style={{ height: 28, padding: '0 8px', fontSize: 12 }}
+                              >
+                                Return to New
+                              </button>
+                            )}
                           <button
                             type="button"
                             onClick={() => {
@@ -868,32 +1179,333 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
               </div>
             </section>
 
-            {/* 3. Working Tree Changes & Recent Commits */}
-            <section data-testid="home-changes-section" style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-              <div>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'baseline',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                    paddingBottom: 8,
-                    borderBottom: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <span className="section-heading">Working tree changes</span>
+            {/* 3. Since Last Check-In (Unified Committed + Working Tree Rollup) */}
+            <section
+              ref={changesSectionRef}
+              data-testid="home-changes-section"
+              style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+                  <span className="section-heading">Since last check-in</span>
                   <span className="num" style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
-                    {totalFilesModified === 0
-                      ? 'Clean'
-                      : `${totalFilesModified} ${totalFilesModified === 1 ? 'file' : 'files'}${
-                          formatDeltaSummary(totalWaveDeltas) ? ` · ${formatDeltaSummary(totalWaveDeltas)}` : ''
-                        }`}
+                    {!overview && overviewLoading
+                      ? 'Checking changes…'
+                      : uncommittedFiles.length === 0 && (sinceCheckIn?.commitCount || 0) === 0
+                        ? 'Clean · 0 new changes'
+                        : uncommittedFiles.length === 0
+                          ? `Clean working tree · ${sinceCheckIn?.commitCount || 0} ${sinceCheckIn?.commitCount === 1 ? 'commit' : 'commits'} · ${mergedSinceFiles.length} ${mergedSinceFiles.length === 1 ? 'file' : 'files'}`
+                          : `${uncommittedFiles.length} uncommitted${(sinceCheckIn?.commitCount || 0) > 0 ? ` · ${sinceCheckIn?.commitCount} ${sinceCheckIn?.commitCount === 1 ? 'commit' : 'commits'}` : ''}${formatDeltaSummary(totalWaveDeltas) ? ` · ${formatDeltaSummary(totalWaveDeltas)}` : ''}`}
                   </span>
                 </div>
+                <div className="seg-track" role="tablist" aria-label="Filter change source">
+                  {(
+                    [
+                      ['all', 'All changes'],
+                      ['uncommitted', `Uncommitted (${uncommittedFiles.length})`],
+                      ['commits', `Commits (${windowCommits.length})`],
+                    ] as Array<[ChangesSourceFilter, string]>
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      data-testid={`home-changes-filter-${id}`}
+                      aria-selected={changesFilter === id}
+                      className="seg-btn"
+                      data-active={changesFilter === id ? 'true' : 'false'}
+                      onClick={() => setChangesFilter(id)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-                {changeGroups.length === 0 ? (
-                  <div style={{ padding: '12px 0', fontSize: 12.5, color: 'var(--text-tertiary)' }}>
-                    Working tree is clean.
+              {/* Dedicated New Playable Assets Strip (without auto-polluting Ready to verify) */}
+              {newAssetsSinceCheckIn.length > 0 && (
+                <div data-testid="home-new-assets-strip" className="home-new-assets-strip">
+                  {unreviewedNewAssets.length === 0 ? (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <span className="pill pill-re-review num">
+                          {newAssetsSinceCheckIn.length} new {newAssetsSinceCheckIn.length === 1 ? 'asset' : 'assets'} queued
+                        </span>
+                        <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                          All newly added playable assets are tracked for review.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="ghost"
+                        onClick={() =>
+                          navigate('assets', undefined, {
+                            filter: 'since_checkin',
+                            paths: newAssetsSinceCheckIn.map((a) => a.key),
+                          })
+                        }
+                        style={{ height: 26, padding: '0 8px', fontSize: 12 }}
+                      >
+                        Review in Assets →
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+                              New playable assets since check-in
+                            </span>
+                            <span className="badge-neutral num">
+                              {unreviewedNewAssets.length} {unreviewedNewAssets.length === 1 ? 'file' : 'files'}
+                            </span>
+                            <span className="badge-neutral">unreviewed</span>
+                          </div>
+                          <div style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 2 }}>
+                            Added on disk without an agent delivery — promote to Ready to verify or inspect directly.
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            data-testid="home-promote-new-assets-btn"
+                            disabled={promotingNewAssets}
+                            onClick={() => void handlePromoteNewAssets()}
+                            style={{ height: 26, padding: '0 10px', fontSize: 12 }}
+                          >
+                            {promotingNewAssets
+                              ? 'Promoting…'
+                              : `Promote to Verify (${unreviewedNewAssets.length})`}
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="home-review-new-assets-btn"
+                            className="ghost"
+                            onClick={() =>
+                              navigate('assets', undefined, {
+                                filter: 'since_checkin',
+                                paths: newAssetsSinceCheckIn.map((a) => a.key),
+                              })
+                            }
+                            style={{ height: 26, padding: '0 8px', fontSize: 12 }}
+                          >
+                            Review in Assets →
+                          </button>
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflowX: 'auto', padding: '4px 2px 2px' }}>
+                        {unreviewedNewAssets.slice(0, 6).map((a) => {
+                          const encodedRel = a.rel.split('/').map(encodeURIComponent).join('/');
+                          return (
+                            <div key={a.key} className="home-asset-tile-wrap">
+                              <button
+                                type="button"
+                                className="home-asset-tile"
+                                title={a.key}
+                                onClick={() => navigate('assets', a.key)}
+                              >
+                                {a.modality === 'visual' ? (
+                                  <img
+                                    src={`/api/files/asset/${encodedRel}`}
+                                    alt={a.rel}
+                                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                                  />
+                                ) : (
+                                  <span className="mono">{(a.ext || a.modality).toUpperCase().slice(0, 4)}</span>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                className="home-asset-tile-promote"
+                                data-testid={`home-promote-single-asset-${a.rel}`}
+                                title={`Promote ${a.rel} to Ready to verify`}
+                                aria-label={`Promote ${a.rel} to Ready to verify`}
+                                disabled={promotingNewAssets || busyAssetKey === a.key}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handlePromoteSingleAsset(a);
+                                }}
+                              >
+                                +
+                              </button>
+                            </div>
+                          );
+                        })}
+                        {unreviewedNewAssets.length > 6 && (
+                          <button
+                            type="button"
+                            className="ghost"
+                            onClick={() =>
+                              navigate('assets', undefined, {
+                                filter: 'since_checkin',
+                                paths: newAssetsSinceCheckIn.map((a) => a.key),
+                              })
+                            }
+                            style={{
+                              height: 44,
+                              padding: '0 12px',
+                              fontSize: 12,
+                              border: '1px dashed var(--border-strong)',
+                              flexShrink: 0,
+                            }}
+                          >
+                            +{unreviewedNewAssets.length - 6} more
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+
+              <div style={{ borderTop: '1px solid var(--border-subtle)' }}>
+                {changesFilter === 'commits' ? (
+                  windowCommits.length === 0 ? (
+                    <div style={{ padding: '12px 0', fontSize: 12.5, color: 'var(--text-tertiary)' }}>
+                      No commits found.
+                    </div>
+                  ) : (
+                    <div>
+                      {windowCommits.map((c) => {
+                        const isExpanded = Boolean(expandedCommits[c.sha]);
+                        const cFiles = c.files || [];
+                        return (
+                          <div
+                            key={c.sha}
+                            data-testid={`home-commit-row-${c.shortSha}`}
+                            className="home-row"
+                            style={{ padding: '10px 0' }}
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedCommits((prev) => ({ ...prev, [c.sha]: !isExpanded }))
+                              }
+                              style={{
+                                width: '100%',
+                                background: 'transparent',
+                                border: 'none',
+                                padding: 0,
+                                display: 'flex',
+                                alignItems: 'flex-start',
+                                gap: 8,
+                                cursor: 'pointer',
+                                textAlign: 'left',
+                              }}
+                            >
+                              <span aria-hidden="true" style={{ fontSize: 11, color: 'var(--text-muted)', width: 12, marginTop: 3 }}>
+                                {isExpanded ? '▾' : '▸'}
+                              </span>
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 8 }}>
+                                  <span className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                                    {c.shortSha}
+                                  </span>
+                                  <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+                                    {c.subject}
+                                  </span>
+                                  {c.isNew && (
+                                    <span className="badge-neutral" style={{ padding: '1px 6px' }}>
+                                      New
+                                    </span>
+                                  )}
+                                </div>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                                  <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
+                                    {c.author} · {formatRelativeTime(c.at)}
+                                    {(c.filesTotal ?? cFiles.length) > 0
+                                      ? ` · ${c.filesTotal ?? cFiles.length} ${(c.filesTotal ?? cFiles.length) === 1 ? 'file' : 'files'}`
+                                      : ''}
+                                  </span>
+                                  {(c.workspaces || []).map((w) => (
+                                    <span key={w} className="badge-neutral">
+                                      {w}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            </button>
+                            {isExpanded && cFiles.length > 0 && (
+                              <div style={{ padding: '6px 0 0 20px', display: 'flex', flexDirection: 'column', gap: 1 }}>
+                                {cFiles.map((f) => {
+                                  const isNew = f.status === 'A' || f.status === '??';
+                                  const isDel = f.status === 'D';
+                                  const glyph = isNew ? '+' : isDel ? '−' : '~';
+                                  const glyphColor = isNew
+                                    ? 'var(--status-approved)'
+                                    : isDel
+                                      ? 'var(--status-redo)'
+                                      : 'var(--accent-text)';
+                                  return (
+                                    <button
+                                      key={`${c.sha}-${f.status}-${f.path}`}
+                                      type="button"
+                                      className="home-file-row"
+                                      disabled={!f.tabId}
+                                      onClick={() => f.tabId && navigate(f.tabId, f.targetKey)}
+                                      title={f.path}
+                                    >
+                                      <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                                        <span className="mono" style={{ fontSize: 11.5, fontWeight: 600, color: glyphColor, width: 12, textAlign: 'center', flexShrink: 0 }}>
+                                          {glyph}
+                                        </span>
+                                        <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                          {f.targetKey || f.path}
+                                        </span>
+                                      </span>
+                                      {f.tabId && (
+                                        <span style={{ fontSize: 11.5, color: 'var(--text-muted)', flexShrink: 0 }}>
+                                          {TAB_LABELS[f.tabId] || f.tabId} →
+                                        </span>
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                                {(c.filesTotal ?? cFiles.length) > cFiles.length && (
+                                  <span style={{ padding: '2px 8px', fontSize: 11.5, color: 'var(--text-muted)' }}>
+                                    Showing {cFiles.length} of {c.filesTotal} files
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )
+                ) : changeGroups.length === 0 ? (
+                  <div style={{ padding: '14px 0', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                    <span style={{ fontSize: 12.5, color: 'var(--text-tertiary)' }}>
+                      {changesFilter === 'uncommitted' && (sinceCheckIn?.commitCount || 0) > 0 ? (
+                        <>
+                          Working tree is clean —{' '}
+                          <strong style={{ color: 'var(--text-primary)' }}>
+                            {sinceCheckIn?.commitCount} {sinceCheckIn?.commitCount === 1 ? 'commit' : 'commits'}
+                          </strong>{' '}
+                          since check-in are still tracked under <strong>All changes</strong>.
+                        </>
+                      ) : (
+                        'Working tree is clean — no changes since your last check-in.'
+                      )}
+                    </span>
+                    {changesFilter === 'uncommitted' && (sinceCheckIn?.commitCount || 0) > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setChangesFilter('all')}
+                        style={{ height: 26, padding: '0 10px', fontSize: 12 }}
+                      >
+                        Show all changes
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div>
@@ -904,8 +1516,12 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                           : group.files.length <= 6;
                       const showingAll = Boolean(showAllInGroup[group.key]);
                       const visibleFiles = showingAll ? group.files : group.files.slice(0, 24);
+                      const useSinceCheckInFilter =
+                        changesFilter === 'all' &&
+                        (group.tabId === 'assets' || group.tabId === 'tuning');
                       const supportsGitFilter =
-                        group.tabId === 'assets' || group.tabId === 'tuning' || group.tabId === 'levels';
+                        changesFilter === 'uncommitted' &&
+                        (group.tabId === 'assets' || group.tabId === 'tuning' || group.tabId === 'levels');
                       const ctaLabel =
                         group.tabId === 'assets'
                           ? 'Review changed →'
@@ -972,13 +1588,20 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                                 type="button"
                                 data-testid={`home-change-open-${group.key}`}
                                 className="ghost"
-                                onClick={() =>
-                                  navigate(
-                                    group.tabId!,
-                                    undefined,
-                                    supportsGitFilter ? { filter: 'git_changed' } : undefined
-                                  )
-                                }
+                                onClick={() => {
+                                  if (useSinceCheckInFilter) {
+                                    navigate(group.tabId!, undefined, {
+                                      filter: 'since_checkin',
+                                      paths: group.files.map((f) => f.targetKey || f.path),
+                                    });
+                                  } else {
+                                    navigate(
+                                      group.tabId!,
+                                      undefined,
+                                      supportsGitFilter ? { filter: 'git_changed' } : undefined
+                                    );
+                                  }
+                                }}
                                 style={{ height: 24, padding: '0 6px', fontSize: 12, flexShrink: 0 }}
                               >
                                 {ctaLabel}
@@ -1061,71 +1684,6 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                   </div>
                 )}
               </div>
-
-              {commits.length > 0 && (
-                <div>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'baseline',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                      paddingBottom: 8,
-                      borderBottom: '1px solid var(--border-subtle)',
-                    }}
-                  >
-                    <span className="section-heading">Recent commits</span>
-                    {overview?.changes.branch && (
-                      <span className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                        {overview.changes.branch}
-                      </span>
-                    )}
-                  </div>
-                  <div>
-                    {commits.slice(0, 6).map((c) => (
-                      <div
-                        key={c.sha}
-                        className="home-row"
-                        style={{
-                          padding: '8px 0',
-                          display: 'flex',
-                          alignItems: 'baseline',
-                          justifyContent: 'space-between',
-                          gap: 12,
-                          fontSize: 12,
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0, flex: 1 }}>
-                          <span className="mono" style={{ color: 'var(--text-muted)', flexShrink: 0 }}>
-                            {c.shortSha}
-                          </span>
-                          {c.isNew && (
-                            <span
-                              className="badge-neutral"
-                              style={{ padding: '1px 6px', color: 'var(--text-primary)' }}
-                            >
-                              New
-                            </span>
-                          )}
-                          <span
-                            style={{
-                              color: 'var(--text-secondary)',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            {c.subject}
-                          </span>
-                        </div>
-                        <span style={{ color: 'var(--text-muted)', flexShrink: 0 }}>
-                          {c.author}, {formatRelativeTime(c.at)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
             </section>
           </div>
 
@@ -1348,6 +1906,133 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
           </aside>
         </div>
       </div>
+
+      {/* Inspectable Studio Sync Prompt Drawer */}
+      {syncDrawerOpen && (
+        <div
+          className="home-sync-drawer-scrim"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSyncDrawerOpen(false);
+          }}
+        >
+          <div
+            data-testid="home-sync-prompt-drawer"
+            className="home-sync-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Studio Sync Prompt"
+          >
+            <div
+              style={{
+                padding: '14px 18px',
+                borderBottom: '1px solid var(--border-subtle)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)' }}>
+                  Studio Sync Prompt
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
+                  Generated deterministically from live drift and commits since check-in
+                </div>
+              </div>
+              <button
+                type="button"
+                className="ghost"
+                aria-label="Close drawer"
+                onClick={() => setSyncDrawerOpen(false)}
+                style={{ height: 28, padding: '0 8px' }}
+              >
+                ×
+              </button>
+            </div>
+            <div style={{ flex: 1, overflowY: 'auto', padding: '16px 18px' }}>
+              <pre
+                className="mono"
+                style={{
+                  margin: 0,
+                  padding: 14,
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-input)',
+                  border: '1px solid var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                  fontSize: 12,
+                  lineHeight: 1.55,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                }}
+              >
+                {syncPromptMarkdown}
+              </pre>
+            </div>
+            <div
+              style={{
+                padding: '12px 18px',
+                borderTop: '1px solid var(--border-subtle)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                background: 'var(--bg-app)',
+              }}
+            >
+              <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                Also surfaced in MCP <span className="mono">mise_status</span> &amp; <span className="mono">parity-audit</span>
+              </span>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" onClick={() => setSyncDrawerOpen(false)} style={{ height: 28, fontSize: 12 }}>
+                  Close
+                </button>
+                <button
+                  type="button"
+                  data-testid="home-sync-prompt-copy-btn"
+                  className="primary"
+                  onClick={() => void handleCopySyncPrompt()}
+                  style={{ height: 28, fontSize: 12 }}
+                >
+                  {copiedSyncPrompt ? 'Copied' : 'Copy Markdown'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Action Confirmation Toast (with optional Undo) */}
+      {homeToast && (
+        <div data-testid="home-toast" className="home-toast" role="status" aria-live="polite">
+          <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--status-approved)', flexShrink: 0 }} />
+          <span>{homeToast.msg}</span>
+          {homeToast.onUndo && (
+            <button
+              type="button"
+              data-testid="home-toast-undo-btn"
+              onClick={() => {
+                const fn = homeToast.onUndo;
+                dismissToast();
+                fn?.();
+              }}
+              style={{ height: 22, padding: '0 8px', fontSize: 11.5 }}
+            >
+              Undo
+            </button>
+          )}
+          <button
+            type="button"
+            className="ghost"
+            data-testid="home-toast-dismiss-btn"
+            aria-label="Dismiss notification"
+            onClick={dismissToast}
+            style={{ height: 22, width: 22, padding: 0, justifyContent: 'center', fontSize: 14, lineHeight: 1 }}
+          >
+            ×
+          </button>
+        </div>
+      )}
     </div>
   );
 };

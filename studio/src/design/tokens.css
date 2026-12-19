@@ -321,6 +321,13 @@ button.primary:hover:not(:disabled) {
   color: var(--accent-ink);
 }
 
+button.primary:disabled {
+  background: var(--surface-tint);
+  border-color: var(--border-subtle);
+  color: var(--text-muted);
+  opacity: 0.72;
+}
+
 button.active {
   background: var(--accent-soft);
   border-color: var(--accent-border);

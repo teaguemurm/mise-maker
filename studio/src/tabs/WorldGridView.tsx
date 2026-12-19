@@ -151,6 +151,8 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const stageWrapRef = useRef<HTMLDivElement | null>(null);
+  const lastAutoFitKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     setUndo(createUndoState(initialRawDoc));
@@ -228,6 +230,50 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
       height: Math.ceil(40 + map.rows * cellPx),
     };
   }, [isHex, hexR, map, cellPx]);
+
+  const fitToViewport = useCallback(() => {
+    const el = stageWrapRef.current;
+    if (!el) return false;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    const availW = Math.max(200, rect.width - 32);
+    const availH = Math.max(160, rect.height - 72);
+    const fit = Math.min(1, availW / Math.max(1, svgSize.width), availH / Math.max(1, svgSize.height));
+    setZoom(Math.max(0.35, Number(fit.toFixed(2))));
+    return true;
+  }, [svgSize.width, svgSize.height]);
+
+  const fitToViewportRef = useRef(fitToViewport);
+  fitToViewportRef.current = fitToViewport;
+
+  useEffect(() => {
+    const fitKey = `${fileRel}:${svgSize.width}x${svgSize.height}`;
+    if (lastAutoFitKeyRef.current === fitKey) return;
+    let observer: ResizeObserver | null = null;
+    const attempt = () => {
+      if (fitToViewportRef.current()) {
+        lastAutoFitKeyRef.current = fitKey;
+        if (observer) {
+          observer.disconnect();
+          observer = null;
+        }
+        return true;
+      }
+      return false;
+    };
+    const raf = window.requestAnimationFrame(() => {
+      if (!attempt() && typeof ResizeObserver !== 'undefined' && stageWrapRef.current) {
+        observer = new ResizeObserver(() => {
+          attempt();
+        });
+        observer.observe(stageWrapRef.current);
+      }
+    });
+    return () => {
+      window.cancelAnimationFrame(raf);
+      if (observer) observer.disconnect();
+    };
+  }, [fileRel, svgSize.width, svgSize.height]);
 
   const cellToSvg = useCallback(
     (col: number, row: number): { cx: number; cy: number } => {
@@ -963,8 +1009,27 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
         </div>
       )}
 
-      <div style={{ flex: 1, minHeight: 0 }}>
-        <CanvasStage backdrop={backdrop} onBackdropChange={setBackdrop} zoom={zoom} onZoomChange={setZoom}>
+      <div ref={stageWrapRef} style={{ flex: 1, minHeight: 0 }}>
+        <CanvasStage
+          backdrop={backdrop}
+          onBackdropChange={setBackdrop}
+          zoom={zoom}
+          onZoomChange={setZoom}
+          toolbarExtra={
+            <button
+              type="button"
+              className="ghost"
+              data-testid="worldgrid-fit-btn"
+              onClick={() => {
+                fitToViewport();
+              }}
+              style={{ fontSize: 11, padding: '3px 7px', whiteSpace: 'nowrap' }}
+              title="Fit entire 2D tilemap into viewport"
+            >
+              Fit
+            </button>
+          }
+        >
           <svg
             ref={svgRef}
             data-view-mode={viewMode}

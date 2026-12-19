@@ -31,6 +31,7 @@ Raw JSON editors struggle when a field holds an asset path (`"sprites/hero.png"`
 - Rules are defined in `studio.config.json` (`dataFields`) and/or `<game-dir>/.mise-maker/data-fields.json` (disk file takes precedence), mapping **file globs** (e.g., `"scenes/*.json"`) + **field path patterns** (e.g., `"objects[*].loot"`) to typed widgets.
 - Supported widgets: `color`, `asset`, `ref`, `enum`, `tags`, `range`, `vec`, `text`, `multiline`, `number`, `boolean`.
 - `GET /api/data/field-context` resolves live option lists for `asset` pickers (filtering `assets/` by `modality`, `prefix`, or `extensions`) and `ref` dropdowns (reading cross-file arrays or `"$self"` records, applying optional `filter` predicates, and mapping `valueKey`, `labelKey`, and `detailKey`).
+- **Self-Healing Drift Tolerance:** `resolveFieldDescriptor()` auto-expands `range` slider `min`/`max` when live or sibling values exceed `.mise-maker/data-fields.json` bounds (never silently clamping), unions live unlisted sibling strings into static `enum` dropdowns, and attaches `schemaDrift` hints rendered subtly beneath the control in Tuning.
 
 ---
 
@@ -58,6 +59,10 @@ A classic failure mode in AI-assisted game dev is **editor/runtime drift**: an a
 | `code-missing-asset` | `error` | Runtime source file references to an asset path missing from `assets/`. |
 | `inline-only-audio` | `warn` / `error` | Procedural/inline audio synthesis with no corresponding playable audio files under `assets/`. |
 | `hardcoded-scene-entity` | `error` | Static walls, towers, lights, NPCs, or spawns hardcoded in runtime source code instead of loaded from `data/{scenes,levels,boards}/*.json`. |
+| `noisy-asset-folder` | `warn` | Top-level `assets/` folder (or `<prefix>_*` sibling pack) with `>= 80` files and `>= 90%` `unreviewed` not excluded by `assetsIgnore`. |
+| `data-field-range-clip` | `warn` | Live numeric values in `data/*.json` exceed `range` `min`/`max` rules defined in `.mise-maker/data-fields.json`. |
+| `data-field-enum-missing` | `warn` | Live string values in `data/*.json` are omitted from strict static `enum` options in `.mise-maker/data-fields.json`. |
+| `uncovered-data-file` | `warn` | Substantial or newly added `data/` file not covered by `.mise-maker/data-fields.json` or any custom tab (in projects that use either). |
 
 ### Intentional Opt-Out Annotations
 

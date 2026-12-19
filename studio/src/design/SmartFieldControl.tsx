@@ -426,6 +426,15 @@ export const SmartFieldControl: React.FC<SmartFieldControlProps> = ({
             Missing ref: {value}
           </span>
         )}
+        {descriptor.schemaDrift && (
+          <span
+            data-testid={`field-drift-${keyName}`}
+            title={descriptor.schemaDrift}
+            style={{ fontSize: 10.5, color: 'var(--accent-text)', lineHeight: 1.3 }}
+          >
+            {descriptor.schemaDrift}
+          </span>
+        )}
       </div>
     );
   }
@@ -582,71 +591,85 @@ export const SmartFieldControl: React.FC<SmartFieldControlProps> = ({
   if ((descriptor.widget === 'range' || descriptor.widget === 'number') && typeof value === 'number') {
     const hasBounds = typeof descriptor.min === 'number' && typeof descriptor.max === 'number';
     const step = descriptor.step ?? smartNumberStep(value, keyName);
+    const safeValue = Number.isFinite(value) ? value : 0;
+    const effectiveMin = hasBounds ? Math.min(descriptor.min!, safeValue) : undefined;
+    const effectiveMax = hasBounds ? Math.max(descriptor.max!, safeValue) : undefined;
 
     return (
-      <div
-        data-testid={`smart-field-num-${keyName}`}
-        style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}
-      >
-        {hasBounds && !isCompact && (
-          <input
-            type="range"
-            aria-label={`${keyName} slider`}
-            disabled={isReadOnly}
-            min={descriptor.min}
-            max={descriptor.max}
-            step={step}
-            value={Math.max(descriptor.min!, Math.min(descriptor.max!, Number.isFinite(value) ? value : 0))}
-            onChange={(e) => {
-              const parsed = Number(e.target.value);
-              if (Number.isFinite(parsed)) onChange(parsed);
-            }}
-            style={{ flex: 1, minWidth: 64, accentColor: 'var(--accent)' }}
-          />
-        )}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
         <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 4,
-            flex: hasBounds && !isCompact ? '0 0 auto' : 1,
-            minWidth: hasBounds && !isCompact ? 116 : 0,
-          }}
+          data-testid={`smart-field-num-${keyName}`}
+          style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}
         >
-          <input
-            type="number"
-            data-testid={primaryTestId}
-            disabled={isReadOnly}
-            step={step}
-            min={descriptor.min}
-            max={descriptor.max}
-            value={Number.isFinite(value) ? value : 0}
-            onChange={(e) => {
-              const parsed = Number(e.target.value);
-              if (!Number.isNaN(parsed)) onChange(parsed);
-            }}
-            className="mono"
-            style={{ width: hasBounds && !isCompact ? 76 : '100%', minWidth: 64, fontSize: inputFontSize, padding: inputPad }}
-          />
-          {descriptor.unit && (
-            <span
-              className="mono"
-              title={descriptor.unitTooltip || descriptor.unit}
-              style={{
-                fontSize: 10.5,
-                color: 'var(--text-muted)',
-                background: 'var(--bg-elevated)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: 'var(--radius-sm)',
-                padding: '2px 5px',
-                flexShrink: 0,
-                whiteSpace: 'nowrap',
+          {hasBounds && !isCompact && (
+            <input
+              type="range"
+              aria-label={`${keyName} slider`}
+              disabled={isReadOnly}
+              min={effectiveMin}
+              max={effectiveMax}
+              step={step}
+              value={safeValue}
+              onChange={(e) => {
+                const parsed = Number(e.target.value);
+                if (Number.isFinite(parsed)) onChange(parsed);
               }}
-            >
-              {descriptor.unit}
-            </span>
+              style={{ flex: 1, minWidth: 64, accentColor: 'var(--accent)' }}
+            />
           )}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 4,
+              flex: hasBounds && !isCompact ? '0 0 auto' : 1,
+              minWidth: hasBounds && !isCompact ? 116 : 0,
+            }}
+          >
+            <input
+              type="number"
+              data-testid={primaryTestId}
+              disabled={isReadOnly}
+              step={step}
+              min={effectiveMin}
+              max={effectiveMax}
+              value={safeValue}
+              onChange={(e) => {
+                const parsed = Number(e.target.value);
+                if (!Number.isNaN(parsed)) onChange(parsed);
+              }}
+              className="mono"
+              style={{ width: hasBounds && !isCompact ? 76 : '100%', minWidth: 64, fontSize: inputFontSize, padding: inputPad }}
+            />
+            {descriptor.unit && (
+              <span
+                className="mono"
+                title={descriptor.unitTooltip || descriptor.unit}
+                style={{
+                  fontSize: 10.5,
+                  color: 'var(--text-muted)',
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: 'var(--radius-sm)',
+                  padding: '2px 5px',
+                  flexShrink: 0,
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {descriptor.unit}
+              </span>
+            )}
+          </div>
         </div>
+        {descriptor.schemaDrift && (
+          <span
+            data-testid={`field-drift-${keyName}`}
+            title={descriptor.schemaDrift}
+            style={{ fontSize: 10.5, color: 'var(--accent-text)', lineHeight: 1.3 }}
+          >
+            {descriptor.schemaDrift}
+          </span>
+        )}
       </div>
     );
   }

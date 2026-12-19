@@ -368,24 +368,51 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
     });
   }, [objects]);
 
+  const lastAutoFitKeyRef = useRef<string | null>(null);
+
   const fitToViewport = useCallback(() => {
     const el = stageWrapRef.current;
-    if (!el) return;
+    if (!el) return false;
     const rect = el.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
+    if (rect.width <= 0 || rect.height <= 0) return false;
     const availW = Math.max(200, rect.width - 32);
     const availH = Math.max(160, rect.height - 72);
     const fit = Math.min(1, availW / Math.max(1, svgWidth), availH / Math.max(1, svgHeight));
     setZoom(Math.max(0.35, Number(fit.toFixed(2))));
+    return true;
   }, [svgWidth, svgHeight]);
 
   const fitToViewportRef = useRef(fitToViewport);
   fitToViewportRef.current = fitToViewport;
 
   useEffect(() => {
-    const raf = window.requestAnimationFrame(() => fitToViewportRef.current());
-    return () => window.cancelAnimationFrame(raf);
-  }, [fileRel]);
+    const fitKey = `${fileRel}:${svgWidth}x${svgHeight}`;
+    if (lastAutoFitKeyRef.current === fitKey) return;
+    let observer: ResizeObserver | null = null;
+    const attempt = () => {
+      if (fitToViewportRef.current()) {
+        lastAutoFitKeyRef.current = fitKey;
+        if (observer) {
+          observer.disconnect();
+          observer = null;
+        }
+        return true;
+      }
+      return false;
+    };
+    const raf = window.requestAnimationFrame(() => {
+      if (!attempt() && typeof ResizeObserver !== 'undefined' && stageWrapRef.current) {
+        observer = new ResizeObserver(() => {
+          attempt();
+        });
+        observer.observe(stageWrapRef.current);
+      }
+    });
+    return () => {
+      window.cancelAnimationFrame(raf);
+      if (observer) observer.disconnect();
+    };
+  }, [fileRel, svgWidth, svgHeight]);
 
   const toSvgX = (x: number) => scene2DPointToSvg(x, 0, bounds, { yUp, ppu }).x;
   const toSvgY = (y: number) => scene2DPointToSvg(0, y, bounds, { yUp, ppu }).y;

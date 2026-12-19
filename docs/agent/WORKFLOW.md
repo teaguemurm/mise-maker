@@ -63,6 +63,11 @@ Mise Maker's **World & Scene** tab and **Assets** tab can only stay accurate whe
   - Code, gameplay, shaders/VFX, UI/HUD, or audio-system changes → separate atomic `section: "general_notes"` items (omitting `key`), each with a focused `note` headline, `category` (`Visual|Game Feel|Gameplay|UI / HUD|Audio|Bug`), concise `summary`, optional `verifyHint` (one-line *"how to verify"* cue), and optional `verificationCapture`. Each lands in `re-review` (`Your Review`) so the human can approve or send back each change independently.
 - **Verification Captures Are Judgment-Based:** Attach `verificationCapture` (via `capture_snap`) only when visual proof adds real signal—such as shaders, lighting, VFX, UI/HUD, or level-art changes—especially if you are already verifying the running game. Skip captures for under-the-hood code, refactors, data-only tuning, or audio (where marking new `assets/` files `re-review` puts them straight into **Assets** for audition).
 - **Opt-In Playtest Request (`playtestAfterFixes`):** When `review_get_queue` (or `mise_status`) includes `playtestAfterFixes: true`, the human armed **Playtest after fixes** for this batch: launch/verify the running build, check `game_control({ action: "logs" })`, and attach visual verification captures where relevant (if your environment cannot drive interactive playtesting, verify via smoke checks/logs and note what remains).
+- **Keep Mise in Sync After Major Features (`studioDrift`):** Whenever you ship a multi-file feature or new gameplay system (even outside the review queue), inspect `mise_status.studioDrift` and `parity-audit` warnings:
+  1. Refresh `.mise-maker/data-fields.json` if new enum values, numeric bounds, or `data/*.json` files were added (and ensure the game's hot-reload handler covers newly added data files).
+  2. Add or update `.mise-maker/tabs/*.tsx` (plus `_<slug>.mcp.ts`) when a major new mechanic isn't surfaced by existing tabs.
+  3. Exclude large raw third-party source packs via `studio.config.json#assetsIgnore` so playable assets aren't drowned out.
+  4. Batch atomic `review_mark_addressed({ items: [...] })` entries for new playable assets, data changes, and feature milestones.
 
 **Clipboard Fallback:** When the user pastes the output of **Copy Review Prompt** (or asks to *"process the review queue"* without MCP):
 

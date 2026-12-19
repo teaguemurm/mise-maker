@@ -458,6 +458,71 @@ export function updateAssetVerdict(
   return saved;
 }
 
+const MAX_BATCH_ASSET_STATUS_KEYS = 200;
+
+export function batchUpdateAssetStatus(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  payload: { keys: string[]; status: ReviewStatus }
+): { ledger: ReviewLedger; updatedKeys: string[] } {
+  if (!Array.isArray(payload.keys) || payload.keys.length === 0) {
+    throw Object.assign(new Error('Expected non-empty keys array'), { statusCode: 400 });
+  }
+  if (payload.keys.length > MAX_BATCH_ASSET_STATUS_KEYS) {
+    throw Object.assign(
+      new Error(`Batch update exceeds limit of ${MAX_BATCH_ASSET_STATUS_KEYS} assets`),
+      { statusCode: 400 }
+    );
+  }
+  if (!VALID_STATUSES.has(payload.status)) {
+    throw Object.assign(new Error(`Invalid status: ${String(payload.status)}`), { statusCode: 400 });
+  }
+
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  const now = new Date().toISOString();
+  const uniqueKeys = Array.from(
+    new Set(payload.keys.map((k) => String(k || '').trim()).filter(Boolean))
+  );
+  const updatedKeys: string[] = [];
+  const keySet = new Set<string>();
+
+  for (const key of uniqueKeys) {
+    const existing = ledger.assets[key] as Record<string, unknown> | undefined;
+    if (!existing) continue;
+    existing.status = payload.status;
+    if (payload.status !== 're-review') {
+      const archivedFixes = archiveAgentFix(
+        existing.previous_agent_fixes as AgentFixMetadata[] | undefined,
+        existing.agent_fix as AgentFixMetadata | undefined
+      );
+      if (archivedFixes) existing.previous_agent_fixes = archivedFixes;
+      delete existing.agent_fix;
+    }
+    if (payload.status === 'approved') {
+      delete existing.proposal;
+    }
+    existing.updated_at = now;
+    updatedKeys.push(key);
+    keySet.add(key);
+  }
+
+  if (updatedKeys.length === 0) {
+    return { ledger, updatedKeys: [] };
+  }
+
+  const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+  cache.ledger = saved;
+  for (const item of cache.items) {
+    if (!keySet.has(item.key)) continue;
+    item.status = payload.status;
+    if (payload.status === 'approved') {
+      item.proposal = null;
+    }
+    item.updated_at = now;
+  }
+  return { ledger: saved, updatedKeys };
+}
+
 export interface AssetGroupSummaryItem {
   name: string;
   count: number;

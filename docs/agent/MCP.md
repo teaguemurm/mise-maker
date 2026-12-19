@@ -59,7 +59,7 @@ For clients that prefer `stdio` (`command` + `args`), point at `studio/server/mc
 
 ## 2. Standard Agent Loop (Human Taste Stays the Gate)
 
-1. **`mise_status`** — Compact active project summary (tabs, non-zero open counts, bounded git changes, live perf brief, custom tabs + MCP readiness, plus `playtestAfterFixes: true` when armed; pass `verbose: true` for full `studio.config.json` & git diff).
+1. **`mise_status`** — Compact active project summary (tabs, non-zero open counts, bounded git changes, non-empty `sinceCheckIn` & `studioDrift` alerts, live perf brief, custom tabs + MCP readiness, plus `playtestAfterFixes: true` when armed; pass `verbose: true` for full `studio.config.json` & git diff). Check `studioDrift` after major feature work to refresh `data-fields.json`, custom tabs, `assetsIgnore`, and `review_mark_addressed` deliveries.
 2. **`review_get_queue`** — Open actionable items from `docs/review_ledger.json` (filterable by section; excludes `re-review` by default; includes `playtestAfterFixes: true` + `playtestGuidance` when the human armed **Playtest after fixes**).
 3. **`review_inspect_capture`** — Capture `.meta.json` + inline PNGs for **open** issue crops and/or full screenshots (pass `includeResolved: true` for resolved crops, `all: true` in list mode to include captures with no open items).
 4. **Apply fixes inside the game repo:**

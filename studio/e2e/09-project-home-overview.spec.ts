@@ -1,3 +1,6 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
   attachErrorWatchers,
@@ -358,6 +361,158 @@ test.describe('Project Home (Dailies Feed & Agent Activity)', () => {
       await expect(page.getByTestId('assets-ignore-row-vendor_raw/**')).toHaveCount(0, { timeout: 8000 });
       await expect(page.getByTestId('project-info-git-card')).toBeVisible();
       await expect(page.getByTestId('settings-smoke-btn')).toBeVisible();
+
+      watcher.assertClean();
+    } finally {
+      temp.cleanup();
+    }
+  });
+
+  test('surfaces committed changes on a clean tree, Studio Drift controls, Promote to Verify, Sync prompt drawer, and self-healing Tuning sliders', async ({
+    page,
+  }) => {
+    const temp = cloneExampleToTemp('cinder-hop');
+    try {
+      const dir = temp.gameDir;
+      // Initialize git baseline before adding a feature commit
+      execFileSync('git', ['init'], { cwd: dir, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.email', 'dev@example.com'], { cwd: dir, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.name', 'Test Dev'], { cwd: dir, stdio: 'ignore' });
+      execFileSync('git', ['add', '.'], { cwd: dir, stdio: 'ignore' });
+      execFileSync('git', ['commit', '-m', 'Baseline project'], { cwd: dir, stdio: 'ignore' });
+
+      // Add stale data-fields.json + weapon data exceeding max:100 + new playable asset + noisy vendor pack
+      fs.mkdirSync(path.join(dir, '.mise-maker'), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, '.mise-maker', 'data-fields.json'),
+        JSON.stringify({
+          version: 1,
+          files: {
+            'weapons.json': {
+              'weapons[*].damage': { widget: 'range', min: 1, max: 100 },
+              'weapons[*].archetype': { widget: 'enum', options: ['rifle', 'shotgun'] },
+            },
+          },
+        }),
+        'utf-8'
+      );
+      fs.writeFileSync(
+        path.join(dir, 'data', 'weapons.json'),
+        JSON.stringify({
+          weapons: [
+            { id: 'rail_bolt', name: 'Rail-Bolt .50', damage: 132, archetype: 'sniper' },
+            { id: 'thumper', name: 'Thumper M79', damage: 108, archetype: 'launcher' },
+          ],
+        }),
+        'utf-8'
+      );
+      const tinyPng = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFElEQVR42mP8z8DAwMDAxMDAAAQAAzEBAAH4H1sAAAAASUVORK5CYII=',
+        'base64'
+      );
+      fs.mkdirSync(path.join(dir, 'assets', 'classes'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'assets', 'classes', 'engineer.png'), tinyPng);
+      const packDir = path.join(dir, 'assets', 'polygon_raw');
+      fs.mkdirSync(packDir, { recursive: true });
+      for (let i = 0; i < 85; i++) {
+        fs.writeFileSync(path.join(packDir, `prop_${i}.png`), tinyPng);
+      }
+      execFileSync('git', ['add', '.'], { cwd: dir, stdio: 'ignore' });
+      execFileSync('git', ['commit', '-m', 'Add Diver Classes, Rail-Bolt weapon, and vendor pack'], {
+        cwd: dir,
+        stdio: 'ignore',
+      });
+
+      await switchSidecarProject(dir);
+      // Commit any SHA-256 ledger updates created when switching onto the project so the working tree is genuinely clean
+      await fetch(`${E2E_API_URL}/api/ledger/rescan`, { method: 'POST' });
+      execFileSync('git', ['add', '.'], { cwd: dir, stdio: 'ignore' });
+      const dirtyLedger = execFileSync('git', ['status', '--porcelain'], { cwd: dir, encoding: 'utf-8' }).trim();
+      if (dirtyLedger) {
+        execFileSync('git', ['commit', '-m', 'Update review ledger hashes'], { cwd: dir, stdio: 'ignore' });
+      }
+      const watcher = attachErrorWatchers(page);
+
+      await page.goto('/');
+      await page.evaluate(() => {
+        window.localStorage.setItem(
+          'mise-maker:onboarding:v1',
+          JSON.stringify({
+            welcomeSetupCompleted: true,
+            drawerOpen: false,
+            workspacePromptDismissed: true,
+            completed: {},
+          })
+        );
+      });
+      await page.reload();
+
+      // 1. Studio sync needed callout surfaces vendor pack + clipped weapon range (and skips built-in combat/movement data)
+      const driftSection = page.getByTestId('home-studio-drift');
+      await expect(driftSection).toBeVisible({ timeout: 10000 });
+      await expect(driftSection).toContainText('polygon_raw');
+      await expect(driftSection).toContainText('weapons.json');
+      await expect(driftSection).not.toContainText('data/combat/enemies.json');
+      await expect(driftSection).not.toContainText('data/movement.json');
+
+      // 2. Clean working tree STILL shows committed changes under Since last check-in + Commits expansion
+      const changesSection = page.getByTestId('home-changes-section');
+      await expect(changesSection).toContainText('Clean working tree');
+      await page.getByTestId('home-changes-filter-commits').click();
+      await expect(changesSection).toContainText('Add Diver Classes, Rail-Bolt weapon, and vendor pack');
+
+      // 3. Exclude noisy vendor folder in 1 click -> header shows ignored count & drift row clears
+      await page.getByTestId('home-drift-action-noisy-folder:polygon_raw').click();
+      await expect(page.getByTestId('home-ignored-assets-btn')).toContainText('85 ignored', { timeout: 10000 });
+      await expect(page.getByTestId('home-drift-item-noisy-folder:polygon_raw')).toHaveCount(0);
+
+      // 4. Sync prompt drawer opens with live Markdown (excluding already-ignored polygon_raw)
+      await page.getByTestId('home-sync-prompt-btn').click();
+      const drawer = page.getByTestId('home-sync-prompt-drawer');
+      await expect(drawer).toBeVisible();
+      await expect(drawer).toContainText('132');
+      await drawer.getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(drawer).toHaveCount(0);
+
+      // 5. Promote to Verify on New playable assets strip (per-asset +, Return to New, bulk Promote, Undo & dismiss)
+      const strip = page.getByTestId('home-new-assets-strip');
+      await expect(strip).toBeVisible({ timeout: 10000 });
+      const singlePromoteBtn = page.getByTestId('home-promote-single-asset-classes/engineer.png');
+      await singlePromoteBtn.focus();
+      await singlePromoteBtn.click();
+      await expect(page.getByTestId('home-toast')).toContainText('Promoted engineer.png', { timeout: 10000 });
+      await expect(page.getByTestId('home-reverify-item-assets/classes/engineer.png')).toBeVisible({ timeout: 10000 });
+      await page.getByTestId('home-toast-dismiss-btn').click();
+      await expect(page.getByTestId('home-toast')).toHaveCount(0);
+
+      // Persistent Return to New action restores item back to unreviewed strip
+      await page.getByTestId('home-reverify-return-assets/classes/engineer.png').click();
+      await expect(page.getByTestId('home-reverify-item-assets/classes/engineer.png')).toHaveCount(0, { timeout: 10000 });
+      await expect(page.getByTestId('home-toast')).toContainText('Returned engineer.png', { timeout: 10000 });
+      await page.getByTestId('home-toast-dismiss-btn').click();
+
+      // Bulk promote + Undo
+      await page.getByTestId('home-promote-new-assets-btn').click();
+      await expect(page.getByTestId('home-toast')).toContainText('Promoted', { timeout: 10000 });
+      await expect(page.getByTestId('home-reverify-item-assets/classes/engineer.png')).toBeVisible({ timeout: 10000 });
+      await page.getByTestId('home-toast-undo-btn').click();
+      await expect(page.getByTestId('home-reverify-item-assets/classes/engineer.png')).toHaveCount(0, { timeout: 10000 });
+
+      // 6. Inspect Tuning -> lands on root weapons.json (not combat/weapons.json!), self-healing slider does NOT clamp 132 to 100 and shows drift hint
+      await page.getByTestId('home-drift-action-range-clip:weapons.json:weapons[*].damage').click();
+      await expect(page.getByTestId('rail-tab-tuning')).toHaveAttribute('data-active', 'true', { timeout: 8000 });
+      await expect(page.getByText('data/weapons.json').first()).toBeVisible({ timeout: 8000 });
+      await page.getByRole('button', { name: /Rail-Bolt \.50/ }).first().click();
+      await expect(page.getByTestId('smart-field-damage')).toHaveValue('132', { timeout: 8000 });
+      await expect(page.getByTestId('field-drift-damage')).toContainText('132');
+      await expect(page.getByTestId('field-drift-archetype')).toContainText('unlisted');
+
+      // 7. Poster Light theme parity check
+      await page.getByTestId('rail-tab-home').click();
+      await page.getByTestId('theme-toggle-btn').click();
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+      await expect(page.getByTestId('home-studio-drift')).toBeVisible();
+      await page.getByTestId('theme-toggle-btn').click();
 
       watcher.assertClean();
     } finally {

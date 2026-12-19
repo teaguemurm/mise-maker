@@ -1725,6 +1725,16 @@ export interface ProjectActivityEvent {
   meta?: Record<string, string>;
 }
 
+export interface OverviewChangedFile {
+  status: string;
+  path: string;
+  bucket: string;
+  tabId?: string;
+  targetKey?: string;
+  source?: 'working_tree' | 'commit' | 'both';
+  commitCount?: number;
+}
+
 export interface OverviewCommitSummary {
   sha: string;
   shortSha: string;
@@ -1732,6 +1742,63 @@ export interface OverviewCommitSummary {
   at: string;
   subject: string;
   isNew: boolean;
+  files?: OverviewChangedFile[];
+  filesTotal?: number;
+  workspaces?: string[];
+}
+
+export interface SinceCheckInNewAsset {
+  key: string;
+  rel: string;
+  modality: AssetModality;
+  ext: string;
+  status: ReviewStatus;
+  sizeBytes: number;
+  source: 'working_tree' | 'commit' | 'both';
+}
+
+export interface SinceCheckInSummary {
+  sinceAt: string | null;
+  usedFallbackWindow: boolean;
+  commitCount: number;
+  uncommittedCount: number;
+  files: OverviewChangedFile[];
+  newAssets: SinceCheckInNewAsset[];
+  unloggedCommitShas: string[];
+}
+
+export type StudioDriftKind =
+  | 'noisy-asset-folder'
+  | 'data-field-range-clip'
+  | 'data-field-enum-missing'
+  | 'uncovered-data-file'
+  | 'unlogged-feature-commits';
+
+export type StudioDriftAction =
+  | { kind: 'assets_ignore'; label: string; pattern: string; fileCount: number }
+  | {
+      kind: 'navigate';
+      label: string;
+      tabId: string;
+      targetKey?: string;
+      filter?: TabNavigationFilter;
+    }
+  | { kind: 'view_commits'; label: string };
+
+export interface StudioDriftItem {
+  id: string;
+  kind: StudioDriftKind;
+  severity: 'warn' | 'info';
+  title: string;
+  detail: string;
+  targetKey?: string;
+  action?: StudioDriftAction;
+  meta?: Record<string, string | number>;
+}
+
+export interface StudioDriftReport {
+  items: StudioDriftItem[];
+  updatedAt: string;
 }
 
 export interface OverviewCapturePreview {
@@ -1763,6 +1830,8 @@ export interface ProjectOverviewPayload {
     captures: number;
   };
   suggestedLabs: SuggestedLabHint[];
+  sinceCheckIn: SinceCheckInSummary;
+  studioDrift: StudioDriftReport;
   lastSeenAt: string | null;
   updatedAt: string;
 }
@@ -1828,13 +1897,14 @@ export interface ProjectInfoPayload {
   updatedAt: string;
 }
 
-export type TabNavigationFilter = 'git_changed' | 're_review';
+export type TabNavigationFilter = 'git_changed' | 're_review' | 'since_checkin';
 
 export interface TabNavigationTarget {
   tabId: string;
   key: string;
   nonce: number;
   filter?: TabNavigationFilter;
+  paths?: string[];
 }
 
 export type AssetReplaceRiskCode =

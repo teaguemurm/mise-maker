@@ -31,13 +31,22 @@ import type {
   ReviewLedger,
   SimRunSnapshot,
   SimRunSummary,
+  SinceCheckInSummary,
   StudioConfig,
+  StudioDriftReport,
   TuningFileDocument,
   TuningFileSummary,
 } from '../src/shared/types.ts';
+import { ProjectActivityStore } from './activity.ts';
 import { type BrpProxyResponse, callBevyRemote } from './bevyProxy.ts';
 import { listRichCaptures, snapLiveCapture } from './captures.ts';
-import { getChangesSummary, resolveAddressedCommit } from './changes.ts';
+import {
+  buildSinceCheckInSummary,
+  getChangesSummary,
+  getRecentGitCommits,
+  resolveAddressedCommit,
+} from './changes.ts';
+import { detectStudioDrift } from './studioDrift.ts';
 import { runAllowlistedCommand } from './commands.ts';
 import {
   loadStudioContextForDir,
@@ -179,6 +188,8 @@ export interface MiseStatusPayload {
   active: boolean;
   config: StudioConfig | null;
   changes: ChangesSummary | null;
+  sinceCheckIn?: SinceCheckInSummary | null;
+  studioDrift?: StudioDriftReport | null;
   gameProcess: Omit<GameProcessStatus, 'logs'> & { recentLogCount: number } | null;
   bevyOnline: boolean;
   livePerf: LivePerfBrief | null;
@@ -534,10 +545,18 @@ export class InProcessSidecarBackend implements McpBackend {
 
     const { ctx, cache, isActive } = this.resolveTarget();
     await ensureFreshAssetsCache(ctx, cache);
+    const activityStore = new ProjectActivityStore();
+    const lastSeenAt = activityStore.getLastSeenAt(ctx.gameDir);
     const shouldProbeBevy =
       isActive && (ctx.config.engine === 'bevy' || Boolean(ctx.config.bevyRemoteUrl));
-    const [changes, customRes, bevyResp] = await Promise.all([
+    const [changes, recentCommits, customRes, bevyResp] = await Promise.all([
       getChangesSummary(ctx, cache),
+      getRecentGitCommits(ctx.gameDir, 15, lastSeenAt, {
+        assetsDir: ctx.config.assetsDir,
+        dataDir: ctx.config.dataDir,
+        stagingDir: ctx.config.stagingDir,
+        assetsIgnore: ctx.config.assetsIgnore,
+      }),
       listCustomTabs(ctx),
       shouldProbeBevy
         ? callBevyRemote(ctx, 'mise/get_snapshot').catch(
@@ -545,6 +564,30 @@ export class InProcessSidecarBackend implements McpBackend {
           )
         : Promise.resolve<BrpProxyResponse>({ connected: false, url: '' }),
     ]);
+    const activity = activityStore.list(ctx.gameDir, 40);
+    const sinceCheckIn = buildSinceCheckInSummary(
+      ctx,
+      cache,
+      changes,
+      recentCommits,
+      lastSeenAt,
+      activity
+    );
+    const customTabDataFiles = Array.from(
+      new Set(
+        (customRes.tabs || []).flatMap((t) => [
+          ...(t.mcp?.dataFiles || []),
+          ...(t.inferredDataFiles || []),
+        ])
+      )
+    );
+    const studioDrift = detectStudioDrift(ctx, cache, {
+      sinceCheckIn,
+      recentCommits,
+      activity,
+      customTabDataFiles,
+      hasCustomTabs: customRes.tabs.length > 0,
+    });
 
     const proc = isActive ? this.h.getGameProc()?.getStatus() || null : null;
     const gameProcess = proc
@@ -566,6 +609,8 @@ export class InProcessSidecarBackend implements McpBackend {
       active: true,
       config: ctx.config,
       changes,
+      sinceCheckIn,
+      studioDrift,
       gameProcess,
       bevyOnline: isActive ? Boolean(bevyResp.connected && !bevyResp.error) : false,
       livePerf: isActive ? this.h.getLivePerfBuffer().getSummaryBrief() : null,
@@ -1005,8 +1050,9 @@ export class HttpProxyMcpBackend implements McpBackend {
           };
         }
         const config = cfgRes.data as StudioConfig;
-        const [changesRes, procRes, bevyRes, perfRes, customRes, ledgerRes] = await Promise.all([
+        const [changesRes, overviewRes, procRes, bevyRes, perfRes, customRes, ledgerRes] = await Promise.all([
           this.fetchSidecar<ChangesSummary>('/api/changes').catch(() => ({ online: false as const })),
+          this.fetchSidecar<{ sinceCheckIn?: SinceCheckInSummary; studioDrift?: StudioDriftReport }>('/api/overview').catch(() => ({ online: false as const })),
           this.fetchSidecar<GameProcessStatus>('/api/game/status').catch(() => ({ online: false as const })),
           this.fetchSidecar<BrpProxyResponse>('/api/bevy/status').catch(() => ({ online: false as const })),
           this.fetchSidecar<{ live: LivePerfBrief | null }>('/api/perf').catch(() => ({ online: false as const })),
@@ -1020,6 +1066,12 @@ export class HttpProxyMcpBackend implements McpBackend {
           active: true,
           config,
           changes: changesRes.online ? changesRes.data : null,
+          ...(overviewRes.online && overviewRes.data.sinceCheckIn
+            ? { sinceCheckIn: overviewRes.data.sinceCheckIn }
+            : {}),
+          ...(overviewRes.online && overviewRes.data.studioDrift
+            ? { studioDrift: overviewRes.data.studioDrift }
+            : {}),
           gameProcess: proc
             ? {
                 state: proc.state,
@@ -1048,13 +1100,41 @@ export class HttpProxyMcpBackend implements McpBackend {
     const ctx = this.getOfflineCtx();
     const ledger = readLedgerSync(ctx.ledgerPath);
     const cache: LedgerStateCache = { ledger, items: [], waveformCache: new Map() };
-    const [changes, customRes] = await Promise.all([getChangesSummary(ctx, cache), listCustomTabs(ctx)]);
+    const activityStore = new ProjectActivityStore();
+    const lastSeenAt = activityStore.getLastSeenAt(ctx.gameDir);
+    const [changes, recentCommits, customRes] = await Promise.all([
+      getChangesSummary(ctx, cache),
+      getRecentGitCommits(ctx.gameDir, 15, lastSeenAt, {
+        assetsDir: ctx.config.assetsDir,
+        dataDir: ctx.config.dataDir,
+        stagingDir: ctx.config.stagingDir,
+        assetsIgnore: ctx.config.assetsIgnore,
+      }),
+      listCustomTabs(ctx),
+    ]);
+    const sinceCheckIn = buildSinceCheckInSummary(ctx, cache, changes, recentCommits, lastSeenAt);
+    const customTabDataFiles = Array.from(
+      new Set(
+        (customRes.tabs || []).flatMap((t) => [
+          ...(t.mcp?.dataFiles || []),
+          ...(t.inferredDataFiles || []),
+        ])
+      )
+    );
+    const studioDrift = detectStudioDrift(ctx, cache, {
+      sinceCheckIn,
+      recentCommits,
+      customTabDataFiles,
+      hasCustomTabs: customRes.tabs.length > 0,
+    });
     return {
       mode: 'offline-disk',
       sidecarUrl: this.apiUrl,
       active: true,
       config: ctx.config,
       changes,
+      sinceCheckIn,
+      studioDrift,
       gameProcess: null,
       bevyOnline: false,
       livePerf: null,

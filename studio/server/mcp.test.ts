@@ -1302,3 +1302,77 @@ test('multi-project queue scoping: per-call gameDir, HTTP session pinning, and l
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('batchUpdateAssetStatus updates multiple assets atomically and mise_status emits studioDrift only when non-empty', async () => {
+  const { batchUpdateAssetStatus, defaultLedger } = await import('./ledger.ts');
+  const { scanAssetsNode } = await import('./nodeAssetScanner.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-drift-mcp-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'assets', 'audio'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'docs', 'captures'), { recursive: true });
+    fs.mkdirSync(path.join(dir, '.mise-maker'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'studio.config.json'),
+      JSON.stringify({
+        project: 'drift-mcp-test',
+        title: 'Drift MCP Test',
+        assetsDir: 'assets',
+        dataDir: 'data',
+        capturesDir: 'docs/captures',
+        ledgerPath: 'docs/review_ledger.json',
+        tabs: ['home', 'assets', 'tuning'],
+      }),
+      'utf-8'
+    );
+    fs.writeFileSync(path.join(dir, 'assets', 'audio', 'a.wav'), Buffer.from('RIFF....WAVE'));
+    fs.writeFileSync(path.join(dir, 'assets', 'audio', 'b.wav'), Buffer.from('RIFF....WAVE'));
+    const ctx = loadStudioContextForDir(dir);
+    const cache: LedgerStateCache = { ledger: defaultLedger(), items: [], waveformCache: new Map() };
+    const scanned = scanAssetsNode(ctx);
+    cache.ledger = scanned.ledger;
+    cache.items = scanned.items;
+
+    const batchRes = batchUpdateAssetStatus(ctx, cache, {
+      keys: ['assets/audio/a.wav', 'assets/audio/b.wav'],
+      status: 're-review',
+    });
+    assert.equal(batchRes.updatedKeys.length, 2);
+    assert.equal(batchRes.ledger.assets['assets/audio/a.wav'].status, 're-review');
+    assert.equal(batchRes.ledger.assets['assets/audio/b.wav'].status, 're-review');
+
+    // Validation rejects empty keys
+    assert.throws(
+      () => batchUpdateAssetStatus(ctx, cache, { keys: [], status: 're-review' }),
+      /non-empty keys/
+    );
+
+    const { server: mcp } = makeInProcessMcp(dir);
+    // Clean project: studioDrift omitted from compact mise_status
+    const cleanResp = (await mcp.handleMessage(
+      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'mise_status', arguments: {} } },
+      'http'
+    )) as { result: { content: Array<{ text: string }> } };
+    const cleanStatus = JSON.parse(cleanResp.result.content[0].text) as Record<string, unknown>;
+    assert.equal(cleanStatus.studioDrift, undefined);
+
+    // Introduce clipped range rule -> studioDrift appears in mise_status
+    fs.writeFileSync(
+      path.join(dir, '.mise-maker', 'data-fields.json'),
+      JSON.stringify({ version: 1, files: { 'weapons.json': { damage: { widget: 'range', min: 1, max: 50 } } } }),
+      'utf-8'
+    );
+    fs.writeFileSync(path.join(dir, 'data', 'weapons.json'), JSON.stringify({ damage: 95 }), 'utf-8');
+    const driftResp = (await mcp.handleMessage(
+      { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'mise_status', arguments: {} } },
+      'http'
+    )) as { result: { content: Array<{ text: string }> } };
+    const driftStatus = JSON.parse(driftResp.result.content[0].text) as {
+      studioDrift?: Array<{ kind: string; detail: string }>;
+    };
+    assert.ok(Array.isArray(driftStatus.studioDrift) && driftStatus.studioDrift.length > 0);
+    assert.equal(driftStatus.studioDrift![0].kind, 'data-field-range-clip');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

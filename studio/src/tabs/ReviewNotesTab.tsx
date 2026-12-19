@@ -1865,7 +1865,10 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                               {item.source === 'agent' ? 'Delivery summary: ' : 'Agent fix: '}
                             </strong>
                             {item.agentFix?.summary ||
-                              'File changed since last approval — ready for re-verification.'}
+                              (item.section === 'assets' &&
+                              !((ledgerApi.ledger.assets?.[item.key] as Record<string, unknown> | undefined)?.previous_notes as unknown[] | undefined)?.length
+                                ? 'New asset — ready for verification.'
+                                : 'File changed since last approval — ready for re-verification.')}
                             {item.agentFix?.verify_hint && (
                               <div
                                 data-testid={`review-verify-hint-${item.uid}`}

@@ -33,6 +33,7 @@ import {
   summarizeCaptureSessions,
 } from './captures.ts';
 import {
+  buildSinceCheckInSummary,
   classifyFileTarget,
   getChangesSummary,
   getRecentGitCommits,
@@ -40,6 +41,7 @@ import {
   resolveAddressedCommit,
   resolveGitCommitRef,
 } from './changes.ts';
+import { detectStudioDrift } from './studioDrift.ts';
 import { runAllowlistedCommand } from './commands.ts';
 import { MISE_MAKER_VERSION } from '../src/shared/capabilities.ts';
 import type { StudioDiagnosticsSnapshot } from '../src/shared/feedback.ts';
@@ -151,6 +153,7 @@ import {
 } from './assetReplace.ts';
 import type { ReplaceAssetPayload } from '../src/shared/types.ts';
 import {
+  batchUpdateAssetStatus,
   buildOpenReviewQueue,
   deleteCaptureAnnotation,
   deleteGeneralNote,
@@ -1670,6 +1673,40 @@ const server = http.createServer(async (req, res) => {
       const ledger = updateAssetVerdict(activeCtx, cache, body as Parameters<typeof updateAssetVerdict>[2]);
       return sendJson(res, 200, { ledger });
     }
+    if (method === 'POST' && pathname === '/api/ledger/assets/batch-status') {
+      const body = (await readJsonBody(req)) as { keys?: unknown; status?: unknown };
+      const out = batchUpdateAssetStatus(activeCtx, cache, {
+        keys: Array.isArray(body.keys) ? body.keys.filter((k): k is string => typeof k === 'string') : [],
+        status: String(body.status || '') as Parameters<typeof batchUpdateAssetStatus>[2]['status'],
+      });
+      broadcastLedgerUpdate('assets_changed', {
+        updatedCount: out.updatedKeys.length,
+        status: String(body.status || ''),
+      });
+      if (out.updatedKeys.length > 0) {
+        const verb =
+          body.status === 're-review'
+            ? 'Promoted'
+            : body.status === 'approved'
+              ? 'Approved'
+              : 'Updated';
+        const targetLabel =
+          body.status === 're-review'
+            ? ' to Ready to verify'
+            : body.status === 'approved'
+              ? ''
+              : ` (${String(body.status || '')})`;
+        activityStore.record(activeCtx.gameDir, {
+          kind: 'file_changed',
+          actor: { kind: 'human', name: 'Director' },
+          title: `${verb} ${out.updatedKeys.length} ${out.updatedKeys.length === 1 ? 'asset' : 'assets'}${targetLabel}`,
+          detail: out.updatedKeys.slice(0, 3).join(', ') + (out.updatedKeys.length > 3 ? ` +${out.updatedKeys.length - 3} more` : ''),
+          tabId: 'assets',
+          status: body.status === 're-review' ? 're-review' : 'ok',
+        });
+      }
+      return sendJson(res, 200, { ok: true, updatedKeys: out.updatedKeys, ledger: out.ledger });
+    }
     if (method === 'POST' && pathname === '/api/ledger/animation') {
       const body = await readJsonBody(req);
       const ledger = updateSectionVerdict(
@@ -2518,10 +2555,17 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' && pathname === '/api/overview') {
       await ensureFreshAssetsCache(activeCtx, cache);
       const lastSeenAt = activityStore.getLastSeenAt(activeCtx.gameDir);
-      const [changes, recentCommits] = await Promise.all([
+      const [changes, recentCommits, customTabsRes] = await Promise.all([
         getChangesSummary(activeCtx, cache),
-        getRecentGitCommits(activeCtx.gameDir, 25, lastSeenAt),
+        getRecentGitCommits(activeCtx.gameDir, 25, lastSeenAt, {
+          assetsDir: activeCtx.config.assetsDir,
+          dataDir: activeCtx.config.dataDir,
+          stagingDir: activeCtx.config.stagingDir,
+          assetsIgnore: activeCtx.config.assetsIgnore,
+        }),
+        listCustomTabs(activeCtx).catch(() => null),
       ]);
+      const activity = activityStore.list(activeCtx.gameDir, 40);
       const allCaptures = listRichCaptures(activeCtx, cache.ledger, { includeArchived: false });
       const latestCaptures = allCaptures.slice(0, 3).map((cap) => {
         const encoded = cap.rel
@@ -2540,10 +2584,33 @@ const server = http.createServer(async (req, res) => {
       const allDataFiles = listAllTuningFiles(activeCtx);
       const sceneFiles = allDataFiles.filter((f) => /^(scenes|levels|maps|boards)\//i.test(f.rel));
       const suggestedLabs = detectSuggestedLabs(activeCtx);
+      const sinceCheckIn = buildSinceCheckInSummary(
+        activeCtx,
+        cache,
+        changes,
+        recentCommits,
+        lastSeenAt,
+        activity
+      );
+      const customTabDataFiles = Array.from(
+        new Set(
+          (customTabsRes?.tabs || []).flatMap((t) => [
+            ...(t.mcp?.dataFiles || []),
+            ...(t.inferredDataFiles || []),
+          ])
+        )
+      );
+      const studioDrift = detectStudioDrift(activeCtx, cache, {
+        sinceCheckIn,
+        recentCommits,
+        activity,
+        customTabDataFiles,
+        hasCustomTabs: (customTabsRes?.tabs.length || 0) > 0,
+      });
       return sendJson(res, 200, {
         changes,
         recentCommits,
-        activity: activityStore.list(activeCtx.gameDir, 40),
+        activity,
         latestCaptures,
         counts: {
           assetsTotal: cache.items.length,
@@ -2555,6 +2622,8 @@ const server = http.createServer(async (req, res) => {
           captures: allCaptures.length,
         },
         suggestedLabs,
+        sinceCheckIn,
+        studioDrift,
         lastSeenAt,
         updatedAt: new Date().toISOString(),
       });

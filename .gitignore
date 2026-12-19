@@ -18,6 +18,7 @@ __pycache__/
 /package-lock.json
 studio/node_modules/
 studio/dist/
+/test-results/
 studio/test-results/
 studio/playwright-report/
 site/node_modules/

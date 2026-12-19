@@ -320,7 +320,12 @@ export async function collectProjectInfo(
 
   const [changes, recentCommits, customTabsRes] = await Promise.all([
     getChangesSummary(ctx, cache),
-    getRecentGitCommits(ctx.gameDir, 8),
+    getRecentGitCommits(ctx.gameDir, 8, null, {
+      assetsDir: ctx.config.assetsDir,
+      dataDir: ctx.config.dataDir,
+      stagingDir: ctx.config.stagingDir,
+      assetsIgnore: ctx.config.assetsIgnore,
+    }),
     listCustomTabs(ctx),
   ]);
 

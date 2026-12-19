@@ -213,14 +213,22 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   useHotkeys(globalHotkeys, !hotkeysOpen && !modalOpen);
 
   const handleNavigate = useCallback(
-    (tabId: string, targetKey?: string, opts?: { filter?: TabNavigationFilter }) => {
+    (
+      tabId: string,
+      targetKey?: string,
+      opts?: { filter?: TabNavigationFilter; paths?: string[] }
+    ) => {
       setActiveTabId(tabId);
       const cleanKey = targetKey?.trim() || '';
-      if (cleanKey || opts?.filter) {
+      const cleanPaths = Array.isArray(opts?.paths)
+        ? opts!.paths.map((p) => p.trim()).filter(Boolean)
+        : undefined;
+      if (cleanKey || opts?.filter || (cleanPaths && cleanPaths.length > 0)) {
         setNavigationTarget((prev) => ({
           tabId,
           key: cleanKey,
           ...(opts?.filter ? { filter: opts.filter } : {}),
+          ...(cleanPaths && cleanPaths.length > 0 ? { paths: cleanPaths } : {}),
           nonce: (prev?.nonce ?? 0) + 1,
         }));
       }

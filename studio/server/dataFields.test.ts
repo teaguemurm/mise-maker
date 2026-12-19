@@ -242,4 +242,44 @@ describe('smart data fields — sidecar resolution & example games', () => {
       'broken target node should not appear in valid $self options'
     );
   });
+
+  it('auto-expands drifted range bounds and unions unlisted static enum values', () => {
+    const fieldContext = {
+      fileRel: 'weapons.json',
+      hasConfig: true,
+      rules: {
+        'weapons[*].damage': { widget: 'range' as const, min: 1, max: 100 },
+        'weapons[*].archetype': { widget: 'enum' as const, options: ['rifle', 'shotgun'] },
+      },
+      resolvedOptions: {},
+      assets: [],
+    };
+    const siblings = [
+      { id: 'rail', damage: 132, archetype: 'sniper' },
+      { id: 'm79', damage: 108, archetype: 'launcher' },
+    ];
+
+    const dmgDesc = resolveFieldDescriptor({
+      keyName: 'damage',
+      path: ['weapons', 0, 'damage'],
+      value: 132,
+      fieldContext,
+      siblingRecords: siblings,
+    });
+    assert.equal(dmgDesc.widget, 'range');
+    assert.equal(dmgDesc.max, 132);
+    assert.match(dmgDesc.schemaDrift || '', /132/);
+
+    const archDesc = resolveFieldDescriptor({
+      keyName: 'archetype',
+      path: ['weapons', 0, 'archetype'],
+      value: 'sniper',
+      fieldContext,
+      siblingRecords: siblings,
+    });
+    assert.equal(archDesc.widget, 'enum');
+    assert.ok(archDesc.options.some((o) => o.value === 'sniper'));
+    assert.ok(archDesc.options.some((o) => o.value === 'launcher'));
+    assert.match(archDesc.schemaDrift || '', /2 unlisted/);
+  });
 });
