@@ -1376,3 +1376,93 @@ test('batchUpdateAssetStatus updates multiple assets atomically and mise_status 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('MCP review_get_queue and review_inspect_capture expose threaded replies[] across sections', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-mcp-replies-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'docs', 'captures', '2026-12-20_10-00'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'studio.config.json'),
+      JSON.stringify({ project: 'reply-mcp-test', dataFormat: 'json' }),
+      'utf-8'
+    );
+    const pngBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64'
+    );
+    const rel = '2026-12-20_10-00/shot.png';
+    fs.writeFileSync(path.join(dir, 'docs', 'captures', rel), pngBytes);
+    fs.writeFileSync(
+      path.join(dir, 'docs', 'review_ledger.json'),
+      JSON.stringify({
+        version: 1,
+        updated_at: '2026-12-20T10:00:00.000Z',
+        tool_feedback: '',
+        general_feedback: '',
+        general_notes: [],
+        assets: {},
+        animation_reviews: {},
+        level_pins: [],
+        level_entity_reviews: {},
+        level_general_feedback: {},
+        combat_reviews: {},
+        capture_reviews: {
+          [rel]: {
+            status: 'edit',
+            tags: [],
+            note: 'Too dark',
+            annotations: [],
+            replies: [{ id: 'rep_cap', author: 'human', text: 'Especially bottom-left corner', at: '2026-12-20T10:01:00.000Z' }],
+            updated_at: '2026-12-20T10:01:00.000Z',
+          },
+        },
+        data_reviews: {
+          'weapons.json::dagger': {
+            status: 'edit',
+            tags: [],
+            note: 'Lower cost',
+            replies: [{ id: 'rep_data', author: 'human', text: 'Try 120 gold', at: '2026-12-20T10:02:00.000Z' }],
+            updated_at: '2026-12-20T10:02:00.000Z',
+          },
+        },
+        design_reviews: {},
+        simulation_reviews: {},
+        narrative_reviews: {},
+        perf_reviews: {},
+        custom_reviews: {},
+      }),
+      'utf-8'
+    );
+
+    const { server: mcp } = makeInProcessMcp(dir);
+    const queueResp = (await mcp.handleMessage(
+      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'review_get_queue', arguments: {} } },
+      'http'
+    )) as { result: { content: Array<{ text: string }> } };
+    const queueJson = JSON.parse(queueResp.result.content[0].text) as {
+      sections: {
+        capture_reviews?: Array<{ replies?: Array<{ text: string }> }>;
+        data_reviews?: Record<string, { replies?: Array<{ text: string }> }>;
+      };
+    };
+    assert.equal(queueJson.sections.capture_reviews?.[0].replies?.[0].text, 'Especially bottom-left corner');
+    assert.equal(queueJson.sections.data_reviews?.['weapons.json::dagger'].replies?.[0].text, 'Try 120 gold');
+
+    const capResp = (await mcp.handleMessage(
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'review_inspect_capture', arguments: { rel, includeFullImage: false, includeCrops: false } },
+      },
+      'http'
+    )) as { result: { content: Array<{ text: string }> } };
+    const capJson = JSON.parse(capResp.result.content[0].text) as {
+      review: { replies?: Array<{ text: string }> };
+    };
+    assert.equal(capJson.review.replies?.[0].text, 'Especially bottom-left corner');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

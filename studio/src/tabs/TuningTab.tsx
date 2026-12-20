@@ -1642,6 +1642,24 @@ export const TuningTab: React.FC<StudioTabContext> = ({
       status={reviewEntry.status}
       tags={reviewEntry.tags}
       note={reviewEntry.note}
+      replies={reviewEntry.replies}
+      onDeleteReply={(rep) =>
+        void ledgerApi.deleteInboxItemReply(
+          {
+            uid: `data_reviews:${reviewKey}`,
+            bucket: reviewEntry.status === 're-review' ? 're-verify' : 'agent',
+            section: 'data_reviews',
+            tabId: 'tuning',
+            sectionLabel: 'Tuning & Data',
+            key: reviewKey,
+            title: reviewKey,
+            status: reviewEntry.status,
+            note: reviewEntry.note || '',
+            tags: reviewEntry.tags || [],
+          },
+          rep.id
+        )
+      }
       agentFix={reviewEntry.agent_fix}
       source={reviewEntry.source}
       onChange={(patch) => void ledgerApi.setDataVerdict({ key: reviewKey, ...patch })}

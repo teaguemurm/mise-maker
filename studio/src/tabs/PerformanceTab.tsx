@@ -2625,6 +2625,24 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
             status={selectedReview.status}
             tags={selectedReview.tags}
             note={selectedReview.note}
+            replies={selectedReview.replies}
+            onDeleteReply={(rep) =>
+              void ledgerApi.deleteInboxItemReply(
+                {
+                  uid: `perf_reviews:${selectedTarget.key}`,
+                  bucket: selectedReview.status === 're-review' ? 're-verify' : 'agent',
+                  section: 'perf_reviews',
+                  tabId: 'performance',
+                  sectionLabel: 'Performance',
+                  key: selectedTarget.key,
+                  title: selectedTarget.key,
+                  status: selectedReview.status,
+                  note: selectedReview.note || '',
+                  tags: selectedReview.tags || [],
+                },
+                rep.id
+              )
+            }
             agentFix={selectedReview.agent_fix}
             source={selectedReview.source}
             showTargetTier={false}

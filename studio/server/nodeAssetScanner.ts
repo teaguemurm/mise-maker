@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type {
+  AgentFixMetadata,
   AssetGitStatus,
   AssetItem,
   AssetModality,
@@ -14,6 +15,7 @@ import type {
   PreviousNote,
   ProvenanceEntry,
   ReviewLedger,
+  ReviewReply,
   ReviewStatus,
   StagingCandidate,
 } from '../src/shared/types.ts';
@@ -686,7 +688,11 @@ export function scanAssetsNode(
       prevRaw?.agent_fix && typeof prevRaw.agent_fix === 'object' ? prevRaw.agent_fix : undefined;
     const previousAgentFixes =
       Array.isArray(prevRaw?.previous_agent_fixes) && prevRaw.previous_agent_fixes.length > 0
-        ? prevRaw.previous_agent_fixes
+        ? (prevRaw.previous_agent_fixes as AgentFixMetadata[])
+        : undefined;
+    const replies =
+      Array.isArray(prevRaw?.replies) && prevRaw.replies.length > 0
+        ? (prevRaw.replies as ReviewReply[])
         : undefined;
     let updatedAt = typeof prevRaw?.updated_at === 'string' ? prevRaw.updated_at : now;
 
@@ -727,6 +733,7 @@ export function scanAssetsNode(
       previous_notes: previousNotes,
       ...(agentFix ? { agent_fix: agentFix } : {}),
       ...(previousAgentFixes ? { previous_agent_fixes: previousAgentFixes } : {}),
+      ...(replies ? { replies } : {}),
       ...(proposal ? { proposal } : {}),
       updated_at: updatedAt,
     };
@@ -755,6 +762,8 @@ export function scanAssetsNode(
       ref_count: 0,
       refs: [],
       warnings: [],
+      ...(previousAgentFixes ? { previous_agent_fixes: previousAgentFixes } : {}),
+      ...(replies ? { replies } : {}),
       raw_rel: null,
       meta,
       ...(proposal ? { proposal } : {}),
@@ -791,6 +800,14 @@ export function scanAssetsNode(
     const previousNotes: PreviousNote[] = Array.isArray(prevRaw?.previous_notes)
       ? ([...(prevRaw.previous_notes as PreviousNote[])])
       : [];
+    const previousAgentFixes =
+      Array.isArray(prevRaw?.previous_agent_fixes) && prevRaw.previous_agent_fixes.length > 0
+        ? (prevRaw.previous_agent_fixes as AgentFixMetadata[])
+        : undefined;
+    const replies =
+      Array.isArray(prevRaw?.replies) && prevRaw.replies.length > 0
+        ? (prevRaw.replies as ReviewReply[])
+        : undefined;
     const updatedAt = typeof prevRaw?.updated_at === 'string' ? prevRaw.updated_at : now;
 
     let mtimeMs = Date.parse(proposal.proposed_at || '') || Date.parse(updatedAt) || 0;
@@ -824,6 +841,8 @@ export function scanAssetsNode(
       ref_count: 0,
       refs: [],
       warnings: [],
+      ...(previousAgentFixes ? { previous_agent_fixes: previousAgentFixes } : {}),
+      ...(replies ? { replies } : {}),
       raw_rel: null,
       meta: { ...(candidates[0].meta || {}) },
       proposal,

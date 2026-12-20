@@ -83,6 +83,16 @@ export interface AssetItem {
   proposal?: AssetProposal | null;
   /** True when an agent proposed options for a canonical path that does not yet exist in assets/. */
   is_new_proposal?: boolean;
+  previous_agent_fixes?: AgentFixMetadata[];
+  replies?: ReviewReply[];
+}
+
+export interface ReviewReply {
+  id: string;
+  author: 'human' | 'agent';
+  text: string;
+  at: string;
+  commit?: FeedbackCommitRef;
 }
 
 export interface FeedbackCommitRef {
@@ -109,6 +119,7 @@ export interface SimpleReviewEntry {
   updated_at: string;
   agent_fix?: AgentFixMetadata;
   previous_agent_fixes?: AgentFixMetadata[];
+  replies?: ReviewReply[];
 }
 
 export interface LevelPin {
@@ -125,6 +136,7 @@ export interface LevelPin {
   updated_at: string;
   agent_fix?: AgentFixMetadata;
   previous_agent_fixes?: AgentFixMetadata[];
+  replies?: ReviewReply[];
 }
 
 export interface LiveSceneTransformPayload {
@@ -230,6 +242,7 @@ export interface CaptureAnnotation {
   updated_at: string;
   agent_fix?: AgentFixMetadata;
   previous_agent_fixes?: AgentFixMetadata[];
+  replies?: ReviewReply[];
 }
 
 export interface CaptureReviewEntry {
@@ -240,6 +253,7 @@ export interface CaptureReviewEntry {
   updated_at: string;
   agent_fix?: AgentFixMetadata;
   previous_agent_fixes?: AgentFixMetadata[];
+  replies?: ReviewReply[];
 }
 
 export interface CaptureGalleryItem {
@@ -303,13 +317,7 @@ export interface QueuePreferences {
   playtest_after_fixes?: boolean;
 }
 
-export interface GeneralFeedbackReply {
-  id: string;
-  author: 'human' | 'agent';
-  text: string;
-  at: string;
-  commit?: FeedbackCommitRef;
-}
+export type GeneralFeedbackReply = ReviewReply;
 
 export interface GeneralFeedbackNote {
   id: string;
@@ -1815,6 +1823,178 @@ export interface SuggestedLabHint {
   reason: string;
 }
 
+export type DecisionProviderId = 'none' | 'gemini';
+export type DecisionTriageMode = 'off' | 'manual' | 'auto';
+export type DecisionModelId = 'gemini-decision-2' | 'gemini-decision-1';
+
+export interface DecisionTriageThresholds {
+  spotlight: number;
+  fold: number;
+  scopeWarn: number;
+  matchNote: number;
+}
+
+export interface DecisionSettingsPublic {
+  provider: DecisionProviderId;
+  model: DecisionModelId;
+  mode: DecisionTriageMode;
+  thresholds: DecisionTriageThresholds;
+  apiKeySource: 'env' | 'local' | 'none';
+  apiKeyMasked?: string;
+  settingsPath: string;
+}
+
+export type DecisionBaselineReason =
+  | 'queue_cleared'
+  | 'manual_checkin'
+  | 'initial'
+  | 'fallback_window';
+
+export interface DecisionBaselineDeltaFile {
+  path: string;
+  status: 'added' | 'modified' | 'deleted';
+  bucket: string;
+  tabId?: string;
+  targetKey?: string;
+  sizeBytes?: number;
+  mtimeMs?: number;
+}
+
+export interface DecisionBaselineDeltaGroup {
+  id: string;
+  key: string;
+  label: string;
+  tabId?: string;
+  files: DecisionBaselineDeltaFile[];
+  added: number;
+  modified: number;
+  deleted: number;
+}
+
+export interface DecisionBaselineSummary {
+  hasBaseline: boolean;
+  capturedAt: string | null;
+  reason: DecisionBaselineReason;
+  headSha?: string | null;
+  totalChangedFiles: number;
+  groups: DecisionBaselineDeltaGroup[];
+  gitAvailable: boolean;
+}
+
+export interface DecisionNoulAnswer {
+  type: 'noul';
+  noul: number;
+  confidence: number;
+}
+
+export interface DecisionChoiceAnswer {
+  type: 'choice';
+  choice: string;
+  probabilities: Record<string, number>;
+  confidence: number;
+}
+
+export interface DecisionScoreAnswer {
+  type: 'score';
+  score: number;
+  legend: Record<string, string>;
+  probabilities: Record<string, number>;
+  confidence: number;
+}
+
+export type DecisionAnswer =
+  | DecisionNoulAnswer
+  | DecisionChoiceAnswer
+  | DecisionScoreAnswer;
+
+export interface DecisionGroupVerdict {
+  groupId: string;
+  key: string;
+  label: string;
+  tabId?: string;
+  display: 'spotlight' | 'standard' | 'fold_plumbing';
+  confidence: number;
+  probabilities: Record<string, number>;
+  fileCount: number;
+}
+
+export interface DecisionCommitVerdict {
+  sha: string;
+  shortSha: string;
+  subject: string;
+  display: 'spotlight' | 'standard' | 'fold_plumbing';
+  confidence: number;
+  probabilities: Record<string, number>;
+  matchesOpenProb?: number;
+}
+
+export interface DecisionNoteMatch {
+  sourceKind: 'group' | 'commit';
+  sourceId: string;
+  sourceLabel: string;
+  itemUid: string;
+  section: string;
+  key: string;
+  title: string;
+  tabId: string;
+  matchProb: number;
+  confidence: number;
+}
+
+export interface DecisionTriageResult {
+  fingerprint: string;
+  evaluatedAt: string;
+  model: string;
+  rubricVersion: string;
+  baselineCapturedAt: string | null;
+  baselineReason: DecisionBaselineReason;
+  scope: {
+    score: number;
+    level: 0 | 1 | 2 | 3;
+    label: 'Tiny' | 'Focused slice' | 'Multi-system batch' | 'Sweeping overhaul';
+    confidence: number;
+    probabilities: Record<string, number>;
+  };
+  signals: {
+    playerVisible: { prob: number; triggered: boolean };
+    needsPlaytestCapture: { prob: number; triggered: boolean };
+    needsStudioSync: { prob: number; triggered: boolean };
+  };
+  primaryFocus: {
+    key: string;
+    label: string;
+    tabId?: string;
+    confidence: number;
+    probabilities: Record<string, number>;
+  };
+  groupVerdicts: DecisionGroupVerdict[];
+  commitVerdicts: DecisionCommitVerdict[];
+  noteMatches: DecisionNoteMatch[];
+  rawAnswers: Record<string, DecisionAnswer>;
+  usage: {
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+    estimatedUsd: number;
+  };
+  latencyMs: number;
+  fromCache?: boolean;
+}
+
+export interface DecisionTriageOverviewState {
+  mode: DecisionTriageMode;
+  provider: DecisionProviderId;
+  model: DecisionModelId;
+  apiKeyConfigured: boolean;
+  apiKeySource: 'env' | 'local' | 'none';
+  running: boolean;
+  stale: boolean;
+  currentFingerprint: string;
+  baseline: DecisionBaselineSummary;
+  result: DecisionTriageResult | null;
+  error: string | null;
+}
+
 export interface ProjectOverviewPayload {
   changes: ChangesSummary;
   recentCommits: OverviewCommitSummary[];
@@ -1832,6 +2012,7 @@ export interface ProjectOverviewPayload {
   suggestedLabs: SuggestedLabHint[];
   sinceCheckIn: SinceCheckInSummary;
   studioDrift: StudioDriftReport;
+  decisionTriage?: DecisionTriageOverviewState;
   lastSeenAt: string | null;
   updatedAt: string;
 }

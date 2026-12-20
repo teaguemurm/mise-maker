@@ -2593,6 +2593,24 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
       availableGroups={availableGroups}
       onGroupChange={(group) => void ledgerApi.setAssetVerdict({ key: selected.key, group })}
       previousNotes={selected.previous_notes}
+      replies={selected.replies}
+      onDeleteReply={(rep) =>
+        void ledgerApi.deleteInboxItemReply(
+          {
+            uid: `assets:${selected.key}`,
+            bucket: selected.status === 're-review' ? 're-verify' : 'agent',
+            section: 'assets',
+            tabId: 'assets',
+            sectionLabel: 'Assets',
+            key: selected.key,
+            title: selected.rel || selected.key,
+            status: selected.status,
+            note: selected.note || '',
+            tags: selected.tags || [],
+          },
+          rep.id
+        )
+      }
       agentFix={(ledgerApi.ledger.assets?.[selected.key]?.agent_fix as import('../shared/types.ts').AgentFixMetadata | undefined)}
       hideAgentFixBanner={Boolean(selectedCandidates)}
       topSlot={proposalPanel}

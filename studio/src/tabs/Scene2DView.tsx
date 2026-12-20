@@ -2701,6 +2701,24 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
             status={rev.status}
             tags={rev.tags}
             note={rev.note}
+            replies={rev.replies}
+            onDeleteReply={(rep) =>
+              void ledgerApi.deleteInboxItemReply(
+                {
+                  uid: `level_entity_reviews:${revKey}`,
+                  bucket: rev.status === 're-review' ? 're-verify' : 'agent',
+                  section: 'level_entity_reviews',
+                  tabId: 'levels',
+                  sectionLabel: 'World & Scene',
+                  key: revKey,
+                  title: revKey,
+                  status: rev.status,
+                  note: rev.note || '',
+                  tags: rev.tags || [],
+                },
+                rep.id
+              )
+            }
             agentFix={rev.agent_fix}
             source={rev.source}
             onChange={(patch) => void ledgerApi.setLevelEntityVerdict({ key: revKey, ...patch })}

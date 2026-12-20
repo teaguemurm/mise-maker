@@ -1,4 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ReviewInlineReplyComposer,
+  ReviewReplyThread,
+} from '../design/ReviewReplyComponents.tsx';
 import { useHotkeys } from '../design/useHotkeys.ts';
 import { useProjectOverview } from '../design/useProjectOverview.ts';
 import { copyToClipboard } from '../shared/clipboard.ts';
@@ -14,6 +18,7 @@ import type {
   FeedbackCommitRef,
   GeneralFeedbackNote,
   OverviewCommitSummary,
+  ReviewReply,
 } from '../shared/types.ts';
 import type { StudioTabContext } from './registry.ts';
 
@@ -196,8 +201,9 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
   const [newNoteCategory, setNewNoteCategory] = useState<string>(GENERAL_NOTE_CATEGORIES[0]);
   const [newNoteDraft, setNewNoteDraft] = useState('');
   const [addingNote, setAddingNote] = useState(false);
-  const [replyingNoteId, setReplyingNoteId] = useState<string | null>(null);
+  const [replyingUid, setReplyingUid] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState('');
+  const [deletingReplyId, setDeletingReplyId] = useState<string | null>(null);
   const [linkingCommitNoteId, setLinkingCommitNoteId] = useState<string | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [highlightedNoteId, setHighlightedNoteId] = useState<string | null>(null);
@@ -290,10 +296,15 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
     setActiveQueueTab(tab);
   };
 
-  // Focus a specific note card when deep-linked from Home / Activity / Mini Queue
+  // Focus a specific note card or sub-tab when deep-linked from Home / Activity / Mini Queue
   useEffect(() => {
     if (!navigationTarget || navigationTarget.tabId !== 'review' || !navigationTarget.key) return;
     const targetId = navigationTarget.key;
+    if (targetId === 'agent' || targetId === 'reverify') {
+      initialTabResolvedRef.current = true;
+      setActiveQueueTab(targetId);
+      return;
+    }
     const targetNote = allGeneralNotes.find((n) => n.id === targetId);
     if (targetNote?.status === 'approved') {
       setArchiveOpen(true);
@@ -487,6 +498,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
             note: snap.note,
             agent_fix: snap.agent_fix ?? null,
             previous_agent_fixes: snap.previous_agent_fixes || [],
+            replies: snap.replies || [],
           },
         });
     }
@@ -504,6 +516,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
             category: snap.category,
             agent_fix: snap.agent_fix ?? null,
             previous_agent_fixes: snap.previous_agent_fixes || [],
+            replies: snap.replies || [],
           },
         });
     }
@@ -542,6 +555,10 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
     setBusyId(item.uid);
     try {
       await ledgerApi.reopenInboxItem(item);
+      if (replyingUid === item.uid || (item.generalNote && replyingUid === item.generalNote.id)) {
+        setReplyingUid(null);
+        setReplyDraft('');
+      }
       if (restoreFn) {
         setUndoEntry({
           label: 'Sent back to Open for agent — previous agent reply preserved',
@@ -551,6 +568,109 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
       await refreshOverview();
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const resolvedToInboxItem = (item: ResolvedReviewItem, keyOverride?: string): InboxItem => ({
+    uid: item.uid,
+    bucket: 'agent',
+    section: item.section,
+    tabId: item.tabId,
+    sectionLabel: item.sectionLabel,
+    key: keyOverride ?? (item.section === 'capture_annotation' ? item.captureRel || item.key : item.key),
+    title: item.title,
+    status: item.section === 'general_notes' ? 'approved' : 'resolved',
+    note: item.note,
+    tags: [],
+    captureRel: keyOverride ?? item.captureRel,
+    annotation: item.annotation,
+    generalNote: item.generalNote,
+    pin: item.pin,
+    customTabId: item.customTabId,
+  });
+
+  const handleSubmitItemReply = async (item: InboxItem, reopen: boolean) => {
+    const text = replyDraft.trim();
+    if (!text) return;
+    setBusyId(item.uid);
+    try {
+      const res = await ledgerApi.replyToInboxItem(item, text, { reopen });
+      if (!res) return;
+      setUndoEntry({
+        label: reopen
+          ? 'Replied & sent back to Agent Review'
+          : 'Added follow-up comment',
+        restore: async () => {
+          await ledgerApi.deleteInboxItemReply(item, res.reply.id, {
+            restoreReReview: reopen,
+            previousStatus: res.previousStatus,
+          });
+          await refreshOverview();
+        },
+      });
+      setReplyingUid(null);
+      setReplyDraft('');
+      await refreshOverview();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSubmitResolvedReply = async (item: ResolvedReviewItem) => {
+    const text = replyDraft.trim();
+    if (!text) return;
+    setBusyId(item.uid);
+    try {
+      let targetKey = item.section === 'capture_annotation' ? item.captureRel || item.key : item.key;
+      const wasArchived = Boolean(item.archivedCapture);
+      if (wasArchived && (item.section === 'capture_reviews' || item.section === 'capture_annotation')) {
+        const restoredRel = await ledgerApi.archiveCapture(targetKey, false);
+        if (restoredRel) targetKey = restoredRel;
+      }
+      const asInbox = resolvedToInboxItem(item, targetKey);
+      const res = await ledgerApi.replyToInboxItem(asInbox, text, { reopen: true });
+      if (!res) return;
+      setUndoEntry({
+        label: 'Added follow-up reply and re-opened into Agent Review',
+        restore: async () => {
+          await ledgerApi.deleteInboxItemReply(asInbox, res.reply.id, {
+            restoreReReview: true,
+            previousStatus: res.previousStatus,
+          });
+          if (wasArchived && !targetKey.startsWith('_archive/')) {
+            await ledgerApi.archiveCapture(targetKey, true);
+          }
+          await refreshOverview();
+        },
+      });
+      setReplyingUid(null);
+      setReplyDraft('');
+      await refreshOverview();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteInboxReply = async (item: InboxItem, reply: ReviewReply) => {
+    setDeletingReplyId(reply.id);
+    try {
+      const removed = await ledgerApi.deleteInboxItemReply(item, reply.id);
+      if (!removed) return;
+      setUndoEntry({
+        label: 'Deleted comment',
+        restore: async () => {
+          await ledgerApi.replyToInboxItem(item, removed.text, {
+            reopen: false,
+            replyId: removed.id,
+            at: removed.at,
+            author: removed.author,
+          });
+          await refreshOverview();
+        },
+      });
+      await refreshOverview();
+    } finally {
+      setDeletingReplyId(null);
     }
   };
 
@@ -734,7 +854,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
           await refreshOverview();
         },
       });
-      setReplyingNoteId(null);
+      setReplyingUid(null);
       setReplyDraft('');
       await refreshOverview();
     } finally {
@@ -990,134 +1110,61 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
     );
   };
 
-  const renderNoteHistoryBlocks = (note: GeneralFeedbackNote) => (
-    <>
-      {note.previous_agent_fixes && note.previous_agent_fixes.length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {note.previous_agent_fixes.map((fx, idx) => (
-            <div
-              key={`${fx.addressed_at}-${idx}`}
-              data-testid={`review-note-prev-fix-${note.id}-${idx}`}
-              style={{
-                padding: '7px 10px',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--bg-input)',
-                border: '1px solid var(--border-subtle)',
-                borderLeft: '2px solid var(--accent-cyan-border)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 5,
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>
-                  {note.status === 'approved' ? 'Agent implementation' : 'Previous agent reply'}
-                </span>
-                <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                  {fx.commit ? `${fx.commit.shortSha} · ` : ''}
-                  {formatRelativeTime(fx.addressed_at)}
-                </span>
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                {fx.summary}
-              </div>
-              {fx.verify_hint && (
-                <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)', lineHeight: 1.4 }}>
-                  <strong style={{ color: 'var(--text-secondary)', fontSize: 11 }}>Verify: </strong>
-                  {fx.verify_hint}
-                </div>
-              )}
-              {fx.verification_capture && renderCaptureThumb(fx.verification_capture, 164, 92)}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {note.replies && note.replies.length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {note.replies.map((rep) => (
-            <div
-              key={rep.id}
-              style={{
-                padding: '7px 10px',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--bg-panel)',
-                border: '1px solid var(--border-subtle)',
-                borderLeft: '2px solid var(--accent-border)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 3,
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--accent-text)' }}>
-                  Follow-up note
-                </span>
-                <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                  {formatRelativeTime(rep.at)}
-                </span>
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                {rep.text}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </>
-  );
-
-  const renderInlineReplyBox = (note: GeneralFeedbackNote, busy: boolean, mode: 'open' | 're-review' | 'approved') => {
-    if (replyingNoteId !== note.id) return null;
-    const submitLabel = mode === 'open' ? 'Add follow-up' : 'Reply & Re-open';
-    const placeholder =
-      mode === 'open'
-        ? 'Add follow-up context for the agent…'
-        : 'Write a follow-up note (moves this item back to Open for the agent)…';
+  const renderNoteHistoryBlocks = (note: GeneralFeedbackNote, inboxItem?: InboxItem) => {
+    const targetItem: InboxItem = inboxItem || {
+      uid: `general_notes:${note.id}`,
+      bucket: note.status === 're-review' ? 're-verify' : 'agent',
+      section: 'general_notes',
+      tabId: note.scope === 'level' ? 'levels' : 'general',
+      sectionLabel: note.source === 'agent' ? 'Agent Delivery' : 'General Feedback',
+      key: note.id,
+      title: note.note,
+      status: note.status,
+      note: note.note,
+      tags: [],
+      generalNote: note,
+    };
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <textarea
-          rows={2}
-          autoFocus
-          data-testid={`review-note-reply-input-${note.id}`}
-          value={replyDraft}
-          onChange={(e) => setReplyDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-              e.preventDefault();
-              void handleSubmitNoteReply(note);
-            } else if (e.key === 'Escape') {
-              setReplyingNoteId(null);
-              setReplyDraft('');
-            }
-          }}
-          placeholder={placeholder}
-          style={{ width: '100%', fontSize: 12, resize: 'vertical' }}
-        />
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
-          <button
-            type="button"
-            className="ghost"
-            onClick={() => {
-              setReplyingNoteId(null);
-              setReplyDraft('');
-            }}
-            style={{ fontSize: 11.5, padding: '3px 8px' }}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="primary"
-            data-testid={`review-note-reply-submit-${note.id}`}
-            disabled={!replyDraft.trim() || busy}
-            onClick={() => void handleSubmitNoteReply(note)}
-            style={{ fontSize: 11.5, padding: '3px 9px' }}
-          >
-            {submitLabel}
-          </button>
-        </div>
-      </div>
+      <ReviewReplyThread
+        previousAgentFixes={note.previous_agent_fixes}
+        replies={note.replies}
+        approvedMode={note.status === 'approved'}
+        deletingReplyId={deletingReplyId}
+        itemIdForTestId={note.id}
+        renderCaptureThumb={(rel) => renderCaptureThumb(rel, 164, 92)}
+        onDeleteReply={(rep) => void handleDeleteInboxReply(targetItem, rep)}
+      />
+    );
+  };
+
+  const renderInlineReplyBox = (
+    note: GeneralFeedbackNote,
+    busy: boolean,
+    mode: 'open' | 're-review' | 'approved',
+    inboxItem?: InboxItem
+  ) => {
+    if (replyingUid !== note.id) return null;
+    const composerMode = mode === 'open' ? 'agent' : mode === 'approved' ? 'resolved' : 'reverify';
+    return (
+      <ReviewInlineReplyComposer
+        mode={composerMode}
+        value={replyDraft}
+        onChange={setReplyDraft}
+        busy={busy}
+        inputTestId={`review-note-reply-input-${note.id}`}
+        submitTestId={`review-note-reply-submit-${note.id}`}
+        bareSendBackTestId={`review-note-sendback-bare-${note.id}`}
+        onSubmit={() => void handleSubmitNoteReply(note)}
+        onCancel={() => {
+          setReplyingUid(null);
+          setReplyDraft('');
+        }}
+        onSendBackWithoutNote={
+          composerMode === 'reverify' && inboxItem
+            ? () => void handleReopenInbox(inboxItem)
+            : undefined
+        }
+      />
     );
   };
 
@@ -1673,8 +1720,8 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                             {verifyRel && renderCaptureThumb(verifyRel, 188, 108)}
                           </div>
 
-                          {renderNoteHistoryBlocks(gnote)}
-                          {renderInlineReplyBox(gnote, busy, 're-review')}
+                          {renderNoteHistoryBlocks(gnote, item)}
+                          {renderInlineReplyBox(gnote, busy, 're-review', item)}
 
                           {/* Actions */}
                           <div className="review-card-actions" style={{ justifyContent: 'space-between' }}>
@@ -1689,21 +1736,6 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                   style={{ fontSize: 11.5, padding: '4px 8px' }}
                                 >
                                   Inspect in World &amp; Scene →
-                                </button>
-                              )}
-                              {replyingNoteId !== gnote.id && (
-                                <button
-                                  type="button"
-                                  className="ghost"
-                                  data-testid={`review-note-reply-btn-${gnote.id}`}
-                                  disabled={busy}
-                                  onClick={() => {
-                                    setReplyingNoteId(gnote.id);
-                                    setReplyDraft('');
-                                  }}
-                                  style={{ fontSize: 11.5, padding: '4px 8px', color: 'var(--accent-text)' }}
-                                >
-                                  Reply &amp; iterate
                                 </button>
                               )}
                             </div>
@@ -1741,15 +1773,21 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                   >
                                     Remove
                                   </button>
-                                  <button
-                                    type="button"
-                                    className="ghost"
-                                    disabled={busy}
-                                    onClick={() => void handleReopenInbox(item)}
-                                    style={{ fontSize: 11.5, padding: '4px 9px', color: 'var(--accent-text)' }}
-                                  >
-                                    Send back
-                                  </button>
+                                  {replyingUid !== gnote.id && (
+                                    <button
+                                      type="button"
+                                      className="ghost"
+                                      data-testid={`review-note-reply-btn-${gnote.id}`}
+                                      disabled={busy}
+                                      onClick={() => {
+                                        setReplyingUid(gnote.id);
+                                        setReplyDraft('');
+                                      }}
+                                      style={{ fontSize: 11.5, padding: '4px 9px', color: 'var(--accent-text)' }}
+                                    >
+                                      Reply
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     className="btn-approve"
@@ -1933,6 +1971,32 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                         })()}
                       </div>
 
+                      <ReviewReplyThread
+                        previousAgentFixes={item.previousAgentFixes}
+                        replies={item.replies}
+                        deletingReplyId={deletingReplyId}
+                        renderCaptureThumb={(rel) => renderCaptureThumb(rel, 164, 92)}
+                        onDeleteReply={(rep) => void handleDeleteInboxReply(item, rep)}
+                      />
+
+                      {replyingUid === item.uid && (
+                        <ReviewInlineReplyComposer
+                          mode="reverify"
+                          value={replyDraft}
+                          onChange={setReplyDraft}
+                          busy={busy}
+                          inputTestId={`review-item-reply-input-${item.uid}`}
+                          submitTestId={`review-item-reply-submit-${item.uid}`}
+                          bareSendBackTestId={`review-item-sendback-bare-${item.uid}`}
+                          onSubmit={() => void handleSubmitItemReply(item, true)}
+                          onCancel={() => {
+                            setReplyingUid(null);
+                            setReplyDraft('');
+                          }}
+                          onSendBackWithoutNote={() => void handleReopenInbox(item)}
+                        />
+                      )}
+
                       {/* Actions */}
                       <div className="review-card-actions" style={{ justifyContent: 'space-between' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -1950,15 +2014,21 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                         </div>
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <button
-                            type="button"
-                            className="ghost"
-                            disabled={busy}
-                            onClick={() => void handleReopenInbox(item)}
-                            style={{ fontSize: 11.5, padding: '4px 9px', color: 'var(--accent-text)' }}
-                          >
-                            Send back
-                          </button>
+                          {replyingUid !== item.uid && (
+                            <button
+                              type="button"
+                              className="ghost"
+                              data-testid={`review-item-reply-btn-${item.uid}`}
+                              disabled={busy}
+                              onClick={() => {
+                                setReplyingUid(item.uid);
+                                setReplyDraft('');
+                              }}
+                              style={{ fontSize: 11.5, padding: '4px 9px', color: 'var(--accent-text)' }}
+                            >
+                              Reply
+                            </button>
+                          )}
                           {isCapture ? (
                             <>
                               <button
@@ -2216,8 +2286,8 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                   {gnote.note}
                                 </div>
 
-                                {renderNoteHistoryBlocks(gnote)}
-                                {renderInlineReplyBox(gnote, busy, 'open')}
+                                {renderNoteHistoryBlocks(gnote, item)}
+                                {renderInlineReplyBox(gnote, busy, 'open', item)}
 
                                 <div className="review-card-actions">
                                   {confirmingRemove ? (
@@ -2243,19 +2313,19 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                     </>
                                   ) : (
                                     <>
-                                      {replyingNoteId !== gnote.id && (
+                                      {replyingUid !== gnote.id && (
                                         <button
                                           type="button"
                                           className="ghost"
                                           data-testid={`review-note-reply-btn-${gnote.id}`}
                                           disabled={busy}
                                           onClick={() => {
-                                            setReplyingNoteId(gnote.id);
+                                            setReplyingUid(gnote.id);
                                             setReplyDraft('');
                                           }}
                                           style={{ fontSize: 11.5, padding: '3px 8px', color: 'var(--accent-text)' }}
                                         >
-                                          Reply
+                                          Comment{gnote.replies?.length ? ` (${gnote.replies.length})` : ''}
                                         </button>
                                       )}
                                       <button
@@ -2363,6 +2433,30 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                 })}
                             </div>
 
+                            <ReviewReplyThread
+                              previousAgentFixes={item.previousAgentFixes}
+                              replies={item.replies}
+                              deletingReplyId={deletingReplyId}
+                              renderCaptureThumb={(rel) => renderCaptureThumb(rel, 164, 92)}
+                              onDeleteReply={(rep) => void handleDeleteInboxReply(item, rep)}
+                            />
+
+                            {replyingUid === item.uid && (
+                              <ReviewInlineReplyComposer
+                                mode="agent"
+                                value={replyDraft}
+                                onChange={setReplyDraft}
+                                busy={busy}
+                                inputTestId={`review-item-reply-input-${item.uid}`}
+                                submitTestId={`review-item-reply-submit-${item.uid}`}
+                                onSubmit={() => void handleSubmitItemReply(item, false)}
+                                onCancel={() => {
+                                  setReplyingUid(null);
+                                  setReplyDraft('');
+                                }}
+                              />
+                            )}
+
                             <div className="review-card-actions">
                               {confirmingRemove ? (
                                 <>
@@ -2387,6 +2481,21 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                 </>
                               ) : (
                                 <>
+                                  {replyingUid !== item.uid && (
+                                    <button
+                                      type="button"
+                                      className="ghost"
+                                      data-testid={`review-item-reply-btn-${item.uid}`}
+                                      disabled={busy}
+                                      onClick={() => {
+                                        setReplyingUid(item.uid);
+                                        setReplyDraft('');
+                                      }}
+                                      style={{ fontSize: 11.5, padding: '3px 8px', color: 'var(--accent-text)' }}
+                                    >
+                                      Comment{item.replies?.length ? ` (${item.replies.length})` : ''}
+                                    </button>
+                                  )}
                                   {item.tabId && item.tabId !== 'general' && (
                                     <button
                                       type="button"
@@ -2682,14 +2791,14 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                     >
                                       Re-open
                                     </button>
-                                    {replyingNoteId !== note.id && (
+                                    {replyingUid !== note.id && (
                                       <button
                                         type="button"
                                         className="ghost"
                                         data-testid={`review-note-reply-btn-${note.id}`}
                                         disabled={busy}
                                         onClick={() => {
-                                          setReplyingNoteId(note.id);
+                                          setReplyingUid(note.id);
                                           setReplyDraft('');
                                         }}
                                         style={{ fontSize: 11.5, padding: '3px 8px', color: 'var(--accent-text)' }}
@@ -2841,6 +2950,30 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                               )}
                             </div>
 
+                            <ReviewReplyThread
+                              replies={item.replies}
+                              showPreviousFixes={false}
+                              approvedMode
+                              deletingReplyId={deletingReplyId}
+                              onDeleteReply={(rep) => void handleDeleteInboxReply(resolvedToInboxItem(item), rep)}
+                            />
+
+                            {replyingUid === item.uid && (
+                              <ReviewInlineReplyComposer
+                                mode="resolved"
+                                value={replyDraft}
+                                onChange={setReplyDraft}
+                                busy={busy}
+                                inputTestId={`review-item-reply-input-${item.uid}`}
+                                submitTestId={`review-item-reply-submit-${item.uid}`}
+                                onSubmit={() => void handleSubmitResolvedReply(item)}
+                                onCancel={() => {
+                                  setReplyingUid(null);
+                                  setReplyDraft('');
+                                }}
+                              />
+                            )}
+
                             <div className="review-card-actions">
                               {item.tabId && item.tabId !== 'general' && (
                                 <button
@@ -2853,13 +2986,28 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                   Inspect in {item.sectionLabel} →
                                 </button>
                               )}
+                              {replyingUid !== item.uid && (
+                                <button
+                                  type="button"
+                                  className="ghost"
+                                  data-testid={`review-item-reply-btn-${item.uid}`}
+                                  disabled={busy}
+                                  onClick={() => {
+                                    setReplyingUid(item.uid);
+                                    setReplyDraft('');
+                                  }}
+                                  style={{ fontSize: 11.5, padding: '3px 8px', color: 'var(--accent-text)' }}
+                                >
+                                  Reply &amp; Re-open
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 className="ghost"
                                 data-testid={`review-resolved-reopen-${item.uid}`}
                                 disabled={busy}
                                 onClick={() => void handleReopenResolved(item)}
-                                style={{ fontSize: 11.5, padding: '3px 8px', color: 'var(--accent-text)' }}
+                                style={{ fontSize: 11.5, padding: '3px 8px' }}
                               >
                                 Re-open
                               </button>

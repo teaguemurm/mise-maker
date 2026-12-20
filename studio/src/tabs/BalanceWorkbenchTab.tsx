@@ -805,6 +805,24 @@ export const BalanceWorkbenchTab: React.FC<StudioTabContext> = ({
         status={reviewEntry.status}
         tags={reviewEntry.tags}
         note={reviewEntry.note}
+        replies={reviewEntry.replies}
+        onDeleteReply={(rep) =>
+          void ledgerApi.deleteInboxItemReply(
+            {
+              uid: `data_reviews:${reviewKey}`,
+              bucket: reviewEntry.status === 're-review' ? 're-verify' : 'agent',
+              section: 'data_reviews',
+              tabId: 'balance',
+              sectionLabel: 'Balance',
+              key: reviewKey,
+              title: reviewKey,
+              status: reviewEntry.status,
+              note: reviewEntry.note || '',
+              tags: reviewEntry.tags || [],
+            },
+            rep.id
+          )
+        }
         onChange={(patch) => void ledgerApi.setDataVerdict({ key: reviewKey, ...patch })}
       />
     </div>

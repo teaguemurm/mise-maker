@@ -17,8 +17,10 @@ import { deleteCaptureBundle, ingestPlaytestCapture, listRichCaptures } from './
 import { runAllowlistedCommand } from './commands.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import {
+  addLedgerItemReply,
   buildOpenReviewQueue,
   deleteGeneralNote,
+  deleteLedgerItemReply,
   detectBundledDeliveryHint,
   dismissLedgerQueueItem,
   markLedgerItemAddressed,
@@ -26,12 +28,14 @@ import {
   rescanAssets,
   restoreCaptureState,
   restoreGeneralNoteState,
+  updateAssetVerdict,
   updateCaptureReview,
   updateCustomSectionVerdict,
   updateQueuePreferences,
   updateSectionVerdict,
   upsertCaptureAnnotation,
   upsertGeneralNote,
+  upsertLevelPin,
   writeLedgerAtomic,
   type LedgerStateCache,
 } from './ledger.ts';
@@ -829,6 +833,182 @@ test('proactive domain-native routing, verifyHint persistence, and bundled deliv
     });
     assert.equal(bundled.updated.created, true);
     assert.ok(typeof bundled.updated.granularity_hint === 'string');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('universal threaded replies, reopen with agent_fix archive, delete, and Undo restore across all sections', () => {
+  const env = makeTempCtx();
+  try {
+    // 1. Seed assets, data_reviews, custom_reviews, capture_reviews, capture_annotation, level_pins, general_notes
+    fs.writeFileSync(path.join(env.ctx.dataDir, 'enemies.json'), JSON.stringify({ enemies: [] }), 'utf-8');
+    fs.mkdirSync(path.join(env.ctx.gameDir, '.mise-maker', 'tabs'), { recursive: true });
+    fs.writeFileSync(
+      path.join(env.ctx.gameDir, '.mise-maker', 'tabs', 'loot.tsx'),
+      'export default function Loot() { return null; }\n',
+      'utf-8'
+    );
+    updateAssetVerdict(env.ctx, env.cache, { key: 'assets/hero.png', status: 'edit', note: 'Brighten cape' });
+    markLedgerItemAddressed(env.ctx, env.cache, {
+      section: 'assets',
+      key: 'assets/hero.png',
+      summary: 'Brightened cape highlights by +15%',
+    });
+
+    updateSectionVerdict(env.ctx, env.cache, 'data_reviews', {
+      key: 'enemies.json::warden',
+      status: 'edit',
+      note: 'Slow phase 2 windup',
+    });
+    markLedgerItemAddressed(env.ctx, env.cache, {
+      section: 'data_reviews',
+      key: 'enemies.json::warden',
+      summary: 'Raised windup from 0.3s to 0.45s',
+    });
+
+    updateCustomSectionVerdict(env.ctx, env.cache, 'loot', {
+      key: 'drop_table',
+      status: 'edit',
+      note: 'Too many potions',
+    });
+    markLedgerItemAddressed(env.ctx, env.cache, {
+      section: 'custom_reviews',
+      tabId: 'loot',
+      key: 'drop_table',
+      summary: 'Reduced potion weight from 40 to 25',
+    });
+
+    const rel = '2026-12-20_12-00/reply_test.png';
+    updateCaptureReview(env.ctx, env.cache, { rel, status: 'edit', note: 'Whole frame looks dim' });
+    const { annotation } = upsertCaptureAnnotation(env.ctx, env.cache, {
+      rel,
+      annotation: { crop: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 }, category: 'ui', note: 'HUD overlaps' },
+    });
+    markLedgerItemAddressed(env.ctx, env.cache, {
+      section: 'capture_reviews',
+      key: rel,
+      summary: 'Boosted ambient exposure',
+    });
+    markLedgerItemAddressed(env.ctx, env.cache, {
+      section: 'capture_reviews',
+      key: rel,
+      annotationId: annotation.id,
+      summary: 'Shifted HUD 12px down',
+    });
+
+    const pinLedger = upsertLevelPin(env.ctx, env.cache, {
+      level: 'stage_01',
+      room_id: 'courtyard',
+      x: 10,
+      y: 20,
+      note: 'Torch floats',
+    });
+    const pinId = pinLedger.level_pins[0].id;
+    markLedgerItemAddressed(env.ctx, env.cache, {
+      section: 'level_pins',
+      key: pinId,
+      summary: 'Grounded torch on wall bracket',
+    });
+
+    const { note: gnote } = upsertGeneralNote(env.ctx, env.cache, {
+      scope: 'game',
+      category: 'Audio',
+      note: 'Footsteps too loud',
+      status: 'open',
+    });
+    markLedgerItemAddressed(env.ctx, env.cache, {
+      section: 'general_notes',
+      key: gnote.id,
+      summary: 'Lowered footstep bus by -4dB',
+    });
+
+    // 2. Reply & Send Back on every section archives agent_fix -> previous_agent_fixes and moves back to open/edit
+    const targets = [
+      { section: 'assets', key: 'assets/hero.png', expectedStatus: 'edit' },
+      { section: 'data_reviews', key: 'enemies.json::warden', expectedStatus: 'edit' },
+      { section: 'custom_reviews', key: 'drop_table', customTabId: 'loot', expectedStatus: 'edit' },
+      { section: 'capture_reviews', key: rel, expectedStatus: 'edit' },
+      { section: 'capture_annotation', key: rel, annotationId: annotation.id, expectedStatus: 'open' },
+      { section: 'level_pins', key: pinId, expectedStatus: 'open' },
+      { section: 'general_notes', key: gnote.id, expectedStatus: 'open' },
+    ];
+
+    for (const t of targets) {
+      const res = addLedgerItemReply(env.ctx, env.cache, {
+        section: t.section,
+        key: t.key,
+        ...(t.annotationId ? { annotationId: t.annotationId } : {}),
+        ...(t.customTabId ? { customTabId: t.customTabId } : {}),
+        text: `Follow-up for ${t.section}`,
+        reopen: true,
+      });
+      assert.equal(res.hadAgentFix, true, `Expected hadAgentFix on ${t.section}`);
+      assert.ok(res.reply.id.startsWith('rep_'));
+
+      // Verify Undo restores re-review + pops agent_fix back
+      const undone = deleteLedgerItemReply(env.ctx, env.cache, {
+        section: t.section,
+        key: t.key,
+        replyId: res.reply.id,
+        ...(t.annotationId ? { annotationId: t.annotationId } : {}),
+        ...(t.customTabId ? { customTabId: t.customTabId } : {}),
+        restoreReReview: true,
+        previousStatus: res.previousStatus,
+      });
+      assert.equal(undone.removedReply?.id, res.reply.id);
+
+      // Re-apply Reply & Send Back so we can inspect queue + comment-only add/delete
+      addLedgerItemReply(env.ctx, env.cache, {
+        section: t.section,
+        key: t.key,
+        ...(t.annotationId ? { annotationId: t.annotationId } : {}),
+        ...(t.customTabId ? { customTabId: t.customTabId } : {}),
+        text: `Still needs tweak on ${t.section}`,
+        reopen: true,
+      });
+    }
+
+    // 3. Comment-only (reopen: false) preserves status and appears in open queue
+    const extraComment = addLedgerItemReply(env.ctx, env.cache, {
+      section: 'data_reviews',
+      key: 'enemies.json::warden',
+      text: 'Maybe try 0.55s instead',
+      reopen: false,
+    });
+    assert.equal(extraComment.previousStatus, 'edit');
+
+    const queue = buildOpenReviewQueue(readLedgerSync(env.ctx.ledgerPath));
+    assert.equal(queue.sections.assets?.[0].replies?.[0].text, 'Still needs tweak on assets');
+    assert.equal(queue.sections.assets?.[0].previous_agent_fixes?.length, 1);
+    assert.equal(queue.sections.data_reviews?.['enemies.json::warden'].replies?.length, 2);
+    assert.equal(queue.sections.custom_reviews?.loot?.drop_table.replies?.length, 1);
+    assert.equal(queue.sections.capture_reviews?.[0].replies?.length, 1);
+    assert.equal(queue.sections.capture_reviews?.[0].open_annotations[0].replies?.length, 1);
+    assert.equal(queue.sections.level_pins?.[0].replies?.length, 1);
+    assert.equal(queue.sections.general_notes?.[0].replies?.length, 1);
+
+    // 4. Subsequent note/status edit preserves replies[]
+    updateSectionVerdict(env.ctx, env.cache, 'data_reviews', {
+      key: 'enemies.json::warden',
+      note: 'Updated note text',
+    });
+    assert.equal(
+      readLedgerSync(env.ctx.ledgerPath).data_reviews['enemies.json::warden'].replies?.length,
+      2
+    );
+
+    // 5. Deleting a single comment removes only that comment and leaves the rest intact
+    const delOut = deleteLedgerItemReply(env.ctx, env.cache, {
+      section: 'data_reviews',
+      key: 'enemies.json::warden',
+      replyId: extraComment.reply.id,
+    });
+    assert.equal(delOut.removedReply?.text, 'Maybe try 0.55s instead');
+    assert.equal(
+      readLedgerSync(env.ctx.ledgerPath).data_reviews['enemies.json::warden'].replies?.length,
+      1
+    );
   } finally {
     env.cleanup();
   }

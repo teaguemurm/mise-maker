@@ -1411,6 +1411,24 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
               status={rev.status}
               tags={rev.tags}
               note={rev.note}
+              replies={rev.replies}
+              onDeleteReply={(rep) =>
+                void ledgerApi.deleteInboxItemReply(
+                  {
+                    uid: `level_entity_reviews:${key}`,
+                    bucket: rev.status === 're-review' ? 're-verify' : 'agent',
+                    section: 'level_entity_reviews',
+                    tabId: 'levels',
+                    sectionLabel: 'World & Scene',
+                    key,
+                    title: key,
+                    status: rev.status,
+                    note: rev.note || '',
+                    tags: rev.tags || [],
+                  },
+                  rep.id
+                )
+              }
               agentFix={rev.agent_fix}
               source={rev.source}
               onChange={(patch) => void ledgerApi.setLevelEntityVerdict({ key, ...patch })}
@@ -1437,6 +1455,24 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
           status={rev.status}
           tags={rev.tags}
           note={rev.note}
+          replies={rev.replies}
+          onDeleteReply={(rep) =>
+            void ledgerApi.deleteInboxItemReply(
+              {
+                uid: `level_entity_reviews:${key}`,
+                bucket: rev.status === 're-review' ? 're-verify' : 'agent',
+                section: 'level_entity_reviews',
+                tabId: 'levels',
+                sectionLabel: 'World & Scene',
+                key,
+                title: key,
+                status: rev.status,
+                note: rev.note || '',
+                tags: rev.tags || [],
+              },
+              rep.id
+            )
+          }
           onChange={(patch) => void ledgerApi.setLevelEntityVerdict({ key, ...patch })}
         />
       );

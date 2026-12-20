@@ -660,6 +660,24 @@ export const SpriteAnimLabTab: React.FC<StudioTabContext> = ({ config, ledgerApi
       status={reviewEntry.status}
       tags={reviewEntry.tags}
       note={reviewEntry.note}
+      replies={reviewEntry.replies}
+      onDeleteReply={(rep) =>
+        void ledgerApi.deleteInboxItemReply(
+          {
+            uid: `animation_reviews:${reviewKey}`,
+            bucket: reviewEntry.status === 're-review' ? 're-verify' : 'agent',
+            section: 'animation_reviews',
+            tabId: 'sprites',
+            sectionLabel: '2D Sprite Lab',
+            key: reviewKey,
+            title: reviewKey,
+            status: reviewEntry.status,
+            note: reviewEntry.note || '',
+            tags: reviewEntry.tags || [],
+          },
+          rep.id
+        )
+      }
       onChange={(patch) => void ledgerApi.setAnimationVerdict({ key: reviewKey, ...patch })}
       extra={
         <div

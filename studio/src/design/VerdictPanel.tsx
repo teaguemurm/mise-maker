@@ -1,8 +1,16 @@
 import React, { useRef, useState } from 'react';
 import { formatReviewStatus } from '../shared/reviewLabels.ts';
-import type { AgentFixMetadata, AssetModality, GeneralNoteSource, PreviousNote, ReviewStatus } from '../shared/types.ts';
+import type {
+  AgentFixMetadata,
+  AssetModality,
+  GeneralNoteSource,
+  PreviousNote,
+  ReviewReply,
+  ReviewStatus,
+} from '../shared/types.ts';
 import { AgentFixBanner } from './AgentFixBanner.tsx';
 import { Disclosure } from './Disclosure.tsx';
+import { ReviewReplyThread } from './ReviewReplyComponents.tsx';
 
 const VISUAL_TIERS = [
   { value: '', label: 'Auto (Agent decides)' },
@@ -71,6 +79,8 @@ export interface VerdictPanelProps {
   availableGroups?: Array<{ name: string; count: number }>;
   onGroupChange?: (group: string | null) => void;
   previousNotes?: PreviousNote[];
+  replies?: ReviewReply[];
+  onDeleteReply?: (reply: ReviewReply) => void;
   agentFix?: AgentFixMetadata;
   source?: GeneralNoteSource;
   /** Suppress the default AgentFixBanner (e.g., when a custom proposal panel renders in topSlot). */
@@ -109,6 +119,8 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
   availableGroups = [],
   onGroupChange,
   previousNotes = [],
+  replies = [],
+  onDeleteReply,
   agentFix,
   source,
   hideAgentFixBanner = false,
@@ -388,6 +400,15 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
           style={{ resize: 'vertical', lineHeight: 1.45 }}
         />
       </label>
+
+      {replies.length > 0 && (
+        <ReviewReplyThread
+          replies={replies}
+          showPreviousFixes={false}
+          compact
+          onDeleteReply={onDeleteReply}
+        />
+      )}
 
       {extra}
 

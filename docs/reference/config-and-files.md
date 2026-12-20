@@ -52,6 +52,7 @@ Defined by `ReviewLedger` in [`studio/src/shared/types.ts`](../../studio/src/sha
 - **Asset metadata (`assets[key]`):** Stores `sha256`, `modality`, `status`, `tags`, `note`, `target_tier`, optional virtual `group` (e.g. `"GunSFX"`), `winner_candidate`, `previous_notes`, optional `proposal`, and `updated_at`.
 - **Verdict statuses:** `"unreviewed" | "approved" | "edit" | "redo" | "re-review" | "deferred"`.
 - **Agent fix record (`agent_fix` & `previous_agent_fixes[]`):** `{ summary: string, verify_hint?: string, verification_capture?: string, addressed_at: string, commit?: { sha, shortSha, subject, author?, at? } }`. When an item is re-opened, sent back, or resolved/approved, prior agent fixes archive into `previous_agent_fixes[]` instead of being discarded. Proactive domain-native entries in `data_reviews`, `level_entity_reviews`, `custom_reviews`, and other simple sections also store `source: "agent"`.
+- **Threaded Comments (`replies[]`):** Optional `{ id: string, author: "human" | "agent", text: string, at: string, commit?: FeedbackCommitRef }[]` (up to 50 entries) supported on every reviewable section (`assets`, `capture_reviews`, `capture_annotation`, `general_notes`, `level_pins`, simple review sections, and `custom_reviews`).
 - **Persistent General Feedback (`general_notes[]`):** Stores `created_at`, `approved_at`, `replies[]` (follow-up notes), `previous_agent_fixes[]`, and optional linked git `commit`.
 
 ---

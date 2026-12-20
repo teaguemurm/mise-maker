@@ -5,18 +5,46 @@ import os from 'node:os';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { BUILTIN_TABS_META } from '../src/shared/capabilities.ts';
+import { buildInboxBuckets } from '../src/shared/reviewQueue.ts';
 import {
   clearRuntimeState,
   getAssetCacheRoot,
   getStudioLogPath,
+  loadStudioContextForDir,
   readRuntimeState,
   STUDIO_ROOT,
   TOOL_ROOT,
   writeInstallPointer,
 } from './config.ts';
+import {
+  buildSinceCheckInSummary,
+  getChangesSummary,
+  getRecentGitCommits,
+} from './changes.ts';
+import { listCustomTabs } from './customTabs.ts';
+import { computeBaselineDelta } from './decisionBaseline.ts';
+import { GeminiDecisionsTransport } from './decisionClient.ts';
+import { buildSingleCommitReplayPacket } from './decisionPacket.ts';
+import { readStoredDecisionSettings, resolveDecisionApiKey } from './decisionSettings.ts';
+import { buildTriageQuestions, interpretDecisionAnswers, runDecisionTriage } from './decisionTriage.ts';
+import { type LedgerStateCache, readLedgerSync, rescanAssets } from './ledger.ts';
 import { killProcessTree, killProcessTreeSync } from './processUtils.ts';
+import { detectStudioDrift } from './studioDrift.ts';
 
-export type CliCommand = 'open' | 'stop' | 'status' | 'logs' | 'restart' | 'help' | 'version';
+const execFileAsync = promisify(execFile);
+
+export type CliCommand =
+  | 'open'
+  | 'stop'
+  | 'status'
+  | 'logs'
+  | 'restart'
+  | 'triage'
+  | 'help'
+  | 'version';
 
 export interface ParsedCliArgs {
   command: CliCommand;
@@ -29,6 +57,9 @@ export interface ParsedCliArgs {
   launcher: boolean;
   apiPort: number;
   uiPort: number;
+  replay?: number;
+  model?: string;
+  json: boolean;
   error?: string;
 }
 
@@ -63,6 +94,9 @@ export function parseCliArgs(
   let positionalDir: string | undefined;
   let apiPort = Number(env.STUDIO_API_PORT || 4174);
   let uiPort = Number(env.VITE_PORT || env.STUDIO_UI_PORT || 5173);
+  let replay: number | undefined;
+  let model: string | undefined;
+  let json = false;
   let sawSubcommand = false;
   let endOfFlags = false;
 
@@ -75,6 +109,9 @@ export function parseCliArgs(
     launcher,
     apiPort: Number.isInteger(apiPort) && apiPort > 0 && apiPort <= 65535 ? apiPort : 4174,
     uiPort: Number.isInteger(uiPort) && uiPort > 0 && uiPort <= 65535 ? uiPort : 5173,
+    ...(replay !== undefined ? { replay } : {}),
+    ...(model ? { model } : {}),
+    json,
     error,
   });
 
@@ -150,6 +187,30 @@ export function parseCliArgs(
         uiPort = Number(arg.slice('--ui-port='.length));
         continue;
       }
+      if (arg === '--replay') {
+        const next = argv[i + 1];
+        if (!next) return fail('Missing value for --replay');
+        replay = Number(argv[++i]);
+        continue;
+      }
+      if (arg.startsWith('--replay=')) {
+        replay = Number(arg.slice('--replay='.length));
+        continue;
+      }
+      if (arg === '--model') {
+        const next = argv[i + 1];
+        if (!next) return fail('Missing value for --model');
+        model = argv[++i];
+        continue;
+      }
+      if (arg.startsWith('--model=')) {
+        model = arg.slice('--model='.length);
+        continue;
+      }
+      if (arg === '--json') {
+        json = true;
+        continue;
+      }
       if (arg === '--') {
         endOfFlags = true;
         continue;
@@ -161,13 +222,18 @@ export function parseCliArgs(
     if (
       !endOfFlags &&
       !sawSubcommand &&
-      (arg === 'open' || arg === 'stop' || arg === 'status' || arg === 'logs' || arg === 'restart')
+      (arg === 'open' ||
+        arg === 'stop' ||
+        arg === 'status' ||
+        arg === 'logs' ||
+        arg === 'restart' ||
+        arg === 'triage')
     ) {
       sawSubcommand = true;
       command = arg;
       continue;
     }
-    if (!positionalDir && (command === 'open' || command === 'restart')) {
+    if (!positionalDir && (command === 'open' || command === 'restart' || command === 'triage')) {
       positionalDir = resolveUserPath(arg);
       sawSubcommand = true;
       continue;
@@ -184,6 +250,9 @@ export function parseCliArgs(
   if (!Number.isInteger(lines) || lines <= 0) {
     return fail(`Invalid line count: ${lines}`);
   }
+  if (replay !== undefined && (!Number.isInteger(replay) || replay <= 0 || replay > 100)) {
+    return fail(`Invalid replay count: ${replay} (must be 1..100)`);
+  }
 
   return {
     command,
@@ -196,6 +265,9 @@ export function parseCliArgs(
     launcher,
     apiPort,
     uiPort,
+    ...(replay !== undefined ? { replay } : {}),
+    ...(model ? { model } : {}),
+    json,
   };
 }
 
@@ -375,6 +447,7 @@ Usage:
   mise-maker status [--api-port <port>] [--ui-port <port>]
   mise-maker logs [-f] [-n <lines>] [--api-port <port>]
   mise-maker restart [dir] [options]
+  mise-maker triage [--game-dir <dir>] [--replay <N>] [--model <id>] [--json]
 
 Commands:
   open [dir]          Start Mise Maker in the foreground (default) or switch the
@@ -383,6 +456,7 @@ Commands:
   status              Show running status, PID, ports, and active project
   logs                Print or follow background Studio logs
   restart [dir]       Stop any running Studio and start a fresh instance
+  triage              Run Decision Model change triage or replay recent git commits
 
 Options:
   -d, --detach        Run Mise Maker in the background and exit once ready
@@ -392,6 +466,9 @@ Options:
   --no-open           Start/switch Mise Maker without opening a browser tab
   -f, --follow        Stream new log lines continuously (with 'logs')
   -n, --lines <num>   Number of trailing log lines to show (default: 80)
+  --replay <N>        Evaluate the last N git commits individually (with 'triage')
+  --model <id>        Override decision model id (default: from local settings)
+  --json              Print machine-readable JSON output (with 'triage')
   --api-port <port>   Sidecar API/MCP port (default: 4174 or STUDIO_API_PORT)
   --ui-port <port>    Web Studio UI port (default: 5173 or VITE_PORT)
   -v, --version       Print version
@@ -779,6 +856,189 @@ async function logsStudio(apiPort: number, follow: boolean, lines: number): Prom
   });
 }
 
+async function runTriageCommand(parsed: ParsedCliArgs): Promise<number> {
+  const startDir = parsed.explicitGameDir || parsed.targetDir || process.cwd();
+  const gameDir = parsed.explicitGameDir
+    ? (fs.existsSync(path.join(parsed.explicitGameDir, 'studio.config.json'))
+        ? canonicalSafe(parsed.explicitGameDir)
+        : null)
+    : findEnclosingGameDir(startDir, TOOL_ROOT);
+  if (!gameDir) {
+    console.error(`[mise-maker triage] No studio.config.json found from ${startDir}. Pass --game-dir <path>.`);
+    return 1;
+  }
+
+  const stored = readStoredDecisionSettings();
+  const resolvedKey = resolveDecisionApiKey(process.env, stored);
+  if (!resolvedKey.apiKey) {
+    console.error(
+      `[mise-maker triage] No Gemini API key configured. Export GEMINI_API_KEY or save a local BYOK key in Settings.`
+    );
+    return 1;
+  }
+
+  const gameCtx = loadStudioContextForDir(gameDir, parsed.apiPort);
+  const model =
+    parsed.model === 'gemini-decision-1' || parsed.model === 'gemini-decision-2'
+      ? parsed.model
+      : stored.model;
+  const enabledTabs = new Set(gameCtx.config.tabs || []);
+  const activeTabs = BUILTIN_TABS_META.filter((m) => m.tier === 'core' || enabledTabs.has(m.id)).map(
+    (m) => ({ id: m.id, label: m.label })
+  );
+  const transport = new GeminiDecisionsTransport({ apiKey: resolvedKey.apiKey });
+
+  if (parsed.replay && parsed.replay > 0) {
+    if (!fs.existsSync(path.join(gameDir, '.git'))) {
+      console.error(`[mise-maker triage] --replay requires a git repository at ${gameDir}.`);
+      return 1;
+    }
+    const logOut = await execFileAsync(
+      'git',
+      ['-C', gameDir, 'log', `-n`, String(parsed.replay), '--format=%H'],
+      { timeout: 5000 }
+    );
+    const shas = logOut.stdout
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const rows: Array<Record<string, unknown>> = [];
+    for (const sha of shas) {
+      const replayData = await buildSingleCommitReplayPacket(gameCtx, sha, activeTabs, model);
+      const questions = buildTriageQuestions(replayData.packet);
+      const response = await transport.evaluate({
+        model,
+        input: replayData.packet.input,
+        questions,
+      });
+      const result = interpretDecisionAnswers(replayData.packet, response, stored.thresholds);
+      const commitVerdict = result.commitVerdicts[0];
+      rows.push({
+        sha: replayData.shortSha,
+        subject: replayData.subject,
+        files: replayData.filesCount,
+        scope: result.scope.score,
+        scopeLabel: result.scope.label,
+        display: commitVerdict?.display || 'standard',
+        playerVisible: result.signals.playerVisible.prob,
+        needsCapture: result.signals.needsPlaytestCapture.prob,
+        inputTokens: result.usage.inputTokens,
+        estimatedUsd: result.usage.estimatedUsd,
+      });
+    }
+
+    if (parsed.json) {
+      console.log(JSON.stringify({ model, gameDir, rows }, null, 2));
+      return 0;
+    }
+    console.log(`\nDecision Model Replay (${model}) — ${gameCtx.config.title}`);
+    console.log('─'.repeat(96));
+    for (const r of rows) {
+      const pv = `${Math.round(Number(r.playerVisible) * 100)}%`;
+      const cap = `${Math.round(Number(r.needsCapture) * 100)}%`;
+      const usd = `$${Number(r.estimatedUsd).toFixed(5)}`;
+      console.log(
+        `${String(r.sha).padEnd(8)} scope=${Number(r.scope).toFixed(2)} (${String(r.scopeLabel).padEnd(18)}) ` +
+          `disp=${String(r.display).padEnd(13)} vis=${pv.padStart(4)} cap=${cap.padStart(4)} ` +
+          `${String(r.inputTokens).padStart(5)}tok ${usd}  ${String(r.subject).slice(0, 42)}`
+      );
+    }
+    return 0;
+  }
+
+  const ledger = readLedgerSync(gameCtx.ledgerPath);
+  const ledgerCache: LedgerStateCache = {
+    ledger,
+    items: [],
+    waveformCache: new Map(),
+    ignoredAssetCount: 0,
+  };
+  await rescanAssets(gameCtx, ledgerCache);
+  const gitAvailable = fs.existsSync(path.join(gameDir, '.git'));
+  const [changes, recentCommits, customTabsRes] = await Promise.all([
+    getChangesSummary(gameCtx, ledgerCache),
+    gitAvailable
+      ? getRecentGitCommits(gameDir, 25, null, {
+          assetsDir: gameCtx.config.assetsDir,
+          dataDir: gameCtx.config.dataDir,
+          stagingDir: gameCtx.config.stagingDir,
+          assetsIgnore: gameCtx.config.assetsIgnore,
+        })
+      : Promise.resolve([]),
+    listCustomTabs(gameCtx).catch(() => null),
+  ]);
+  const sinceCheckIn = buildSinceCheckInSummary(gameCtx, ledgerCache, changes, recentCommits, null, []);
+  const customTabDataFiles = Array.from(
+    new Set(
+      (customTabsRes?.tabs || []).flatMap((t) => [
+        ...(t.mcp?.dataFiles || []),
+        ...(t.inferredDataFiles || []),
+      ])
+    )
+  );
+  const customTabLabels: Record<string, string> = {};
+  const cliActiveTabs = [...activeTabs];
+  for (const ct of customTabsRes?.tabs || []) {
+    if (ct.id && ct.label) customTabLabels[ct.id] = ct.label;
+    cliActiveTabs.push({ id: ct.id, label: ct.label });
+  }
+  const studioDrift = detectStudioDrift(gameCtx, ledgerCache, {
+    sinceCheckIn,
+    recentCommits,
+    customTabDataFiles,
+    hasCustomTabs: (customTabsRes?.tabs.length || 0) > 0,
+  });
+  const baselineDelta = computeBaselineDelta(gameCtx, ledgerCache, {
+    gitAvailable,
+    customTabLabels,
+  });
+  const inbox = buildInboxBuckets(ledgerCache.ledger, ledgerCache.items);
+  const openItems = inbox.forAgent.slice(0, 15).map((it) => ({
+    uid: it.uid,
+    section: it.section,
+    key: it.key,
+    title: it.title,
+    tabId: it.tabId,
+    note: it.note || '',
+  }));
+
+  const result = await runDecisionTriage(gameCtx, ledgerCache, {
+    baselineDelta,
+    recentCommits,
+    studioDrift,
+    openItems,
+    activeTabs: cliActiveTabs,
+    transport,
+    force: true,
+  });
+
+  if (parsed.json) {
+    console.log(JSON.stringify(result, null, 2));
+    return 0;
+  }
+
+  console.log(`\nDecision Model Triage (${result.model}) — ${gameCtx.config.title}`);
+  console.log(`Baseline: ${result.baselineReason} (${result.baselineCapturedAt || 'none'}) · ${baselineDelta.totalChangedFiles} files`);
+  console.log(`Scope   : ${result.scope.score.toFixed(2)} / 3.0 — ${result.scope.label} (${Math.round(result.scope.confidence * 100)}% conf)`);
+  console.log(`Focus   : ${result.primaryFocus.label} (${Math.round(result.primaryFocus.confidence * 100)}%)`);
+  console.log(
+    `Signals : playerVisible=${Math.round(result.signals.playerVisible.prob * 100)}% ` +
+      `capture=${Math.round(result.signals.needsPlaytestCapture.prob * 100)}% ` +
+      `sync=${Math.round(result.signals.needsStudioSync.prob * 100)}%`
+  );
+  if (result.groupVerdicts.length > 0) {
+    console.log('Groups  :');
+    for (const g of result.groupVerdicts) {
+      console.log(`  - [${g.display}] ${g.label} (${g.fileCount} files, ${Math.round(g.confidence * 100)}% conf)`);
+    }
+  }
+  console.log(
+    `Usage   : ${result.usage.inputTokens} in / ${result.usage.outputTokens} out tok · $${result.usage.estimatedUsd.toFixed(5)} · ${result.latencyMs}ms`
+  );
+  return 0;
+}
+
 export async function runCli(argv: string[] = process.argv.slice(2)): Promise<number> {
   const parsed = parseCliArgs(argv);
   if (parsed.error) {
@@ -805,6 +1065,9 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
   }
   if (parsed.command === 'logs') {
     return await logsStudio(parsed.apiPort, parsed.follow, parsed.lines);
+  }
+  if (parsed.command === 'triage') {
+    return await runTriageCommand(parsed);
   }
 
   const cwd = process.cwd();

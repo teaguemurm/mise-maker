@@ -97,7 +97,7 @@ Best for day-to-day development with **Claude Code**, **Cursor**, **Codex**, or 
    - Edits game code or `data/` files (using `game_data` when validated RON writes are needed).
    - Runs `run_studio_action({ action: "verify" })` (smoke check + parity audit) and optionally `capture_snap` for a post-fix screenshot.
    - Calls `review_mark_addressed` with a concise fix summary, transitioning each item to **`re-review`**.
-5. **Re-verify & sign off:** Studio updates live over SSE with a cyan **`N to verify`** badge on **Review & Notes (`Q`)** and the top-bar **Review Queue**. Review the fix summary (and Before/After capture comparison) in **Review & Notes**, **Review Queue**, or **Home**, then click **Approve** or **Send back**.
+5. **Re-verify & sign off:** Studio updates live over SSE with a cyan **`N to verify`** badge on **Review & Notes (`Q`)** and the top-bar **Review Queue**. Review the fix summary (and Before/After capture comparison) in **Review & Notes**, **Review Queue**, or **Home**, then click **Approve** or **Reply** (`Reply & Send Back` with context, or `Send back without note`). You can also leave threaded **`Comment`** notes on any open item in **Agent Review**.
 
 ### Workflow B — Zero-Setup Clipboard Prompt Fallback
 

@@ -1,4 +1,8 @@
 import React, { useMemo, useRef, useState } from 'react';
+import {
+  ReviewInlineReplyComposer,
+  ReviewReplyThread,
+} from '../design/ReviewReplyComponents.tsx';
 import { useProjectOverview } from '../design/useProjectOverview.ts';
 import { copyToClipboard } from '../shared/clipboard.ts';
 import type { InboxItem } from '../shared/reviewQueue.ts';
@@ -6,10 +10,13 @@ import { buildStudioSyncPrompt } from '../shared/studioDriftPrompt.ts';
 import type {
   OverviewChangedFile,
   ProjectActivityEvent,
+  ReviewReply,
   StudioDriftItem,
   TabNavigationFilter,
 } from '../shared/types.ts';
 import { resolveActiveTabs, type StudioTabContext } from './registry.ts';
+import { ChangeReportView } from './ChangeReportView.tsx';
+import { HomeDecisionHero } from './HomeDecisionHero.tsx';
 
 type ActivityFilter = 'all' | 'agent' | 'files' | 'checks';
 type ChangesSourceFilter = 'all' | 'uncommitted' | 'commits';
@@ -77,10 +84,16 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
 }) => {
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>('all');
   const [changesFilter, setChangesFilter] = useState<ChangesSourceFilter>('all');
+  const [homeView, setHomeView] = useState<'overview' | 'changes'>('overview');
+  const [showAllActivity, setShowAllActivity] = useState(false);
+  const [showFoldedHome, setShowFoldedHome] = useState(false);
   const [driftExpanded, setDriftExpanded] = useState(true);
   const [syncDrawerOpen, setSyncDrawerOpen] = useState(false);
   const [copiedSyncPrompt, setCopiedSyncPrompt] = useState(false);
   const [busyUid, setBusyUid] = useState<string | null>(null);
+  const [replyingUid, setReplyingUid] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState('');
+  const [deletingReplyId, setDeletingReplyId] = useState<string | null>(null);
   const [busyAssetKey, setBusyAssetKey] = useState<string | null>(null);
   const [busyDriftId, setBusyDriftId] = useState<string | null>(null);
   const [promotingNewAssets, setPromotingNewAssets] = useState(false);
@@ -132,6 +145,12 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
   const mcpStatus = mcpStatusApi?.status || null;
   const mcpConnected = Boolean(mcpStatus?.connected);
   const mcpClientName = mcpStatus?.lastClient?.name || 'Agent connected';
+  const decisionTriage = overview?.decisionTriage || null;
+  const decisionEnabled = Boolean(decisionTriage && decisionTriage.mode !== 'off');
+  const decisionSpotlightCount =
+    decisionTriage?.result?.groupVerdicts.filter((g) => g.display === 'spotlight').length || 0;
+  const decisionFoldedCount =
+    decisionTriage?.result?.groupVerdicts.filter((g) => g.display === 'fold_plumbing').length || 0;
 
   const activeWorkspaces = useMemo(() => {
     const resolved = resolveActiveTabs(config, customTabsApi?.tabs || []);
@@ -201,6 +220,22 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
   const sinceCheckIn = overview?.sinceCheckIn;
   const driftItems = overview?.studioDrift?.items || [];
   const driftCount = driftItems.length;
+
+  const groupVerdictByKey = useMemo(() => {
+    const map = new Map<string, { display: 'spotlight' | 'standard' | 'fold_plumbing'; confidence: number }>();
+    for (const v of decisionTriage?.result?.groupVerdicts || []) {
+      map.set(v.key, { display: v.display, confidence: v.confidence });
+    }
+    return map;
+  }, [decisionTriage?.result?.groupVerdicts]);
+
+  const commitVerdictBySha = useMemo(() => {
+    const map = new Map<string, { display: 'spotlight' | 'standard' | 'fold_plumbing'; confidence: number }>();
+    for (const v of decisionTriage?.result?.commitVerdicts || []) {
+      map.set(v.sha, { display: v.display, confidence: v.confidence });
+    }
+    return map;
+  }, [decisionTriage?.result?.commitVerdicts]);
 
   const uncommittedFiles = overview?.changes.files || [];
   const mergedSinceFiles = sinceCheckIn?.files || uncommittedFiles;
@@ -324,9 +359,72 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
     setBusyUid(item.uid);
     try {
       await ledgerApi.approveInboxItem(item, archive ? { archive: true } : undefined);
+      if (replyingUid === item.uid) {
+        setReplyingUid(null);
+        setReplyDraft('');
+      }
       await refresh();
     } finally {
       setBusyUid(null);
+    }
+  };
+
+  const handleSubmitReply = async (item: InboxItem) => {
+    const text = replyDraft.trim();
+    if (!text) return;
+    setBusyUid(item.uid);
+    try {
+      const res = await ledgerApi.replyToInboxItem(item, text, { reopen: true });
+      if (res) {
+        setReplyingUid(null);
+        setReplyDraft('');
+        await refresh();
+        showToast('Replied & sent back to Agent Review', () => {
+          void ledgerApi
+            .deleteInboxItemReply(item, res.reply.id, {
+              restoreReReview: true,
+              previousStatus: res.previousStatus,
+            })
+            .then(() => refresh());
+        });
+      }
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  const handleSendBackWithoutNote = async (item: InboxItem) => {
+    setBusyUid(item.uid);
+    try {
+      await ledgerApi.reopenInboxItem(item);
+      setReplyingUid(null);
+      setReplyDraft('');
+      await refresh();
+      showToast('Sent back to Agent Review — previous agent reply preserved');
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  const handleDeleteReply = async (item: InboxItem, reply: ReviewReply) => {
+    setDeletingReplyId(reply.id);
+    try {
+      const removed = await ledgerApi.deleteInboxItemReply(item, reply.id);
+      if (removed) {
+        await refresh();
+        showToast('Deleted comment', () => {
+          void ledgerApi
+            .replyToInboxItem(item, removed.text, {
+              reopen: false,
+              replyId: removed.id,
+              at: removed.at,
+              author: removed.author,
+            })
+            .then(() => refresh());
+        });
+      }
+    } finally {
+      setDeletingReplyId(null);
     }
   };
 
@@ -498,17 +596,30 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
     return 'Custom project tab';
   };
 
+  const describeWorkspaceChip = (tabId: string): string => {
+    const grp = changeGroups.find((g) => g.tabId === tabId);
+    if (grp) {
+      if (grp.added > 0) return `+${grp.added}`;
+      return `~${grp.files.length}`;
+    }
+    if (tabId === 'assets' && assetsTotal > 0) return `${assetsApproved}/${assetsTotal}`;
+    if (tabId === 'captures') return String(overview?.counts.captures ?? 0);
+    if (tabId === 'levels') return String(overview?.counts.scenes ?? 0);
+    if (tabId === 'tuning') return String(overview?.counts.dataFiles ?? 0);
+    return '';
+  };
+
   return (
     <div data-testid="project-home-tab" className="home-scroll">
       <div className="home-inner">
         {/* Quiet Header + Signature Human Quality Gate Bar */}
         <header
           style={{
-            paddingBottom: 20,
+            paddingBottom: 14,
             borderBottom: '1px solid var(--border-subtle)',
             display: 'flex',
             flexDirection: 'column',
-            gap: 16,
+            gap: 10,
           }}
         >
           <div
@@ -534,6 +645,33 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
               </h1>
               {overview?.changes.branch && (
                 <span className="badge-neutral mono">{overview.changes.branch}</span>
+              )}
+              {decisionEnabled && (
+                <div className="seg-track" role="tablist" aria-label="Home view">
+                  <button
+                    type="button"
+                    role="tab"
+                    data-testid="home-view-overview-btn"
+                    aria-selected={homeView === 'overview'}
+                    className="seg-btn"
+                    data-active={homeView === 'overview' ? 'true' : 'false'}
+                    onClick={() => setHomeView('overview')}
+                  >
+                    Overview
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    data-testid="home-view-changes-btn"
+                    aria-selected={homeView === 'changes'}
+                    className="seg-btn"
+                    data-active={homeView === 'changes' ? 'true' : 'false'}
+                    onClick={() => setHomeView('changes')}
+                  >
+                    Change Report
+                    {decisionSpotlightCount > 0 ? ` · ${decisionSpotlightCount}` : ''}
+                  </button>
+                </div>
               )}
               <span
                 className="badge-neutral"
@@ -651,6 +789,18 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
           </div>
         </header>
 
+        {decisionEnabled && decisionTriage && homeView === 'changes' ? (
+          <ChangeReportView
+            triage={decisionTriage}
+            recentCommits={overview?.recentCommits || []}
+            onRefreshOverview={refresh}
+            onRefreshLedger={ledgerApi.refresh}
+            onNavigate={navigate}
+            onOpenSettings={() => navigate('pipeline')}
+            onToast={(msg) => showToast(msg)}
+          />
+        ) : (
+          <>
         {/* Quiet Custom Tab Error Callout (only shown when a custom tab fails to compile or render) */}
         {brokenCustomTabs.length > 0 && (
           <section data-testid="home-custom-tab-errors" className="home-tab-error-callout">
@@ -714,122 +864,13 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
           </section>
         )}
 
-        {/* Collapsible Studio Sync & Drift Callout (Option A — Canary Gold left border, zero cyan) */}
-        {driftCount > 0 && (
-          <section data-testid="home-studio-drift" className="home-drift-callout" aria-label="Studio sync needed">
-            <div
-              style={{
-                padding: '10px 14px',
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 10,
-                borderBottom: driftExpanded ? '1px solid var(--border-subtle)' : 'none',
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setDriftExpanded((v) => !v)}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  padding: 0,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                  color: 'var(--text-primary)',
-                  flexWrap: 'wrap',
-                }}
-              >
-                <span
-                  aria-hidden="true"
-                  style={{ fontSize: 12, lineHeight: 1, color: 'var(--text-tertiary)', width: 12, flexShrink: 0, textAlign: 'center' }}
-                >
-                  {driftExpanded ? '▾' : '▸'}
-                </span>
-                <span style={{ fontSize: 12.5, fontWeight: 600 }}>Studio sync needed</span>
-                <span className="pill pill-edit num">
-                  {driftCount} {driftCount === 1 ? 'gap' : 'gaps'}
-                </span>
-                <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
-                  Changes landed outside current Mise bindings
-                </span>
-              </button>
-              <button
-                type="button"
-                data-testid="home-sync-prompt-btn"
-                className="primary"
-                onClick={() => setSyncDrawerOpen(true)}
-                style={{ height: 26, padding: '0 10px', fontSize: 12 }}
-              >
-                Copy sync prompt
-              </button>
-            </div>
-            {driftExpanded && (
-              <div>
-                {driftItems.map((item) => {
-                  const kindLabel =
-                    item.kind === 'noisy-asset-folder'
-                      ? 'Noisy folder'
-                      : item.kind === 'data-field-range-clip'
-                        ? 'Schema drift'
-                        : item.kind === 'data-field-enum-missing'
-                          ? 'Missing enum'
-                          : item.kind === 'uncovered-data-file'
-                            ? 'Uncovered data'
-                            : 'Unlogged commits';
-                  const isPrimaryIgnore = item.action?.kind === 'assets_ignore';
-                  return (
-                    <div
-                      key={item.id}
-                      data-testid={`home-drift-item-${item.id}`}
-                      className="home-row"
-                      style={{
-                        padding: '10px 14px',
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 10,
-                      }}
-                    >
-                      <div style={{ minWidth: 0, flex: '1 1 280px' }}>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-                          <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
-                            {item.title}
-                          </span>
-                          <span className="badge-neutral">{kindLabel}</span>
-                        </div>
-                        <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--text-tertiary)', lineHeight: 1.4 }}>
-                          {item.detail}
-                        </p>
-                      </div>
-                      {item.action && (
-                        <button
-                          type="button"
-                          data-testid={`home-drift-action-${item.id}`}
-                          className={isPrimaryIgnore ? 'primary' : ''}
-                          disabled={busyDriftId === item.id}
-                          onClick={() => void handleDriftAction(item)}
-                          style={{ height: 26, padding: '0 10px', fontSize: 12, flexShrink: 0 }}
-                        >
-                          {busyDriftId === item.id ? 'Working…' : item.action.label}
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-        )}
-
         <div className="home-feed-grid">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 32, minWidth: 0 }}>
-            {/* 1. Ready to Verify */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 20, minWidth: 0 }}>
+            {/* 1. Ready to Verify — leads when sign-offs wait, or shows calm All Clear when clean */}
+            {(inbox.reVerify.length > 0 ||
+              (mergedSinceFiles.length === 0 &&
+                (decisionTriage?.baseline.totalChangedFiles || 0) === 0 &&
+                driftCount === 0)) && (
             <section data-testid="home-reverify-section">
               <div
                 style={{
@@ -967,6 +1008,17 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                               {item.agentFix.verify_hint}
                             </p>
                           )}
+                          {(item.previousAgentFixes?.length || item.replies?.length) ? (
+                            <div style={{ marginTop: 4, maxWidth: '66ch' }}>
+                              <ReviewReplyThread
+                                previousAgentFixes={item.previousAgentFixes}
+                                replies={item.replies}
+                                compact
+                                deletingReplyId={deletingReplyId}
+                                onDeleteReply={(rep) => void handleDeleteReply(item, rep)}
+                              />
+                            </div>
+                          ) : null}
                         </div>
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, flexWrap: 'wrap' }}>
@@ -1001,6 +1053,21 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                               Approve
                             </button>
                           )}
+                          {replyingUid !== item.uid && (
+                            <button
+                              type="button"
+                              className="ghost"
+                              data-testid={`home-reverify-reply-${item.key}`}
+                              disabled={busyUid === item.uid}
+                              onClick={() => {
+                                setReplyingUid(item.uid);
+                                setReplyDraft('');
+                              }}
+                              style={{ height: 28, padding: '0 8px', fontSize: 12, color: 'var(--accent-text)' }}
+                            >
+                              Reply
+                            </button>
+                          )}
                           {item.section === 'assets' &&
                             !item.agentFix &&
                             !((ledger.assets?.[item.key] as Record<string, unknown> | undefined)?.previous_notes as unknown[] | undefined)?.length && (
@@ -1029,170 +1096,57 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                             Inspect
                           </button>
                         </div>
+
+                        {replyingUid === item.uid && (
+                          <div style={{ flexBasis: '100%', marginTop: 4 }}>
+                            <ReviewInlineReplyComposer
+                              mode="reverify"
+                              value={replyDraft}
+                              onChange={setReplyDraft}
+                              busy={busyUid === item.uid}
+                              inputTestId={`home-reverify-reply-input-${item.key}`}
+                              submitTestId={`home-reverify-reply-submit-${item.key}`}
+                              bareSendBackTestId={`home-reverify-sendback-bare-${item.key}`}
+                              onSubmit={() => void handleSubmitReply(item)}
+                              onCancel={() => {
+                                setReplyingUid(null);
+                                setReplyDraft('');
+                              }}
+                              onSendBackWithoutNote={() => void handleSendBackWithoutNote(item)}
+                            />
+                          </div>
+                        )}
                       </div>
                     );
                   })}
                 </div>
               )}
             </section>
+            )}
 
-            {/* 2. Recent Activity */}
-            <section data-testid="home-activity-feed" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 8,
-                }}
-              >
-                <span className="section-heading">Recent activity</span>
-                <div className="seg-track" role="tablist" aria-label="Filter recent activity">
-                  {(
-                    [
-                      ['all', 'All'],
-                      ['agent', 'Agent'],
-                      ['files', 'Files'],
-                      ['checks', 'Checks'],
-                    ] as Array<[ActivityFilter, string]>
-                  ).map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      role="tab"
-                      aria-selected={activityFilter === id}
-                      className="seg-btn"
-                      data-active={activityFilter === id ? 'true' : 'false'}
-                      onClick={() => setActivityFilter(id)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div style={{ borderTop: '1px solid var(--border-subtle)' }}>
-                {filteredActivity.length === 0 ? (
-                  <div
-                    style={{
-                      padding: '16px 0',
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 10,
-                    }}
-                  >
-                    <span style={{ fontSize: 12.5, color: 'var(--text-tertiary)' }}>
-                      {activityFilter === 'all'
-                        ? 'No agent or studio activity recorded for this project yet.'
-                        : 'No matching events in this filter.'}
-                    </span>
-                    {activityFilter === 'all' && !mcpConnected && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectTab('pipeline')}
-                        style={{ height: 28, padding: '0 10px', fontSize: 12 }}
-                      >
-                        Connect MCP agent
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  filteredActivity.slice(0, 12).map((ev) => {
-                    const dotColor =
-                      ev.status === 'error'
-                        ? 'var(--status-redo)'
-                        : ev.kind === 'verify_run' && ev.status === 'ok'
-                          ? 'var(--status-approved)'
-                          : ev.actor.kind === 'human'
-                            ? 'var(--accent)'
-                            : 'var(--text-muted)';
-                    const clickable = Boolean(ev.tabId);
-                    const rowContent = (
-                      <>
-                        <span style={{ display: 'flex', alignItems: 'flex-start', gap: 10, minWidth: 0, flex: 1 }}>
-                          <span
-                            style={{
-                              width: 6,
-                              height: 6,
-                              borderRadius: '50%',
-                              background: dotColor,
-                              marginTop: 6,
-                              flexShrink: 0,
-                            }}
-                          />
-                          <span style={{ minWidth: 0, flex: 1 }}>
-                            <span
-                              style={{
-                                display: 'block',
-                                fontSize: 12.5,
-                                fontWeight: 500,
-                                color: 'var(--text-primary)',
-                              }}
-                            >
-                              {ev.title}
-                            </span>
-                            <span
-                              style={{
-                                display: 'block',
-                                fontSize: 12,
-                                color: 'var(--text-tertiary)',
-                                marginTop: 2,
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                              }}
-                            >
-                              <span style={{ color: 'var(--text-secondary)' }}>{ev.actor.name}</span>
-                              {ev.detail ? ` — ${ev.detail}` : ''}
-                            </span>
-                          </span>
-                        </span>
-                        <span style={{ fontSize: 12, color: 'var(--text-muted)', flexShrink: 0 }}>
-                          {formatRelativeTime(ev.at)}
-                        </span>
-                      </>
-                    );
-
-                    return (
-                      <div key={ev.id} className="home-row">
-                        {clickable ? (
-                          <button
-                            type="button"
-                            className="home-link-row"
-                            style={{ alignItems: 'flex-start' }}
-                            onClick={() => navigate(ev.tabId!, ev.targetKey)}
-                          >
-                            {rowContent}
-                          </button>
-                        ) : (
-                          <div
-                            style={{
-                              display: 'flex',
-                              alignItems: 'flex-start',
-                              justifyContent: 'space-between',
-                              gap: 12,
-                              padding: '9px 8px',
-                            }}
-                          >
-                            {rowContent}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </section>
-
-            {/* 3. Since Last Check-In (Unified Committed + Working Tree Rollup) */}
+            {/* 2. What Changed / Since Last Check-In (Promoted above Recent Activity) */}
             <section
               ref={changesSectionRef}
               data-testid="home-changes-section"
               style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
             >
+              {decisionEnabled &&
+                decisionTriage &&
+                (decisionTriage.baseline.totalChangedFiles > 0 ||
+                  decisionTriage.result ||
+                  decisionTriage.error) && (
+                  <HomeDecisionHero
+                    triage={decisionTriage}
+                    spotlightCount={decisionSpotlightCount}
+                    foldedCount={decisionFoldedCount}
+                    onRefreshOverview={refresh}
+                    onRefreshLedger={ledgerApi.refresh}
+                    onNavigate={navigate}
+                    onOpenFullReport={() => setHomeView('changes')}
+                    onOpenSettings={() => navigate('pipeline')}
+                    onToast={(msg) => showToast(msg)}
+                  />
+                )}
               <div
                 style={{
                   display: 'flex',
@@ -1383,9 +1337,22 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                     </div>
                   ) : (
                     <div>
-                      {windowCommits.map((c) => {
+                      {[...windowCommits]
+                        .filter((c) => {
+                          if (!decisionEnabled || !decisionTriage?.result) return true;
+                          return commitVerdictBySha.get(c.sha)?.display !== 'fold_plumbing';
+                        })
+                        .sort((a, b) => {
+                          if (!decisionEnabled || !decisionTriage?.result) return 0;
+                          const rank = { spotlight: 0, standard: 1, fold_plumbing: 2 } as const;
+                          const va = commitVerdictBySha.get(a.sha);
+                          const vb = commitVerdictBySha.get(b.sha);
+                          return (rank[va?.display || 'standard'] - rank[vb?.display || 'standard']) || ((vb?.confidence || 0) - (va?.confidence || 0));
+                        })
+                        .map((c) => {
                         const isExpanded = Boolean(expandedCommits[c.sha]);
                         const cFiles = c.files || [];
+                        const cVerdict = decisionEnabled ? commitVerdictBySha.get(c.sha) : undefined;
                         return (
                           <div
                             key={c.sha}
@@ -1421,6 +1388,11 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                                   <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
                                     {c.subject}
                                   </span>
+                                  {cVerdict?.display === 'spotlight' && (
+                                    <span className="pill pill-edit num" style={{ padding: '1px 6px' }}>
+                                      Spotlight · {Math.round(cVerdict.confidence * 100)}%
+                                    </span>
+                                  )}
                                   {c.isNew && (
                                     <span className="badge-neutral" style={{ padding: '1px 6px' }}>
                                       New
@@ -1517,7 +1489,20 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                   </div>
                 ) : (
                   <div>
-                    {changeGroups.map((group) => {
+                    {[...changeGroups]
+                      .filter((g) => {
+                        if (!decisionEnabled || !decisionTriage?.result) return true;
+                        const k = g.tabId || g.key;
+                        return groupVerdictByKey.get(k)?.display !== 'fold_plumbing';
+                      })
+                      .sort((a, b) => {
+                        if (!decisionEnabled || !decisionTriage?.result) return 0;
+                        const rank = { spotlight: 0, standard: 1, fold_plumbing: 2 } as const;
+                        const va = groupVerdictByKey.get(a.tabId || a.key);
+                        const vb = groupVerdictByKey.get(b.tabId || b.key);
+                        return (rank[va?.display || 'standard'] - rank[vb?.display || 'standard']) || ((vb?.confidence || 0) - (va?.confidence || 0));
+                      })
+                      .map((group) => {
                       const isExpanded =
                         expandedChangeGroups[group.key] !== undefined
                           ? expandedChangeGroups[group.key]
@@ -1692,6 +1677,353 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                   </div>
                 )}
               </div>
+
+              {/* Folded Plumbing & Housekeeping Drawer (rank & fold — never erase) */}
+              {decisionEnabled && decisionTriage?.result && (() => {
+                const foldedGroups =
+                  changesFilter === 'commits'
+                    ? []
+                    : changeGroups.filter(
+                        (g) => groupVerdictByKey.get(g.tabId || g.key)?.display === 'fold_plumbing'
+                      );
+                const foldedCommits =
+                  changesFilter === 'commits'
+                    ? windowCommits.filter(
+                        (c) => commitVerdictBySha.get(c.sha)?.display === 'fold_plumbing'
+                      )
+                    : [];
+                const totalFolded = foldedGroups.length + foldedCommits.length;
+                if (totalFolded === 0) return null;
+                return (
+                  <div data-testid="home-folded-plumbing" className="decision-folded-drawer">
+                    <button
+                      type="button"
+                      onClick={() => setShowFoldedHome((v) => !v)}
+                      style={{
+                        width: '100%',
+                        padding: '8px 12px',
+                        border: 'none',
+                        background: 'transparent',
+                        color: 'var(--text-tertiary)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        cursor: 'pointer',
+                        fontSize: 12,
+                      }}
+                    >
+                      <span>
+                        {showFoldedHome ? '▾' : '▸'} Folded plumbing &amp; housekeeping ({totalFolded})
+                      </span>
+                      <span style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>
+                        {showFoldedHome ? 'Collapse' : 'Expand'}
+                      </span>
+                    </button>
+                    {showFoldedHome && (
+                      <div style={{ padding: '4px 12px 10px', borderTop: '1px solid var(--border-subtle)', fontSize: 12, color: 'var(--text-tertiary)' }}>
+                        {foldedGroups.map((g) => (
+                          <div key={g.key} style={{ padding: '5px 0', display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                            <span>{g.label} ({g.files.length} files)</span>
+                            <span className="badge-neutral num">
+                              Plumbing · {Math.round((groupVerdictByKey.get(g.tabId || g.key)?.confidence || 0) * 100)}%
+                            </span>
+                          </div>
+                        ))}
+                        {foldedCommits.map((c) => (
+                          <div key={c.sha} style={{ padding: '5px 0', display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                            <span className="mono">{c.shortSha} · {c.subject}</span>
+                            <span className="badge-neutral num">
+                              Plumbing · {Math.round((commitVerdictBySha.get(c.sha)?.confidence || 0) * 100)}%
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+            </section>
+
+            {/* 3. Studio Sync Gaps (Directly under Changes) */}
+            {driftCount > 0 && (
+              <section data-testid="home-studio-drift" className="home-drift-callout" aria-label="Studio sync needed">
+                <div
+                  style={{
+                    padding: '10px 14px',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    borderBottom: driftExpanded ? '1px solid var(--border-subtle)' : 'none',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setDriftExpanded((v) => !v)}
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      padding: 0,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      color: 'var(--text-primary)',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <span
+                      aria-hidden="true"
+                      style={{ fontSize: 12, lineHeight: 1, color: 'var(--text-tertiary)', width: 12, flexShrink: 0, textAlign: 'center' }}
+                    >
+                      {driftExpanded ? '▾' : '▸'}
+                    </span>
+                    <span style={{ fontSize: 12.5, fontWeight: 600 }}>Studio sync needed</span>
+                    <span className="pill pill-edit num">
+                      {driftCount} {driftCount === 1 ? 'gap' : 'gaps'}
+                    </span>
+                    <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
+                      Changes landed outside current Mise bindings
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="home-sync-prompt-btn"
+                    className="primary"
+                    onClick={() => setSyncDrawerOpen(true)}
+                    style={{ height: 26, padding: '0 10px', fontSize: 12 }}
+                  >
+                    Copy sync prompt
+                  </button>
+                </div>
+                {driftExpanded && (
+                  <div>
+                    {driftItems.map((item) => {
+                      const kindLabel =
+                        item.kind === 'noisy-asset-folder'
+                          ? 'Noisy folder'
+                          : item.kind === 'data-field-range-clip'
+                            ? 'Schema drift'
+                            : item.kind === 'data-field-enum-missing'
+                              ? 'Missing enum'
+                              : item.kind === 'uncovered-data-file'
+                                ? 'Uncovered data'
+                                : 'Unlogged commits';
+                      const isPrimaryIgnore = item.action?.kind === 'assets_ignore';
+                      return (
+                        <div
+                          key={item.id}
+                          data-testid={`home-drift-item-${item.id}`}
+                          className="home-row"
+                          style={{
+                            padding: '10px 14px',
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 10,
+                          }}
+                        >
+                          <div style={{ minWidth: 0, flex: '1 1 280px' }}>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                              <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+                                {item.title}
+                              </span>
+                              <span className="badge-neutral">{kindLabel}</span>
+                            </div>
+                            <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--text-tertiary)', lineHeight: 1.4 }}>
+                              {item.detail}
+                            </p>
+                          </div>
+                          {item.action && (
+                            <button
+                              type="button"
+                              data-testid={`home-drift-action-${item.id}`}
+                              className={isPrimaryIgnore ? 'primary' : ''}
+                              disabled={busyDriftId === item.id}
+                              onClick={() => void handleDriftAction(item)}
+                              style={{ height: 26, padding: '0 10px', fontSize: 12, flexShrink: 0 }}
+                            >
+                              {busyDriftId === item.id ? 'Working…' : item.action.label}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* 4. Demoted Recent Activity Log (Quiet card below changes & drift) */}
+            <section data-testid="home-activity-feed" className="home-activity-card">
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span className="section-heading">Recent activity</span>
+                  <span className="badge-neutral num">{filteredActivity.length}</span>
+                </div>
+                <div className="seg-track" role="tablist" aria-label="Filter recent activity">
+                  {(
+                    [
+                      ['all', 'All'],
+                      ['agent', 'Agent'],
+                      ['files', 'Files'],
+                      ['checks', 'Checks'],
+                    ] as Array<[ActivityFilter, string]>
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      aria-selected={activityFilter === id}
+                      className="seg-btn"
+                      data-active={activityFilter === id ? 'true' : 'false'}
+                      onClick={() => setActivityFilter(id)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div style={{ borderTop: '1px solid var(--border-subtle)' }}>
+                {filteredActivity.length === 0 ? (
+                  <div
+                    style={{
+                      padding: '12px 0 4px',
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                    }}
+                  >
+                    <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
+                      {activityFilter === 'all'
+                        ? 'No agent or studio activity recorded for this project yet.'
+                        : 'No matching events in this filter.'}
+                    </span>
+                    {activityFilter === 'all' && !mcpConnected && (
+                      <button
+                        type="button"
+                        onClick={() => onSelectTab('pipeline')}
+                        style={{ height: 26, padding: '0 10px', fontSize: 12 }}
+                      >
+                        Connect MCP agent
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    {(showAllActivity ? filteredActivity.slice(0, 20) : filteredActivity.slice(0, 5)).map((ev) => {
+                      const dotColor =
+                        ev.status === 'error'
+                          ? 'var(--status-redo)'
+                          : ev.kind === 'verify_run' && ev.status === 'ok'
+                            ? 'var(--status-approved)'
+                            : ev.actor.kind === 'human'
+                              ? 'var(--accent)'
+                              : 'var(--text-muted)';
+                      const clickable = Boolean(ev.tabId);
+                      const rowContent = (
+                        <>
+                          <span style={{ display: 'flex', alignItems: 'flex-start', gap: 8, minWidth: 0, flex: 1 }}>
+                            <span
+                              style={{
+                                width: 5,
+                                height: 5,
+                                borderRadius: '50%',
+                                background: dotColor,
+                                marginTop: 6,
+                                flexShrink: 0,
+                              }}
+                            />
+                            <span style={{ minWidth: 0, flex: 1 }}>
+                              <span
+                                style={{
+                                  display: 'block',
+                                  fontSize: 12,
+                                  fontWeight: 500,
+                                  color: 'var(--text-primary)',
+                                }}
+                              >
+                                {ev.title}
+                              </span>
+                              <span
+                                style={{
+                                  display: 'block',
+                                  fontSize: 11.5,
+                                  color: 'var(--text-tertiary)',
+                                  marginTop: 1,
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                <span style={{ color: 'var(--text-secondary)' }}>{ev.actor.name}</span>
+                                {ev.detail ? ` — ${ev.detail}` : ''}
+                              </span>
+                            </span>
+                          </span>
+                          <span style={{ fontSize: 11.5, color: 'var(--text-muted)', flexShrink: 0 }}>
+                            {formatRelativeTime(ev.at)}
+                          </span>
+                        </>
+                      );
+
+                      return (
+                        <div key={ev.id} className="home-row">
+                          {clickable ? (
+                            <button
+                              type="button"
+                              className="home-link-row"
+                              style={{ alignItems: 'flex-start', padding: '7px 6px' }}
+                              onClick={() => navigate(ev.tabId!, ev.targetKey)}
+                            >
+                              {rowContent}
+                            </button>
+                          ) : (
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'flex-start',
+                                justifyContent: 'space-between',
+                                gap: 10,
+                                padding: '7px 6px',
+                              }}
+                            >
+                              {rowContent}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                    {filteredActivity.length > 5 && (
+                      <button
+                        type="button"
+                        className="ghost"
+                        onClick={() => setShowAllActivity((v) => !v)}
+                        style={{ height: 26, padding: '0 8px', fontSize: 11.5, marginTop: 4 }}
+                      >
+                        {showAllActivity
+                          ? 'Show fewer events'
+                          : `Show all ${Math.min(filteredActivity.length, 20)} events`}
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
             </section>
           </div>
 
@@ -1819,6 +2151,14 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                 >
                   {copiedPrompt ? 'Copied' : 'Copy for Agent'}
                 </button>
+                <button
+                  type="button"
+                  data-testid="home-review-agent-queue-btn"
+                  onClick={() => navigate('review', 'agent')}
+                  style={{ width: '100%', height: 28, fontSize: 12, justifyContent: 'center' }}
+                >
+                  Review &amp; comment →
+                </button>
               </div>
             )}
 
@@ -1835,43 +2175,37 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                   Manage
                 </button>
               </div>
-              <div style={{ borderTop: '1px solid var(--border-subtle)' }}>
+              <div className="home-workspace-grid">
                 {activeWorkspaces.map((tab) => {
                   const badge = tab.badgeCount(ledgerApi);
+                  const chipMeta = describeWorkspaceChip(tab.id);
                   return (
-                    <div key={tab.id} className="home-row">
-                      <button
-                        type="button"
-                        data-testid={`home-workspace-link-${tab.id}`}
-                        className="home-link-row"
-                        onClick={() => navigate(tab.id)}
-                      >
-                        <span style={{ minWidth: 0, flex: 1 }}>
-                          <span style={{ display: 'block', fontSize: 12.5, fontWeight: 500, color: 'var(--text-primary)' }}>
-                            {tab.label}
-                          </span>
-                          <span
-                            style={{
-                              display: 'block',
-                              fontSize: 12,
-                              color: 'var(--text-tertiary)',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            {describeWorkspace(tab.id)}
-                          </span>
+                    <button
+                      key={tab.id}
+                      type="button"
+                      data-testid={`home-workspace-link-${tab.id}`}
+                      className="home-workspace-chip"
+                      title={describeWorkspace(tab.id)}
+                      onClick={() => navigate(tab.id)}
+                    >
+                      <span className="chip-label">{tab.label}</span>
+                      {badge > 0 ? (
+                        <span className="pill pill-edit num" style={{ padding: '0 5px', fontSize: 11 }}>
+                          {badge}
                         </span>
-                        {badge > 0 ? (
-                          <span className="pill pill-edit num" style={{ padding: '1px 7px' }}>
-                            {badge}
-                          </span>
-                        ) : (
-                          <span style={{ fontSize: 12, color: 'var(--text-muted)', flexShrink: 0 }}>Open</span>
-                        )}
-                      </button>
-                    </div>
+                      ) : chipMeta ? (
+                        <span
+                          className="num"
+                          style={{
+                            fontSize: 11,
+                            color: chipMeta.startsWith('+') ? 'var(--accent-text)' : 'var(--text-muted)',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {chipMeta}
+                        </span>
+                      ) : null}
+                    </button>
                   );
                 })}
               </div>
@@ -1913,6 +2247,8 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
             ))}
           </aside>
         </div>
+          </>
+        )}
       </div>
 
       {/* Inspectable Studio Sync Prompt Drawer */}

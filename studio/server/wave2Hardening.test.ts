@@ -225,15 +225,18 @@ describe('Wave 2 hardening: atomic I/O, security, range streaming, scanner & mon
         sha256: '',
         status: 'approved',
         previous_agent_fixes: [{ summary: 'Adjusted silhouette', addressed_at: '2026-01-01T00:00:00.000Z' }],
+        replies: [{ id: 'rep_scan', author: 'human', text: 'Keep cape flow snappy', at: '2026-01-02T00:00:00.000Z' }],
       };
       writeLedgerAtomic(ctx.ledgerPath, ledger);
 
-      scanAssetsNode(ctx);
+      const rescanned = scanAssetsNode(ctx);
       const afterDisk = readLedgerSync(ctx.ledgerPath);
       const entry = afterDisk.assets['assets/sprites/hero.png'];
       assert.equal(entry.status, 'approved');
       assert.ok(typeof entry.sha256 === 'string' && entry.sha256.length === 64, 'Expected fresh sha256 written to disk');
       assert.equal((entry.previous_agent_fixes as Array<{ summary: string }>)?.[0]?.summary, 'Adjusted silhouette');
+      assert.equal((entry.replies as Array<{ text: string }>)?.[0]?.text, 'Keep cape flow snappy');
+      assert.equal(rescanned.items[0].replies?.[0].text, 'Keep cape flow snappy');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

@@ -6,7 +6,7 @@ import type {
   NarrativeLintIssue,
   NarrativeNode,
 } from '../shared/narrativeGraph.ts';
-import type { ReviewStatus, SimpleReviewEntry } from '../shared/types.ts';
+import type { ReviewReply, ReviewStatus, SimpleReviewEntry } from '../shared/types.ts';
 
 export interface NarrativeNodeInspectorProps {
   graph: NarrativeGraph;
@@ -32,6 +32,7 @@ export interface NarrativeNodeInspectorProps {
   onReorderChoice: (fromIndex: number, toIndex: number) => void;
   onCreateMissingTarget: (missingId: string) => void;
   onVerdictChange: (patch: { status?: ReviewStatus; tags?: string[]; note?: string }) => void;
+  onDeleteReply?: (reply: ReviewReply) => void;
 }
 
 type InspectorTab = 'edit' | 'review';
@@ -184,6 +185,7 @@ export const NarrativeNodeInspector: React.FC<NarrativeNodeInspectorProps> = ({
   onReorderChoice,
   onCreateMissingTarget,
   onVerdictChange,
+  onDeleteReply,
 }) => {
   const [tab, setTab] = useState<InspectorTab>('edit');
   const [idDraft, setIdDraft] = useState(node.id);
@@ -293,6 +295,8 @@ export const NarrativeNodeInspector: React.FC<NarrativeNodeInspectorProps> = ({
             status={reviewEntry.status}
             tags={reviewEntry.tags}
             note={reviewEntry.note}
+            replies={reviewEntry.replies}
+            onDeleteReply={onDeleteReply}
             onChange={onVerdictChange}
             extra={
               <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.45 }}>

@@ -1765,6 +1765,23 @@ export const NarrativeGraphTab: React.FC<StudioTabContext> = ({
         node={selectedNode}
         issues={issuesByNode.get(selectedNode.id) || []}
         reviewEntry={reviewEntry}
+        onDeleteReply={(rep) =>
+          void ledgerApi.deleteInboxItemReply(
+            {
+              uid: `narrative_reviews:${reviewKey}`,
+              bucket: reviewEntry.status === 're-review' ? 're-verify' : 'agent',
+              section: 'narrative_reviews',
+              tabId: 'narrative',
+              sectionLabel: 'Narrative',
+              key: reviewKey,
+              title: reviewKey,
+              status: reviewEntry.status,
+              note: reviewEntry.note || '',
+              tags: reviewEntry.tags || [],
+            },
+            rep.id
+          )
+        }
         focusSignal={focusSignal}
         onUpdateNode={handleUpdateSelectedNode}
         onSetStart={() => handleSetStartNode(selectedNode.id)}

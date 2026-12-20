@@ -2635,6 +2635,25 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
               status={selectedEntityRev.status}
               tags={selectedEntityRev.tags}
               note={selectedEntityRev.note}
+              replies={selectedEntityRev.replies}
+              onDeleteReply={(rep) => {
+                const entityKey = entityReviewKey(level.id, selectedEntityItem.kind, selectedEntityItem.id);
+                void ledgerApi.deleteInboxItemReply(
+                  {
+                    uid: `level_entity_reviews:${entityKey}`,
+                    bucket: selectedEntityRev.status === 're-review' ? 're-verify' : 'agent',
+                    section: 'level_entity_reviews',
+                    tabId: 'levels',
+                    sectionLabel: 'World & Scene',
+                    key: entityKey,
+                    title: entityKey,
+                    status: selectedEntityRev.status,
+                    note: selectedEntityRev.note || '',
+                    tags: selectedEntityRev.tags || [],
+                  },
+                  rep.id
+                );
+              }}
               agentFix={selectedEntityRev.agent_fix}
               source={selectedEntityRev.source}
               onChange={(patch) =>

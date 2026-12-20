@@ -5,6 +5,7 @@ import { ContextMenu, copyClipboardText, useContextMenu } from '../design/Contex
 import { Disclosure } from '../design/Disclosure.tsx';
 import { Lightbox } from '../design/Lightbox.tsx';
 import { PopoverMenu } from '../design/PopoverMenu.tsx';
+import { ReviewReplyThread } from '../design/ReviewReplyComponents.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { subscribeSse } from '../design/sseHub.ts';
 import { useHotkeys } from '../design/useHotkeys.ts';
@@ -3987,6 +3988,30 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                     </div>
                   );
                 })()}
+
+              {selected.review.replies && selected.review.replies.length > 0 && (
+                <ReviewReplyThread
+                  replies={selected.review.replies}
+                  showPreviousFixes={false}
+                  compact
+                  onDeleteReply={(rep) => {
+                    const asInbox = {
+                      uid: `capture:${selected.rel}`,
+                      bucket: selected.review.status === 're-review' ? 're-verify' : 'agent',
+                      section: 'capture_reviews',
+                      tabId: 'captures',
+                      sectionLabel: 'Captures',
+                      key: selected.rel,
+                      title: selected.rel,
+                      status: selected.review.status,
+                      note: selected.review.note || '',
+                      tags: selected.review.tags || [],
+                      captureRel: selected.rel,
+                    } as const;
+                    void ledgerApi.deleteInboxItemReply(asInbox, rep.id);
+                  }}
+                />
+              )}
             </>
           );
         })()}
@@ -4374,6 +4399,31 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                       </div>
                     );
                   })()}
+
+                {ann.replies && ann.replies.length > 0 && (
+                  <ReviewReplyThread
+                    replies={ann.replies}
+                    showPreviousFixes={false}
+                    compact
+                    onDeleteReply={(rep) => {
+                      const asInbox = {
+                        uid: `capture_ann:${selected.rel}:${ann.id}`,
+                        bucket: ann.agent_fix?.summary ? 're-verify' : 'agent',
+                        section: 'capture_annotation',
+                        tabId: 'captures',
+                        sectionLabel: 'Captures',
+                        key: selected.rel,
+                        title: selected.rel,
+                        status: ann.status,
+                        note: ann.note || '',
+                        tags: ann.tags || [],
+                        captureRel: selected.rel,
+                        annotation: ann,
+                      } as const;
+                      void ledgerApi.deleteInboxItemReply(asInbox, rep.id);
+                    }}
+                  />
+                )}
 
                 {/* Cropped Cutout Thumbnail */}
                 {ann.crop_image && (

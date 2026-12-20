@@ -2,10 +2,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import { copyToClipboard } from '../shared/clipboard.ts';
 import { formatCaptureStatus, formatReviewStatus } from '../shared/reviewLabels.ts';
 import { GENERAL_NOTE_CATEGORIES, type InboxItem } from '../shared/reviewQueue.ts';
-import type { CommandResult } from '../shared/types.ts';
+import type { CommandResult, ReviewReply } from '../shared/types.ts';
 import { DebouncedLedgerTextarea } from './DebouncedLedgerTextarea.tsx';
 import { Disclosure } from './Disclosure.tsx';
 import { MiseMascot } from './MiseMascot.tsx';
+import {
+  ReviewInlineReplyComposer,
+  ReviewReplyThread,
+} from './ReviewReplyComponents.tsx';
 import { useHotkeys } from './useHotkeys.ts';
 import type { McpStatusApi } from './useMcpStatus.ts';
 import type { ReviewLedgerApi } from './useReviewLedger.ts';
@@ -208,6 +212,9 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
   const [busyUid, setBusyUid] = useState<string | null>(null);
+  const [replyingUid, setReplyingUid] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState('');
+  const [deletingReplyId, setDeletingReplyId] = useState<string | null>(null);
   const [confirmRemoveUid, setConfirmRemoveUid] = useState<string | null>(null);
   const [noteCategory, setNoteCategory] = useState<string>(GENERAL_NOTE_CATEGORIES[0]);
   const [noteDraft, setNoteDraft] = useState('');
@@ -241,7 +248,10 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
   useHotkeys(
     {
       Escape: () => {
-        if (confirmRemoveUid) {
+        if (replyingUid) {
+          setReplyingUid(null);
+          setReplyDraft('');
+        } else if (confirmRemoveUid) {
           setConfirmRemoveUid(null);
         } else {
           onClose();
@@ -309,6 +319,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
             note: snap.note,
             agent_fix: snap.agent_fix ?? null,
             previous_agent_fixes: snap.previous_agent_fixes || [],
+            replies: snap.replies || [],
           },
         });
     }
@@ -319,6 +330,9 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
         ...(item.annotation.agent_fix ? { agent_fix: { ...item.annotation.agent_fix } } : {}),
         ...(item.annotation.previous_agent_fixes?.length
           ? { previous_agent_fixes: item.annotation.previous_agent_fixes.map((f) => ({ ...f })) }
+          : {}),
+        ...(item.annotation.replies?.length
+          ? { replies: item.annotation.replies.map((r) => ({ ...r })) }
           : {}),
       };
       const rel = item.captureRel;
@@ -333,6 +347,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
             category: snap.category,
             agent_fix: snap.agent_fix ?? null,
             previous_agent_fixes: snap.previous_agent_fixes || [],
+            replies: snap.replies || [],
           },
         });
     }
@@ -368,6 +383,10 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
     setBusyUid(item.uid);
     try {
       await ledgerApi.reopenInboxItem(item);
+      if (replyingUid === item.uid) {
+        setReplyingUid(null);
+        setReplyDraft('');
+      }
       if (restoreFn) {
         setUndoEntry({
           label: `Sent back to Agent Queue — previous agent reply preserved`,
@@ -376,6 +395,52 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
       }
     } finally {
       setBusyUid(null);
+    }
+  };
+
+  const handleSubmitReply = async (item: InboxItem, reopen: boolean) => {
+    const text = replyDraft.trim();
+    if (!text) return;
+    setBusyUid(item.uid);
+    try {
+      const res = await ledgerApi.replyToInboxItem(item, text, { reopen });
+      if (!res) return;
+      setReplyingUid(null);
+      setReplyDraft('');
+      setUndoEntry({
+        label: reopen
+          ? 'Replied & sent back to Agent Queue'
+          : 'Added comment to Agent Queue item',
+        restore: async () => {
+          await ledgerApi.deleteInboxItemReply(item, res.reply.id, {
+            restoreReReview: reopen,
+            previousStatus: res.previousStatus,
+          });
+        },
+      });
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  const handleDeleteReply = async (item: InboxItem, reply: ReviewReply) => {
+    setDeletingReplyId(reply.id);
+    try {
+      const removed = await ledgerApi.deleteInboxItemReply(item, reply.id);
+      if (!removed) return;
+      setUndoEntry({
+        label: 'Deleted comment',
+        restore: async () => {
+          await ledgerApi.replyToInboxItem(item, removed.text, {
+            reopen: false,
+            replyId: removed.id,
+            at: removed.at,
+            author: removed.author,
+          });
+        },
+      });
+    } finally {
+      setDeletingReplyId(null);
     }
   };
 
@@ -826,6 +891,32 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                             </div>
                           )}
 
+                          <ReviewReplyThread
+                            previousAgentFixes={item.previousAgentFixes}
+                            replies={item.replies}
+                            compact
+                            deletingReplyId={deletingReplyId}
+                            onDeleteReply={(rep) => void handleDeleteReply(item, rep)}
+                          />
+
+                          {replyingUid === item.uid && (
+                            <ReviewInlineReplyComposer
+                              mode="reverify"
+                              value={replyDraft}
+                              onChange={setReplyDraft}
+                              busy={busy}
+                              inputTestId={`drawer-reverify-reply-input-${item.uid}`}
+                              submitTestId={`drawer-reverify-reply-submit-${item.uid}`}
+                              bareSendBackTestId={`drawer-reverify-sendback-bare-${item.uid}`}
+                              onSubmit={() => void handleSubmitReply(item, true)}
+                              onCancel={() => {
+                                setReplyingUid(null);
+                                setReplyDraft('');
+                              }}
+                              onSendBackWithoutNote={() => void handleReopen(item)}
+                            />
+                          )}
+
                           <div className="review-card-actions">
                             {canInspectItem(item) && (
                               <button
@@ -838,15 +929,21 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                                 Inspect
                               </button>
                             )}
-                            <button
-                              type="button"
-                              className="ghost"
-                              disabled={busy}
-                              onClick={() => void handleReopen(item)}
-                              style={{ fontSize: 11.5, padding: '4px 9px' }}
-                            >
-                              Send back
-                            </button>
+                            {replyingUid !== item.uid && (
+                              <button
+                                type="button"
+                                className="ghost"
+                                data-testid={`drawer-reverify-reply-btn-${item.uid}`}
+                                disabled={busy}
+                                onClick={() => {
+                                  setReplyingUid(item.uid);
+                                  setReplyDraft('');
+                                }}
+                                style={{ fontSize: 11.5, padding: '4px 9px', color: 'var(--accent-text)' }}
+                              >
+                                Reply
+                              </button>
+                            )}
                             {isCaptureInboxItem(item) ? (
                               <>
                                 <button
@@ -1147,38 +1244,28 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                             </div>
                           )}
 
-                          {item.previousAgentFixes && item.previousAgentFixes.length > 0 && (
-                            <div
-                              style={{
-                                fontSize: 11.5,
-                                color: 'var(--text-tertiary)',
-                                borderLeft: '2px solid var(--accent-cyan-border)',
-                                padding: '2px 0 2px 8px',
-                                lineHeight: 1.4,
-                              }}
-                            >
-                              <strong style={{ color: 'var(--text-secondary)', fontSize: 11 }}>
-                                Previous agent reply:{' '}
-                              </strong>
-                              {item.previousAgentFixes[item.previousAgentFixes.length - 1].summary}
-                            </div>
-                          )}
+                          <ReviewReplyThread
+                            previousAgentFixes={item.previousAgentFixes}
+                            replies={item.replies}
+                            compact
+                            deletingReplyId={deletingReplyId}
+                            onDeleteReply={(rep) => void handleDeleteReply(item, rep)}
+                          />
 
-                          {item.generalNote?.replies && item.generalNote.replies.length > 0 && (
-                            <div
-                              style={{
-                                fontSize: 11.5,
-                                color: 'var(--text-secondary)',
-                                borderLeft: '2px solid var(--accent-border)',
-                                padding: '2px 0 2px 8px',
-                                lineHeight: 1.4,
+                          {replyingUid === item.uid && (
+                            <ReviewInlineReplyComposer
+                              mode="agent"
+                              value={replyDraft}
+                              onChange={setReplyDraft}
+                              busy={busy}
+                              inputTestId={`drawer-agent-comment-input-${item.uid}`}
+                              submitTestId={`drawer-agent-comment-submit-${item.uid}`}
+                              onSubmit={() => void handleSubmitReply(item, false)}
+                              onCancel={() => {
+                                setReplyingUid(null);
+                                setReplyDraft('');
                               }}
-                            >
-                              <strong style={{ color: 'var(--accent-text)', fontSize: 11 }}>
-                                Follow-up:{' '}
-                              </strong>
-                              {item.generalNote.replies[item.generalNote.replies.length - 1].text}
-                            </div>
+                            />
                           )}
 
                           <div className="review-card-actions">
@@ -1206,6 +1293,21 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                               </>
                             ) : (
                               <>
+                                {replyingUid !== item.uid && (
+                                  <button
+                                    type="button"
+                                    className="ghost"
+                                    data-testid={`drawer-agent-comment-btn-${item.uid}`}
+                                    disabled={busy}
+                                    onClick={() => {
+                                      setReplyingUid(item.uid);
+                                      setReplyDraft('');
+                                    }}
+                                    style={{ fontSize: 11.5, padding: '4px 9px', color: 'var(--accent-text)' }}
+                                  >
+                                    Comment{item.replies?.length ? ` (${item.replies.length})` : ''}
+                                  </button>
+                                )}
                                 {canInspectItem(item) && (
                                   <button
                                     type="button"

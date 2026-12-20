@@ -483,6 +483,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
                     ...(found.review.previous_agent_fixes?.length
                       ? { previous_agent_fixes: found.review.previous_agent_fixes }
                       : {}),
+                    ...(found.review.replies?.length ? { replies: found.review.replies } : {}),
                   },
                   new Set(['status'])
                 ),

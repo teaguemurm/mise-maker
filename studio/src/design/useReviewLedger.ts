@@ -21,6 +21,7 @@ import type {
   ReplaceAssetPayload,
   ReplaceAssetResponse,
   ReviewLedger,
+  ReviewReply,
   ReviewStatus,
   UndoReplaceAssetResponse,
 } from '../shared/types.ts';
@@ -181,11 +182,13 @@ export interface ReviewLedgerApi {
       note?: string;
       agent_fix?: AgentFixMetadata | null;
       previous_agent_fixes?: AgentFixMetadata[];
+      replies?: ReviewReply[];
     };
     annotation?: Omit<Partial<CaptureAnnotation>, 'agent_fix'> & {
       status: 'open' | 'resolved';
       agent_fix?: AgentFixMetadata | null;
       previous_agent_fixes?: AgentFixMetadata[];
+      replies?: ReviewReply[];
     };
   }) => Promise<void>;
   saveCaptureAnnotation: (payload: {
@@ -199,6 +202,16 @@ export interface ReviewLedgerApi {
   setToolFeedback: (text: string) => Promise<void>;
   approveInboxItem: (item: InboxItem, opts?: { archive?: boolean }) => Promise<void>;
   reopenInboxItem: (item: InboxItem) => Promise<void>;
+  replyToInboxItem: (
+    item: InboxItem,
+    text: string,
+    opts?: { reopen?: boolean; replyId?: string; at?: string; author?: 'human' | 'agent' }
+  ) => Promise<{ reply: ReviewReply; previousStatus: string; hadAgentFix: boolean } | null>;
+  deleteInboxItemReply: (
+    item: InboxItem,
+    replyId: string,
+    opts?: { restoreReReview?: boolean; previousStatus?: string }
+  ) => Promise<ReviewReply | null>;
   dismissInboxItem: (item: InboxItem) => Promise<void>;
   buildReviewPromptMarkdown: () => string;
   inbox: InboxSummary;
@@ -549,11 +562,13 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
         note?: string;
         agent_fix?: AgentFixMetadata | null;
         previous_agent_fixes?: AgentFixMetadata[];
+        replies?: ReviewReply[];
       };
       annotation?: Omit<Partial<CaptureAnnotation>, 'agent_fix'> & {
         status: 'open' | 'resolved';
         agent_fix?: AgentFixMetadata | null;
         previous_agent_fixes?: AgentFixMetadata[];
+        replies?: ReviewReply[];
       };
     }) => {
       await postLedgerJson('/api/ledger/capture/restore', payload);
@@ -710,10 +725,22 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       lines.push('| Asset | Modality | Status | Target Tier | Tags | Note |');
       lines.push('|---|---|---|---|---|---|');
       for (const it of queuedAssets) {
+        const rawEntry = ledger.assets?.[it.key] as Record<string, unknown> | undefined;
+        const prevFixes = Array.isArray(rawEntry?.previous_agent_fixes)
+          ? (rawEntry.previous_agent_fixes as AgentFixMetadata[])
+          : [];
+        const assetReplies = Array.isArray(rawEntry?.replies)
+          ? (rawEntry.replies as ReviewReply[])
+          : [];
+        const lastPrev = prevFixes[prevFixes.length - 1];
         const note = [
           it.group ? `[Group: ${it.group}]` : '',
           it.winner_candidate ? `[Winner: ${it.winner_candidate}]` : '',
           it.note || '—',
+          lastPrev?.summary ? `(previous agent attempt: ${lastPrev.summary})` : '',
+          ...assetReplies
+            .filter((r) => r?.text?.trim())
+            .map((r) => `[Follow-up (${r.author}): ${r.text.trim()}]`),
         ]
           .filter(Boolean)
           .join(' ')
@@ -726,14 +753,39 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       lines.push('');
     }
 
-    const isAgentSimpleEntry = (v: unknown): v is { status: string; note?: string; tags?: string[] } => {
+    const isAgentSimpleEntry = (
+      v: unknown
+    ): v is {
+      status: string;
+      note?: string;
+      tags?: string[];
+      previous_agent_fixes?: AgentFixMetadata[];
+      replies?: ReviewReply[];
+    } => {
       if (!v || typeof v !== 'object') return false;
       const e = v as { status?: string; note?: string };
       if (e.status === 'approved' || e.status === 'deferred' || e.status === 're-review') return false;
       return e.status === 'redo' || e.status === 'edit' || Boolean(e.note?.trim());
     };
-    const formatSimpleLine = (key: string, v: { status?: string; note?: string; tags?: string[] }) =>
-      `- \`${key}\` [**${v.status || 'unreviewed'}**] ${v.tags?.length ? `(${v.tags.join(', ')}) ` : ''}${v.note || ''}`;
+    const formatSimpleLine = (
+      key: string,
+      v: {
+        status?: string;
+        note?: string;
+        tags?: string[];
+        previous_agent_fixes?: AgentFixMetadata[];
+        replies?: ReviewReply[];
+      }
+    ) => {
+      const sub: string[] = [];
+      const prevFix = v.previous_agent_fixes?.[v.previous_agent_fixes.length - 1];
+      if (prevFix?.summary) sub.push(`  - Previous agent attempt: ${prevFix.summary}`);
+      for (const rep of v.replies || []) {
+        if (rep?.text?.trim()) sub.push(`  - Follow-up (${rep.author}): ${rep.text.trim()}`);
+      }
+      const head = `- \`${key}\` [**${v.status || 'unreviewed'}**] ${v.tags?.length ? `(${v.tags.join(', ')}) ` : ''}${v.note || ''}`;
+      return sub.length > 0 ? [head, ...sub].join('\n') : head;
+    };
 
     const animEntries = Object.entries(ledger.animation_reviews || {}).filter(([, v]) => isAgentSimpleEntry(v));
     if (animEntries.length > 0) {
@@ -749,6 +801,15 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
         lines.push(
           `- **${p.level} / ${p.room_id}** at \`(${p.x}, ${p.y}, z=${p.elevation})\` [${p.category}]: ${p.note || '(no note)'}`
         );
+        const prevFix = p.previous_agent_fixes?.[p.previous_agent_fixes.length - 1];
+        if (prevFix?.summary) {
+          lines.push(`  - Previous agent attempt: ${prevFix.summary}`);
+        }
+        for (const rep of p.replies || []) {
+          if (rep?.text?.trim()) {
+            lines.push(`  - Follow-up (${rep.author}): ${rep.text.trim()}`);
+          }
+        }
       }
       lines.push('');
     }
@@ -844,6 +905,11 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
           lines.push(
             `  - **Whole screenshot** [**open**]: ${rev.note?.trim() || '(no comment)'}${prevRef}`
           );
+          for (const rep of rev.replies || []) {
+            if (rep?.text?.trim()) {
+              lines.push(`    - Follow-up (${rep.author}): ${rep.text.trim()}`);
+            }
+          }
         }
         for (const ann of openAnns) {
           const pct = `x=${Math.round((ann.crop?.x ?? 0) * 100)}%, y=${Math.round((ann.crop?.y ?? 0) * 100)}%, w=${Math.round((ann.crop?.w ?? 0) * 100)}%, h=${Math.round((ann.crop?.h ?? 0) * 100)}%`;
@@ -858,6 +924,11 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
           lines.push(
             `  - **Crop ${ann.label}** [${ann.category}]${tagRef}: ${ann.note?.trim() || '(no comment)'} — region \`${pct}\`${cropRef}${worldRef}${entityRef}${prevAnnRef}`
           );
+          for (const rep of ann.replies || []) {
+            if (rep?.text?.trim()) {
+              lines.push(`    - Follow-up (${rep.author}): ${rep.text.trim()}`);
+            }
+          }
         }
       }
       lines.push('');
@@ -1035,6 +1106,128 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       saveGeneralNote,
       saveLevelPin,
     ]
+  );
+
+  const replyToInboxItem = useCallback(
+    async (
+      item: InboxItem,
+      text: string,
+      opts?: { reopen?: boolean; replyId?: string; at?: string; author?: 'human' | 'agent' }
+    ): Promise<{ reply: ReviewReply; previousStatus: string; hadAgentFix: boolean } | null> => {
+      try {
+        const resp = await fetch('/api/ledger/reply', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            section: item.section,
+            key: item.section === 'capture_annotation' ? item.captureRel || item.key : item.key,
+            ...(item.section === 'capture_annotation' && item.annotation
+              ? { annotationId: item.annotation.id }
+              : {}),
+            ...(item.customTabId ? { customTabId: item.customTabId } : {}),
+            text,
+            reopen: Boolean(opts?.reopen),
+            ...(opts?.replyId ? { replyId: opts.replyId } : {}),
+            ...(opts?.at ? { at: opts.at } : {}),
+            ...(opts?.author ? { author: opts.author } : {}),
+          }),
+        });
+        if (!resp.ok) {
+          const errText = await resp.text().catch(() => resp.statusText);
+          if (mountedRef.current) setError(errText || `Reply failed (${resp.status})`);
+          return null;
+        }
+        const data = (await resp.json()) as {
+          ledger: ReviewLedger;
+          reply: ReviewReply;
+          previousStatus: string;
+          hadAgentFix: boolean;
+        };
+        if (!mountedRef.current) return null;
+        setLedger(data.ledger);
+        if (item.section === 'assets') {
+          const updatedRaw = data.ledger.assets?.[item.key] as Record<string, unknown> | undefined;
+          setItems((prev) =>
+            prev.map((it) =>
+              it.key === item.key
+                ? {
+                    ...it,
+                    status: (updatedRaw?.status as ReviewStatus) || (opts?.reopen ? 'edit' : it.status),
+                    replies: Array.isArray(updatedRaw?.replies) ? (updatedRaw.replies as ReviewReply[]) : it.replies,
+                    updated_at: typeof updatedRaw?.updated_at === 'string' ? updatedRaw.updated_at : it.updated_at,
+                  }
+                : it
+            )
+          );
+        }
+        return {
+          reply: data.reply,
+          previousStatus: data.previousStatus,
+          hadAgentFix: data.hadAgentFix,
+        };
+      } catch (err) {
+        if (mountedRef.current) setError(err instanceof Error ? err.message : String(err));
+        return null;
+      }
+    },
+    []
+  );
+
+  const deleteInboxItemReply = useCallback(
+    async (
+      item: InboxItem,
+      replyId: string,
+      opts?: { restoreReReview?: boolean; previousStatus?: string }
+    ): Promise<ReviewReply | null> => {
+      try {
+        const resp = await fetch('/api/ledger/reply/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            section: item.section,
+            key: item.section === 'capture_annotation' ? item.captureRel || item.key : item.key,
+            replyId,
+            ...(item.section === 'capture_annotation' && item.annotation
+              ? { annotationId: item.annotation.id }
+              : {}),
+            ...(item.customTabId ? { customTabId: item.customTabId } : {}),
+            ...(opts?.restoreReReview ? { restoreReReview: true } : {}),
+            ...(opts?.previousStatus ? { previousStatus: opts.previousStatus } : {}),
+          }),
+        });
+        if (!resp.ok) {
+          const errText = await resp.text().catch(() => resp.statusText);
+          if (mountedRef.current) setError(errText || `Delete comment failed (${resp.status})`);
+          return null;
+        }
+        const data = (await resp.json()) as {
+          ledger: ReviewLedger;
+          removedReply: ReviewReply | null;
+        };
+        if (!mountedRef.current) return null;
+        setLedger(data.ledger);
+        if (item.section === 'assets') {
+          const updatedRaw = data.ledger.assets?.[item.key] as Record<string, unknown> | undefined;
+          setItems((prev) =>
+            prev.map((it) =>
+              it.key === item.key
+                ? {
+                    ...it,
+                    status: (updatedRaw?.status as ReviewStatus) || it.status,
+                    replies: Array.isArray(updatedRaw?.replies) ? (updatedRaw.replies as ReviewReply[]) : undefined,
+                    updated_at: typeof updatedRaw?.updated_at === 'string' ? updatedRaw.updated_at : it.updated_at,
+                  }
+                : it
+            )
+          );
+        }
+        return data.removedReply;
+      } catch (err) {
+        if (mountedRef.current) setError(err instanceof Error ? err.message : String(err));
+        return null;
+      }
+    },
+    []
   );
 
   const dismissInboxItem = useCallback(async (item: InboxItem) => {
@@ -1241,6 +1434,8 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       setToolFeedback,
       approveInboxItem,
       reopenInboxItem,
+      replyToInboxItem,
+      deleteInboxItemReply,
       dismissInboxItem,
       buildReviewPromptMarkdown,
       inbox,
@@ -1287,6 +1482,8 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       setToolFeedback,
       approveInboxItem,
       reopenInboxItem,
+      replyToInboxItem,
+      deleteInboxItemReply,
       dismissInboxItem,
       buildReviewPromptMarkdown,
       inbox,

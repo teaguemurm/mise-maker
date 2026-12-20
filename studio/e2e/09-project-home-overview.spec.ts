@@ -519,4 +519,111 @@ test.describe('Project Home (Dailies Feed & Agent Activity)', () => {
       temp.cleanup();
     }
   });
+
+  test('supports inline Reply & Send Back on Home, Your Review, Agent Review commenting, and comment deletion across surfaces', async ({
+    page,
+  }) => {
+    const temp = cloneExampleToTemp('cinder-hop');
+    try {
+      await switchSidecarProject(temp.gameDir);
+      const watcher = attachErrorWatchers(page);
+      await page.goto('/');
+      await page.evaluate(() => {
+        window.localStorage.setItem(
+          'mise-maker:onboarding:v1',
+          JSON.stringify({
+            welcomeSetupCompleted: true,
+            drawerOpen: false,
+            workspacePromptDismissed: true,
+            dismissed: true,
+            checklist: {},
+          })
+        );
+      });
+      await page.reload();
+      await page.getByTestId('rail-tab-home').waitFor({ state: 'visible', timeout: 15000 });
+
+      // Seed a data_reviews item via MCP in re-review
+      const key = 'combat/enemies.json::ash_knight';
+      const addressed = await callMcp<{ content: Array<{ text: string }> }>('tools/call', {
+        name: 'review_mark_addressed',
+        arguments: {
+          section: 'data_reviews',
+          key,
+          summary: 'Raised Ash Knight windup from 18 to 24 frames.',
+          verifyHint: 'Fight Ash Knight in stage_01.',
+        },
+      });
+      expect(JSON.parse(addressed.content[0].text).ok).toBe(true);
+
+      // 1. Home Ready to verify -> Reply -> Reply & Send Back -> Undo
+      await page.getByTestId('rail-tab-home').click();
+      await expect(page.getByTestId(`home-reverify-item-${key}`)).toBeVisible({ timeout: 10000 });
+      await page.getByTestId(`home-reverify-reply-${key}`).click();
+      await expect(page.getByTestId(`home-reverify-sendback-bare-${key}`)).toBeVisible();
+      await page.getByTestId(`home-reverify-reply-input-${key}`).fill('Increase windup slightly more');
+      await page.getByTestId(`home-reverify-reply-submit-${key}`).click();
+      await expect(page.getByTestId(`home-reverify-item-${key}`)).toHaveCount(0, { timeout: 10000 });
+
+      // Confirm open-queue API has the reply
+      const qAfterHome = (await (await fetch(`${E2E_API_URL}/api/ledger/open-queue`)).json()) as {
+        sections: { data_reviews?: Record<string, { replies?: Array<{ text: string }> }> };
+      };
+      expect(qAfterHome.sections.data_reviews?.[key]?.replies?.[0]?.text).toBe('Increase windup slightly more');
+
+      // Undo restores Ready to verify on Home
+      await page.getByTestId('home-toast-undo-btn').click();
+      await expect(page.getByTestId(`home-reverify-item-${key}`)).toBeVisible({ timeout: 10000 });
+
+      // 2. Review & Notes -> Your Review -> Reply on non-general item
+      await page.getByTestId('rail-tab-review').click();
+      await page.getByTestId('review-tab-reverify').click();
+      const uid = `data_reviews:${key}`;
+      await expect(page.getByTestId(`review-reverify-item-${uid}`)).toBeVisible({ timeout: 10000 });
+      await page.getByTestId(`review-item-reply-btn-${uid}`).click();
+      await expect(page.getByTestId(`review-item-sendback-bare-${uid}`)).toBeVisible();
+      await expect(page.getByTestId(`review-item-reply-submit-${uid}`)).toContainText('Reply & Send Back');
+      await page.getByTestId(`review-item-reply-input-${uid}`).fill('Also check parry window');
+      await page.getByTestId(`review-item-reply-submit-${uid}`).click();
+
+      // 3. Review & Notes -> Agent Review -> verify thread, add comment, delete comment & Undo
+      await page.getByTestId('review-tab-agent').click();
+      const agentCard = page.getByTestId(`review-agent-item-${uid}`);
+      await expect(agentCard).toBeVisible({ timeout: 10000 });
+      await expect(agentCard).toContainText('Raised Ash Knight windup');
+      await expect(agentCard).toContainText('Also check parry window');
+
+      await page.getByTestId(`review-item-reply-btn-${uid}`).click();
+      await page.getByTestId(`review-item-reply-input-${uid}`).fill('Test at 60fps');
+      await page.getByTestId(`review-item-reply-submit-${uid}`).click();
+      await expect(agentCard).toContainText('Comment (2)', { timeout: 10000 });
+      await expect(agentCard).toContainText('Test at 60fps', { timeout: 10000 });
+
+      // Delete the second comment via its delete button, then Undo
+      await agentCard.getByRole('button', { name: 'Delete comment' }).last().click();
+      await expect(agentCard).toContainText('Comment (1)', { timeout: 10000 });
+      await expect(agentCard).not.toContainText('Test at 60fps', { timeout: 10000 });
+      await page.getByTestId('review-undo-btn').click();
+      await expect(agentCard).toContainText('Comment (2)', { timeout: 10000 });
+      await expect(agentCard).toContainText('Test at 60fps', { timeout: 10000 });
+
+      // 4. Review Queue Drawer -> Agent Queue -> Comment persists & delete works
+      await page.getByTestId('topbar-review-queue-btn').click();
+      const drawerCard = page.getByTestId(`agent-item-${uid}`);
+      await expect(drawerCard).toBeVisible({ timeout: 10000 });
+      await page.getByTestId(`drawer-agent-comment-btn-${uid}`).click();
+      await page.getByTestId(`drawer-agent-comment-input-${uid}`).fill('Drawer follow-up check');
+      await page.getByTestId(`drawer-agent-comment-submit-${uid}`).click();
+      await expect(drawerCard).toContainText('Comment (3)', { timeout: 10000 });
+      await expect(drawerCard).toContainText('Drawer follow-up check', { timeout: 10000 });
+      await drawerCard.getByRole('button', { name: 'Delete comment' }).last().click();
+      await expect(drawerCard).toContainText('Comment (2)', { timeout: 10000 });
+      await expect(drawerCard).not.toContainText('Drawer follow-up check', { timeout: 10000 });
+      await page.keyboard.press('Escape');
+
+      watcher.assertClean();
+    } finally {
+      temp.cleanup();
+    }
+  });
 });

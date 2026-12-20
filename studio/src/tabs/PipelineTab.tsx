@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { copyToClipboard } from '../shared/clipboard.ts';
+import { DecisionSettingsCard } from '../design/DecisionSettingsCard.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
 import { McpConnectPanel } from '../design/McpConnectPanel.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
@@ -778,6 +779,8 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
               </Disclosure>
             </div>
           </section>
+
+          <DecisionSettingsCard />
         </>
       )}
 

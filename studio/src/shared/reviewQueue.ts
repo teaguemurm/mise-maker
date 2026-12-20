@@ -8,6 +8,7 @@ import type {
   GeneralNoteSource,
   LevelPin,
   ReviewLedger,
+  ReviewReply,
   ReviewStatus,
   SimpleReviewEntry,
 } from './types.ts';
@@ -43,6 +44,8 @@ export interface InboxItem {
   tags: string[];
   agentFix?: AgentFixMetadata;
   previousAgentFixes?: AgentFixMetadata[];
+  /** Threaded human/agent comments attached to this review item */
+  replies?: ReviewReply[];
   /** Origin when proactively logged by an agent outside the review queue */
   source?: GeneralNoteSource;
   /** Compact neutral context badge (e.g. 'Whole screenshot', 'Crop #1 · collision', 'Gameplay') */
@@ -189,6 +192,26 @@ function asAgentFixList(raw: unknown): AgentFixMetadata[] {
   return out;
 }
 
+function asReplyList(raw: unknown): ReviewReply[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ReviewReply[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    if (typeof obj.id !== 'string' || !obj.id.trim()) continue;
+    if (typeof obj.text !== 'string' || !obj.text.trim()) continue;
+    const commit = asCommitRef(obj.commit);
+    out.push({
+      id: obj.id.trim(),
+      author: obj.author === 'agent' ? 'agent' : 'human',
+      text: obj.text,
+      at: typeof obj.at === 'string' ? obj.at : '',
+      ...(commit ? { commit } : {}),
+    });
+  }
+  return out;
+}
+
 /**
  * Classifies every open item in the review ledger into two unmistakable handoff buckets:
  *  - `re-verify`: Ready for human sign-off (agent marked addressed / `re-review`, or SHA-256 changed)
@@ -207,6 +230,8 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
   for (const it of items) {
     const raw = ledger.assets?.[it.key] as Record<string, unknown> | undefined;
     const agentFix = asAgentFix(raw?.agent_fix);
+    const prevFixes = asAgentFixList(raw?.previous_agent_fixes);
+    const replies = asReplyList(raw?.replies);
     const status = (it.status || (raw?.status as ReviewStatus) || 'unreviewed') as ReviewStatus;
     const optionCount = it.candidates && it.candidates.length > 0 ? it.candidates.length : undefined;
     if (status === 're-review') {
@@ -223,6 +248,8 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
         note: it.note || '',
         tags: it.tags || [],
         agentFix,
+        ...(prevFixes.length > 0 ? { previousAgentFixes: prevFixes } : {}),
+        ...(replies.length > 0 ? { replies } : {}),
         ...(optionCount ? { optionCount } : {}),
       });
     } else if (
@@ -242,6 +269,8 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
         status,
         note: it.note || '',
         tags: it.tags || [],
+        ...(prevFixes.length > 0 ? { previousAgentFixes: prevFixes } : {}),
+        ...(replies.length > 0 ? { replies } : {}),
         ...(optionCount ? { optionCount } : {}),
       });
     }
@@ -271,6 +300,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
         tags: ann.tags || [],
         agentFix: ann.agent_fix,
         ...(ann.previous_agent_fixes?.length ? { previousAgentFixes: ann.previous_agent_fixes } : {}),
+        ...(ann.replies?.length ? { replies: ann.replies } : {}),
         captureRel: rel,
         annotation: ann,
       });
@@ -293,6 +323,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
           tags: rev.tags || [],
           agentFix: rev.agent_fix,
           ...(rev.previous_agent_fixes?.length ? { previousAgentFixes: rev.previous_agent_fixes } : {}),
+          ...(rev.replies?.length ? { replies: rev.replies } : {}),
           captureRel: rel,
         });
       } else {
@@ -310,6 +341,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
           note: rev.note || '',
           tags: rev.tags || [],
           ...(rev.previous_agent_fixes?.length ? { previousAgentFixes: rev.previous_agent_fixes } : {}),
+          ...(rev.replies?.length ? { replies: rev.replies } : {}),
           captureRel: rel,
         });
       }
@@ -345,6 +377,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
       tags: [],
       agentFix: gnote.agent_fix,
       ...(gnote.previous_agent_fixes?.length ? { previousAgentFixes: gnote.previous_agent_fixes } : {}),
+      ...(gnote.replies?.length ? { replies: gnote.replies } : {}),
       generalNote: gnote,
     });
   }
@@ -370,6 +403,8 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
         note: entry.note || '',
         tags: entry.tags || [],
         agentFix: entry.agent_fix,
+        ...(entry.previous_agent_fixes?.length ? { previousAgentFixes: entry.previous_agent_fixes } : {}),
+        ...(entry.replies?.length ? { replies: entry.replies } : {}),
       });
     }
   }
@@ -394,6 +429,8 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
         note: entry.note || '',
         tags: entry.tags || [],
         agentFix: entry.agent_fix,
+        ...(entry.previous_agent_fixes?.length ? { previousAgentFixes: entry.previous_agent_fixes } : {}),
+        ...(entry.replies?.length ? { replies: entry.replies } : {}),
         customTabId,
       });
     }
@@ -420,6 +457,8 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
       note: pin.note || '',
       tags: [],
       agentFix: pin.agent_fix,
+      ...(pin.previous_agent_fixes?.length ? { previousAgentFixes: pin.previous_agent_fixes } : {}),
+      ...(pin.replies?.length ? { replies: pin.replies } : {}),
       pin,
     });
   }
@@ -470,6 +509,7 @@ export interface ResolvedReviewItem {
   issueThumbRel?: string;
   archivedCapture?: boolean;
   previousAgentFixes?: AgentFixMetadata[];
+  replies?: ReviewReply[];
   captureRel?: string;
   annotation?: CaptureAnnotation;
   generalNote?: GeneralFeedbackNote;
@@ -532,6 +572,7 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
       verifyHint: fix?.verify_hint,
       verificationCapture: fix?.verification_capture,
       previousAgentFixes: gnote.previous_agent_fixes,
+      ...(gnote.replies?.length ? { replies: gnote.replies } : {}),
       generalNote: gnote,
       commit: gnote.commit || fix?.commit,
     });
@@ -564,6 +605,7 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
         issueThumbRel: ann.crop_image || rel,
         archivedCapture,
         previousAgentFixes: ann.previous_agent_fixes,
+        ...(ann.replies?.length ? { replies: ann.replies } : {}),
         captureRel: rel,
         annotation: ann,
         commit: fix?.commit,
@@ -572,7 +614,10 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
 
     const wholeFix = latestFixFrom(rev.agent_fix, rev.previous_agent_fixes);
     const hasWholeHistory = Boolean(
-      rev.note?.trim() || wholeFix?.summary || (rev.previous_agent_fixes && rev.previous_agent_fixes.length > 0)
+      rev.note?.trim() ||
+        wholeFix?.summary ||
+        (rev.previous_agent_fixes && rev.previous_agent_fixes.length > 0) ||
+        (rev.replies && rev.replies.length > 0)
     );
     if (rev.status === 'approved' && hasWholeHistory) {
       resolved.push({
@@ -595,6 +640,7 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
         issueThumbRel: rel,
         archivedCapture,
         previousAgentFixes: rev.previous_agent_fixes,
+        ...(rev.replies?.length ? { replies: rev.replies } : {}),
         captureRel: rel,
         commit: wholeFix?.commit,
       });
@@ -623,6 +669,7 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
       verifyHint: fix?.verify_hint,
       verificationCapture: fix?.verification_capture,
       previousAgentFixes: pin.previous_agent_fixes,
+      ...(pin.replies?.length ? { replies: pin.replies } : {}),
       pin,
       commit: fix?.commit,
     });
@@ -635,13 +682,16 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
     if (status !== 'approved') continue;
     const currentFix = asAgentFix(raw?.agent_fix);
     const prevFixes = asAgentFixList(raw?.previous_agent_fixes);
+    const replies = asReplyList(raw?.replies);
     const fix = latestFixFrom(currentFix, prevFixes);
     const noteText =
       (it.note || '').trim() ||
       (it.previous_notes && it.previous_notes.length > 0
         ? (it.previous_notes[it.previous_notes.length - 1]?.note || '').trim()
         : '');
-    const hasHistory = Boolean(noteText || fix?.summary || prevFixes.length > 0 || (it.previous_notes?.length || 0) > 0);
+    const hasHistory = Boolean(
+      noteText || fix?.summary || prevFixes.length > 0 || replies.length > 0 || (it.previous_notes?.length || 0) > 0
+    );
     if (!hasHistory) continue;
     const updatedAt =
       (typeof raw?.updated_at === 'string' && raw.updated_at) || it.updated_at || fix?.addressed_at || '';
@@ -663,6 +713,7 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
       verifyHint: fix?.verify_hint,
       verificationCapture: fix?.verification_capture,
       previousAgentFixes: prevFixes.length > 0 ? prevFixes : undefined,
+      ...(replies.length > 0 ? { replies } : {}),
       commit: fix?.commit,
     });
   }
@@ -673,7 +724,12 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
     for (const [key, entry] of Object.entries(record)) {
       if (!entry || entry.status !== 'approved') continue;
       const fix = latestFixFrom(entry.agent_fix, entry.previous_agent_fixes);
-      const hasHistory = Boolean(entry.note?.trim() || fix?.summary || (entry.previous_agent_fixes?.length || 0) > 0);
+      const hasHistory = Boolean(
+        entry.note?.trim() ||
+          fix?.summary ||
+          (entry.previous_agent_fixes?.length || 0) > 0 ||
+          (entry.replies?.length || 0) > 0
+      );
       if (!hasHistory) continue;
       resolved.push({
         uid: `resolved:${meta.section}:${key}`,
@@ -692,6 +748,7 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
         verifyHint: fix?.verify_hint,
         verificationCapture: fix?.verification_capture,
         previousAgentFixes: entry.previous_agent_fixes,
+        ...(entry.replies?.length ? { replies: entry.replies } : {}),
         commit: fix?.commit,
       });
     }
@@ -702,7 +759,12 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
     for (const [key, entry] of Object.entries(entries || {})) {
       if (!entry || entry.status !== 'approved') continue;
       const fix = latestFixFrom(entry.agent_fix, entry.previous_agent_fixes);
-      const hasHistory = Boolean(entry.note?.trim() || fix?.summary || (entry.previous_agent_fixes?.length || 0) > 0);
+      const hasHistory = Boolean(
+        entry.note?.trim() ||
+          fix?.summary ||
+          (entry.previous_agent_fixes?.length || 0) > 0 ||
+          (entry.replies?.length || 0) > 0
+      );
       if (!hasHistory) continue;
       resolved.push({
         uid: `resolved:custom:${customTabId}:${key}`,
@@ -721,6 +783,7 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
         verifyHint: fix?.verify_hint,
         verificationCapture: fix?.verification_capture,
         previousAgentFixes: entry.previous_agent_fixes,
+        ...(entry.replies?.length ? { replies: entry.replies } : {}),
         customTabId,
         commit: fix?.commit,
       });

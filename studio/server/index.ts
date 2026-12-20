@@ -44,7 +44,32 @@ import {
 } from './changes.ts';
 import { detectStudioDrift } from './studioDrift.ts';
 import { runAllowlistedCommand } from './commands.ts';
-import { MISE_MAKER_VERSION } from '../src/shared/capabilities.ts';
+import { BUILTIN_TABS_META, MISE_MAKER_VERSION } from '../src/shared/capabilities.ts';
+import { buildInboxBuckets } from '../src/shared/reviewQueue.ts';
+import {
+  captureBaseline,
+  computeBaselineDelta,
+} from './decisionBaseline.ts';
+import {
+  GeminiDecisionsTransport,
+  testDecisionConnection,
+} from './decisionClient.ts';
+import {
+  type DecisionOpenItemRef,
+  type DecisionTabRef,
+} from './decisionPacket.ts';
+import {
+  getPublicDecisionSettings,
+  readStoredDecisionSettings,
+  resolveDecisionApiKey,
+  updateDecisionSettings,
+  type DecisionSettingsPatch,
+} from './decisionSettings.ts';
+import {
+  getDecisionTriageOverviewState,
+  runDecisionTriage,
+  scheduleAutoDecisionTriage,
+} from './decisionTriage.ts';
 import type { StudioDiagnosticsSnapshot } from '../src/shared/feedback.ts';
 import type { ReviewLedger } from '../src/shared/types.ts';
 import {
@@ -156,10 +181,12 @@ import {
 } from './assetReplace.ts';
 import type { ReplaceAssetPayload } from '../src/shared/types.ts';
 import {
+  addLedgerItemReply,
   batchUpdateAssetStatus,
   buildOpenReviewQueue,
   deleteCaptureAnnotation,
   deleteGeneralNote,
+  deleteLedgerItemReply,
   deleteLevelPin,
   dismissLedgerQueueItem,
   ensureFreshAssetsCache,
@@ -167,6 +194,8 @@ import {
   getWaveform,
   listAssetGroups,
   manageAssetGroups,
+  type AddLedgerItemReplyPayload,
+  type DeleteLedgerItemReplyPayload,
   type DismissQueueItemPayload,
   type LedgerStateCache,
   type ManageAssetGroupsPayload,
@@ -360,7 +389,91 @@ function isBackgroundSafeRoute(method: string, pathname: string): boolean {
   return false;
 }
 
+const prevQueueTotalByGameDir = new Map<string, number>();
+
+const NON_REVIEW_BROADCAST_REASONS = new Set([
+  'project_switched',
+  'demo_reset',
+  'decision_triage_updated',
+  'queue_preferences',
+  'assets_changed',
+]);
+
+function checkAndCaptureQueueClearedBaseline(reason: string): void {
+  if (!ctx || NON_REVIEW_BROADCAST_REASONS.has(reason)) return;
+  try {
+    const key = path.resolve(ctx.gameDir);
+    const inbox = buildInboxBuckets(cache.ledger, cache.items);
+    const total = inbox.reVerify.length + inbox.forAgent.length;
+    const prev = prevQueueTotalByGameDir.get(key);
+    prevQueueTotalByGameDir.set(key, total);
+    if (prev !== undefined && prev > 0 && total === 0) {
+      captureBaseline(ctx, cache, 'queue_cleared');
+    }
+  } catch {
+    // Non-fatal: never interrupt ledger broadcast
+  }
+}
+
+function buildDecisionOpenItems(ledger: ReviewLedger, items: LedgerStateCache['items']): DecisionOpenItemRef[] {
+  const inbox = buildInboxBuckets(ledger, items);
+  return inbox.forAgent.slice(0, 15).map((it) => ({
+    uid: it.uid,
+    section: it.section,
+    key: it.key,
+    title: it.title,
+    tabId: it.tabId,
+    note: it.note || '',
+  }));
+}
+
+function buildDecisionActiveTabs(
+  activeCtx: ResolvedStudioContext,
+  customTabs?: Array<{ id: string; label: string }> | null
+): DecisionTabRef[] {
+  const enabled = new Set(activeCtx.config.tabs || []);
+  const tabs: DecisionTabRef[] = [];
+  for (const meta of BUILTIN_TABS_META) {
+    if (meta.tier === 'core' || enabled.has(meta.id)) {
+      tabs.push({ id: meta.id, label: meta.label });
+    }
+  }
+  for (const ct of customTabs || []) {
+    tabs.push({ id: ct.id, label: ct.label });
+  }
+  return tabs;
+}
+
+async function buildDecisionTriageInputs(
+  activeCtx: ResolvedStudioContext,
+  activeCache: LedgerStateCache,
+  lastSeenAt: string | null,
+  recentCommits?: Awaited<ReturnType<typeof getRecentGitCommits>>,
+  studioDrift?: ReturnType<typeof detectStudioDrift>,
+  customTabs?: Array<{ id: string; label: string }> | null
+) {
+  const gitAvailable = fs.existsSync(path.join(activeCtx.gameDir, '.git'));
+  const fallbackSinceMs = lastSeenAt ? Date.parse(lastSeenAt) : NaN;
+  const customTabLabels: Record<string, string> = {};
+  for (const ct of customTabs || []) {
+    if (ct.id && ct.label) customTabLabels[ct.id] = ct.label;
+  }
+  const baselineDelta = computeBaselineDelta(activeCtx, activeCache, {
+    fallbackSinceMs: Number.isFinite(fallbackSinceMs) ? fallbackSinceMs : null,
+    gitAvailable,
+    customTabLabels,
+  });
+  return {
+    baselineDelta,
+    recentCommits,
+    studioDrift,
+    openItems: buildDecisionOpenItems(activeCache.ledger, activeCache.items),
+    activeTabs: buildDecisionActiveTabs(activeCtx, customTabs),
+  };
+}
+
 function broadcastLedgerUpdate(reason = 'updated', extra?: Record<string, unknown>) {
+  checkAndCaptureQueueClearedBaseline(reason);
   ledgerSse.broadcast({ type: reason, ...(extra || {}), ts: Date.now() });
 }
 function broadcastProjectQueueUpdated(gameDir: string) {
@@ -1407,6 +1520,32 @@ const server = http.createServer(async (req, res) => {
       const payload = await runWithMcpProjectScope(requestedGameDir, () => mcpBackend.getCapabilities());
       return sendJson(res, 200, payload);
     }
+    // Machine-local Decision Model settings & health check (divorced from game repo)
+    if (method === 'GET' && pathname === '/api/decision-triage/settings') {
+      return sendJson(res, 200, getPublicDecisionSettings());
+    }
+    if (method === 'PUT' && pathname === '/api/decision-triage/settings') {
+      const body = (await readJsonBody(req)) as DecisionSettingsPatch;
+      const updated = updateDecisionSettings(body);
+      broadcastLedgerUpdate('decision_triage_updated');
+      return sendJson(res, 200, updated);
+    }
+    if (method === 'POST' && pathname === '/api/decision-triage/test') {
+      const body = (await readJsonBody(req).catch(() => ({}))) as { apiKey?: string; model?: string };
+      const stored = readStoredDecisionSettings();
+      const resolved = resolveDecisionApiKey(process.env, stored);
+      const apiKey =
+        typeof body.apiKey === 'string' && body.apiKey.trim().length > 0
+          ? body.apiKey.trim()
+          : resolved.apiKey;
+      const model =
+        body.model === 'gemini-decision-1' || body.model === 'gemini-decision-2'
+          ? body.model
+          : stored.model;
+      const transport = new GeminiDecisionsTransport({ apiKey });
+      const testRes = await testDecisionConnection(transport, model);
+      return sendJson(res, testRes.ok ? 200 : 400, testRes);
+    }
     if (method === 'GET' && pathname === '/api/config') {
       if (requestedGameDir) {
         const bg = resolveValidatedBackgroundProject(requestedGameDir);
@@ -1938,6 +2077,22 @@ const server = http.createServer(async (req, res) => {
       removeCropPngSafe(activeCtx, removedCropImage);
       broadcastLedgerUpdate('queue_item_dismissed');
       return sendJson(res, 200, { ledger });
+    }
+    if (method === 'POST' && pathname === '/api/ledger/reply') {
+      const body = (await readJsonBody(req)) as unknown as AddLedgerItemReplyPayload;
+      const out = await withKeyedLock(canonicalPath(activeCtx.ledgerPath), () =>
+        addLedgerItemReply(activeCtx, cache, body)
+      );
+      broadcastLedgerUpdate(body.reopen ? 'review_reply_reopened' : 'review_reply_added');
+      return sendJson(res, 200, { ok: true, ...out });
+    }
+    if (method === 'POST' && pathname === '/api/ledger/reply/delete') {
+      const body = (await readJsonBody(req)) as unknown as DeleteLedgerItemReplyPayload;
+      const out = await withKeyedLock(canonicalPath(activeCtx.ledgerPath), () =>
+        deleteLedgerItemReply(activeCtx, cache, body)
+      );
+      broadcastLedgerUpdate(body.restoreReReview ? 'review_reply_undone' : 'review_reply_deleted');
+      return sendJson(res, 200, { ok: true, ...out });
     }
     if (method === 'POST' && pathname === '/api/ledger/level-entity') {
       const body = await readJsonBody(req);
@@ -2690,6 +2845,28 @@ const server = http.createServer(async (req, res) => {
         customTabDataFiles,
         hasCustomTabs: (customTabsRes?.tabs.length || 0) > 0,
       });
+      const triageInputs = await buildDecisionTriageInputs(
+        activeCtx,
+        cache,
+        lastSeenAt,
+        recentCommits,
+        studioDrift,
+        customTabsRes?.tabs.map((t) => ({ id: t.id, label: t.label })) || null
+      );
+      const decisionTriage = await getDecisionTriageOverviewState(activeCtx, cache, triageInputs);
+      if (
+        decisionTriage.mode === 'auto' &&
+        decisionTriage.stale &&
+        decisionTriage.apiKeyConfigured &&
+        decisionTriage.baseline.totalChangedFiles > 0
+      ) {
+        scheduleAutoDecisionTriage(
+          activeCtx,
+          cache,
+          { ...triageInputs, currentFingerprint: decisionTriage.currentFingerprint },
+          () => broadcastLedgerUpdate('decision_triage_updated')
+        );
+      }
       return sendJson(res, 200, {
         changes,
         recentCommits,
@@ -2707,13 +2884,132 @@ const server = http.createServer(async (req, res) => {
         suggestedLabs,
         sinceCheckIn,
         studioDrift,
+        decisionTriage,
         lastSeenAt,
         updatedAt: new Date().toISOString(),
       });
     }
     if (method === 'POST' && pathname === '/api/overview/seen') {
       const lastSeenAt = activityStore.markSeen(activeCtx.gameDir);
+      try {
+        captureBaseline(activeCtx, cache, 'manual_checkin');
+      } catch {
+        // Non-fatal
+      }
       return sendJson(res, 200, { ok: true, lastSeenAt });
+    }
+    if (method === 'GET' && pathname === '/api/decision-triage') {
+      await ensureFreshAssetsCache(activeCtx, cache);
+      const lastSeenAt = activityStore.getLastSeenAt(activeCtx.gameDir);
+      const [changes, recentCommits, customTabsRes] = await Promise.all([
+        getChangesSummary(activeCtx, cache),
+        getRecentGitCommits(activeCtx.gameDir, 25, lastSeenAt, {
+          assetsDir: activeCtx.config.assetsDir,
+          dataDir: activeCtx.config.dataDir,
+          stagingDir: activeCtx.config.stagingDir,
+          assetsIgnore: activeCtx.config.assetsIgnore,
+        }),
+        listCustomTabs(activeCtx).catch(() => null),
+      ]);
+      const activity = activityStore.list(activeCtx.gameDir, 40);
+      const sinceCheckIn = buildSinceCheckInSummary(activeCtx, cache, changes, recentCommits, lastSeenAt, activity);
+      const customTabDataFiles = Array.from(
+        new Set(
+          (customTabsRes?.tabs || []).flatMap((t) => [
+            ...(t.mcp?.dataFiles || []),
+            ...(t.inferredDataFiles || []),
+          ])
+        )
+      );
+      const studioDrift = detectStudioDrift(activeCtx, cache, {
+        sinceCheckIn,
+        recentCommits,
+        activity,
+        customTabDataFiles,
+        hasCustomTabs: (customTabsRes?.tabs.length || 0) > 0,
+      });
+      const triageInputs = await buildDecisionTriageInputs(
+        activeCtx,
+        cache,
+        lastSeenAt,
+        recentCommits,
+        studioDrift,
+        customTabsRes?.tabs.map((t) => ({ id: t.id, label: t.label })) || null
+      );
+      const state = await getDecisionTriageOverviewState(activeCtx, cache, triageInputs);
+      return sendJson(res, 200, state);
+    }
+    if (method === 'POST' && pathname === '/api/decision-triage/run') {
+      const body = (await readJsonBody(req).catch(() => ({}))) as { force?: boolean };
+      await ensureFreshAssetsCache(activeCtx, cache);
+      const lastSeenAt = activityStore.getLastSeenAt(activeCtx.gameDir);
+      const [changes, recentCommits, customTabsRes] = await Promise.all([
+        getChangesSummary(activeCtx, cache),
+        getRecentGitCommits(activeCtx.gameDir, 25, lastSeenAt, {
+          assetsDir: activeCtx.config.assetsDir,
+          dataDir: activeCtx.config.dataDir,
+          stagingDir: activeCtx.config.stagingDir,
+          assetsIgnore: activeCtx.config.assetsIgnore,
+        }),
+        listCustomTabs(activeCtx).catch(() => null),
+      ]);
+      const activity = activityStore.list(activeCtx.gameDir, 40);
+      const sinceCheckIn = buildSinceCheckInSummary(activeCtx, cache, changes, recentCommits, lastSeenAt, activity);
+      const customTabDataFiles = Array.from(
+        new Set(
+          (customTabsRes?.tabs || []).flatMap((t) => [
+            ...(t.mcp?.dataFiles || []),
+            ...(t.inferredDataFiles || []),
+          ])
+        )
+      );
+      const studioDrift = detectStudioDrift(activeCtx, cache, {
+        sinceCheckIn,
+        recentCommits,
+        activity,
+        customTabDataFiles,
+        hasCustomTabs: (customTabsRes?.tabs.length || 0) > 0,
+      });
+      const triageInputs = await buildDecisionTriageInputs(
+        activeCtx,
+        cache,
+        lastSeenAt,
+        recentCommits,
+        studioDrift,
+        customTabsRes?.tabs.map((t) => ({ id: t.id, label: t.label })) || null
+      );
+      try {
+        await runDecisionTriage(activeCtx, cache, {
+          ...triageInputs,
+          force: Boolean(body.force),
+        });
+      } catch (err) {
+        const state = await getDecisionTriageOverviewState(activeCtx, cache, triageInputs);
+        broadcastLedgerUpdate('decision_triage_updated');
+        return sendJson(res, 400, {
+          ...state,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      const state = await getDecisionTriageOverviewState(activeCtx, cache, triageInputs);
+      broadcastLedgerUpdate('decision_triage_updated');
+      return sendJson(res, 200, state);
+    }
+    if (method === 'POST' && pathname === '/api/decision-triage/baseline') {
+      await ensureFreshAssetsCache(activeCtx, cache);
+      const headRef = await resolveGitCommitRef(activeCtx.gameDir).catch(() => null);
+      const baseline = captureBaseline(activeCtx, cache, 'manual_checkin', headRef?.sha ?? null);
+      broadcastLedgerUpdate('decision_triage_updated');
+      return sendJson(res, 200, {
+        ok: true,
+        baseline: {
+          hasBaseline: true,
+          capturedAt: baseline.capturedAt,
+          reason: baseline.reason,
+          headSha: baseline.headSha ?? null,
+          fileCount: Object.keys(baseline.files).length,
+        },
+      });
     }
 
     // Editable Asset Pipeline Config, Provenance & Local Library Scanner

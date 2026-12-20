@@ -1244,6 +1244,24 @@ export const SimulationsTab: React.FC<StudioTabContext> = ({
       status={currentReview.status}
       tags={currentReview.tags}
       note={currentReview.note}
+      replies={currentReview.replies}
+      onDeleteReply={(rep) =>
+        void ledgerApi.deleteInboxItemReply(
+          {
+            uid: `simulation_reviews:${selectedTarget.key}`,
+            bucket: currentReview.status === 're-review' ? 're-verify' : 'agent',
+            section: 'simulation_reviews',
+            tabId: 'simulations',
+            sectionLabel: 'Simulations',
+            key: selectedTarget.key,
+            title: selectedTarget.key,
+            status: currentReview.status,
+            note: currentReview.note || '',
+            tags: currentReview.tags || [],
+          },
+          rep.id
+        )
+      }
       onChange={(patch) =>
         void ledgerApi.setSimulationVerdict({
           key: selectedTarget.key,

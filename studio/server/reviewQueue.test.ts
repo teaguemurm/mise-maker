@@ -198,3 +198,108 @@ test('buildResolvedReviews aggregates notes, agent deliveries, resolved captures
   assert.equal(resolved[3].origin, 'agent');
   assert.equal(resolved[3].verifyHint, 'Fire shotgun at target dummy from 6m.');
 });
+
+test('buildInboxBuckets and buildResolvedReviews propagate replies[] and previousAgentFixes across sections', () => {
+  const ledger = emptyLedger();
+  ledger.data_reviews = {
+    'weapons.json::bow': {
+      status: 'edit',
+      tags: [],
+      note: 'Slow draw time',
+      updated_at: '2026-12-20T10:00:00.000Z',
+      previous_agent_fixes: [
+        { summary: 'Adjusted draw time to 0.5s', addressed_at: '2026-12-20T09:50:00.000Z' },
+      ],
+      replies: [
+        { id: 'rep_1', author: 'human', text: 'Still too snappy, try 0.65s', at: '2026-12-20T09:55:00.000Z' },
+      ],
+    },
+  };
+  ledger.assets = {
+    'assets/hero.png': {
+      status: 're-review',
+      tags: [],
+      note: 'Warm up palette',
+      updated_at: '2026-12-20T10:05:00.000Z',
+      agent_fix: { summary: 'Shifted hue warmer', addressed_at: '2026-12-20T10:04:00.000Z' },
+      previous_agent_fixes: [
+        { summary: 'First warm pass', addressed_at: '2026-12-20T09:40:00.000Z' },
+      ],
+      replies: [
+        { id: 'rep_2', author: 'human', text: 'Needs even warmer rim light', at: '2026-12-20T09:45:00.000Z' },
+      ],
+    },
+    'assets/done.png': {
+      status: 'approved',
+      tags: [],
+      note: '',
+      updated_at: '2026-12-20T10:10:00.000Z',
+      replies: [
+        { id: 'rep_3', author: 'human', text: 'Final polish comment', at: '2026-12-20T10:09:00.000Z' },
+      ],
+    },
+  };
+
+  const items: AssetItem[] = [
+    {
+      key: 'assets/hero.png',
+      rel: 'hero.png',
+      slot: 'asset',
+      modality: 'visual',
+      category: 'sprites',
+      status: 're-review',
+      tags: [],
+      note: 'Warm up palette',
+      target_tier: '',
+      winner_candidate: null,
+      previous_notes: [],
+      updated_at: '2026-12-20T10:05:00.000Z',
+      mtimeMs: 0,
+      sha256: 'abc',
+      git_changed: false,
+      ref_count: 0,
+      refs: [],
+      warnings: [],
+      raw_rel: null,
+      meta: {},
+    },
+    {
+      key: 'assets/done.png',
+      rel: 'done.png',
+      slot: 'asset',
+      modality: 'visual',
+      category: 'sprites',
+      status: 'approved',
+      tags: [],
+      note: '',
+      target_tier: '',
+      winner_candidate: null,
+      previous_notes: [],
+      updated_at: '2026-12-20T10:10:00.000Z',
+      mtimeMs: 0,
+      sha256: 'def',
+      git_changed: false,
+      ref_count: 0,
+      refs: [],
+      warnings: [],
+      raw_rel: null,
+      meta: {},
+    },
+  ];
+
+  const inbox = buildInboxBuckets(ledger, items);
+  const bow = inbox.forAgent.find((i) => i.key === 'weapons.json::bow');
+  assert.ok(bow);
+  assert.equal(bow.previousAgentFixes?.length, 1);
+  assert.equal(bow.replies?.[0].text, 'Still too snappy, try 0.65s');
+
+  const hero = inbox.reVerify.find((i) => i.key === 'assets/hero.png');
+  assert.ok(hero);
+  assert.equal(hero.previousAgentFixes?.length, 1);
+  assert.equal(hero.replies?.[0].text, 'Needs even warmer rim light');
+
+  const resolved = buildResolvedReviews(ledger, items);
+  const doneAsset = resolved.find((r) => r.uid === 'resolved:assets:assets/done.png');
+  assert.ok(doneAsset);
+  assert.equal(doneAsset.replies?.[0].text, 'Final polish comment');
+});
