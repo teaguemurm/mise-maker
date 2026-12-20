@@ -449,6 +449,20 @@ describe('mise-maker CLI and launch shim', () => {
         { cwd: root, env, encoding: 'utf-8' }
       );
 
+      // Detached mode must ignore SIGHUP so closing a parent terminal never kills Studio
+      if (process.platform !== 'win32') {
+        process.kill(detRuntime.pid, 'SIGHUP');
+        if (detRuntime.sidecarPid) process.kill(detRuntime.sidecarPid, 'SIGHUP');
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        assert.equal(isPidAlive(detRuntime.pid), true, 'Detached dev-runner must ignore SIGHUP');
+        assert.equal(isPidAlive(detRuntime.sidecarPid), true, 'Detached sidecar must ignore SIGHUP');
+        execFileSync(
+          process.execPath,
+          [binPath, 'status', '--api-port', String(detApiPort)],
+          { cwd: root, env, encoding: 'utf-8' }
+        );
+      }
+
       execFileSync(
         process.execPath,
         [binPath, 'stop', '--api-port', String(detApiPort)],

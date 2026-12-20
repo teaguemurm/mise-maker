@@ -190,4 +190,105 @@ test.describe('Create New Game & Attach Existing Project Wizards', () => {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
   });
+
+  test('falls back to in-app folder and multi-file browser when native pickers return HTTP 501', async ({ page }) => {
+    const watcher = attachErrorWatchers(page);
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-e2e-inapp-browser-'));
+    const existingDir = path.join(tmpRoot, 'portal-fallback-game');
+    const zipsDir = path.join(tmpRoot, 'asset-packs');
+    fs.mkdirSync(path.join(existingDir, 'assets'), { recursive: true });
+    fs.mkdirSync(zipsDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(existingDir, 'package.json'),
+      JSON.stringify({ name: 'portal-fallback-game', dependencies: { phaser: '^3.80.0' } })
+    );
+    const zipPath = path.join(zipsDir, 'starter-sprites.zip');
+    fs.writeFileSync(zipPath, 'PK\x03\x04dummy-zip');
+
+    try {
+      await switchSidecarProject(path.join(TOOL_ROOT, 'examples', 'cinder-hop'));
+      await page.route('**/api/system/pick-directory', async (route) => {
+        await route.fulfill({
+          status: 501,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'No native Linux folder picker available.', code: 'NO_NATIVE_PICKER' }),
+        });
+      });
+      await page.route('**/api/system/pick-file', async (route) => {
+        await route.fulfill({
+          status: 501,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'No native Linux file picker available.', code: 'NO_NATIVE_PICKER' }),
+        });
+      });
+
+      await page.goto('/');
+      await expect(page.getByTestId('rail-tab-assets')).toBeVisible();
+
+      // 1. Open Attach Existing Game Folder and trigger in-app folder browser
+      await page.getByTestId('project-switcher-trigger').click();
+      await page.getByRole('button', { name: /Attach Existing Folder/i }).click();
+      const attachModal = page.getByTestId('attach-project-modal');
+      await expect(attachModal).toBeVisible();
+
+      await attachModal.getByRole('button', { name: 'Browse…' }).first().click();
+      const browserModal = page.getByTestId('in-app-file-browser-modal');
+      await expect(browserModal).toBeVisible();
+
+      // Pressing Escape closes ONLY the in-app file browser, NOT the Attach modal underneath
+      await page.keyboard.press('Escape');
+      await expect(browserModal).toHaveCount(0);
+      await expect(attachModal).toBeVisible();
+
+      // Re-open, navigate to temp dir via path bar, select folder, and confirm Attach inspects it
+      await attachModal.getByRole('button', { name: 'Browse…' }).first().click();
+      await expect(browserModal).toBeVisible();
+      await browserModal.getByTestId('file-browser-path-input').fill(tmpRoot);
+      await browserModal.getByRole('button', { name: 'Go', exact: true }).click();
+      await expect(browserModal.getByTestId('file-browser-list').getByText('portal-fallback-game')).toBeVisible();
+      await browserModal.getByTestId('file-browser-list').getByText('portal-fallback-game').click();
+      await expect(browserModal.getByTestId('file-browser-confirm-btn')).toContainText('portal-fallback-game');
+      await browserModal.getByTestId('file-browser-confirm-btn').click();
+      await expect(browserModal).toHaveCount(0);
+      await expect(attachModal.getByRole('button', { name: 'Attach & Get Integration Prompt' })).toBeVisible();
+
+      // Close Attach modal cleanly
+      await page.keyboard.press('Escape');
+      await expect(attachModal).toHaveCount(0);
+
+      // 2. Open New Game modal and test multi-file .zip picker fallback
+      await page.getByTestId('project-switcher-trigger').click();
+      await page.getByRole('button', { name: /\+ New Game/i }).click();
+      const newGameModal = page.getByTestId('new-game-modal');
+      await expect(newGameModal).toBeVisible();
+
+      // Fill required title on step 1 and advance to the step containing the zip picker button
+      await newGameModal
+        .getByPlaceholder('e.g. Starlight Syndicate, Moss & Lantern, Orbital Salvage…')
+        .fill('Portal Test Game');
+      const chooseZipBtn = newGameModal.getByTestId('new-game-choose-zip-btn');
+      if (!(await chooseZipBtn.isVisible().catch(() => false))) {
+        await newGameModal.getByRole('button', { name: 'Next', exact: true }).click();
+      }
+      if (!(await chooseZipBtn.isVisible().catch(() => false))) {
+        await newGameModal.getByRole('button', { name: 'Next', exact: true }).click();
+      }
+      await expect(chooseZipBtn).toBeVisible();
+      await chooseZipBtn.click();
+
+      await expect(browserModal).toBeVisible();
+      await browserModal.getByTestId('file-browser-path-input').fill(zipsDir);
+      await browserModal.getByRole('button', { name: 'Go', exact: true }).click();
+      await expect(browserModal.getByTestId('file-browser-list').getByText('starter-sprites.zip')).toBeVisible();
+      await browserModal.getByTestId('file-browser-list').getByText('starter-sprites.zip').click();
+      await expect(browserModal.getByTestId('file-browser-confirm-btn')).toContainText('Select 1 File');
+      await browserModal.getByTestId('file-browser-confirm-btn').click();
+      await expect(browserModal).toHaveCount(0);
+      await expect(newGameModal.getByText('starter-sprites.zip')).toBeVisible();
+
+      watcher.assertClean();
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
 });

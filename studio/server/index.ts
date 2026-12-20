@@ -152,6 +152,7 @@ import { focusOrOpenUnityEditor } from './unityEditor.ts';
 import { collectProjectInfo } from './projectInfo.ts';
 import {
   attachExistingProject,
+  browseFilesystem,
   createNewProject,
   discoverProjects,
   inspectExistingProject,
@@ -1470,6 +1471,17 @@ const server = http.createServer(async (req, res) => {
       const multiple = Boolean(body.multiple);
       const picked = await pickFile({ prompt, defaultPath, extensions, multiple });
       return sendJson(res, 200, picked);
+    }
+    if (method === 'POST' && pathname === '/api/system/browse-fs') {
+      const body = await readJsonBody(req);
+      const dirPath = typeof body.path === 'string' ? body.path : undefined;
+      const includeFiles = Boolean(body.includeFiles);
+      const showHidden = Boolean(body.showHidden);
+      const strict = Boolean(body.strict);
+      const extensions = Array.isArray(body.extensions)
+        ? body.extensions.filter((e): e is string => typeof e === 'string')
+        : undefined;
+      return sendJson(res, 200, browseFilesystem({ path: dirPath, includeFiles, showHidden, strict, extensions }));
     }
     if (method === 'POST' && pathname === '/api/system/reveal') {
       const revealCtx = ctx;
@@ -3546,11 +3558,12 @@ const server = http.createServer(async (req, res) => {
   } catch (err) {
     const status = (err as { statusCode?: number })?.statusCode || 500;
     const message = err instanceof Error ? err.message : String(err);
+    const code = typeof (err as { code?: unknown })?.code === 'string' ? (err as { code: string }).code : undefined;
     if (res.headersSent) {
       if (!res.writableEnded && !res.destroyed) res.end();
       return;
     }
-    return sendJson(res, status, { error: message });
+    return sendJson(res, status, code ? { error: message, code } : { error: message });
   }
 });
 
@@ -3636,4 +3649,8 @@ const cleanup = async (opts?: { notifyRunner?: boolean }) => {
 };
 process.on('SIGINT', () => void cleanup());
 process.on('SIGTERM', () => void cleanup());
-process.on('SIGHUP', () => void cleanup());
+if (process.env.MISE_MAKER_DETACHED === '1') {
+  process.on('SIGHUP', () => {});
+} else {
+  process.on('SIGHUP', () => void cleanup());
+}

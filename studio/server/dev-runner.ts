@@ -274,7 +274,11 @@ async function main(): Promise<void> {
 
   process.on('SIGINT', () => void shutdown(0));
   process.on('SIGTERM', () => void shutdown(0));
-  process.on('SIGHUP', () => void shutdown(0));
+  if (process.env.MISE_MAKER_DETACHED === '1') {
+    process.on('SIGHUP', () => {});
+  } else {
+    process.on('SIGHUP', () => void shutdown(0));
+  }
   process.on('exit', () => clearRuntimeState(apiPort, process.pid));
 
   sidecar.on('error', (err) => {

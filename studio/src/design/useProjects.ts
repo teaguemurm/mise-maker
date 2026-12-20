@@ -12,6 +12,7 @@ import type {
   StudioConfig,
   UnattachedSiblingFolder,
 } from '../shared/types.ts';
+import { openInAppFileBrowser } from './fileBrowserBridge.ts';
 import { subscribeSse } from './sseHub.ts';
 
 export interface ProjectsApi {
@@ -98,6 +99,14 @@ export async function pickDirectoryOnDisk(opts?: {
     },
     'Failed to open folder picker'
   );
+  if (resp.status === 501) {
+    const picked = await openInAppFileBrowser({
+      mode: 'directory',
+      prompt: opts?.prompt,
+      defaultPath: opts?.defaultPath,
+    });
+    return picked?.[0] ?? null;
+  }
   if (!resp.ok || !data.ok) {
     throw new Error(data.error || `Failed to open folder picker (${resp.status})`);
   }
@@ -124,6 +133,15 @@ async function pickFileOnDisk(opts?: {
     },
     'Failed to open file picker'
   );
+  if (resp.status === 501) {
+    const picked = await openInAppFileBrowser({
+      mode: 'file',
+      prompt: opts?.prompt,
+      defaultPath: opts?.defaultPath,
+      extensions: opts?.extensions,
+    });
+    return picked?.[0] ?? null;
+  }
   if (!resp.ok || !data.ok) {
     throw new Error(data.error || `Failed to open file picker (${resp.status})`);
   }
@@ -151,6 +169,15 @@ async function pickFilesOnDisk(opts?: {
     },
     'Failed to open file picker'
   );
+  if (resp.status === 501) {
+    const picked = await openInAppFileBrowser({
+      mode: 'files',
+      prompt: opts?.prompt,
+      defaultPath: opts?.defaultPath,
+      extensions: opts?.extensions,
+    });
+    return picked ?? [];
+  }
   if (!resp.ok || !data.ok) {
     throw new Error(data.error || `Failed to open file picker (${resp.status})`);
   }

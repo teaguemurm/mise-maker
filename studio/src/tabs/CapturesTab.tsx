@@ -9,6 +9,7 @@ import { ReviewReplyThread } from '../design/ReviewReplyComponents.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
 import { subscribeSse } from '../design/sseHub.ts';
 import { useHotkeys } from '../design/useHotkeys.ts';
+import { pickDirectoryOnDisk } from '../design/useProjects.ts';
 import { formatCaptureStatus } from '../shared/reviewLabels.ts';
 import { hasWholeCaptureTask } from '../shared/reviewQueue.ts';
 import type {
@@ -527,23 +528,19 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   const handlePickWatchFolder = useCallback(async () => {
     setPickingWatchDir(true);
     try {
-      const resp = await fetch('/api/system/pick-directory', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: 'Choose OBS / video recordings folder to auto-import into Mise Maker',
-          defaultPath: watchDirDraft || undefined,
-        }),
+      const picked = await pickDirectoryOnDisk({
+        prompt: 'Choose OBS / video recordings folder to auto-import into Mise Maker',
+        defaultPath: watchDirDraft || undefined,
       });
-      if (!resp.ok) return;
-      const data = (await resp.json()) as { path?: string | null; cancelled?: boolean };
-      if (!data.cancelled && data.path) {
-        await handleSaveWatchDir(data.path);
+      if (picked) {
+        await handleSaveWatchDir(picked);
       }
+    } catch (err) {
+      showBanner(`Could not pick folder: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setPickingWatchDir(false);
     }
-  }, [watchDirDraft, handleSaveWatchDir]);
+  }, [watchDirDraft, handleSaveWatchDir, showBanner]);
 
   const handleImportExistingFromWatch = useCallback(
     async (limit = 1) => {

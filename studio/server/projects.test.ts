@@ -14,10 +14,12 @@ import { loadStudioContextForDir, tryResolveGameDir } from './config.ts';
 import { auditProjectParity } from './sceneParity.ts';
 import {
   attachExistingProject,
+  browseFilesystem,
   createNewProject,
   discoverProjects,
   inspectExistingProject,
   pickDirectory,
+  pickFile,
   recordProjectOpened,
   removeProjectFromConsole,
   resetBundledDemo,
@@ -578,6 +580,191 @@ describe('projects server module', () => {
         }
       );
       assert.deepEqual(winCancelled, { ok: true, path: null, cancelled: true });
+
+      // Linux zenity & kdialog ENOENT falls back to XDG Desktop Portal
+      const portalCalls: string[] = [];
+      const portalPicked = await pickDirectory(
+        { prompt: 'Pick Game', defaultPath: root },
+        {
+          platform: 'linux',
+          run: async (cmd) => {
+            portalCalls.push(cmd);
+            throw Object.assign(new Error('not found'), { code: 'ENOENT' });
+          },
+          pickViaPortal: async (opts) => {
+            portalCalls.push(`portal:${opts.directory ? 'dir' : 'file'}`);
+            return { ok: true, path: path.resolve(root), paths: [path.resolve(root)], cancelled: false };
+          },
+        }
+      );
+      assert.deepEqual(portalCalls, ['zenity', 'kdialog', 'portal:dir']);
+      assert.deepEqual(portalPicked, { ok: true, path: path.resolve(root), cancelled: false });
+
+      // Linux portal cancel returns cancelled cleanly
+      const portalCancelled = await pickDirectory(
+        { prompt: 'Pick Game' },
+        {
+          platform: 'linux',
+          run: async () => {
+            throw Object.assign(new Error('not found'), { code: 'ENOENT' });
+          },
+          pickViaPortal: async () => ({ ok: true, path: null, paths: [], cancelled: true }),
+        }
+      );
+      assert.deepEqual(portalCancelled, { ok: true, path: null, cancelled: true });
+
+      // Linux all pickers unavailable returns HTTP 501 with NO_NATIVE_PICKER code
+      await assert.rejects(
+        () =>
+          pickDirectory(
+            { prompt: 'Pick Game' },
+            {
+              platform: 'linux',
+              run: async () => {
+                throw Object.assign(new Error('not found'), { code: 'ENOENT' });
+              },
+              pickViaPortal: async () => {
+                throw new Error('portal down');
+              },
+            }
+          ),
+        (err: unknown) =>
+          (err as { statusCode?: number; code?: string }).statusCode === 501 &&
+          (err as { code?: string }).code === 'NO_NATIVE_PICKER'
+      );
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('pickFile on Linux falls back zenity -> kdialog -> XDG Desktop Portal -> 501', async () => {
+    const root = makeTempDir('dc-pickfile-test-');
+    try {
+      const seenKdialog: string[] = [];
+      const kdialogPicked = await pickFile(
+        { prompt: 'Pick Zips', defaultPath: root, extensions: ['zip'], multiple: true },
+        {
+          platform: 'linux',
+          run: async (cmd, args) => {
+            if (cmd === 'zenity') throw Object.assign(new Error('not found'), { code: 'ENOENT' });
+            seenKdialog.push(cmd, ...args);
+            return { stdout: `${path.join(root, 'a.zip')}\n${path.join(root, 'b.zip')}\n`, stderr: '' };
+          },
+        }
+      );
+      assert.equal(seenKdialog[0], 'kdialog');
+      assert.ok(seenKdialog.includes('--multiple'));
+      assert.ok(seenKdialog.includes('--getopenfilename'));
+      assert.deepEqual(kdialogPicked, {
+        ok: true,
+        path: path.join(root, 'a.zip'),
+        paths: [path.join(root, 'a.zip'), path.join(root, 'b.zip')],
+        cancelled: false,
+      });
+
+      const portalPicked = await pickFile(
+        { prompt: 'Pick GDD', defaultPath: root, extensions: ['md', 'pdf'], multiple: false },
+        {
+          platform: 'linux',
+          run: async () => {
+            throw Object.assign(new Error('not found'), { code: 'ENOENT' });
+          },
+          pickViaPortal: async (opts) => {
+            assert.equal(opts.directory, false);
+            assert.equal(opts.multiple, false);
+            assert.deepEqual(opts.extensions, ['md', 'pdf']);
+            return {
+              ok: true,
+              path: path.join(root, 'gdd.md'),
+              paths: [path.join(root, 'gdd.md')],
+              cancelled: false,
+            };
+          },
+        }
+      );
+      assert.equal(portalPicked.path, path.join(root, 'gdd.md'));
+
+      await assert.rejects(
+        () =>
+          pickFile(
+            { prompt: 'Pick Zip' },
+            {
+              platform: 'linux',
+              run: async () => {
+                throw Object.assign(new Error('not found'), { code: 'ENOENT' });
+              },
+              pickViaPortal: async () => {
+                throw new Error('no portal');
+              },
+            }
+          ),
+        (err: unknown) =>
+          (err as { statusCode?: number; code?: string }).statusCode === 501 &&
+          (err as { code?: string }).code === 'NO_NATIVE_PICKER'
+      );
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('browseFilesystem lists directories/files safely with filtering, hidden toggle, and validation', () => {
+    const root = makeTempDir('dc-browse-fs-');
+    try {
+      const gameDir = path.join(root, 'my-game');
+      const plainDir = path.join(root, 'notes');
+      const hiddenDir = path.join(root, '.secret');
+      fs.mkdirSync(gameDir);
+      fs.mkdirSync(plainDir);
+      fs.mkdirSync(hiddenDir);
+      fs.writeFileSync(path.join(gameDir, 'studio.config.json'), '{}');
+      fs.writeFileSync(path.join(root, 'pack.zip'), 'zip-bytes');
+      fs.writeFileSync(path.join(root, 'readme.txt'), 'hello');
+      fs.writeFileSync(path.join(root, '.env'), 'SECRET=1');
+
+      // Directory-only view (default): hides files and dotfiles, detects studio.config.json
+      const dirsOnly = browseFilesystem({ path: root });
+      assert.equal(dirsOnly.currentPath, path.resolve(root));
+      assert.deepEqual(
+        dirsOnly.entries.map((e) => [e.name, e.kind, Boolean(e.hasStudioConfig)]),
+        [
+          ['my-game', 'dir', true],
+          ['notes', 'dir', false],
+        ]
+      );
+      assert.ok(dirsOnly.roots.length >= 1);
+
+      // Include files with extension filter
+      const zipsOnly = browseFilesystem({ path: root, includeFiles: true, extensions: ['zip'] });
+      assert.deepEqual(
+        zipsOnly.entries.map((e) => [e.name, e.kind]),
+        [
+          ['my-game', 'dir'],
+          ['notes', 'dir'],
+          ['pack.zip', 'file'],
+        ]
+      );
+
+      // Show hidden entries
+      const withHidden = browseFilesystem({ path: root, includeFiles: true, showHidden: true });
+      assert.ok(withHidden.entries.some((e) => e.name === '.secret' && e.kind === 'dir'));
+      assert.ok(withHidden.entries.some((e) => e.name === '.env' && e.kind === 'file'));
+      assert.ok(withHidden.entries.some((e) => e.name === 'readme.txt' && e.kind === 'file'));
+
+      // Null byte rejected with 400
+      assert.throws(
+        () => browseFilesystem({ path: `${root}\0bad` }),
+        (err: unknown) => (err as { statusCode?: number }).statusCode === 400
+      );
+
+      // strict: true returns 404 on missing directory
+      assert.throws(
+        () => browseFilesystem({ path: path.join(root, 'missing-dir'), strict: true }),
+        (err: unknown) => (err as { statusCode?: number }).statusCode === 404
+      );
+
+      // Non-strict falls back cleanly to parent directory hint
+      const fallback = browseFilesystem({ path: path.join(root, 'missing-dir') });
+      assert.equal(fallback.currentPath, path.resolve(root));
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

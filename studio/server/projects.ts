@@ -43,6 +43,7 @@ import { scanLocalAssetLibrary } from './nodeAssetScanner.ts';
 import { resolveContainedPath } from './security.ts';
 import { DEFAULT_PIPELINE_CONFIG } from './pipeline.ts';
 import { scaffoldUnityScripts } from './unityTemplates.ts';
+import { pickViaXdgPortal } from './xdgPortal.ts';
 
 const execFileAsync = promisify(execFile);
 const VALID_SLUG_RE = /^[a-z0-9][a-z0-9-_]{0,63}$/;
@@ -114,11 +115,207 @@ export interface PickDirectoryDeps {
     args: string[],
     opts?: { env?: NodeJS.ProcessEnv }
   ) => Promise<{ stdout: string; stderr: string }>;
+  pickViaPortal?: typeof pickViaXdgPortal;
+}
+
+export interface BrowseFsOptions {
+  path?: string;
+  includeFiles?: boolean;
+  extensions?: string[];
+  showHidden?: boolean;
+  strict?: boolean;
+}
+
+export interface BrowseFsEntry {
+  name: string;
+  path: string;
+  kind: 'dir' | 'file';
+  size?: number;
+  hasStudioConfig?: boolean;
+}
+
+export interface BrowseFsResult {
+  ok: true;
+  currentPath: string;
+  parentPath: string | null;
+  homePath: string;
+  roots: Array<{ label: string; path: string }>;
+  entries: BrowseFsEntry[];
+  truncated: boolean;
+}
+
+const BROWSE_FS_MAX_ENTRIES = 1000;
+const BROWSE_FS_MAX_CONFIG_CHECKS = 300;
+
+/**
+ * Lists directory metadata (never file contents) for the in-app folder/file browser
+ * fallback when no native OS picker is available.
+ */
+export function browseFilesystem(opts: BrowseFsOptions = {}): BrowseFsResult {
+  const rawPath = typeof opts.path === 'string' ? opts.path : '';
+  if (rawPath.includes('\0')) {
+    throw Object.assign(new Error('Invalid directory path.'), { statusCode: 400 });
+  }
+
+  let currentPath: string;
+  if (opts.strict && rawPath.trim()) {
+    const resolved = resolveUserPath(rawPath);
+    if (!fs.existsSync(resolved)) {
+      throw Object.assign(new Error(`Directory not found: ${resolved}`), { statusCode: 404 });
+    }
+    let st: fs.Stats;
+    try {
+      st = fs.statSync(resolved);
+    } catch (err) {
+      throw Object.assign(
+        new Error(`Cannot access directory "${resolved}": ${err instanceof Error ? err.message : String(err)}`),
+        { statusCode: 403 }
+      );
+    }
+    if (!st.isDirectory()) {
+      throw Object.assign(new Error(`Not a directory: ${resolved}`), { statusCode: 400 });
+    }
+    currentPath = resolved;
+  } else {
+    currentPath = resolveExistingDirectoryHint(rawPath) || os.homedir();
+  }
+
+  let dirents: fs.Dirent[];
+  try {
+    dirents = fs.readdirSync(currentPath, { withFileTypes: true });
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === 'EACCES' || code === 'EPERM') {
+      throw Object.assign(new Error(`Permission denied reading "${currentPath}".`), { statusCode: 403 });
+    }
+    if (code === 'ENOENT') {
+      throw Object.assign(new Error(`Directory not found: ${currentPath}`), { statusCode: 404 });
+    }
+    throw Object.assign(
+      new Error(`Could not read directory "${currentPath}": ${err instanceof Error ? err.message : String(err)}`),
+      { statusCode: 500 }
+    );
+  }
+
+  const showHidden = Boolean(opts.showHidden);
+  const includeFiles = Boolean(opts.includeFiles);
+  const allowedExts = new Set(
+    (opts.extensions || [])
+      .map((e) => e.replace(/^\./, '').trim().toLowerCase())
+      .filter((e) => /^[a-z0-9]+$/.test(e))
+  );
+
+  const dirs: BrowseFsEntry[] = [];
+  const files: BrowseFsEntry[] = [];
+
+  for (const ent of dirents) {
+    const name = ent.name;
+    if (!showHidden && name.startsWith('.')) continue;
+
+    const fullPath = path.join(currentPath, name);
+    let isDir = false;
+    let isFile = false;
+    let size: number | undefined;
+
+    if (ent.isDirectory()) {
+      isDir = true;
+    } else if (ent.isFile()) {
+      isFile = true;
+    } else if (ent.isSymbolicLink()) {
+      try {
+        const st = fs.statSync(fullPath);
+        if (st.isDirectory()) isDir = true;
+        else if (st.isFile()) {
+          isFile = true;
+          size = st.size;
+        }
+      } catch {
+        continue;
+      }
+    }
+
+    if (isDir) {
+      dirs.push({ name, path: fullPath, kind: 'dir' });
+    } else if (isFile && includeFiles) {
+      if (allowedExts.size > 0) {
+        const ext = path.extname(name).replace(/^\./, '').toLowerCase();
+        if (!allowedExts.has(ext)) continue;
+      }
+      if (size === undefined) {
+        try {
+          size = fs.statSync(fullPath).size;
+        } catch {
+          // leave size undefined if unreadable
+        }
+      }
+      files.push({ name, path: fullPath, kind: 'file', size });
+    }
+  }
+
+  dirs.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  files.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+
+  const combined = [...dirs, ...files];
+  const truncated = combined.length > BROWSE_FS_MAX_ENTRIES;
+  const entries = truncated ? combined.slice(0, BROWSE_FS_MAX_ENTRIES) : combined;
+
+  let checkedDirs = 0;
+  for (const entry of entries) {
+    if (entry.kind !== 'dir') continue;
+    if (checkedDirs >= BROWSE_FS_MAX_CONFIG_CHECKS) break;
+    checkedDirs++;
+    try {
+      if (fs.existsSync(path.join(entry.path, 'studio.config.json'))) {
+        entry.hasStudioConfig = true;
+      }
+    } catch {
+      // ignore stat failure
+    }
+  }
+
+  const parsedParent = path.dirname(currentPath);
+  const parentPath = parsedParent && parsedParent !== currentPath ? parsedParent : null;
+  const homePath = os.homedir();
+  const fsRoot = path.parse(currentPath).root || '/';
+
+  const candidateRoots: Array<{ label: string; path: string }> = [
+    { label: 'Home', path: homePath },
+    { label: 'Projects', path: path.join(homePath, 'Projects') },
+    { label: 'Desktop', path: path.join(homePath, 'Desktop') },
+    { label: 'Documents', path: path.join(homePath, 'Documents') },
+    { label: 'Downloads', path: path.join(homePath, 'Downloads') },
+    { label: fsRoot === '/' ? 'Filesystem (/)' : fsRoot, path: fsRoot },
+  ];
+
+  const seenRoots = new Set<string>();
+  const roots: Array<{ label: string; path: string }> = [];
+  for (const r of candidateRoots) {
+    const resolved = path.resolve(r.path);
+    if (seenRoots.has(resolved)) continue;
+    try {
+      if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) {
+        seenRoots.add(resolved);
+        roots.push({ label: r.label, path: resolved });
+      }
+    } catch {
+      // skip inaccessible root shortcut
+    }
+  }
+
+  return {
+    ok: true,
+    currentPath,
+    parentPath,
+    homePath,
+    roots,
+    entries,
+    truncated,
+  };
 }
 
 /**
  * Opens a native OS folder picker dialog (macOS Finder, Windows FolderBrowserDialog,
- * Linux zenity/kdialog) and returns the selected absolute directory path.
+ * Linux zenity/kdialog/XDG Desktop Portal) and returns the selected absolute directory path.
  */
 export interface PickFileOptions {
   prompt?: string;
@@ -245,6 +442,16 @@ export async function pickFile(
   }
 
   if (platform === 'linux') {
+    const parseLines = (stdout: string): PickFileResult => {
+      const paths = stdout
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((p) => path.resolve(p));
+      if (paths.length === 0) return { ok: true, path: null, paths: [], cancelled: true };
+      return { ok: true, path: paths[0], paths, cancelled: false };
+    };
+
     const zenityArgs = ['--file-selection', `--title=${prompt}`];
     if (multiple) zenityArgs.push('--multiple', '--separator=\n');
     if (exts.length > 0) {
@@ -255,19 +462,41 @@ export async function pickFile(
     }
     try {
       const { stdout } = await run('zenity', zenityArgs);
-      const paths = stdout
-        .split(/\r?\n/)
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .map((p) => path.resolve(p));
-      if (paths.length === 0) return { ok: true, path: null, paths: [], cancelled: true };
-      return { ok: true, path: paths[0], paths, cancelled: false };
+      return parseLines(stdout);
     } catch (err) {
-      const e = err as { code?: number | string; stderr?: string; message?: string };
+      const e = err as { code?: number | string };
       if (e.code === 1) return { ok: true, path: null, paths: [], cancelled: true };
+    }
+
+    const kdialogArgs = [
+      ...(multiple ? ['--multiple', '--separate-output'] : []),
+      '--title',
+      prompt,
+      '--getopenfilename',
+      startDir || os.homedir(),
+      ...(exts.length > 0 ? [exts.map((e) => `*.${e}`).join(' ')] : []),
+    ];
+    try {
+      const { stdout } = await run('kdialog', kdialogArgs);
+      return parseLines(stdout);
+    } catch (kErr) {
+      const ke = kErr as { code?: number | string };
+      if (ke.code === 1) return { ok: true, path: null, paths: [], cancelled: true };
+    }
+
+    try {
+      const portalPick = deps.pickViaPortal ?? pickViaXdgPortal;
+      return await portalPick({
+        prompt,
+        directory: false,
+        multiple,
+        defaultPath: startDir,
+        extensions: exts,
+      });
+    } catch {
       throw Object.assign(
-        new Error('No graphical file picker found on Linux. Paste the .zip path or drag-and-drop it directly.'),
-        { statusCode: 501 }
+        new Error('No native Linux file picker available (tried zenity, kdialog, and XDG Desktop Portal).'),
+        { statusCode: 501, code: 'NO_NATIVE_PICKER' }
       );
     }
   }
@@ -353,51 +582,49 @@ export async function pickDirectory(
   }
 
   if (platform === 'linux') {
+    const parseDir = (stdout: string): PickDirectoryResult => {
+      const picked = stdout.trim();
+      if (!picked) return { ok: true, path: null, cancelled: true };
+      return { ok: true, path: path.resolve(picked), cancelled: false };
+    };
+
     const zenityArgs = ['--file-selection', '--directory', `--title=${prompt}`];
     if (startDir) {
       zenityArgs.push(`--filename=${startDir.endsWith('/') ? startDir : `${startDir}/`}`);
     }
     try {
       const { stdout } = await run('zenity', zenityArgs);
-      const picked = stdout.trim();
-      if (!picked) return { ok: true, path: null, cancelled: true };
-      return { ok: true, path: path.resolve(picked), cancelled: false };
+      return parseDir(stdout);
     } catch (err) {
-      const e = err as { code?: number | string; stderr?: string; message?: string };
-      if (e.code === 1) {
-        return { ok: true, path: null, cancelled: true };
-      }
-      if (e.code === 'ENOENT') {
-        try {
-          const { stdout } = await run('kdialog', [
-            '--getexistingdirectory',
-            startDir || os.homedir(),
-            '--title',
-            prompt,
-          ]);
-          const picked = stdout.trim();
-          if (!picked) return { ok: true, path: null, cancelled: true };
-          return { ok: true, path: path.resolve(picked), cancelled: false };
-        } catch (kErr) {
-          const ke = kErr as { code?: number | string; stderr?: string; message?: string };
-          if (ke.code === 1) {
-            return { ok: true, path: null, cancelled: true };
-          }
-          if (ke.code === 'ENOENT') {
-            throw Object.assign(
-              new Error('Native folder picker requires zenity or kdialog on Linux. Paste the folder path instead.'),
-              { statusCode: 501 }
-            );
-          }
-          throw Object.assign(
-            new Error(`Could not open Linux folder picker: ${ke.stderr?.trim() || ke.message || String(kErr)}`),
-            { statusCode: 500 }
-          );
-        }
-      }
+      const e = err as { code?: number | string };
+      if (e.code === 1) return { ok: true, path: null, cancelled: true };
+    }
+
+    try {
+      const { stdout } = await run('kdialog', [
+        '--getexistingdirectory',
+        startDir || os.homedir(),
+        '--title',
+        prompt,
+      ]);
+      return parseDir(stdout);
+    } catch (kErr) {
+      const ke = kErr as { code?: number | string };
+      if (ke.code === 1) return { ok: true, path: null, cancelled: true };
+    }
+
+    try {
+      const portalPick = deps.pickViaPortal ?? pickViaXdgPortal;
+      const result = await portalPick({
+        prompt,
+        directory: true,
+        defaultPath: startDir,
+      });
+      return { ok: true, path: result.path, cancelled: result.cancelled };
+    } catch {
       throw Object.assign(
-        new Error(`Could not open Linux folder picker: ${e.stderr?.trim() || e.message || String(err)}`),
-        { statusCode: 500 }
+        new Error('No native Linux folder picker available (tried zenity, kdialog, and XDG Desktop Portal).'),
+        { statusCode: 501, code: 'NO_NATIVE_PICKER' }
       );
     }
   }

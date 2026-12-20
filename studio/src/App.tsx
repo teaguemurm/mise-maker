@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FileBrowserModalHost } from './design/FileBrowserModal.tsx';
 import { subscribeSse } from './design/sseHub.ts';
 import { StudioShell } from './design/StudioShell.tsx';
 import { TabErrorBoundary } from './design/TabErrorBoundary.tsx';
@@ -883,6 +884,7 @@ export const App: React.FC = () => {
           />
         </Suspense>
       )}
+      <FileBrowserModalHost />
     </>
   );
 };

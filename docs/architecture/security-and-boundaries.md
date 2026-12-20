@@ -31,6 +31,7 @@ Because Mise Maker runs locally on a developer's machine, reads/writes files ins
   - Per-project MCP/HTTP scoping (`X-Mise-Game-Dir` header or `?gameDir=` query parameter): rejects null bytes (`400`), missing/non-directory paths (`404`/`400`), and directories lacking a valid `studio.config.json`; restricts background-pinned calls to an explicit allowlist (`isBackgroundSafeRoute`) so live process controls and UI-scoped mutations fail closed (`409`).
   - Tuning & schema reads/writes (`gameData.ts`), simulation snapshots (`simulations.ts`), performance snapshots (`perf.ts`), and browser asset uploads (`POST /api/assets/upload`).
   - Capture session IDs (`captures.ts`) and custom tab slugs (`customTabs.ts`), which also enforce strict regex allowlists (`SESSION_ID_RE`, `VALID_TAB_ID_RE`) and reject `..` and reserved directories (`_crops`, `_archive`).
+- **In-App Directory Metadata Browser (`POST /api/system/browse-fs`):** Loopback-only, non-CORS endpoint powering the in-app folder/file picker fallback when no native OS picker (`zenity`, `kdialog`, or XDG Desktop Portal `org.freedesktop.portal.FileChooser`) is available. It rejects null bytes (`400`), returns only directory entry metadata (`name`, `path`, `kind`, `size`, `hasStudioConfig` capped at 1,000 entries), and never reads or returns file contents.
 
 ---
 
