@@ -247,7 +247,15 @@ export function readPerfRun(ctx: ResolvedStudioContext, fileName: string): PerfR
   if (!fs.existsSync(full)) {
     throw Object.assign(new Error(`Performance snapshot not found: ${fileName}`), { statusCode: 404 });
   }
-  const raw = JSON.parse(fs.readFileSync(full, 'utf-8'));
+  let raw: unknown;
+  try {
+    raw = JSON.parse(fs.readFileSync(full, 'utf-8'));
+  } catch (err) {
+    throw Object.assign(
+      new Error(`Corrupt performance snapshot JSON (${fileName}): ${err instanceof Error ? err.message : String(err)}`),
+      { statusCode: 400 }
+    );
+  }
   return normalizePerfSnapshot(raw, fileName.replace(/\.json$/i, ''));
 }
 
@@ -261,9 +269,9 @@ export function deletePerfRun(ctx: ResolvedStudioContext, fileName: string): voi
 async function readGitInfoSafe(gameDir: string): Promise<PerfRunSnapshot['git'] | undefined> {
   try {
     const [shaRes, branchRes, statusRes] = await Promise.all([
-      execFileAsync('git', ['-C', gameDir, 'rev-parse', '--short', 'HEAD'], { timeout: 1500 }),
-      execFileAsync('git', ['-C', gameDir, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 1500 }),
-      execFileAsync('git', ['-C', gameDir, 'status', '--porcelain'], { timeout: 1500 }),
+      execFileAsync('git', ['-C', gameDir, 'rev-parse', '--short', 'HEAD'], { timeout: 1500, maxBuffer: 1024 * 1024 }),
+      execFileAsync('git', ['-C', gameDir, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 1500, maxBuffer: 1024 * 1024 }),
+      execFileAsync('git', ['-C', gameDir, 'status', '--porcelain'], { timeout: 1500, maxBuffer: 4 * 1024 * 1024 }),
     ]);
     return {
       sha: shaRes.stdout.trim() || undefined,
@@ -331,6 +339,7 @@ export class PerfWatcher {
         this.debounceTimer = setTimeout(() => {
           this.broadcast({ type: 'changed', file: filename ? String(filename) : '', ts: Date.now() });
         }, 160);
+        this.debounceTimer.unref?.();
       });
       this.watcher.on('error', () => {
         this.stopWatcher();
@@ -512,7 +521,7 @@ export class LivePerfBuffer {
       engine: this.engine,
       scene: this.scene,
       hardware: this.hardware,
-      frames: this.frames,
+      frames: [...this.frames],
     };
   }
 

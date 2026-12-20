@@ -233,13 +233,24 @@ export function readWavMetadata(
 }
 
 function globToRegExp(glob: string): RegExp {
+  // Collapse redundant wildcards (`**/**/` -> `**/`, `**` runs -> `**`, `*` runs -> `*`) to eliminate ReDoS backtracking.
+  const collapsed = glob
+    .replace(/\*+/g, (m) => (m.length >= 2 ? '**' : '*'))
+    .replace(/(?:\*\*\/)+/g, '**/');
+  // Limit wildcard groups; beyond 12 wildcards fall back to an exact-safe literal match via RegExp.
   let out = '^';
-  for (let i = 0; i < glob.length; i++) {
-    const ch = glob[i];
+  let wildcards = 0;
+  for (let i = 0; i < collapsed.length; i++) {
+    const ch = collapsed[i];
     if (ch === '*') {
-      if (glob[i + 1] === '*') {
-        if (glob[i + 2] === '/') {
-          out += '(?:.*/)?';
+      wildcards += 1;
+      if (wildcards > 12) {
+        out += '.*';
+        break;
+      }
+      if (collapsed[i + 1] === '*') {
+        if (collapsed[i + 2] === '/') {
+          out += '(?:[^/]+/)*';
           i += 2;
         } else {
           out += '.*';
@@ -645,9 +656,15 @@ export function scanAssetsNode(
     const rel = path.relative(ctx.assetsDir, fullPath).replace(/\\/g, '/');
     const key = `assets/${rel}`;
     seenKeys.add(key);
-    const stat = fs.statSync(fullPath);
+    let stat: fs.Stats;
+    let digest: string;
+    try {
+      stat = fs.statSync(fullPath);
+      digest = sha256File(fullPath);
+    } catch {
+      continue;
+    }
     const mtimeMs = stat.mtimeMs;
-    const digest = sha256File(fullPath);
 
     const relParts = rel.split('/');
     const category = relParts.length > 1 ? relParts[0] : modality;

@@ -701,7 +701,8 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
     setBusyId(note.id);
     const snap: GeneralFeedbackNote = JSON.parse(JSON.stringify(note));
     try {
-      await ledgerApi.saveGeneralNote({ id: note.id, status: nextStatus });
+      const saved = await ledgerApi.saveGeneralNote({ id: note.id, status: nextStatus });
+      if (!saved) return;
       setUndoEntry({
         label,
         restore: async () => {
@@ -721,7 +722,8 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
     setBusyId(note.id);
     const snap: GeneralFeedbackNote = JSON.parse(JSON.stringify(note));
     try {
-      await ledgerApi.saveGeneralNote({ id: note.id, replyText: text });
+      const saved = await ledgerApi.saveGeneralNote({ id: note.id, replyText: text });
+      if (!saved) return;
       setUndoEntry({
         label:
           note.status === 'approved'

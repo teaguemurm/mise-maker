@@ -9,7 +9,7 @@
   },
   "scripts": {
     "prepare:docs": "node scripts/prepare-docs.mjs",
-    "dev": "npm run prepare:docs && vitepress dev .",
+    "dev": "npm run prepare:docs && vitepress dev . --host 127.0.0.1",
     "build": "npm run prepare:docs && vitepress build .",
     "preview": "vitepress preview ."
   },

@@ -954,10 +954,32 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
       additionalProperties: false,
     },
     handler: async (args) => {
-      const camera =
-        args.camera && typeof args.camera === 'object'
-          ? (args.camera as { x: number; y: number; zoom?: number; follow_player?: boolean })
-          : undefined;
+      const rawCam =
+        args.camera && typeof args.camera === 'object' ? (args.camera as Record<string, unknown>) : null;
+      let camera: { x: number; y: number; zoom?: number; follow_player?: boolean } | undefined;
+      if (rawCam) {
+        const x = Number(rawCam.x);
+        const y = Number(rawCam.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: 'Invalid camera coordinates: x and y must be finite numbers.' }],
+          };
+        }
+        const zoom = rawCam.zoom !== undefined ? Number(rawCam.zoom) : undefined;
+        if (zoom !== undefined && !Number.isFinite(zoom)) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: 'Invalid camera zoom: must be a finite number.' }],
+          };
+        }
+        camera = {
+          x,
+          y,
+          ...(zoom !== undefined ? { zoom } : {}),
+          ...(typeof rawCam.follow_player === 'boolean' ? { follow_player: rawCam.follow_player } : {}),
+        };
+      }
       const res = await backend.snapCapture({
         pause: Boolean(args.pause),
         namePrefix: typeof args.namePrefix === 'string' ? args.namePrefix : 'verify',
@@ -1811,7 +1833,12 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         };
       }
       if (uri.startsWith('mise-maker://custom-tabs/')) {
-        const tabId = decodeURIComponent(uri.slice('mise-maker://custom-tabs/'.length));
+        let tabId: string;
+        try {
+          tabId = decodeURIComponent(uri.slice('mise-maker://custom-tabs/'.length));
+        } catch {
+          throw Object.assign(new Error(`Invalid custom tab resource URI encoding: ${uri}`), { code: -32602 });
+        }
         const { tabs, ledger } = await backend.listCustomTabs();
         const tab = tabs.find((t) => t.id === tabId);
         if (!tab) {

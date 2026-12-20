@@ -1,4 +1,5 @@
 import React from 'react';
+import { copyToClipboard } from '../shared/clipboard.ts';
 import { MiseMascot } from './MiseMascot.tsx';
 
 interface ErrorPanelProps {
@@ -17,6 +18,10 @@ export const CustomTabErrorCard: React.FC<ErrorPanelProps> = ({
   onRetry,
 }) => {
   const [copied, setCopied] = React.useState(false);
+  const copyTimerRef = React.useRef<number | null>(null);
+  React.useEffect(() => () => {
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+  }, []);
 
   const handleCopy = async () => {
     const prompt = [
@@ -28,12 +33,11 @@ export const CustomTabErrorCard: React.FC<ErrorPanelProps> = ({
       '',
       'Keep imports restricted to `react` and `@mise-maker/sdk` (see `docs/agent/CUSTOM_TABS.md`).',
     ].join('\n');
-    try {
-      await navigator.clipboard.writeText(prompt);
+    const ok = await copyToClipboard(prompt);
+    if (ok) {
       setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // clipboard blocked
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 1800);
     }
   };
 

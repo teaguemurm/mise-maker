@@ -50,6 +50,7 @@ interface MiseBrowserBridgeModule {
 
 export interface MiseBridgeOptions {
   game: Phaser.Game;
+  project?: string;
   namePrefix?: string;
   getMeta: () => Record<string, unknown>;
   getLiveState?: () => MiseLiveStateReport;
@@ -268,7 +269,7 @@ export function attachMiseBridge(opts: MiseBridgeOptions): {
     void fetch(`${apiUrl}/api/game/live-state`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(opts.getLiveState()),
+      body: JSON.stringify({ project: opts.project || 'cinder-hop', ...opts.getLiveState() }),
     }).catch(() => {
       // sidecar offline — ignore
     });

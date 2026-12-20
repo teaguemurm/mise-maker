@@ -21,11 +21,16 @@ interface ImportedCustomTabModule {
   };
 }
 
+const wrappedComponentCache = new Map<string, React.FC<StudioTabContext>>();
+
 function wrapCustomComponent(
   manifest: CustomTabManifest,
   LoadedComponent: React.FC<StudioTabContext> | null,
   loadError?: string
 ): React.FC<StudioTabContext> {
+  const cacheKey = `${manifest.id}:${manifest.mtimeMs}:${manifest.compileError || ''}:${loadError || ''}:${Boolean(LoadedComponent)}`;
+  const cached = wrappedComponentCache.get(cacheKey);
+  if (cached) return cached;
   const Wrapped: React.FC<StudioTabContext> = (ctx) => {
     const errMsg = manifest.compileError || loadError;
     if (errMsg || !LoadedComponent) {
@@ -48,6 +53,12 @@ function wrapCustomComponent(
     });
   };
   Wrapped.displayName = `CustomTab(${manifest.id})`;
+  // Cap cache size so hot reloads across many edits never grow unboundedly.
+  if (wrappedComponentCache.size > 64) {
+    const oldest = wrappedComponentCache.keys().next().value;
+    if (oldest) wrappedComponentCache.delete(oldest);
+  }
+  wrappedComponentCache.set(cacheKey, Wrapped);
   return Wrapped;
 }
 

@@ -815,7 +815,7 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
                   return (
                     <>
                       <line x1={apexX} y1={apexY} x2={apexX} y2={146} stroke="rgba(227,179,65,0.45)" strokeDasharray="3 3" />
-                      <path d={pts} fill="none" stroke="var(--accent-cyan)" strokeWidth={2.5} />
+                      <path d={pts} fill="none" stroke="var(--accent)" strokeWidth={2.5} />
                       <circle cx={apexX} cy={apexY} r={4.5} fill="var(--accent)" />
                       <text x={apexX + 6} y={apexY + 3} fill="var(--accent-text)" fontSize={10} fontFamily="var(--font-mono)">
                         {feelKinematics.peakH.toFixed(0)}px
@@ -865,7 +865,7 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
                   );
                 })()}
               </svg>
-              <div className="mono" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, fontSize: 11 }}>
+              <div className="mono" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6, fontSize: 11 }}>
                 <div style={{ padding: '5px 8px', background: 'var(--bg-elevated)', borderRadius: 4 }}>
                   Coyote: <strong>{feelKinematics.coyoteMs.toFixed(0)}ms</strong> ({(feelKinematics.coyoteMs / 16.67).toFixed(1)}f)
                 </div>
@@ -987,7 +987,7 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
                     background: bg,
                     opacity: idx === frame ? 1 : 0.5,
                     border: idx === frame ? '2px solid #ffffff' : '1px solid #0d0f13',
-                    boxShadow: inParry ? 'inset 0 4px 0 var(--accent-cyan)' : undefined,
+                    boxShadow: inParry ? 'inset 0 4px 0 var(--status-approved)' : undefined,
                     borderRadius: 3,
                     cursor: 'pointer',
                     display: 'flex',
@@ -1007,7 +1007,7 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
           </div>
 
           {overlayParry && (
-            <div style={{ fontSize: 11, color: 'var(--accent-cyan)' }}>
+            <div style={{ fontSize: 11, color: 'var(--status-approved)' }}>
               Cyan top bar marks a {parryWindow}f player parry window ({weapon?.name || 'default'}) centered on telegraph → impact (f{parryStartFrame + 1}–f{parryEndFrame}). Human reaction floor is ~12–15 frames (200–250ms).
             </div>
           )}
@@ -1142,13 +1142,13 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
                       flex: 1,
                       height: 12,
                       borderRadius: 2,
-                      background: i < weapon.parry_window_frames ? 'var(--accent-cyan)' : 'var(--bg-hover)',
+                      background: i < weapon.parry_window_frames ? 'var(--status-approved)' : 'var(--bg-hover)',
                     }}
                   />
                 )
               )}
             </div>
-            <span className="mono" style={{ color: 'var(--accent-cyan)' }}>
+            <span className="mono" style={{ color: 'var(--status-approved)' }}>
               {weapon.parry_window_frames}f active / {weapon.parry_recovery_frames}f rec
             </span>
           </div>
@@ -1222,7 +1222,7 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
         )}
 
         {/* Synchronized Spatial Preview (Melee Arc OR Ranged/AoE) + Live Numeric Tuners */}
-        <div style={{ display: 'grid', gridTemplateColumns: '290px minmax(0, 1fr)', gap: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14 }}>
           <div
             style={{
               background: 'var(--bg-panel)',
@@ -1242,7 +1242,7 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
                   {attack.spread_deg ?? 0}° spread
                   {attack.aoe_radius ? ` · ${attack.aoe_radius}px AoE` : ''})
                 </div>
-                <svg width={260} height={220} viewBox="0 0 260 220" style={{ background: '#0b0d12', borderRadius: 5 }}>
+                <svg width={260} height={220} viewBox="0 0 260 220" style={{ width: '100%', maxWidth: 260, height: 'auto', background: '#0b0d12', borderRadius: 5 }}>
                   {(() => {
                     const pellets = Math.max(1, Math.min(15, attack.pellet_count ?? 1));
                     const spreadRad = ((attack.spread_deg ?? 12) * Math.PI) / 180;
@@ -1271,7 +1271,7 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
                               cx={ox + (ray.x2 - ox) * prog}
                               cy={oy + (ray.y2 - oy) * prog}
                               r={4}
-                              fill={phaseLabel === 'ACTIVE HITBOX' ? 'var(--status-redo)' : 'var(--accent-cyan)'}
+                              fill={phaseLabel === 'ACTIVE HITBOX' ? 'var(--status-redo)' : 'var(--accent)'}
                             />
                           </g>
                         ))}
@@ -1296,12 +1296,12 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
                 <div style={{ fontSize: 11, color: 'var(--text-muted)', alignSelf: 'flex-start', marginBottom: 6 }}>
                   Reach & Swing Arc ({attack.reach_px}px / {attack.arc_degrees}° / {attack.shape})
                 </div>
-                <svg width={260} height={220} viewBox="0 0 260 220" style={{ background: '#0b0d12', borderRadius: 5 }}>
+                <svg width={260} height={220} viewBox="0 0 260 220" style={{ width: '100%', maxWidth: 260, height: 'auto', background: '#0b0d12', borderRadius: 5 }}>
                   <circle cx={130} cy={110} r={80} fill="none" stroke="#1e2430" strokeDasharray="4 4" />
                   <path
                     d={arcPath}
                     fill={phaseLabel === 'ACTIVE HITBOX' ? 'rgba(248, 81, 73, 0.42)' : 'rgba(88, 209, 235, 0.14)'}
-                    stroke={phaseLabel === 'ACTIVE HITBOX' ? 'var(--status-redo)' : 'var(--accent-cyan)'}
+                    stroke={phaseLabel === 'ACTIVE HITBOX' ? 'var(--status-redo)' : 'var(--accent)'}
                     strokeWidth={2}
                   />
                   <circle cx={130} cy={110} r={12} fill="var(--status-approved)" stroke="#fff" strokeWidth={2} />
@@ -1318,7 +1318,7 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
               borderRadius: 'var(--radius-md)',
               padding: 12,
               display: 'grid',
-              gridTemplateColumns: '1fr 1fr',
+              gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
               gap: 10,
               alignContent: 'start',
             }}
@@ -1335,7 +1335,7 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
                 ['arc_degrees', 'Arc (degrees)', 5, 360],
               ] as const
             ).map(([field, label, min, max]) => (
-              <label key={field} style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11 }}>
+              <label key={field} style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, minWidth: 0 }}>
                 <span style={{ color: 'var(--text-secondary)' }}>{label}</span>
                 <input
                   type="number"
@@ -1343,6 +1343,7 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
                   max={max}
                   value={attack[field]}
                   onChange={(e) => updateAttackField(field, Math.max(min, Number(e.target.value)))}
+                  style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
                 />
               </label>
             ))}

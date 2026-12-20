@@ -326,17 +326,25 @@ async function switchRunningProject(
 }
 
 export function openUrlInBrowser(url: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return;
+  } catch {
+    return;
+  }
+  const safeUrl = parsed.toString();
   try {
     const child =
       process.platform === 'darwin'
-        ? spawn('open', [url], { detached: true, stdio: 'ignore' })
+        ? spawn('open', [safeUrl], { detached: true, stdio: 'ignore' })
         : process.platform === 'win32'
-          ? spawn('cmd', ['/c', 'start', '', url], {
+          ? spawn('cmd', ['/d', '/c', 'start', '', safeUrl], {
               detached: true,
               stdio: 'ignore',
               windowsHide: true,
             })
-          : spawn('xdg-open', [url], { detached: true, stdio: 'ignore' });
+          : spawn('xdg-open', [safeUrl], { detached: true, stdio: 'ignore' });
     child.on('error', () => {
       // non-fatal if browser opener is missing on headless Linux
     });
@@ -928,6 +936,16 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
 
     const forwardSignal = (sig: NodeJS.Signals) => {
       if (child.exitCode === null && child.signalCode === null) {
+        if (process.platform === 'win32' && child.pid) {
+          void fetch(`http://127.0.0.1:${parsed.apiPort}/api/system/shutdown`, { method: 'POST' })
+            .catch(() => {})
+            .finally(() => {
+              if (child.exitCode === null && child.pid) {
+                killProcessTreeSync(child.pid, sig);
+              }
+            });
+          return;
+        }
         try {
           child.kill(sig);
         } catch {
@@ -1015,7 +1033,7 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
   );
   if (!ready) {
     if (child.pid && earlyExitCode === null) {
-      killProcessTree(child.pid, 'SIGTERM');
+      killProcessTreeSync(child.pid, 'SIGTERM');
     }
     console.error('[mise-maker] Timed out or exited before Studio became ready.');
     try {

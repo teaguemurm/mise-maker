@@ -325,7 +325,7 @@ export const Model3DPreview: React.FC<Model3DPreviewProps> = ({ url, ext, label,
           backdropFilter: 'blur(6px)',
         }}
       >
-        <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
+        <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-terminal, #f4efe6)' }}>
           {label || '3D Model'} · Drag orbit · Scroll zoom
         </span>
         <button

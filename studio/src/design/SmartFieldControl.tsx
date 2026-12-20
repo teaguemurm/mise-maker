@@ -79,6 +79,10 @@ export const SmartFieldControl: React.FC<SmartFieldControlProps> = ({
   playingAudioRef.current = playingAudio;
 
   useEffect(() => {
+    setIdUnlocked(false);
+  }, [keyName, inputTestId]);
+
+  useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;

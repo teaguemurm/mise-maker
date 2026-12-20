@@ -8,6 +8,7 @@ import type {
 } from '../src/shared/types.ts';
 import { readJsonOrQuarantine, writeFileAtomic, writeJsonAtomic } from './atomicFs.ts';
 import { getAssetCacheRoot, type ResolvedStudioContext } from './config.ts';
+import { assertSafeObjectKey, hasOwn, resolveContainedPath } from './security.ts';
 
 export const DEFAULT_PIPELINE_CONFIG: PipelineConfig = {
   version: 1,
@@ -127,17 +128,27 @@ function deepMerge<T>(base: T, override: unknown): T {
 function listFilesByExt(dir: string, exts: string[], relBase?: string): string[] {
   if (!fs.existsSync(dir)) return [];
   const results: string[] = [];
-  const walk = (cur: string) => {
-    for (const ent of fs.readdirSync(cur, { withFileTypes: true })) {
+  const maxFiles = 2000;
+  const maxDepth = 16;
+  const walk = (cur: string, depth: number) => {
+    if (depth > maxDepth || results.length >= maxFiles) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(cur, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const ent of entries) {
+      if (results.length >= maxFiles) break;
       const full = path.join(cur, ent.name);
-      if (ent.isDirectory()) walk(full);
-      else if (exts.includes(path.extname(ent.name).toLowerCase())) {
+      if (ent.isDirectory()) walk(full, depth + 1);
+      else if (ent.isFile() && exts.includes(path.extname(ent.name).toLowerCase())) {
         results.push(relBase ? path.relative(relBase, full).replace(/\\/g, '/') : ent.name);
       }
     }
   };
   try {
-    walk(dir);
+    walk(dir, 0);
   } catch {
     // ignore unreadable dirs
   }
@@ -145,7 +156,11 @@ function listFilesByExt(dir: string, exts: string[], relBase?: string): string[]
 }
 
 export function getPipelineConfigPath(ctx: ResolvedStudioContext): string {
-  return path.join(ctx.gameDir, 'pipeline.config.json');
+  return resolveContainedPath(ctx.gameDir, 'pipeline.config.json', {
+    label: 'pipeline.config.json',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+  });
 }
 
 export function readPipelinePayload(ctx: ResolvedStudioContext): PipelineApiPayload {
@@ -189,8 +204,16 @@ export function writePipelineConfigAtomic(
 }
 
 export function readProvenancePayload(ctx: ResolvedStudioContext): ProvenancePayload {
-  const provPath = path.join(ctx.assetsDir, 'provenance.json');
-  const creditsPath = path.join(ctx.assetsDir, 'CREDITS.md');
+  const provPath = resolveContainedPath(ctx.assetsDir, 'provenance.json', {
+    label: 'provenance.json',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+  });
+  const creditsPath = resolveContainedPath(ctx.assetsDir, 'CREDITS.md', {
+    label: 'CREDITS.md',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+  });
   let assets: Record<string, ProvenanceEntry> = {};
   if (fs.existsSync(provPath)) {
     try {
@@ -282,7 +305,11 @@ export function rebuildCreditsMarkdown(ctx: ResolvedStudioContext): {
 
   const markdown = lines.join('\n').trimEnd() + '\n';
   fs.mkdirSync(ctx.assetsDir, { recursive: true });
-  const creditsPath = path.join(ctx.assetsDir, 'CREDITS.md');
+  const creditsPath = resolveContainedPath(ctx.assetsDir, 'CREDITS.md', {
+    label: 'CREDITS.md',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+  });
   writeFileAtomic(creditsPath, markdown);
   return { creditsPath, assetCount: entries.length, markdown };
 }
@@ -296,9 +323,16 @@ export function upsertAssetProvenance(
   rel: string,
   entry: Partial<ProvenanceEntry>
 ): { provPath: string; entry: ProvenanceEntry; rebuiltCredits: boolean } {
-  const cleanRel = rel.replace(/^assets\//i, '').replace(/^\/+/, '').replace(/\\/g, '/');
+  const cleanRel = assertSafeObjectKey(
+    rel.replace(/^assets\//i, '').replace(/^\/+/, '').replace(/\\/g, '/'),
+    'provenance asset key'
+  );
   fs.mkdirSync(ctx.assetsDir, { recursive: true });
-  const provPath = path.join(ctx.assetsDir, 'provenance.json');
+  const provPath = resolveContainedPath(ctx.assetsDir, 'provenance.json', {
+    label: 'provenance.json',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+  });
 
   const parsed = readJsonOrQuarantine<{ version?: number; assets?: Record<string, ProvenanceEntry> }>(
     provPath,
@@ -307,10 +341,10 @@ export function upsertAssetProvenance(
   );
   const doc: { version?: number; assets: Record<string, ProvenanceEntry> } = {
     version: parsed.version ?? 1,
-    assets: parsed.assets && typeof parsed.assets === 'object' ? { ...parsed.assets } : {},
+    assets: parsed.assets && typeof parsed.assets === 'object' && !Array.isArray(parsed.assets) ? { ...parsed.assets } : {},
   };
 
-  const prev = doc.assets[cleanRel];
+  const prev = hasOwn(doc.assets, cleanRel) ? doc.assets[cleanRel] : undefined;
   const merged: ProvenanceEntry = {
     source_type: String(entry.source_type ?? prev?.source_type ?? 'other'),
     license: String(entry.license ?? prev?.license ?? 'Unspecified'),

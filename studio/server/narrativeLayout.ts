@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { NarrativePoint } from '../src/shared/narrativeGraph.ts';
 import { writeJsonAtomic } from './atomicFs.ts';
 import type { ResolvedStudioContext } from './config.ts';
+import { assertSafeObjectKey, FORBIDDEN_OBJECT_KEYS, hasOwn, resolveContainedPath } from './security.ts';
 
 export const NARRATIVE_LAYOUT_REL_PATH = path.join('.mise-maker', 'narrative-layout.json');
 
@@ -38,7 +39,7 @@ function sanitizeNodesMap(
   const validSet = Array.isArray(validNodeIds) ? new Set(validNodeIds) : null;
   const out: Record<string, NarrativePoint> = {};
   for (const [id, pt] of Object.entries(raw)) {
-    if (!id.trim()) continue;
+    if (!id.trim() || FORBIDDEN_OBJECT_KEYS.has(id)) continue;
     if (validSet && !validSet.has(id)) continue;
     if (!isPlainObject(pt)) continue;
     const x = Number(pt.x);
@@ -65,7 +66,11 @@ function sanitizeViewport(raw: unknown): NarrativeViewportState | undefined {
 }
 
 export function getNarrativeLayoutDiskPath(ctx: ResolvedStudioContext): string {
-  return path.join(ctx.gameDir, NARRATIVE_LAYOUT_REL_PATH);
+  return resolveContainedPath(ctx.gameDir, NARRATIVE_LAYOUT_REL_PATH, {
+    label: 'narrative layout',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+  });
 }
 
 export function readNarrativeLayoutStore(ctx: ResolvedStudioContext): NarrativeLayoutStore {
@@ -79,7 +84,7 @@ export function readNarrativeLayoutStore(ctx: ResolvedStudioContext): NarrativeL
     const files: Record<string, NarrativeFileLayout> = {};
     for (const [key, entry] of Object.entries(rawFiles)) {
       const norm = normalizeRelPath(key);
-      if (!norm || !isPlainObject(entry)) continue;
+      if (!norm || FORBIDDEN_OBJECT_KEYS.has(norm) || !isPlainObject(entry)) continue;
       const nodes = sanitizeNodesMap(entry.nodes);
       const viewport = sanitizeViewport(entry.viewport);
       files[norm] = viewport ? { nodes, viewport } : { nodes };
@@ -95,9 +100,9 @@ export function readNarrativeFileLayout(
   relPath: string
 ): NarrativeFileLayout {
   const norm = normalizeRelPath(relPath);
-  if (!norm) return { nodes: {} };
+  if (!norm || FORBIDDEN_OBJECT_KEYS.has(norm)) return { nodes: {} };
   const store = readNarrativeLayoutStore(ctx);
-  return store.files[norm] || { nodes: {} };
+  return hasOwn(store.files, norm) ? store.files[norm] : { nodes: {} };
 }
 
 export function writeNarrativeFileLayout(
@@ -109,10 +114,7 @@ export function writeNarrativeFileLayout(
     validNodeIds?: string[];
   }
 ): NarrativeFileLayout {
-  const norm = normalizeRelPath(relPath);
-  if (!norm) {
-    throw Object.assign(new Error('Missing narrative file path for layout save'), { statusCode: 400 });
-  }
+  const norm = assertSafeObjectKey(normalizeRelPath(relPath), 'narrative file path');
   if (norm.includes('..')) {
     throw Object.assign(new Error('Invalid narrative file path'), { statusCode: 400 });
   }
@@ -132,5 +134,5 @@ export function writeNarrativeFileLayout(
   const diskPath = getNarrativeLayoutDiskPath(ctx);
   writeJsonAtomic(diskPath, store);
 
-  return store.files[norm] || { nodes: {} };
+  return hasOwn(store.files, norm) ? store.files[norm] : { nodes: {} };
 }

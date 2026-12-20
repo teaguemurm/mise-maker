@@ -496,14 +496,14 @@ export async function resolveGitCommitRef(
   ref = 'HEAD'
 ): Promise<FeedbackCommitRef | null> {
   const cleanRef = String(ref || 'HEAD').trim();
-  if (!cleanRef || !/^[a-zA-Z0-9._/^~-]+$/.test(cleanRef)) {
+  if (!cleanRef || !/^[a-zA-Z0-9][a-zA-Z0-9._/^~-]*$/.test(cleanRef)) {
     return null;
   }
   try {
     const out = await execFileAsync(
       'git',
-      ['-C', gameDir, 'log', '-1', '--format=%H%x1f%h%x1f%an%x1f%aI%x1f%s', cleanRef],
-      { timeout: 3000 }
+      ['-C', gameDir, 'log', '-1', '--format=%H%x1f%h%x1f%an%x1f%aI%x1f%s', '--end-of-options', cleanRef],
+      { timeout: 3000, maxBuffer: GIT_MAX_BUFFER }
     );
     const line = out.stdout.trim();
     if (!line) return null;

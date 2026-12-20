@@ -319,7 +319,7 @@ async function main(): Promise<void> {
   }
 
   // Spawn Vite via node + vite.js so macOS, Linux, and Windows all work identically
-  ui = spawn(process.execPath, [viteJs, '--host', '127.0.0.1', '--port', String(uiPort)], {
+  ui = spawn(process.execPath, [viteJs, '--host', '127.0.0.1', '--port', String(uiPort), '--strictPort'], {
     cwd: STUDIO_ROOT,
     env,
     stdio: 'inherit',

@@ -251,9 +251,9 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
   // Archived capture sessions (`_archive/...`) stay out of active queues until restored.
   // Multiple crop regions AND whole-screenshot feedback on the same capture produce independent tasks.
   for (const [rel, rev] of Object.entries(ledger.capture_reviews || {})) {
-    if (isArchivedCaptureRel(rel)) continue;
+    if (isArchivedCaptureRel(rel) || !rev || typeof rev !== 'object') continue;
 
-    const openAnns = (rev.annotations || []).filter((a) => a.status === 'open');
+    const openAnns = (rev.annotations || []).filter((a) => a && a.status === 'open');
     for (const ann of openAnns) {
       const hasFix = Boolean(ann.agent_fix?.summary);
       push({
@@ -353,6 +353,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
   for (const meta of SIMPLE_SECTION_META) {
     const record = ledger[meta.section] || {};
     for (const [key, entry] of Object.entries(record)) {
+      if (!entry || typeof entry !== 'object') continue;
       const bucket = classifySimpleEntry(entry);
       if (!bucket) continue;
       push({
@@ -376,6 +377,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
   // 4. Per-Game Custom Tabs (custom_reviews)
   for (const [customTabId, entries] of Object.entries(ledger.custom_reviews || {})) {
     for (const [key, entry] of Object.entries(entries || {})) {
+      if (!entry || typeof entry !== 'object') continue;
       const bucket = classifySimpleEntry(entry);
       if (!bucket) continue;
       push({
@@ -399,7 +401,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
 
   // 5. Level Spatial Pins
   for (const pin of ledger.level_pins || []) {
-    if (pin.status !== 'open') continue;
+    if (!pin || pin.status !== 'open') continue;
     const hasFix = Boolean(pin.agent_fix?.summary);
     push({
       uid: `pin:${pin.id}`,

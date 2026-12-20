@@ -10,6 +10,7 @@ import {
 } from '../design/DataCharts.tsx';
 import { LabEmptyState } from '../design/LabEmptyState.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
+import { subscribeSse } from '../design/sseHub.ts';
 import { VerdictPanel } from '../design/VerdictPanel.tsx';
 import { buildLabSetupBundle, copyPromptText } from '../shared/labSetupPrompts.ts';
 import { deriveSimAlerts, diffSimulationRuns } from '../shared/simDiff.ts';
@@ -146,11 +147,9 @@ export const SimulationsTab: React.FC<StudioTabContext> = ({
   }, [loadRunsList]);
 
   useEffect(() => {
-    const es = new EventSource('/api/simulations/events');
-    es.onmessage = () => {
+    return subscribeSse('/api/simulations/events', () => {
       void loadRunsList(true);
-    };
-    return () => es.close();
+    });
   }, [loadRunsList]);
 
   useEffect(() => {

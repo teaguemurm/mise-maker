@@ -38,6 +38,7 @@ import type {
   TuningFileSummary,
 } from '../src/shared/types.ts';
 import { ProjectActivityStore } from './activity.ts';
+import { canonicalPath, withKeyedLock } from './atomicFs.ts';
 import { type BrpProxyResponse, callBevyRemote } from './bevyProxy.ts';
 import { listRichCaptures, snapLiveCapture } from './captures.ts';
 import {
@@ -673,13 +674,15 @@ export class InProcessSidecarBackend implements McpBackend {
     const { ctx, cache, isActive } = this.resolveTarget(gameDir);
     const resolvedCommit =
       ledgerPayload.resolvedCommit || (await resolveAddressedCommit(ctx.gameDir, ledgerPayload.commit));
-    const { updated } = markLedgerItemAddressed(ctx, cache, {
-      ...ledgerPayload,
-      ...(resolvedCommit ? { resolvedCommit } : {}),
-    });
-    if (isActive) {
+    const { updated } = await withKeyedLock(canonicalPath(ctx.ledgerPath), () =>
+      markLedgerItemAddressed(ctx, cache, {
+        ...ledgerPayload,
+        ...(resolvedCommit ? { resolvedCommit } : {}),
+      })
+    );
+    if (isActive && this.h.getCtx()?.gameDir === ctx.gameDir) {
       this.h.broadcastLedgerUpdate?.();
-    } else {
+    } else if (!isActive) {
       this.h.broadcastProjectQueueUpdated?.(ctx.gameDir);
     }
     return { updated, project: projectMeta(ctx) };
@@ -781,7 +784,10 @@ export class InProcessSidecarBackend implements McpBackend {
   async runAction(action: string, params: Record<string, unknown> = {}): Promise<CommandResult> {
     const ctx = this.requireActiveTarget('run_studio_action');
     const res = await runAllowlistedCommand(ctx, this.h.getCache(), action, params);
-    if (action === 'verify' || action === 'linter' || action === 'rescan' || action === 'promote-seed') {
+    if (
+      (action === 'verify' || action === 'linter' || action === 'rescan' || action === 'promote-seed') &&
+      this.h.getCtx()?.gameDir === ctx.gameDir
+    ) {
       this.h.broadcastLedgerUpdate?.();
     }
     return res;
@@ -805,7 +811,8 @@ export class InProcessSidecarBackend implements McpBackend {
     codecKind?: string;
   }) {
     const { ctx } = this.resolveTarget();
-    return writeTuningFile(ctx, payload);
+    const lockKey = canonicalPath(path.resolve(ctx.dataDir, payload.path));
+    return withKeyedLock(lockKey, () => writeTuningFile(ctx, payload));
   }
 
   async listSimulations() {
@@ -1150,6 +1157,10 @@ export class HttpProxyMcpBackend implements McpBackend {
       if (res.online) return res.data;
     }
     return discoverProjects(this.preferredGameDir);
+  }
+
+  getCurrentGameDir(): string | null {
+    return this.preferredGameDir;
   }
 
   async switchProject(gameDir: string) {

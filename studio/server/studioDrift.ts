@@ -137,17 +137,19 @@ function walkJsonLeaves(
   node: unknown,
   curPath: DataFieldPath,
   rules: Record<string, DataFieldRule>,
-  onMatch: (matchedPattern: string, rule: DataFieldRule, value: unknown) => void
+  onMatch: (matchedPattern: string, rule: DataFieldRule, value: unknown) => void,
+  depth = 0
 ): void {
+  if (depth > 64) return;
   if (Array.isArray(node)) {
     for (let i = 0; i < node.length; i++) {
-      walkJsonLeaves(node[i], [...curPath, i], rules, onMatch);
+      walkJsonLeaves(node[i], [...curPath, i], rules, onMatch, depth + 1);
     }
     return;
   }
   if (isPlainObject(node)) {
     for (const [k, v] of Object.entries(node)) {
-      walkJsonLeaves(v, [...curPath, k], rules, onMatch);
+      walkJsonLeaves(v, [...curPath, k], rules, onMatch, depth + 1);
     }
     return;
   }

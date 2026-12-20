@@ -120,7 +120,15 @@ export function readSimulationRun(ctx: ResolvedStudioContext, fileName: string):
   if (!fs.existsSync(full)) {
     throw Object.assign(new Error(`Simulation snapshot not found: ${fileName}`), { statusCode: 404 });
   }
-  const raw = JSON.parse(fs.readFileSync(full, 'utf-8'));
+  let raw: unknown;
+  try {
+    raw = JSON.parse(fs.readFileSync(full, 'utf-8'));
+  } catch (err) {
+    throw Object.assign(
+      new Error(`Corrupt simulation snapshot JSON (${fileName}): ${err instanceof Error ? err.message : String(err)}`),
+      { statusCode: 400 }
+    );
+  }
   return normalizeSnapshot(raw, fileName.replace(/\.json$/i, ''));
 }
 
@@ -162,6 +170,7 @@ export class SimulationsWatcher {
         this.debounceTimer = setTimeout(() => {
           this.broadcast({ type: 'changed', file: filename ? String(filename) : '', ts: Date.now() });
         }, 160);
+        this.debounceTimer.unref?.();
       });
       this.watcher.on('error', () => {
         this.stopWatcher();

@@ -23,6 +23,7 @@ import type {
 } from '../src/shared/types.ts';
 import { writeFileAtomic } from './atomicFs.ts';
 import { listRichCaptures } from './captures.ts';
+import { resolveContainedPath } from './security.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import { listAllTuningFiles } from './gameData.ts';
 import {
@@ -53,15 +54,27 @@ export function getDocsDir(ctx: ResolvedStudioContext): string {
 }
 
 export function getGddPath(ctx: ResolvedStudioContext): string {
-  return path.join(getDocsDir(ctx), 'GAME_DESIGN.md');
+  return resolveContainedPath(ctx.gameDir, path.join('docs', 'GAME_DESIGN.md'), {
+    label: 'GAME_DESIGN.md',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+  });
 }
 
 export function getRubricPath(ctx: ResolvedStudioContext): string {
-  return path.join(getDocsDir(ctx), 'design_rubric.json');
+  return resolveContainedPath(ctx.gameDir, path.join('docs', 'design_rubric.json'), {
+    label: 'design_rubric.json',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+  });
 }
 
 export function getAuditPath(ctx: ResolvedStudioContext): string {
-  return path.join(getDocsDir(ctx), 'design_audit.json');
+  return resolveContainedPath(ctx.gameDir, path.join('docs', 'design_audit.json'), {
+    label: 'design_audit.json',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+  });
 }
 
 function writeTextAtomic(filePath: string, content: string): void {
@@ -549,6 +562,7 @@ export class DesignDocsWatcher {
         this.debounceTimer = setTimeout(() => {
           this.broadcast({ type: 'changed', file: name, ts: Date.now() });
         }, 180);
+        this.debounceTimer.unref?.();
       });
       this.watcher.on('error', () => {
         this.stopWatching();

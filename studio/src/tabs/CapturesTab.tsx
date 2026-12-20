@@ -445,17 +445,27 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     }, 2600);
   }, []);
 
+  const fetchAbortRef = useRef<AbortController | null>(null);
+  const fetchSeqRef = useRef(0);
+
   const fetchCaptures = useCallback(
     async (preferRel?: string, fromLiveEvent = false) => {
+      fetchAbortRef.current?.abort();
+      const controller = new AbortController();
+      fetchAbortRef.current = controller;
+      const seq = ++fetchSeqRef.current;
       try {
-        const resp = await fetch(`/api/captures${showArchived ? '?includeArchived=1' : ''}`);
-        if (!resp.ok) return;
+        const resp = await fetch(`/api/captures${showArchived ? '?includeArchived=1' : ''}`, {
+          signal: controller.signal,
+        });
+        if (!resp.ok || seq !== fetchSeqRef.current || controller.signal.aborted) return;
         const data = (await resp.json()) as {
           captures: CaptureGalleryItem[];
           sessions?: CaptureSessionSummary[];
           activeSession?: string;
           archivedSessionCount?: number;
         };
+        if (seq !== fetchSeqRef.current || controller.signal.aborted) return;
         const list = data.captures || [];
         const prevKnown = knownRelsRef.current;
         const hadKnown = prevKnown.size > 0;
@@ -485,8 +495,11 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
           if (cur && list.some((c) => c.rel === cur)) return cur;
           return list[0]?.rel || '';
         });
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
+        showBanner('Could not refresh captures');
       } finally {
-        setLoading(false);
+        if (seq === fetchSeqRef.current) setLoading(false);
       }
     },
     [showBanner, showArchived]
@@ -501,6 +514,8 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         setWatchDirDraft(cleaned);
         await refreshWatchStatus();
         showBanner(cleaned ? 'Watching clips folder' : 'Stopped watching clips folder');
+      } catch (err) {
+        showBanner(`Watch folder update failed: ${err instanceof Error ? err.message : String(err)}`);
       } finally {
         setSavingWatchDir(false);
       }
@@ -1696,7 +1711,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         <div
           style={{
             display: 'flex',
-            flexWrap: 'wrap',
+            flexWrap: 'nowrap',
             gap: 2,
             padding: 2,
             borderRadius: 'var(--radius-sm)',
@@ -1710,7 +1725,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
               ...(toVerifyCaptureCount > 0 || filterMode === 're-review'
                 ? ([['re-review', `Verify (${toVerifyCaptureCount})`]] as Array<[FilterMode, string]>)
                 : []),
-              ['unreviewed', 'Unreviewed'],
+              ['unreviewed', 'New'],
               ['open', 'Open'],
               ['approved', 'Resolved'],
             ] as Array<[FilterMode, string]>
@@ -1723,11 +1738,13 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                 type="button"
                 className="ghost"
                 onClick={() => setFilterMode(mode)}
+                title={mode === 'unreviewed' ? 'Unreviewed captures' : undefined}
                 style={{
-                  flex: 1,
+                  flex: '1 1 auto',
+                  minWidth: 0,
                   justifyContent: 'center',
                   padding: '3px 4px',
-                  fontSize: 11,
+                  fontSize: 10.5,
                   whiteSpace: 'nowrap',
                   ...(isActive
                     ? isVerifyChip
@@ -2322,8 +2339,8 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                               padding: '1px 6px',
                               borderRadius: 999,
                               background: 'rgba(20, 19, 18, 0.9)',
-                              border: '1px solid var(--accent-cyan-border)',
-                              color: 'var(--accent-cyan)',
+                              border: '1px solid rgba(110, 231, 224, 0.45)',
+                              color: '#6ee7e0',
                             }}
                           >
                             {verifyCount} to verify
@@ -3443,6 +3460,8 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
               fontSize: 11,
               color: 'var(--text-secondary)',
               pointerEvents: 'none',
+              maxWidth: 'calc(100% - 24px)',
+              textAlign: 'center',
             }}
           >
             {tool === 'crop'
@@ -4013,6 +4032,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                 window.clearTimeout(existingTimer);
                 delete noteSaveTimersRef.current[ann.id];
               }
+              delete pendingAnnSavesRef.current[ann.id];
               const nextText = explicitText ?? annNoteDraftsRef.current[ann.id] ?? noteVal;
               if (nextText !== ann.note) {
                 void ledgerApi.saveCaptureAnnotation({

@@ -248,8 +248,8 @@ export const SceneMapSwitcher: React.FC<SceneMapSwitcherProps> = ({
                     fontWeight: 600,
                     padding: '1px 5px',
                     borderRadius: 999,
-                    background: 'var(--status-rereview-bg, rgba(88, 209, 235, 0.14))',
-                    border: '1px solid var(--accent-cyan)',
+                    background: 'var(--accent-cyan-soft)',
+                    border: '1px solid var(--accent-cyan-border)',
                     color: 'var(--accent-cyan)',
                     lineHeight: 1.3,
                   }}
@@ -316,8 +316,8 @@ export const SceneReviewQueueStrip: React.FC<SceneReviewQueueStripProps> = ({
       data-testid="scene-review-queue-strip"
       style={{
         borderRadius: 'var(--radius-sm)',
-        border: `1px solid ${hasReVerify ? 'var(--accent-cyan)' : 'var(--accent-border)'}`,
-        background: hasReVerify ? 'rgba(88, 209, 235, 0.07)' : 'var(--accent-soft)',
+        border: `1px solid ${hasReVerify ? 'var(--accent-cyan-border)' : 'var(--accent-border)'}`,
+        background: hasReVerify ? 'var(--accent-cyan-soft)' : 'var(--accent-soft)',
         overflow: 'hidden',
         flexShrink: 0,
       }}
@@ -517,7 +517,9 @@ export const SceneLevelNoteInspector: React.FC<SceneLevelNoteInspectorProps> = (
         agentFix={note.agent_fix}
         isAgentDelivery={note.source === 'agent'}
         onApprove={() => {
-          void ledgerApi.saveGeneralNote({ id: note.id, status: 'approved' }).then(() => onClose());
+          void ledgerApi.saveGeneralNote({ id: note.id, status: 'approved' }).then((saved) => {
+            if (saved) onClose();
+          });
         }}
         onReopen={() => {
           void ledgerApi.saveGeneralNote({ id: note.id, status: 'open' });
@@ -546,7 +548,9 @@ export const SceneLevelNoteInspector: React.FC<SceneLevelNoteInspectorProps> = (
             className="primary"
             style={{ fontSize: 11.5 }}
             onClick={() => {
-              void ledgerApi.saveGeneralNote({ id: note.id, status: 'approved' }).then(() => onClose());
+              void ledgerApi.saveGeneralNote({ id: note.id, status: 'approved' }).then((saved) => {
+                if (saved) onClose();
+              });
             }}
           >
             Mark Approved

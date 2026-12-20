@@ -493,7 +493,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
     } finally {
       if (!signal.aborted) setLoaded(true);
     }
-  }, [selectedPath]);
+  }, []);
 
   useEffect(() => {
     void loadLevels();

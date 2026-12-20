@@ -26,7 +26,11 @@ async function ensureCodecBinary(ctx: ResolvedStudioContext): Promise<string> {
   }
   if (codec.buildCmd && codec.buildCmd.length > 0) {
     const [cmd, ...args] = codec.buildCmd;
-    await execFileAsync(cmd, args, { cwd: ctx.gameDir, maxBuffer: 10 * 1024 * 1024 });
+    await execFileAsync(cmd, args, {
+      cwd: ctx.gameDir,
+      maxBuffer: 10 * 1024 * 1024,
+      timeout: 120_000,
+    });
   }
   if (!fs.existsSync(binPath)) {
     throw new Error(`data_codec binary not found at ${binPath}`);
@@ -47,6 +51,7 @@ export async function readSchemaFile<T>(
   const { stdout } = await execFileAsync(binPath, ['ron2json', kind, fullPath], {
     cwd: ctx.gameDir,
     maxBuffer: 10 * 1024 * 1024,
+    timeout: 30_000,
   });
   return JSON.parse(stdout) as T;
 }
@@ -65,8 +70,13 @@ export async function writeSchemaFile(
   }
   const binPath = await ensureCodecBinary(ctx);
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(binPath, ['json2ron', kind, fullPath], { cwd: ctx.gameDir, windowsHide: true });
+    const child = spawn(binPath, ['json2ron', kind, fullPath], {
+      cwd: ctx.gameDir,
+      windowsHide: true,
+      stdio: ['pipe', 'ignore', 'pipe'],
+    });
     let stderr = '';
+    const maxStderr = 64 * 1024;
     const timer = setTimeout(() => {
       try {
         child.kill('SIGKILL');
@@ -76,8 +86,10 @@ export async function writeSchemaFile(
       reject(new Error('data_codec json2ron timed out after 30s'));
     }, 30_000);
     timer.unref();
-    child.stderr.on('data', (d) => {
-      stderr += String(d);
+    child.stderr?.on('data', (d) => {
+      if (stderr.length < maxStderr) {
+        stderr += String(d).slice(0, maxStderr - stderr.length);
+      }
     });
     child.stdin.on('error', () => {
       // Ignore EPIPE when codec exits early; exit handler reports stderr
@@ -219,7 +231,12 @@ export function listAllTuningFiles(ctx: ResolvedStudioContext): TuningFileSummar
       } else if (ent.isFile()) {
         const ext = path.extname(ent.name).toLowerCase();
         if (!TUNING_EXTS.has(ext)) continue;
-        const st = fs.statSync(full);
+        let st: fs.Stats;
+        try {
+          st = fs.statSync(full);
+        } catch {
+          continue;
+        }
         const rel = path.relative(root, full).split(path.sep).join('/');
         const folder = path.posix.dirname(rel) === '.' ? '' : path.posix.dirname(rel);
         const gitStatus = gitChanges.get(rel) ?? null;
@@ -307,6 +324,7 @@ export async function readTuningFile(
         const { stdout } = await execFileAsync(binPath, ['ron2json', kind, fullPath], {
           cwd: ctx.gameDir,
           maxBuffer: 10 * 1024 * 1024,
+          timeout: 30_000,
         });
         const data = JSON.parse(stdout);
         return {
@@ -384,8 +402,13 @@ export async function writeTuningFile(
       const binPath = await ensureCodecBinary(ctx);
       const jsonText = stringifyCompactJson(payload.data);
       await new Promise<void>((resolve, reject) => {
-        const child = spawn(binPath, ['json2ron', kind, fullPath], { cwd: ctx.gameDir, windowsHide: true });
+        const child = spawn(binPath, ['json2ron', kind, fullPath], {
+          cwd: ctx.gameDir,
+          windowsHide: true,
+          stdio: ['pipe', 'ignore', 'pipe'],
+        });
         let stderr = '';
+        const maxStderr = 64 * 1024;
         const timer = setTimeout(() => {
           try {
             child.kill('SIGKILL');
@@ -395,8 +418,10 @@ export async function writeTuningFile(
           reject(Object.assign(new Error('data_codec json2ron timed out after 30s'), { statusCode: 504 }));
         }, 30_000);
         timer.unref();
-        child.stderr.on('data', (d) => {
-          stderr += String(d);
+        child.stderr?.on('data', (d) => {
+          if (stderr.length < maxStderr) {
+            stderr += String(d).slice(0, maxStderr - stderr.length);
+          }
         });
         child.stdin.on('error', () => {
           // Ignore EPIPE when codec exits early
@@ -440,9 +465,14 @@ export function listDataFiles(ctx: ResolvedStudioContext, subdir: string): strin
   const dir = path.join(ctx.dataDir, subdir);
   if (!fs.existsSync(dir)) return [];
   const ext = ctx.config.dataFormat === 'json' ? '.json' : '.ron';
-  return fs
-    .readdirSync(dir)
-    .filter((f) => f.endsWith(ext) || f.endsWith('.json') || f.endsWith('.ron'))
-    .sort()
-    .map((f) => path.posix.join(subdir, f));
+  try {
+    return fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((ent) => ent.isFile() && (ent.name.endsWith(ext) || ent.name.endsWith('.json') || ent.name.endsWith('.ron')))
+      .map((ent) => ent.name)
+      .sort()
+      .map((f) => path.posix.join(subdir, f));
+  } catch {
+    return [];
+  }
 }

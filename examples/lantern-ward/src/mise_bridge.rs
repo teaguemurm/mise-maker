@@ -67,6 +67,7 @@ impl MiseBridgeState {
         let host = self.api_host.clone();
         let port = self.api_port;
         let body = json!({
+            "project": "lantern-ward",
             "engine": "bevy",
             "level_id": "sanctuary",
             "paused": self.paused,
@@ -79,7 +80,6 @@ impl MiseBridgeState {
                 "god_mode",
                 "refill_vitals",
                 "respawn_enemies",
-                "follow_player",
                 "reload_data"
             ],
             "player": player_pos.map(|p| json!({
@@ -92,11 +92,15 @@ impl MiseBridgeState {
         thread::spawn(move || {
             if let Ok(mut stream) = TcpStream::connect((host.as_str(), port)) {
                 let _ = stream.set_write_timeout(Some(Duration::from_millis(800)));
+                let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
                 let req = format!(
                     "POST /api/game/live-state HTTP/1.1\r\nHost: {}:{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     host, port, body.len(), body
                 );
-                let _ = stream.write_all(req.as_bytes());
+                if stream.write_all(req.as_bytes()).is_ok() {
+                    let mut resp_buf = [0u8; 256];
+                    let _ = std::io::Read::read(&mut stream, &mut resp_buf);
+                }
             }
         });
     }

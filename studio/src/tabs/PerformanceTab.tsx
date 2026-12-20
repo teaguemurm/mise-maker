@@ -9,6 +9,7 @@ import {
 import { Disclosure } from '../design/Disclosure.tsx';
 import { MiseMascot } from '../design/MiseMascot.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
+import { subscribeSse } from '../design/sseHub.ts';
 import { VerdictPanel } from '../design/VerdictPanel.tsx';
 import { buildLabSetupBundle, copyPromptText } from '../shared/labSetupPrompts.ts';
 import {
@@ -604,8 +605,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
 
   // SSE subscription for file changes and live telemetry batches
   useEffect(() => {
-    const es = new EventSource('/api/perf/events');
-    es.onmessage = (ev) => {
+    return subscribeSse('/api/perf/events', (ev) => {
       try {
         const msg = JSON.parse(ev.data) as { type?: string };
         if (msg.type === 'live') {
@@ -621,8 +621,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
       } catch {
         void loadPerfOverview(true);
       }
-    };
-    return () => es.close();
+    });
   }, [loadPerfOverview, loadLiveStatus, loadBudgets]);
 
   // Poll managed game process RSS/CPU only while tab is mounted (faster on Live view)
@@ -2087,7 +2086,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                       PID {latestProc.pid} · RSS {latestProc.rss_mb ?? '—'} MB · CPU {latestProc.cpu_pct ?? '—'}%
                     </span>
                   )}
-                  {latestProc?.url && (
+                  {latestProc?.url && /^https?:\/\//i.test(latestProc.url) && (
                     <a
                       href={latestProc.url}
                       target="_blank"

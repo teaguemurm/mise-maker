@@ -491,6 +491,8 @@ export const TuningTab: React.FC<StudioTabContext> = ({
   const [files, setFiles] = useState<TuningFileSummary[]>([]);
   const [loadingList, setLoadingList] = useState(true);
   const [selectedRel, setSelectedRel] = useState('');
+  const selectedRelRef = useRef('');
+  selectedRelRef.current = selectedRel;
   const [fileSearch, setFileSearch] = useState('');
   const [gitOnly, setGitOnly] = useState(false);
   const [sinceCheckInPaths, setSinceCheckInPaths] = useState<string[] | null>(null);
@@ -733,6 +735,7 @@ export const TuningTab: React.FC<StudioTabContext> = ({
   const handleSave = useCallback(
     async (reloadGame = false) => {
       if (!doc || isReadOnlyDoc) return;
+      const targetRel = doc.rel;
       setSaving(true);
       setSaveMsg('');
       setSaveError(null);
@@ -743,27 +746,30 @@ export const TuningTab: React.FC<StudioTabContext> = ({
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            path: doc.rel,
+            path: targetRel,
             mode,
             data: mode === 'structured' ? draftData : undefined,
             rawText: mode === 'raw' ? draftRaw : undefined,
             codecKind: doc.codecKind,
           }),
         });
-        const saved = (await resp.json()) as TuningFileDocument & { error?: string };
-        if (!resp.ok) throw new Error(saved.error || `Failed to save ${doc.rel}`);
+        const saved = (await resp.json().catch(() => ({}))) as TuningFileDocument & { error?: string };
+        if (!resp.ok) throw new Error(saved.error || `Failed to save ${targetRel} (HTTP ${resp.status})`);
+        if (selectedRelRef.current && selectedRelRef.current !== targetRel) return;
         setDoc(saved);
         setDraftData(saved.mode === 'structured' ? structuredClone(saved.data) : null);
         setDraftRaw(saved.rawText);
 
         if (reloadGame && bevyApi.connected) {
           const reloaded = await bevyApi.reloadData();
-          setSaveMsg(reloaded ? `Saved ${doc.rel} & reloaded running game` : `Saved ${doc.rel} (reload RPC unavailable)`);
+          setSaveMsg(reloaded ? `Saved ${targetRel} & reloaded running game` : `Saved ${targetRel} (reload RPC unavailable)`);
         } else {
-          setSaveMsg(`Saved ${doc.rel}`);
+          setSaveMsg(`Saved ${targetRel}`);
         }
       } catch (err) {
-        setSaveError(err instanceof Error ? err.message : String(err));
+        if (!selectedRelRef.current || selectedRelRef.current === targetRel) {
+          setSaveError(err instanceof Error ? err.message : String(err));
+        }
       } finally {
         setSaving(false);
       }

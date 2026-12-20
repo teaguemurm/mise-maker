@@ -1,8 +1,9 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import type {
   AssetItem,
   AssetModality,
@@ -14,7 +15,10 @@ import type {
   ReplaceAssetResponse,
   UndoReplaceAssetResponse,
 } from '../src/shared/types.ts';
+import { canonicalPath, withKeyedLock, writeJsonAtomic } from './atomicFs.ts';
 import { resolveContainedPath } from './security.ts';
+
+const execFileAsync = promisify(execFile);
 import { getAssetCacheRoot, type ResolvedStudioContext } from './config.ts';
 import {
   getSystemCapabilities,
@@ -238,16 +242,16 @@ function assertUnityReplaceAllowed(
   }
 }
 
-function transcodeAudioBuffer(
+async function transcodeAudioBuffer(
   srcBuf: Buffer,
   srcExt: string,
   dstExt: string
-): Buffer {
+): Promise<Buffer> {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-audio-convert-'));
   const srcPath = path.join(tmpDir, `input${srcExt}`);
   const dstPath = path.join(tmpDir, `output${dstExt}`);
   try {
-    fs.writeFileSync(srcPath, srcBuf);
+    await fs.promises.writeFile(srcPath, srcBuf);
     const codecCandidates: string[][] =
       dstExt === '.ogg'
         ? [
@@ -273,8 +277,8 @@ function transcodeAudioBuffer(
           fs.unlinkSync(dstPath);
         }
         const args: string[] = ['-y', '-v', 'error', '-i', srcPath, ...codecArgs, dstPath];
-        execFileSync('ffmpeg', args, { timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'] });
-        const out = fs.readFileSync(dstPath);
+        await execFileAsync('ffmpeg', args, { timeout: 30_000, maxBuffer: 4 * 1024 * 1024 });
+        const out = await fs.promises.readFile(dstPath);
         if (out.length === 0) {
           throw new Error('ffmpeg produced an empty audio file');
         }
@@ -671,7 +675,7 @@ export async function replaceAssetFile(
   if (sourceExt !== targetExt) {
     const canConvertAudio = targetModality === 'audio' && getSystemCapabilities().hasFfmpeg;
     if (canConvertAudio && payload.convertIfNeeded !== false) {
-      finalBuf = transcodeAudioBuffer(uploadedBuf, sourceExt, targetExt);
+      finalBuf = await transcodeAudioBuffer(uploadedBuf, sourceExt, targetExt);
       convertedFrom = sourceExt;
     } else {
       throw new AssetReplaceHttpError(
@@ -774,37 +778,8 @@ export async function replaceAssetFile(
 
   // Update asset ledger entry (default approved + manual-provide so agent never overwrites it)
   const approve = payload.approve !== false;
-  const ledger = readLedgerSync(ctx.ledgerPath);
   const now = new Date().toISOString();
-  const nextEntry = (ledger.assets[key]
-    ? structuredClone(ledger.assets[key])
-    : {
-        sha256: '',
-        modality: targetModality,
-        status: 'unreviewed',
-        tags: [],
-        note: '',
-        target_tier: '',
-        winner_candidate: null,
-        previous_notes: [],
-      }) as Record<string, unknown>;
-
-  delete nextEntry.proposal;
-  nextEntry.winner_candidate = null;
-  nextEntry.target_tier = 'manual-provide';
-  if (approve) {
-    nextEntry.status = 'approved';
-    delete nextEntry.agent_fix;
-  } else {
-    nextEntry.status = 're-review';
-  }
-  // Clear old sha256 so rescanAssets records fresh digest without flipping approved -> re-review
-  nextEntry.sha256 = '';
-  nextEntry.updated_at = now;
-  ledger.assets[key] = nextEntry;
-  writeLedgerAtomic(ctx.ledgerPath, ledger);
-
-  // Modality-aware Integration Check note
+  // Persist ledger update and optional Integration Check note atomically under lock
   const integrationPrompt = buildIntegrationCheckNote({
     repoRel,
     modality: targetModality,
@@ -816,16 +791,48 @@ export async function replaceAssetFile(
   const shouldQueueIntegration =
     queueMode === 'always' || (queueMode === 'auto' && analysis.recommendedIntegrationCheck);
 
-  let integrationNote: GeneralFeedbackNote | null = null;
-  if (shouldQueueIntegration) {
-    const added = upsertGeneralNote(ctx, cache, {
-      scope: 'game',
-      category: 'Integration',
-      note: integrationPrompt,
-      status: 'open',
-    });
-    integrationNote = added.note;
-  }
+  const integrationNoteRef: { value: GeneralFeedbackNote | null } = { value: null };
+  await withKeyedLock(canonicalPath(ctx.ledgerPath), () => {
+    const lockedLedger = readLedgerSync(ctx.ledgerPath);
+    const nextEntry = (lockedLedger.assets[key]
+      ? structuredClone(lockedLedger.assets[key])
+      : {
+          sha256: '',
+          modality: targetModality,
+          status: 'unreviewed',
+          tags: [],
+          note: '',
+          target_tier: '',
+          winner_candidate: null,
+          previous_notes: [],
+        }) as Record<string, unknown>;
+
+    delete nextEntry.proposal;
+    nextEntry.winner_candidate = null;
+    nextEntry.target_tier = 'manual-provide';
+    if (approve) {
+      nextEntry.status = 'approved';
+      delete nextEntry.agent_fix;
+    } else {
+      nextEntry.status = 're-review';
+    }
+    // Clear old sha256 so rescanAssets records fresh digest without flipping approved -> re-review
+    nextEntry.sha256 = '';
+    nextEntry.updated_at = now;
+    lockedLedger.assets[key] = nextEntry;
+    writeLedgerAtomic(ctx.ledgerPath, lockedLedger);
+
+    if (shouldQueueIntegration) {
+      const added = upsertGeneralNote(ctx, cache, {
+        scope: 'game',
+        category: 'Integration',
+        note: integrationPrompt,
+        status: 'open',
+      });
+      integrationNoteRef.value = added.note;
+    }
+  });
+  const integrationNote = integrationNoteRef.value;
 
   // Persist backup manifest
   const manifest: BackupManifest = {
@@ -842,7 +849,7 @@ export async function replaceAssetFile(
     integrationNoteText: integrationNote?.note || null,
     createdAt: now,
   };
-  fs.writeFileSync(path.join(backupDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n', 'utf-8');
+  writeJsonAtomic(path.join(backupDir, 'manifest.json'), manifest);
   pruneOldBackups(projectBackupDir);
 
   const scanned = await rescanAssets(ctx, cache);
@@ -886,7 +893,18 @@ export async function undoReplaceAssetFile(
     throw new AssetReplaceHttpError(404, 'Backup snapshot not found or already restored.');
   }
 
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as BackupManifest;
+  let manifest: BackupManifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as BackupManifest;
+  } catch (err) {
+    throw new AssetReplaceHttpError(
+      500,
+      `Backup manifest is corrupt and cannot be restored: ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+  if (!manifest || typeof manifest !== 'object' || typeof manifest.gameDir !== 'string') {
+    throw new AssetReplaceHttpError(500, 'Backup manifest is malformed.');
+  }
   if (path.resolve(manifest.gameDir) !== path.resolve(ctx.gameDir)) {
     throw new AssetReplaceHttpError(403, 'Backup does not belong to the active project.');
   }
@@ -909,27 +927,29 @@ export async function undoReplaceAssetFile(
   restoreAssetProvenance(ctx, targetRel, manifest.previousProvenanceEntry);
 
   // Restore ledger entry & remove unmodified auto-queued integration note
-  const ledger = readLedgerSync(ctx.ledgerPath);
-  if (manifest.previousLedgerEntry) {
-    ledger.assets[manifest.key] = structuredClone(manifest.previousLedgerEntry);
-  } else {
-    delete ledger.assets[manifest.key];
-  }
-
   let removedIntegrationNoteId: string | null = null;
-  if (manifest.integrationNoteId && Array.isArray(ledger.general_notes)) {
-    const idx = ledger.general_notes.findIndex(
-      (n) =>
-        n.id === manifest.integrationNoteId &&
-        n.status === 'open' &&
-        (!manifest.integrationNoteText || n.note === manifest.integrationNoteText)
-    );
-    if (idx >= 0) {
-      ledger.general_notes.splice(idx, 1);
-      removedIntegrationNoteId = manifest.integrationNoteId;
+  await withKeyedLock(canonicalPath(ctx.ledgerPath), () => {
+    const ledger = readLedgerSync(ctx.ledgerPath);
+    if (manifest.previousLedgerEntry) {
+      ledger.assets[manifest.key] = structuredClone(manifest.previousLedgerEntry);
+    } else {
+      delete ledger.assets[manifest.key];
     }
-  }
-  writeLedgerAtomic(ctx.ledgerPath, ledger);
+
+    if (manifest.integrationNoteId && Array.isArray(ledger.general_notes)) {
+      const idx = ledger.general_notes.findIndex(
+        (n) =>
+          n.id === manifest.integrationNoteId &&
+          n.status === 'open' &&
+          (!manifest.integrationNoteText || n.note === manifest.integrationNoteText)
+      );
+      if (idx >= 0) {
+        ledger.general_notes.splice(idx, 1);
+        removedIntegrationNoteId = manifest.integrationNoteId;
+      }
+    }
+    writeLedgerAtomic(ctx.ledgerPath, ledger);
+  });
 
   // Clean up consumed backup
   try {

@@ -51,7 +51,11 @@ function readPersistedFile(filePath: string): PersistedActivityFile {
       : [];
     const lastSeenAt = typeof raw.lastSeenAt === 'string' && raw.lastSeenAt.trim() ? raw.lastSeenAt : null;
     return { version: 1, lastSeenAt, events };
-  } catch {
+  } catch (err) {
+    console.warn(
+      `[activity] failed to parse ${filePath}; preserving existing file on disk:`,
+      err instanceof Error ? err.message : err
+    );
     return { version: 1, lastSeenAt: null, events: [] };
   }
 }
@@ -331,8 +335,8 @@ export function summarizeMcpToolArgs(toolName: string, args: Record<string, unkn
     return typeof args.action === 'string' ? args.action : undefined;
   }
   if (toolName === 'game_data') {
-    const action = typeof args.action === 'string' ? args.action : '';
-    const rel = typeof args.rel === 'string' ? args.rel : '';
+    const action = typeof args.operation === 'string' ? args.operation : typeof args.action === 'string' ? args.action : '';
+    const rel = typeof args.path === 'string' ? args.path : typeof args.rel === 'string' ? args.rel : '';
     return [action, rel].filter(Boolean).join(' ') || undefined;
   }
   if (toolName === 'review_inspect_capture') {
@@ -490,8 +494,8 @@ export function buildMcpToolActivityInput(params: {
   }
 
   if (toolName === 'game_data') {
-    const action = typeof args.action === 'string' ? args.action : '';
-    const rel = typeof args.rel === 'string' ? args.rel : '';
+    const action = typeof args.operation === 'string' ? args.operation : typeof args.action === 'string' ? args.action : '';
+    const rel = typeof args.path === 'string' ? args.path : typeof args.rel === 'string' ? args.rel : '';
     if (action === 'list' || action === 'read') return null;
     return {
       kind: 'file_changed',

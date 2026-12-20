@@ -30,13 +30,31 @@ import type {
   SimpleReviewEntry,
   SystemCapabilities,
 } from '../src/shared/types.ts';
-import { readJsonOrQuarantine, withKeyedLock, writeFileAtomic, writeJsonAtomic } from './atomicFs.ts';
+import {
+  canonicalPath,
+  readJsonOrQuarantine,
+  withKeyedLock,
+  writeFileAtomic,
+  writeJsonAtomic,
+} from './atomicFs.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import { resolveSafeFile } from './files.ts';
 import { classifyModality, matchesAssetIgnore, normalizeAssetGroup, scanAssetsNode } from './nodeAssetScanner.ts';
 import { upsertAssetProvenance } from './pipeline.ts';
+import { assertSafeObjectKey, hasOwn, resolveContainedPath } from './security.ts';
 
 const VALID_CUSTOM_TAB_RE = /^[a-z0-9][a-z0-9-_]{0,48}$/;
+const MAX_PREVIOUS_NOTES = 20;
+const MAX_NOTE_TEXT_LEN = 16_000;
+
+function isPlainRecord(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
+function clampNoteText(raw: unknown): string {
+  const s = String(raw ?? '');
+  return s.length > MAX_NOTE_TEXT_LEN ? s.slice(0, MAX_NOTE_TEXT_LEN) : s;
+}
 
 let cachedCapabilities: SystemCapabilities | null = null;
 
@@ -122,67 +140,33 @@ export function defaultLedger(): ReviewLedger {
 }
 
 function normalizeLedgerObject(parsed: Partial<ReviewLedger> | null | undefined): ReviewLedger {
-  const safe = parsed && typeof parsed === 'object' ? parsed : {};
+  const safe = isPlainRecord(parsed) ? (parsed as Partial<ReviewLedger>) : {};
+  const mapOrEmpty = <T>(v: unknown): Record<string, T> =>
+    isPlainRecord(v) ? (v as Record<string, T>) : {};
   return {
     version: safe.version ?? 1,
     updated_at: safe.updated_at || new Date().toISOString(),
     tool_feedback: typeof safe.tool_feedback === 'string' ? safe.tool_feedback : '',
     general_feedback: typeof safe.general_feedback === 'string' ? safe.general_feedback : '',
     general_notes: Array.isArray(safe.general_notes) ? safe.general_notes : [],
-    ...(safe.last_verify && typeof safe.last_verify === 'object'
-      ? { last_verify: safe.last_verify }
-      : {}),
-    ...(safe.queue_preferences &&
-    typeof safe.queue_preferences === 'object' &&
+    ...(isPlainRecord(safe.last_verify) ? { last_verify: safe.last_verify as unknown as LastVerifyStatus } : {}),
+    ...(isPlainRecord(safe.queue_preferences) &&
     safe.queue_preferences.playtest_after_fixes === true
       ? { queue_preferences: { playtest_after_fixes: true } }
       : {}),
-    assets: safe.assets && typeof safe.assets === 'object' ? safe.assets : {},
-    animation_reviews:
-      safe.animation_reviews && typeof safe.animation_reviews === 'object'
-        ? safe.animation_reviews
-        : {},
+    assets: mapOrEmpty(safe.assets),
+    animation_reviews: mapOrEmpty(safe.animation_reviews),
     level_pins: Array.isArray(safe.level_pins) ? safe.level_pins : [],
-    level_entity_reviews:
-      safe.level_entity_reviews && typeof safe.level_entity_reviews === 'object'
-        ? safe.level_entity_reviews
-        : {},
-    level_general_feedback:
-      safe.level_general_feedback && typeof safe.level_general_feedback === 'object'
-        ? safe.level_general_feedback
-        : {},
-    combat_reviews:
-      safe.combat_reviews && typeof safe.combat_reviews === 'object'
-        ? safe.combat_reviews
-        : {},
-    capture_reviews:
-      safe.capture_reviews && typeof safe.capture_reviews === 'object'
-        ? safe.capture_reviews
-        : {},
-    data_reviews:
-      safe.data_reviews && typeof safe.data_reviews === 'object'
-        ? safe.data_reviews
-        : {},
-    design_reviews:
-      safe.design_reviews && typeof safe.design_reviews === 'object'
-        ? safe.design_reviews
-        : {},
-    simulation_reviews:
-      safe.simulation_reviews && typeof safe.simulation_reviews === 'object'
-        ? safe.simulation_reviews
-        : {},
-    narrative_reviews:
-      safe.narrative_reviews && typeof safe.narrative_reviews === 'object'
-        ? safe.narrative_reviews
-        : {},
-    perf_reviews:
-      safe.perf_reviews && typeof safe.perf_reviews === 'object'
-        ? safe.perf_reviews
-        : {},
-    custom_reviews:
-      safe.custom_reviews && typeof safe.custom_reviews === 'object'
-        ? safe.custom_reviews
-        : {},
+    level_entity_reviews: mapOrEmpty(safe.level_entity_reviews),
+    level_general_feedback: mapOrEmpty(safe.level_general_feedback),
+    combat_reviews: mapOrEmpty(safe.combat_reviews),
+    capture_reviews: mapOrEmpty(safe.capture_reviews),
+    data_reviews: mapOrEmpty(safe.data_reviews),
+    design_reviews: mapOrEmpty(safe.design_reviews),
+    simulation_reviews: mapOrEmpty(safe.simulation_reviews),
+    narrative_reviews: mapOrEmpty(safe.narrative_reviews),
+    perf_reviews: mapOrEmpty(safe.perf_reviews),
+    custom_reviews: mapOrEmpty(safe.custom_reviews),
   };
 }
 
@@ -318,9 +302,10 @@ export async function ensureFreshAssetsCache(
     itemByKey.set(it.key, it);
   }
 
-  let drifted = false;
+  let drifted = diskLedger.updated_at !== cache.ledger.updated_at;
   const ignorePatterns = ctx.config.assetsIgnore;
   for (const [key, raw] of Object.entries(diskLedger.assets || {})) {
+    if (drifted) break;
     const rel = key.replace(/^assets\//, '');
     if (matchesAssetIgnore(rel, ignorePatterns, false)) continue;
     const cached = itemByKey.get(key);
@@ -394,22 +379,24 @@ export function updateAssetVerdict(
     winner_candidate?: string | null;
   }
 ): ReviewLedger {
-  if (!payload.key) throw new Error('Missing asset key');
+  const assetKey = assertSafeObjectKey(payload.key, 'asset key');
   if (payload.status && !VALID_STATUSES.has(payload.status)) {
     throw new Error(`Invalid status: ${payload.status}`);
   }
   const ledger = readLedgerSync(ctx.ledgerPath);
   const now = new Date().toISOString();
-  const prev = (ledger.assets[payload.key] || {
-    sha256: '',
-    modality: 'visual',
-    status: 'unreviewed',
-    tags: [],
-    note: '',
-    target_tier: '',
-    winner_candidate: null,
-    previous_notes: [],
-  }) as Record<string, unknown>;
+  const prev = (hasOwn(ledger.assets, assetKey) && isPlainRecord(ledger.assets[assetKey])
+    ? ledger.assets[assetKey]
+    : {
+        sha256: '',
+        modality: 'visual',
+        status: 'unreviewed',
+        tags: [],
+        note: '',
+        target_tier: '',
+        winner_candidate: null,
+        previous_notes: [],
+      }) as Record<string, unknown>;
 
   if (payload.status !== undefined) {
     prev.status = payload.status;
@@ -426,7 +413,7 @@ export function updateAssetVerdict(
     }
   }
   if (payload.tags !== undefined) prev.tags = Array.from(new Set(payload.tags.map((t) => t.trim()).filter(Boolean))).sort();
-  if (payload.note !== undefined) prev.note = String(payload.note);
+  if (payload.note !== undefined) prev.note = clampNoteText(payload.note);
   if (payload.target_tier !== undefined) prev.target_tier = String(payload.target_tier);
   if (payload.group !== undefined) {
     const nextGroup = normalizeAssetGroup(payload.group);
@@ -435,12 +422,12 @@ export function updateAssetVerdict(
   }
   if (payload.winner_candidate !== undefined) prev.winner_candidate = payload.winner_candidate || null;
   prev.updated_at = now;
-  ledger.assets[payload.key] = prev;
+  ledger.assets[assetKey] = prev;
 
   const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
   cache.ledger = saved;
   for (const item of cache.items) {
-    if (item.key === payload.key) {
+    if (item.key === assetKey) {
       item.status = prev.status as ReviewStatus;
       item.tags = prev.tags as string[];
       item.note = prev.note as string;
@@ -487,7 +474,11 @@ export function batchUpdateAssetStatus(
   const keySet = new Set<string>();
 
   for (const key of uniqueKeys) {
-    const existing = ledger.assets[key] as Record<string, unknown> | undefined;
+    assertSafeObjectKey(key, 'asset key');
+    const existing =
+      hasOwn(ledger.assets, key) && isPlainRecord(ledger.assets[key])
+        ? ledger.assets[key]
+        : undefined;
     if (!existing) continue;
     existing.status = payload.status;
     if (payload.status !== 're-review') {
@@ -715,29 +706,32 @@ export function updateSectionVerdict(
   section: LedgerSimpleSection,
   payload: { key: string; status?: ReviewStatus; tags?: string[]; note?: string }
 ): ReviewLedger {
-  if (!payload.key) throw new Error('Missing review key');
+  const key = assertSafeObjectKey(payload.key, 'review key');
   if (payload.status && !VALID_STATUSES.has(payload.status)) {
     throw Object.assign(new Error(`Invalid status: ${payload.status}`), { statusCode: 400 });
   }
   const ledger = readLedgerSync(ctx.ledgerPath);
   const now = new Date().toISOString();
-  const existing = ledger[section][payload.key] || {
-    status: 'unreviewed' as ReviewStatus,
-    tags: [],
-    note: '',
-    updated_at: now,
-  };
+  const existing =
+    hasOwn(ledger[section], key) && isPlainRecord(ledger[section][key])
+      ? ledger[section][key]
+      : {
+          status: 'unreviewed' as ReviewStatus,
+          tags: [],
+          note: '',
+          updated_at: now,
+        };
   const nextStatus: ReviewStatus = payload.status ?? existing.status;
   const keepAgentFix = nextStatus === 're-review' && existing.agent_fix ? { agent_fix: existing.agent_fix } : {};
   const prevFixes =
     nextStatus !== 're-review' && existing.agent_fix
       ? archiveAgentFix(existing.previous_agent_fixes, existing.agent_fix)
       : existing.previous_agent_fixes;
-  ledger[section][payload.key] = {
+  ledger[section][key] = {
     status: nextStatus,
     ...(existing.source ? { source: existing.source } : {}),
     tags: payload.tags !== undefined ? Array.from(new Set(payload.tags.filter(Boolean))).sort() : existing.tags,
-    note: payload.note !== undefined ? String(payload.note) : existing.note,
+    note: payload.note !== undefined ? clampNoteText(payload.note) : existing.note,
     ...keepAgentFix,
     ...(prevFixes?.length ? { previous_agent_fixes: prevFixes } : {}),
     updated_at: now,
@@ -753,10 +747,10 @@ export function deleteSectionVerdict(
   section: LedgerSimpleSection,
   key: string
 ): ReviewLedger {
-  if (!key) throw new Error('Missing review key');
+  const safeKey = assertSafeObjectKey(key, 'review key');
   const ledger = readLedgerSync(ctx.ledgerPath);
-  if (key in ledger[section]) {
-    delete ledger[section][key];
+  if (hasOwn(ledger[section], safeKey)) {
+    delete ledger[section][safeKey];
     const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
     cache.ledger = saved;
     return saved;
@@ -776,8 +770,10 @@ export function renameSectionReviewKey(
   if (!src || !dst || src === dst) {
     return readLedgerSync(ctx.ledgerPath);
   }
+  assertSafeObjectKey(src, 'review key');
+  assertSafeObjectKey(dst, 'review key');
   const ledger = readLedgerSync(ctx.ledgerPath);
-  if (!(src in ledger[section])) {
+  if (!hasOwn(ledger[section], src)) {
     return ledger;
   }
   const entry = ledger[section][src];
@@ -876,9 +872,9 @@ export function updateLevelGeneralFeedback(
   levelId: string,
   text: string
 ): ReviewLedger {
-  if (!levelId) throw new Error('Missing levelId');
+  const safeLevelId = assertSafeObjectKey(levelId, 'levelId');
   const ledger = readLedgerSync(ctx.ledgerPath);
-  ledger.level_general_feedback[levelId] = String(text || '');
+  ledger.level_general_feedback[safeLevelId] = clampNoteText(text);
   const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
   cache.ledger = saved;
   return saved;
@@ -917,7 +913,7 @@ export function updateCaptureReview(
     note?: string;
   }
 ): ReviewLedger {
-  if (!payload.rel) throw new Error('Missing capture rel');
+  const rel = assertSafeObjectKey(payload.rel, 'capture rel');
   const normalizedStatus: ReviewStatus | undefined =
     payload.status === 'open'
       ? 'edit'
@@ -929,12 +925,15 @@ export function updateCaptureReview(
   }
   const ledger = readLedgerSync(ctx.ledgerPath);
   const now = new Date().toISOString();
-  const existing = ledger.capture_reviews[payload.rel] || defaultCaptureReview(now);
+  const existing =
+    hasOwn(ledger.capture_reviews, rel) && isPlainRecord(ledger.capture_reviews[rel])
+      ? ledger.capture_reviews[rel]
+      : defaultCaptureReview(now);
   const nextTags =
     payload.tags !== undefined
       ? Array.from(new Set(payload.tags.map((t) => t.trim()).filter(Boolean))).sort()
       : existing.tags || [];
-  const nextNote = payload.note !== undefined ? String(payload.note) : existing.note || '';
+  const nextNote = payload.note !== undefined ? clampNoteText(payload.note) : existing.note || '';
 
   let nextStatus: ReviewStatus = normalizedStatus ?? existing.status;
   if (normalizedStatus === undefined && payload.note !== undefined) {
@@ -957,7 +956,7 @@ export function updateCaptureReview(
       ? archiveAgentFix(existing.previous_agent_fixes, existing.agent_fix)
       : existing.previous_agent_fixes;
 
-  ledger.capture_reviews[payload.rel] = {
+  ledger.capture_reviews[rel] = {
     status: nextStatus,
     tags: nextTags,
     note: nextNote,
@@ -980,11 +979,14 @@ export function upsertCaptureAnnotation(
     clearAgentFix?: boolean;
   }
 ): { ledger: ReviewLedger; annotation: CaptureAnnotation } {
-  if (!payload.rel) throw new Error('Missing capture rel');
+  const rel = assertSafeObjectKey(payload.rel, 'capture rel');
   if (!payload.annotation?.crop) throw new Error('Missing annotation crop rect');
   const ledger = readLedgerSync(ctx.ledgerPath);
   const now = new Date().toISOString();
-  const existing = ledger.capture_reviews[payload.rel] || defaultCaptureReview(now);
+  const existing =
+    hasOwn(ledger.capture_reviews, rel) && isPlainRecord(ledger.capture_reviews[rel])
+      ? ledger.capture_reviews[rel]
+      : defaultCaptureReview(now);
   const list = Array.isArray(existing.annotations) ? [...existing.annotations] : [];
   const annIn = payload.annotation;
   const id =
@@ -1015,7 +1017,7 @@ export function upsertCaptureAnnotation(
       annIn.tags !== undefined
         ? Array.from(new Set(annIn.tags.map((t) => t.trim()).filter(Boolean))).sort()
         : prev?.tags || [],
-    note: annIn.note !== undefined ? String(annIn.note) : prev?.note || '',
+    note: annIn.note !== undefined ? clampNoteText(annIn.note) : prev?.note || '',
     status: nextStatus,
     world_pos: annIn.world_pos !== undefined ? annIn.world_pos : (prev?.world_pos ?? null),
     nearby_entities:
@@ -1032,7 +1034,7 @@ export function upsertCaptureAnnotation(
     list.push(nextAnn);
   }
   // Crop annotations own their own open/resolved lifecycle; never mutate whole-screenshot status.
-  ledger.capture_reviews[payload.rel] = {
+  ledger.capture_reviews[rel] = {
     ...existing,
     annotations: list,
     updated_at: now,
@@ -1062,10 +1064,13 @@ export function restoreCaptureState(
     };
   }
 ): ReviewLedger {
-  if (!payload.rel) throw new Error('Missing capture rel');
+  const rel = assertSafeObjectKey(payload.rel, 'capture rel');
   const ledger = readLedgerSync(ctx.ledgerPath);
   const now = new Date().toISOString();
-  const existing = ledger.capture_reviews[payload.rel] || defaultCaptureReview(now);
+  const existing =
+    hasOwn(ledger.capture_reviews, rel) && isPlainRecord(ledger.capture_reviews[rel])
+      ? ledger.capture_reviews[rel]
+      : defaultCaptureReview(now);
 
   if (payload.annotationId && payload.annotation) {
     const list = Array.isArray(existing.annotations) ? [...existing.annotations] : [];
@@ -1125,8 +1130,12 @@ export function deleteCaptureAnnotation(
   rel: string,
   annotationId: string
 ): { ledger: ReviewLedger; removedCropImage?: string } {
+  const safeRel = assertSafeObjectKey(rel, 'capture rel');
   const ledger = readLedgerSync(ctx.ledgerPath);
-  const existing = ledger.capture_reviews[rel];
+  const existing =
+    hasOwn(ledger.capture_reviews, safeRel) && isPlainRecord(ledger.capture_reviews[safeRel])
+      ? ledger.capture_reviews[safeRel]
+      : undefined;
   if (!existing) return { ledger };
   let removedCropImage: string | undefined;
   const remaining = (existing.annotations || []).filter((a) => {
@@ -1141,7 +1150,7 @@ export function deleteCaptureAnnotation(
     existing.status === 'edit' &&
     !existing.note?.trim() &&
     !(existing.tags && existing.tags.length > 0);
-  ledger.capture_reviews[rel] = {
+  ledger.capture_reviews[safeRel] = {
     ...existing,
     status: shouldResetLegacyEdit ? 'unreviewed' : existing.status,
     annotations: remaining,
@@ -1157,9 +1166,10 @@ export function removeCaptureReview(
   cache: LedgerStateCache,
   rel: string
 ): ReviewLedger {
+  const safeRel = assertSafeObjectKey(rel, 'capture rel');
   const ledger = readLedgerSync(ctx.ledgerPath);
-  if (rel in ledger.capture_reviews) {
-    delete ledger.capture_reviews[rel];
+  if (hasOwn(ledger.capture_reviews, safeRel)) {
+    delete ledger.capture_reviews[safeRel];
     const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
     cache.ledger = saved;
     return saved;
@@ -1177,37 +1187,38 @@ export function updateCustomSectionVerdict(
   if (!VALID_CUSTOM_TAB_RE.test(cleanTab)) {
     throw Object.assign(new Error(`Invalid custom tab ID: ${tabId}`), { statusCode: 400 });
   }
-  if (!payload.key) {
-    throw Object.assign(new Error('Missing review key'), { statusCode: 400 });
-  }
+  const key = assertSafeObjectKey(payload.key, 'review key');
   if (payload.status && !VALID_STATUSES.has(payload.status)) {
     throw Object.assign(new Error(`Invalid status: ${payload.status}`), { statusCode: 400 });
   }
   const ledger = readLedgerSync(ctx.ledgerPath);
   const now = new Date().toISOString();
-  if (!ledger.custom_reviews[cleanTab]) {
+  if (!hasOwn(ledger.custom_reviews, cleanTab) || !isPlainRecord(ledger.custom_reviews[cleanTab])) {
     ledger.custom_reviews[cleanTab] = {};
   }
-  const existing = ledger.custom_reviews[cleanTab][payload.key] || {
-    status: 'unreviewed' as ReviewStatus,
-    tags: [],
-    note: '',
-    updated_at: now,
-  };
+  const existing =
+    hasOwn(ledger.custom_reviews[cleanTab], key) && isPlainRecord(ledger.custom_reviews[cleanTab][key])
+      ? ledger.custom_reviews[cleanTab][key]
+      : {
+          status: 'unreviewed' as ReviewStatus,
+          tags: [],
+          note: '',
+          updated_at: now,
+        };
   const nextStatus: ReviewStatus = payload.status ?? existing.status;
   const keepAgentFix = nextStatus === 're-review' && existing.agent_fix ? { agent_fix: existing.agent_fix } : {};
   const prevFixes =
     nextStatus !== 're-review' && existing.agent_fix
       ? archiveAgentFix(existing.previous_agent_fixes, existing.agent_fix)
       : existing.previous_agent_fixes;
-  ledger.custom_reviews[cleanTab][payload.key] = {
+  ledger.custom_reviews[cleanTab][key] = {
     status: nextStatus,
     ...(existing.source ? { source: existing.source } : {}),
     tags:
       payload.tags !== undefined
         ? Array.from(new Set(payload.tags.map((t) => t.trim()).filter(Boolean))).sort()
         : existing.tags,
-    note: payload.note !== undefined ? String(payload.note) : existing.note,
+    note: payload.note !== undefined ? clampNoteText(payload.note) : existing.note,
     ...keepAgentFix,
     ...(prevFixes?.length ? { previous_agent_fixes: prevFixes } : {}),
     updated_at: now,
@@ -1300,9 +1311,12 @@ export function upsertGeneralNote(
     prevReplies.push({
       id: `grep_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
       author: 'human',
-      text: cleanReply,
+      text: clampNoteText(cleanReply),
       at: now,
     });
+    if (prevReplies.length > 50) {
+      prevReplies.splice(0, prevReplies.length - 50);
+    }
   }
 
   const nextCommit =
@@ -1422,7 +1436,7 @@ export function dismissLedgerQueueItem(
   if (section === 'general_feedback') {
     return { ledger: updateGeneralFeedback(ctx, cache, '') };
   }
-  if (!key) throw Object.assign(new Error('Missing key'), { statusCode: 400 });
+  assertSafeObjectKey(key, 'key');
 
   if (section === 'general_notes') {
     return { ledger: deleteGeneralNote(ctx, cache, key) };
@@ -1434,7 +1448,10 @@ export function dismissLedgerQueueItem(
   }
   if (section === 'capture_reviews') {
     const ledger = readLedgerSync(ctx.ledgerPath);
-    const existing = ledger.capture_reviews[key];
+    const existing =
+      hasOwn(ledger.capture_reviews, key) && isPlainRecord(ledger.capture_reviews[key])
+        ? ledger.capture_reviews[key]
+        : undefined;
     if (!existing) return { ledger };
     const remainingAnns = Array.isArray(existing.annotations) ? existing.annotations : [];
     if (remainingAnns.length === 0) {
@@ -1457,7 +1474,10 @@ export function dismissLedgerQueueItem(
   }
   if (section === 'assets') {
     const ledger = readLedgerSync(ctx.ledgerPath);
-    const prev = ledger.assets[key] as Record<string, unknown> | undefined;
+    const prev =
+      hasOwn(ledger.assets, key) && isPlainRecord(ledger.assets[key])
+        ? ledger.assets[key]
+        : undefined;
     if (!prev) return { ledger };
     const now = new Date().toISOString();
     prev.status = 'unreviewed';
@@ -1488,7 +1508,11 @@ export function dismissLedgerQueueItem(
       throw Object.assign(new Error('Missing or invalid customTabId'), { statusCode: 400 });
     }
     const ledger = readLedgerSync(ctx.ledgerPath);
-    if (ledger.custom_reviews[tabId] && key in ledger.custom_reviews[tabId]) {
+    if (
+      hasOwn(ledger.custom_reviews, tabId) &&
+      isPlainRecord(ledger.custom_reviews[tabId]) &&
+      hasOwn(ledger.custom_reviews[tabId], key)
+    ) {
       delete ledger.custom_reviews[tabId][key];
       const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
       cache.ledger = saved;
@@ -1689,8 +1713,10 @@ export function buildOpenReviewQueue(
   let captureIssueCount = 0;
   let humanVerifyCaptures = 0;
   for (const [rel, entry] of Object.entries(ledger.capture_reviews || {})) {
-    if (isArchivedCaptureRel(rel)) continue;
-    const allOpenAnns = (entry.annotations || []).filter((a) => a.status === 'open');
+    if (isArchivedCaptureRel(rel) || !isPlainRecord(entry)) continue;
+    const allOpenAnns = (Array.isArray(entry.annotations) ? entry.annotations : []).filter(
+      (a) => a && typeof a === 'object' && a.status === 'open'
+    );
     const fixedAnns = allOpenAnns.filter((a) => Boolean(a.agent_fix?.summary));
     const actionableAnns = includeReReview ? allOpenAnns : allOpenAnns.filter((a) => !a.agent_fix?.summary);
     humanVerifyCaptures += fixedAnns.length;
@@ -1742,7 +1768,9 @@ export function buildOpenReviewQueue(
   }
 
   // Level pins & general level notes
-  const allOpenPins = (ledger.level_pins || []).filter((p) => p.status === 'open');
+  const allOpenPins = (Array.isArray(ledger.level_pins) ? ledger.level_pins : []).filter(
+    (p) => p && typeof p === 'object' && p.status === 'open'
+  );
   const humanVerifyPins = allOpenPins.filter((p) => Boolean(p.agent_fix?.summary)).length;
   const openPins = includeReReview ? allOpenPins : allOpenPins.filter((p) => !p.agent_fix?.summary);
   counts.level_pins = openPins.length;
@@ -1936,14 +1964,25 @@ export function markLedgerItemAddressed(
   const cleanVerificationCapture = payload.verificationCapture?.trim()
     ? payload.verificationCapture.trim().replace(/^\/+/, '')
     : undefined;
-  if (cleanVerificationCapture && (cleanVerificationCapture.includes('..') || cleanVerificationCapture.includes('\\'))) {
-    throw Object.assign(new Error('Invalid verificationCapture filename (must be relative to docs/captures/)'), {
+  let verificationCaptureExists = true;
+  if (cleanVerificationCapture) {
+    if (
+      cleanVerificationCapture.includes('\0') ||
+      cleanVerificationCapture.includes('..') ||
+      cleanVerificationCapture.includes('\\')
+    ) {
+      throw Object.assign(new Error('Invalid verificationCapture filename (must be relative to docs/captures/)'), {
+        statusCode: 400,
+      });
+    }
+    const resolvedCap = resolveContainedPath(ctx.capturesDir, cleanVerificationCapture, {
+      label: 'verificationCapture',
+      allowRoot: false,
+      rejectSymlinkLeaf: true,
       statusCode: 400,
     });
+    verificationCaptureExists = fs.existsSync(resolvedCap);
   }
-  const verificationCaptureExists = cleanVerificationCapture
-    ? fs.existsSync(path.join(ctx.capturesDir, cleanVerificationCapture))
-    : true;
   const cleanVerifyHint =
     typeof payload.verifyHint === 'string' && payload.verifyHint.trim()
       ? payload.verifyHint.trim().slice(0, 280)
@@ -1960,14 +1999,19 @@ export function markLedgerItemAddressed(
   let updated: Record<string, unknown> = {};
 
   if (rawSec === 'assets') {
-    let resolvedKey = key in ledger.assets ? key : normalizeAssetLedgerKey(key);
-    if (!(resolvedKey in ledger.assets)) {
+    assertSafeObjectKey(key, 'asset key');
+    let resolvedKey = hasOwn(ledger.assets, key) ? key : normalizeAssetLedgerKey(key);
+    assertSafeObjectKey(resolvedKey, 'asset key');
+    if (!hasOwn(ledger.assets, resolvedKey)) {
       const scanned = scanAssetsNode(ctx);
       ledger = scanned.ledger;
       cache.ledger = scanned.ledger;
       cache.items = scanned.items;
     }
-    const prev = ledger.assets[resolvedKey];
+    const prev =
+      hasOwn(ledger.assets, resolvedKey) && isPlainRecord(ledger.assets[resolvedKey])
+        ? ledger.assets[resolvedKey]
+        : undefined;
     if (!prev) {
       throw Object.assign(new Error(`Asset key not found in ledger: ${key}`), { statusCode: 404 });
     }
@@ -1996,11 +2040,17 @@ export function markLedgerItemAddressed(
     }
   } else if ((LEDGER_SIMPLE_SECTIONS as readonly string[]).includes(rawSec)) {
     const sec = rawSec as LedgerSimpleSection;
-    let resolvedKey = key;
-    let prev = ledger[sec][resolvedKey];
+    let resolvedKey = assertSafeObjectKey(key, `${sec} key`);
+    let prev =
+      hasOwn(ledger[sec], resolvedKey) && isPlainRecord(ledger[sec][resolvedKey])
+        ? ledger[sec][resolvedKey]
+        : undefined;
     if (!prev && sec === 'data_reviews') {
-      resolvedKey = resolveProactiveDataReviewKey(ctx, key);
-      prev = ledger[sec][resolvedKey];
+      resolvedKey = assertSafeObjectKey(resolveProactiveDataReviewKey(ctx, key), `${sec} key`);
+      prev =
+        hasOwn(ledger[sec], resolvedKey) && isPlainRecord(ledger[sec][resolvedKey])
+          ? ledger[sec][resolvedKey]
+          : undefined;
     }
     if (!prev) {
       if (sec === 'level_entity_reviews') {
@@ -2053,10 +2103,17 @@ export function markLedgerItemAddressed(
     if (!tabId || !VALID_CUSTOM_TAB_RE.test(tabId)) {
       throw Object.assign(new Error('Missing or invalid tabId for custom_reviews'), { statusCode: 400 });
     }
-    const prev = ledger.custom_reviews[tabId]?.[key];
+    assertSafeObjectKey(key, 'custom_reviews key');
+    const prev =
+      hasOwn(ledger.custom_reviews, tabId) &&
+      isPlainRecord(ledger.custom_reviews[tabId]) &&
+      hasOwn(ledger.custom_reviews[tabId], key) &&
+      isPlainRecord(ledger.custom_reviews[tabId][key])
+        ? ledger.custom_reviews[tabId][key]
+        : undefined;
     if (!prev) {
       const tabExistsOnDisk = fs.existsSync(path.join(ctx.gameDir, '.mise-maker', 'tabs', `${tabId}.tsx`));
-      const tabExistsInLedger = Boolean(ledger.custom_reviews[tabId]);
+      const tabExistsInLedger = hasOwn(ledger.custom_reviews, tabId) && isPlainRecord(ledger.custom_reviews[tabId]);
       if (!tabExistsOnDisk && !tabExistsInLedger) {
         throw Object.assign(new Error(`Custom tab '${tabId}' not found under .mise-maker/tabs/.`), {
           statusCode: 404,
@@ -2101,7 +2158,11 @@ export function markLedgerItemAddressed(
       updated = { section: 'custom_reviews', tabId, key, status: nextStatus, agent_fix: agentFix };
     }
   } else if (rawSec === 'capture_reviews' || rawSec === 'captures') {
-    const entry = ledger.capture_reviews[key];
+    assertSafeObjectKey(key, 'capture_reviews key');
+    const entry =
+      hasOwn(ledger.capture_reviews, key) && isPlainRecord(ledger.capture_reviews[key])
+        ? ledger.capture_reviews[key]
+        : undefined;
     if (!entry) {
       throw Object.assign(new Error(`Capture review not found: ${key}`), { statusCode: 404 });
     }
@@ -2349,9 +2410,13 @@ export async function proposeAssetOptions(
   }
 
   const now = new Date().toISOString();
-  const key = `assets/${targetRel}`;
-  const canonicalPath = path.resolve(ctx.assetsDir, targetRel);
-  const isNewAsset = !fs.existsSync(canonicalPath);
+  const key = assertSafeObjectKey(`assets/${targetRel}`, 'asset key');
+  const targetAbsPath = resolveContainedPath(ctx.assetsDir, targetRel, {
+    label: 'asset target',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+  });
+  const isNewAsset = !fs.existsSync(targetAbsPath);
 
   const proposal: AssetProposal = {
     summary,
@@ -2363,51 +2428,55 @@ export async function proposeAssetOptions(
     addressed_at: now,
   };
 
-  const ledger = readLedgerSync(ctx.ledgerPath);
-  const prev = (ledger.assets[key] || {
-    sha256: '',
-    modality: inferredModality || 'visual',
-    status: 're-review',
-    tags: [],
-    note: '',
-    target_tier: '',
-    winner_candidate: null,
-    previous_notes: [],
-  }) as Record<string, unknown>;
+  await withKeyedLock(canonicalPath(ctx.ledgerPath), () => {
+    const ledger = readLedgerSync(ctx.ledgerPath);
+    const prev = (hasOwn(ledger.assets, key) && isPlainRecord(ledger.assets[key])
+      ? ledger.assets[key]
+      : {
+          sha256: '',
+          modality: inferredModality || 'visual',
+          status: 're-review',
+          tags: [],
+          note: '',
+          target_tier: '',
+          winner_candidate: null,
+          previous_notes: [],
+        }) as Record<string, unknown>;
 
-  const prevStatus = String(prev.status || 'unreviewed');
-  const prevNote = typeof prev.note === 'string' ? prev.note : '';
-  const prevTags = Array.isArray(prev.tags) ? (prev.tags as string[]) : [];
-  const prevNotes = Array.isArray(prev.previous_notes)
-    ? ([...(prev.previous_notes as Array<Record<string, unknown>>)])
-    : [];
+    const prevStatus = String(prev.status || 'unreviewed');
+    const prevNote = typeof prev.note === 'string' ? prev.note : '';
+    const prevTags = Array.isArray(prev.tags) ? (prev.tags as string[]) : [];
+    const prevNotes = Array.isArray(prev.previous_notes)
+      ? ([...(prev.previous_notes as Array<Record<string, unknown>>)])
+      : [];
 
-  // Archive prior agent-directed critique when transitioning edit/redo -> re-review
-  if ((prevStatus === 'edit' || prevStatus === 'redo') && (prevNote.trim() || prevTags.length > 0)) {
-    prevNotes.push({
-      status: prevStatus,
-      tags: [...prevTags],
-      note: prevNote,
-      target_tier: typeof prev.target_tier === 'string' ? prev.target_tier : '',
-      updated_at: typeof prev.updated_at === 'string' ? prev.updated_at : now,
-    });
-    prev.note = '';
-  }
+    // Archive prior agent-directed critique when transitioning edit/redo -> re-review
+    if ((prevStatus === 'edit' || prevStatus === 'redo') && (prevNote.trim() || prevTags.length > 0)) {
+      prevNotes.push({
+        status: prevStatus,
+        tags: [...prevTags],
+        note: prevNote,
+        target_tier: typeof prev.target_tier === 'string' ? prev.target_tier : '',
+        updated_at: typeof prev.updated_at === 'string' ? prev.updated_at : now,
+      });
+      prev.note = '';
+    }
 
-  prev.modality = prev.modality || inferredModality || 'visual';
-  prev.status = 're-review';
-  prev.proposal = proposal;
-  prev.agent_fix = agentFix;
-  if (payload.group !== undefined) {
-    const nextGroup = normalizeAssetGroup(payload.group);
-    if (nextGroup) prev.group = nextGroup;
-    else delete prev.group;
-  }
-  prev.previous_notes = prevNotes;
-  prev.updated_at = now;
-  ledger.assets[key] = prev;
+    prev.modality = prev.modality || inferredModality || 'visual';
+    prev.status = 're-review';
+    prev.proposal = proposal;
+    prev.agent_fix = agentFix;
+    if (payload.group !== undefined) {
+      const nextGroup = normalizeAssetGroup(payload.group);
+      if (nextGroup) prev.group = nextGroup;
+      else delete prev.group;
+    }
+    prev.previous_notes = prevNotes.slice(-MAX_PREVIOUS_NOTES);
+    prev.updated_at = now;
+    ledger.assets[key] = prev;
 
-  writeLedgerAtomic(ctx.ledgerPath, ledger);
+    writeLedgerAtomic(ctx.ledgerPath, ledger);
+  });
   const scanned = await rescanAssets(ctx, cache);
   const item = scanned.items.find((i) => i.key === key) || null;
   return {
@@ -2461,16 +2530,19 @@ export async function promoteAssetOption(
   const targetRel = normalizeAssetTargetRel(payload.targetRel);
   const candPath = resolveSafeFile(ctx, 'staging', candidateRel);
 
-  fs.mkdirSync(ctx.assetsDir, { recursive: true });
-  const realAssets = fs.realpathSync(ctx.assetsDir);
-  const targetPath = path.resolve(realAssets, targetRel);
-  if (targetPath !== realAssets && !targetPath.startsWith(realAssets + path.sep)) {
-    throw Object.assign(new Error('Target path escapes assets directory'), { statusCode: 403 });
-  }
+  const targetPath = resolveContainedPath(ctx.assetsDir, targetRel, {
+    label: 'asset target',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+  });
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
 
-  const key = payload.key?.trim() || `assets/${targetRel}`;
+  const key = assertSafeObjectKey(payload.key?.trim() || `assets/${targetRel}`, 'asset key');
   const preLedger = readLedgerSync(ctx.ledgerPath);
-  const prevEntry = preLedger.assets[key] as Record<string, unknown> | undefined;
+  const prevEntry =
+    hasOwn(preLedger.assets, key) && isPlainRecord(preLedger.assets[key])
+      ? preLedger.assets[key]
+      : undefined;
   const prevProposal = prevEntry?.proposal as AssetProposal | undefined;
 
   // Collect candidate rels for optional cleanup and find matching option provenance
@@ -2519,33 +2591,37 @@ export async function promoteAssetOption(
   }
 
   // Update ledger before rescan so rescan picks up the new SHA-256 and target status cleanly
-  const ledger = readLedgerSync(ctx.ledgerPath);
-  const now = new Date().toISOString();
-  const modality = classifyModality(path.extname(targetRel).toLowerCase()) || 'visual';
-  const entry = (ledger.assets[key] || {
-    sha256: '',
-    modality,
-    status: 're-review',
-    tags: [],
-    note: '',
-    target_tier: '',
-    winner_candidate: null,
-    previous_notes: [],
-  }) as Record<string, unknown>;
+  await withKeyedLock(canonicalPath(ctx.ledgerPath), () => {
+    const ledger = readLedgerSync(ctx.ledgerPath);
+    const now = new Date().toISOString();
+    const modality = classifyModality(path.extname(targetRel).toLowerCase()) || 'visual';
+    const entry = (hasOwn(ledger.assets, key) && isPlainRecord(ledger.assets[key])
+      ? ledger.assets[key]
+      : {
+          sha256: '',
+          modality,
+          status: 're-review',
+          tags: [],
+          note: '',
+          target_tier: '',
+          winner_candidate: null,
+          previous_notes: [],
+        }) as Record<string, unknown>;
 
-  delete entry.proposal;
-  entry.winner_candidate = null;
-  if (payload.approve) {
-    entry.status = 'approved';
-    delete entry.agent_fix;
-  } else {
-    entry.status = 're-review';
-  }
-  // Clear old sha256 so scanAssetsNode writes the promoted file's fresh digest without re-flipping approved -> re-review
-  entry.sha256 = '';
-  entry.updated_at = now;
-  ledger.assets[key] = entry;
-  writeLedgerAtomic(ctx.ledgerPath, ledger);
+    delete entry.proposal;
+    entry.winner_candidate = null;
+    if (payload.approve) {
+      entry.status = 'approved';
+      delete entry.agent_fix;
+    } else {
+      entry.status = 're-review';
+    }
+    // Clear old sha256 so scanAssetsNode writes the promoted file's fresh digest without re-flipping approved -> re-review
+    entry.sha256 = '';
+    entry.updated_at = now;
+    ledger.assets[key] = entry;
+    writeLedgerAtomic(ctx.ledgerPath, ledger);
+  });
 
   const scanned = await rescanAssets(ctx, cache);
   return {

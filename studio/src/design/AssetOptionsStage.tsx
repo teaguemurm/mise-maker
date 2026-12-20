@@ -6,6 +6,24 @@ const Model3DPreview = React.lazy(() =>
   import('./Model3DPreview.tsx').then((m) => ({ default: m.Model3DPreview }))
 );
 
+let sharedDecodeAudioCtx: AudioContext | null = null;
+function getSharedDecodeAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  if (sharedDecodeAudioCtx && sharedDecodeAudioCtx.state !== 'closed') {
+    return sharedDecodeAudioCtx;
+  }
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
+  try {
+    sharedDecodeAudioCtx = new AudioCtx();
+    return sharedDecodeAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
 function buildSlotUrl(slot: string, rel: string, cacheKey?: string): string {
   const encoded = rel
     .split('/')
@@ -62,37 +80,34 @@ const CompactAudioWaveform: React.FC<{
     const ac = new AbortController();
     setPeaks([]);
     fetch(url, { signal: ac.signal })
-      .then((r) => r.arrayBuffer())
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.arrayBuffer();
+      })
       .then(async (buf) => {
         if (cancelled) return;
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        const ctx = new AudioCtx();
-        try {
-          const decoded = await ctx.decodeAudioData(buf.slice(0));
-          if (cancelled) return;
-          const channel = decoded.getChannelData(0);
-          const bins = 48;
-          const step = Math.max(1, Math.floor(channel.length / bins));
-          const raw: number[] = [];
-          let maxPeak = 0.001;
-          for (let b = 0; b < bins; b++) {
-            const start = b * step;
-            const end = Math.min(channel.length, start + step);
-            let peak = 0;
-            for (let i = start; i < end; i++) {
-              const v = Math.abs(channel[i] || 0);
-              if (v > peak) peak = v;
-            }
-            if (peak > maxPeak) maxPeak = peak;
-            raw.push(peak);
+        const ctx = getSharedDecodeAudioContext();
+        if (!ctx) return;
+        const decoded = await ctx.decodeAudioData(buf.slice(0));
+        if (cancelled) return;
+        const channel = decoded.getChannelData(0);
+        const bins = 48;
+        const step = Math.max(1, Math.floor(channel.length / bins));
+        const raw: number[] = [];
+        let maxPeak = 0.001;
+        for (let b = 0; b < bins; b++) {
+          const start = b * step;
+          const end = Math.min(channel.length, start + step);
+          let peak = 0;
+          for (let i = start; i < end; i++) {
+            const v = Math.abs(channel[i] || 0);
+            if (v > peak) peak = v;
           }
-          setPeaks(raw.map((p) => Math.max(0.06, p / maxPeak)));
-          onDecodedRef.current?.(decoded.duration);
-        } finally {
-          void ctx.close().catch(() => {});
+          if (peak > maxPeak) maxPeak = peak;
+          raw.push(peak);
         }
+        setPeaks(raw.map((p) => Math.max(0.06, p / maxPeak)));
+        onDecodedRef.current?.(decoded.duration);
       })
       .catch(() => {});
     return () => {

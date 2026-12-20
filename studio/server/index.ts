@@ -9,7 +9,7 @@ import {
   ProjectActivityStore,
   sectionToTabId,
 } from './activity.ts';
-import { canonicalPath, expandTilde, pathsEqual, writeFileAtomic } from './atomicFs.ts';
+import { canonicalPath, expandTilde, pathsEqual, withKeyedLock, writeFileAtomic } from './atomicFs.ts';
 import { callBevyRemote } from './bevyProxy.ts';
 import { buildBrowserBridgeScript } from './browserBridge.ts';
 import { probeToolchainsAsync } from './toolchains.ts';
@@ -19,6 +19,7 @@ import {
   archiveCapture,
   archiveCaptureSession,
   CaptureWatcher,
+  clearActiveCaptureSession,
   countArchivedSessions,
   deleteCaptureBundle,
   ExternalCaptureFolderWatcher,
@@ -45,6 +46,7 @@ import { detectStudioDrift } from './studioDrift.ts';
 import { runAllowlistedCommand } from './commands.ts';
 import { MISE_MAKER_VERSION } from '../src/shared/capabilities.ts';
 import type { StudioDiagnosticsSnapshot } from '../src/shared/feedback.ts';
+import type { ReviewLedger } from '../src/shared/types.ts';
 import {
   DEFAULT_CAPTURE_CONFIG,
   getApiPort,
@@ -58,6 +60,7 @@ import {
 } from './config.ts';
 import {
   clearCustomTabRuntimeError,
+  clearCustomTabsCachesForGameDir,
   CustomTabsWatcher,
   getCompiledCustomTabBundle,
   listCustomTabs,
@@ -236,11 +239,24 @@ const livePerfBuffer = new LivePerfBuffer((payload) => perfWatcher.broadcast(pay
 if (ctx) {
   livePerfBuffer.setActiveProject(ctx.config.project);
 }
-const cache: LedgerStateCache = {
-  ledger: ctx ? readLedgerSync(ctx.ledgerPath) : readLedgerSync(''),
-  items: [],
-  waveformCache: new Map(),
-};
+function createEmptyCache(ledger: ReviewLedger): LedgerStateCache {
+  return {
+    ledger,
+    items: [],
+    waveformCache: new Map(),
+  };
+}
+let startupLedger: ReviewLedger;
+try {
+  startupLedger = ctx ? readLedgerSync(ctx.ledgerPath) : readLedgerSync('');
+} catch (err) {
+  console.warn(
+    '[sidecar] warning: corrupt review_ledger.json on startup; refusing to crash or overwrite:',
+    err instanceof Error ? err.message : err
+  );
+  startupLedger = readLedgerSync('');
+}
+let cache: LedgerStateCache = createEmptyCache(startupLedger);
 const backgroundCaches = new Map<string, LedgerStateCache>();
 const MAX_BACKGROUND_CACHES = 16;
 
@@ -392,24 +408,23 @@ function rebindDataDirWatcher(nextCtx: ResolvedStudioContext | null): void {
     if (lastStudioWrite && Date.now() - lastStudioWrite < 750) return;
     const prev = dataChangeTimers.get(rel);
     if (prev) clearTimeout(prev);
-    dataChangeTimers.set(
-      rel,
-      setTimeout(() => {
-        dataChangeTimers.delete(rel);
-        broadcastSceneEvent({ type: 'external_file_changed', path: rel, ts: Date.now() });
-        if (nextCtx) {
-          const target = classifyFileTarget(`data/${rel}`);
-          activityStore.record(nextCtx.gameDir, {
-            kind: 'file_changed',
-            actor: { kind: 'agent', name: 'File watcher' },
-            title: `Modified data/${rel}`,
-            detail: target.tabId === 'levels' ? 'Scene file edited on disk' : 'Data file edited on disk',
-            tabId: target.tabId || 'tuning',
-            targetKey: target.targetKey || rel,
-          });
-        }
-      }, 220)
-    );
+    const timer = setTimeout(() => {
+      dataChangeTimers.delete(rel);
+      broadcastSceneEvent({ type: 'external_file_changed', path: rel, ts: Date.now() });
+      if (nextCtx) {
+        const target = classifyFileTarget(`data/${rel}`);
+        activityStore.record(nextCtx.gameDir, {
+          kind: 'file_changed',
+          actor: { kind: 'agent', name: 'File watcher' },
+          title: `Modified data/${rel}`,
+          detail: target.tabId === 'levels' ? 'Scene file edited on disk' : 'Data file edited on disk',
+          tabId: target.tabId || 'tuning',
+          targetKey: target.targetKey || rel,
+        });
+      }
+    }, 220);
+    timer.unref?.();
+    dataChangeTimers.set(rel, timer);
   };
   try {
     dataDirWatcher = fs.watch(nextCtx.dataDir, { persistent: false, recursive: true }, handleChange);
@@ -557,15 +572,30 @@ function rebindAssetsDirWatcher(nextCtx: ResolvedStudioContext | null): void {
 }
 rebindAssetsDirWatcher(ctx);
 
-type WebCaptureWaiter = (result: { ok: true; rel: string; meta: CaptureMeta | null }) => void;
-const pendingWebCaptureWaiters: WebCaptureWaiter[] = [];
+type WebCaptureWaiterEntry = {
+  resolve: (result: { ok: true; rel: string; meta: CaptureMeta | null }) => void;
+  cancel: (reason: string) => void;
+};
+const pendingWebCaptureWaiters: WebCaptureWaiterEntry[] = [];
+
+function clearPendingWebCaptureWaiters(reason: string): void {
+  if (pendingWebCaptureWaiters.length === 0) return;
+  const waiters = pendingWebCaptureWaiters.splice(0, pendingWebCaptureWaiters.length);
+  for (const w of waiters) {
+    try {
+      w.cancel(reason);
+    } catch {
+      // ignore waiter errors
+    }
+  }
+}
 
 function notifyWebCaptureIngested(result: { ok: true; rel: string; meta: CaptureMeta | null }) {
   if (pendingWebCaptureWaiters.length === 0) return;
   const waiters = pendingWebCaptureWaiters.splice(0, pendingWebCaptureWaiters.length);
-  for (const resolve of waiters) {
+  for (const w of waiters) {
     try {
-      resolve(result);
+      w.resolve(result);
     } catch {
       // ignore waiter errors
     }
@@ -606,16 +636,24 @@ async function requestWebCaptureViaSse(params: {
   if (sceneSse.size === 0 && !hasPollingBridge) return null;
   return new Promise((resolve) => {
     let settled = false;
-    const onIngested: WebCaptureWaiter = (ingested) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve({ ok: true, rel: ingested.rel, meta: ingested.meta });
+    const entry: WebCaptureWaiterEntry = {
+      resolve: (ingested) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({ ok: true, rel: ingested.rel, meta: ingested.meta });
+      },
+      cancel: (reason) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({ ok: false, error: reason });
+      },
     };
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
-      const idx = pendingWebCaptureWaiters.indexOf(onIngested);
+      const idx = pendingWebCaptureWaiters.indexOf(entry);
       if (idx >= 0) pendingWebCaptureWaiters.splice(idx, 1);
       resolve({
         ok: false,
@@ -623,7 +661,8 @@ async function requestWebCaptureViaSse(params: {
           'Timed out waiting for game bridge to upload capture. Ensure your game handles mise/snap_capture or press \\ in the game window.',
       });
     }, 5000);
-    pendingWebCaptureWaiters.push(onIngested);
+    timer.unref?.();
+    pendingWebCaptureWaiters.push(entry);
     const cmdParams = {
       pause: params.pause,
       namePrefix: params.namePrefix,
@@ -865,6 +904,9 @@ function resolveCaptureTargetCtx(
 }
 
 function rebindActiveProject(nextCtx: ResolvedStudioContext | null): void {
+  // Read the target ledger FIRST so a corrupt target never leaves ctx/watchers in a split-brain state.
+  const nextLedger = nextCtx ? readLedgerSync(nextCtx.ledgerPath) : readLedgerSync('');
+  clearPendingWebCaptureWaiters('Active project changed before capture completed.');
   ctx = nextCtx;
   gameProc = nextCtx ? createGameProcess(nextCtx) : null;
   captureWatcher.rebind(nextCtx);
@@ -879,12 +921,8 @@ function rebindActiveProject(nextCtx: ResolvedStudioContext | null): void {
   perfWatcher.rebind(nextCtx);
   rebindDataDirWatcher(nextCtx);
   rebindAssetsDirWatcher(nextCtx);
-  cache.ledger = nextCtx ? readLedgerSync(nextCtx.ledgerPath) : readLedgerSync('');
-  cache.items = [];
-  cache.ignoredAssetCount = 0;
-  cache.lastScanAtMs = undefined;
-  cache.lastLedgerMtimeMs = undefined;
-  cache.waveformCache.clear();
+  // Allocate a fresh cache object so any in-flight rescanAssets(oldCtx, oldCache) cannot overwrite the new project.
+  cache = createEmptyCache(nextLedger);
 }
 
 async function switchActiveProject(
@@ -943,6 +981,9 @@ async function removeProjectSerialized(
       rebindActiveProject(null);
     }
     const removed = removeProjectFromConsole(reqBody);
+    backgroundCaches.delete(normalizeDirKey(removed.gameDir));
+    clearActiveCaptureSession(removed.gameDir);
+    clearCustomTabsCachesForGameDir(removed.gameDir);
     if (wasActive) {
       console.log(`[mise-maker sidecar] removed active project = ${removed.gameDir} (returned to launcher mode)`);
       broadcastLedgerUpdate('project_switched', { project: null, gameDir: null });
@@ -980,6 +1021,9 @@ async function resetDemoSerialized(reqBody: ResetDemoRequest): Promise<ResetDemo
     }
     const reset = resetBundledDemo(targetDir);
     activityStore.clear(reset.gameDir);
+    backgroundCaches.delete(normalizeDirKey(reset.gameDir));
+    clearActiveCaptureSession(reset.gameDir);
+    clearCustomTabsCachesForGameDir(reset.gameDir);
     if (wasActive) {
       const nextCtx = loadStudioContextForDir(reset.gameDir, apiPort);
       rebindActiveProject(nextCtx);
@@ -1105,7 +1149,12 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, guard.statusCode, { error: guard.error });
   }
 
-  const url = new URL(req.url || '/', `http://127.0.0.1:${apiPort}`);
+  let url: URL;
+  try {
+    url = new URL(req.url || '/', `http://127.0.0.1:${apiPort}`);
+  } catch {
+    return sendJson(res, 400, { error: 'Invalid request URL' });
+  }
   const pathname = url.pathname;
   const method = (req.method || 'GET').toUpperCase();
 
@@ -1231,18 +1280,20 @@ const server = http.createServer(async (req, res) => {
       const client =
         rawClient && typeof rawClient.name === 'string' && rawClient.name.trim()
           ? {
-              name: rawClient.name.trim(),
+              name: rawClient.name.trim().slice(0, 80),
               ...(typeof rawClient.version === 'string' && rawClient.version.trim()
-                ? { version: rawClient.version.trim() }
+                ? { version: rawClient.version.trim().slice(0, 40) }
                 : {}),
               transport: (rawClient.transport === 'http' ? 'http' : 'stdio') as 'http' | 'stdio',
             }
           : undefined;
       const toolName =
-        typeof body.toolName === 'string' && body.toolName.trim() ? body.toolName.trim() : undefined;
+        typeof body.toolName === 'string' && body.toolName.trim()
+          ? body.toolName.trim().slice(0, 80)
+          : undefined;
       const toolArgsSummary =
         typeof body.toolArgsSummary === 'string' && body.toolArgsSummary.trim()
-          ? body.toolArgsSummary.trim()
+          ? body.toolArgsSummary.trim().slice(0, 200)
           : undefined;
       const isError = Boolean(body.isError);
       mcpServer.recordExternalActivity({
@@ -1465,12 +1516,17 @@ const server = http.createServer(async (req, res) => {
 
     if (method === 'PUT' && pathname === '/api/config/capture') {
       const body = await readJsonBody(req);
-      const capture = updateCaptureConfigAtomic(activeCtx, body);
-      externalCaptureWatcher.rebind(activeCtx);
-      broadcastSceneEvent({
-        type: 'capture_config',
-        capture,
-      });
+      const capture = await withKeyedLock(
+        canonicalPath(path.join(activeCtx.gameDir, 'studio.config.json')),
+        () => updateCaptureConfigAtomic(activeCtx, body)
+      );
+      if (ctx?.gameDir === activeCtx.gameDir) {
+        externalCaptureWatcher.rebind(activeCtx);
+        broadcastSceneEvent({
+          type: 'capture_config',
+          capture,
+        });
+      }
       return sendJson(res, 200, {
         capture,
         config: activeCtx.config,
@@ -1482,9 +1538,10 @@ const server = http.createServer(async (req, res) => {
       if (!Array.isArray(body.tabs)) {
         return sendJson(res, 400, { error: 'Expected tabs array' });
       }
-      const tabs = updateTabsConfigAtomic(
-        activeCtx,
-        body.tabs.filter((t): t is string => typeof t === 'string')
+      const tabsInput = body.tabs.filter((t): t is string => typeof t === 'string');
+      const tabs = await withKeyedLock(
+        canonicalPath(path.join(activeCtx.gameDir, 'studio.config.json')),
+        () => updateTabsConfigAtomic(activeCtx, tabsInput)
       );
       return sendJson(res, 200, { tabs, config: activeCtx.config });
     }
@@ -1493,16 +1550,22 @@ const server = http.createServer(async (req, res) => {
       if (!Array.isArray(body.assetsIgnore)) {
         return sendJson(res, 400, { error: 'Expected assetsIgnore array' });
       }
-      const assetsIgnore = updateAssetsIgnoreAtomic(
-        activeCtx,
-        body.assetsIgnore.filter((p): p is string => typeof p === 'string')
+      const ignoreInput = body.assetsIgnore.filter((p): p is string => typeof p === 'string');
+      const assetsIgnore = await withKeyedLock(
+        canonicalPath(path.join(activeCtx.gameDir, 'studio.config.json')),
+        () => updateAssetsIgnoreAtomic(activeCtx, ignoreInput)
       );
-      rebindAssetsDirWatcher(activeCtx);
-      const scanned = await rescanAssets(activeCtx, cache);
-      broadcastLedgerUpdate('assets_changed', {
-        total: scanned.items.length,
-        ignoredCount: scanned.ignoredCount,
-      });
+      const targetCache = activeCache;
+      if (ctx?.gameDir === activeCtx.gameDir) {
+        rebindAssetsDirWatcher(activeCtx);
+      }
+      const scanned = await rescanAssets(activeCtx, targetCache);
+      if (ctx?.gameDir === activeCtx.gameDir) {
+        broadcastLedgerUpdate('assets_changed', {
+          total: scanned.items.length,
+          ignoredCount: scanned.ignoredCount,
+        });
+      }
       return sendJson(res, 200, {
         assetsIgnore,
         config: activeCtx.config,
@@ -1525,8 +1588,10 @@ const server = http.createServer(async (req, res) => {
     if (method === 'POST' && pathname === '/api/custom-tabs/runtime-error') {
       const body = await readJsonBody(req);
       const tabId = String(body.tabId || '').trim();
-      const message = String(body.message || '').trim();
-      if (!tabId) return sendJson(res, 400, { error: 'Missing tabId' });
+      const message = String(body.message || '').trim().slice(0, 4000);
+      if (!tabId || !/^[a-z0-9][a-z0-9-_]{0,48}$/.test(tabId)) {
+        return sendJson(res, 400, { error: 'Missing or invalid tabId' });
+      }
       const recorded = reportCustomTabRuntimeError(activeCtx.gameDir, tabId, message);
       customTabsWatcher.broadcast({ type: 'changed', ts: Date.now() });
       return sendJson(res, 200, { ok: true, tabId, runtimeError: recorded });
@@ -1611,10 +1676,13 @@ const server = http.createServer(async (req, res) => {
       const body = (await readJsonBody(req)) as unknown as MarkAddressedPayload;
       const resolvedCommit =
         body.resolvedCommit || (await resolveAddressedCommit(activeCtx.gameDir, body.commit));
-      const out = markLedgerItemAddressed(activeCtx, activeCache, {
-        ...body,
-        ...(resolvedCommit ? { resolvedCommit } : {}),
-      });
+      const targetCache = activeCache;
+      const out = await withKeyedLock(canonicalPath(activeCtx.ledgerPath), () =>
+        markLedgerItemAddressed(activeCtx, targetCache, {
+          ...body,
+          ...(resolvedCommit ? { resolvedCommit } : {}),
+        })
+      );
       const stats = mcpServer.getConnectionStats(`http://127.0.0.1:${apiPort}/mcp`);
       const updatedKey = String((out.updated as Record<string, unknown>)?.key || body.key || '');
       const createdDelivery = Boolean((out.updated as Record<string, unknown>)?.created);
@@ -1644,7 +1712,7 @@ const server = http.createServer(async (req, res) => {
         status: 're-review',
         meta: { toolName: 'review_mark_addressed' },
       });
-      if (isActiveProject) {
+      if (isActiveProject && ctx?.gameDir === activeCtx.gameDir) {
         broadcastLedgerUpdate('agent_addressed');
       } else {
         broadcastProjectQueueUpdated(activeCtx.gameDir);
@@ -1843,8 +1911,13 @@ const server = http.createServer(async (req, res) => {
           }
         }
       }
-      const out = upsertGeneralNote(activeCtx, cache, payload);
-      broadcastLedgerUpdate('general_note');
+      const targetCache = activeCache;
+      const out = await withKeyedLock(canonicalPath(activeCtx.ledgerPath), () =>
+        upsertGeneralNote(activeCtx, targetCache, payload)
+      );
+      if (ctx?.gameDir === activeCtx.gameDir) {
+        broadcastLedgerUpdate('general_note');
+      }
       return sendJson(res, 200, out);
     }
     if (method === 'POST' && pathname === '/api/ledger/general-note/restore') {
@@ -2278,18 +2351,28 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const session = String(body.session || '').trim();
       const archived = body.archived !== false;
-      const ledger = archiveCaptureSession(activeCtx, cache, session, archived);
-      captureWatcher.broadcast({ type: 'session_changed', ts: Date.now() });
-      broadcastLedgerUpdate('capture_session_archive');
+      const targetCache = activeCache;
+      const ledger = await withKeyedLock(canonicalPath(activeCtx.ledgerPath), () =>
+        archiveCaptureSession(activeCtx, targetCache, session, archived)
+      );
+      if (ctx?.gameDir === activeCtx.gameDir) {
+        captureWatcher.broadcast({ type: 'session_changed', ts: Date.now() });
+        broadcastLedgerUpdate('capture_session_archive');
+      }
       return sendJson(res, 200, { ok: true, ledger });
     }
     if (method === 'POST' && pathname === '/api/captures/archive') {
       const body = await readJsonBody(req);
       const rel = String(body.rel || '').trim();
       const archived = body.archived !== false;
-      const out = archiveCapture(activeCtx, cache, rel, archived);
-      captureWatcher.broadcast({ type: 'session_changed', ts: Date.now() });
-      broadcastLedgerUpdate('capture_archive');
+      const targetCache = activeCache;
+      const out = await withKeyedLock(canonicalPath(activeCtx.ledgerPath), () =>
+        archiveCapture(activeCtx, targetCache, rel, archived)
+      );
+      if (ctx?.gameDir === activeCtx.gameDir) {
+        captureWatcher.broadcast({ type: 'session_changed', ts: Date.now() });
+        broadcastLedgerUpdate('capture_archive');
+      }
       return sendJson(res, 200, { ok: true, rel: out.rel, ledger: out.ledger });
     }
     if (method === 'GET' && pathname === '/api/captures/events') {
@@ -2883,11 +2966,6 @@ const server = http.createServer(async (req, res) => {
     if (method === 'POST' && pathname === '/api/game/live-state') {
       applyLocalhostCors(req, res);
       const body = await readJsonBody(req);
-      if (body.disconnected === true) {
-        liveBridgeState = null;
-        pendingLiveCommands.length = 0;
-        return sendJson(res, 200, { ok: true, connected: false, commands: [] });
-      }
       const expectedProject = activeCtx.config.project;
       const incomingProject = typeof body.project === 'string' && body.project.trim() ? body.project.trim() : null;
       const incomingSceneRaw =
@@ -2906,6 +2984,11 @@ const server = http.createServer(async (req, res) => {
         if (KNOWN_DEMO_SCENES.has(normScene) && normScene !== normProj) {
           return sendJson(res, 200, { ok: true, ignored: true, reason: 'foreign_demo_scene' });
         }
+      }
+      if (body.disconnected === true) {
+        liveBridgeState = null;
+        pendingLiveCommands.length = 0;
+        return sendJson(res, 200, { ok: true, connected: false, commands: [] });
       }
       const prev = liveBridgeState;
       const caps = Array.isArray(body.capabilities)
@@ -3137,6 +3220,7 @@ const cleanup = async (opts?: { notifyRunner?: boolean }) => {
   } catch {
     // ignore
   }
+  clearPendingWebCaptureWaiters('Sidecar shutting down.');
   captureWatcher.close();
   externalCaptureWatcher.close();
   customTabsWatcher.close();

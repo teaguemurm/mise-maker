@@ -361,12 +361,21 @@ export class GameProcessManager {
           : stderrDecoder.write(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
       const combined = (stream === 'stdout' ? stdoutBuf : stderrBuf) + decoded;
       const lastNl = combined.lastIndexOf('\n');
+      const MAX_LINE_BUF = 64 * 1024;
       if (lastNl >= 0) {
         const complete = combined.slice(0, lastNl + 1);
-        const remainder = combined.slice(lastNl + 1);
+        let remainder = combined.slice(lastNl + 1);
+        if (remainder.length > MAX_LINE_BUF) {
+          this.pushLog(stream, remainder);
+          remainder = '';
+        }
         if (stream === 'stdout') stdoutBuf = remainder;
         else stderrBuf = remainder;
         this.pushLog(stream, complete);
+      } else if (combined.length > MAX_LINE_BUF) {
+        if (stream === 'stdout') stdoutBuf = '';
+        else stderrBuf = '';
+        this.pushLog(stream, combined);
       } else {
         if (stream === 'stdout') stdoutBuf = combined;
         else stderrBuf = combined;

@@ -5,7 +5,9 @@ import { defineConfig } from '@playwright/test';
 
 const E2E_API_PORT = Number(process.env.E2E_API_PORT || 4274);
 const E2E_UI_PORT = Number(process.env.E2E_UI_PORT || 5273);
-const E2E_CACHE_DIR = path.join(os.tmpdir(), `mise-maker-pw-cache-${process.pid}`);
+const E2E_CACHE_DIR =
+  process.env.MISE_MAKER_PW_CACHE_DIR ||
+  path.join(os.tmpdir(), `mise-maker-pw-cache-${process.pid}`);
 fs.mkdirSync(E2E_CACHE_DIR, { recursive: true });
 process.env.MISE_MAKER_PW_CACHE_DIR = E2E_CACHE_DIR;
 

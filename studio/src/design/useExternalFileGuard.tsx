@@ -32,6 +32,7 @@ export function useExternalFileGuard(opts: {
 
   useEffect(() => {
     if (!fileRel) return;
+    let active = true;
     const normTarget = fileRel.replace(/\\/g, '/').replace(/^\/+/, '');
     let toastTimer: number | null = null;
     const unsubscribe = subscribeSse('/api/scene/events', (ev) => {
@@ -43,17 +44,25 @@ export function useExternalFileGuard(opts: {
         if (isDirtyRef.current) {
           setHasConflict(true);
         } else {
-          void Promise.resolve(onReloadRef.current()).then(() => {
-            setSyncedMessage('Updated from disk');
-            if (toastTimer) window.clearTimeout(toastTimer);
-            toastTimer = window.setTimeout(() => setSyncedMessage(null), 4000);
-          });
+          void Promise.resolve(onReloadRef.current())
+            .then(() => {
+              if (!active) return;
+              setSyncedMessage('Updated from disk');
+              if (toastTimer) window.clearTimeout(toastTimer);
+              toastTimer = window.setTimeout(() => {
+                if (active) setSyncedMessage(null);
+              }, 4000);
+            })
+            .catch(() => {
+              // ignore transient reload errors
+            });
         }
       } catch {
         // ignore malformed SSE payloads
       }
     });
     return () => {
+      active = false;
       if (toastTimer) window.clearTimeout(toastTimer);
       unsubscribe();
     };

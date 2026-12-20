@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CaptureHotkeyConfig, StudioConfig } from '../src/shared/types.ts';
-import { expandTilde, writeJsonAtomic } from './atomicFs.ts';
+import { expandTilde, readJsonOrQuarantine, writeJsonAtomic } from './atomicFs.ts';
 import { parseValidPort } from './processUtils.ts';
 import {
   resolveContainedPath,
@@ -360,14 +360,16 @@ export function normalizeAssetsIgnore(raw?: unknown): string[] {
   return out;
 }
 
+function readStudioConfigRaw(cfgPath: string): Record<string, unknown> {
+  return readJsonOrQuarantine<Record<string, unknown>>(cfgPath, () => ({}), 'studio.config.json');
+}
+
 export function updateAssetsIgnoreAtomic(
   ctx: ResolvedStudioContext,
   patterns: string[]
 ): string[] {
   const cfgPath = path.join(ctx.gameDir, 'studio.config.json');
-  const raw = fs.existsSync(cfgPath)
-    ? (JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as Record<string, unknown>)
-    : {};
+  const raw = readStudioConfigRaw(cfgPath);
   const normalized = normalizeAssetsIgnore(patterns);
   if (normalized.length > 0) {
     raw.assetsIgnore = normalized;
@@ -388,9 +390,7 @@ export function updateTabsConfigAtomic(
   requestedTabs: string[]
 ): string[] {
   const cfgPath = path.join(ctx.gameDir, 'studio.config.json');
-  const raw = fs.existsSync(cfgPath)
-    ? (JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as Record<string, unknown>)
-    : {};
+  const raw = readStudioConfigRaw(cfgPath);
   const normalized = normalizeTabsList(requestedTabs);
   raw.tabs = normalized;
   writeJsonAtomic(cfgPath, raw);
@@ -423,6 +423,9 @@ function normalizeCaptureConfig(raw?: Partial<CaptureHotkeyConfig>): CaptureHotk
       ? raw.includeUi
       : DEFAULT_CAPTURE_CONFIG.includeUi !== false;
   const watchDir = typeof raw?.watchDir === 'string' ? raw.watchDir.trim() : '';
+  if (watchDir.includes('\0')) {
+    throw Object.assign(new Error('Invalid watchDir: contains NUL byte'), { statusCode: 400 });
+  }
   return watchDir
     ? { silentHotkey: silent, pauseHotkey: pause, autoFocusNew, includeUi, watchDir }
     : { silentHotkey: silent, pauseHotkey: pause, autoFocusNew, includeUi };
@@ -433,9 +436,7 @@ export function updateCaptureConfigAtomic(
   patch: Partial<CaptureHotkeyConfig>
 ): CaptureHotkeyConfig {
   const cfgPath = path.join(ctx.gameDir, 'studio.config.json');
-  const raw = fs.existsSync(cfgPath)
-    ? (JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as Record<string, unknown>)
-    : {};
+  const raw = readStudioConfigRaw(cfgPath);
   const merged = normalizeCaptureConfig({
     ...ctx.config.capture,
     ...patch,
@@ -546,8 +547,6 @@ export function loadStudioContextForDir(gameDirInput: string, apiPort = 4174): R
   const rawDir = fs.existsSync(rawCandidate) ? rawCandidate : null;
 
   const previewDir = path.join(os.tmpdir(), `mise-maker-previews-${safeProjectSlug}`);
-  fs.mkdirSync(previewDir, { recursive: true });
-  fs.mkdirSync(capturesDir, { recursive: true });
 
   return {
     toolRoot: TOOL_ROOT,

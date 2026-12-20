@@ -265,7 +265,9 @@ export async function captureViewportPng(opts = {}) {
       const src = liveInputs[i];
       const dst = cloneInputs[i];
       if (src instanceof HTMLInputElement && dst instanceof HTMLInputElement) {
-        if (src.type === 'checkbox' || src.type === 'radio') {
+        if (src.type === 'password') {
+          dst.removeAttribute('value');
+        } else if (src.type === 'checkbox' || src.type === 'radio') {
           if (src.checked) dst.setAttribute('checked', 'checked');
           else dst.removeAttribute('checked');
         } else {
@@ -278,6 +280,22 @@ export async function captureViewportPng(opts = {}) {
         for (let oi = 0; oi < optsList.length; oi++) {
           if (oi === src.selectedIndex) optsList[oi].setAttribute('selected', 'selected');
           else optsList[oi].removeAttribute('selected');
+        }
+      }
+    }
+
+    // Inline visible same-origin <img> tags BEFORE replacing secondary <canvas>/<video> nodes
+    // so liveImgs[i] and cloneImgs[i] indices stay strictly aligned.
+    const cloneImgs = Array.from(bodyClone.querySelectorAll('img'));
+    for (let i = 0; i < Math.min(liveImgs.length, cloneImgs.length); i++) {
+      const dataUrl = inlineImageToDataUrl(liveImgs[i]);
+      if (dataUrl) {
+        cloneImgs[i].setAttribute('src', dataUrl);
+      } else {
+        const rawSrc = cloneImgs[i].getAttribute('src') || '';
+        if (rawSrc && !rawSrc.startsWith('data:')) {
+          cloneImgs[i].removeAttribute('src');
+          cloneImgs[i].style.setProperty('visibility', 'hidden', 'important');
         }
       }
     }
@@ -346,21 +364,6 @@ export async function captureViewportPng(opts = {}) {
         // cross-origin video — hide cleanly
       }
       cloneV.style.setProperty('visibility', 'hidden', 'important');
-    }
-
-    // Inline visible same-origin <img> tags so SVG foreignObject can render them without tainting
-    const cloneImgs = Array.from(bodyClone.querySelectorAll('img'));
-    for (let i = 0; i < Math.min(liveImgs.length, cloneImgs.length); i++) {
-      const dataUrl = inlineImageToDataUrl(liveImgs[i]);
-      if (dataUrl) {
-        cloneImgs[i].setAttribute('src', dataUrl);
-      } else {
-        const rawSrc = cloneImgs[i].getAttribute('src') || '';
-        if (rawSrc && !rawSrc.startsWith('data:')) {
-          cloneImgs[i].removeAttribute('src');
-          cloneImgs[i].style.setProperty('visibility', 'hidden', 'important');
-        }
-      }
     }
 
     // Strip scripts, embeds, and Mise Maker's own overlay popup
@@ -564,7 +567,7 @@ export function showCapturePopup(opts = {}) {
     : String(opts.error || 'Mise Maker sidecar offline');
 
   if (thumb) {
-    if (ok && opts.previewDataUrl) {
+    if (ok && opts.previewDataUrl && String(opts.previewDataUrl).startsWith('data:image/')) {
       thumb.src = opts.previewDataUrl;
       thumb.classList.add('visible');
     } else {
@@ -587,6 +590,10 @@ export function showCapturePopup(opts = {}) {
   const durationMs = typeof opts.durationMs === 'number' ? opts.durationMs : ok ? 2600 : 3400;
   hideToastTimer = window.setTimeout(() => {
     toast.classList.remove('show');
+    if (thumb) {
+      thumb.removeAttribute('src');
+      thumb.classList.remove('visible');
+    }
     hideToastTimer = null;
   }, durationMs);
 }

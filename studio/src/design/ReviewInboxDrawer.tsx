@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { copyToClipboard } from '../shared/clipboard.ts';
 import { formatCaptureStatus, formatReviewStatus } from '../shared/reviewLabels.ts';
 import { GENERAL_NOTE_CATEGORIES, type InboxItem } from '../shared/reviewQueue.ts';
 import type { CommandResult } from '../shared/types.ts';
@@ -282,16 +283,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
 
   const handleCopy = async () => {
     const md = ledgerApi.buildReviewPromptMarkdown();
-    try {
-      await navigator.clipboard.writeText(md);
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = md;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      ta.remove();
-    }
+    await copyToClipboard(md);
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
   };

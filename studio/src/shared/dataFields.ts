@@ -135,14 +135,33 @@ export function normalizeAssetRelPath(rel: string): string {
     .replace(/^assets\//, '');
 }
 
-function escapeRegexChar(ch: string): string {
-  return ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 /**
  * Matches a data-relative file path (e.g. "scenes/courtyard.json") against a glob
  * pattern (e.g. "scenes/*.json", "data/scenes/*.json", "**\/*.json", "*").
  */
+function matchGlobLinear(text: string, pattern: string): boolean {
+  let ti = 0;
+  let pi = 0;
+  let starPi = -1;
+  let starTi = -1;
+  while (ti < text.length) {
+    if (pi < pattern.length && pattern[pi] === '*') {
+      starPi = pi++;
+      starTi = ti;
+    } else if (pi < pattern.length && (pattern[pi] === '?' || pattern[pi] === text[ti])) {
+      ti++;
+      pi++;
+    } else if (starPi !== -1) {
+      pi = starPi + 1;
+      ti = ++starTi;
+    } else {
+      return false;
+    }
+  }
+  while (pi < pattern.length && pattern[pi] === '*') pi++;
+  return pi === pattern.length;
+}
+
 export function matchesFileGlob(fileRel: string, globPattern: string): boolean {
   const normFile = normalizeDataRelPath(fileRel);
   const normGlob = normalizeDataRelPath(globPattern);
@@ -150,30 +169,26 @@ export function matchesFileGlob(fileRel: string, globPattern: string): boolean {
   if (normGlob === '*' || normGlob === '**' || normGlob === '**/*') return true;
   if (normFile === normGlob) return true;
 
-  let regexStr = '^';
-  let i = 0;
-  while (i < normGlob.length) {
-    if (normGlob[i] === '*' && normGlob[i + 1] === '*') {
-      if (normGlob[i + 2] === '/') {
-        regexStr += '(?:.*/)?';
-        i += 3;
-      } else {
-        regexStr += '.*';
-        i += 2;
-      }
-    } else if (normGlob[i] === '*') {
-      regexStr += '[^/]*';
-      i += 1;
-    } else if (normGlob[i] === '?') {
-      regexStr += '[^/]';
-      i += 1;
-    } else {
-      regexStr += escapeRegexChar(normGlob[i]);
-      i += 1;
+  // Segment-aware DP glob matcher: guaranteed O(F * P) worst-case time (zero ReDoS backtracking).
+  const pSegs = normGlob.replace(/(?:\*\*\/)+/g, '**/').split('/');
+  const fSegs = normFile.split('/');
+  const memo = new Int8Array((pSegs.length + 1) * (fSegs.length + 1));
+  const stride = fSegs.length + 1;
+  const matchSegs = (pi: number, fi: number): boolean => {
+    const idx = pi * stride + fi;
+    if (memo[idx] !== 0) return memo[idx] === 1;
+    let ok = false;
+    if (pi === pSegs.length) {
+      ok = fi === fSegs.length;
+    } else if (pSegs[pi] === '**') {
+      ok = matchSegs(pi + 1, fi) || (fi < fSegs.length && matchSegs(pi, fi + 1));
+    } else if (fi < fSegs.length && matchGlobLinear(fSegs[fi], pSegs[pi].replace(/\*+/g, '*'))) {
+      ok = matchSegs(pi + 1, fi + 1);
     }
-  }
-  regexStr += '$';
-  return new RegExp(regexStr).test(normFile);
+    memo[idx] = ok ? 1 : -1;
+    return ok;
+  };
+  return matchSegs(0, 0);
 }
 
 /**
@@ -208,22 +223,31 @@ export function matchesFieldPath(path: DataFieldPath, pattern: string): boolean 
   const segs = parseFieldPathPattern(pattern);
   if (segs.length === 0) return false;
 
+  const stride = segs.length + 1;
+  const memo = new Int8Array((path.length + 1) * stride);
   const matchRec = (pi: number, si: number): boolean => {
-    if (si === segs.length) return pi === path.length;
-    const token = segs[si];
-    if (token === '**') {
-      if (matchRec(pi, si + 1)) return true;
-      if (pi < path.length) return matchRec(pi + 1, si);
-      return false;
+    const idx = pi * stride + si;
+    if (memo[idx] !== 0) return memo[idx] === 1;
+    let ok = false;
+    if (si === segs.length) {
+      ok = pi === path.length;
+    } else {
+      const token = segs[si];
+      if (token === '**') {
+        ok = matchRec(pi, si + 1) || (pi < path.length && matchRec(pi + 1, si));
+      } else if (pi < path.length) {
+        const pathSeg = String(path[pi]);
+        if (token === '*') {
+          ok = matchRec(pi + 1, si + 1);
+        } else if (token.includes('*')) {
+          ok = matchGlobLinear(pathSeg, token.replace(/\*+/g, '*')) && matchRec(pi + 1, si + 1);
+        } else {
+          ok = token === pathSeg && matchRec(pi + 1, si + 1);
+        }
+      }
     }
-    if (pi >= path.length) return false;
-    const pathSeg = String(path[pi]);
-    if (token === '*') return matchRec(pi + 1, si + 1);
-    if (token.includes('*')) {
-      const re = new RegExp(`^${token.split('*').map(escapeRegexChar).join('.*')}$`);
-      return re.test(pathSeg) && matchRec(pi + 1, si + 1);
-    }
-    return token === pathSeg && matchRec(pi + 1, si + 1);
+    memo[idx] = ok ? 1 : -1;
+    return ok;
   };
 
   return matchRec(0, 0);

@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import type http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import { hasWholeCaptureTask } from '../src/shared/reviewQueue.ts';
 import type {
@@ -13,12 +12,13 @@ import type {
   CaptureWatchStatus,
   ReviewLedger,
 } from '../src/shared/types.ts';
-import { canonicalPath, writeFileAtomic, writeJsonAtomic } from './atomicFs.ts';
+import { canonicalPath, expandTilde, writeFileAtomic, writeJsonAtomic } from './atomicFs.ts';
 import { callBevyRemote } from './bevyProxy.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import { resolveSafeFile } from './files.ts';
 import { type LedgerStateCache, readLedgerSync, removeCaptureReview, writeLedgerAtomic } from './ledger.ts';
 import { resolveContainedPath } from './security.ts';
+import { SseClientHub } from './sseWatcher.ts';
 
 const VIDEO_EXT_RE = /\.(mp4|webm|mov)$/i;
 const CAPTURE_MEDIA_EXT_RE = /\.(png|jpg|jpeg|webp|mp4|webm|mov)$/i;
@@ -482,10 +482,13 @@ export function saveCropPng(
     throw Object.assign(new Error('Invalid PNG signature'), { statusCode: 400 });
   }
 
-  const cropsDir = path.join(ctx.capturesDir, '_crops');
-  fs.mkdirSync(cropsDir, { recursive: true });
   const fileName = `${annotationId}.png`;
-  const target = path.join(cropsDir, fileName);
+  const target = resolveContainedPath(ctx.capturesDir, path.join('_crops', fileName), {
+    label: 'capture crop',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+  });
+  fs.mkdirSync(path.dirname(target), { recursive: true });
   writeFileAtomic(target, buf);
   return `_crops/${fileName}`;
 }
@@ -609,8 +612,13 @@ export async function snapLiveCapture(
   // Move BRP screenshot into the active session folder if it landed in root capturesDir
   const fileName = path.basename(rawRel);
   const rel = `${sessionId}/${fileName}`;
-  const finalImgPath = path.join(sessionDir, fileName);
+  const finalImgPath = resolveContainedPath(ctx.capturesDir, rel, {
+    label: 'capture screenshot',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+  });
   if (fs.existsSync(rawImgPath) && path.resolve(rawImgPath) !== path.resolve(finalImgPath)) {
+    fs.mkdirSync(path.dirname(finalImgPath), { recursive: true });
     fs.renameSync(rawImgPath, finalImgPath);
   }
 
@@ -668,13 +676,21 @@ export function ingestPlaytestCapture(
   }
 
   const sessionId = payload.session ? validateSessionId(payload.session) : getActiveCaptureSession(ctx);
-  const sessionDir = path.join(ctx.capturesDir, sessionId);
+  const sessionDir = resolveContainedPath(ctx.capturesDir, sessionId, {
+    label: 'capture session',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+  });
   fs.mkdirSync(sessionDir, { recursive: true });
 
   const baseName = formatTimestampName(payload.namePrefix || 'playtest');
   const fileName = `${baseName}.png`;
   const rel = `${sessionId}/${fileName}`;
-  const imgPath = path.join(sessionDir, fileName);
+  const imgPath = resolveContainedPath(ctx.capturesDir, rel, {
+    label: 'capture image',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+  });
   writeFileAtomic(imgPath, buf);
 
   let savedMeta: CaptureMeta | null = null;
@@ -684,7 +700,11 @@ export function ingestPlaytestCapture(
       targetDir: sessionDir,
       baseName,
     });
-    const metaPath = path.join(sessionDir, `${baseName}.meta.json`);
+    const metaPath = resolveContainedPath(ctx.capturesDir, `${sessionId}/${baseName}.meta.json`, {
+      label: 'capture metadata',
+      allowRoot: false,
+      rejectSymlinkLeaf: true,
+    });
     writeJsonAtomic(metaPath, savedMeta);
   }
 
@@ -724,14 +744,22 @@ export function ingestPlaytestMedia(
   }
 
   const sessionId = payload.session ? validateSessionId(payload.session) : getActiveCaptureSession(ctx);
-  const sessionDir = path.join(ctx.capturesDir, sessionId);
+  const sessionDir = resolveContainedPath(ctx.capturesDir, sessionId, {
+    label: 'capture session',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+  });
   fs.mkdirSync(sessionDir, { recursive: true });
 
   const stemRaw = rawName.slice(0, rawName.length - ext.length).replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '');
   const baseName = stemRaw ? `${stemRaw.slice(0, 48)}_${Date.now().toString(36)}` : formatTimestampName('clip');
   const fileName = `${baseName}${ext}`;
   const rel = `${sessionId}/${fileName}`;
-  const mediaPath = path.join(sessionDir, fileName);
+  const mediaPath = resolveContainedPath(ctx.capturesDir, rel, {
+    label: 'capture media',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+  });
   writeFileAtomic(mediaPath, buf);
 
   const mediaType: 'image' | 'video' = VIDEO_EXT_RE.test(ext) ? 'video' : 'image';
@@ -742,7 +770,11 @@ export function ingestPlaytestMedia(
       targetDir: sessionDir,
       baseName,
     });
-    const metaPath = path.join(sessionDir, `${baseName}.meta.json`);
+    const metaPath = resolveContainedPath(ctx.capturesDir, `${sessionId}/${baseName}.meta.json`, {
+      label: 'capture metadata',
+      allowRoot: false,
+      rejectSymlinkLeaf: true,
+    });
     writeJsonAtomic(metaPath, savedMeta);
   }
 
@@ -851,9 +883,21 @@ export function archiveCapture(
 
   const dstSessionDirRel = archived ? `_archive/${parsed.sessionId}` : parsed.sessionId;
   const dstRel = `${dstSessionDirRel}/${parsed.fileName}`;
-  const srcDirAbs = path.join(ctx.capturesDir, parsed.sessionDirRel);
-  const dstDirAbs = path.join(ctx.capturesDir, dstSessionDirRel);
-  const dstPath = path.join(dstDirAbs, parsed.fileName);
+  const srcDirAbs = resolveContainedPath(ctx.capturesDir, parsed.sessionDirRel, {
+    label: 'capture source session',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+  });
+  const dstDirAbs = resolveContainedPath(ctx.capturesDir, dstSessionDirRel, {
+    label: 'capture destination session',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+  });
+  const dstPath = resolveContainedPath(ctx.capturesDir, dstRel, {
+    label: 'capture destination',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+  });
 
   if (fs.existsSync(dstPath)) {
     throw Object.assign(new Error(`Target capture already exists: ${dstRel}`), { statusCode: 409 });
@@ -895,9 +939,16 @@ export function archiveCaptureSession(
   archived: boolean
 ): ReviewLedger {
   const sessionId = validateSessionId(sessionIdRaw);
-  const archiveRoot = path.join(ctx.capturesDir, '_archive');
-  const activeDir = path.join(ctx.capturesDir, sessionId);
-  const archivedDir = path.join(archiveRoot, sessionId);
+  const activeDir = resolveContainedPath(ctx.capturesDir, sessionId, {
+    label: 'capture session',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+  });
+  const archivedDir = resolveContainedPath(ctx.capturesDir, `_archive/${sessionId}`, {
+    label: 'archived capture session',
+    allowRoot: false,
+    rejectSymlinkLeaf: true,
+  });
 
   const srcDir = archived ? activeDir : archivedDir;
   const dstDir = archived ? archivedDir : activeDir;
@@ -954,9 +1005,8 @@ export class CaptureWatcher {
   private ctx: ResolvedStudioContext | null;
   private watcher: fs.FSWatcher | null = null;
   private subdirWatchers = new Map<string, fs.FSWatcher>();
-  private clients = new Set<http.ServerResponse>();
+  private readonly sse = new SseClientHub(20_000);
   private debounceTimers = new Map<string, NodeJS.Timeout>();
-  private heartbeat: NodeJS.Timeout;
 
   constructor(ctx: ResolvedStudioContext | null) {
     this.ctx = ctx;
@@ -964,20 +1014,6 @@ export class CaptureWatcher {
       fs.mkdirSync(ctx.capturesDir, { recursive: true });
       this.startWatch();
     }
-    this.heartbeat = setInterval(() => {
-      for (const client of Array.from(this.clients)) {
-        if (client.destroyed || client.writableEnded) {
-          this.clients.delete(client);
-          continue;
-        }
-        try {
-          client.write(': keepalive\n\n');
-        } catch {
-          this.clients.delete(client);
-        }
-      }
-    }, 20000);
-    this.heartbeat.unref();
   }
 
   private closeSubdirWatchers(): void {
@@ -1030,6 +1066,7 @@ export class CaptureWatcher {
       }, 180);
 
       this.debounceTimers.set(relRaw, timer);
+      timer.unref?.();
     };
 
     try {
@@ -1065,7 +1102,21 @@ export class CaptureWatcher {
         }
         this.watcher = fs.watch(capturesDir, { persistent: false }, (_evt, entryName) => {
           if (!entryName) return;
-          attachSubdirWatcher(String(entryName));
+          const dirName = String(entryName);
+          const subAbs = path.join(capturesDir, dirName);
+          if (!fs.existsSync(subAbs)) {
+            const existing = this.subdirWatchers.get(dirName);
+            if (existing) {
+              try {
+                existing.close();
+              } catch {
+                // ignore
+              }
+              this.subdirWatchers.delete(dirName);
+            }
+            return;
+          }
+          attachSubdirWatcher(dirName);
         });
       } catch (err) {
         console.warn(
@@ -1085,32 +1136,11 @@ export class CaptureWatcher {
   }
 
   public broadcast(payload: { type: string; rel?: string; ts: number }): void {
-    const msg = `event: capture\ndata: ${JSON.stringify(payload)}\n\n`;
-    for (const client of this.clients) {
-      try {
-        client.write(msg);
-      } catch {
-        this.clients.delete(client);
-      }
-    }
+    this.sse.broadcastRaw(`event: capture\ndata: ${JSON.stringify(payload)}\n\n`);
   }
 
   public addClient(req: http.IncomingMessage, res: http.ServerResponse): void {
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
-      'X-Accel-Buffering': 'no',
-    });
-    res.flushHeaders?.();
-    res.write(`event: connected\ndata: ${JSON.stringify({ ok: true, ts: Date.now() })}\n\n`);
-    this.clients.add(res);
-    const remove = () => {
-      this.clients.delete(res);
-    };
-    req.on('close', remove);
-    res.on('close', remove);
-    res.on('error', remove);
+    this.sse.add(req, res, `event: connected\ndata: ${JSON.stringify({ ok: true, ts: Date.now() })}\n\n`);
   }
 
   public rebind(nextCtx: ResolvedStudioContext | null): void {
@@ -1132,7 +1162,6 @@ export class CaptureWatcher {
   }
 
   public close(): void {
-    clearInterval(this.heartbeat);
     for (const t of this.debounceTimers.values()) clearTimeout(t);
     this.debounceTimers.clear();
     this.closeSubdirWatchers();
@@ -1141,14 +1170,7 @@ export class CaptureWatcher {
     } catch {
       // ignore
     }
-    for (const client of this.clients) {
-      try {
-        client.end();
-      } catch {
-        // ignore
-      }
-    }
-    this.clients.clear();
+    this.sse.closeAll();
   }
 }
 
@@ -1169,11 +1191,9 @@ const TEMP_WATCH_SUFFIX_RE = /\.(tmp|part|crdownload|download|partial)$/i;
 
 function expandWatchPath(rawDir: string, gameDir: string): string {
   const trimmed = rawDir.trim();
-  if (!trimmed) return '';
-  if (trimmed === '~' || trimmed.startsWith('~/')) {
-    return path.resolve(path.join(os.homedir(), trimmed.slice(1)));
-  }
-  return path.isAbsolute(trimmed) ? path.resolve(trimmed) : path.resolve(gameDir, trimmed);
+  if (!trimmed || trimmed.includes('\0')) return '';
+  const expanded = expandTilde(trimmed);
+  return path.isAbsolute(expanded) ? path.resolve(expanded) : path.resolve(gameDir, expanded);
 }
 
 /**
@@ -1187,6 +1207,8 @@ export class ExternalCaptureFolderWatcher {
   private pollTimer: NodeJS.Timeout | null = null;
   private knownFiles = new Set<string>();
   private pendingTimers = new Map<string, NodeJS.Timeout>();
+  private activeReads = 0;
+  private readQueue: Array<() => void> = [];
   private resolvedDir = '';
   private watchDirRaw = '';
   private active = false;
@@ -1214,6 +1236,7 @@ export class ExternalCaptureFolderWatcher {
     }
     for (const t of this.pendingTimers.values()) clearTimeout(t);
     this.pendingTimers.clear();
+    this.readQueue.length = 0;
     try {
       this.watcher?.close();
     } catch {
@@ -1312,8 +1335,18 @@ export class ExternalCaptureFolderWatcher {
     this.pollTimer = setInterval(() => {
       if (!this.resolvedDir || !fs.existsSync(this.resolvedDir)) return;
       try {
+        const present = new Set<string>();
         for (const ent of fs.readdirSync(this.resolvedDir, { withFileTypes: true })) {
-          if (ent.isFile()) onFileSeen(ent.name);
+          if (ent.isFile()) {
+            present.add(ent.name);
+            onFileSeen(ent.name);
+          }
+        }
+        // Prune deleted filenames so knownFiles stays bounded and reused names can re-ingest cleanly.
+        if (this.knownFiles.size > present.size) {
+          for (const seen of Array.from(this.knownFiles)) {
+            if (!present.has(seen)) this.knownFiles.delete(seen);
+          }
         }
       } catch {
         // ignore transient errors
@@ -1356,34 +1389,58 @@ export class ExternalCaptureFolderWatcher {
         return;
       }
 
-      // Size stabilized across two consecutive checks -> read asynchronously so 100 MB videos never block event loop
+      // Size stabilized across two consecutive checks -> read asynchronously with bounded concurrency (max 2)
       this.knownFiles.add(fileName);
       const targetCtx = this.ctx;
       const watchDirLabel = this.watchDirRaw;
-      void fs.promises
-        .readFile(fullPath)
-        .then((buffer) => {
-          if (this.ctx !== targetCtx) return;
-          const ingested = ingestPlaytestMedia(targetCtx, {
-            filename: fileName,
-            buffer,
-            meta: {
-              source: 'watch_folder',
-              notes: `Auto-imported from ${watchDirLabel}`,
-            },
+      const runRead = () => {
+        if (this.ctx !== targetCtx) {
+          this.drainReadQueue();
+          return;
+        }
+        this.activeReads += 1;
+        void fs.promises
+          .readFile(fullPath)
+          .then((buffer) => {
+            if (this.ctx !== targetCtx) return;
+            const ingested = ingestPlaytestMedia(targetCtx, {
+              filename: fileName,
+              buffer,
+              meta: {
+                source: 'watch_folder',
+                notes: `Auto-imported from ${watchDirLabel}`,
+              },
+            });
+            this.ingestedCount += 1;
+            this.lastIngestedRel = ingested.rel;
+            this.lastIngestedAt = new Date().toISOString();
+            this.lastError = null;
+            this.onIngested?.(targetCtx, ingested);
+          })
+          .catch((err) => {
+            this.lastError = `Could not import ${fileName}: ${err instanceof Error ? err.message : String(err)}`;
+          })
+          .finally(() => {
+            this.activeReads = Math.max(0, this.activeReads - 1);
+            this.drainReadQueue();
           });
-          this.ingestedCount += 1;
-          this.lastIngestedRel = ingested.rel;
-          this.lastIngestedAt = new Date().toISOString();
-          this.lastError = null;
-          this.onIngested?.(targetCtx, ingested);
-        })
-        .catch((err) => {
-          this.lastError = `Could not import ${fileName}: ${err instanceof Error ? err.message : String(err)}`;
-        });
+      };
+      if (this.activeReads < 2) {
+        runRead();
+      } else {
+        this.readQueue.push(runRead);
+      }
     }, this.stabilityMs);
 
+    timer.unref?.();
     this.pendingTimers.set(fileName, timer);
+  }
+
+  private drainReadQueue(): void {
+    while (this.activeReads < 2 && this.readQueue.length > 0) {
+      const next = this.readQueue.shift();
+      next?.();
+    }
   }
 
   public importRecentExisting(limit = 1): { imported: string[]; skipped: number } {

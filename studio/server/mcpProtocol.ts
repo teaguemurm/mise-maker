@@ -121,7 +121,7 @@ export class McpProtocolServer {
   private stdioRl: readline.Interface | null = null;
   private readonly sessions = new Map<
     string,
-    { createdAt: number; lastSeenAt: number; pinnedGameDir?: string | null }
+    { createdAt: number; lastSeenAt: number; pinnedGameDir?: string | null; client?: McpClientSummary }
   >();
   private stdioWriter: ((line: string) => void) | null = null;
   private totalRequests = 0;
@@ -255,7 +255,11 @@ export class McpProtocolServer {
       }
     }
     const sseFrame = `event: message\ndata: ${payload}\n\n`;
-    for (const res of this.sseClients) {
+    for (const res of Array.from(this.sseClients)) {
+      if (res.destroyed || res.writableEnded) {
+        this.sseClients.delete(res);
+        continue;
+      }
       try {
         res.write(sseFrame);
       } catch {
@@ -266,7 +270,8 @@ export class McpProtocolServer {
 
   async handleMessage(
     raw: unknown,
-    transport: 'http' | 'stdio' = 'http'
+    transport: 'http' | 'stdio' = 'http',
+    sessionId?: string
   ): Promise<JsonRpcResponse | null> {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
       return {
@@ -320,12 +325,17 @@ export class McpProtocolServer {
           rawClientInfo && typeof rawClientInfo.version === 'string' && rawClientInfo.version.trim()
             ? rawClientInfo.version.trim()
             : undefined;
+        const clientSummary: McpClientSummary = {
+          name: clientName,
+          ...(clientVersion ? { version: clientVersion } : {}),
+          transport,
+        };
+        if (sessionId) {
+          const sess = this.sessions.get(sessionId);
+          if (sess) sess.client = clientSummary;
+        }
         this.trackActivity(method, transport, {
-          client: {
-            name: clientName,
-            ...(clientVersion ? { version: clientVersion } : {}),
-            transport,
-          },
+          client: clientSummary,
         });
         result = {
           protocolVersion,
@@ -380,7 +390,19 @@ export class McpProtocolServer {
           } satisfies McpToolResult;
         }
         const isToolError = Boolean((result as McpToolResult | undefined)?.isError);
+        const sess = sessionId ? this.sessions.get(sessionId) : undefined;
+        // If a pinned HTTP session explicitly switches projects, update its pin so subsequent calls don't deadlock.
+        if (!isToolError && name === 'mise_switch_project' && sess) {
+          const switchedDir =
+            typeof toolArgs.gameDir === 'string' && toolArgs.gameDir.trim()
+              ? toolArgs.gameDir.trim()
+              : null;
+          if (switchedDir) {
+            sess.pinnedGameDir = switchedDir;
+          }
+        }
         this.trackActivity(method, transport, {
+          ...(sess?.client ? { client: sess.client } : {}),
           toolName: name,
           toolArgs,
           ...(isToolError ? { isError: true } : {}),
@@ -496,6 +518,17 @@ export class McpProtocolServer {
         Connection: 'keep-alive',
       });
       res.write(': mise-maker-mcp stream ready\n\n');
+      if (this.sseClients.size >= 64) {
+        const oldest = this.sseClients.values().next().value;
+        if (oldest) {
+          this.sseClients.delete(oldest);
+          try {
+            oldest.end();
+          } catch {
+            // ignore
+          }
+        }
+      }
       this.sseClients.add(res);
       if (!this.sseHeartbeat) {
         this.sseHeartbeat = setInterval(() => {
@@ -655,12 +688,24 @@ export class McpProtocolServer {
       this.sessions.set(sessionId, existing);
     }
 
+    const MAX_MCP_BATCH_SIZE = 64;
+    if (Array.isArray(parsed) && parsed.length > MAX_MCP_BATCH_SIZE) {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32600, message: `Invalid Request: batch size exceeds limit (${MAX_MCP_BATCH_SIZE})` },
+        })
+      );
+      return;
+    }
     const effectivePinnedGameDir = reqPinnedGameDir ?? sessionPinnedGameDir;
     const messages = Array.isArray(parsed) ? parsed : [parsed];
     const responses: JsonRpcResponse[] = [];
     await runWithMcpProjectScope(effectivePinnedGameDir, async () => {
       for (const m of messages) {
-        const resp = await this.handleMessage(m, 'http');
+        const resp = await this.handleMessage(m, 'http', sessionId || undefined);
         if (resp) responses.push(resp);
       }
     });

@@ -179,7 +179,10 @@ async function detectRunningUnity(gameDir: string, liveConnected = false): Promi
 
   if (process.platform === 'darwin' || process.platform === 'linux') {
     try {
-      const { stdout } = await execFileAsync('ps', ['-ax', '-o', 'args='], { timeout: 2500 });
+      const { stdout } = await execFileAsync('ps', ['-ax', '-o', 'args='], {
+        timeout: 2500,
+        maxBuffer: 8 * 1024 * 1024,
+      });
       const lines = stdout.split('\n');
       let anyUnityRunning = false;
       let openForProject = false;
@@ -269,7 +272,7 @@ async function focusUnityWindow(gameDir: string, matchingAppPath?: string): Prom
           end repeat
         end tell
       end run`;
-      await execFileAsync('osascript', ['-e', script, folderName], { timeout: 1500 }).catch(() => undefined);
+      await execFileAsync('osascript', ['-e', script, '--', folderName], { timeout: 1500 }).catch(() => undefined);
       return true;
     } catch {
       return false;
@@ -313,7 +316,7 @@ async function focusUnityWindow(gameDir: string, matchingAppPath?: string): Prom
     return true;
   } catch {
     try {
-      await execFileAsync('xdotool', ['search', '--name', folderName, 'windowactivate'], { timeout: 2000 });
+      await execFileAsync('xdotool', ['search', '--name', '--', folderName, 'windowactivate'], { timeout: 2000 });
       return true;
     } catch {
       return false;

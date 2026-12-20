@@ -1078,7 +1078,7 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
                         points={pts}
                         fill={cell ? cell.color : '#161b26'}
                         fillOpacity={useHexTex ? (cell ? 0.56 : 0.36) : cell ? 0.85 : 0.65}
-                        stroke={isDropTarget ? 'var(--accent-cyan)' : isSel ? 'var(--accent)' : 'var(--border-subtle)'}
+                        stroke={isDropTarget ? 'var(--accent)' : isSel ? 'var(--accent)' : 'var(--border-subtle)'}
                         strokeWidth={isDropTarget || isSel ? 2.4 : 1}
                       />
                       <text
@@ -1126,7 +1126,7 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
                           width={cellPx}
                           height={cellPx}
                           fill="none"
-                          stroke={isDropTarget ? 'var(--accent-cyan)' : isSel ? 'var(--accent)' : 'rgba(0,0,0,0.22)'}
+                          stroke={isDropTarget ? 'var(--accent)' : isSel ? 'var(--accent)' : 'rgba(0,0,0,0.22)'}
                           strokeWidth={isDropTarget || isSel ? 2.2 : 0.7}
                         />
                       </>
@@ -1138,7 +1138,7 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
                         height={cellPx}
                         fill={cell ? cell.color : 'var(--surface-tint)'}
                         fillOpacity={useDefaultTex ? (cell ? 0.52 : 0.32) : 1}
-                        stroke={isDropTarget ? 'var(--accent-cyan)' : isSel ? 'var(--accent)' : 'var(--border-subtle)'}
+                        stroke={isDropTarget ? 'var(--accent)' : isSel ? 'var(--accent)' : 'var(--border-subtle)'}
                         strokeWidth={isDropTarget || isSel ? 2.2 : 0.8}
                       />
                     )}
@@ -1231,8 +1231,8 @@ export const WorldGridView: React.FC<WorldGridViewProps> = ({
             {/* Jump Ruler Arc */}
             {jumpArcPath && jumpOrigin && (
               <g style={{ pointerEvents: 'none' }}>
-                <path d={jumpArcPath} fill="none" stroke="var(--accent-cyan)" strokeWidth={2.5} strokeDasharray="5 3" />
-                <circle cx={jumpOrigin.x} cy={jumpOrigin.y} r={5} fill="var(--accent-cyan)" />
+                <path d={jumpArcPath} fill="none" stroke="var(--accent)" strokeWidth={2.5} strokeDasharray="5 3" />
+                <circle cx={jumpOrigin.x} cy={jumpOrigin.y} r={5} fill="var(--accent)" />
               </g>
             )}
 

@@ -63,7 +63,7 @@ export function buildStudioSyncPrompt(input: BuildStudioSyncPromptInput): string
     lines.push('');
   }
 
-  const newAssetCount = sinceCheckIn?.newAssets.length || 0;
+  const newAssetCount = sinceCheckIn?.newAssets?.length || 0;
   if (newAssetCount > 0) {
     lines.push(
       `## New Playable Assets (${newAssetCount})`,

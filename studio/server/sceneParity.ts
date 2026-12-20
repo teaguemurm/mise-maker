@@ -67,8 +67,8 @@ const SKIP_DIRS = new Set([
 ]);
 const OPT_OUT_RE = /@mise-(fx|floor|decor|allow-inline)\b/i;
 
-function walkFiles(dir: string, exts: Set<string>, out: string[] = [], depth = 0): string[] {
-  if (depth > 6 || !fs.existsSync(dir)) return out;
+function walkFiles(dir: string, exts: Set<string>, out: string[] = [], depth = 0, maxFiles = 2000): string[] {
+  if (depth > 6 || out.length >= maxFiles || !fs.existsSync(dir)) return out;
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -76,16 +76,17 @@ function walkFiles(dir: string, exts: Set<string>, out: string[] = [], depth = 0
     return out;
   }
   for (const ent of entries) {
+    if (out.length >= maxFiles) break;
     if (ent.name.startsWith('.')) continue;
     const full = path.join(dir, ent.name);
     if (ent.isDirectory()) {
       if (SKIP_DIRS.has(ent.name)) continue;
-      walkFiles(full, exts, out, depth + 1);
+      walkFiles(full, exts, out, depth + 1, maxFiles);
     } else if (ent.isFile() && exts.has(path.extname(ent.name).toLowerCase())) {
       out.push(full);
     }
   }
-  out.sort();
+  if (depth === 0) out.sort();
   return out;
 }
 

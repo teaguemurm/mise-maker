@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
+import { subscribeSse } from '../design/sseHub.ts';
 import {
   buildDesignAuditPrompt,
   buildDraftGddPrompt,
@@ -252,8 +253,7 @@ export const DesignAuditTab: React.FC<StudioTabContext> = ({
 
   // Live reload when coding agent writes docs/design_audit.json or updates docs/GAME_DESIGN.md
   useEffect(() => {
-    const es = new EventSource('/api/design/events');
-    es.onmessage = (ev) => {
+    return subscribeSse('/api/design/events', (ev) => {
       try {
         const parsed = JSON.parse(ev.data) as { type?: string };
         if (parsed.type === 'changed' || parsed.type === 'rebound') {
@@ -262,8 +262,7 @@ export const DesignAuditTab: React.FC<StudioTabContext> = ({
       } catch {
         // ignore keepalive/malformed event
       }
-    };
-    return () => es.close();
+    });
   }, [fetchWorkspace]);
 
   const audit = workspace?.audit ?? null;
@@ -1084,7 +1083,7 @@ export const DesignAuditTab: React.FC<StudioTabContext> = ({
               <span>·</span>
               <span style={{ color: 'var(--status-approved)' }}>{suggestionCounts.accepted} queued for harness</span>
               <span>·</span>
-              <span style={{ color: 'var(--status-rereview)' }}>{suggestionCounts.parked} parked</span>
+              <span style={{ color: 'var(--status-deferred)' }}>{suggestionCounts.parked} parked</span>
               <span>·</span>
               <span>{suggestionCounts.dismissed} dismissed</span>
             </div>

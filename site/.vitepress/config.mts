@@ -16,11 +16,16 @@ function watchRepoDocsPlugin() {
     name: 'mise-maker-watch-repo-docs',
     configureServer(server) {
       server.watcher.add([REPO_DOCS_DIR, SITE_PAGES_DIR]);
-      const refresh = (file) => {
+      let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+      const refresh = (file: string) => {
         if (!file) return;
         const norm = path.resolve(file);
         if (norm.startsWith(REPO_DOCS_DIR) || norm.startsWith(SITE_PAGES_DIR)) {
-          prepareDocs();
+          if (debounceTimer) clearTimeout(debounceTimer);
+          debounceTimer = setTimeout(() => {
+            debounceTimer = null;
+            prepareDocs();
+          }, 150);
         }
       };
       server.watcher.on('change', refresh);
@@ -175,7 +180,7 @@ export default withMermaid(
     vite: {
       plugins: [watchRepoDocsPlugin()],
       optimizeDeps: {
-        include: ['mermaid', 'fastdom'],
+        include: ['mermaid'],
       },
     },
   })

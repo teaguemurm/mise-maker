@@ -93,7 +93,7 @@ export function sanitizeGitRemoteUrl(raw?: string | null): string | null {
       parsed.password = '';
       return parsed.toString();
     } catch {
-      return trimmed.replace(/\/\/[^/@]+@/, '//');
+      return trimmed.replace(/\/\/[^/]+@/, '//');
     }
   }
   // SCP-style git@host:org/repo.git — strip password if user:pass@host:...

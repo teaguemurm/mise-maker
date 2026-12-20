@@ -232,6 +232,13 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
   itemsRef.current = items;
   const loadAbortRef = useRef<AbortController | null>(null);
   const loadSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const postLedgerJson = useCallback(
     async <T extends { ledger?: ReviewLedger } = { ledger?: ReviewLedger }>(
@@ -248,15 +255,16 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
         const resp = await fetch(url, init);
         if (!resp.ok) {
           const text = await resp.text().catch(() => resp.statusText);
-          setError(text || `Ledger update failed (${resp.status})`);
+          if (mountedRef.current) setError(text || `Ledger update failed (${resp.status})`);
           return null;
         }
         const data = (await resp.json()) as T;
+        if (!mountedRef.current) return data;
         if (data.ledger) setLedger(data.ledger);
         setError(null);
         return data;
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        if (mountedRef.current) setError(err instanceof Error ? err.message : String(err));
         return null;
       }
     },
@@ -350,7 +358,7 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       group?: string | null;
       winner_candidate?: string | null;
     }) => {
-      const prevItems = itemsRef.current;
+      const prevItem = itemsRef.current.find((it) => it.key === payload.key);
       // Optimistic local update
       setItems((prev) =>
         prev.map((it) =>
@@ -374,8 +382,9 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
         )
       );
       const data = await postLedgerJson<{ ledger: ReviewLedger }>('/api/ledger/verdict', payload);
-      if (!data) {
-        setItems(prevItems);
+      if (!data && prevItem && mountedRef.current) {
+        // Roll back only the failed key so concurrent updates to other assets remain intact.
+        setItems((prev) => prev.map((it) => (it.key === payload.key ? prevItem : it)));
       }
     },
     [postLedgerJson]
@@ -385,7 +394,10 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
     async (keys: string[], status: ReviewStatus): Promise<{ updatedKeys: string[] }> => {
       if (keys.length === 0) return { updatedKeys: [] };
       const keySet = new Set(keys);
-      const prevItems = itemsRef.current;
+      const prevByKey = new Map<string, AssetItem>();
+      for (const it of itemsRef.current) {
+        if (keySet.has(it.key)) prevByKey.set(it.key, it);
+      }
       setItems((prev) =>
         prev.map((it) => (keySet.has(it.key) ? { ...it, status } : it))
       );
@@ -394,7 +406,9 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
         { keys, status }
       );
       if (!data) {
-        setItems(prevItems);
+        if (mountedRef.current) {
+          setItems((prev) => prev.map((it) => prevByKey.get(it.key) ?? it));
+        }
         return { updatedKeys: [] };
       }
       return { updatedKeys: data.updatedKeys || [] };
@@ -712,18 +726,23 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       lines.push('');
     }
 
-    const animEntries = Object.entries(ledger.animation_reviews || {}).filter(
-      ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim().length > 0
-    );
+    const isAgentSimpleEntry = (v: unknown): v is { status: string; note?: string; tags?: string[] } => {
+      if (!v || typeof v !== 'object') return false;
+      const e = v as { status?: string; note?: string };
+      if (e.status === 'approved' || e.status === 'deferred' || e.status === 're-review') return false;
+      return e.status === 'redo' || e.status === 'edit' || Boolean(e.note?.trim());
+    };
+    const formatSimpleLine = (key: string, v: { status?: string; note?: string; tags?: string[] }) =>
+      `- \`${key}\` [**${v.status || 'unreviewed'}**] ${v.tags?.length ? `(${v.tags.join(', ')}) ` : ''}${v.note || ''}`;
+
+    const animEntries = Object.entries(ledger.animation_reviews || {}).filter(([, v]) => isAgentSimpleEntry(v));
     if (animEntries.length > 0) {
       lines.push(`### Sprite & Animation Lab Feedback (${animEntries.length} items)`);
-      for (const [key, v] of animEntries) {
-        lines.push(`- \`${key}\` [**${v.status}**] ${v.tags.length ? `(${v.tags.join(', ')}) ` : ''}${v.note || ''}`);
-      }
+      for (const [key, v] of animEntries) lines.push(formatSimpleLine(key, v));
       lines.push('');
     }
 
-    const openPins = (ledger.level_pins || []).filter((p) => p.status === 'open');
+    const openPins = (ledger.level_pins || []).filter((p) => p && p.status === 'open');
     if (openPins.length > 0) {
       lines.push(`### Level Blueprint Spatial Pins (${openPins.length} open)`);
       for (const p of openPins) {
@@ -734,18 +753,16 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       lines.push('');
     }
 
-    const entityEntries = Object.entries(ledger.level_entity_reviews || {}).filter(
-      ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim().length > 0
-    );
+    const entityEntries = Object.entries(ledger.level_entity_reviews || {}).filter(([, v]) => isAgentSimpleEntry(v));
     if (entityEntries.length > 0) {
       lines.push(`### Level Entity Feedback (${entityEntries.length} items)`);
-      for (const [key, v] of entityEntries) {
-        lines.push(`- \`${key}\` [**${v.status}**] ${v.tags.length ? `(${v.tags.join(', ')}) ` : ''}${v.note || ''}`);
-      }
+      for (const [key, v] of entityEntries) lines.push(formatSimpleLine(key, v));
       lines.push('');
     }
 
-    const levelNotes = Object.entries(ledger.level_general_feedback || {}).filter(([, t]) => t.trim().length > 0);
+    const levelNotes = Object.entries(ledger.level_general_feedback || {}).filter(
+      ([, t]) => typeof t === 'string' && t.trim().length > 0
+    );
     if (levelNotes.length > 0) {
       lines.push('### General Level Feedback');
       for (const [lvlId, text] of levelNotes) {
@@ -754,91 +771,61 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       lines.push('');
     }
 
-    const combatEntries = Object.entries(ledger.combat_reviews || {}).filter(
-      ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim().length > 0
-    );
+    const combatEntries = Object.entries(ledger.combat_reviews || {}).filter(([, v]) => isAgentSimpleEntry(v));
     if (combatEntries.length > 0) {
       lines.push(`### Action & Feel Lab Feedback (${combatEntries.length} items)`);
-      for (const [key, v] of combatEntries) {
-        lines.push(`- \`${key}\` [**${v.status}**] ${v.tags.length ? `(${v.tags.join(', ')}) ` : ''}${v.note || ''}`);
-      }
+      for (const [key, v] of combatEntries) lines.push(formatSimpleLine(key, v));
       lines.push('');
     }
 
-    const dataEntries = Object.entries(ledger.data_reviews || {}).filter(
-      ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim().length > 0
-    );
+    const dataEntries = Object.entries(ledger.data_reviews || {}).filter(([, v]) => isAgentSimpleEntry(v));
     if (dataEntries.length > 0) {
       lines.push(`### Data & Tuning Feedback (${dataEntries.length} items)`);
-      for (const [key, v] of dataEntries) {
-        lines.push(`- \`${key}\` [**${v.status}**] ${v.tags.length ? `(${v.tags.join(', ')}) ` : ''}${v.note || ''}`);
-      }
+      for (const [key, v] of dataEntries) lines.push(formatSimpleLine(key, v));
       lines.push('');
     }
 
-    const designEntries = Object.entries(ledger.design_reviews || {}).filter(
-      ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim().length > 0
-    );
+    const designEntries = Object.entries(ledger.design_reviews || {}).filter(([, v]) => isAgentSimpleEntry(v));
     if (designEntries.length > 0) {
       lines.push(`### Game Design Audit Changes (${designEntries.length} items — also sync \`docs/GAME_DESIGN.md\` where noted)`);
-      for (const [key, v] of designEntries) {
-        lines.push(`- \`${key}\` [**${v.status}**] ${v.tags.length ? `(${v.tags.join(', ')}) ` : ''}${v.note || ''}`);
-      }
+      for (const [key, v] of designEntries) lines.push(formatSimpleLine(key, v));
       lines.push('');
     }
 
-    const simEntries = Object.entries(ledger.simulation_reviews || {}).filter(
-      ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim().length > 0
-    );
+    const simEntries = Object.entries(ledger.simulation_reviews || {}).filter(([, v]) => isAgentSimpleEntry(v));
     if (simEntries.length > 0) {
       lines.push(`### Monte Carlo Simulation Feedback (${simEntries.length} items — inspect \`docs/simulations/\` & reproduce seeds)`);
-      for (const [key, v] of simEntries) {
-        lines.push(`- \`${key}\` [**${v.status}**] ${v.tags.length ? `(${v.tags.join(', ')}) ` : ''}${v.note || ''}`);
-      }
+      for (const [key, v] of simEntries) lines.push(formatSimpleLine(key, v));
       lines.push('');
     }
 
-    const narrativeEntries = Object.entries(ledger.narrative_reviews || {}).filter(
-      ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim().length > 0
-    );
+    const narrativeEntries = Object.entries(ledger.narrative_reviews || {}).filter(([, v]) => isAgentSimpleEntry(v));
     if (narrativeEntries.length > 0) {
       lines.push(`### Narrative & Dialogue Feedback (${narrativeEntries.length} items)`);
-      for (const [key, v] of narrativeEntries) {
-        lines.push(`- \`${key}\` [**${v.status}**] ${v.tags.length ? `(${v.tags.join(', ')}) ` : ''}${v.note || ''}`);
-      }
+      for (const [key, v] of narrativeEntries) lines.push(formatSimpleLine(key, v));
       lines.push('');
     }
 
-    const perfEntries = Object.entries(ledger.perf_reviews || {}).filter(
-      ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim().length > 0
-    );
+    const perfEntries = Object.entries(ledger.perf_reviews || {}).filter(([, v]) => isAgentSimpleEntry(v));
     if (perfEntries.length > 0) {
       lines.push(`### Performance Review Feedback (${perfEntries.length} items — inspect \`docs/perf/\` & asset budgets; verify improvements with a fresh snapshot)`);
-      for (const [key, v] of perfEntries) {
-        lines.push(`- \`${key}\` [**${v.status}**] ${v.tags.length ? `(${v.tags.join(', ')}) ` : ''}${v.note || ''}`);
-      }
+      for (const [key, v] of perfEntries) lines.push(formatSimpleLine(key, v));
       lines.push('');
     }
 
     for (const [tabId, section] of Object.entries(ledger.custom_reviews || {})) {
-      const customEntries = Object.entries(section || {}).filter(
-        ([, v]) => v.status === 'redo' || v.status === 'edit' || v.note.trim().length > 0
-      );
+      const customEntries = Object.entries(section || {}).filter(([, v]) => isAgentSimpleEntry(v));
       if (customEntries.length > 0) {
         lines.push(`### Custom Tab Feedback: ${tabId} (${customEntries.length} items)`);
-        for (const [key, v] of customEntries) {
-          lines.push(
-            `- \`${key}\` [**${v.status}**] ${v.tags.length ? `(${v.tags.join(', ')}) ` : ''}${v.note || ''}`
-          );
-        }
+        for (const [key, v] of customEntries) lines.push(formatSimpleLine(key, v));
         lines.push('');
       }
     }
 
     const captureEntries = Object.entries(ledger.capture_reviews || {}).filter(([rel, rev]) => {
-      if (isArchivedCaptureRel(rel)) return false;
+      if (isArchivedCaptureRel(rel) || !rev) return false;
       const openAnns = (rev.annotations || []).filter(
-        (a) => a.status === 'open' && !a.agent_fix?.summary
+        (a) => a && a.status === 'open' && !a.agent_fix?.summary
       );
       const wholeOpen = hasWholeCaptureTask(rev) && rev.status !== 're-review';
       return openAnns.length > 0 || wholeOpen;
@@ -847,7 +834,7 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       lines.push(`### Playtest Screenshot & Crop Annotations (${captureEntries.length} captures)`);
       for (const [rel, rev] of captureEntries) {
         const openAnns = (rev.annotations || []).filter(
-          (a) => a.status === 'open' && !a.agent_fix?.summary
+          (a) => a && a.status === 'open' && !a.agent_fix?.summary
         );
         const wholeOpen = hasWholeCaptureTask(rev) && rev.status !== 're-review';
         lines.push(`- **\`docs/captures/${rel}\`**${rev.tags?.length ? ` (${rev.tags.join(', ')})` : ''}`);
@@ -859,7 +846,7 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
           );
         }
         for (const ann of openAnns) {
-          const pct = `x=${Math.round(ann.crop.x * 100)}%, y=${Math.round(ann.crop.y * 100)}%, w=${Math.round(ann.crop.w * 100)}%, h=${Math.round(ann.crop.h * 100)}%`;
+          const pct = `x=${Math.round((ann.crop?.x ?? 0) * 100)}%, y=${Math.round((ann.crop?.y ?? 0) * 100)}%, w=${Math.round((ann.crop?.w ?? 0) * 100)}%, h=${Math.round((ann.crop?.h ?? 0) * 100)}%`;
           const cropRef = ann.crop_image ? ` · crop image: \`docs/captures/${ann.crop_image}\`` : '';
           const worldRef = ann.world_pos ? ` · world \`(${ann.world_pos.x}, ${ann.world_pos.y})\`` : '';
           const entityRef = ann.nearby_entities?.length
@@ -869,7 +856,7 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
           const prevAnnFix = ann.previous_agent_fixes?.[ann.previous_agent_fixes.length - 1];
           const prevAnnRef = prevAnnFix?.summary ? ` · previous agent attempt: ${prevAnnFix.summary}` : '';
           lines.push(
-            `  - **Crop ${ann.label}** [${ann.category}]${tagRef}: ${ann.note.trim() || '(no comment)'} — region \`${pct}\`${cropRef}${worldRef}${entityRef}${prevAnnRef}`
+            `  - **Crop ${ann.label}** [${ann.category}]${tagRef}: ${ann.note?.trim() || '(no comment)'} — region \`${pct}\`${cropRef}${worldRef}${entityRef}${prevAnnRef}`
           );
         }
       }
@@ -885,13 +872,13 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       );
       for (const n of openGeneralNotes) {
         const scopeLabel = n.scope === 'level' && n.level_id ? ` · ${n.level_id}` : '';
-        lines.push(`- \`${n.id}\` [**${n.category}${scopeLabel}**]: ${n.note.trim()}`);
+        lines.push(`- \`${n.id}\` [**${n.category}${scopeLabel}**]: ${(n.note || '').trim()}`);
         const prevFix = n.previous_agent_fixes?.[n.previous_agent_fixes.length - 1];
         if (prevFix?.summary) {
           lines.push(`  - Previous agent attempt: ${prevFix.summary}`);
         }
         for (const rep of n.replies || []) {
-          if (rep.text?.trim()) {
+          if (rep?.text?.trim()) {
             lines.push(`  - Follow-up (${rep.author}): ${rep.text.trim()}`);
           }
         }
@@ -902,7 +889,7 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       lines.push('');
     }
 
-    if (ledger.tool_feedback.trim()) {
+    if (ledger.tool_feedback?.trim()) {
       lines.push('### Review Tool Feedback');
       lines.push(ledger.tool_feedback.trim());
       lines.push('');
@@ -1051,18 +1038,24 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
   );
 
   const dismissInboxItem = useCallback(async (item: InboxItem) => {
-    const resp = await fetch('/api/ledger/dismiss', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        section: item.section,
-        key: item.section === 'capture_annotation' ? item.captureRel || item.key : item.key,
-        ...(item.section === 'capture_annotation' && item.annotation ? { annotationId: item.annotation.id } : {}),
-        ...(item.customTabId ? { customTabId: item.customTabId } : {}),
-      }),
-    });
-    if (resp.ok) {
+    try {
+      const resp = await fetch('/api/ledger/dismiss', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          section: item.section,
+          key: item.section === 'capture_annotation' ? item.captureRel || item.key : item.key,
+          ...(item.section === 'capture_annotation' && item.annotation ? { annotationId: item.annotation.id } : {}),
+          ...(item.customTabId ? { customTabId: item.customTabId } : {}),
+        }),
+      });
+      if (!resp.ok) {
+        const text = await resp.text().catch(() => resp.statusText);
+        if (mountedRef.current) setError(text || `Dismiss failed (${resp.status})`);
+        return;
+      }
       const data = (await resp.json()) as { ledger: ReviewLedger };
+      if (!mountedRef.current) return;
       setLedger(data.ledger);
       if (item.section === 'assets') {
         setItems((prev) =>
@@ -1071,6 +1064,8 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
           )
         );
       }
+    } catch (err) {
+      if (mountedRef.current) setError(err instanceof Error ? err.message : String(err));
     }
   }, []);
 
@@ -1201,7 +1196,7 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       captures: inbox.byTab.captures?.total ?? 0,
       performance: inbox.byTab.performance?.total ?? 0,
     }),
-    [inbox.byTab]
+    [inbox.byTab, inbox.counts.total]
   );
 
   return useMemo(

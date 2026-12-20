@@ -20,10 +20,17 @@ export function parseValidPort(raw: unknown, fallback: number, label = 'port'): 
  * metacharacter injection (`&`, `|`, `>`, `<`, `^`, `%`, `!`, `;`).
  */
 function quoteForWindowsCmd(arg: string): string {
-  // Escape cmd metacharacters inside double quotes; double any embedded quotes and escape %.
-  const escaped = arg.replace(/"/g, '""').replace(/%/g, '%%');
+  // Reject CR/LF/NUL which can terminate commands even inside double quotes in cmd.exe.
+  if (/[\r\n\0]/.test(arg)) {
+    throw new Error('Invalid control character in command argument');
+  }
+  // Escape trailing backslashes before quotes for MSVC CRT argv parsing and double embedded quotes.
+  const escaped = arg
+    .replace(/(\\*)"/g, '$1$1""')
+    .replace(/%/g, '%%');
   if (escaped === '' || /[\s&|<>^()!;,="]/.test(escaped)) {
-    return `"${escaped}"`;
+    const withTrailing = escaped.replace(/(\\+)$/, '$1$1');
+    return `"${withTrailing}"`;
   }
   return escaped;
 }
@@ -38,6 +45,9 @@ export function spawnCommand(
   args: string[],
   options: SpawnOptions = {}
 ): ChildProcess {
+  if (/[\r\n\0]/.test(cmd) || args.some((a) => /[\r\n\0]/.test(a))) {
+    throw new Error('Invalid control character in command or arguments');
+  }
   const isWin = process.platform === 'win32';
   const baseLower = cmd.toLowerCase().replace(/\.(cmd|bat|exe)$/, '');
   const needsCmdShim = isWin && WIN_CMD_SHIMS.has(baseLower);
@@ -45,7 +55,8 @@ export function spawnCommand(
   if (needsCmdShim) {
     const comspec = process.env.ComSpec || 'cmd.exe';
     const cmdLine = [cmd, ...args].map(quoteForWindowsCmd).join(' ');
-    return spawn(comspec, ['/d', '/s', '/c', cmdLine], {
+    // Wrap the whole command line in outer quotes so `cmd.exe /s /c` only strips the outer pair.
+    return spawn(comspec, ['/d', '/s', '/c', `"${cmdLine}"`], {
       ...options,
       shell: false,
       windowsVerbatimArguments: true,

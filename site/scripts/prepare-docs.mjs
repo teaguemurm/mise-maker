@@ -110,7 +110,14 @@ function rewriteMarkdownLinks(markdown, sourceAbsPath) {
         continue;
       }
 
-      const resolvedAbs = path.resolve(path.dirname(sourceAbsPath), decodeURIComponent(pathPart));
+      let decodedPath;
+      try {
+        decodedPath = decodeURIComponent(pathPart);
+      } catch {
+        out += full;
+        continue;
+      }
+      const resolvedAbs = path.resolve(path.dirname(sourceAbsPath), decodedPath);
       const relFromRepo = toPosix(path.relative(REPO_ROOT, resolvedAbs));
 
       // 1. Images under docs/images/ -> VitePress public /images/
@@ -220,7 +227,17 @@ export function prepareDocs() {
   walkAndCopy(DOCS_SRC);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+const isMain = (() => {
+  if (!process.argv[1]) return false;
+  try {
+    const a = fs.realpathSync(path.resolve(process.argv[1]));
+    const b = fs.realpathSync(fileURLToPath(import.meta.url));
+    return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+  } catch {
+    return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  }
+})();
+if (isMain) {
   prepareDocs();
   console.log('[mise-maker-site] Prepared handbook docs in site/.generated-docs');
 }

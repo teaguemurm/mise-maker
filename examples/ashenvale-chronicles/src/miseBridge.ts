@@ -39,7 +39,25 @@ export interface PerfSample {
   scene: string;
 }
 
-const API = 'http://127.0.0.1:4174';
+function resolveMiseApiUrl(): string {
+  try {
+    const param = new URLSearchParams(window.location.search).get('miseApi');
+    if (param) {
+      const parsed = new URL(param);
+      if (
+        (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+        (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '[::1]')
+      ) {
+        return param.replace(/\/+$/, '');
+      }
+    }
+  } catch {
+    // fallback to default
+  }
+  return 'http://127.0.0.1:4174';
+}
+
+const API = resolveMiseApiUrl();
 
 export function attachMiseBridge(opts: {
   project: string;
@@ -50,6 +68,7 @@ export function attachMiseBridge(opts: {
   getLiveState?: () => Record<string, unknown>;
   getPerfSample?: () => PerfSample;
   onSceneEvent?: (ev: MiseSceneEvent) => void;
+  onPauseToggle?: (paused: boolean) => void;
 }) {
   let captureCfg = { silentHotkey: 'Backslash', pauseHotkey: 'F10', includeUi: true };
   let helperPromise: Promise<MiseBrowserBridgeModule | null> | null = null;
@@ -126,6 +145,7 @@ export function attachMiseBridge(opts: {
       void sendCapture(false, 'hotkey');
     } else if (e.code === captureCfg.pauseHotkey) {
       e.preventDefault();
+      opts.onPauseToggle?.(true);
       void sendCapture(true, 'hotkey');
     }
   };
@@ -181,32 +201,40 @@ export function attachMiseBridge(opts: {
     }
   };
 
-  const es = typeof EventSource !== 'undefined' ? new EventSource(`${API}/api/scene/events`) : null;
-  if (es) {
-    es.onopen = () => {
-      pushState();
-      syncCaptureConfig();
-    };
-    es.onmessage = (raw) => {
-      try {
-        const msg = JSON.parse(raw.data) as MiseSceneEvent;
-        if (msg.type === 'capture_config' && msg.capture) {
-          if (typeof msg.capture.silentHotkey === 'string') captureCfg.silentHotkey = msg.capture.silentHotkey;
-          if (typeof msg.capture.pauseHotkey === 'string') captureCfg.pauseHotkey = msg.capture.pauseHotkey;
-          if (typeof msg.capture.includeUi === 'boolean') captureCfg.includeUi = msg.capture.includeUi;
-        }
-        if (msg.type === 'live_command' && msg.method === 'mise/snap_capture') {
-          void sendCapture(Boolean(msg.params?.pause), 'studio', {
-            namePrefix: typeof msg.params?.namePrefix === 'string' ? msg.params.namePrefix : undefined,
-            includeUi: typeof msg.params?.includeUi === 'boolean' ? msg.params.includeUi : undefined,
-          });
-        }
-        opts.onSceneEvent?.(msg);
-      } catch {}
-    };
+  let es: EventSource | null = null;
+  if (typeof EventSource !== 'undefined') {
+    try {
+      es = new EventSource(`${API}/api/scene/events`);
+      es.onopen = () => {
+        pushState();
+        syncCaptureConfig();
+      };
+      es.onerror = () => {
+        // EventSource automatically retries; suppress unhandled noise when sidecar is offline
+      };
+      es.onmessage = (raw) => {
+        try {
+          const msg = JSON.parse(raw.data) as MiseSceneEvent;
+          if (msg.type === 'capture_config' && msg.capture) {
+            if (typeof msg.capture.silentHotkey === 'string') captureCfg.silentHotkey = msg.capture.silentHotkey;
+            if (typeof msg.capture.pauseHotkey === 'string') captureCfg.pauseHotkey = msg.capture.pauseHotkey;
+            if (typeof msg.capture.includeUi === 'boolean') captureCfg.includeUi = msg.capture.includeUi;
+          }
+          if (msg.type === 'live_command' && msg.method === 'mise/snap_capture') {
+            void sendCapture(Boolean(msg.params?.pause), 'studio', {
+              namePrefix: typeof msg.params?.namePrefix === 'string' ? msg.params.namePrefix : undefined,
+              includeUi: typeof msg.params?.includeUi === 'boolean' ? msg.params.includeUi : undefined,
+            });
+          }
+          opts.onSceneEvent?.(msg);
+        } catch {}
+      };
+    } catch {
+      es = null;
+    }
   }
 
-  const hb = opts.getLiveState ? window.setInterval(pushState, 500) : null;
+  const hb = opts.getLiveState ? window.setInterval(pushState, 4000) : null;
   const perfTimer = opts.getPerfSample ? window.setInterval(samplePerf, 250) : null;
   pushState();
 

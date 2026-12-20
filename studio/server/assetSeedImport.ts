@@ -346,17 +346,74 @@ function extractZipBufferPureNode(
   };
 }
 
-function assertSafeArchiveMemberList(memberLines: string[]): void {
-  for (const rawLine of memberLines) {
-    const clean = rawLine.trim().replace(/\\/g, '/');
-    if (!clean) continue;
-    if (clean.startsWith('/') || /^[a-zA-Z]:/.test(clean)) {
-      throw Object.assign(new Error(`Unsafe absolute path in archive: ${clean}`), { statusCode: 400 });
+function assertSafeArchiveMemberName(rawName: string): void {
+  const clean = rawName.trim().replace(/\\/g, '/');
+  if (!clean) return;
+  if (clean.startsWith('/') || /^[a-zA-Z]:/.test(clean)) {
+    throw Object.assign(new Error(`Unsafe absolute path in archive: ${clean}`), { statusCode: 400 });
+  }
+  const segs = clean.split('/').filter(Boolean);
+  if (segs.some((s) => s === '..')) {
+    throw Object.assign(new Error(`Path traversal denied in archive: ${clean}`), { statusCode: 400 });
+  }
+}
+
+function assertSafeTarVerboseListing(lines: string[]): void {
+  let totalBytes = 0;
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    // POSIX/BSD/GNU `tar -tvf` lines start with permission bits (e.g., `lrwxr-xr-x`, `-rw-r--r--`, `drwxr-xr-x`).
+    const mode = line.split(/\s+/)[0] || '';
+    if (mode.startsWith('l') || mode.startsWith('h') || line.includes(' -> ') || line.includes(' link to ')) {
+      throw Object.assign(new Error(`Symlink or hardlink entry denied in archive: ${line.slice(0, 160)}`), {
+        statusCode: 400,
+      });
     }
-    const segs = clean.split('/').filter(Boolean);
-    if (segs.some((s) => s === '..')) {
-      throw Object.assign(new Error(`Path traversal denied in archive: ${clean}`), { statusCode: 400 });
+    const sizeMatch = line.match(/^\S+\s+\S+\s+\S+\s+\S+\s+(\d+)\s+/);
+    const sizeMatchAlt = sizeMatch || line.match(/^\S+\s+\S+\s+(\d+)\s+\d{4}-\d{2}-\d{2}/);
+    if (sizeMatchAlt?.[1]) {
+      const sz = Number(sizeMatchAlt[1]);
+      if (Number.isFinite(sz) && sz > 0) {
+        totalBytes += sz;
+        if (totalBytes > MAX_COPY_TOTAL_BYTES) {
+          throw Object.assign(new Error(`Archive exceeds maximum allowed uncompressed size (${MAX_COPY_TOTAL_BYTES} bytes).`), {
+            statusCode: 413,
+          });
+        }
+      }
     }
+    // Extract trailing member name (after date/time fields) when possible, falling back to checking the line tail.
+    const parts = line.split(/\s+/);
+    const memberGuess = parts.slice(8).join(' ') || parts[parts.length - 1] || '';
+    assertSafeArchiveMemberName(memberGuess);
+  }
+}
+
+function assertSafeUnzipVerboseListing(lines: string[]): void {
+  let totalBytes = 0;
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('Archive:') || line.startsWith('Zip file size:') || /^\d+ files?,/.test(line)) {
+      continue;
+    }
+    // `unzip -Zl` format: `<mode> <ver> <os> <uncompressed> <flags> <compressed> <method> <date> <time> <name>`
+    const m = line.match(/^([a-zA-Z?.-]+)\s+\S+\s+\S+\s+(\d+)\s+\S+\s+\d+\s+\S+\s+\S+\s+\S+\s+(.+)$/);
+    if (!m) continue;
+    const [, mode, sizeStr, name] = m;
+    if (mode.startsWith('l')) {
+      throw Object.assign(new Error(`Symlink entry denied in archive: ${name}`), { statusCode: 400 });
+    }
+    const sz = Number(sizeStr);
+    if (Number.isFinite(sz) && sz > 0) {
+      totalBytes += sz;
+      if (totalBytes > MAX_COPY_TOTAL_BYTES) {
+        throw Object.assign(new Error(`Archive exceeds maximum allowed uncompressed size (${MAX_COPY_TOTAL_BYTES} bytes).`), {
+          statusCode: 413,
+        });
+      }
+    }
+    assertSafeArchiveMemberName(name);
   }
 }
 
@@ -366,27 +423,44 @@ function extractZipViaTempOsFallback(
   assetsDirRel: string,
   sourceLabel: string
 ): ImportedStarterAssetsSummary {
-  // Pre-validate every archive member path before extracting to prevent ZipSlip or symlink escapes.
+  // Pre-validate archive member paths, symlinks, and uncompressed size before extracting.
   let listed = false;
+  const maxBuffer = 16 * 1024 * 1024;
   try {
-    const out = execFileSync('tar', ['-tf', zipFilePath], {
+    const out = execFileSync('tar', ['-tvf', zipFilePath], {
       stdio: ['ignore', 'pipe', 'pipe'],
       encoding: 'utf-8',
       timeout: 15_000,
+      maxBuffer,
     });
-    assertSafeArchiveMemberList(out.split(/\r?\n/));
+    assertSafeTarVerboseListing(out.split(/\r?\n/));
+    const names = execFileSync('tar', ['-tf', zipFilePath], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      encoding: 'utf-8',
+      timeout: 15_000,
+      maxBuffer,
+    });
+    for (const line of names.split(/\r?\n/)) assertSafeArchiveMemberName(line);
     listed = true;
   } catch (err) {
     if ((err as { statusCode?: number })?.statusCode) throw err;
   }
   if (!listed) {
     try {
-      const out = execFileSync('unzip', ['-Z1', zipFilePath], {
+      const out = execFileSync('unzip', ['-Zl', zipFilePath], {
         stdio: ['ignore', 'pipe', 'pipe'],
         encoding: 'utf-8',
         timeout: 15_000,
+        maxBuffer,
       });
-      assertSafeArchiveMemberList(out.split(/\r?\n/));
+      assertSafeUnzipVerboseListing(out.split(/\r?\n/));
+      const names = execFileSync('unzip', ['-Z1', zipFilePath], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        encoding: 'utf-8',
+        timeout: 15_000,
+        maxBuffer,
+      });
+      for (const line of names.split(/\r?\n/)) assertSafeArchiveMemberName(line);
       listed = true;
     } catch (err) {
       if ((err as { statusCode?: number })?.statusCode) throw err;
@@ -439,6 +513,15 @@ function extractZipFromBufferOrPath(
   destAssetsRoot: string,
   assetsDirRel: string
 ): ImportedStarterAssetsSummary {
+  if (opts.zipPath && !opts.zipBuffer) {
+    const st = fs.statSync(opts.zipPath);
+    if (st.size > MAX_COPY_TOTAL_BYTES) {
+      throw Object.assign(
+        new Error(`Archive "${opts.sourceLabel}" exceeds maximum allowed size (${MAX_COPY_TOTAL_BYTES} bytes).`),
+        { statusCode: 413 }
+      );
+    }
+  }
   const buf = opts.zipBuffer ?? fs.readFileSync(opts.zipPath!);
   try {
     return extractZipBufferPureNode(buf, destAssetsRoot, assetsDirRel, opts.sourceLabel);
@@ -447,12 +530,13 @@ function extractZipFromBufferOrPath(
       if (opts.zipPath) {
         return extractZipViaTempOsFallback(opts.zipPath, destAssetsRoot, assetsDirRel, opts.sourceLabel);
       }
-      const tmpZip = path.join(os.tmpdir(), `mise-upload-${Date.now().toString(36)}.zip`);
+      const tmpZipDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-upload-'));
+      const tmpZip = path.join(tmpZipDir, 'upload.zip');
       try {
         fs.writeFileSync(tmpZip, buf);
         return extractZipViaTempOsFallback(tmpZip, destAssetsRoot, assetsDirRel, opts.sourceLabel);
       } finally {
-        fs.rmSync(tmpZip, { force: true });
+        fs.rmSync(tmpZipDir, { recursive: true, force: true });
       }
     }
     throw err;

@@ -7,6 +7,20 @@ const LOOPBACK_ORIGIN_RE = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::(\d{
 const LOOPBACK_URL_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 const SAFE_HTTP_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
+export const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export function hasOwn(obj: object, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+export function assertSafeObjectKey(key: unknown, label = 'key'): string {
+  const clean = typeof key === 'string' ? key.trim() : '';
+  if (!clean || clean.includes('\0') || FORBIDDEN_OBJECT_KEYS.has(clean)) {
+    throw Object.assign(new Error(`Invalid ${label}`), { statusCode: 400 });
+  }
+  return clean;
+}
+
 export const ALLOWED_LIVE_RPC_PREFIXES = ['mise/', 'bevy/query', 'bevy/get', 'bevy/list'] as const;
 
 export function isAllowedLiveRpcMethod(method: string): boolean {
@@ -63,13 +77,17 @@ export function validateLoopbackRequest(
       ? req.headers['sec-fetch-site'].trim().toLowerCase()
       : '';
   const method = (req.method || 'GET').toUpperCase();
-  const pathname = (req.url || '/').split('?')[0];
-  const isSensitiveGet =
-    pathname === '/mcp' ||
-    pathname === '/api/config' ||
-    pathname.startsWith('/api/custom-tabs') ||
-    pathname.startsWith('/api/ledger') ||
-    pathname.startsWith('/api/data');
+  let pathname = '/';
+  try {
+    pathname = new URL(req.url || '/', 'http://127.0.0.1').pathname;
+  } catch {
+    return {
+      ok: false,
+      statusCode: 400,
+      error: 'Invalid request URL',
+    };
+  }
+  const isSensitiveGet = pathname === '/mcp' || pathname.startsWith('/api/');
   if (secFetchSite === 'cross-site' && (!SAFE_HTTP_METHODS.has(method) || isSensitiveGet)) {
     return {
       ok: false,

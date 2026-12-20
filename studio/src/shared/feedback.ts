@@ -78,7 +78,7 @@ export const FEEDBACK_CONFIG = {
 } as const;
 
 const MAX_GOOGLE_FORM_URL_LENGTH = 3500;
-const MAX_GITHUB_URL_LENGTH = 6000;
+export const MAX_GITHUB_URL_LENGTH = 6000;
 
 export function isGoogleFormConfigured(
   config: { googleFormUrl: string; googleFormEntries: FeedbackFormEntries } = FEEDBACK_CONFIG
@@ -104,9 +104,11 @@ export function redactStackTrace(raw: string, maxLines = 10): string {
     // macOS / Linux home directories
     .replace(/\/(?:Users|home)\/[^/\s:)"']+\/(?:[^\s:)"']*\/)?/g, '<local>/')
     .replace(/\/(?:Users|home)\/[^/\s:)"']+/g, '<local>')
-    // Windows home directories
+    // Windows home directories (backslash and forward-slash forms)
     .replace(/[A-Za-z]:\\Users\\[^\\\s:)"']+(?:\\[^\s:)"']*)*\\([^\\\s:)"']+)/gi, '<local>/$1')
     .replace(/[A-Za-z]:\\Users\\[^\\\s:)"']+/gi, '<local>')
+    .replace(/[A-Za-z]:\/Users\/[^/\s:)"']+(?:\/[^\s:)"']*)*\/([^/\s:)"']+)/gi, '<local>/$1')
+    .replace(/[A-Za-z]:\/Users\/[^/\s:)"']+/gi, '<local>')
     // Common Linux temp/workspace paths containing user-like folders
     .replace(/\/private\/var\/folders\/[^\s:)"']+/g, '<tmp>');
 
@@ -300,25 +302,51 @@ export function buildGitHubIssueUrl(
 
   let url = `${base}?${params.toString()}`;
   let truncated = false;
-  if (url.length > MAX_GITHUB_URL_LENGTH && !isFeature && params.has('logs')) {
+  if (url.length > MAX_GITHUB_URL_LENGTH) {
     truncated = true;
-    const logs = payload.diagnostics?.trim() || '';
     const notice = '\n… [truncated — paste from Copy diagnostics]';
-    let lo = 0;
-    let hi = logs.length;
-    let best = url;
-    while (lo <= hi) {
-      const mid = Math.floor((lo + hi) / 2);
-      params.set('logs', logs.slice(0, mid).trimEnd() + notice);
-      const candidate = `${base}?${params.toString()}`;
-      if (candidate.length <= MAX_GITHUB_URL_LENGTH) {
-        best = candidate;
-        lo = mid + 1;
-      } else {
-        hi = mid - 1;
+    if (!isFeature && params.has('logs')) {
+      const logs = payload.diagnostics?.trim() || '';
+      const strippedNotice = '… [truncated — paste from Copy diagnostics]';
+      params.set('logs', strippedNotice);
+      let best = `${base}?${params.toString()}`;
+      let lo = 0;
+      let hi = logs.length;
+      while (lo <= hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        params.set('logs', logs.slice(0, mid).trimEnd() + notice);
+        const candidate = `${base}?${params.toString()}`;
+        if (candidate.length <= MAX_GITHUB_URL_LENGTH) {
+          best = candidate;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
       }
+      url = best;
     }
-    url = best;
+    // If still oversized (including Feature requests), binary-trim problem/description as well.
+    const bodyKey = isFeature ? 'problem' : 'description';
+    if (url.length > MAX_GITHUB_URL_LENGTH && params.has(bodyKey)) {
+      const fullBody = params.get(bodyKey) || '';
+      const shortNotice = '\n… [truncated]';
+      params.set(bodyKey, shortNotice.trim());
+      let best = `${base}?${params.toString()}`;
+      let lo = 0;
+      let hi = fullBody.length;
+      while (lo <= hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        params.set(bodyKey, fullBody.slice(0, mid).trimEnd() + shortNotice);
+        const candidate = `${base}?${params.toString()}`;
+        if (candidate.length <= MAX_GITHUB_URL_LENGTH) {
+          best = candidate;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+      url = best;
+    }
   }
 
   return { url, truncated };

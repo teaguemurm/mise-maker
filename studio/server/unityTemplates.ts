@@ -1,7 +1,7 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import { writeFileAtomic } from './atomicFs.ts';
 import type { ResolvedStudioContext } from './config.ts';
+import { resolveContainedPath } from './security.ts';
 
 function escapeCSharpString(raw: string): string {
   return raw.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -242,33 +242,54 @@ namespace MiseMaker
                 + $"\\"player\\":{{\\"x\\":{Fmt(pp.x)},\\"y\\":{Fmt(pp.z)},\\"elevation\\":{Fmt(pp.y)}}}"
                 + "}";
 
-            using var req = new UnityWebRequest($"{sidecarUrl}/api/game/live-state", "POST");
+            using var req = new UnityWebRequest($"{(sidecarUrl ?? string.Empty).TrimEnd('/')}/api/game/live-state", "POST");
             req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(json));
             req.downloadHandler = new DownloadHandlerBuffer();
             req.SetRequestHeader("Content-Type", "application/json");
             req.timeout = 3;
             yield return req.SendWebRequest();
 
-            if (req.result == UnityWebRequest.Result.Success && !_capturing)
+            try
             {
-                string resp = req.downloadHandler.text ?? string.Empty;
-                int capIdx = resp.IndexOf("\\"capture\\":", StringComparison.Ordinal);
-                if (capIdx >= 0)
+                if (req.result == UnityWebRequest.Result.Success)
                 {
-                    int snapIdx = resp.IndexOf("\\"snapshot\\":", capIdx, StringComparison.Ordinal);
-                    string capSlice = snapIdx > capIdx ? resp.Substring(capIdx, snapIdx - capIdx) : resp.Substring(capIdx);
-                    if (capSlice.Contains("\\"includeUi\\":false")) includeUi = false;
-                    else if (capSlice.Contains("\\"includeUi\\":true")) includeUi = true;
-                }
-                if (resp.Contains("mise/snap_capture"))
-                {
-                    bool shouldPause = resp.Contains("\\"pause\\":true");
-                    bool shouldIncludeUi = !resp.Contains("\\"includeUi\\":false");
-                    StartCoroutine(CaptureAndUpload(pause: shouldPause, prefix: "studio", captureUiOverride: shouldIncludeUi));
+                    string resp = req.downloadHandler.text ?? string.Empty;
+                    int capIdx = resp.IndexOf("\\"capture\\":", StringComparison.Ordinal);
+                    if (capIdx >= 0)
+                    {
+                        int snapIdx = resp.IndexOf("\\"snapshot\\":", capIdx, StringComparison.Ordinal);
+                        string capSlice = snapIdx > capIdx ? resp.Substring(capIdx, snapIdx - capIdx) : resp.Substring(capIdx);
+                        if (capSlice.Contains("\\"includeUi\\":false")) includeUi = false;
+                        else if (capSlice.Contains("\\"includeUi\\":true")) includeUi = true;
+                    }
+                    int cmdIdx = resp.IndexOf("\\"commands\\":[", StringComparison.Ordinal);
+                    string cmdSlice = cmdIdx >= 0 ? resp.Substring(cmdIdx) : string.Empty;
+                    if (cmdSlice.Contains("mise/snap_capture"))
+                    {
+                        bool shouldPause = cmdSlice.Contains("\\"pause\\":true");
+                        bool shouldIncludeUi = !cmdSlice.Contains("\\"includeUi\\":false");
+                        if (!_capturing)
+                        {
+                            StartCoroutine(CaptureAndUpload(pause: shouldPause, prefix: "studio", captureUiOverride: shouldIncludeUi));
+                        }
+                        else
+                        {
+                            _pendingSnapPause = shouldPause;
+                            _pendingSnapIncludeUi = shouldIncludeUi;
+                            _hasPendingSnap = true;
+                        }
+                    }
                 }
             }
-            _heartbeatInFlight = false;
+            finally
+            {
+                _heartbeatInFlight = false;
+            }
         }
+
+        private bool _hasPendingSnap;
+        private bool _pendingSnapPause;
+        private bool _pendingSnapIncludeUi = true;
 
         private IEnumerator CaptureAndUpload(bool pause, string prefix, bool? captureUiOverride = null)
         {
@@ -393,7 +414,7 @@ namespace MiseMaker
                 + $"\\"extra\\":{{\\"fps\\":{Fmt(fps, "F0")},\\"time_scale\\":{Fmt(timeScale)},\\"include_ui\\":{(captureUi ? "true" : "false")}}}"
                 + "}";
 
-            using var req = new UnityWebRequest($"{sidecarUrl}/api/captures/ingest-media", "POST");
+            using var req = new UnityWebRequest($"{(sidecarUrl ?? string.Empty).TrimEnd('/')}/api/captures/ingest-media", "POST");
             req.uploadHandler = new UploadHandlerRaw(pngBytes);
             req.downloadHandler = new DownloadHandlerBuffer();
             req.SetRequestHeader("Content-Type", "image/png");
@@ -403,16 +424,27 @@ namespace MiseMaker
             req.timeout = 8;
             yield return req.SendWebRequest();
 
-            _capturing = false;
-            if (req.result != UnityWebRequest.Result.Success)
+            try
             {
-                Debug.LogWarning($"[MiseBridge] Capture upload failed ({req.responseCode}): {req.error} {req.downloadHandler?.text}");
-                ShowCaptureToast("Capture failed", req.error ?? "Mise Maker offline", isError: true, durationSec: 3.2f);
+                if (req.result != UnityWebRequest.Result.Success)
+                {
+                    Debug.LogWarning($"[MiseBridge] Capture upload failed ({req.responseCode}): {req.error} {req.downloadHandler?.text}");
+                    ShowCaptureToast("Capture failed", req.error ?? "Mise Maker offline", isError: true, durationSec: 3.2f);
+                }
+                else
+                {
+                    Debug.Log($"[MiseBridge] Captured {namePrefix} ({pngBytes.Length / 1024} KB) -> Mise Maker");
+                    ShowCaptureToast(pause ? "Paused & captured" : "Capture saved", $"{SanitizeFileStem(namePrefix)}.png -> Mise Maker");
+                }
             }
-            else
+            finally
             {
-                Debug.Log($"[MiseBridge] Captured {namePrefix} ({pngBytes.Length / 1024} KB) -> Mise Maker");
-                ShowCaptureToast(pause ? "Paused & captured" : "Capture saved", $"{SanitizeFileStem(namePrefix)}.png -> Mise Maker");
+                _capturing = false;
+                if (_hasPendingSnap)
+                {
+                    _hasPendingSnap = false;
+                    StartCoroutine(CaptureAndUpload(pause: _pendingSnapPause, prefix: "studio", captureUiOverride: _pendingSnapIncludeUi));
+                }
             }
         }
 
@@ -1812,7 +1844,11 @@ export function scaffoldUnityScripts(
   const overwrite = Boolean(opts.overwrite);
 
   const writeScript = (rel: string, content: string) => {
-    const abs = path.join(gameDir, rel);
+    const abs = resolveContainedPath(gameDir, rel, {
+      label: `Unity scaffold script (${rel})`,
+      allowRoot: false,
+      rejectSymlinkLeaf: true,
+    });
     if (fs.existsSync(abs) && !overwrite) {
       skipped.push(rel);
       return;

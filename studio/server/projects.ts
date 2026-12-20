@@ -75,7 +75,7 @@ function resolveUserPath(raw: string): string {
   ) {
     cleaned = cleaned.slice(1, -1).trim();
   }
-  return path.resolve(cleaned.replace(/^~(?=\/|$)/, os.homedir()));
+  return path.resolve(cleaned.replace(/^~(?=[/\\]|$)/, os.homedir()));
 }
 
 function resolveExistingDirectoryHint(raw?: string): string | null {
@@ -1462,9 +1462,9 @@ function scaffoldMinimalWebStarter(
       typecheck: 'tsc --noEmit',
       mise: 'node .mise-maker/launch.mjs',
     },
-    dependencies: isThree ? { three: '^0.174.0' } : { phaser: '^3.88.2' },
+    dependencies: isThree ? { three: '^0.187.0' } : { phaser: '^3.88.2' },
     devDependencies: {
-      ...(isThree ? { '@types/three': '^0.174.0' } : {}),
+      ...(isThree ? { '@types/three': '^0.187.0' } : {}),
       typescript: '^5.8.2',
       vite: '^6.2.0',
     },
@@ -1502,10 +1502,16 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const MIME: Record<string, string> = {
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
   '.glb': 'model/gltf-binary',
   '.gltf': 'model/gltf+json',
   '.ogg': 'audio/ogg',
   '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
 };
 
 function serveStudioDirsPlugin(): Plugin {
@@ -1513,14 +1519,34 @@ function serveStudioDirsPlugin(): Plugin {
     name: 'mise-maker-static-dirs',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        const pathname = (req.url || '/').split('?')[0];
-        if (!pathname.startsWith('/assets/') && !pathname.startsWith('/data/')) return next();
-        const full = path.resolve(ROOT, pathname.replace(/^\\/+/, ''));
-        if (!full.startsWith(ROOT + path.sep) || !fs.existsSync(full) || !fs.statSync(full).isFile()) return next();
+        const rawPath = (req.url || '/').split('?')[0];
+        let pathname: string;
+        try {
+          pathname = decodeURIComponent(rawPath);
+        } catch {
+          return next();
+        }
+        const subRoot = pathname.startsWith('/assets/')
+          ? path.join(ROOT, 'assets')
+          : pathname.startsWith('/data/')
+            ? path.join(ROOT, 'data')
+            : null;
+        if (!subRoot) return next();
+        const candidate = path.resolve(ROOT, pathname.replace(/^\\/+/, ''));
+        if (!fs.existsSync(candidate) || !fs.existsSync(subRoot)) return next();
+        let realRoot: string;
+        let realFile: string;
+        try {
+          realRoot = fs.realpathSync(subRoot);
+          realFile = fs.realpathSync(candidate);
+        } catch {
+          return next();
+        }
+        if (!realFile.startsWith(realRoot + path.sep) || !fs.statSync(realFile).isFile()) return next();
         res.statusCode = 200;
-        res.setHeader('Content-Type', MIME[path.extname(full).toLowerCase()] || 'application/octet-stream');
+        res.setHeader('Content-Type', MIME[path.extname(realFile).toLowerCase()] || 'application/octet-stream');
         res.setHeader('Cache-Control', 'no-store');
-        fs.createReadStream(full).pipe(res);
+        fs.createReadStream(realFile).pipe(res);
       });
     },
   };
@@ -1692,7 +1718,7 @@ export function attachMiseBridge(opts: {
     void fetch(\`\${API}/api/game/live-state\`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ engine: opts.engine, ...opts.getLiveState() }),
+      body: JSON.stringify({ project: opts.project, engine: opts.engine, ...opts.getLiveState() }),
     }).catch(() => {});
   };
   const es = typeof EventSource !== 'undefined' ? new EventSource(\`\${API}/api/scene/events\`) : null;

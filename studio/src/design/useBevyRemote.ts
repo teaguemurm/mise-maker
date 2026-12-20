@@ -234,7 +234,9 @@ export function useBevyRemote(pollIntervalMs = 1500): BevyRemoteApi {
 
   const clearTelemetry = useCallback(async () => {
     await callRpc('mise/clear_telemetry');
-    setTelemetry({ breadcrumbs: [], events: [], room_dwell_secs: {} });
+    if (mountedRef.current) {
+      setTelemetry({ breadcrumbs: [], events: [], room_dwell_secs: {} });
+    }
   }, [callRpc]);
 
   const captureView = useCallback(

@@ -41,7 +41,7 @@ function reportStdioActivity(event: {
       typeof event.toolArgs?.gameDir === 'string' && event.toolArgs.gameDir.trim()
         ? event.toolArgs.gameDir.trim()
         : null;
-    const effectiveGameDir = argGameDir || gameDir;
+    const effectiveGameDir = argGameDir || backend.getCurrentGameDir() || gameDir;
     const payload = JSON.stringify({
       ...(event.client ? { client: event.client } : {}),
       ...(effectiveGameDir ? { gameDir: effectiveGameDir } : {}),
@@ -87,6 +87,7 @@ mcpServer.setActivityListener((event) => {
 // notifications/resources/list_changed whenever .mise-maker/tabs/*.tsx changes.
 let sseReq: http.ClientRequest | null = null;
 let reconnectTimer: NodeJS.Timeout | null = null;
+let reconnectDelayMs = 5000;
 let closed = false;
 
 function connectCustomTabEvents(): void {
@@ -103,12 +104,18 @@ function connectCustomTabEvents(): void {
       (res) => {
         if (res.statusCode !== 200) {
           res.resume();
-          scheduleReconnect();
+          // Back off longer when sidecar is in launcher mode (409) or offline.
+          scheduleReconnect(res.statusCode === 409 ? Math.min(reconnectDelayMs * 2, 60_000) : undefined);
           return;
         }
+        reconnectDelayMs = 5000;
         let buf = '';
+        const MAX_SSE_BUF = 256 * 1024;
         res.on('data', (chunk) => {
           buf += String(chunk);
+          if (buf.length > MAX_SSE_BUF) {
+            buf = buf.slice(buf.length - MAX_SSE_BUF);
+          }
           let idx: number;
           while ((idx = buf.indexOf('\n\n')) !== -1) {
             const frame = buf.slice(0, idx);
@@ -118,8 +125,8 @@ function connectCustomTabEvents(): void {
             }
           }
         });
-        res.on('end', scheduleReconnect);
-        res.on('error', scheduleReconnect);
+        res.on('end', () => scheduleReconnect());
+        res.on('error', () => scheduleReconnect());
       }
     );
     sseReq.on('error', () => {
@@ -130,12 +137,17 @@ function connectCustomTabEvents(): void {
   }
 }
 
-function scheduleReconnect(): void {
+function scheduleReconnect(nextDelayMs?: number): void {
   if (closed || reconnectTimer) return;
+  if (typeof nextDelayMs === 'number') {
+    reconnectDelayMs = nextDelayMs;
+  } else {
+    reconnectDelayMs = Math.min(Math.round(reconnectDelayMs * 1.5), 60_000);
+  }
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
     connectCustomTabEvents();
-  }, 5000);
+  }, reconnectDelayMs);
   reconnectTimer.unref?.();
 }
 

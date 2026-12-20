@@ -776,6 +776,8 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
           setImportMsg(`Imported ${importedCount} file${importedCount === 1 ? '' : 's'}`);
           window.setTimeout(() => setImportMsg(null), 2600);
         }
+      } catch (err) {
+        setImportMsg(`Import failed: ${err instanceof Error ? err.message : String(err)}`);
       } finally {
         setImporting(false);
       }
@@ -1386,13 +1388,13 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
             justifyContent: 'center',
             gap: 6,
             pointerEvents: 'none',
-            color: 'var(--accent-text)',
+            color: '#f4c430',
             fontSize: 12.5,
             fontWeight: 600,
           }}
         >
           Drop PNG, GLB, or WAV files
-          <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-secondary)' }}>
+          <span style={{ fontSize: 11, fontWeight: 400, color: '#e6dfd3' }}>
             Imports directly into {config.assetsDir}/
           </span>
         </div>
@@ -2452,13 +2454,13 @@ export const AssetReviewTab: React.FC<StudioTabContext> = ({
             justifyContent: 'center',
             gap: 6,
             pointerEvents: 'none',
-            color: 'var(--accent-text)',
+            color: '#f4c430',
             fontSize: 13,
             fontWeight: 600,
           }}
         >
           <div>Drop file to replace {selected.rel} in place</div>
-          <div style={{ fontSize: 11.5, fontWeight: 400, color: 'var(--text-secondary)' }}>
+          <div style={{ fontSize: 11.5, fontWeight: 400, color: '#e6dfd3' }}>
             Replaces target directly without calling an LLM · Undo backup saved automatically
           </div>
         </div>

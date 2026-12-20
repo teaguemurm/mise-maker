@@ -258,6 +258,10 @@ export function getAtPath(root: unknown, path: JsonPath): unknown {
   let cur = root;
   for (const seg of path) {
     if (cur == null || typeof cur !== 'object') return undefined;
+    if (typeof seg === 'string' && (seg === '__proto__' || seg === 'constructor' || seg === 'prototype')) {
+      return undefined;
+    }
+    if (!Object.prototype.hasOwnProperty.call(cur, seg)) return undefined;
     cur = (cur as Record<string | number, unknown>)[seg];
   }
   return cur;
@@ -272,9 +276,13 @@ export function setAtPath<T>(root: T, path: JsonPath, value: unknown): T {
     return next as unknown as T;
   }
   if (isPlainObj(root)) {
+    const key = String(head);
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+      return root;
+    }
     return {
       ...root,
-      [String(head)]: setAtPath(root[String(head)], rest, value),
+      [key]: setAtPath(Object.prototype.hasOwnProperty.call(root, key) ? root[key] : undefined, rest, value),
     } as T;
   }
   return root;

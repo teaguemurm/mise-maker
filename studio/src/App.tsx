@@ -174,6 +174,19 @@ const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action, params }),
         });
+        if (!resp.ok) {
+          const errBody = await resp.json().catch(() => ({})) as { error?: string; stderr?: string };
+          const fail: CommandResult = {
+            action,
+            ok: false,
+            exitCode: 1,
+            stdout: '',
+            stderr: errBody.stderr || errBody.error || `Action failed (HTTP ${resp.status})`,
+            durationMs: 0,
+          };
+          setLastToast(fail);
+          return fail;
+        }
         const res = (await resp.json()) as CommandResult;
         setLastToast(res);
         if (action === 'rescan' || action === 'promote-seed' || action === 'rebuild-credits') {
@@ -528,6 +541,7 @@ export const App: React.FC = () => {
   }, [syncConfigFromServer, setLauncherOpen]);
 
   const updateCaptureConfig = useCallback(async (patch: Partial<CaptureHotkeyConfig>) => {
+    const targetDir = projectsApi.activeGameDir;
     setConfig((prev) =>
       prev
         ? {
@@ -545,7 +559,7 @@ export const App: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
       });
-      if (resp.ok) {
+      if (resp.ok && projectsApi.activeGameDir === targetDir) {
         const data = (await resp.json()) as { config?: StudioConfig; capture?: CaptureHotkeyConfig };
         if (data.config) setConfig(data.config);
         else if (data.capture) setConfig((prev) => (prev ? { ...prev, capture: data.capture! } : prev));
@@ -553,13 +567,14 @@ export const App: React.FC = () => {
     } catch {
       // keep optimistic update
     }
-  }, []);
+  }, [projectsApi.activeGameDir]);
 
   const updateTabsConfig = useCallback(async (tabs: string[]) => {
+    const targetDir = projectsApi.activeGameDir;
     const previousTabs = configRef.current?.tabs ?? null;
     setConfig((prev) => (prev ? { ...prev, tabs } : prev));
     const rollback = () => {
-      if (previousTabs) {
+      if (previousTabs && projectsApi.activeGameDir === targetDir) {
         setConfig((prev) => (prev ? { ...prev, tabs: previousTabs } : prev));
       }
     };
@@ -580,11 +595,13 @@ export const App: React.FC = () => {
       throw new Error(errText || `HTTP ${resp.status}`);
     }
     const data = (await resp.json()) as { config?: StudioConfig; tabs?: string[] };
+    if (projectsApi.activeGameDir !== targetDir) return;
     if (data.config) setConfig(data.config);
     else if (data.tabs) setConfig((prev) => (prev ? { ...prev, tabs: data.tabs! } : prev));
-  }, []);
+  }, [projectsApi.activeGameDir]);
 
   const updateAssetsIgnoreConfig = useCallback(async (patterns: string[]) => {
+    const targetDir = projectsApi.activeGameDir;
     const resp = await fetch('/api/config/assets-ignore', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -599,19 +616,21 @@ export const App: React.FC = () => {
       assetsIgnore?: string[];
       counts?: { assetsTotal?: number; ignoredAssets?: number };
     };
-    if (data.config) setConfig(data.config);
-    else if (data.assetsIgnore) {
-      setConfig((prev) =>
-        prev
-          ? {
-              ...prev,
-              assetsIgnore: data.assetsIgnore!.length > 0 ? data.assetsIgnore : undefined,
-            }
-          : prev
-      );
+    if (projectsApi.activeGameDir === targetDir) {
+      if (data.config) setConfig(data.config);
+      else if (data.assetsIgnore) {
+        setConfig((prev) =>
+          prev
+            ? {
+                ...prev,
+                assetsIgnore: data.assetsIgnore!.length > 0 ? data.assetsIgnore : undefined,
+              }
+            : prev
+        );
+      }
     }
     return data.counts || {};
-  }, []);
+  }, [projectsApi.activeGameDir]);
 
   const handleSwitchProject = useCallback(
     async (gameDir: string) => {

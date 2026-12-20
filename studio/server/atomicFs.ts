@@ -81,28 +81,37 @@ export function writeJsonAtomic(filePath: string, value: unknown): void {
 
 /**
  * Reads and parses a JSON file. If the file is missing or empty, returns `createDefault()`.
- * If an existing non-empty file contains corrupt JSON, quarantines a `.corrupt.<ts>` copy
- * and throws a 500 error so subsequent writes NEVER silently wipe human review/project data.
+ * If an existing non-empty file contains corrupt JSON, quarantines a deduplicated
+ * `.corrupt.<sha8>` copy and throws a 500 error so subsequent writes NEVER silently wipe
+ * human review/project data.
  */
 export function readJsonOrQuarantine<T>(
   filePath: string,
   createDefault: () => T,
-  label = path.basename(filePath)
+  label = path.basename(filePath),
+  opts?: { expectPlainObject?: boolean }
 ): T {
+  const expectPlainObject = opts?.expectPlainObject ?? true;
   if (!fs.existsSync(filePath)) return createDefault();
   const raw = fs.readFileSync(filePath, 'utf-8');
   if (!raw.trim()) return createDefault();
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (parsed === null || typeof parsed !== 'object') {
-      throw new SyntaxError('Root JSON value is not an object or array');
+      throw new SyntaxError('Root JSON value is not an object');
+    }
+    if (expectPlainObject && Array.isArray(parsed)) {
+      throw new SyntaxError('Root JSON value is an array, expected a JSON object');
     }
     return parsed as T;
   } catch (err) {
     let quarantinePath: string | null = null;
     try {
-      const candidate = `${filePath}.corrupt.${Date.now()}`;
-      fs.copyFileSync(filePath, candidate);
+      const sha8 = crypto.createHash('sha256').update(raw, 'utf-8').digest('hex').slice(0, 8);
+      const candidate = `${filePath}.corrupt.${sha8}`;
+      if (!fs.existsSync(candidate)) {
+        fs.copyFileSync(filePath, candidate);
+      }
       quarantinePath = candidate;
     } catch {
       // non-fatal if backup copy fails

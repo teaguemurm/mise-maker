@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { copyToClipboard } from '../shared/clipboard.ts';
 import { Disclosure } from '../design/Disclosure.tsx';
 import { McpConnectPanel } from '../design/McpConnectPanel.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
@@ -238,12 +239,10 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
       '- **MCP Discoverability (`tabMeta.mcp`):** Populate `tabMeta.mcp` (`whenToUse`, `dataFiles`, `reviewKeys`, `suggestedActions`, `llmGuidance`) so Mise Maker MCP automatically knows when to surface this tab to future LLM sessions. If the tab computes domain outliers/curves/metrics useful to an LLM, also add a lightweight `.mise-maker/tabs/_' + slug + '.mcp.ts` exporting `export async function summarize(ctx)`.',
       `- **Verification:** Confirm zero compile/runtime errors and \`mcpReadiness.ready === true\` via the MCP tool \`custom_tabs_inspect({ tabId: "${slug}", includeSummary: true })\` (or \`GET http://127.0.0.1:4174/api/custom-tabs\`) so it hot-reloads directly into the console.`,
     ].join('\n');
-    try {
-      await navigator.clipboard.writeText(prompt);
+    const ok = await copyToClipboard(prompt);
+    if (ok) {
       setCopiedCustomPrompt(true);
-      setTimeout(() => setCopiedCustomPrompt(false), 1800);
-    } catch {
-      // clipboard blocked
+      window.setTimeout(() => setCopiedCustomPrompt(false), 1800);
     }
   };
 

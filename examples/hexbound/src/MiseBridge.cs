@@ -21,6 +21,7 @@ public sealed class MiseBridge : IDisposable
 {
     private readonly string _apiBase;
     private readonly CancellationTokenSource _cts = new();
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(1.5) };
     private readonly ConcurrentQueue<MiseSceneEvent> _events = new();
     private readonly List<double> _frameSamples = [];
     private double _lastPerfPushSec;
@@ -115,6 +116,7 @@ public sealed class MiseBridge : IDisposable
 
         var payload = new
         {
+            project = "hexbound",
             engine = "monogame",
             level_id = scene,
             paused,
@@ -136,9 +138,8 @@ public sealed class MiseBridge : IDisposable
         {
             try
             {
-                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(1.5) };
-                var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
-                await http.PostAsync($"{_apiBase}/api/game/live-state", content);
+                using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+                await _http.PostAsync($"{_apiBase}/api/game/live-state", content);
             }
             catch
             {
@@ -172,9 +173,8 @@ public sealed class MiseBridge : IDisposable
         {
             try
             {
-                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(1.5) };
-                var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
-                await http.PostAsync($"{_apiBase}/api/perf/ingest", content);
+                using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+                await _http.PostAsync($"{_apiBase}/api/perf/ingest", content);
             }
             catch
             {
@@ -208,5 +208,10 @@ public sealed class MiseBridge : IDisposable
         return pngPath;
     }
 
-    public void Dispose() => _cts.Cancel();
+    public void Dispose()
+    {
+        _cts.Cancel();
+        _cts.Dispose();
+        _http.Dispose();
+    }
 }

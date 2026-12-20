@@ -382,8 +382,27 @@ export const StudioShell: React.FC<StudioShellProps> = ({
     }
   };
 
+function isSafeHttpUrl(raw: string | null | undefined): raw is string {
+  if (!raw) return false;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
   useEffect(() => {
-    if (gameUrl && pendingPopupRef.current && !pendingPopupRef.current.closed) {
+    return () => {
+      if (pendingPopupRef.current && !pendingPopupRef.current.closed) {
+        pendingPopupRef.current.close();
+      }
+      pendingPopupRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isSafeHttpUrl(gameUrl) && pendingPopupRef.current && !pendingPopupRef.current.closed) {
       pendingPopupRef.current.location.href = gameUrl;
       pendingPopupRef.current = null;
     }
@@ -415,12 +434,12 @@ export const StudioShell: React.FC<StudioShellProps> = ({
     }
     try {
       const next = await gameProcApi.start();
-      if (next?.url) {
+      if (next?.url && isSafeHttpUrl(next.url)) {
         if (popup && !popup.closed) {
           popup.location.href = next.url;
           pendingPopupRef.current = null;
         } else {
-          window.open(next.url, '_blank', 'noopener');
+          window.open(next.url, '_blank', 'noopener,noreferrer');
         }
       } else if (!next || next.state === 'exited' || next.state === 'stopped') {
         if (popup && !popup.closed) popup.close();
@@ -1191,11 +1210,11 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                     Starting…
                   </span>
                 )}
-                {gameUrl && (
+                {isSafeHttpUrl(gameUrl) && (
                   <a
                     href={gameUrl}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     title={`Open ${gameUrl} in a new tab`}
                     style={{
                       display: 'inline-flex',
@@ -1530,11 +1549,11 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                       >
                         {copiedSetupCmd ? 'Copied ✓' : 'Copy'}
                       </button>
-                      {preflight.docsUrl && (
+                      {isSafeHttpUrl(preflight.docsUrl) && (
                         <a
                           href={preflight.docsUrl}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                           style={{ fontSize: 11, color: 'var(--text-secondary)', textDecoration: 'underline' }}
                         >
                           Download ↗
@@ -1929,11 +1948,11 @@ export const StudioShell: React.FC<StudioShellProps> = ({
         <div
           style={{
             position: 'fixed',
-            left: railCollapsed ? 68 : 216,
-            bottom: 36,
+            right: 16,
+            bottom: captureToast ? 108 : 38,
             zIndex: 80,
-            width: 460,
-            maxWidth: '90vw',
+            width: lastToast.ok ? 348 : 440,
+            maxWidth: 'calc(100vw - 32px)',
             background: 'var(--bg-elevated)',
             border: `1px solid ${lastToast.ok ? 'var(--border-strong)' : 'var(--status-redo-border)'}`,
             borderRadius: 'var(--radius-md)',

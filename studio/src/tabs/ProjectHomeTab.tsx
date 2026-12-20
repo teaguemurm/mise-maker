@@ -352,6 +352,8 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
       const next = Array.from(new Set([...(config.tabs || []), tabId]));
       await updateTabsConfig(next);
       await refresh();
+    } catch (err) {
+      showToast(`Could not enable lab: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setEnablingLab(null);
     }
@@ -373,12 +375,18 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
         await ledgerApi.refresh();
         await refresh();
         showToast(`Excluded ${act.pattern} (${act.fileCount.toLocaleString()} files)`, () => {
-          void updateAssetsIgnoreConfig(prevPatterns).then(async () => {
-            await ledgerApi.refresh();
-            await refresh();
-            showToast(`Restored ${act.pattern}`);
-          });
+          void updateAssetsIgnoreConfig(prevPatterns)
+            .then(async () => {
+              await ledgerApi.refresh();
+              await refresh();
+              showToast(`Restored ${act.pattern}`);
+            })
+            .catch((err) => {
+              showToast(`Undo failed: ${err instanceof Error ? err.message : String(err)}`);
+            });
         });
+      } catch (err) {
+        showToast(`Could not update exclusions: ${err instanceof Error ? err.message : String(err)}`);
       } finally {
         setBusyDriftId(null);
       }

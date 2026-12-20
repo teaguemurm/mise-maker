@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AttachProjectRequest,
   CreateProjectRequest,
@@ -192,6 +192,9 @@ export function useProjects(): ProjectsApi {
   const [error, setError] = useState<string | null>(null);
   const pendingHideDemosWriteRef = useRef(false);
   const migratedHideDemosRef = useRef(false);
+  const refreshSeqRef = useRef(0);
+  const switchCountRef = useRef(0);
+  const switchSeqRef = useRef(0);
 
   const persistHideDemos = useCallback(async (next: boolean): Promise<void> => {
     pendingHideDemosWriteRef.current = true;
@@ -261,17 +264,20 @@ export function useProjects(): ProjectsApi {
   );
 
   const refresh = useCallback(async () => {
+    const seq = ++refreshSeqRef.current;
     setLoading(true);
     setError(null);
     const maxAttempts = 3;
     try {
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        if (seq !== refreshSeqRef.current) return;
         try {
           const { resp, data } = await fetchProjectJson<ProjectsListPayload & { error?: string }>(
             '/api/projects',
             undefined,
             'Failed to load projects'
           );
+          if (seq !== refreshSeqRef.current) return;
           if (resp.ok) {
             applyList(data);
             return;
@@ -284,6 +290,7 @@ export function useProjects(): ProjectsApi {
           }
           throw new Error(data.error || `Failed to load projects (${resp.status})`);
         } catch (err) {
+          if (seq !== refreshSeqRef.current) return;
           const isTransientNetwork =
             err instanceof Error &&
             /unreachable|Could not reach|HTTP 50[0234]|ECONNREFUSED|Failed to fetch/i.test(err.message);
@@ -295,9 +302,11 @@ export function useProjects(): ProjectsApi {
         }
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (seq === refreshSeqRef.current) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
-      setLoading(false);
+      if (seq === refreshSeqRef.current) setLoading(false);
     }
   }, [applyList]);
 
@@ -334,6 +343,9 @@ export function useProjects(): ProjectsApi {
 
   const switchProject = useCallback(
     async (gameDir: string): Promise<StudioConfig | null> => {
+      const seq = ++switchSeqRef.current;
+      refreshSeqRef.current += 1; // supersede any in-flight list refresh
+      switchCountRef.current += 1;
       setSwitching(true);
       setError(null);
       // Let React unmount the active tab and run AbortController cleanups before the sidecar swaps activeCtx
@@ -355,6 +367,7 @@ export function useProjects(): ProjectsApi {
         if (!resp.ok || !data.config) {
           throw new Error(data.error || `Failed to switch project (${resp.status})`);
         }
+        if (seq !== switchSeqRef.current) return null;
         if (data.projects) {
           applyList(data.projects);
         } else {
@@ -363,10 +376,11 @@ export function useProjects(): ProjectsApi {
         return data.config;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        setError(msg);
+        if (seq === switchSeqRef.current) setError(msg);
         throw new Error(msg);
       } finally {
-        setSwitching(false);
+        switchCountRef.current = Math.max(0, switchCountRef.current - 1);
+        if (switchCountRef.current === 0) setSwitching(false);
       }
     },
     [applyList, refresh]
@@ -547,27 +561,52 @@ export function useProjects(): ProjectsApi {
     []
   );
 
-  return {
-    projects,
-    unattachedSiblings,
-    activeGameDir,
-    defaultParentDir,
-    defaultLocalLibraryPath,
-    toolRoot,
-    hideDemos,
-    loading,
-    switching,
-    error,
-    refresh,
-    setHideDemos,
-    switchProject,
-    createProject,
-    inspectProject,
-    attachProject,
-    removeProject,
-    resetDemo,
-    pickDirectory,
-    pickFile,
-    pickFiles,
-  };
+  return useMemo(
+    () => ({
+      projects,
+      unattachedSiblings,
+      activeGameDir,
+      defaultParentDir,
+      defaultLocalLibraryPath,
+      toolRoot,
+      hideDemos,
+      loading,
+      switching,
+      error,
+      refresh,
+      setHideDemos,
+      switchProject,
+      createProject,
+      inspectProject,
+      attachProject,
+      removeProject,
+      resetDemo,
+      pickDirectory,
+      pickFile,
+      pickFiles,
+    }),
+    [
+      projects,
+      unattachedSiblings,
+      activeGameDir,
+      defaultParentDir,
+      defaultLocalLibraryPath,
+      toolRoot,
+      hideDemos,
+      loading,
+      switching,
+      error,
+      refresh,
+      setHideDemos,
+      switchProject,
+      createProject,
+      inspectProject,
+      attachProject,
+      removeProject,
+      resetDemo,
+      pickDirectory,
+      pickFile,
+      pickFiles,
+    ]
+  );
 }

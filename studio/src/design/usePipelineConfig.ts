@@ -115,6 +115,8 @@ export function usePipelineConfig(): PipelineConfigApi {
         setAvailablePalettes(data.availablePalettes || []);
         setDirty(false);
         return true;
+      } catch {
+        return false;
       } finally {
         setSaving(false);
       }

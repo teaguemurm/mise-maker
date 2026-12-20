@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { CommandResult } from '../src/shared/types.ts';
+import { canonicalPath, withKeyedLock } from './atomicFs.ts';
 import type { ResolvedStudioContext } from './config.ts';
 import { type LedgerStateCache, promoteAssetOption, recordLastVerify, rescanAssets } from './ledger.ts';
 import { rebuildCreditsMarkdown } from './pipeline.ts';
@@ -107,13 +108,22 @@ export async function runAllowlistedCommand(
   const validateDataJsonFiles = (): { ok: boolean; checkedCount: number; errors: string[] } => {
     const errors: string[] = [];
     let checkedCount = 0;
-    const walk = (dir: string) => {
-      if (!fs.existsSync(dir)) return;
-      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const maxFiles = 2000;
+    const maxDepth = 16;
+    const walk = (dir: string, depth: number) => {
+      if (depth > maxDepth || checkedCount >= maxFiles || !fs.existsSync(dir)) return;
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const ent of entries) {
+        if (checkedCount >= maxFiles) break;
         if (ent.name.startsWith('.') || ent.name === '_meshes') continue;
         const full = path.join(dir, ent.name);
         if (ent.isDirectory()) {
-          walk(full);
+          walk(full, depth + 1);
           continue;
         }
         if (ent.isFile() && ent.name.toLowerCase().endsWith('.json')) {
@@ -127,7 +137,7 @@ export async function runAllowlistedCommand(
         }
       }
     };
-    walk(ctx.dataDir);
+    walk(ctx.dataDir, 0);
     return { ok: errors.length === 0, checkedCount, errors };
   };
 
@@ -140,7 +150,10 @@ export async function runAllowlistedCommand(
 
     if (!configured && !hasCargo) {
       const jsonCheck = validateDataJsonFiles();
-      const parity = kind === 'verify' ? auditProjectParity(ctx) : null;
+      const parity =
+        kind === 'verify'
+          ? await withKeyedLock(canonicalPath(ctx.ledgerPath), () => auditProjectParity(ctx))
+          : null;
       const parityText = parity ? `\n${formatParityReport(parity)}` : '';
       const ok = jsonCheck.ok && (parity ? parity.ok : true);
       const commandLabel = `mise-maker ${kind} (data JSON + parity)`;
@@ -176,7 +189,10 @@ export async function runAllowlistedCommand(
 
     const [cmd, ...args] = configured || ['cargo', 'test', '-p', 'game_data'];
     const r = await runSpawn(cmd, args, ctx.gameDir);
-    const parity = kind === 'verify' ? auditProjectParity(ctx) : null;
+    const parity =
+      kind === 'verify'
+        ? await withKeyedLock(canonicalPath(ctx.ledgerPath), () => auditProjectParity(ctx))
+        : null;
     const parityText = parity ? `\n${formatParityReport(parity)}` : '';
     const ok = r.exitCode === 0 && (parity ? parity.ok : true);
     const combinedOut = `${r.stdout}${parity && parity.ok ? parityText : ''}`;
@@ -207,7 +223,7 @@ export async function runAllowlistedCommand(
   };
 
   if (action === 'parity-audit') {
-    const parity = auditProjectParity(ctx);
+    const parity = await withKeyedLock(canonicalPath(ctx.ledgerPath), () => auditProjectParity(ctx));
     const formatted = formatParityReport(parity);
     return {
       action,

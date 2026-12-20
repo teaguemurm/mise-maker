@@ -26,9 +26,12 @@ export const DebouncedLedgerTextarea: React.FC<DebouncedLedgerTextareaProps> = (
   const draftRef = useRef(draft);
   const dirtyRef = useRef(false);
   const timerRef = useRef<number | null>(null);
-  const onCommitRef = useRef(onCommit);
-  onCommitRef.current = onCommit;
-  const lastTargetKeyRef = useRef(targetKey);
+  // Bind `onCommit` to its `targetKey` so flushing during a target switch always invokes
+  // the PREVIOUS target's callback rather than overwriting the newly selected target.
+  const commitBindingRef = useRef({ targetKey, onCommit });
+  if (commitBindingRef.current.targetKey === targetKey) {
+    commitBindingRef.current.onCommit = onCommit;
+  }
 
   const flush = () => {
     if (timerRef.current !== null) {
@@ -37,19 +40,19 @@ export const DebouncedLedgerTextarea: React.FC<DebouncedLedgerTextareaProps> = (
     }
     if (dirtyRef.current) {
       dirtyRef.current = false;
-      onCommitRef.current(draftRef.current);
+      commitBindingRef.current.onCommit(draftRef.current);
     }
   };
 
-  // Flush old target before resetting draft when targetKey changes
+  // Flush old target before advancing commit binding & resetting draft when targetKey changes
   useEffect(() => {
-    if (lastTargetKeyRef.current !== targetKey) {
+    if (commitBindingRef.current.targetKey !== targetKey) {
       flush();
-      lastTargetKeyRef.current = targetKey;
+      commitBindingRef.current = { targetKey, onCommit };
       draftRef.current = value;
       setDraft(value);
     }
-  }, [targetKey, value]);
+  }, [targetKey, value, onCommit]);
 
   // Sync incoming external value only when the user doesn't have an unsaved local edit
   useEffect(() => {
@@ -76,7 +79,7 @@ export const DebouncedLedgerTextarea: React.FC<DebouncedLedgerTextareaProps> = (
           timerRef.current = null;
           if (dirtyRef.current) {
             dirtyRef.current = false;
-            onCommitRef.current(draftRef.current);
+            commitBindingRef.current.onCommit(draftRef.current);
           }
         }, delayMs);
       }}
