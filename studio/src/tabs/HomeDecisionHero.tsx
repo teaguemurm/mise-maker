@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type {
+  DecisionChecklistStep,
   DecisionNoteMatch,
   DecisionTriageOverviewState,
   TabNavigationFilter,
@@ -18,7 +19,21 @@ export interface HomeDecisionHeroProps {
   ) => void;
   onOpenFullReport: () => void;
   onOpenSettings: () => void;
+  onOpenSyncPrompt?: () => void;
+  onPlayOrCapture?: () => void;
+  gameRunning?: boolean;
+  changedPathsByTab?: Record<string, string[]>;
   onToast: (msg: string) => void;
+}
+
+function buildAddressedPayload(match: DecisionNoteMatch) {
+  return {
+    section: match.section === 'capture_annotation' ? 'capture_reviews' : match.section,
+    key: match.key,
+    ...(match.annotationId ? { annotationId: match.annotationId } : {}),
+    ...(match.customTabId ? { tabId: match.customTabId } : {}),
+    summary: `Possible fix flagged by Change Report (${Math.round(match.matchProb * 100)}% match) from ${match.sourceLabel}.`,
+  };
 }
 
 export const HomeDecisionHero: React.FC<HomeDecisionHeroProps> = ({
@@ -30,18 +45,30 @@ export const HomeDecisionHero: React.FC<HomeDecisionHeroProps> = ({
   onNavigate,
   onOpenFullReport,
   onOpenSettings,
+  onOpenSyncPrompt,
+  onPlayOrCapture,
+  gameRunning = false,
+  changedPathsByTab = {},
   onToast,
 }) => {
   const [running, setRunning] = useState(false);
   const [settingBaseline, setSettingBaseline] = useState(false);
   const [showProbs, setShowProbs] = useState(false);
   const [promotingUid, setPromotingUid] = useState<string | null>(null);
+  const [promotingAll, setPromotingAll] = useState(false);
   const [promotedUids, setPromotedUids] = useState<Record<string, boolean>>({});
   const [localError, setLocalError] = useState<string | null>(null);
 
   const result = triage.result;
   const isBusy = running || triage.running;
   const displayError = localError || triage.error;
+
+  const isQuietL0 = Boolean(
+    result &&
+      result.scope.level === 0 &&
+      !result.signals.playerVisible.triggered &&
+      result.noteMatches.length === 0
+  );
 
   const borderColor = result
     ? result.scope.level >= 3
@@ -108,17 +135,13 @@ export const HomeDecisionHero: React.FC<HomeDecisionHeroProps> = ({
       const resp = await fetch('/api/ledger/agent-addressed', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          section: match.section,
-          key: match.key,
-          summary: `Possible fix flagged by Change Report (${Math.round(match.matchProb * 100)}% match) from ${match.sourceLabel}.`,
-        }),
+        body: JSON.stringify(buildAddressedPayload(match)),
       });
       if (!resp.ok) throw new Error((await resp.text().catch(() => '')) || `HTTP ${resp.status}`);
       setPromotedUids((prev) => ({ ...prev, [match.itemUid]: true }));
       await onRefreshLedger();
       await onRefreshOverview();
-      onToast(`Marked "${match.title}" Ready to Verify`);
+      onToast(`Moved "${match.title}" to Your Review`);
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -126,9 +149,113 @@ export const HomeDecisionHero: React.FC<HomeDecisionHeroProps> = ({
     }
   };
 
+  const handleMarkAllMatchesReady = async () => {
+    if (!result || result.noteMatches.length === 0) return;
+    const pending = result.noteMatches.filter((m) => !promotedUids[m.itemUid]);
+    if (pending.length === 0) return;
+    setPromotingAll(true);
+    setLocalError(null);
+    try {
+      const resp = await fetch('/api/ledger/agent-addressed', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: pending.map(buildAddressedPayload) }),
+      });
+      if (!resp.ok) throw new Error((await resp.text().catch(() => '')) || `HTTP ${resp.status}`);
+      setPromotedUids((prev) => {
+        const next = { ...prev };
+        for (const m of pending) next[m.itemUid] = true;
+        return next;
+      });
+      await onRefreshLedger();
+      await onRefreshOverview();
+      onToast(`Moved ${pending.length} ${pending.length === 1 ? 'item' : 'items'} to Your Review`);
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPromotingAll(false);
+    }
+  };
+
+  const handleChecklistAction = (step: DecisionChecklistStep) => {
+    if (step.kind === 'reconcile') {
+      void handleMarkAllMatchesReady();
+      return;
+    }
+    if (step.kind === 'playtest') {
+      if (onPlayOrCapture) onPlayOrCapture();
+      else onNavigate('captures');
+      return;
+    }
+    if (step.kind === 'sync') {
+      if (onOpenSyncPrompt) onOpenSyncPrompt();
+      else onOpenFullReport();
+      return;
+    }
+    if (step.tabId) {
+      const paths = step.paths && step.paths.length > 0 ? step.paths : changedPathsByTab[step.tabId];
+      onNavigate(step.tabId, undefined, paths?.length ? { filter: 'since_checkin', paths } : undefined);
+    }
+  };
+
+  // Quiet L0 housekeeping mode: compact calm 1-line neutral strip
+  if (isQuietL0 && result) {
+    const foldedFiles = result.groupVerdicts
+      .filter((g) => g.display === 'fold_plumbing')
+      .reduce((sum, g) => sum + g.fileCount, 0);
+    const totalCount = foldedFiles > 0 ? foldedFiles : triage.baseline.totalChangedFiles;
+    return (
+      <section
+        data-testid="home-decision-strip"
+        data-mode="quiet-l0"
+        className="home-decision-hero"
+        style={{
+          borderLeft: '3px solid var(--border-strong)',
+          padding: '8px 14px',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+        }}
+      >
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          <span className="badge-neutral">Housekeeping only</span>
+          <span className="num" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+            {totalCount} {totalCount === 1 ? 'file' : 'files'} folded · no player-visible impact
+          </span>
+          {triage.stale && <span className="pill pill-edit">Stale</span>}
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, minWidth: 0 }}>
+          <button
+            type="button"
+            data-testid="home-open-change-report-btn"
+            className="ghost"
+            onClick={onOpenFullReport}
+            style={{ height: 24, padding: '0 7px', fontSize: 12 }}
+          >
+            Full report →
+          </button>
+          <button
+            type="button"
+            disabled={settingBaseline}
+            onClick={() => void handleSetBaseline()}
+            style={{ height: 24, padding: '0 9px', fontSize: 12 }}
+          >
+            {settingBaseline ? 'Saving…' : 'Set baseline'}
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  const pendingMatches = result ? result.noteMatches.filter((m) => !promotedUids[m.itemUid]) : [];
+  const checklistSteps = result && result.scope.level >= 1 ? (result.checklist || []).slice(0, 4) : [];
+
   return (
     <section
       data-testid="home-decision-strip"
+      data-mode={result ? `l${result.scope.level}` : 'idle'}
       className="home-decision-hero"
       style={{ borderLeft: `3px solid ${borderColor}` }}
     >
@@ -163,27 +290,36 @@ export const HomeDecisionHero: React.FC<HomeDecisionHeroProps> = ({
             )}
             {triage.stale && result && <span className="pill pill-edit">Stale</span>}
           </div>
-          <p style={{ margin: '3px 0 0', fontSize: 12, color: 'var(--text-tertiary)' }}>
-            {result
-              ? `Since ${
-                  triage.baseline.reason === 'queue_cleared'
-                    ? 'review queue was last clear'
-                    : triage.baseline.reason === 'manual_checkin'
-                      ? 'last check-in'
-                      : 'recent window'
-                } — verify a focused slice or snap a playtest frame before expanding scope.`
-              : !triage.apiKeyConfigured
-                ? 'Configure a machine-local Gemini key in Settings to score scope and spotlight key changes.'
-                : 'Run triage to score batch scope, spotlight important changes, and fold plumbing.'}
-          </p>
+          {checklistSteps.length === 0 && (
+            <p style={{ margin: '3px 0 0', fontSize: 12, color: 'var(--text-tertiary)' }}>
+              {result
+                ? `Since ${
+                    triage.baseline.reason === 'queue_cleared'
+                      ? 'review queue was last clear'
+                      : triage.baseline.reason === 'manual_checkin'
+                        ? 'last check-in'
+                        : 'recent window'
+                  } — verify a focused slice or snap a playtest frame before expanding scope.`
+                : !triage.apiKeyConfigured
+                  ? 'Configure a machine-local Gemini key in Settings to score scope and spotlight key changes.'
+                  : 'Run triage to score batch scope, spotlight important changes, and fold plumbing.'}
+            </p>
+          )}
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, minWidth: 0 }}>
           {result?.primaryFocus.tabId && (
             <button
               type="button"
               className="primary"
-              onClick={() => onNavigate(result.primaryFocus.tabId!)}
+              onClick={() => {
+                const paths = changedPathsByTab[result.primaryFocus.tabId!];
+                onNavigate(
+                  result.primaryFocus.tabId!,
+                  undefined,
+                  paths?.length ? { filter: 'since_checkin', paths } : undefined
+                );
+              }}
               style={{ height: 26, padding: '0 10px', fontSize: 12 }}
             >
               Start in {result.primaryFocus.label} →
@@ -252,6 +388,7 @@ export const HomeDecisionHero: React.FC<HomeDecisionHeroProps> = ({
         </div>
       )}
 
+      {/* Actionable signal bar */}
       {result && (
         <div
           style={{
@@ -264,14 +401,25 @@ export const HomeDecisionHero: React.FC<HomeDecisionHeroProps> = ({
           }}
         >
           {result.signals.needsPlaytestCapture.triggered && (
-            <span className="pill pill-edit num">
-              Playtest capture warranted · {Math.round(result.signals.needsPlaytestCapture.prob * 100)}%
-            </span>
+            <button
+              type="button"
+              data-testid="home-decision-play-snap-btn"
+              onClick={() => (onPlayOrCapture ? onPlayOrCapture() : onNavigate('captures'))}
+              style={{ height: 24, padding: '0 9px', fontSize: 11.5 }}
+            >
+              {gameRunning ? 'Snap frame' : '▶ Play & Snap'} ·{' '}
+              {Math.round(result.signals.needsPlaytestCapture.prob * 100)}%
+            </button>
           )}
           {result.signals.needsStudioSync.triggered && (
-            <span className="pill pill-edit num">
-              Studio sync needed · {Math.round(result.signals.needsStudioSync.prob * 100)}%
-            </span>
+            <button
+              type="button"
+              data-testid="home-decision-sync-btn"
+              onClick={() => (onOpenSyncPrompt ? onOpenSyncPrompt() : onOpenFullReport())}
+              style={{ height: 24, padding: '0 9px', fontSize: 11.5 }}
+            >
+              Open Sync Prompt · {Math.round(result.signals.needsStudioSync.prob * 100)}%
+            </button>
           )}
           <span className="badge-neutral num">
             Player-visible · {Math.round(result.signals.playerVisible.prob * 100)}%
@@ -287,8 +435,113 @@ export const HomeDecisionHero: React.FC<HomeDecisionHeroProps> = ({
         </div>
       )}
 
+      {/* Compact inline guided verification checklist (L1–L3) */}
+      {checklistSteps.length > 0 && (
+        <div
+          data-testid="home-decision-checklist"
+          style={{
+            borderTop: '1px solid var(--border-subtle)',
+            padding: '6px 14px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 4,
+          }}
+        >
+          {checklistSteps.map((step, idx) => {
+            const isReconcileDone = step.kind === 'reconcile' && pendingMatches.length === 0;
+            return (
+              <div
+                key={step.id}
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  padding: '3px 0',
+                  fontSize: 12,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                  <span
+                    className="mono num"
+                    style={{
+                      width: 16,
+                      color: isReconcileDone ? 'var(--status-approved)' : 'var(--text-muted)',
+                      fontSize: 11.5,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {isReconcileDone ? '✓' : `${idx + 1}.`}
+                  </span>
+                  <span style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{step.label}</span>
+                  {step.detail && (
+                    <span style={{ color: 'var(--text-tertiary)', fontSize: 11.5 }}>{step.detail}</span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className={step.kind === 'reconcile' ? '' : 'ghost'}
+                  disabled={isReconcileDone || (step.kind === 'reconcile' && promotingAll)}
+                  onClick={() => handleChecklistAction(step)}
+                  style={{ height: 22, padding: '0 8px', fontSize: 11.5 }}
+                >
+                  {step.kind === 'reconcile'
+                    ? isReconcileDone
+                      ? '✓ Moved'
+                      : promotingAll
+                        ? 'Moving…'
+                        : pendingMatches.length > 1
+                          ? `Move all ${pendingMatches.length}`
+                          : 'Move'
+                    : step.kind === 'playtest'
+                      ? gameRunning
+                        ? 'Snap →'
+                        : 'Play →'
+                      : step.kind === 'sync'
+                        ? 'Sync prompt →'
+                        : 'Open →'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Unlogged open-item matches (Blueprint Teal strictly for Agent/Review handoff) */}
       {result && result.noteMatches.length > 0 && (
         <div style={{ borderTop: '1px solid var(--border-subtle)' }}>
+          {result.noteMatches.length >= 2 && (
+            <div
+              style={{
+                padding: '7px 14px',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                borderBottom: '1px solid var(--border-subtle)',
+                background: 'var(--surface-tint)',
+              }}
+            >
+              <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                <strong style={{ color: 'var(--text-primary)' }}>{result.noteMatches.length}</strong> open review items likely addressed by this batch
+              </span>
+              <button
+                type="button"
+                data-testid="home-decision-reconcile-all-btn"
+                disabled={promotingAll || pendingMatches.length === 0}
+                onClick={() => void handleMarkAllMatchesReady()}
+                style={{ height: 24, padding: '0 10px', fontSize: 11.5 }}
+              >
+                {pendingMatches.length === 0
+                  ? '✓ All moved to Your Review'
+                  : promotingAll
+                    ? 'Moving…'
+                    : `Move all ${pendingMatches.length} to Your Review`}
+              </button>
+            </div>
+          )}
           {result.noteMatches.map((m) => {
             const isDone = Boolean(promotedUids[m.itemUid]);
             return (
@@ -303,7 +556,7 @@ export const HomeDecisionHero: React.FC<HomeDecisionHeroProps> = ({
                   gap: 8,
                 }}
               >
-                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, minWidth: 0, flex: '1 1 260px' }}>
                   <span className="pill pill-re-review num">
                     Possible fix · {Math.round(m.matchProb * 100)}%
                   </span>
@@ -316,7 +569,7 @@ export const HomeDecisionHero: React.FC<HomeDecisionHeroProps> = ({
                 </div>
                 <button
                   type="button"
-                  disabled={isDone || promotingUid === m.itemUid}
+                  disabled={isDone || promotingUid === m.itemUid || promotingAll}
                   onClick={() => void handleMarkMatchReady(m)}
                   style={{ height: 24, padding: '0 9px', fontSize: 11.5 }}
                 >

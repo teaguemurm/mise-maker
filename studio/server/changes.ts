@@ -150,6 +150,12 @@ export function classifyFileTarget(relPath: string, dirs?: ClassifyTargetDirs): 
   }
 
   // 4. Check playable assets under assetsDir (skip non-media engine files like .unity/.prefab/.mat/.tscn)
+  if (lower.endsWith('.asset') && (lower.startsWith('assets/data/') || lower.includes('/data/'))) {
+    return { bucket: 'data', tabId: 'tuning', targetKey: norm };
+  }
+  if (lower.endsWith('.unity') && (lower.startsWith('assets/scenes/') || lower.includes('/scenes/'))) {
+    return { bucket: 'data', tabId: 'levels', targetKey: norm };
+  }
   if (lower.startsWith(assetsPrefix)) {
     const ext = path.posix.extname(norm).toLowerCase();
     if (classifyModality(ext) || !NON_MEDIA_ENGINE_EXT_RE.test(lower)) {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,8 +20,8 @@ import { listCustomTabs } from './customTabs.ts';
 import { BUILTIN_TABS_META } from '../src/shared/capabilities.ts';
 import { buildInboxBuckets } from '../src/shared/reviewQueue.ts';
 import { detectStudioDrift } from './studioDrift.ts';
-import { buildSinceCheckInSummary, getChangesSummary, getRecentGitCommits } from './changes.ts';
-import { buildChangeDecisionPacket } from './decisionPacket.ts';
+import { classifyFileTarget, buildSinceCheckInSummary, getChangesSummary, getRecentGitCommits } from './changes.ts';
+import { buildChangeDecisionPacket, RUBRIC_VERSION } from './decisionPacket.ts';
 import {
   getDecisionSettingsPath,
   getPublicDecisionSettings,
@@ -32,7 +33,7 @@ import {
   getDecisionTriageOverviewState,
   runDecisionTriage,
 } from './decisionTriage.ts';
-import { defaultLedger, type LedgerStateCache } from './ledger.ts';
+import { defaultLedger, markLedgerItemAddressed, type LedgerStateCache } from './ledger.ts';
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -249,7 +250,7 @@ test('GeminiDecisionsTransport: sends POST v1beta/decisions with x-goog-api-key 
   );
 });
 
-test('runDecisionTriage: ranks & folds conservatively, runs follow-up open-note matching, and hits disk cache', async () => {
+test('runDecisionTriage: ranks & folds conservatively, runs single-pass per-item open-note matching + checklist, and hits disk cache', async () => {
   const cacheDir = makeTempDir('mise-triage-cache-');
   const gameDir = makeTempDir('mise-triage-game-');
   const prevCache = process.env.MISE_MAKER_CACHE;
@@ -269,54 +270,41 @@ test('runDecisionTriage: ranks & folds conservatively, runs follow-up open-note 
     const mockTransport: DecisionTransport = {
       async evaluate(req: DecisionApiRequest): Promise<DecisionApiResponse> {
         requests.push(req);
-        if (req.questions.batch_scope) {
-          return {
-            answers: {
-              batch_scope: {
-                type: 'score',
-                score: 2.7,
-                legend: { '0': 'Tiny', '1': 'Slice', '2': 'Multi', '3': 'Sweep' },
-                probabilities: { '0': 0, '1': 0.01, '2': 0.28, '3': 0.71 },
-                confidence: 0.91,
-              },
-              player_visible_change: { type: 'noul', noul: 0.95, confidence: 0.95 },
-              needs_playtest_capture: { type: 'noul', noul: 0.88, confidence: 0.88 },
-              needs_studio_sync: { type: 'noul', noul: 0.3, confidence: 0.7 },
-              primary_focus: {
-                type: 'choice',
-                choice: 'levels',
-                probabilities: { levels: 0.82, gameplay_code: 0.14, plumbing: 0.04 },
-                confidence: 0.82,
-              },
-              group_G0_display: {
-                type: 'choice',
-                choice: 'spotlight',
-                probabilities: { spotlight: 0.91, standard: 0.08, fold_plumbing: 0.01 },
-                confidence: 0.91,
-              },
-              group_G1_display: {
-                type: 'choice',
-                choice: 'fold_plumbing',
-                probabilities: { spotlight: 0.04, standard: 0.12, fold_plumbing: 0.84 },
-                confidence: 0.84,
-              },
-              match_open_group_G0: { type: 'noul', noul: 0.85, confidence: 0.85 },
-            },
-            usage: { inputTokens: 1200, outputTokens: 0, totalTokens: 1200, estimatedUsd: 0.00012 },
-            latencyMs: 120,
-          };
-        }
         return {
           answers: {
-            target_group_G0: {
-              type: 'choice',
-              choice: 'O0',
-              probabilities: { O0: 0.89, unmatched: 0.11 },
-              confidence: 0.89,
+            batch_scope: {
+              type: 'score',
+              score: 2.7,
+              legend: { '0': 'Tiny', '1': 'Slice', '2': 'Multi', '3': 'Sweep' },
+              probabilities: { '0': 0, '1': 0.01, '2': 0.28, '3': 0.71 },
+              confidence: 0.91,
             },
+            player_visible_change: { type: 'noul', noul: 0.95, confidence: 0.95 },
+            needs_playtest_capture: { type: 'noul', noul: 0.88, confidence: 0.88 },
+            needs_studio_sync: { type: 'noul', noul: 0.3, confidence: 0.7 },
+            primary_focus: {
+              type: 'choice',
+              choice: 'levels',
+              probabilities: { levels: 0.82, gameplay_code: 0.14, plumbing: 0.04 },
+              confidence: 0.82,
+            },
+            group_G0_display: {
+              type: 'choice',
+              choice: 'spotlight',
+              probabilities: { spotlight: 0.91, standard: 0.08, fold_plumbing: 0.01 },
+              confidence: 0.91,
+            },
+            group_G1_display: {
+              type: 'choice',
+              choice: 'fold_plumbing',
+              probabilities: { spotlight: 0.04, standard: 0.12, fold_plumbing: 0.84 },
+              confidence: 0.84,
+            },
+            open_item_O0_addressed: { type: 'noul', noul: 0.89, confidence: 0.89 },
+            open_item_O1_addressed: { type: 'noul', noul: 0.76, confidence: 0.8 },
           },
-          usage: { inputTokens: 400, outputTokens: 0, totalTokens: 400, estimatedUsd: 0.00004 },
-          latencyMs: 80,
+          usage: { inputTokens: 1400, outputTokens: 0, totalTokens: 1400, estimatedUsd: 0.00014 },
+          latencyMs: 120,
         };
       },
     };
@@ -331,6 +319,16 @@ test('runDecisionTriage: ranks & folds conservatively, runs follow-up open-note 
           title: 'Alley lighting too dark',
           tabId: 'review',
           note: 'Fix alley scene lighting',
+          latestReply: 'Please brighten the exit sign',
+        },
+        {
+          uid: 'capture_annotation:shot.png::ann_1',
+          section: 'capture_annotation',
+          key: 'shot.png',
+          title: 'Crop A: Alley contrast',
+          tabId: 'captures',
+          note: 'Check shadows',
+          annotationId: 'ann_1',
         },
       ],
       activeTabs: [
@@ -340,25 +338,30 @@ test('runDecisionTriage: ranks & folds conservatively, runs follow-up open-note 
       transport: mockTransport,
     };
 
+    assert.equal(RUBRIC_VERSION, 'v2');
     const pkt = await buildChangeDecisionPacket(ctx, cache, { ...inputs, model: 'gemini-decision-2' });
     assert.ok(pkt.input.includes('[G0]'));
     assert.ok(pkt.input.includes('[O0]'));
+    assert.ok(pkt.input.includes('latest reply: "Please brighten the exit sign"'));
 
     const res1 = await runDecisionTriage(ctx, cache, inputs);
-    assert.equal(requests.length, 2, 'Expected 1 main batched call + 1 targeted open-note follow-up');
+    assert.equal(requests.length, 1, 'Expected single-pass batched call with per-open-item noul questions');
     assert.equal(res1.scope.level, 3);
     assert.equal(res1.scope.label, 'Sweeping overhaul');
     assert.equal(res1.primaryFocus.tabId, 'levels');
     assert.equal(res1.groupVerdicts[0].display, 'spotlight');
     assert.equal(res1.groupVerdicts[1].display, 'fold_plumbing');
-    assert.equal(res1.noteMatches.length, 1);
+    assert.equal(res1.noteMatches.length, 2);
     assert.equal(res1.noteMatches[0].itemUid, 'general_notes:note_1');
-    assert.equal(res1.usage.inputTokens, 1600);
+    assert.equal(res1.noteMatches[1].annotationId, 'ann_1');
+    assert.ok((res1.checklist || []).length >= 2);
+    assert.equal(res1.checklist?.[0].kind, 'reconcile');
+    assert.equal(res1.usage.inputTokens, 1400);
     assert.equal(res1.usage.outputTokens, 0);
 
     // Second call with identical state hits cache without calling transport
     const res2 = await runDecisionTriage(ctx, cache, inputs);
-    assert.equal(requests.length, 2);
+    assert.equal(requests.length, 1);
     assert.equal(res2.fromCache, true);
 
     const overviewState = await getDecisionTriageOverviewState(ctx, cache, inputs);
@@ -368,6 +371,121 @@ test('runDecisionTriage: ranks & folds conservatively, runs follow-up open-note 
     if (prevCache === undefined) delete process.env.MISE_MAKER_CACHE;
     else process.env.MISE_MAKER_CACHE = prevCache;
     fs.rmSync(cacheDir, { recursive: true, force: true });
+    fs.rmSync(gameDir, { recursive: true, force: true });
+  }
+});
+
+test('decision pipeline fixes: root .cs, Unity .asset tuning, committed diff vs baseline.headSha, and rev-list commit window', async () => {
+  const cacheDir = makeTempDir('mise-fixes-cache-');
+  const gameDir = makeTempDir('mise-fixes-game-');
+  const prevCache = process.env.MISE_MAKER_CACHE;
+  process.env.MISE_MAKER_CACHE = cacheDir;
+  try {
+    // 1. Unity .asset classification under Assets/Data/
+    const assetCls = classifyFileTarget('Assets/Data/VehicleHandlingConfig.asset');
+    assert.equal(assetCls.bucket, 'data');
+    assert.equal(assetCls.tabId, 'tuning');
+    const sceneCls = classifyFileTarget('Assets/Scenes/MainTrack.unity');
+    assert.equal(sceneCls.bucket, 'data');
+    assert.equal(sceneCls.tabId, 'levels');
+
+    // 2. Root-level .cs file & Unity Assets/Data + committed diff + rev-list
+    const ctx = makeFakeCtx(gameDir);
+    const cache = makeEmptyCache();
+    fs.mkdirSync(path.join(gameDir, 'Assets', 'Data'), { recursive: true });
+    fs.writeFileSync(path.join(gameDir, 'Program.cs'), 'class Program { static int Speed = 10; }\n');
+    fs.writeFileSync(path.join(gameDir, 'Assets', 'Data', 'Handling.asset'), 'maxSpeed: 20\n');
+
+    execFileSync('git', ['init'], { cwd: gameDir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: gameDir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: gameDir, stdio: 'ignore' });
+    execFileSync('git', ['add', '.'], { cwd: gameDir, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'initial'], { cwd: gameDir, stdio: 'ignore' });
+
+    const base = captureBaseline(ctx, cache, 'manual_checkin');
+    assert.ok(base.headSha && /^[0-9a-f]{7,40}$/i.test(base.headSha), 'Expected auto-resolved headSha');
+
+    // Mutate and COMMIT cleanly (so plain `git diff` is empty!) + add an untracked text file
+    fs.writeFileSync(path.join(gameDir, 'Program.cs'), 'class Program { static int Speed = 42; /* boosted */ }\n');
+    fs.writeFileSync(path.join(gameDir, 'Assets', 'Data', 'Handling.asset'), 'maxSpeed: 55\nacceleration: 18\n');
+    execFileSync('git', ['add', '.'], { cwd: gameDir, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'boost speed and handling'], { cwd: gameDir, stdio: 'ignore' });
+    fs.writeFileSync(path.join(gameDir, 'data', 'new_tuning.json'), '{"boostMultiplier": 1.8}');
+
+    const delta = computeBaselineDelta(ctx, cache, { baseline: base, gitAvailable: true });
+    const changedPaths = delta.groups.flatMap((g) => g.files).map((f) => f.path);
+    assert.ok(changedPaths.includes('Program.cs'), 'Root-level Program.cs must be detected');
+    assert.ok(changedPaths.includes('Assets/Data/Handling.asset'), 'Unity .asset must be detected');
+    assert.ok(changedPaths.includes('data/new_tuning.json'));
+
+    const recentCommits = await getRecentGitCommits(gameDir, 10, null, {
+      assetsDir: 'assets',
+      dataDir: 'data',
+    });
+    const pkt = await buildChangeDecisionPacket(ctx, cache, {
+      baselineDelta: delta,
+      recentCommits,
+      openItems: [],
+      activeTabs: [
+        { id: 'tuning', label: 'Tuning' },
+        { id: 'levels', label: 'World & Scene' },
+      ],
+      model: 'gemini-decision-2',
+    });
+
+    assert.ok(pkt.commits.some((c) => c.subject === 'boost speed and handling'), 'Commit must be kept via rev-list');
+    assert.equal(
+      pkt.commits.some((c) => c.subject === 'initial'),
+      false,
+      'Pre-baseline commit must be excluded via rev-list'
+    );
+    assert.ok(pkt.input.includes('static int Speed = 42'), 'Committed diff vs baseline.headSha must appear');
+    assert.ok(pkt.input.includes('maxSpeed: 55'), 'Unity .asset diff must appear');
+    assert.ok(pkt.input.includes('boostMultiplier'), 'Untracked added text file preview must appear');
+  } finally {
+    if (prevCache === undefined) delete process.env.MISE_MAKER_CACHE;
+    else process.env.MISE_MAKER_CACHE = prevCache;
+    fs.rmSync(cacheDir, { recursive: true, force: true });
+    fs.rmSync(gameDir, { recursive: true, force: true });
+  }
+});
+
+test('markLedgerItemAddressed accepts capture_annotation section alias', () => {
+  const gameDir = makeTempDir('mise-ann-alias-');
+  try {
+    const ctx = makeFakeCtx(gameDir);
+    const cache = makeEmptyCache();
+    cache.ledger = defaultLedger();
+    cache.ledger.capture_reviews['shot.png'] = {
+      status: 'edit',
+      tags: [],
+      note: 'Check HUD',
+      annotations: [
+        {
+          id: 'ann_1',
+          label: 'A',
+          crop: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 },
+          category: 'UI / HUD',
+          tags: [],
+          note: 'Fix bar',
+          status: 'open',
+          updated_at: new Date().toISOString(),
+        },
+      ],
+      updated_at: new Date().toISOString(),
+    };
+    fs.mkdirSync(path.dirname(ctx.ledgerPath), { recursive: true });
+    fs.writeFileSync(ctx.ledgerPath, JSON.stringify(cache.ledger, null, 2));
+
+    const out = markLedgerItemAddressed(ctx, cache, {
+      section: 'capture_annotation',
+      key: 'shot.png',
+      annotationId: 'ann_1',
+      summary: 'Adjusted HUD bar alignment',
+    });
+    assert.equal(out.updated.section, 'capture_reviews');
+    assert.equal(out.updated.annotationId, 'ann_1');
+  } finally {
     fs.rmSync(gameDir, { recursive: true, force: true });
   }
 });
@@ -424,7 +542,9 @@ test(
     assert.equal(probe.usage?.outputTokens, 0);
     assert.ok((probe.sampleProb ?? 0) > 0.7, `Expected sampleProb > 0.7, got ${probe.sampleProb}`);
 
-    const ddDir = '/Users/teaguemm/Documents/Programming/dumpster-divers';
+    const ddDir =
+      process.env.MISE_LIVE_GAME_DIR ||
+      path.join(os.homedir(), 'Documents', 'Programming', 'dumpster-divers');
     if (!fs.existsSync(path.join(ddDir, 'studio.config.json'))) return;
 
     const ddCtx = loadStudioContextForDir(ddDir, 4174);

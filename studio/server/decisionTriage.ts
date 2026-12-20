@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {
   DecisionAnswer,
+  DecisionChecklistStep,
   DecisionCommitVerdict,
   DecisionGroupVerdict,
   DecisionNoteMatch,
@@ -33,7 +34,6 @@ import type { DecisionBaselineSummary } from '../src/shared/types.ts';
 
 const MAX_CACHED_RESULTS = 10;
 const AUTO_DEBOUNCE_MS = 2500;
-const MAX_MATCH_FOLLOWUPS = 3;
 
 interface DiskDecisionCache {
   version: 1;
@@ -58,10 +58,11 @@ const SCOPE_CRITERIA = [
 
 const DISPLAY_CRITERIA: Record<'spotlight' | 'standard' | 'fold_plumbing', string> = {
   spotlight:
-    'Major player-visible gameplay, visual, audio, level, UI, or core-loop change that deserves top attention.',
-  standard: 'Routine playable change, minor tweak, or asset addition worth seeing without dominating.',
+    'Direct player-facing changes: gameplay mechanics, combat/enemy/player code or tuning, scenes/levels/maps, shaders/lighting/VFX, UI/HUD, or playable visual/audio/3D assets.',
+  standard:
+    'Supporting non-trivial changes: config/schema updates, custom Studio tabs, mixed code+plumbing, or secondary refactors with indirect player impact.',
   fold_plumbing:
-    'Internal refactor, formatting, tests, dependency bump, config churn, or pure housekeeping.',
+    'Pure internal housekeeping: comments, formatting, README/docs, CI, tests, lockfiles, gitignore, or tooling scripts with zero player-visible impact.',
 };
 
 const inflightByGameDir = new Map<string, Promise<DecisionTriageResult>>();
@@ -183,33 +184,117 @@ export function buildTriageQuestions(
     };
   }
 
-  if (packet.openItems.length > 0) {
-    const candidateSources: Array<{ kind: 'group' | 'commit'; slotId: string; desc: string }> = [
-      ...packet.commits.slice(0, 4).map((c) => ({
-        kind: 'commit' as const,
-        slotId: c.slotId,
-        desc: `commit [${c.slotId}] "${c.subject}"`,
-      })),
-      ...packet.groups.slice(0, 4).map((g) => ({
-        kind: 'group' as const,
-        slotId: g.slotId,
-        desc: `workspace group [${g.slotId}] (${g.label})`,
-      })),
-    ].slice(0, 6);
-
-    for (const src of candidateSources) {
-      questions[`match_open_${src.kind}_${src.slotId}`] = {
-        type: 'noul',
-        instructions: `Does ${src.desc} likely address one of the listed OPEN REVIEW QUEUE ITEMS?`,
-        criteria: {
-          true_description: 'Clearly touches the same asset, level, bug, or system named in an open item.',
-          false_description: 'Unrelated to all listed open review queue items.',
-        },
-      };
-    }
+  for (const it of packet.openItems.slice(0, 15)) {
+    questions[`open_item_${it.slotId}_addressed`] = {
+      type: 'noul',
+      instructions: `Does the batch of code, data, asset, or commit changes above directly address or resolve open review item [${it.slotId}] (${it.section}: ${it.title})? Answer yes only if the actual modified files, diff excerpts, or commit messages clearly implement or fix what this review item (and any latest reply) asks for.`,
+      criteria: {
+        true_description: 'Modified files, diffs, or commits clearly implement or fix this specific open review item.',
+        false_description: 'Unrelated, or only tangentially touches the same project without addressing this specific item.',
+      },
+    };
   }
 
   return questions;
+}
+
+function round3(val: number): number {
+  return Math.round(val * 1000) / 1000;
+}
+
+function matchSourceForOpenItem(
+  packet: ChangeDecisionPacket,
+  item: DecisionOpenItemRef,
+  groupVerdicts: DecisionGroupVerdict[]
+): { sourceKind: 'group' | 'commit' | 'batch'; sourceId: string; sourceLabel: string } {
+  const keyLower = item.key.toLowerCase();
+  // Prefer a group whose files reference the item key or match its workspace tab
+  const byPath = packet.groups.find((g) =>
+    g.files.some((f) => f.path.toLowerCase().includes(keyLower) || keyLower.includes(f.path.toLowerCase()))
+  );
+  if (byPath) {
+    return { sourceKind: 'group', sourceId: byPath.key, sourceLabel: byPath.label };
+  }
+  const byTab = packet.groups.find((g) => g.tabId && g.tabId === item.tabId);
+  if (byTab) {
+    return { sourceKind: 'group', sourceId: byTab.key, sourceLabel: byTab.label };
+  }
+  const topSpotlight = groupVerdicts.find((g) => g.display === 'spotlight');
+  if (topSpotlight) {
+    return { sourceKind: 'group', sourceId: topSpotlight.key, sourceLabel: topSpotlight.label };
+  }
+  if (packet.groups.length > 0) {
+    return { sourceKind: 'group', sourceId: packet.groups[0].key, sourceLabel: packet.groups[0].label };
+  }
+  if (packet.commits.length > 0) {
+    const c = packet.commits[0];
+    return { sourceKind: 'commit', sourceId: c.sha, sourceLabel: `${c.shortSha} "${c.subject}"` };
+  }
+  return { sourceKind: 'batch', sourceId: 'batch', sourceLabel: 'Current change batch' };
+}
+
+function synthesizeChecklist(parts: {
+  packet: ChangeDecisionPacket;
+  primaryFocus: { key: string; label: string; tabId?: string };
+  groupVerdicts: DecisionGroupVerdict[];
+  noteMatches: DecisionNoteMatch[];
+  needsPlaytestCapture: { prob: number; triggered: boolean };
+  needsStudioSync: { prob: number; triggered: boolean };
+}): DecisionChecklistStep[] {
+  const steps: DecisionChecklistStep[] = [];
+  if (parts.noteMatches.length > 0) {
+    steps.push({
+      id: 'reconcile',
+      kind: 'reconcile',
+      label: 'Move likely-fixed items to Your Review',
+      detail: `${parts.noteMatches.length} open ${parts.noteMatches.length === 1 ? 'item matches' : 'items match'} this batch`,
+      count: parts.noteMatches.length,
+      prob: parts.noteMatches[0].matchProb,
+    });
+  }
+  const focusTabId = parts.primaryFocus.tabId;
+  const hasNavFocus = Boolean(focusTabId && focusTabId !== 'gameplay_code' && focusTabId !== 'plumbing');
+  if (hasNavFocus && focusTabId) {
+    const focusGroup = parts.packet.groups.find((g) => g.tabId === focusTabId);
+    steps.push({
+      id: `focus-${focusTabId}`,
+      kind: 'workspace',
+      label: `Inspect ${parts.primaryFocus.label}`,
+      ...(focusGroup ? { detail: `${focusGroup.files.length} changed`, paths: focusGroup.files.map((f) => f.path) } : {}),
+      tabId: focusTabId,
+    });
+  }
+  const secondarySpot = parts.groupVerdicts.find(
+    (g) => g.display === 'spotlight' && g.tabId && g.tabId !== focusTabId
+  );
+  if (secondarySpot && secondarySpot.tabId && steps.length < 4) {
+    const secGroup = parts.packet.groups.find((g) => g.key === secondarySpot.key);
+    steps.push({
+      id: `spot-${secondarySpot.tabId}`,
+      kind: 'workspace',
+      label: `Review ${secondarySpot.label}`,
+      ...(secGroup ? { detail: `${secGroup.files.length} changed`, paths: secGroup.files.map((f) => f.path) } : {}),
+      tabId: secondarySpot.tabId,
+    });
+  }
+  if (parts.needsPlaytestCapture.triggered && steps.length < 4) {
+    steps.push({
+      id: 'playtest',
+      kind: 'playtest',
+      label: 'Playtest & snap verification frame',
+      prob: round3(parts.needsPlaytestCapture.prob),
+      tabId: 'captures',
+    });
+  }
+  if (parts.needsStudioSync.triggered && steps.length < 4) {
+    steps.push({
+      id: 'sync',
+      kind: 'sync',
+      label: 'Sync Studio tabs & data fields',
+      prob: round3(parts.needsStudioSync.prob),
+    });
+  }
+  return steps.slice(0, 4);
 }
 
 function scoreToLevel(score: number): 0 | 1 | 2 | 3 {
@@ -304,6 +389,53 @@ export function interpretDecisionAnswers(
   });
   commitVerdicts.sort((a, b) => displayRank[a.display] - displayRank[b.display] || b.confidence - a.confidence);
 
+  const derivedNoteMatches: DecisionNoteMatch[] = [];
+  if (noteMatches.length > 0) {
+    derivedNoteMatches.push(...noteMatches);
+  } else {
+    for (const it of packet.openItems.slice(0, 15)) {
+      const ans = answers[`open_item_${it.slotId}_addressed`];
+      if (!ans || ans.type !== 'noul' || ans.noul < thresholds.matchNote) continue;
+      const src = matchSourceForOpenItem(packet, it, groupVerdicts);
+      derivedNoteMatches.push({
+        sourceKind: src.sourceKind,
+        sourceId: src.sourceId,
+        sourceLabel: src.sourceLabel,
+        itemUid: it.uid,
+        section: it.section,
+        key: it.key,
+        title: it.title,
+        tabId: it.tabId,
+        ...(it.annotationId ? { annotationId: it.annotationId } : {}),
+        ...(it.customTabId ? { customTabId: it.customTabId } : {}),
+        matchProb: round3(ans.noul),
+        confidence: round3(ans.confidence),
+      });
+    }
+    derivedNoteMatches.sort((a, b) => b.matchProb - a.matchProb);
+  }
+
+  const signals = {
+    playerVisible: { prob: playerVisibleProb, triggered: playerVisibleProb >= 0.6 },
+    needsPlaytestCapture: { prob: needsCaptureProb, triggered: needsCaptureProb >= 0.6 },
+    needsStudioSync: { prob: needsSyncProb, triggered: needsSyncProb >= 0.6 },
+  };
+  const primaryFocus = {
+    key: focusKey,
+    label: focusLabel,
+    ...(matchingTab ? { tabId: matchingTab.id } : {}),
+    confidence: focusAns?.type === 'choice' ? focusAns.confidence : 0,
+    probabilities: focusAns?.type === 'choice' ? focusAns.probabilities : {},
+  };
+  const checklist = synthesizeChecklist({
+    packet,
+    primaryFocus,
+    groupVerdicts,
+    noteMatches: derivedNoteMatches,
+    needsPlaytestCapture: signals.needsPlaytestCapture,
+    needsStudioSync: signals.needsStudioSync,
+  });
+
   const inputTokens = response.usage.inputTokens + (extraUsage?.inputTokens || 0);
   const outputTokens = response.usage.outputTokens + (extraUsage?.outputTokens || 0);
   const totalTokens = response.usage.totalTokens + (extraUsage?.totalTokens || 0);
@@ -323,21 +455,12 @@ export function interpretDecisionAnswers(
       confidence: scopeConfidence,
       probabilities: scopeProbs,
     },
-    signals: {
-      playerVisible: { prob: playerVisibleProb, triggered: playerVisibleProb >= 0.6 },
-      needsPlaytestCapture: { prob: needsCaptureProb, triggered: needsCaptureProb >= 0.6 },
-      needsStudioSync: { prob: needsSyncProb, triggered: needsSyncProb >= 0.6 },
-    },
-    primaryFocus: {
-      key: focusKey,
-      label: focusLabel,
-      ...(matchingTab ? { tabId: matchingTab.id } : {}),
-      confidence: focusAns?.type === 'choice' ? focusAns.confidence : 0,
-      probabilities: focusAns?.type === 'choice' ? focusAns.probabilities : {},
-    },
+    signals,
+    primaryFocus,
     groupVerdicts,
     commitVerdicts,
-    noteMatches,
+    noteMatches: derivedNoteMatches,
+    checklist,
     rawAnswers: answers,
     usage: { inputTokens, outputTokens, totalTokens, estimatedUsd },
     latencyMs: response.latencyMs + extraLatencyMs,
@@ -400,107 +523,7 @@ export async function runDecisionTriage(
         questions,
       });
 
-      // Optional targeted follow-up for open-note matching only when flagged
-      const flaggedSources: Array<{
-        kind: 'group' | 'commit';
-        slotId: string;
-        sourceId: string;
-        sourceLabel: string;
-        matchProb: number;
-      }> = [];
-
-      if (packet.openItems.length > 0) {
-        for (const [qId, ans] of Object.entries(response.answers)) {
-          if (ans.type !== 'noul' || ans.noul < thresholds.matchNote) continue;
-          const m = qId.match(/^match_open_(group|commit)_([GC]\d+)$/);
-          if (!m) continue;
-          const kind = m[1] as 'group' | 'commit';
-          const slotId = m[2];
-          if (kind === 'commit') {
-            const c = packet.commits.find((x) => x.slotId === slotId);
-            if (c) {
-              flaggedSources.push({
-                kind,
-                slotId,
-                sourceId: c.sha,
-                sourceLabel: `${c.shortSha} "${c.subject}"`,
-                matchProb: ans.noul,
-              });
-            }
-          } else {
-            const g = packet.groups.find((x) => x.slotId === slotId);
-            if (g) {
-              flaggedSources.push({
-                kind,
-                slotId,
-                sourceId: g.key,
-                sourceLabel: g.label,
-                matchProb: ans.noul,
-              });
-            }
-          }
-        }
-      }
-
-      flaggedSources.sort((a, b) => b.matchProb - a.matchProb);
-      const topFlagged = flaggedSources.slice(0, MAX_MATCH_FOLLOWUPS);
-      const noteMatches: DecisionNoteMatch[] = [];
-      let extraUsage: DecisionApiResponse['usage'] | undefined;
-      let extraLatencyMs = 0;
-
-      if (topFlagged.length > 0 && packet.openItems.length > 0) {
-        const criteria: Record<string, string> = {};
-        for (const it of packet.openItems) {
-          criteria[it.slotId] = `${it.title} (${it.section})`;
-        }
-        criteria.unmatched = 'None of the listed open review items match this change.';
-
-        const followUpQuestions: Record<string, DecisionQuestion> = {};
-        for (const src of topFlagged) {
-          followUpQuestions[`target_${src.kind}_${src.slotId}`] = {
-            type: 'choice',
-            instructions: `Which single open review item was most likely addressed by ${src.sourceLabel}?`,
-            criteria,
-          };
-        }
-
-        const followUpRes = await transport.evaluate({
-          model,
-          input: packet.input,
-          questions: followUpQuestions,
-        });
-        extraUsage = followUpRes.usage;
-        extraLatencyMs = followUpRes.latencyMs;
-
-        for (const src of topFlagged) {
-          const ans = followUpRes.answers[`target_${src.kind}_${src.slotId}`];
-          if (!ans || ans.type !== 'choice' || ans.choice === 'unmatched') continue;
-          if (ans.confidence < thresholds.matchNote) continue;
-          const target = packet.openItems.find((it) => it.slotId === ans.choice);
-          if (!target) continue;
-          noteMatches.push({
-            sourceKind: src.kind,
-            sourceId: src.sourceId,
-            sourceLabel: src.sourceLabel,
-            itemUid: target.uid,
-            section: target.section,
-            key: target.key,
-            title: target.title,
-            tabId: target.tabId,
-            matchProb: src.matchProb,
-            confidence: ans.confidence,
-          });
-        }
-      }
-
-      const result = interpretDecisionAnswers(
-        packet,
-        response,
-        thresholds,
-        noteMatches,
-        extraUsage,
-        extraLatencyMs
-      );
+      const result = interpretDecisionAnswers(packet, response, thresholds);
       saveResultToCache(ctx.gameDir, result);
       return result;
     } catch (err) {

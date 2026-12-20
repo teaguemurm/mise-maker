@@ -241,6 +241,35 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
             })
           : undefined;
 
+      const triageResult =
+        status.decisionTriage && status.decisionTriage.mode !== 'off'
+          ? status.decisionTriage.result
+          : null;
+      const changeTriageOut =
+        triageResult && (triageResult.scope.level >= 1 || triageResult.noteMatches.length > 0)
+          ? pruneShallow({
+              scopeLevel: triageResult.scope.level,
+              scopeLabel: triageResult.scope.label,
+              primaryFocus: triageResult.primaryFocus.tabId || triageResult.primaryFocus.key,
+              ...(status.decisionTriage?.stale ? { stale: true } : {}),
+              ...(triageResult.signals.needsPlaytestCapture.triggered ? { needsPlaytestCapture: true } : {}),
+              ...(triageResult.signals.needsStudioSync.triggered ? { needsStudioSync: true } : {}),
+              ...(triageResult.noteMatches.length > 0
+                ? {
+                    unloggedOpenMatches: triageResult.noteMatches.slice(0, 8).map((m) =>
+                      pruneShallow({
+                        section: m.section === 'capture_annotation' ? 'capture_reviews' : m.section,
+                        key: m.key,
+                        ...(m.annotationId ? { annotationId: m.annotationId } : {}),
+                        ...(m.customTabId ? { tabId: m.customTabId } : {}),
+                        prob: m.matchProb,
+                      })
+                    ),
+                  }
+                : {}),
+            })
+          : undefined;
+
       return jsonText(
         pruneShallow(
           {
@@ -260,6 +289,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
             changes: changesOut,
             ...(sinceCheckInOut && Object.keys(sinceCheckInOut).length > 0 ? { sinceCheckIn: sinceCheckInOut } : {}),
             ...(studioDriftOut ? { studioDrift: studioDriftOut } : {}),
+            ...(changeTriageOut ? { changeTriage: changeTriageOut } : {}),
             gameProcess: proc,
             ...(cfg.engine === 'bevy' || status.bevyOnline ? { bevyOnline: status.bevyOnline } : {}),
             ...(status.livePerf && status.livePerf.frame_count > 0 ? { livePerf: status.livePerf } : {}),

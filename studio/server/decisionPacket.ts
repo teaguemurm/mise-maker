@@ -14,13 +14,15 @@ import type { LedgerStateCache } from './ledger.ts';
 
 const execFileAsync = promisify(execFile);
 
-export const RUBRIC_VERSION = 'v1';
+export const RUBRIC_VERSION = 'v2';
 const MAX_PACKET_CHARS = 12_000;
-const MAX_DIFF_CHARS = 5_000;
+const MAX_DIFF_CHARS = 7_500;
 const MAX_GROUPS = 8;
 const MAX_COMMITS = 8;
 const MAX_OPEN_ITEMS = 15;
-const TEXT_EXT_RE = /\.(json|ron|toml|ya?ml|ts|tsx|js|jsx|mjs|cjs|cs|rs|gd|md|txt|css|html|glsl|wgsl|hlsl|shader)$/i;
+const TEXT_EXT_RE =
+  /\.(json|ron|toml|ya?ml|ts|tsx|js|jsx|mjs|cjs|cs|rs|gd|lua|py|md|txt|css|html|glsl|wgsl|hlsl|shader|asset|prefab|unity|tmj|ldtk|tscn|tres|cfg|ini)$/i;
+const VALID_SHA_RE = /^[0-9a-f]{7,40}$/i;
 
 export interface DecisionOpenItemRef {
   uid: string;
@@ -29,6 +31,9 @@ export interface DecisionOpenItemRef {
   title: string;
   tabId: string;
   note: string;
+  annotationId?: string;
+  customTabId?: string;
+  latestReply?: string;
 }
 
 export interface DecisionTabRef {
@@ -80,21 +85,153 @@ export function computePacketFingerprint(parts: {
 async function readOptionalGitDiffExcerpts(
   gameDir: string,
   samplePaths: string[],
-  maxChars: number
+  maxChars: number,
+  baselineHeadSha?: string | null,
+  addedTextPaths: string[] = []
 ): Promise<string> {
   if (samplePaths.length === 0 || maxChars <= 0) return '';
+  let diffOut = '';
+  const cleanPaths = samplePaths.slice(0, 12);
+  const hasValidSha = Boolean(baselineHeadSha && VALID_SHA_RE.test(baselineHeadSha));
+  const diffArgs = hasValidSha
+    ? ['-C', gameDir, 'diff', baselineHeadSha!, '--unified=1', '--no-color', '--', ...cleanPaths]
+    : ['-C', gameDir, 'diff', '--unified=1', '--no-color', '--', ...cleanPaths];
+  try {
+    const res = await execFileAsync('git', diffArgs, {
+      timeout: 3000,
+      maxBuffer: 2 * 1024 * 1024,
+    });
+    diffOut = res.stdout.trim();
+  } catch {
+    if (hasValidSha) {
+      try {
+        const fallback = await execFileAsync(
+          'git',
+          ['-C', gameDir, 'diff', '--unified=1', '--no-color', '--', ...cleanPaths],
+          { timeout: 3000, maxBuffer: 2 * 1024 * 1024 }
+        );
+        diffOut = fallback.stdout.trim();
+      } catch {
+        diffOut = '';
+      }
+    }
+  }
+
+  // Append compact previews for newly added untracked text files absent from `git diff`
+  const parts: string[] = [];
+  if (diffOut) parts.push(diffOut);
+  let used = diffOut.length;
+
+  for (const rel of addedTextPaths) {
+    if (used >= maxChars) break;
+    const norm = rel.replace(/\\/g, '/');
+    if (diffOut.includes(`+++ b/${norm}`) || diffOut.includes(`diff --git a/${norm}`)) {
+      continue;
+    }
+    const abs = path.join(gameDir, norm);
+    try {
+      const raw = fs.readFileSync(abs, 'utf-8');
+      const body = raw
+        .slice(0, 1500)
+        .split(/\r?\n/)
+        .map((l) => `+${l}`)
+        .join('\n');
+      const block = `--- /dev/null\n+++ b/${norm}\n${body}`;
+      if (used + block.length + 2 > maxChars) {
+        const remaining = maxChars - used - 2;
+        if (remaining > 80) {
+          parts.push(`${block.slice(0, remaining)}\n…[new file truncated]`);
+          used = maxChars;
+        }
+        break;
+      }
+      parts.push(block);
+      used += block.length + 2;
+    } catch {
+      // ignore unreadable file
+    }
+  }
+
+  const combined = parts.join('\n\n').trim();
+  if (!combined) return '';
+  return combined.length > maxChars ? `${combined.slice(0, maxChars)}\n…[diff truncated]` : combined;
+}
+
+async function resolveCommitsSinceHeadSha(
+  gameDir: string,
+  headSha: string
+): Promise<Set<string> | null> {
+  if (!VALID_SHA_RE.test(headSha)) return null;
   try {
     const res = await execFileAsync(
       'git',
-      ['-C', gameDir, 'diff', '--unified=1', '--no-color', '--', ...samplePaths.slice(0, 12)],
-      { timeout: 3000, maxBuffer: 2 * 1024 * 1024 }
+      ['-C', gameDir, 'rev-list', `--max-count=${MAX_COMMITS}`, `${headSha}..HEAD`],
+      { timeout: 2000, maxBuffer: 256 * 1024 }
     );
-    const out = res.stdout.trim();
-    if (!out) return '';
-    return out.length > maxChars ? `${out.slice(0, maxChars)}\n…[diff truncated]` : out;
+    const shas = res.stdout
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return new Set(shas);
   } catch {
-    return '';
+    return null;
   }
+}
+
+function summarizeJsonForExcerpt(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length <= 2000) {
+    try {
+      const compact = JSON.stringify(JSON.parse(trimmed));
+      return compact.length > 600 ? `${compact.slice(0, 600)}…` : compact;
+    } catch {
+      return trimmed.slice(0, 400).replace(/\s+/g, ' ');
+    }
+  }
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const obj = parsed as Record<string, unknown>;
+      const keys = Object.keys(obj).slice(0, 16);
+      const samples: string[] = [];
+      for (const k of keys) {
+        const v = obj[k];
+        if (Array.isArray(v) && v.length > 0 && v[0] && typeof v[0] === 'object') {
+          const ids = v
+            .slice(0, 6)
+            .map((item) => {
+              const rec = item as Record<string, unknown>;
+              return String(rec.id ?? rec.name ?? rec.title ?? rec.key ?? '').trim();
+            })
+            .filter(Boolean);
+          if (ids.length > 0) {
+            samples.push(`${k}[${v.length}]: ${ids.join(', ')}`);
+          }
+        }
+      }
+      return samples.length > 0
+        ? `JSON keys: ${keys.join(', ')} | ${samples.slice(0, 3).join('; ')}`
+        : `JSON keys: ${keys.join(', ')}`;
+    }
+    if (Array.isArray(parsed)) {
+      const ids = parsed
+        .slice(0, 8)
+        .map((item) => {
+          if (item && typeof item === 'object') {
+            const rec = item as Record<string, unknown>;
+            return String(rec.id ?? rec.name ?? rec.title ?? rec.key ?? '').trim();
+          }
+          return '';
+        })
+        .filter(Boolean);
+      return ids.length > 0
+        ? `JSON array (${parsed.length} items): ${ids.join(', ')}`
+        : `JSON array (${parsed.length} items)`;
+    }
+  } catch {
+    return trimmed.slice(0, 220).replace(/\s+/g, ' ');
+  }
+  return '';
 }
 
 function readDiskExcerpts(
@@ -114,17 +251,7 @@ function readDiskExcerpts(
         const raw = fs.readFileSync(abs, 'utf-8');
         let snippet = '';
         if (/\.json$/i.test(file.path)) {
-          try {
-            const parsed = JSON.parse(raw) as unknown;
-            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-              const keys = Object.keys(parsed as Record<string, unknown>).slice(0, 16);
-              snippet = `JSON keys: ${keys.join(', ')}`;
-            } else if (Array.isArray(parsed)) {
-              snippet = `JSON array (${parsed.length} items)`;
-            }
-          } catch {
-            snippet = raw.slice(0, 220).replace(/\s+/g, ' ');
-          }
+          snippet = summarizeJsonForExcerpt(raw);
         } else {
           snippet = raw
             .split('\n')
@@ -164,11 +291,18 @@ export async function buildChangeDecisionPacket(
   const baselineMs = inputs.baselineDelta.capturedAt
     ? Date.parse(inputs.baselineDelta.capturedAt)
     : NaN;
+  const revListShas =
+    inputs.baselineDelta.gitAvailable && inputs.baselineDelta.headSha
+      ? await resolveCommitsSinceHeadSha(ctx.gameDir, inputs.baselineDelta.headSha)
+      : null;
   const recentCommits = (inputs.recentCommits || [])
     .filter((c) => {
+      if (revListShas) {
+        return revListShas.has(c.sha);
+      }
       if (!Number.isFinite(baselineMs)) return true;
       const atMs = Date.parse(c.at || '');
-      return !Number.isFinite(atMs) || atMs >= baselineMs;
+      return !Number.isFinite(atMs) || atMs >= baselineMs - 2000;
     })
     .slice(0, MAX_COMMITS)
     .map((c, i) => ({ ...c, slotId: `C${i}` }));
@@ -232,20 +366,28 @@ export async function buildChangeDecisionPacket(
     sections.push('\nOPEN REVIEW QUEUE ITEMS:');
     for (const it of openItems) {
       const noteSnippet = (it.note || '').replace(/\s+/g, ' ').slice(0, 120);
+      const replySnippet = (it.latestReply || '').replace(/\s+/g, ' ').slice(0, 140);
       sections.push(
-        `[${it.slotId}] (${it.section}) ${it.title}${noteSnippet ? ` — "${noteSnippet}"` : ''}`
+        `[${it.slotId}] (${it.section}) ${it.title}${noteSnippet ? ` — "${noteSnippet}"` : ''}${replySnippet ? ` | latest reply: "${replySnippet}"` : ''}`
       );
     }
   }
 
   if (inputs.includeExcerpts !== false && groups.length > 0) {
-    const textPaths = groups
+    const textFiles = groups
       .flatMap((g) => g.files)
-      .filter((f) => f.status !== 'deleted' && TEXT_EXT_RE.test(f.path))
-      .map((f) => f.path);
+      .filter((f) => f.status !== 'deleted' && TEXT_EXT_RE.test(f.path));
+    const textPaths = textFiles.map((f) => f.path);
+    const addedTextPaths = textFiles.filter((f) => f.status === 'added').map((f) => f.path);
     let excerpt = '';
     if (inputs.baselineDelta.gitAvailable && textPaths.length > 0) {
-      excerpt = await readOptionalGitDiffExcerpts(ctx.gameDir, textPaths, MAX_DIFF_CHARS);
+      excerpt = await readOptionalGitDiffExcerpts(
+        ctx.gameDir,
+        textPaths,
+        MAX_DIFF_CHARS,
+        inputs.baselineDelta.headSha,
+        addedTextPaths
+      );
     }
     if (!excerpt) {
       excerpt = readDiskExcerpts(ctx.gameDir, groups, Math.min(3_200, MAX_DIFF_CHARS));

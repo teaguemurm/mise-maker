@@ -16,6 +16,7 @@ import type {
   ChangesSummary,
   CommandResult,
   CustomTabManifest,
+  DecisionTriageOverviewState,
   DesignWorkspacePayload,
   GameLogLine,
   GameProcessStatus,
@@ -55,6 +56,10 @@ import {
   TOOL_ROOT,
 } from './config.ts';
 import { listCustomTabs, runCustomTabMcpSummary } from './customTabs.ts';
+import { computeBaselineDelta } from './decisionBaseline.ts';
+import { readStoredDecisionSettings } from './decisionSettings.ts';
+import { getDecisionTriageOverviewState } from './decisionTriage.ts';
+import { buildInboxBuckets } from '../src/shared/reviewQueue.ts';
 import { readDesignWorkspacePayload } from './designAudit.ts';
 import { resolveSafeFile } from './files.ts';
 import { listAllTuningFiles, readTuningFile, writeTuningFile } from './gameData.ts';
@@ -191,6 +196,7 @@ export interface MiseStatusPayload {
   changes: ChangesSummary | null;
   sinceCheckIn?: SinceCheckInSummary | null;
   studioDrift?: StudioDriftReport | null;
+  decisionTriage?: DecisionTriageOverviewState | null;
   gameProcess: Omit<GameProcessStatus, 'logs'> & { recentLogCount: number } | null;
   bevyOnline: boolean;
   livePerf: LivePerfBrief | null;
@@ -590,6 +596,51 @@ export class InProcessSidecarBackend implements McpBackend {
       hasCustomTabs: customRes.tabs.length > 0,
     });
 
+    let decisionTriage: DecisionTriageOverviewState | null = null;
+    try {
+      if (readStoredDecisionSettings().mode !== 'off') {
+        const customTabLabels: Record<string, string> = {};
+        const enabledTabs = new Set(ctx.config.tabs || []);
+        const activeTabs = [
+          ...BUILTIN_TABS_META.filter((m) => m.tier === 'core' || enabledTabs.has(m.id)).map((m) => ({
+            id: m.id,
+            label: m.label,
+          })),
+          ...(customRes.tabs || []).map((t) => {
+            customTabLabels[t.id] = t.label;
+            return { id: t.id, label: t.label };
+          }),
+        ];
+        const baselineDelta = computeBaselineDelta(ctx, cache, {
+          gitAvailable: changes.isGitRepo,
+          fallbackSinceMs: lastSeenAt ? Date.parse(lastSeenAt) : undefined,
+          customTabLabels,
+        });
+        const openItems = buildInboxBuckets(cache.ledger, cache.items)
+          .forAgent.slice(0, 15)
+          .map((it) => ({
+            uid: it.uid,
+            section: it.section,
+            key: it.section === 'capture_annotation' ? (it.captureRel || it.key) : it.key,
+            title: it.title,
+            tabId: it.tabId,
+            note: it.note || '',
+            ...(it.annotation?.id ? { annotationId: it.annotation.id } : {}),
+            ...(it.customTabId ? { customTabId: it.customTabId } : {}),
+            ...(it.replies?.length ? { latestReply: it.replies[it.replies.length - 1].text } : {}),
+          }));
+        decisionTriage = await getDecisionTriageOverviewState(ctx, cache, {
+          baselineDelta,
+          recentCommits,
+          studioDrift,
+          openItems,
+          activeTabs,
+        });
+      }
+    } catch {
+      decisionTriage = null;
+    }
+
     const proc = isActive ? this.h.getGameProc()?.getStatus() || null : null;
     const gameProcess = proc
       ? {
@@ -612,6 +663,7 @@ export class InProcessSidecarBackend implements McpBackend {
       changes,
       sinceCheckIn,
       studioDrift,
+      ...(decisionTriage ? { decisionTriage } : {}),
       gameProcess,
       bevyOnline: isActive ? Boolean(bevyResp.connected && !bevyResp.error) : false,
       livePerf: isActive ? this.h.getLivePerfBuffer().getSummaryBrief() : null,
@@ -1059,7 +1111,11 @@ export class HttpProxyMcpBackend implements McpBackend {
         const config = cfgRes.data as StudioConfig;
         const [changesRes, overviewRes, procRes, bevyRes, perfRes, customRes, ledgerRes] = await Promise.all([
           this.fetchSidecar<ChangesSummary>('/api/changes').catch(() => ({ online: false as const })),
-          this.fetchSidecar<{ sinceCheckIn?: SinceCheckInSummary; studioDrift?: StudioDriftReport }>('/api/overview').catch(() => ({ online: false as const })),
+          this.fetchSidecar<{
+            sinceCheckIn?: SinceCheckInSummary;
+            studioDrift?: StudioDriftReport;
+            decisionTriage?: DecisionTriageOverviewState | null;
+          }>('/api/overview').catch(() => ({ online: false as const })),
           this.fetchSidecar<GameProcessStatus>('/api/game/status').catch(() => ({ online: false as const })),
           this.fetchSidecar<BrpProxyResponse>('/api/bevy/status').catch(() => ({ online: false as const })),
           this.fetchSidecar<{ live: LivePerfBrief | null }>('/api/perf').catch(() => ({ online: false as const })),
@@ -1078,6 +1134,9 @@ export class HttpProxyMcpBackend implements McpBackend {
             : {}),
           ...(overviewRes.online && overviewRes.data.studioDrift
             ? { studioDrift: overviewRes.data.studioDrift }
+            : {}),
+          ...(overviewRes.online && overviewRes.data.decisionTriage
+            ? { decisionTriage: overviewRes.data.decisionTriage }
             : {}),
           gameProcess: proc
             ? {
@@ -1134,6 +1193,50 @@ export class HttpProxyMcpBackend implements McpBackend {
       customTabDataFiles,
       hasCustomTabs: customRes.tabs.length > 0,
     });
+    let decisionTriage: DecisionTriageOverviewState | null = null;
+    try {
+      if (readStoredDecisionSettings().mode !== 'off') {
+        const customTabLabels: Record<string, string> = {};
+        const enabledTabs = new Set(ctx.config.tabs || []);
+        const activeTabs = [
+          ...BUILTIN_TABS_META.filter((m) => m.tier === 'core' || enabledTabs.has(m.id)).map((m) => ({
+            id: m.id,
+            label: m.label,
+          })),
+          ...(customRes.tabs || []).map((t) => {
+            customTabLabels[t.id] = t.label;
+            return { id: t.id, label: t.label };
+          }),
+        ];
+        const baselineDelta = computeBaselineDelta(ctx, cache, {
+          gitAvailable: changes.isGitRepo,
+          fallbackSinceMs: lastSeenAt ? Date.parse(lastSeenAt) : undefined,
+          customTabLabels,
+        });
+        const openItems = buildInboxBuckets(cache.ledger, cache.items)
+          .forAgent.slice(0, 15)
+          .map((it) => ({
+            uid: it.uid,
+            section: it.section,
+            key: it.section === 'capture_annotation' ? (it.captureRel || it.key) : it.key,
+            title: it.title,
+            tabId: it.tabId,
+            note: it.note || '',
+            ...(it.annotation?.id ? { annotationId: it.annotation.id } : {}),
+            ...(it.customTabId ? { customTabId: it.customTabId } : {}),
+            ...(it.replies?.length ? { latestReply: it.replies[it.replies.length - 1].text } : {}),
+          }));
+        decisionTriage = await getDecisionTriageOverviewState(ctx, cache, {
+          baselineDelta,
+          recentCommits,
+          studioDrift,
+          openItems,
+          activeTabs,
+        });
+      }
+    } catch {
+      decisionTriage = null;
+    }
     return {
       mode: 'offline-disk',
       sidecarUrl: this.apiUrl,
@@ -1142,6 +1245,7 @@ export class HttpProxyMcpBackend implements McpBackend {
       changes,
       sinceCheckIn,
       studioDrift,
+      ...(decisionTriage ? { decisionTriage } : {}),
       gameProcess: null,
       bevyOnline: false,
       livePerf: null,

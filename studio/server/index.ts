@@ -420,10 +420,13 @@ function buildDecisionOpenItems(ledger: ReviewLedger, items: LedgerStateCache['i
   return inbox.forAgent.slice(0, 15).map((it) => ({
     uid: it.uid,
     section: it.section,
-    key: it.key,
+    key: it.section === 'capture_annotation' ? (it.captureRel || it.key) : it.key,
     title: it.title,
     tabId: it.tabId,
     note: it.note || '',
+    ...(it.annotation?.id ? { annotationId: it.annotation.id } : {}),
+    ...(it.customTabId ? { customTabId: it.customTabId } : {}),
+    ...(it.replies?.length ? { latestReply: it.replies[it.replies.length - 1].text } : {}),
   }));
 }
 
@@ -1812,17 +1815,97 @@ const server = http.createServer(async (req, res) => {
       });
     }
     if (method === 'POST' && pathname === '/api/ledger/agent-addressed') {
-      const body = (await readJsonBody(req)) as unknown as MarkAddressedPayload;
+      const rawBody = (await readJsonBody(req)) as unknown as Record<string, unknown>;
+      const targetCache = activeCache;
+      const stats = mcpServer.getConnectionStats(`http://127.0.0.1:${apiPort}/mcp`);
+
+      if (Array.isArray(rawBody.items)) {
+        const items = rawBody.items as MarkAddressedPayload[];
+        if (items.length === 0) {
+          return sendJson(res, 400, { error: 'items array must not be empty' });
+        }
+        if (items.length > 50) {
+          return sendJson(res, 400, { error: 'items array exceeds maximum batch size of 50' });
+        }
+        const resolvedItems = await Promise.all(
+          items.map(async (item) => ({
+            ...item,
+            resolvedCommit:
+              item.resolvedCommit || (await resolveAddressedCommit(activeCtx.gameDir, item.commit)),
+          }))
+        );
+        const batchResults = await withKeyedLock(canonicalPath(activeCtx.ledgerPath), () => {
+          const results: Array<{ updated: Record<string, unknown>; ledger: ReviewLedger }> = [];
+          for (const item of resolvedItems) {
+            results.push(
+              markLedgerItemAddressed(activeCtx, targetCache, {
+                ...item,
+                ...(item.resolvedCommit ? { resolvedCommit: item.resolvedCommit } : {}),
+              })
+            );
+          }
+          return results;
+        });
+        const latestLedger = batchResults[batchResults.length - 1]?.ledger || targetCache.ledger;
+        for (let i = 0; i < batchResults.length; i++) {
+          const item = resolvedItems[i];
+          const outItem = batchResults[i];
+          const updatedKey = String((outItem.updated as Record<string, unknown>)?.key || item.key || '');
+          const createdDelivery = Boolean((outItem.updated as Record<string, unknown>)?.created);
+          const deliveryHeadline = (item.note || updatedKey || item.summary || 'General update')
+            .replace(/\s+/g, ' ')
+            .trim();
+          const resolvedTabId =
+            item.scope === 'level' &&
+            (item.section === 'general_notes' || item.section === 'general' || item.section === 'general_feedback')
+              ? 'levels'
+              : sectionToTabId(item.section, item.tabId);
+          activityStore.record(activeCtx.gameDir, {
+            kind: 'agent_fix',
+            actor: {
+              kind: 'agent',
+              name: stats.lastClient?.name || 'MCP Agent',
+              ...(stats.lastClient?.transport ? { transport: stats.lastClient.transport } : {}),
+            },
+            title: createdDelivery
+              ? `Logged delivery: ${deliveryHeadline.length > 72 ? `${deliveryHeadline.slice(0, 71)}…` : deliveryHeadline}`
+              : updatedKey
+                ? `Marked ${updatedKey} addressed`
+                : 'Marked review item addressed',
+            detail: item.summary || 'Ready for human verification',
+            tabId: resolvedTabId,
+            targetKey: updatedKey || undefined,
+            status: 're-review',
+            meta: { toolName: 'review_mark_addressed' },
+          });
+        }
+        if (isActiveProject && ctx?.gameDir === activeCtx.gameDir) {
+          broadcastLedgerUpdate('agent_addressed');
+        } else {
+          broadcastProjectQueueUpdated(activeCtx.gameDir);
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          count: batchResults.length,
+          updated: batchResults.map((r) => r.updated),
+          ledger: latestLedger,
+          project: {
+            project: activeCtx.config.project,
+            title: activeCtx.config.title,
+            gameDir: activeCtx.gameDir,
+          },
+        });
+      }
+
+      const body = rawBody as unknown as MarkAddressedPayload;
       const resolvedCommit =
         body.resolvedCommit || (await resolveAddressedCommit(activeCtx.gameDir, body.commit));
-      const targetCache = activeCache;
       const out = await withKeyedLock(canonicalPath(activeCtx.ledgerPath), () =>
         markLedgerItemAddressed(activeCtx, targetCache, {
           ...body,
           ...(resolvedCommit ? { resolvedCommit } : {}),
         })
       );
-      const stats = mcpServer.getConnectionStats(`http://127.0.0.1:${apiPort}/mcp`);
       const updatedKey = String((out.updated as Record<string, unknown>)?.key || body.key || '');
       const createdDelivery = Boolean((out.updated as Record<string, unknown>)?.created);
       const deliveryHeadline = (body.note || updatedKey || body.summary || 'General update')

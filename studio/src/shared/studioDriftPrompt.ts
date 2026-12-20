@@ -9,6 +9,7 @@ export interface BuildStudioSyncPromptInput {
   drift: StudioDriftReport;
   sinceCheckIn?: SinceCheckInSummary;
   recentCommits?: OverviewCommitSummary[];
+  decisionSyncNote?: string;
 }
 
 /**
@@ -16,7 +17,7 @@ export interface BuildStudioSyncPromptInput {
  * from live Studio Drift findings and commits since last check-in.
  */
 export function buildStudioSyncPrompt(input: BuildStudioSyncPromptInput): string {
-  const { projectTitle, drift, sinceCheckIn, recentCommits = [] } = input;
+  const { projectTitle, drift, sinceCheckIn, recentCommits = [], decisionSyncNote } = input;
   const lines: string[] = [
     `# Sync Mise Maker Studio with Recent Changes (\`${projectTitle}\`)`,
     '',
@@ -25,8 +26,11 @@ export function buildStudioSyncPrompt(input: BuildStudioSyncPromptInput): string
     '',
   ];
 
-  if (drift.items.length > 0) {
+  if (drift.items.length > 0 || decisionSyncNote) {
     lines.push('## Detected Drift');
+    if (decisionSyncNote) {
+      lines.push(`- **Change triage signal:** ${decisionSyncNote}`);
+    }
     for (const item of drift.items) {
       if (item.kind === 'noisy-asset-folder' && item.action?.kind === 'assets_ignore') {
         lines.push(

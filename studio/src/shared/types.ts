@@ -1929,7 +1929,7 @@ export interface DecisionCommitVerdict {
 }
 
 export interface DecisionNoteMatch {
-  sourceKind: 'group' | 'commit';
+  sourceKind: 'group' | 'commit' | 'batch';
   sourceId: string;
   sourceLabel: string;
   itemUid: string;
@@ -1937,8 +1937,21 @@ export interface DecisionNoteMatch {
   key: string;
   title: string;
   tabId: string;
+  annotationId?: string;
+  customTabId?: string;
   matchProb: number;
   confidence: number;
+}
+
+export interface DecisionChecklistStep {
+  id: string;
+  kind: 'reconcile' | 'workspace' | 'playtest' | 'sync';
+  label: string;
+  detail?: string;
+  tabId?: string;
+  paths?: string[];
+  count?: number;
+  prob?: number;
 }
 
 export interface DecisionTriageResult {
@@ -1970,6 +1983,7 @@ export interface DecisionTriageResult {
   groupVerdicts: DecisionGroupVerdict[];
   commitVerdicts: DecisionCommitVerdict[];
   noteMatches: DecisionNoteMatch[];
+  checklist?: DecisionChecklistStep[];
   rawAnswers: Record<string, DecisionAnswer>;
   usage: {
     inputTokens: number;

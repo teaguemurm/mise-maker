@@ -17,7 +17,21 @@ export interface ChangeReportViewProps {
     opts?: { filter?: TabNavigationFilter; paths?: string[] }
   ) => void;
   onOpenSettings: () => void;
+  onOpenSyncPrompt?: () => void;
+  onPlayOrCapture?: () => void;
+  gameRunning?: boolean;
+  changedPathsByTab?: Record<string, string[]>;
   onToast: (msg: string) => void;
+}
+
+function buildAddressedPayload(match: DecisionNoteMatch) {
+  return {
+    section: match.section === 'capture_annotation' ? 'capture_reviews' : match.section,
+    key: match.key,
+    ...(match.annotationId ? { annotationId: match.annotationId } : {}),
+    ...(match.customTabId ? { tabId: match.customTabId } : {}),
+    summary: `Possible fix flagged by Change Report (${Math.round(match.matchProb * 100)}% match) from ${match.sourceLabel}.`,
+  };
 }
 
 function formatRelativeTime(iso?: string | null): string {
@@ -68,6 +82,10 @@ export const ChangeReportView: React.FC<ChangeReportViewProps> = ({
   onRefreshLedger,
   onNavigate,
   onOpenSettings,
+  onOpenSyncPrompt,
+  onPlayOrCapture,
+  gameRunning = false,
+  changedPathsByTab = {},
   onToast,
 }) => {
   const [running, setRunning] = useState(false);
@@ -76,6 +94,7 @@ export const ChangeReportView: React.FC<ChangeReportViewProps> = ({
   const [showFolded, setShowFolded] = useState(false);
   const [activeSubTab, setActiveSubTab] = useState<'groups' | 'commits'>('groups');
   const [promotingUid, setPromotingUid] = useState<string | null>(null);
+  const [promotingAll, setPromotingAll] = useState(false);
   const [promotedUids, setPromotedUids] = useState<Record<string, boolean>>({});
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -126,15 +145,10 @@ export const ChangeReportView: React.FC<ChangeReportViewProps> = ({
     setPromotingUid(match.itemUid);
     setLocalError(null);
     try {
-      const summary = `Possible fix flagged by Change Report (${Math.round(match.matchProb * 100)}% match) from ${match.sourceLabel}.`;
       const resp = await fetch('/api/ledger/agent-addressed', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          section: match.section,
-          key: match.key,
-          summary,
-        }),
+        body: JSON.stringify(buildAddressedPayload(match)),
       });
       if (!resp.ok) {
         const text = await resp.text().catch(() => '');
@@ -143,11 +157,42 @@ export const ChangeReportView: React.FC<ChangeReportViewProps> = ({
       setPromotedUids((prev) => ({ ...prev, [match.itemUid]: true }));
       await onRefreshLedger();
       await onRefreshOverview();
-      onToast(`Marked "${match.title}" Ready to Verify`);
+      onToast(`Moved "${match.title}" to Your Review`);
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : String(err));
     } finally {
       setPromotingUid(null);
+    }
+  };
+
+  const handleMarkAllMatchesReady = async () => {
+    if (!result || result.noteMatches.length === 0) return;
+    const pending = result.noteMatches.filter((m) => !promotedUids[m.itemUid]);
+    if (pending.length === 0) return;
+    setPromotingAll(true);
+    setLocalError(null);
+    try {
+      const resp = await fetch('/api/ledger/agent-addressed', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: pending.map(buildAddressedPayload) }),
+      });
+      if (!resp.ok) {
+        const text = await resp.text().catch(() => '');
+        throw new Error(text || `HTTP ${resp.status}`);
+      }
+      setPromotedUids((prev) => {
+        const next = { ...prev };
+        for (const m of pending) next[m.itemUid] = true;
+        return next;
+      });
+      await onRefreshLedger();
+      await onRefreshOverview();
+      onToast(`Moved ${pending.length} ${pending.length === 1 ? 'item' : 'items'} to Your Review`);
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPromotingAll(false);
     }
   };
 
@@ -317,7 +362,14 @@ export const ChangeReportView: React.FC<ChangeReportViewProps> = ({
                 <button
                   type="button"
                   className="primary"
-                  onClick={() => onNavigate(result.primaryFocus.tabId!)}
+                  onClick={() => {
+                    const paths = changedPathsByTab[result.primaryFocus.tabId!];
+                    onNavigate(
+                      result.primaryFocus.tabId!,
+                      undefined,
+                      paths?.length ? { filter: 'since_checkin', paths } : undefined
+                    );
+                  }}
                   style={{ height: 28, padding: '0 10px', fontSize: 12 }}
                 >
                   Start in {result.primaryFocus.label} →
@@ -345,14 +397,25 @@ export const ChangeReportView: React.FC<ChangeReportViewProps> = ({
             }}
           >
             {result.signals.needsPlaytestCapture.triggered && (
-              <span className="pill pill-edit num">
-                Playtest capture warranted · {Math.round(result.signals.needsPlaytestCapture.prob * 100)}%
-              </span>
+              <button
+                type="button"
+                data-testid="change-report-play-snap-btn"
+                onClick={() => (onPlayOrCapture ? onPlayOrCapture() : onNavigate('captures'))}
+                style={{ height: 26, padding: '0 10px', fontSize: 12 }}
+              >
+                {gameRunning ? 'Snap frame' : '▶ Play & Snap'} ·{' '}
+                {Math.round(result.signals.needsPlaytestCapture.prob * 100)}%
+              </button>
             )}
             {result.signals.needsStudioSync.triggered && (
-              <span className="pill pill-edit num">
-                Studio sync needed · {Math.round(result.signals.needsStudioSync.prob * 100)}%
-              </span>
+              <button
+                type="button"
+                data-testid="change-report-sync-btn"
+                onClick={() => onOpenSyncPrompt?.()}
+                style={{ height: 26, padding: '0 10px', fontSize: 12 }}
+              >
+                Open Sync Prompt · {Math.round(result.signals.needsStudioSync.prob * 100)}%
+              </button>
             )}
             <span className="badge-neutral num">
               Player-visible · {Math.round(result.signals.playerVisible.prob * 100)}%
@@ -368,50 +431,84 @@ export const ChangeReportView: React.FC<ChangeReportViewProps> = ({
           </div>
 
           {/* Open-note matches (Blueprint Teal strictly reserved for Agent/Review handoff) */}
-          {result.noteMatches.length > 0 && (
-            <div style={{ borderTop: '1px solid var(--border-subtle)' }}>
-              {result.noteMatches.map((m) => {
-                const isDone = Boolean(promotedUids[m.itemUid]);
-                return (
+          {result.noteMatches.length > 0 && (() => {
+            const pendingCount = result.noteMatches.filter((m) => !promotedUids[m.itemUid]).length;
+            return (
+              <div style={{ borderTop: '1px solid var(--border-subtle)' }}>
+                {result.noteMatches.length >= 2 && (
                   <div
-                    key={`${m.sourceKind}:${m.sourceId}:${m.itemUid}`}
                     style={{
-                      padding: '10px 14px',
+                      padding: '8px 14px',
                       display: 'flex',
                       flexWrap: 'wrap',
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       gap: 10,
+                      borderBottom: '1px solid var(--border-subtle)',
+                      background: 'var(--surface-tint)',
                     }}
                   >
-                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                      <span className="pill pill-re-review num">
-                        Possible fix · {Math.round(m.matchProb * 100)}%
-                      </span>
-                      <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-primary)' }}>
-                        {m.sourceLabel}
-                      </span>
-                      <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
-                        likely addresses: <strong style={{ color: 'var(--text-secondary)' }}>{m.title}</strong>
-                      </span>
-                    </div>
+                    <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                      <strong style={{ color: 'var(--text-primary)' }}>{result.noteMatches.length}</strong> open review items likely addressed by this batch
+                    </span>
                     <button
                       type="button"
-                      disabled={isDone || promotingUid === m.itemUid}
-                      onClick={() => void handleMarkMatchReady(m)}
+                      data-testid="change-report-reconcile-all-btn"
+                      disabled={promotingAll || pendingCount === 0}
+                      onClick={() => void handleMarkAllMatchesReady()}
                       style={{ height: 26, padding: '0 10px', fontSize: 12 }}
                     >
-                      {isDone
-                        ? '✓ Marked Ready to Verify'
-                        : promotingUid === m.itemUid
-                          ? 'Updating…'
-                          : 'Mark Ready to Verify'}
+                      {pendingCount === 0
+                        ? '✓ All moved to Your Review'
+                        : promotingAll
+                          ? 'Moving…'
+                          : `Move all ${pendingCount} to Your Review`}
                     </button>
                   </div>
-                );
-              })}
-            </div>
-          )}
+                )}
+                {result.noteMatches.map((m) => {
+                  const isDone = Boolean(promotedUids[m.itemUid]);
+                  return (
+                    <div
+                      key={`${m.sourceKind}:${m.sourceId}:${m.itemUid}`}
+                      style={{
+                        padding: '10px 14px',
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                      }}
+                    >
+                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, minWidth: 0, flex: '1 1 260px' }}>
+                        <span className="pill pill-re-review num">
+                          Possible fix · {Math.round(m.matchProb * 100)}%
+                        </span>
+                        <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-primary)' }}>
+                          {m.sourceLabel}
+                        </span>
+                        <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
+                          likely addresses: <strong style={{ color: 'var(--text-secondary)' }}>{m.title}</strong>
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isDone || promotingUid === m.itemUid || promotingAll}
+                        onClick={() => void handleMarkMatchReady(m)}
+                        style={{ height: 26, padding: '0 10px', fontSize: 12 }}
+                      >
+                        {isDone
+                          ? '✓ Marked Ready to Verify'
+                          : promotingUid === m.itemUid
+                            ? 'Updating…'
+                            : 'Mark Ready to Verify'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
 
           {showProbs && (
             <div
@@ -687,7 +784,7 @@ export const ChangeReportView: React.FC<ChangeReportViewProps> = ({
                       gap: 10,
                     }}
                   >
-                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, minWidth: 0, flex: '1 1 260px' }}>
                       <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
                         {g.label}
                       </span>
@@ -710,7 +807,14 @@ export const ChangeReportView: React.FC<ChangeReportViewProps> = ({
                       <button
                         type="button"
                         className="ghost"
-                        onClick={() => onNavigate(g.tabId!)}
+                        onClick={() => {
+                          const paths = rawGrp?.files?.map((f) => f.path) || changedPathsByTab[g.tabId!];
+                          onNavigate(
+                            g.tabId!,
+                            undefined,
+                            paths?.length ? { filter: 'since_checkin', paths } : undefined
+                          );
+                        }}
                         style={{ height: 26, padding: '0 8px', fontSize: 12 }}
                       >
                         Open {g.label} →

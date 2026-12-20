@@ -1466,3 +1466,106 @@ test('MCP review_get_queue and review_inspect_capture expose threaded replies[] 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('mise_status includes compact changeTriage only when mode!=off and scope>=1 or matches exist', async () => {
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-mcp-triage-cache-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-mcp-triage-game-'));
+  const prevCache = process.env.MISE_MAKER_CACHE;
+  process.env.MISE_MAKER_CACHE = cacheDir;
+  try {
+    fs.mkdirSync(path.join(dir, 'docs'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'assets'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'studio.config.json'),
+      JSON.stringify({
+        project: 'triage-test',
+        title: 'Triage Test',
+        engine: 'phaser',
+        genre: 'action',
+        assetsDir: 'assets',
+        dataDir: 'data',
+        capturesDir: 'docs/captures',
+        ledgerPath: 'docs/review_ledger.json',
+        tabs: ['home', 'review', 'assets', 'tuning', 'levels', 'captures', 'pipeline'],
+      })
+    );
+
+    const { getDecisionCachePath } = await import('./decisionTriage.ts');
+    const { updateDecisionSettings } = await import('./decisionSettings.ts');
+    const { server: mcp } = makeInProcessMcp(dir);
+
+    // Mode off -> omitted
+    updateDecisionSettings({ mode: 'off' });
+    const offRes = (await mcp.handleMessage(
+      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'mise_status', arguments: {} } },
+      'http'
+    )) as { result: { content: Array<{ text: string }> } };
+    const offStatus = JSON.parse(offRes.result.content[0].text);
+    assert.equal(offStatus.changeTriage, undefined);
+
+    // Seed L2 cached result & enable manual mode
+    updateDecisionSettings({ mode: 'manual' });
+    const cacheFile = getDecisionCachePath(dir);
+    fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+    fs.writeFileSync(
+      cacheFile,
+      JSON.stringify({
+        version: 1,
+        latestFingerprint: 'fp-1',
+        entries: [
+          {
+            fingerprint: 'fp-1',
+            evaluatedAt: new Date().toISOString(),
+            model: 'gemini-decision-2',
+            rubricVersion: 'v2',
+            baselineCapturedAt: null,
+            baselineReason: 'fallback_window',
+            scope: { score: 2.1, level: 2, label: 'Multi-system batch', confidence: 0.9, probabilities: {} },
+            signals: {
+              playerVisible: { prob: 0.92, triggered: true },
+              needsPlaytestCapture: { prob: 0.85, triggered: true },
+              needsStudioSync: { prob: 0.2, triggered: false },
+            },
+            primaryFocus: { key: 'levels', label: 'World & Scene', tabId: 'levels', confidence: 0.8, probabilities: {} },
+            groupVerdicts: [],
+            commitVerdicts: [],
+            noteMatches: [
+              {
+                sourceKind: 'group',
+                sourceId: 'levels',
+                sourceLabel: 'World & Scene',
+                itemUid: 'general_notes:n1',
+                section: 'general_notes',
+                key: 'n1',
+                title: 'Fix spawn',
+                tabId: 'review',
+                matchProb: 0.91,
+                confidence: 0.91,
+              },
+            ],
+            rawAnswers: {},
+            usage: { inputTokens: 1000, outputTokens: 0, totalTokens: 1000, estimatedUsd: 0.0001 },
+            latencyMs: 250,
+          },
+        ],
+      })
+    );
+
+    const onRes = (await mcp.handleMessage(
+      { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'mise_status', arguments: {} } },
+      'http'
+    )) as { result: { content: Array<{ text: string }> } };
+    const onStatus = JSON.parse(onRes.result.content[0].text);
+    assert.equal(onStatus.changeTriage?.scopeLevel, 2);
+    assert.equal(onStatus.changeTriage?.primaryFocus, 'levels');
+    assert.equal(onStatus.changeTriage?.needsPlaytestCapture, true);
+    assert.equal(onStatus.changeTriage?.unloggedOpenMatches?.length, 1);
+    assert.equal(onStatus.changeTriage?.unloggedOpenMatches?.[0].key, 'n1');
+  } finally {
+    if (prevCache === undefined) delete process.env.MISE_MAKER_CACHE;
+    else process.env.MISE_MAKER_CACHE = prevCache;
+    fs.rmSync(cacheDir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

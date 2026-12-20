@@ -75,6 +75,7 @@ function resolveInboxTargetKey(item: InboxItem): string | undefined {
 export const ProjectHomeTab: React.FC<StudioTabContext> = ({
   config,
   ledgerApi,
+  gameProcApi,
   customTabsApi,
   mcpStatusApi,
   updateTabsConfig,
@@ -265,6 +266,36 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
     return newer.length > 0 ? newer : all.slice(0, 5);
   }, [overview?.recentCommits, sinceCheckIn]);
 
+  const gameRunning = gameProcApi?.status.state === 'running';
+  const changedPathsByTab = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    const addPath = (tabId: string | undefined, p: string) => {
+      if (!tabId || !p) return;
+      if (!map[tabId]) map[tabId] = [];
+      if (!map[tabId].includes(p)) map[tabId].push(p);
+    };
+    for (const g of changeGroups) {
+      for (const f of g.files) addPath(g.tabId, f.path);
+    }
+    for (const g of decisionTriage?.baseline.groups || []) {
+      for (const f of g.files) addPath(g.tabId, f.path);
+    }
+    return map;
+  }, [changeGroups, decisionTriage?.baseline.groups]);
+
+  const handlePlayOrCapture = () => {
+    if (!gameRunning && gameProcApi?.start && Array.isArray(config.commands?.play) && config.commands.play.length > 0) {
+      void gameProcApi.start();
+      showToast('Launching game for playtest…');
+    } else {
+      navigate('captures');
+    }
+  };
+
+  const decisionSyncNote = decisionTriage?.result?.signals.needsStudioSync.triggered
+    ? `Change triage flagged likely new data files, assets, or systems (${Math.round(decisionTriage.result.signals.needsStudioSync.prob * 100)}% probability) that may need Studio bindings or tabs.`
+    : undefined;
+
   const syncPromptMarkdown = useMemo(
     () =>
       buildStudioSyncPrompt({
@@ -272,8 +303,9 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
         drift: overview?.studioDrift || { items: [], updatedAt: '' },
         sinceCheckIn,
         recentCommits: overview?.recentCommits || [],
+        decisionSyncNote,
       }),
-    [config.title, overview?.studioDrift, sinceCheckIn, overview?.recentCommits]
+    [config.title, overview?.studioDrift, sinceCheckIn, overview?.recentCommits, decisionSyncNote]
   );
 
   const totalWaveDeltas = useMemo(() => {
@@ -797,6 +829,13 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
             onRefreshLedger={ledgerApi.refresh}
             onNavigate={navigate}
             onOpenSettings={() => navigate('pipeline')}
+            onOpenSyncPrompt={() => {
+              setHomeView('overview');
+              setSyncDrawerOpen(true);
+            }}
+            onPlayOrCapture={handlePlayOrCapture}
+            gameRunning={gameRunning}
+            changedPathsByTab={changedPathsByTab}
             onToast={(msg) => showToast(msg)}
           />
         ) : (
@@ -1144,6 +1183,10 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                     onNavigate={navigate}
                     onOpenFullReport={() => setHomeView('changes')}
                     onOpenSettings={() => navigate('pipeline')}
+                    onOpenSyncPrompt={() => setSyncDrawerOpen(true)}
+                    onPlayOrCapture={handlePlayOrCapture}
+                    gameRunning={gameRunning}
+                    changedPathsByTab={changedPathsByTab}
                     onToast={(msg) => showToast(msg)}
                   />
                 )}

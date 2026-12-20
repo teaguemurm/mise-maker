@@ -15,6 +15,7 @@ import {
   type ResolvedReviewItem,
 } from '../shared/reviewQueue.ts';
 import type {
+  DecisionNoteMatch,
   FeedbackCommitRef,
   GeneralFeedbackNote,
   OverviewCommitSummary,
@@ -204,6 +205,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
   const [replyingUid, setReplyingUid] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState('');
   const [deletingReplyId, setDeletingReplyId] = useState<string | null>(null);
+  const [reconcilingUid, setReconcilingUid] = useState<string | null>(null);
   const [linkingCommitNoteId, setLinkingCommitNoteId] = useState<string | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [highlightedNoteId, setHighlightedNoteId] = useState<string | null>(null);
@@ -231,6 +233,44 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
     ledgerStamp: ledgerApi.ledger.updated_at,
     mcpRequests: mcpStatusApi?.status?.totalRequests,
   });
+
+  const decisionMatchByUid = useMemo(() => {
+    const map = new Map<string, DecisionNoteMatch>();
+    for (const m of overview?.decisionTriage?.result?.noteMatches || []) {
+      map.set(m.itemUid, m);
+    }
+    return map;
+  }, [overview?.decisionTriage?.result?.noteMatches]);
+
+  const handleReconcileDecisionMatch = async (match: DecisionNoteMatch, item: InboxItem) => {
+    setReconcilingUid(match.itemUid);
+    try {
+      const resp = await fetch('/api/ledger/agent-addressed', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          section: match.section === 'capture_annotation' ? 'capture_reviews' : match.section,
+          key: match.key,
+          ...(match.annotationId ? { annotationId: match.annotationId } : {}),
+          ...(match.customTabId ? { tabId: match.customTabId } : {}),
+          summary: `Possible fix flagged by Change Report (${Math.round(match.matchProb * 100)}% match) from ${match.sourceLabel}.`,
+        }),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      await Promise.all([ledgerApi.refresh(), refreshOverview()]);
+      setUndoEntry({
+        label: `Moved "${match.title}" to Your Review`,
+        restore: async () => {
+          await ledgerApi.reopenInboxItem(item);
+          await Promise.all([ledgerApi.refresh(), refreshOverview()]);
+        },
+      });
+    } catch {
+      // Non-fatal
+    } finally {
+      setReconcilingUid(null);
+    }
+  };
 
   // Smooth grid-row expand/collapse for the bottom Approved archive (unmounted when collapsed)
   useEffect(() => {
@@ -2264,6 +2304,18 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                     )}
                                     <span className="badge-neutral">{gnote.category || 'Gameplay'}</span>
                                     <span className="pill pill-edit">Open</span>
+                                    {(() => {
+                                      const match = decisionMatchByUid.get(item.uid);
+                                      if (!match) return null;
+                                      return (
+                                        <span
+                                          className="pill pill-re-review num"
+                                          data-testid={`review-likely-fixed-${item.key}`}
+                                        >
+                                          Likely fixed · {Math.round(match.matchProb * 100)}%
+                                        </span>
+                                      );
+                                    })()}
                                     {gnote.scope === 'level' && gnote.level_id && (
                                       <span className="badge-neutral mono">{gnote.level_id}</span>
                                     )}
@@ -2313,6 +2365,19 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                     </>
                                   ) : (
                                     <>
+                                      {decisionMatchByUid.has(item.uid) && (
+                                        <button
+                                          type="button"
+                                          data-testid={`review-move-to-reverify-${item.key}`}
+                                          disabled={busy || reconcilingUid === item.uid}
+                                          onClick={() =>
+                                            void handleReconcileDecisionMatch(decisionMatchByUid.get(item.uid)!, item)
+                                          }
+                                          style={{ fontSize: 11.5, padding: '3px 8px' }}
+                                        >
+                                          {reconcilingUid === item.uid ? 'Moving…' : 'Move to Your Review'}
+                                        </button>
+                                      )}
                                       {replyingUid !== gnote.id && (
                                         <button
                                           type="button"
@@ -2408,6 +2473,18 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                     </span>
                                     {item.taskBadge && <span className="badge-neutral">{item.taskBadge}</span>}
                                     <span className={`pill ${pillCls}`}>{statusLabel}</span>
+                                    {(() => {
+                                      const match = decisionMatchByUid.get(item.uid);
+                                      if (!match) return null;
+                                      return (
+                                        <span
+                                          className="pill pill-re-review num"
+                                          data-testid={`review-likely-fixed-${item.key}`}
+                                        >
+                                          Likely fixed · {Math.round(match.matchProb * 100)}%
+                                        </span>
+                                      );
+                                    })()}
                                   </div>
                                 </div>
 
@@ -2481,6 +2558,19 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                 </>
                               ) : (
                                 <>
+                                  {decisionMatchByUid.has(item.uid) && (
+                                    <button
+                                      type="button"
+                                      data-testid={`review-move-to-reverify-${item.key}`}
+                                      disabled={busy || reconcilingUid === item.uid}
+                                      onClick={() =>
+                                        void handleReconcileDecisionMatch(decisionMatchByUid.get(item.uid)!, item)
+                                      }
+                                      style={{ fontSize: 11.5, padding: '3px 8px' }}
+                                    >
+                                      {reconcilingUid === item.uid ? 'Moving…' : 'Move to Your Review'}
+                                    </button>
+                                  )}
                                   {replyingUid !== item.uid && (
                                     <button
                                       type="button"

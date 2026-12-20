@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -208,12 +209,32 @@ export function scanProjectFilesForBaseline(
   addDirIfExists(ctx.assetsDir);
   addDirIfExists(ctx.dataDir);
   addDirIfExists(path.join(gameDir, '.mise-maker'));
-  for (const codeDir of ['src', 'scripts', 'crates', 'Assets/Scripts']) {
+  for (const codeDir of ['src', 'scripts', 'crates', 'Assets/Scripts', 'Assets/Data', 'Assets/Scenes']) {
     addDirIfExists(path.join(gameDir, codeDir));
   }
 
   for (const dir of rootDirs) {
     walkDir(dir, 0);
+  }
+
+  // Also fingerprint depth-0 root-level code/project files (e.g. MonoGame Program.cs, Cargo.toml)
+  try {
+    const rootEntries = fs.readdirSync(gameDir, { withFileTypes: true });
+    for (const ent of rootEntries) {
+      if (count >= MAX_SCAN_FILES) break;
+      if (!ent.isFile()) continue;
+      if (ent.name.startsWith('.')) continue;
+      if (!/\.(cs|ts|tsx|js|jsx|mjs|rs|gd|lua|py|csproj|toml|sln)$/i.test(ent.name)) continue;
+      const abs = path.join(gameDir, ent.name);
+      try {
+        const stat = fs.statSync(abs);
+        if (stat.isFile()) recordFile(abs, stat);
+      } catch {
+        // ignore unreadable root file
+      }
+    }
+  } catch {
+    // ignore unreadable root dir
   }
 
   for (const docRel of ['docs/GAME_DESIGN.md', 'docs/design_audit.json']) {
@@ -255,17 +276,32 @@ export function readBaseline(gameDir: string): ProjectChangeBaseline | null {
   }
 }
 
+function resolveGitHeadShaSync(gameDir: string): string | null {
+  try {
+    const sha = execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd: gameDir,
+      encoding: 'utf-8',
+      timeout: 1500,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    return /^[0-9a-f]{7,40}$/i.test(sha) ? sha : null;
+  } catch {
+    return null;
+  }
+}
+
 export function captureBaseline(
   ctx: ResolvedStudioContext,
   cache: LedgerStateCache,
   reason: Exclude<DecisionBaselineReason, 'fallback_window'>,
   headSha?: string | null
 ): ProjectChangeBaseline {
+  const resolvedHeadSha = headSha === undefined ? resolveGitHeadShaSync(ctx.gameDir) : headSha;
   const baseline: ProjectChangeBaseline = {
     version: 1,
     capturedAt: new Date().toISOString(),
     reason,
-    ...(headSha ? { headSha } : {}),
+    ...(resolvedHeadSha ? { headSha: resolvedHeadSha } : {}),
     files: scanProjectFilesForBaseline(ctx, cache),
   };
   writeJsonAtomic(getBaselinePath(ctx.gameDir), baseline);
@@ -376,7 +412,7 @@ export function computeBaselineDelta(
       const changed =
         (cur.sha256 && prev.sha256 && cur.sha256 !== prev.sha256) ||
         cur.size !== prev.size ||
-        Math.abs(cur.mtimeMs - prev.mtimeMs) > 1000;
+        cur.mtimeMs !== prev.mtimeMs;
       if (changed) {
         deltaFiles.push({
           path: rel,

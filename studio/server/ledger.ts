@@ -2702,7 +2702,7 @@ export function markLedgerItemAddressed(
       };
       updated = { section: 'custom_reviews', tabId, key, status: nextStatus, agent_fix: agentFix };
     }
-  } else if (rawSec === 'capture_reviews' || rawSec === 'captures') {
+  } else if (rawSec === 'capture_reviews' || rawSec === 'captures' || rawSec === 'capture_annotation') {
     assertSafeObjectKey(key, 'capture_reviews key');
     const entry =
       hasOwn(ledger.capture_reviews, key) && isPlainRecord(ledger.capture_reviews[key])
