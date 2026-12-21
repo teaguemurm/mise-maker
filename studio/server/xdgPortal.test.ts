@@ -426,7 +426,7 @@ describe('xdgPortal', () => {
         encodeResponseSignal({
           handle,
           code: 0,
-          uris: ['file:///home/dev/My%20Games/cinder-hop'],
+          uris: ['file:///home/user/My%20Games/cinder-hop'],
         })
       );
     });
@@ -435,14 +435,14 @@ describe('xdgPortal', () => {
       const res = await pickViaXdgPortal({
         prompt: 'Select Game Folder',
         directory: true,
-        defaultPath: '/home/dev/Projects',
+        defaultPath: '/home/user/Projects',
         busAddress: mock.busAddress,
       });
 
       assert.deepEqual(res, {
         ok: true,
-        path: '/home/dev/My Games/cinder-hop',
-        paths: ['/home/dev/My Games/cinder-hop'],
+        path: '/home/user/My Games/cinder-hop',
+        paths: ['/home/user/My Games/cinder-hop'],
         cancelled: false,
       });
       assert.equal(seenArgs!.title, 'Select Game Folder');
@@ -451,7 +451,7 @@ describe('xdgPortal', () => {
       assert.equal(seenArgs!.options.multiple, undefined);
       assert.deepEqual(
         seenArgs!.options.current_folder,
-        Buffer.concat([Buffer.from('/home/dev/Projects', 'utf8'), Buffer.from([0])])
+        Buffer.concat([Buffer.from('/home/user/Projects', 'utf8'), Buffer.from([0])])
       );
     } finally {
       await mock.close();

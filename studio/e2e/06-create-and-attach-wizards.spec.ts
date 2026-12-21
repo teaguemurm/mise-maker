@@ -192,7 +192,10 @@ test.describe('Create New Game & Attach Existing Project Wizards', () => {
   });
 
   test('falls back to in-app folder and multi-file browser when native pickers return HTTP 501', async ({ page }) => {
-    const watcher = attachErrorWatchers(page);
+    const watcher = attachErrorWatchers(page, {
+      allowConsolePatterns: [/status of 501 \(Not Implemented\)/],
+      allowApiPatterns: [/^501 POST \/api\/system\/pick-(?:directory|file)$/],
+    });
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-e2e-inapp-browser-'));
     const existingDir = path.join(tmpRoot, 'portal-fallback-game');
     const zipsDir = path.join(tmpRoot, 'asset-packs');

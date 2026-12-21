@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   browseFsOnDisk,
   type BrowseFsEntry,
@@ -128,7 +128,7 @@ const FileBrowserModal: React.FC<{
 
   // Capture-phase Escape handler so closing the in-app file browser never dismisses
   // underlying modals (AttachProjectModal / NewGameModal) that also listen for Escape.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.preventDefault();
