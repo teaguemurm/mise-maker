@@ -172,7 +172,7 @@ export interface ReviewLedgerApi {
     status?: ReviewStatus;
     tags?: string[];
     note?: string;
-  }) => Promise<void>;
+  }) => Promise<{ autoArchived: boolean; rel: string }>;
   restoreCaptureState: (payload: {
     rel: string;
     annotationId?: string;
@@ -196,11 +196,11 @@ export interface ReviewLedgerApi {
     annotation: Partial<CaptureAnnotation> & { crop: CaptureCropRect };
     cropPngBase64?: string;
     clearAgentFix?: boolean;
-  }) => Promise<CaptureAnnotation | null>;
+  }) => Promise<{ annotation: CaptureAnnotation; autoArchived: boolean; rel: string } | null>;
   removeCaptureAnnotation: (rel: string, id: string) => Promise<void>;
   archiveCapture: (rel: string, archived?: boolean) => Promise<string | null>;
   setToolFeedback: (text: string) => Promise<void>;
-  approveInboxItem: (item: InboxItem, opts?: { archive?: boolean }) => Promise<void>;
+  approveInboxItem: (item: InboxItem) => Promise<{ autoArchived: boolean; archivedRel?: string }>;
   reopenInboxItem: (item: InboxItem) => Promise<void>;
   replyToInboxItem: (
     item: InboxItem,
@@ -546,8 +546,21 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
   );
 
   const setCaptureVerdict = useCallback(
-    async (payload: { rel: string; status?: ReviewStatus; tags?: string[]; note?: string }) => {
-      await postLedgerJson('/api/ledger/capture', payload);
+    async (payload: {
+      rel: string;
+      status?: ReviewStatus;
+      tags?: string[];
+      note?: string;
+    }): Promise<{ autoArchived: boolean; rel: string }> => {
+      const data = await postLedgerJson<{
+        ledger: ReviewLedger;
+        autoArchived?: boolean;
+        rel?: string;
+      }>('/api/ledger/capture', payload);
+      return {
+        autoArchived: Boolean(data?.autoArchived),
+        rel: data?.rel || payload.rel,
+      };
     },
     [postLedgerJson]
   );
@@ -582,12 +595,19 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       annotation: Partial<CaptureAnnotation> & { crop: CaptureCropRect };
       cropPngBase64?: string;
       clearAgentFix?: boolean;
-    }): Promise<CaptureAnnotation | null> => {
+    }): Promise<{ annotation: CaptureAnnotation; autoArchived: boolean; rel: string } | null> => {
       const data = await postLedgerJson<{
         ledger: ReviewLedger;
         annotation: CaptureAnnotation;
+        autoArchived?: boolean;
+        rel?: string;
       }>('/api/ledger/capture/annotation', payload);
-      return data?.annotation ?? null;
+      if (!data?.annotation) return null;
+      return {
+        annotation: data.annotation,
+        autoArchived: Boolean(data.autoArchived),
+        rel: data.rel || payload.rel,
+      };
     },
     [postLedgerJson]
   );
@@ -989,7 +1009,7 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
   }, [items, ledger]);
 
   const approveInboxItem = useCallback(
-    async (item: InboxItem, opts?: { archive?: boolean }) => {
+    async (item: InboxItem): Promise<{ autoArchived: boolean; archivedRel?: string }> => {
       if (item.section === 'assets') {
         await setAssetVerdict({ key: item.key, status: 'approved' });
       } else if (item.section === 'data_reviews') {
@@ -1011,18 +1031,20 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       } else if (item.section === 'custom_reviews' && item.customTabId) {
         await setCustomVerdict(item.customTabId, { key: item.key, status: 'approved' });
       } else if (item.section === 'capture_reviews') {
-        await setCaptureVerdict({ rel: item.key, status: 'approved' });
-        if (opts?.archive && !item.key.startsWith('_archive/')) {
-          await archiveCapture(item.key, true);
-        }
+        const res = await setCaptureVerdict({ rel: item.key, status: 'approved' });
+        return {
+          autoArchived: res.autoArchived,
+          ...(res.autoArchived ? { archivedRel: res.rel } : {}),
+        };
       } else if (item.section === 'capture_annotation' && item.captureRel && item.annotation) {
-        await saveCaptureAnnotation({
+        const res = await saveCaptureAnnotation({
           rel: item.captureRel,
           annotation: { ...item.annotation, status: 'resolved' },
         });
-        if (opts?.archive && !item.captureRel.startsWith('_archive/')) {
-          await archiveCapture(item.captureRel, true);
-        }
+        return {
+          autoArchived: Boolean(res?.autoArchived),
+          ...(res?.autoArchived ? { archivedRel: res.rel } : {}),
+        };
       } else if (item.section === 'general_notes' && item.generalNote) {
         await saveGeneralNote({
           id: item.generalNote.id,
@@ -1031,6 +1053,7 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       } else if (item.section === 'level_pins' && item.pin) {
         await saveLevelPin({ ...item.pin, status: 'resolved' });
       }
+      return { autoArchived: false };
     },
     [
       setAssetVerdict,
@@ -1045,7 +1068,6 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       setCustomVerdict,
       setCaptureVerdict,
       saveCaptureAnnotation,
-      archiveCapture,
       saveGeneralNote,
       saveLevelPin,
     ]

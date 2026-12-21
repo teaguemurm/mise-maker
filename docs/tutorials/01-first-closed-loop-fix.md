@@ -47,7 +47,7 @@ flowchart LR
 - **If using MCP:** Tell your coding agent:
   > *"Check Mise Maker for open review items and fix them."*
 - **If using the clipboard fallback:** Open **Review & Notes** (`Q` in the left rail) or the top-right **Review Queue** quick drawer, optionally arm **Playtest after fixes**, click **Copy for Agent**, and paste the compiled Markdown prompt into any coding chat.
-- Once the agent reports back (you'll see a cyan **`re-review`** badge in the top bar and on **Review & Notes**), open **Review & Notes** (or the top-bar **Review Queue** quick drawer), read the **Agent fix** summary, click any inline verification capture thumbnail (or **Compare** in Captures to drag the **Before / After Swipe Slider**), and click **Approve** (`A`) or **Resolve & Archive**.
+- Once the agent reports back (you'll see a cyan **`re-review`** badge in the top bar and on **Review & Notes**), open **Review & Notes** (or the top-bar **Review Queue** quick drawer), read the **Agent fix** summary, click any inline verification capture thumbnail (or **Compare** in Captures to drag the **Before / After Swipe Slider**), and click **Approve** / **Resolve** (`A`)—resolving the final open issue on a capture automatically archives it into `_archive/`.
 
 ### Impact
 

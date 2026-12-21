@@ -52,7 +52,6 @@ const FEEL_KEY_SET = new Set([
   'air_control',
 ]);
 
-const FEEL_TAGS = ['floaty', 'stiff', 'coyote-short', 'buffer-tight', 'dash-laggy', 'accel-slow', 'too-fast'];
 
 function isPlainObj(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -1397,7 +1396,6 @@ export const CombatTimingLabTab: React.FC<StudioTabContext> = ({
           : ''
       }
       modality="combat"
-      tagsOverride={mode === 'feel' ? FEEL_TAGS : undefined}
       showTargetTier={false}
       status={reviewEntry.status}
       tags={reviewEntry.tags}

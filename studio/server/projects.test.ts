@@ -17,6 +17,7 @@ import {
   browseFilesystem,
   createNewProject,
   discoverProjects,
+  getProjectSetupPrompt,
   inspectExistingProject,
   pickDirectory,
   pickFile,
@@ -24,6 +25,7 @@ import {
   removeProjectFromConsole,
   resetBundledDemo,
   setProjectsHideDemos,
+  SETUP_PROMPT_REL_PATH,
 } from './projects.ts';
 
 function makeTempDir(prefix: string): string {
@@ -1409,6 +1411,106 @@ describe('projects server module', () => {
         fs.readdirSync(path.join(projC.project.gameDir, 'docs')).some((f) => f.includes('corrupt')),
         false
       );
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('persists setup-prompt.md on create and attach, and reconstructs cleanly when missing', async () => {
+    const root = makeTempDir('mise-maker-setup-prompt-test-');
+    const fakeToolRoot = path.join(root, 'tool');
+    const regPath = path.join(root, 'projects.json');
+    fs.mkdirSync(path.join(fakeToolRoot, 'docs', 'agent'), { recursive: true });
+
+    try {
+      // 1. Created project saves kickoff prompt & returns source: 'saved'
+      const req = createDefaultProjectRequest(root);
+      req.title = 'Prompt Persist Game';
+      req.slug = 'prompt-persist-game';
+      req.parentDir = root;
+      req.initGit = false;
+      const created = await createNewProject(req, { toolRoot: fakeToolRoot, registryPath: regPath });
+      const createdPromptPath = path.join(created.project.gameDir, SETUP_PROMPT_REL_PATH);
+      assert.ok(created.createdFiles.includes(SETUP_PROMPT_REL_PATH));
+      assert.ok(fs.existsSync(createdPromptPath));
+      assert.equal(fs.readFileSync(createdPromptPath, 'utf-8'), created.kickoffPrompt);
+
+      const createdCtx = loadStudioContextForDir(created.project.gameDir);
+      const savedKickoff = getProjectSetupPrompt(createdCtx, { toolRoot: fakeToolRoot });
+      assert.equal(savedKickoff.ok, true);
+      assert.equal(savedKickoff.source, 'saved');
+      assert.equal(savedKickoff.kind, 'kickoff');
+      assert.equal(savedKickoff.prompt, created.kickoffPrompt);
+
+      // 2. Deleting setup-prompt.md reconstructs kickoff prompt with GDD & imported assets metadata
+      fs.unlinkSync(createdPromptPath);
+      fs.writeFileSync(path.join(created.project.gameDir, 'docs', 'GAME_DESIGN.md'), '# Design\nCore loop.\n', 'utf-8');
+      fs.writeFileSync(
+        path.join(created.project.gameDir, 'docs', 'imported_assets.json'),
+        JSON.stringify({
+          source_kind: 'zip',
+          source_label: 'starter-pack.zip',
+          copied_count: 2,
+          by_modality: { visual: 2, audio: 0, model: 0, other: 0 },
+          files: ['assets/hero.png', 'assets/tile.png'],
+        }),
+        'utf-8'
+      );
+      const reconstructedKickoff = getProjectSetupPrompt(createdCtx, { toolRoot: fakeToolRoot });
+      assert.equal(reconstructedKickoff.ok, true);
+      assert.equal(reconstructedKickoff.source, 'reconstructed');
+      assert.equal(reconstructedKickoff.kind, 'kickoff');
+      assert.match(reconstructedKickoff.prompt, /# New Game Kickoff: Prompt Persist Game/);
+      assert.match(reconstructedKickoff.prompt, /docs\/GAME_DESIGN\.md/);
+      assert.match(reconstructedKickoff.prompt, /docs\/imported_assets\.json/);
+
+      // 3. Attached project saves integration prompt on first attach, stays non-destructive on re-attach, and reconstructs when deleted
+      const existingDir = path.join(root, 'attached-prompt-game');
+      fs.mkdirSync(path.join(existingDir, 'assets'), { recursive: true });
+      fs.mkdirSync(path.join(existingDir, 'data'), { recursive: true });
+      const attached = attachExistingProject(
+        {
+          gameDir: existingDir,
+          title: 'Attached Prompt Game',
+          genre: 'other',
+          engine: 'phaser',
+          dataFormat: 'json',
+          assetsDir: 'assets',
+          dataDir: 'data',
+          tabs: ['assets', 'tuning', 'captures', 'performance', 'pipeline'],
+        },
+        { toolRoot: fakeToolRoot, registryPath: regPath }
+      );
+      const attachedPromptPath = path.join(existingDir, SETUP_PROMPT_REL_PATH);
+      assert.ok(attached.createdFiles.includes(SETUP_PROMPT_REL_PATH));
+      assert.equal(fs.readFileSync(attachedPromptPath, 'utf-8'), attached.integrationPrompt);
+
+      const attachedAgain = attachExistingProject(
+        {
+          gameDir: existingDir,
+          title: 'Attached Prompt Game',
+          genre: 'other',
+          engine: 'phaser',
+          dataFormat: 'json',
+          assetsDir: 'assets',
+          dataDir: 'data',
+          tabs: ['assets', 'tuning', 'captures', 'performance', 'pipeline'],
+        },
+        { toolRoot: fakeToolRoot, registryPath: regPath }
+      );
+      assert.equal(attachedAgain.createdFiles.length, 0);
+
+      const attachedCtx = loadStudioContextForDir(existingDir);
+      const savedIntegration = getProjectSetupPrompt(attachedCtx, { toolRoot: fakeToolRoot });
+      assert.equal(savedIntegration.source, 'saved');
+      assert.equal(savedIntegration.kind, 'integration');
+      assert.equal(savedIntegration.prompt, attached.integrationPrompt);
+
+      fs.unlinkSync(attachedPromptPath);
+      const reconstructedIntegration = getProjectSetupPrompt(attachedCtx, { toolRoot: fakeToolRoot });
+      assert.equal(reconstructedIntegration.source, 'reconstructed');
+      assert.equal(reconstructedIntegration.kind, 'integration');
+      assert.match(reconstructedIntegration.prompt, /# Mise Maker Integration: Attached Prompt Game/);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

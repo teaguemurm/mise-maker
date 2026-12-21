@@ -2092,6 +2092,15 @@ export interface ProjectInfoPayload {
   updatedAt: string;
 }
 
+export interface ProjectSetupPromptPayload {
+  ok: true;
+  prompt: string;
+  source: 'saved' | 'reconstructed';
+  kind: 'kickoff' | 'integration';
+  savedPath: string;
+  savedAt?: string | null;
+}
+
 export type TabNavigationFilter = 'git_changed' | 're_review' | 'since_checkin';
 
 export interface TabNavigationTarget {
@@ -2192,4 +2201,52 @@ export interface UndoReplaceAssetResponse {
   removedIntegrationNoteId?: string | null;
   ledger?: ReviewLedger;
   items?: AssetItem[];
+}
+
+export type VoiceProviderId =
+  | 'auto'
+  | 'local-whisper'
+  | 'gemini'
+  | 'openai'
+  | 'groq'
+  | 'browser';
+
+export type VoiceResolvedProvider =
+  | 'local-whisper'
+  | 'gemini'
+  | 'openai'
+  | 'groq'
+  | 'browser';
+
+export type VoiceKeySource = 'env' | 'local' | 'decision-settings' | 'none';
+
+export interface VoiceHostProbe {
+  hasFfmpeg: boolean;
+  localCli: 'whisper-cli' | 'whisper-cpp' | 'whisper' | 'faster-whisper' | null;
+  localCliCommand: string | null;
+  detectedModelPath: string | null;
+  localWhisperReady: boolean;
+}
+
+export interface VoiceSettingsPublic {
+  provider: VoiceProviderId;
+  activeProvider: VoiceResolvedProvider;
+  language: string;
+  localWhisperCommand: string;
+  localWhisperModel: string;
+  probe: VoiceHostProbe;
+  keys: {
+    openai: { source: VoiceKeySource; masked?: string };
+    groq: { source: VoiceKeySource; masked?: string };
+    gemini: { source: VoiceKeySource; masked?: string };
+  };
+  availableProviders: VoiceResolvedProvider[];
+  settingsPath: string;
+}
+
+export interface VoiceTranscribeResult {
+  ok: true;
+  text: string;
+  provider: Exclude<VoiceResolvedProvider, 'browser'>;
+  durationMs: number;
 }

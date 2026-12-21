@@ -18,6 +18,7 @@ import { scaffoldUnityScriptsForContext } from './unityTemplates.ts';
 import {
   archiveCapture,
   archiveCaptureSession,
+  maybeAutoArchiveCapture,
   CaptureWatcher,
   clearActiveCaptureSession,
   countArchivedSessions,
@@ -45,7 +46,7 @@ import {
 import { detectStudioDrift } from './studioDrift.ts';
 import { runAllowlistedCommand } from './commands.ts';
 import { BUILTIN_TABS_META, MISE_MAKER_VERSION } from '../src/shared/capabilities.ts';
-import { buildInboxBuckets } from '../src/shared/reviewQueue.ts';
+import { buildInboxBuckets, countOpenCaptureIssues, isArchivedCaptureRel } from '../src/shared/reviewQueue.ts';
 import {
   captureBaseline,
   computeBaselineDelta,
@@ -65,6 +66,12 @@ import {
   updateDecisionSettings,
   type DecisionSettingsPatch,
 } from './decisionSettings.ts';
+import {
+  getPublicVoiceSettings,
+  updateVoiceSettings,
+  type VoiceSettingsPatch,
+} from './voiceSettings.ts';
+import { MAX_VOICE_AUDIO_BYTES, transcribeAudioBuffer } from './voiceTranscribe.ts';
 import {
   getDecisionTriageOverviewState,
   runDecisionTriage,
@@ -155,6 +162,7 @@ import {
   browseFilesystem,
   createNewProject,
   discoverProjects,
+  getProjectSetupPrompt,
   inspectExistingProject,
   pickDirectory,
   pickFile,
@@ -360,7 +368,8 @@ function isBackgroundSafeRoute(method: string, pathname: string): boolean {
       pathname === '/api/pipeline/provenance' ||
       pathname === '/api/data/all' ||
       pathname === '/api/data/file' ||
-      pathname === '/api/changes'
+      pathname === '/api/changes' ||
+      pathname === '/api/project/setup-prompt'
     ) {
       return true;
     }
@@ -1561,6 +1570,27 @@ const server = http.createServer(async (req, res) => {
       const testRes = await testDecisionConnection(transport, model);
       return sendJson(res, testRes.ok ? 200 : 400, testRes);
     }
+    // Machine-local Voice Dictation settings & transcription (divorced from game repo)
+    if (method === 'GET' && pathname === '/api/voice/settings') {
+      const refresh = url.searchParams.get('refresh') === '1';
+      return sendJson(res, 200, getPublicVoiceSettings({ forceRefresh: refresh }));
+    }
+    if (method === 'PUT' && pathname === '/api/voice/settings') {
+      const body = (await readJsonBody(req)) as VoiceSettingsPatch;
+      const updated = updateVoiceSettings(body);
+      return sendJson(res, 200, updated);
+    }
+    if (method === 'POST' && pathname === '/api/voice/transcribe') {
+      const rawBuf = await readRawBody(req, MAX_VOICE_AUDIO_BYTES);
+      const mimeType = typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : undefined;
+      const language = typeof req.headers['x-voice-language'] === 'string' ? req.headers['x-voice-language'] : undefined;
+      const out = await transcribeAudioBuffer({
+        buffer: rawBuf,
+        mimeType,
+        language,
+      });
+      return sendJson(res, 200, out);
+    }
     if (method === 'GET' && pathname === '/api/config') {
       if (requestedGameDir) {
         const bg = resolveValidatedBackgroundProject(requestedGameDir);
@@ -2211,9 +2241,21 @@ const server = http.createServer(async (req, res) => {
     }
     if (method === 'POST' && pathname === '/api/ledger/capture') {
       const body = await readJsonBody(req);
-      const ledger = updateCaptureReview(activeCtx, cache, body as Parameters<typeof updateCaptureReview>[2]);
-      broadcastLedgerUpdate('capture_verdict');
-      return sendJson(res, 200, { ledger });
+      const rawStatus = typeof body.status === 'string' ? body.status : '';
+      const isResolvingWhole = rawStatus === 'approved' || rawStatus === 'resolved';
+      const rel = String(body.rel || '');
+      const out = await withKeyedLock(canonicalPath(activeCtx.ledgerPath), () => {
+        const ledger = updateCaptureReview(activeCtx, cache, body as Parameters<typeof updateCaptureReview>[2]);
+        if (isResolvingWhole && rel) {
+          return maybeAutoArchiveCapture(activeCtx, cache, rel);
+        }
+        return { ledger, autoArchived: false, rel };
+      });
+      if (out.autoArchived && ctx?.gameDir === activeCtx.gameDir) {
+        captureWatcher.broadcast({ type: 'session_changed', ts: Date.now() });
+      }
+      broadcastLedgerUpdate(out.autoArchived ? 'capture_archive' : 'capture_verdict');
+      return sendJson(res, 200, out);
     }
     if (method === 'POST' && pathname === '/api/ledger/capture/restore') {
       const body = (await readJsonBody(req)) as Parameters<typeof restoreCaptureState>[2];
@@ -2227,22 +2269,30 @@ const server = http.createServer(async (req, res) => {
       const annIn = (body.annotation || {}) as Record<string, unknown>;
       const cropPngBase64 = typeof body.cropPngBase64 === 'string' ? body.cropPngBase64 : '';
       const clearAgentFix = body.clearAgentFix === true;
-      const result = upsertCaptureAnnotation(activeCtx, cache, {
-        rel,
-        annotation: annIn as Parameters<typeof upsertCaptureAnnotation>[2]['annotation'],
-        clearAgentFix,
-      });
-      if (cropPngBase64) {
-        const cropRel = saveCropPng(activeCtx, result.annotation.id, cropPngBase64);
-        const savedWithCrop = upsertCaptureAnnotation(activeCtx, cache, {
+      const out = await withKeyedLock(canonicalPath(activeCtx.ledgerPath), () => {
+        let result = upsertCaptureAnnotation(activeCtx, cache, {
           rel,
-          annotation: { ...result.annotation, crop_image: cropRel },
+          annotation: annIn as Parameters<typeof upsertCaptureAnnotation>[2]['annotation'],
+          clearAgentFix,
         });
-        broadcastLedgerUpdate('capture_annotation');
-        return sendJson(res, 200, savedWithCrop);
+        if (cropPngBase64) {
+          const cropRel = saveCropPng(activeCtx, result.annotation.id, cropPngBase64);
+          result = upsertCaptureAnnotation(activeCtx, cache, {
+            rel,
+            annotation: { ...result.annotation, crop_image: cropRel },
+          });
+        }
+        if (result.annotation.status === 'resolved' && rel) {
+          const arch = maybeAutoArchiveCapture(activeCtx, cache, rel);
+          return { ...result, ledger: arch.ledger, autoArchived: arch.autoArchived, rel: arch.rel };
+        }
+        return { ...result, autoArchived: false, rel };
+      });
+      if (out.autoArchived && ctx?.gameDir === activeCtx.gameDir) {
+        captureWatcher.broadcast({ type: 'session_changed', ts: Date.now() });
       }
-      broadcastLedgerUpdate('capture_annotation');
-      return sendJson(res, 200, result);
+      broadcastLedgerUpdate(out.autoArchived ? 'capture_archive' : 'capture_annotation');
+      return sendJson(res, 200, out);
     }
     if (method === 'DELETE' && pathname === '/api/ledger/capture/annotation') {
       const body = await readJsonBody(req);
@@ -2615,7 +2665,18 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const rel = String(body.rel || '').trim();
       const archived = body.archived !== false;
+      const force = body.force === true;
       const targetCache = activeCache;
+      if (archived && !force && rel && !isArchivedCaptureRel(rel)) {
+        const currentLedger = readLedgerSync(activeCtx.ledgerPath);
+        const openIssueCount = countOpenCaptureIssues(currentLedger.capture_reviews?.[rel]);
+        if (openIssueCount > 0) {
+          return sendJson(res, 409, {
+            error: `Resolve ${openIssueCount} open issue${openIssueCount === 1 ? '' : 's'} on this capture before archiving.`,
+            openIssueCount,
+          });
+        }
+      }
       const out = await withKeyedLock(canonicalPath(activeCtx.ledgerPath), () =>
         archiveCapture(activeCtx, targetCache, rel, archived)
       );
@@ -2884,6 +2945,10 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' && pathname === '/api/project/info') {
       const info = await collectProjectInfo(activeCtx, cache);
       return sendJson(res, 200, info);
+    }
+    if (method === 'GET' && pathname === '/api/project/setup-prompt') {
+      const payload = getProjectSetupPrompt(activeCtx);
+      return sendJson(res, 200, payload);
     }
     if (method === 'GET' && pathname === '/api/overview') {
       await ensureFreshAssetsCache(activeCtx, cache);

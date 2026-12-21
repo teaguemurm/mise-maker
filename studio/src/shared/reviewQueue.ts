@@ -90,6 +90,18 @@ export function hasWholeCaptureTask(rev: CaptureReviewEntry | undefined): boolea
   return false;
 }
 
+/**
+ * Counts all open (unresolved) issues on a capture — both open crop annotations
+ * (including those in agent re-review) and an independent open/re-review whole-capture task.
+ */
+export function countOpenCaptureIssues(rev: CaptureReviewEntry | undefined): number {
+  if (!rev || typeof rev !== 'object') return 0;
+  const openAnns = (Array.isArray(rev.annotations) ? rev.annotations : []).filter(
+    (a) => a && typeof a === 'object' && a.status === 'open'
+  ).length;
+  return openAnns + (hasWholeCaptureTask(rev) ? 1 : 0);
+}
+
 export const GENERAL_NOTE_CATEGORIES = [
   'Gameplay',
   'Game Feel',

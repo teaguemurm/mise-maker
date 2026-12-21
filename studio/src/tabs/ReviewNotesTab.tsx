@@ -5,6 +5,8 @@ import {
 } from '../design/ReviewReplyComponents.tsx';
 import { useHotkeys } from '../design/useHotkeys.ts';
 import { useProjectOverview } from '../design/useProjectOverview.ts';
+import { appendTranscript } from '../design/useVoiceDictation.ts';
+import { VoiceInputButton } from '../design/VoiceInputButton.tsx';
 import { copyToClipboard } from '../shared/clipboard.ts';
 import { formatCaptureStatus, formatReviewStatus } from '../shared/reviewLabels.ts';
 import {
@@ -202,6 +204,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
   const [newNoteCategory, setNewNoteCategory] = useState<string>(GENERAL_NOTE_CATEGORIES[0]);
   const [newNoteDraft, setNewNoteDraft] = useState('');
   const [addingNote, setAddingNote] = useState(false);
+  const noteComposerInputRef = useRef<HTMLInputElement | null>(null);
   const [replyingUid, setReplyingUid] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState('');
   const [deletingReplyId, setDeletingReplyId] = useState<string | null>(null);
@@ -569,15 +572,24 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
     return null;
   };
 
-  const handleApproveInbox = async (item: InboxItem, archive = false) => {
-    const restoreFn = !archive ? buildUndoRestore(item) : null;
+  const handleApproveInbox = async (item: InboxItem) => {
+    const baseRestoreFn = buildUndoRestore(item);
     setBusyId(item.uid);
     try {
-      await ledgerApi.approveInboxItem(item, archive ? { archive: true } : undefined);
-      if (restoreFn) {
+      const res = await ledgerApi.approveInboxItem(item);
+      if (baseRestoreFn) {
+        const restoreFn =
+          res.autoArchived && res.archivedRel
+            ? async () => {
+                await ledgerApi.archiveCapture(res.archivedRel!, false);
+                await baseRestoreFn();
+              }
+            : baseRestoreFn;
         setUndoEntry({
           label: isCaptureInboxItem(item)
-            ? `Resolved ${item.taskBadge || item.title}`
+            ? res.autoArchived
+              ? `Resolved ${item.taskBadge || item.title} — capture archived`
+              : `Resolved ${item.taskBadge || item.title}`
             : item.section === 'general_notes'
               ? 'Approved — moved to Approved archive'
               : `Approved ${item.title}`,
@@ -2069,37 +2081,15 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                               Reply
                             </button>
                           )}
-                          {isCapture ? (
-                            <>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => void handleApproveInbox(item, false)}
-                                style={{ fontSize: 11.5, padding: '4px 9px' }}
-                              >
-                                Resolve
-                              </button>
-                              <button
-                                type="button"
-                                className="btn-approve"
-                                disabled={busy}
-                                onClick={() => void handleApproveInbox(item, true)}
-                                style={{ fontSize: 11.5, padding: '4px 10px' }}
-                              >
-                                Resolve &amp; Archive
-                              </button>
-                            </>
-                          ) : (
-                            <button
-                              type="button"
-                              className="btn-approve"
-                              disabled={busy}
-                              onClick={() => void handleApproveInbox(item, false)}
-                              style={{ fontSize: 11.5, padding: '4px 10px' }}
-                            >
-                              Approve
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            className="btn-approve"
+                            disabled={busy}
+                            onClick={() => void handleApproveInbox(item)}
+                            style={{ fontSize: 11.5, padding: '4px 10px' }}
+                          >
+                            {isCapture ? 'Resolve' : 'Approve'}
+                          </button>
                         </div>
                       </div>
                     </article>
@@ -2139,6 +2129,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                   ))}
                 </select>
                 <input
+                  ref={noteComposerInputRef}
                   type="text"
                   data-testid="review-note-input"
                   value={newNoteDraft}
@@ -2151,6 +2142,14 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                   }}
                   placeholder="Describe a visual tweak, gameplay change, or follow-up…"
                   style={{ flex: 1, minWidth: 200, fontSize: 12, padding: '6px 9px' }}
+                />
+                <VoiceInputButton
+                  testId="review-note-voice-btn"
+                  targetRef={noteComposerInputRef}
+                  disabled={addingNote}
+                  onTranscript={(spoken) =>
+                    setNewNoteDraft((prev) => appendTranscript(prev, spoken))
+                  }
                 />
                 <button
                   type="button"

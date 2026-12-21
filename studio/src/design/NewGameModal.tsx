@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Disclosure } from './Disclosure.tsx';
 import { McpConnectPanel } from './McpConnectPanel.tsx';
 import { ModalShell } from './ModalShell.tsx';
+import { copyToClipboard } from '../shared/clipboard.ts';
 import {
   AUDIO_DEFAULT_TIERS,
   AUDIO_SCOPE_OPTIONS,
@@ -546,23 +547,21 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
   };
 
   const handleCopyPrompt = async () => {
-    try {
-      await navigator.clipboard.writeText(promptDraft);
+    const ok = await copyToClipboard(promptDraft);
+    if (ok) {
       setCopiedPrompt(true);
       setTimeout(() => setCopiedPrompt(false), 2000);
-    } catch {
+    } else {
       setError('Clipboard copy failed — select the prompt text and copy manually.');
     }
   };
 
   const handleCopyPath = async () => {
     if (!created) return;
-    try {
-      await navigator.clipboard.writeText(created.project.gameDir);
+    const ok = await copyToClipboard(created.project.gameDir);
+    if (ok) {
       setCopiedPath(true);
       setTimeout(() => setCopiedPath(false), 1800);
-    } catch {
-      // ignore
     }
   };
 
@@ -619,7 +618,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
             onClick={onClose}
             style={{ padding: '4px 8px', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
           >
-            {inline ? backLabel : 'Close'} <span className="kbd">Esc</span>
+            {inline && step !== 4 ? backLabel : 'Close'} <span className="kbd">Esc</span>
           </button>
         </div>
 

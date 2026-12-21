@@ -11,6 +11,8 @@ import type {
 import { AgentFixBanner } from './AgentFixBanner.tsx';
 import { Disclosure } from './Disclosure.tsx';
 import { ReviewReplyThread } from './ReviewReplyComponents.tsx';
+import { appendTranscript } from './useVoiceDictation.ts';
+import { VoiceInputButton } from './VoiceInputButton.tsx';
 
 const VISUAL_TIERS = [
   { value: '', label: 'Auto (Agent decides)' },
@@ -46,33 +48,19 @@ const AUDIO_TIERS = [
   { value: 'manual-provide', label: 'Provide Your Own Asset' },
 ];
 
-const TAGS_BY_MODALITY: Record<
-  AssetModality | 'animation' | 'combat' | 'level_entity' | 'tuning' | 'simulation' | 'narrative' | 'performance',
-  string[]
-> = {
-  visual: ['edge-fringe', 'seam-visible', 'color-off', 'silhouette', 'crop', 'too-noisy'],
-  model: ['uv-stretch', 'scale-off', 'poly-budget', 'pivot-off', 'blurry'],
-  audio: ['tonal-bleed', 'click-onset', 'loop-seam', 'pitch-weird', 'too-long', 'too-quiet'],
-  animation: ['foot-jitter', 'too-slow', 'too-fast', 'hitbox-offset', 'pose-read'],
-  combat: ['windup-short', 'windup-long', 'recovery-heavy', 'reach-short', 'stamina-heavy', 'parry-tight'],
-  level_entity: ['layout', 'lighting', 'sightline', 'encounter', 'clearance', 'polish'],
-  tuning: ['too-high', 'too-low', 'pacing', 'balance', 'economy', 'feel'],
-  simulation: ['overtuned', 'undertuned', 'swingy-rng', 'ai-smell', 'timeout', 'economy-trap'],
-  narrative: ['pacing-slow', 'wall-of-text', 'out-of-character', 'choice-fake', 'tone-off', 'broken-flag'],
-  performance: ['cpu-spike', 'gpu-bound', 'draw-calls', 'gc-pause', 'memory-leak', 'oversized-asset', 'o-n2-loop', 'shader-cost'],
-};
-
 export interface VerdictPanelProps {
   title: string;
   subtitle?: string;
   modality?: AssetModality | 'animation' | 'combat' | 'level_entity' | 'tuning' | 'simulation' | 'narrative' | 'performance';
   status?: ReviewStatus;
+  /** @deprecated Built-in quick tag chips were removed; retained for schema/SDK compatibility. */
   tags?: string[];
   note?: string;
   targetTier?: string;
   tierOptionsOverride?: Array<{ value: string; label: string }>;
+  /** @deprecated Retained for custom-tab SDK compatibility. */
   tagsOverride?: string[];
-  /** Alias for tagsOverride (used by custom tabs) */
+  /** @deprecated Alias for tagsOverride (retained for custom-tab SDK compatibility). */
   tagSuggestions?: string[];
   showTargetTier?: boolean;
   group?: string | null;
@@ -108,12 +96,9 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
   subtitle,
   modality = 'tuning',
   status = 'unreviewed',
-  tags: rawTags,
   note = '',
   targetTier = '',
   tierOptionsOverride,
-  tagsOverride,
-  tagSuggestions,
   showTargetTier = true,
   group,
   availableGroups = [],
@@ -150,17 +135,9 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
       }
     });
   };
-  const tags = Array.isArray(rawTags) ? rawTags : [];
   const tierOptions =
     tierOptionsOverride ||
     (modality === 'audio' ? AUDIO_TIERS : modality === 'model' ? MODEL_TIERS : VISUAL_TIERS);
-  const customTags = tagsOverride && tagsOverride.length > 0 ? tagsOverride : tagSuggestions && tagSuggestions.length > 0 ? tagSuggestions : null;
-  const tagChoices = customTags || TAGS_BY_MODALITY[modality] || TAGS_BY_MODALITY.tuning;
-
-  const toggleTag = (tag: string) => {
-    const next = tags.includes(tag) ? tags.filter((t) => t !== tag) : [...tags, tag];
-    onChange({ tags: next });
-  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16, padding: 16 }}>
@@ -342,41 +319,23 @@ export const VerdictPanel: React.FC<VerdictPanelProps> = ({
         </div>
       )}
 
-      {/* Quick Issue Tags */}
-      <div>
-        <div style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 500, marginBottom: 6 }}>
-          Tags
-        </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-          {tagChoices.map((tag) => {
-            const active = tags.includes(tag);
-            return (
-              <button
-                key={tag}
-                onClick={() => toggleTag(tag)}
-                className={active ? 'active' : 'ghost'}
-                style={{
-                  padding: '2px 8px',
-                  fontSize: 11,
-                  border: active ? '1px solid var(--accent-border)' : '1px solid var(--border-subtle)',
-                }}
-              >
-                {tag}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
       {/* Direction Notes */}
       <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
           <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 500 }}>
             Notes for Agent
           </span>
-          <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-            <span className="kbd">Esc</span> exit{onNoteSubmitAndAdvance ? <> · <span className="kbd">⌘↵</span> next</> : null}
-          </span>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <VoiceInputButton
+              compact
+              testId="verdict-voice-btn"
+              targetRef={resolvedNoteRef}
+              onTranscript={(spoken) => onChange({ note: appendTranscript(note, spoken) })}
+            />
+            <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+              <span className="kbd">Esc</span> exit{onNoteSubmitAndAdvance ? <> · <span className="kbd">⌘↵</span> next</> : null}
+            </span>
+          </div>
         </div>
         <textarea
           ref={resolvedNoteRef}

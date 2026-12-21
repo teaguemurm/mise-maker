@@ -1,7 +1,11 @@
 import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
-import { hasWholeCaptureTask } from '../src/shared/reviewQueue.ts';
+import {
+  countOpenCaptureIssues,
+  hasWholeCaptureTask,
+  isArchivedCaptureRel,
+} from '../src/shared/reviewQueue.ts';
 import type {
   BevySnapshot,
   CaptureGalleryItem,
@@ -930,6 +934,42 @@ export function archiveCapture(
   }
   cache.ledger = ledger;
   return { ledger, rel: dstRel };
+}
+
+/**
+ * Automatically archives a capture into `_archive/` once all open issues on it
+ * (whole-capture feedback + every crop annotation) have been resolved.
+ * Skips gracefully when already archived, when open issues still remain, or
+ * when the capture file does not exist on disk (e.g. headless ledger-only fixtures).
+ */
+export function maybeAutoArchiveCapture(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  relRaw: string
+): { ledger: ReviewLedger; autoArchived: boolean; rel: string } {
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  cache.ledger = ledger;
+  if (!relRaw || isArchivedCaptureRel(relRaw)) {
+    return { ledger, autoArchived: false, rel: relRaw };
+  }
+  const entry = ledger.capture_reviews?.[relRaw];
+  if (countOpenCaptureIssues(entry) > 0) {
+    return { ledger, autoArchived: false, rel: relRaw };
+  }
+  try {
+    const srcPath = resolveSafeFile(ctx, 'capture', relRaw);
+    if (!fs.existsSync(srcPath)) {
+      return { ledger, autoArchived: false, rel: relRaw };
+    }
+  } catch {
+    return { ledger, autoArchived: false, rel: relRaw };
+  }
+  try {
+    const archived = archiveCapture(ctx, cache, relRaw, true);
+    return { ledger: archived.ledger, autoArchived: true, rel: archived.rel };
+  } catch {
+    return { ledger, autoArchived: false, rel: relRaw };
+  }
 }
 
 export function archiveCaptureSession(

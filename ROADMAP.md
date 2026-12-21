@@ -79,7 +79,10 @@ Building on existing `project.godot` detection and toolchain preflight, ship a l
 - **Headless Overnight Playtest & Invariant Sweeps:** Let scripted bot fuzzers / multi-seed runs execute overnight and drop screenshots + `.meta.json` into **Captures** whenever an invariant triggers (OOB fall, frame spike, soft-lock, asset error).
 - **Native Bevy In-Game Annotation Overlay (`bevy_mise_feedback`):** Dev-only Bevy plugin for freeze-frame marquee cropping, quick tags/comments, and live entity/asset raycast picking without leaving the game window, writing straight to `docs/captures/` and `docs/review_ledger.json`.
 - **In-Engine Retroactive Rolling Frame Ring Buffer:** Keep the last 3–5 seconds of gameplay frames in memory and dump a clip to **Captures** on hotkey press (building on the video player + 1-frame scrubber already in **Captures**).
-- **Push-to-Talk Voice Notes:** Hold a PTT key while playtesting to speak an observation aloud, auto-attaching frame + `.meta.json` + local transcription (`whisper.cpp` or API) as a draft capture review.
+- **Voice Notes & Narrated Playtest Captures *(Inline Studio Dictation Shipped — Game-Context Voice Planned)*:** Building on inline Studio voice dictation (`Alt+M` + `/api/voice/transcribe`), extend voice into gameplay capture workflows:
+  - **Speak-to-Capture Playtest Hotkey:** Hold a PTT key while playtesting to speak an observation aloud, auto-attaching frame + `.meta.json` + local transcription (`whisper.cpp` or API) as a draft capture review without stopping to type.
+  - **Persistent Audio Clip Attachments (`audio_rel`):** Optionally save the recorded `.webm`/`.ogg` under `docs/captures/_voice/` alongside the editable transcript on `general_notes` and captures so humans can replay nuance (SFX rhythm, pacing, dialogue tone).
+  - **Narrated Playtest Video Clips:** Optional mic track toggle when recording playtest clips, auto-transcribed via `ffmpeg` + Whisper into timestamped capture notes linked to the clip timeline.
 
 ---
 

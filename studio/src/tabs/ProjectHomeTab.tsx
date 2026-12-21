@@ -387,15 +387,18 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
   const reVerifyPct = Math.min(100 - approvedPct, Math.round((reVerifyCount / gateDenominator) * 100));
   const openAgentPct = Math.min(100 - approvedPct - reVerifyPct, Math.round((openAgentCount / gateDenominator) * 100));
 
-  const handleApprove = async (item: InboxItem, archive = false) => {
+  const handleApprove = async (item: InboxItem) => {
     setBusyUid(item.uid);
     try {
-      await ledgerApi.approveInboxItem(item, archive ? { archive: true } : undefined);
+      const res = await ledgerApi.approveInboxItem(item);
       if (replyingUid === item.uid) {
         setReplyingUid(null);
         setReplyDraft('');
       }
       await refresh();
+      if (res.autoArchived) {
+        showToast('Resolved — all issues clear, capture archived');
+      }
     } finally {
       setBusyUid(null);
     }
@@ -1061,37 +1064,17 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                         </div>
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, flexWrap: 'wrap' }}>
-                          {item.section === 'capture_reviews' || item.section === 'capture_annotation' ? (
-                            <>
-                              <button
-                                type="button"
-                                className="btn-approve"
-                                disabled={busyUid === item.uid}
-                                onClick={() => void handleApprove(item, true)}
-                                style={{ height: 28, padding: '0 10px', fontSize: 12 }}
-                              >
-                                Resolve &amp; Archive
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busyUid === item.uid}
-                                onClick={() => void handleApprove(item, false)}
-                                style={{ height: 28, padding: '0 10px', fontSize: 12 }}
-                              >
-                                Resolve
-                              </button>
-                            </>
-                          ) : (
-                            <button
-                              type="button"
-                              className="btn-approve"
-                              disabled={busyUid === item.uid}
-                              onClick={() => void handleApprove(item)}
-                              style={{ height: 28, padding: '0 10px', fontSize: 12 }}
-                            >
-                              Approve
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            className="btn-approve"
+                            disabled={busyUid === item.uid}
+                            onClick={() => void handleApprove(item)}
+                            style={{ height: 28, padding: '0 10px', fontSize: 12 }}
+                          >
+                            {item.section === 'capture_reviews' || item.section === 'capture_annotation'
+                              ? 'Resolve'
+                              : 'Approve'}
+                          </button>
                           {replyingUid !== item.uid && (
                             <button
                               type="button"

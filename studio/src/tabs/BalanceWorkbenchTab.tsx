@@ -141,7 +141,6 @@ function smartStep(val: number): number {
   return 1;
 }
 
-const BALANCE_TAGS = ['overtuned', 'undertuned', 'cost-off', 'power-spike', 'curve-flat', 'redundant'];
 
 export const BalanceWorkbenchTab: React.FC<StudioTabContext> = ({
   config,
@@ -800,7 +799,6 @@ export const BalanceWorkbenchTab: React.FC<StudioTabContext> = ({
             : `${activeCol.fileRel} :: ${selectedId}`
         }
         modality="tuning"
-        tagsOverride={BALANCE_TAGS}
         showTargetTier={false}
         status={reviewEntry.status}
         tags={reviewEntry.tags}

@@ -172,7 +172,7 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
       await expect(page.getByTestId('capture-compare-side')).toBeVisible();
       await page.getByTestId('capture-compare-toggle').click();
 
-      // Open Human <-> Agent Review Queue drawer, verify two-column layout, MCP status strip & Playtest toggle, and Resolve & Archive
+      // Open Human <-> Agent Review Queue drawer, verify two-column layout, MCP status strip & Playtest toggle, and Resolve auto-archiving the final open issue
       await page.getByTestId('topbar-review-queue-btn').click();
       await expect(page.getByTestId('review-inbox-drawer')).toBeVisible();
       const reverifyColEl = page.getByTestId('inbox-col-reverify');
@@ -189,8 +189,8 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
       const cropReverifyCard = page.getByTestId(`reverify-item-capture_ann:${capRel}:${annId}`);
       await expect(cropReverifyCard).toBeVisible();
       await expect(cropReverifyCard).toContainText('Adjusted ledge collider inset by 2px.');
-      await expect(cropReverifyCard.getByRole('button', { name: 'Resolve', exact: true })).toBeVisible();
-      await cropReverifyCard.getByRole('button', { name: 'Resolve & Archive', exact: true }).click();
+      await expect(cropReverifyCard.getByRole('button', { name: 'Resolve & Archive', exact: true })).toHaveCount(0);
+      await cropReverifyCard.getByRole('button', { name: 'Resolve', exact: true }).click();
       await expect(cropReverifyCard).toHaveCount(0, { timeout: 8000 });
       await expect(page.getByTestId('captures-toggle-archived-btn')).toContainText('Archived (1)', { timeout: 8000 });
 
@@ -504,6 +504,109 @@ test.describe('Closed Loop: Live Game Capture -> SSE -> Drag Crop -> MCP Inspect
       await prevReply.getByRole('button', { name: 'Compare', exact: true }).click();
       await expect(page.getByTestId('capture-compare-swipe')).toBeVisible();
       await expect(page.getByTestId('capture-compare-swipe')).toContainText(/AFTER · after_shot/);
+
+      watcher.assertClean();
+    } finally {
+      temp.cleanup();
+    }
+  });
+
+  test('guards manual archive on open captures, auto-archives on final resolved issue with Undo, removes feedback tags, and renders inline voice dictation UI', async ({
+    page,
+  }) => {
+    const temp = cloneExampleToTemp('cinder-hop');
+    try {
+      await switchSidecarProject(temp.gameDir);
+      const watcher = attachErrorWatchers(page);
+
+      const pngBase64 =
+        'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAADklEQVR42mP8z8BQz0AEABsBAf9n7l2NAAAAAElFTkSuQmCC';
+      const ingResp = await fetch(`${E2E_API_URL}/api/captures/ingest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pngBase64,
+          namePrefix: 'multi_guard',
+          meta: { level_id: 'arena', source: 'hotkey' },
+        }),
+      });
+      const ing = (await ingResp.json()) as { ok: boolean; rel: string };
+      expect(ing.ok).toBe(true);
+
+      // Add 2 open issues on the same capture: whole-capture note + 1 crop annotation
+      await fetch(`${E2E_API_URL}/api/ledger/capture`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rel: ing.rel, status: 'edit', note: 'Whole frame dark' }),
+      });
+      const annResp = await fetch(`${E2E_API_URL}/api/ledger/capture/annotation`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rel: ing.rel,
+          annotation: {
+            crop: { x: 0.1, y: 0.1, w: 0.3, h: 0.3 },
+            category: 'visual',
+            note: 'Torch clips arch',
+            status: 'open',
+          },
+        }),
+      });
+      const annData = (await annResp.json()) as { annotation: { id: string } };
+      const annId = annData.annotation.id;
+
+      // Server API blocks manual archive with 409 while open issues remain
+      const blockedArchiveResp = await fetch(`${E2E_API_URL}/api/captures/archive`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rel: ing.rel, archived: true }),
+      });
+      expect(blockedArchiveResp.status).toBe(409);
+
+      await page.goto('/');
+      await page.getByTestId('rail-tab-captures').click();
+      await expect(page.getByTestId(`capture-item-${ing.rel}`)).toBeVisible({ timeout: 8000 });
+      await page.getByTestId(`capture-item-${ing.rel}`).click();
+
+      // Manual Archive button is disabled while open issues remain
+      await expect(page.getByTestId('capture-archive-btn')).toBeDisabled();
+
+      // Built-in quick tag chips (e.g. "clipping", "misaligned") are removed from Captures crop cards
+      await expect(page.getByRole('button', { name: 'clipping', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'misaligned', exact: true })).toHaveCount(0);
+
+      // Voice dictation buttons render cleanly on Captures whole-frame and crop cards
+      await expect(page.getByTestId('capture-whole-voice-btn')).toBeVisible();
+      await expect(page.getByTestId(`capture-crop-voice-btn-${annId}`)).toBeVisible();
+
+      // Resolve whole-frame issue (#1 of 2) -> capture must STAY active (not auto-archived)
+      await page.locator('button.triage-btn[data-verdict="resolved"]').click();
+      await expect(page.getByTestId(`capture-item-${ing.rel}`)).toBeVisible();
+      await expect(page.getByTestId('capture-archive-btn')).toBeDisabled();
+
+      // Resolve crop annotation (#2 of 2, final open issue) -> capture auto-archives with Undo
+      await page.getByRole('button', { name: 'Open', exact: true }).last().click();
+      await expect(page.getByTestId('captures-toggle-archived-btn')).toContainText('Archived (1)', { timeout: 8000 });
+      await expect(page.getByTestId('capture-banner-undo-btn')).toBeVisible({ timeout: 5000 });
+
+      // Click Undo -> restores capture out of _archive/ back into active list
+      await page.getByTestId('capture-banner-undo-btn').click();
+      await expect(page.getByTestId(`capture-item-${ing.rel}`)).toBeVisible({ timeout: 8000 });
+
+      // Verify Assets VerdictPanel has no feedback tags and shows inline voice dictation button
+      await page.getByTestId('rail-tab-assets').click();
+      await expect(page.getByTestId('verdict-voice-btn')).toBeVisible({ timeout: 8000 });
+      await expect(page.getByRole('button', { name: 'edge-fringe', exact: true })).toHaveCount(0);
+
+      // Verify Review & Notes composer shows inline voice dictation button (on Agent Review tab)
+      await page.getByTestId('rail-tab-review').click();
+      await page.getByTestId('review-tab-agent').click();
+      await expect(page.getByTestId('review-note-voice-btn')).toBeVisible({ timeout: 8000 });
+
+      // Verify Settings -> Studio shows VoiceSettingsCard
+      await page.getByTestId('rail-tab-pipeline').click();
+      await expect(page.getByTestId('voice-settings-card')).toBeVisible({ timeout: 8000 });
+      await expect(page.getByTestId('voice-provider-select')).toBeVisible();
 
       watcher.assertClean();
     } finally {

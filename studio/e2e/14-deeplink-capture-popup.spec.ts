@@ -197,12 +197,13 @@ test.describe('Deep-Link Selection, Issue Capture Display & Game-Agnostic UI-Inc
 
       await page.getByTestId('review-archive-toggle').click();
       await page.getByTestId('review-archive-section-captures').click();
-      const resolvedCropCard = page.getByTestId(`review-resolved-card-resolved:capture_ann:${older.rel}:${annId}`);
+      const archivedOlderRel = `_archive/${older.rel}`;
+      const resolvedCropCard = page.getByTestId(`review-resolved-card-resolved:capture_ann:${archivedOlderRel}:${annId}`);
       await expect(resolvedCropCard).toBeVisible({ timeout: 8000 });
       await expect(resolvedCropCard).toContainText('Split carport collider boxes.');
 
-      // Re-open restores the capture crop into Agent Review
-      await page.getByTestId(`review-resolved-reopen-resolved:capture_ann:${older.rel}:${annId}`).click();
+      // Re-open restores the capture crop (and un-archives the capture) back into Agent Review
+      await page.getByTestId(`review-resolved-reopen-resolved:capture_ann:${archivedOlderRel}:${annId}`).click();
       await page.getByTestId('review-tab-agent').click();
       await expect(page.getByTestId(`review-agent-item-capture_ann:${older.rel}:${annId}`)).toBeVisible({
         timeout: 8000,

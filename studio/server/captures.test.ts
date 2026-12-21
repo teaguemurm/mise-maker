@@ -13,6 +13,7 @@ import {
   ingestPlaytestCapture,
   ingestPlaytestMedia,
   listRichCaptures,
+  maybeAutoArchiveCapture,
   snapLiveCapture,
   startCaptureSession,
   summarizeCaptureSessions,
@@ -23,9 +24,11 @@ import {
   buildOpenReviewQueue,
   type LedgerStateCache,
   readLedgerSync,
+  updateCaptureReview,
   upsertCaptureAnnotation,
   writeLedgerAtomic,
 } from './ledger.ts';
+import { countOpenCaptureIssues } from '../src/shared/reviewQueue.ts';
 
 const TINY_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
@@ -421,4 +424,77 @@ test('buildBrowserBridgeScript exposes UI-included capture and Shadow DOM popup 
     .replace(/\bexport\s+default\s+/g, '')
     .replace(/\bexport\s+(?=(?:async\s+)?function\b)/g, '');
   assert.doesNotThrow(() => new Function(checkable));
+});
+
+test('maybeAutoArchiveCapture keeps capture active until the final open issue resolves, then auto-archives', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-cap-autoarch-'));
+  try {
+    const ctx = makeCtx(dir);
+    fs.mkdirSync(path.dirname(ctx.ledgerPath), { recursive: true });
+    const cache: LedgerStateCache = {
+      items: [],
+      ledger: readLedgerSync(ctx.ledgerPath),
+      lastScanAtMs: 0,
+      waveformCache: new Map(),
+    };
+
+    const s1 = startCaptureSession(ctx, 'auto-archive');
+    const cap = ingestPlaytestCapture(ctx, {
+      pngBase64: TINY_PNG_BASE64,
+      namePrefix: 'multi_issue',
+      meta: { level_id: 'arena', source: 'hotkey' },
+    });
+
+    // Add 2 crop annotations + 1 whole-capture issue (3 total open issues)
+    updateCaptureReview(ctx, cache, { rel: cap.rel, status: 'edit', note: 'Whole frame too dark' });
+    const c1 = upsertCaptureAnnotation(ctx, cache, {
+      rel: cap.rel,
+      annotation: { crop: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 }, category: 'visual', note: 'Crop 1' },
+    });
+    const c2 = upsertCaptureAnnotation(ctx, cache, {
+      rel: cap.rel,
+      annotation: { crop: { x: 0.5, y: 0.5, w: 0.2, h: 0.2 }, category: 'collision', note: 'Crop 2' },
+    });
+    assert.equal(countOpenCaptureIssues(readLedgerSync(ctx.ledgerPath).capture_reviews[cap.rel]), 3);
+
+    // Resolving whole-capture while 2 crops remain open must NOT auto-archive
+    updateCaptureReview(ctx, cache, { rel: cap.rel, status: 'approved' });
+    const afterWhole = maybeAutoArchiveCapture(ctx, cache, cap.rel);
+    assert.equal(afterWhole.autoArchived, false);
+    assert.equal(afterWhole.rel, cap.rel);
+    assert.equal(countOpenCaptureIssues(afterWhole.ledger.capture_reviews[cap.rel]), 2);
+
+    // Resolving crop 1 while crop 2 remains open must NOT auto-archive
+    upsertCaptureAnnotation(ctx, cache, {
+      rel: cap.rel,
+      annotation: { ...c1.annotation, status: 'resolved' },
+    });
+    const afterCrop1 = maybeAutoArchiveCapture(ctx, cache, cap.rel);
+    assert.equal(afterCrop1.autoArchived, false);
+    assert.equal(countOpenCaptureIssues(afterCrop1.ledger.capture_reviews[cap.rel]), 1);
+
+    // Resolving crop 2 (last open issue) automatically archives the capture
+    upsertCaptureAnnotation(ctx, cache, {
+      rel: cap.rel,
+      annotation: { ...c2.annotation, status: 'resolved' },
+    });
+    const afterCrop2 = maybeAutoArchiveCapture(ctx, cache, cap.rel);
+    assert.equal(afterCrop2.autoArchived, true);
+    assert.equal(afterCrop2.rel, `_archive/${cap.rel}`);
+    assert.equal(listRichCaptures(ctx, afterCrop2.ledger).length, 0);
+    assert.equal(listRichCaptures(ctx, afterCrop2.ledger, { includeArchived: true }).length, 1);
+
+    // Queue is now empty
+    const queue = buildOpenReviewQueue(afterCrop2.ledger);
+    assert.equal(queue.counts.capture_reviews || 0, 0);
+
+    // Calling again on already-archived rel is a clean no-op
+    const again = maybeAutoArchiveCapture(ctx, cache, afterCrop2.rel);
+    assert.equal(again.autoArchived, false);
+
+    assert.ok(s1);
+    clearActiveCaptureSession(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

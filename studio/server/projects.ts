@@ -7,6 +7,7 @@ import { writeJsonAtomic } from './atomicFs.ts';
 import {
   buildAttachIntegrationPrompt,
   buildKickoffPrompt,
+  createDefaultProjectRequest,
   ENGINE_PRESETS,
   getDefaultTabsForEngine,
   resolveGenreSlug,
@@ -17,10 +18,12 @@ import type {
   CreateProjectRequest,
   CreateProjectResponse,
   ImportedGddSummary,
+  ImportedStarterAssetsSummary,
   InspectProjectResponse,
   NewGameEngine,
   PipelineConfig,
   ProjectQueueSummary,
+  ProjectSetupPromptPayload,
   ProjectsListPayload,
   ProjectSummary,
   ReferenceFileAttachment,
@@ -36,6 +39,7 @@ import {
   isBundledExampleDir,
   loadStudioContextForDir,
   normalizeTabsList,
+  type ResolvedStudioContext,
   TOOL_ROOT,
 } from './config.ts';
 import { buildOpenReviewQueue, readLedgerReadOnlySync } from './ledger.ts';
@@ -47,6 +51,7 @@ import { pickViaXdgPortal } from './xdgPortal.ts';
 
 const execFileAsync = promisify(execFile);
 const VALID_SLUG_RE = /^[a-z0-9][a-z0-9-_]{0,63}$/;
+export const SETUP_PROMPT_REL_PATH = '.mise-maker/setup-prompt.md';
 
 interface RegistryEntry {
   gameDir: string;
@@ -1532,6 +1537,15 @@ export function attachExistingProject(
     localInventoryCreated,
   });
 
+  if (rawReq.writeAgentDocs !== false) {
+    const setupPromptPath = path.join(gameDir, SETUP_PROMPT_REL_PATH);
+    if (!fs.existsSync(setupPromptPath)) {
+      fs.mkdirSync(path.dirname(setupPromptPath), { recursive: true });
+      fs.writeFileSync(setupPromptPath, integrationPrompt, 'utf-8');
+      createdFiles.push(SETUP_PROMPT_REL_PATH);
+    }
+  }
+
   return {
     ok: true,
     gameDir: resolvedCtx.gameDir,
@@ -2424,6 +2438,11 @@ export async function createNewProject(
     importedGdd,
   });
 
+  const setupPromptPath = path.join(targetDir, SETUP_PROMPT_REL_PATH);
+  fs.mkdirSync(path.dirname(setupPromptPath), { recursive: true });
+  fs.writeFileSync(setupPromptPath, kickoffPrompt, 'utf-8');
+  createdFiles.push(SETUP_PROMPT_REL_PATH);
+
   const project: ProjectSummary = {
     project: resolvedCtx.config.project,
     title: resolvedCtx.config.title,
@@ -2444,5 +2463,251 @@ export async function createNewProject(
     kickoffPrompt,
     importedAssets,
     importedGdd,
+  };
+}
+
+export function getProjectSetupPrompt(
+  ctx: ResolvedStudioContext,
+  opts: { toolRoot?: string } = {}
+): ProjectSetupPromptPayload {
+  const savedFull = path.join(ctx.gameDir, SETUP_PROMPT_REL_PATH);
+  if (fs.existsSync(savedFull)) {
+    try {
+      const stat = fs.statSync(savedFull);
+      if (stat.isFile()) {
+        const content = fs.readFileSync(savedFull, 'utf-8');
+        if (content.trim().length > 0) {
+          const kind: 'integration' | 'kickoff' = /^#\s+Mise Maker Integration:/m.test(content)
+            ? 'integration'
+            : 'kickoff';
+          return {
+            ok: true,
+            prompt: content,
+            source: 'saved',
+            kind,
+            savedPath: SETUP_PROMPT_REL_PATH,
+            savedAt: stat.mtime.toISOString(),
+          };
+        }
+      }
+    } catch {
+      // Fall through to dynamic reconstruction
+    }
+  }
+
+  const toolRoot = canonicalDir(opts.toolRoot || TOOL_ROOT);
+  const inspected = inspectExistingProject(ctx.gameDir, { toolRoot });
+
+  let pipelineCfg: Partial<PipelineConfig> | null = null;
+  const pipelineCfgPath = path.join(ctx.gameDir, 'pipeline.config.json');
+  if (fs.existsSync(pipelineCfgPath)) {
+    try {
+      pipelineCfg = JSON.parse(fs.readFileSync(pipelineCfgPath, 'utf-8')) as Partial<PipelineConfig>;
+    } catch {
+      pipelineCfg = null;
+    }
+  }
+
+  const isAttached = fs.existsSync(path.join(ctx.gameDir, 'docs', 'MISE_MAKER.md'));
+  const localInventoryCreated = fs.existsSync(
+    path.join(ctx.gameDir, 'docs', 'local_asset_inventory.json')
+  );
+
+  if (isAttached) {
+    const engine: NewGameEngine = ctx.config.engine || inspected.detectedEngine || 'custom';
+    const attachReq: AttachProjectRequest = {
+      gameDir: ctx.gameDir,
+      title: ctx.config.title,
+      genre: ctx.config.genre || inspected.detectedGenre || 'other',
+      engine,
+      dataFormat: ctx.config.dataFormat || inspected.detectedDataFormat || 'json',
+      assetsDir: ctx.config.assetsDir || inspected.detectedAssetsDir || 'assets',
+      dataDir: ctx.config.dataDir || inspected.detectedDataDir || 'data',
+      tabs: ctx.config.tabs,
+      playCmd: ctx.config.commands?.play,
+      localLibraryPath: pipelineCfg?.sourcing?.local_library_path || undefined,
+    };
+    const baselineFiles = [
+      'studio.config.json',
+      'pipeline.config.json',
+      'docs/MISE_MAKER.md',
+      '.mise-maker/README.md',
+    ].filter((rel) => fs.existsSync(path.join(ctx.gameDir, rel)));
+
+    const prompt = buildAttachIntegrationPrompt(attachReq, inspected, {
+      gameDir: ctx.gameDir,
+      toolRoot,
+      createdFiles: baselineFiles,
+      localInventoryCreated,
+    });
+    return {
+      ok: true,
+      prompt,
+      source: 'reconstructed',
+      kind: 'integration',
+      savedPath: SETUP_PROMPT_REL_PATH,
+      savedAt: null,
+    };
+  }
+
+  const engine: NewGameEngine = ctx.config.engine || inspected.detectedEngine || 'custom';
+  const req = createDefaultProjectRequest(path.dirname(ctx.gameDir));
+  req.title = ctx.config.title;
+  req.slug = ctx.config.project;
+  req.genre = ctx.config.genre || 'custom';
+  req.engine = engine;
+  req.dataFormat = ctx.config.dataFormat || 'json';
+  req.tabs = ctx.config.tabs;
+  req.enableBevyRemote = Boolean(ctx.config.bevyRemoteUrl);
+  req.enableCaptureViews = engine === 'bevy';
+
+  if (pipelineCfg?.sourcing) {
+    req.sourcing = {
+      allow_local_library: Boolean(pipelineCfg.sourcing.allow_local_library),
+      local_library_path: pipelineCfg.sourcing.local_library_path || '',
+      allow_open_source: Boolean(pipelineCfg.sourcing.allow_open_source),
+      allow_paid_packs: Boolean(pipelineCfg.sourcing.allow_paid_packs),
+      allow_ai_generation: Boolean(pipelineCfg.sourcing.allow_ai_generation),
+    };
+  }
+  if (pipelineCfg?.visual?.default_tier) {
+    req.defaultVisualTier = pipelineCfg.visual.default_tier;
+  }
+  if (pipelineCfg?.audio?.default_tier) {
+    req.defaultAudioTier = pipelineCfg.audio.default_tier;
+  }
+
+  let importedAssets: ImportedStarterAssetsSummary | null = null;
+  const importedAssetsPath = path.join(ctx.gameDir, 'docs', 'imported_assets.json');
+  if (fs.existsSync(importedAssetsPath)) {
+    try {
+      const raw = JSON.parse(fs.readFileSync(importedAssetsPath, 'utf-8')) as {
+        source_kind?: string;
+        source_label?: string;
+        sourceKind?: string;
+        sourceLabel?: string;
+        copied_count?: number;
+        copiedCount?: number;
+        by_modality?: Partial<ImportedStarterAssetsSummary['byModality']>;
+        files?: unknown;
+      };
+      const files = Array.isArray(raw.files)
+        ? raw.files.filter((f): f is string => typeof f === 'string')
+        : [];
+      const copiedCount =
+        typeof raw.copied_count === 'number'
+          ? raw.copied_count
+          : typeof raw.copiedCount === 'number'
+            ? raw.copiedCount
+            : files.length;
+      const sourceLabel =
+        typeof raw.source_label === 'string' && raw.source_label.trim()
+          ? raw.source_label.trim()
+          : typeof raw.sourceLabel === 'string' && raw.sourceLabel.trim()
+            ? raw.sourceLabel.trim()
+            : 'starter assets';
+      const rawKind = raw.source_kind || raw.sourceKind;
+      const sourceKind: ImportedStarterAssetsSummary['sourceKind'] =
+        rawKind === 'zip' || rawKind === 'mixed' ? rawKind : 'folder';
+      importedAssets = {
+        sourceKind,
+        sourceLabel,
+        copiedCount,
+        skippedCount: 0,
+        totalBytes: 0,
+        byModality: {
+          visual: Number(raw.by_modality?.visual) || 0,
+          audio: Number(raw.by_modality?.audio) || 0,
+          model: Number(raw.by_modality?.model) || 0,
+          other: Number(raw.by_modality?.other) || 0,
+        },
+        files,
+      };
+      if (copiedCount > 0) {
+        req.strictProvidedAssetsOnly = Boolean(
+          !req.sourcing.allow_open_source &&
+            !req.sourcing.allow_paid_packs &&
+            !req.sourcing.allow_ai_generation
+        );
+        req.styleExplicitlyChosen = false;
+      }
+    } catch {
+      importedAssets = null;
+    }
+  }
+
+  let importedGdd: ImportedGddSummary | null = null;
+  const gddDir = path.join(ctx.gameDir, 'docs', 'gdd');
+  if (fs.existsSync(gddDir)) {
+    try {
+      const entries = fs
+        .readdirSync(gddDir, { withFileTypes: true })
+        .filter((e) => e.isFile())
+        .sort((a, b) => a.name.localeCompare(b.name));
+      if (entries.length > 0) {
+        const first = entries[0].name;
+        const stat = fs.statSync(path.join(gddDir, first));
+        importedGdd = {
+          rel: `docs/gdd/${first}`,
+          originalName: first,
+          kind: 'document',
+          sizeBytes: stat.size,
+        };
+      }
+    } catch {
+      importedGdd = null;
+    }
+  }
+  if (!importedGdd) {
+    const gameDesignPath = path.join(ctx.gameDir, 'docs', 'GAME_DESIGN.md');
+    if (fs.existsSync(gameDesignPath)) {
+      try {
+        const stat = fs.statSync(gameDesignPath);
+        if (stat.isFile() && fs.readFileSync(gameDesignPath, 'utf-8').trim().length > 0) {
+          importedGdd = {
+            rel: 'docs/GAME_DESIGN.md',
+            originalName: 'GAME_DESIGN.md',
+            kind: 'markdown',
+            sizeBytes: stat.size,
+          };
+        }
+      } catch {
+        importedGdd = null;
+      }
+    }
+  }
+
+  const savedReferenceFiles: Array<{ rel: string; note?: string }> = [];
+  const refsDir = path.join(ctx.gameDir, 'docs', 'references');
+  if (fs.existsSync(refsDir)) {
+    try {
+      const entries = fs
+        .readdirSync(refsDir, { withFileTypes: true })
+        .filter((e) => e.isFile())
+        .sort((a, b) => a.name.localeCompare(b.name));
+      for (const entry of entries) {
+        savedReferenceFiles.push({ rel: `docs/references/${entry.name}` });
+      }
+    } catch {
+      // ignore unreadable references dir
+    }
+  }
+
+  const prompt = buildKickoffPrompt(req, {
+    gameDir: ctx.gameDir,
+    toolRoot,
+    savedReferenceFiles,
+    localInventoryCreated,
+    importedAssets,
+    importedGdd,
+  });
+
+  return {
+    ok: true,
+    prompt,
+    source: 'reconstructed',
+    kind: 'kickoff',
+    savedPath: SETUP_PROMPT_REL_PATH,
+    savedAt: null,
   };
 }

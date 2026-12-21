@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import type { AgentFixMetadata, ReviewReply } from '../shared/types.ts';
+import { appendTranscript } from './useVoiceDictation.ts';
+import { VoiceInputButton } from './VoiceInputButton.tsx';
 
 function formatReplyRelativeTime(iso: string): string {
   const ts = Date.parse(iso || '');
@@ -203,6 +205,7 @@ export const ReviewInlineReplyComposer: React.FC<ReviewInlineReplyComposerProps>
   submitTestId,
   bareSendBackTestId,
 }) => {
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const submitLabel =
     mode === 'agent'
       ? 'Add comment'
@@ -229,6 +232,7 @@ export const ReviewInlineReplyComposer: React.FC<ReviewInlineReplyComposerProps>
       }}
     >
       <textarea
+        ref={textareaRef}
         rows={2}
         autoFocus
         data-testid={inputTestId}
@@ -275,6 +279,13 @@ export const ReviewInlineReplyComposer: React.FC<ReviewInlineReplyComposerProps>
           ) : null}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <VoiceInputButton
+            compact
+            testId="reply-voice-btn"
+            targetRef={textareaRef}
+            disabled={busy}
+            onTranscript={(spoken) => onChange(appendTranscript(value, spoken))}
+          />
           <button
             type="button"
             className="ghost"

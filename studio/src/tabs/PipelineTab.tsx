@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { copyToClipboard } from '../shared/clipboard.ts';
 import { DecisionSettingsCard } from '../design/DecisionSettingsCard.tsx';
+import { VoiceSettingsCard } from '../design/VoiceSettingsCard.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
 import { McpConnectPanel } from '../design/McpConnectPanel.tsx';
 import { SplitInspector } from '../design/SplitInspector.tsx';
@@ -14,7 +15,12 @@ import {
   type AssetPipelineRecipeId,
 } from '../shared/labSetupPrompts.ts';
 import { slugifyProjectName } from '../shared/projectPresets.ts';
-import type { ProjectInfoPayload, SystemCapabilities, TierOptionConfig } from '../shared/types.ts';
+import type {
+  ProjectInfoPayload,
+  ProjectSetupPromptPayload,
+  SystemCapabilities,
+  TierOptionConfig,
+} from '../shared/types.ts';
 import { CORE_TABS, TOGGLEABLE_WORKSPACE_TABS, type StudioTabContext } from './registry.ts';
 
 type PipelineSection = 'workspace' | 'sourcing' | 'info';
@@ -90,6 +96,11 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
   const [ignoreDraft, setIgnoreDraft] = useState('');
   const [ignoreBusy, setIgnoreBusy] = useState(false);
   const [ignoreMsg, setIgnoreMsg] = useState('');
+  const [setupPromptData, setSetupPromptData] = useState<ProjectSetupPromptPayload | null>(null);
+  const [setupPromptDraft, setSetupPromptDraft] = useState('');
+  const [setupPromptLoading, setSetupPromptLoading] = useState(false);
+  const [setupPromptError, setSetupPromptError] = useState<string | null>(null);
+  const [copiedSetupPrompt, setCopiedSetupPrompt] = useState(false);
 
   useEffect(() => {
     if (navigationTarget?.tabId === 'pipeline' && navigationTarget.key === 'assets-ignore') {
@@ -127,6 +138,56 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
       setProjectInfoError(err instanceof Error ? err.message : 'Failed to load project info');
     } finally {
       setProjectInfoLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    setSetupPromptData(null);
+    setSetupPromptDraft('');
+    setSetupPromptError(null);
+    setCopiedSetupPrompt(false);
+  }, [config.gameDir]);
+
+  useEffect(() => {
+    if (section !== 'workspace') return;
+    const controller = new AbortController();
+    let cancelled = false;
+    setSetupPromptLoading(true);
+    setSetupPromptError(null);
+    fetch('/api/project/setup-prompt', { signal: controller.signal })
+      .then(async (resp) => {
+        if (!resp.ok) {
+          throw new Error((await resp.text().catch(() => resp.statusText)) || `HTTP ${resp.status}`);
+        }
+        return (await resp.json()) as ProjectSetupPromptPayload;
+      })
+      .then((data) => {
+        if (cancelled) return;
+        setSetupPromptData(data);
+        setSetupPromptDraft(data.prompt);
+      })
+      .catch((err) => {
+        if (cancelled || (err instanceof DOMException && err.name === 'AbortError')) return;
+        setSetupPromptError(err instanceof Error ? err.message : 'Failed to load setup prompt');
+      })
+      .finally(() => {
+        if (!cancelled) setSetupPromptLoading(false);
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [section, config.gameDir]);
+
+  const handleCopySetupPrompt = async () => {
+    const text = setupPromptDraft || setupPromptData?.prompt || '';
+    if (!text) return;
+    const ok = await copyToClipboard(text);
+    if (ok) {
+      setCopiedSetupPrompt(true);
+      window.setTimeout(() => setCopiedSetupPrompt(false), 2000);
+    } else {
+      setSetupPromptError('Clipboard copy failed — expand the prompt below and copy manually.');
     }
   };
 
@@ -497,6 +558,124 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
             dataTestId="settings-mcp-panel"
           />
 
+          {/* Project Setup Prompt (Re-copy Kickoff / Integration Prompt) */}
+          <section
+            data-testid="settings-setup-prompt-card"
+            style={{
+              padding: '12px 14px',
+              borderRadius: 'var(--radius-md)',
+              background: 'var(--bg-panel)',
+              border: '1px solid var(--border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, flex: 1 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <strong style={{ fontSize: 13 }}>Project Setup Prompt</strong>
+                  {setupPromptData && (
+                    <span className="badge-neutral" style={{ fontSize: 10.5 }}>
+                      {setupPromptData.kind === 'integration' ? 'Integration' : 'Kickoff'}
+                    </span>
+                  )}
+                </div>
+                <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                  Re-copy the agent kickoff or integration prompt for {config.title} into Claude Code, Cursor, Codex, or Antigravity.
+                </span>
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  {setupPromptLoading
+                    ? 'Loading prompt…'
+                    : setupPromptData
+                      ? setupPromptData.source === 'saved'
+                        ? `Saved in ${setupPromptData.savedPath}`
+                        : 'Reconstructed from project config'
+                      : setupPromptError
+                        ? ''
+                        : 'Ready'}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="primary"
+                data-testid="settings-copy-setup-prompt-btn"
+                disabled={setupPromptLoading || !setupPromptDraft}
+                onClick={() => void handleCopySetupPrompt()}
+                style={{ fontSize: 12, padding: '6px 12px', whiteSpace: 'nowrap', flexShrink: 0 }}
+              >
+                {copiedSetupPrompt ? 'Copied Setup Prompt ✓' : 'Copy Setup Prompt'}
+              </button>
+            </div>
+
+            {setupPromptError && (
+              <div
+                style={{
+                  fontSize: 11.5,
+                  color: 'var(--status-redo)',
+                  background: 'var(--status-redo-soft)',
+                  border: '1px solid var(--status-redo-border)',
+                  borderRadius: 'var(--radius-sm)',
+                  padding: '6px 10px',
+                }}
+              >
+                {setupPromptError}
+              </div>
+            )}
+
+            <Disclosure title="View or edit prompt before copying" defaultOpen={false}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 8 }}>
+                <textarea
+                  data-testid="settings-setup-prompt-textarea"
+                  rows={12}
+                  className="mono"
+                  value={setupPromptDraft}
+                  onChange={(e) => setSetupPromptDraft(e.target.value)}
+                  disabled={setupPromptLoading}
+                  placeholder={setupPromptLoading ? 'Loading setup prompt…' : 'No setup prompt available.'}
+                  style={{
+                    width: '100%',
+                    fontSize: 11.5,
+                    lineHeight: 1.5,
+                    resize: 'vertical',
+                    padding: 10,
+                  }}
+                />
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <div>
+                    {setupPromptData && setupPromptDraft !== setupPromptData.prompt && (
+                      <button
+                        type="button"
+                        className="ghost"
+                        onClick={() => setSetupPromptDraft(setupPromptData.prompt)}
+                        style={{ fontSize: 11.5, padding: '4px 8px' }}
+                      >
+                        Reset to original
+                      </button>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="ghost"
+                    disabled={setupPromptLoading || !setupPromptDraft}
+                    onClick={() => void handleCopySetupPrompt()}
+                    style={{ fontSize: 11.5, padding: '4px 10px', border: '1px solid var(--border-subtle)' }}
+                  >
+                    {copiedSetupPrompt ? 'Copied Setup Prompt ✓' : 'Copy Setup Prompt'}
+                  </button>
+                </div>
+              </div>
+            </Disclosure>
+          </section>
+
           {/* Per-Game Custom Tabs (.mise-maker/tabs/*.tsx) */}
           <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -781,6 +960,7 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
           </section>
 
           <DecisionSettingsCard />
+          <VoiceSettingsCard />
         </>
       )}
 

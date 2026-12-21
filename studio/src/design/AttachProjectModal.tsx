@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Disclosure } from './Disclosure.tsx';
 import { McpConnectPanel } from './McpConnectPanel.tsx';
 import { ModalShell } from './ModalShell.tsx';
+import { copyToClipboard } from '../shared/clipboard.ts';
 import { ENGINE_PRESETS, GENRE_PRESETS, getDefaultTabsForEngine } from '../shared/projectPresets.ts';
 import type {
   AttachProjectRequest,
@@ -230,12 +231,12 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
   };
 
   const handleCopyPrompt = async () => {
-    try {
-      await navigator.clipboard.writeText(promptDraft);
+    const ok = await copyToClipboard(promptDraft);
+    if (ok) {
       setCopiedPrompt(true);
       setTimeout(() => setCopiedPrompt(false), 1800);
-    } catch {
-      // clipboard blocked
+    } else {
+      setError('Clipboard copy failed — select the prompt text and copy manually.');
     }
   };
 
@@ -269,7 +270,7 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
             onClick={onClose}
             style={{ padding: '4px 8px', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
           >
-            {inline ? backLabel : 'Close'} <span className="kbd">Esc</span>
+            {inline && !attachedResult ? backLabel : 'Close'} <span className="kbd">Esc</span>
           </button>
         </div>
 

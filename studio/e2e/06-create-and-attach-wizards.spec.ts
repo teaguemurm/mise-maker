@@ -291,4 +291,81 @@ test.describe('Create New Game & Attach Existing Project Wizards', () => {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
   });
+
+  test('stays on Step 4 after creating from Welcome Launcher with an active project and allows re-copying in Settings', async ({
+    page,
+  }) => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-maker-pw-launcher-create-'));
+    const newParentDir = path.join(tmpRoot, 'games');
+    fs.mkdirSync(newParentDir, { recursive: true });
+    const createdDir = path.join(newParentDir, 'lantern-echo');
+
+    try {
+      await switchSidecarProject(path.join(TOOL_ROOT, 'examples', 'cinder-hop'));
+      const watcher = attachErrorWatchers(page);
+
+      await page.goto('/');
+      await expect(page.getByTestId('rail-tab-assets')).toBeVisible();
+
+      // Return to Welcome Launcher / Dashboard while cinder-hop is still active
+      await page.getByTestId('project-switcher-trigger').click();
+      await page.getByRole('button', { name: /All Projects|Launcher|Dashboard/i }).click();
+      await expect(page.getByTestId('welcome-screen')).toBeVisible();
+
+      // Cancel from Step 1 should return to Welcome Launcher, not cinder-hop
+      await page.getByRole('button', { name: /\+ Create New Game/i }).click();
+      await expect(page.getByTestId('new-game-modal')).toBeVisible();
+      await page.getByRole('button', { name: /← Dashboard|← Back to Setup/i }).click();
+      await expect(page.getByTestId('welcome-screen')).toBeVisible();
+
+      // Re-open inline wizard, create project, and assert Step 4 stays mounted without resetting to Step 1
+      await page.getByRole('button', { name: /\+ Create New Game/i }).click();
+      await expect(page.getByText('Start a New Game Project')).toBeVisible();
+      await page
+        .getByPlaceholder('e.g. Starlight Syndicate, Moss & Lantern, Orbital Salvage…')
+        .fill('Lantern Echo');
+      await page.getByRole('button', { name: 'Edit folder' }).click();
+      await page.getByLabel('Parent Directory').fill(newParentDir);
+
+      await page.getByRole('button', { name: 'Next', exact: true }).click();
+      await page.getByRole('button', { name: 'Next', exact: true }).click();
+      await page.getByRole('button', { name: 'Create Project & Generate Prompt' }).click();
+
+      await expect(page.getByText('Created: Lantern Echo')).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByRole('button', { name: 'Copy Kickoff Prompt' })).toBeVisible();
+      await expect(page.getByText('Start a New Game Project')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /Active in Studio/i })).toBeVisible({ timeout: 10_000 });
+
+      // Wait briefly to confirm SSE project_switched does not remount the modal
+      await page.waitForTimeout(400);
+      await expect(page.getByText('Created: Lantern Echo')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Copy Kickoff Prompt' })).toBeVisible();
+
+      // Open project and verify Settings -> Studio & Agent exposes saved setup prompt
+      await page.getByRole('button', { name: /Open Lantern Echo|Done/i }).click();
+      await page.getByTestId('rail-tab-pipeline').click();
+      const promptCard = page.getByTestId('settings-setup-prompt-card');
+      await expect(promptCard).toBeVisible();
+      await expect(promptCard.getByText('Saved in .mise-maker/setup-prompt.md')).toBeVisible();
+      await expect(page.getByTestId('settings-copy-setup-prompt-btn')).toBeVisible();
+      await promptCard.getByRole('button', { name: /View or edit prompt before copying/i }).click();
+      await expect(page.getByTestId('settings-setup-prompt-textarea')).toHaveValue(/# New Game Kickoff: Lantern Echo/);
+
+      // Remove saved file and verify reconstructed fallback works after reload
+      fs.unlinkSync(path.join(createdDir, '.mise-maker', 'setup-prompt.md'));
+      await page.reload();
+      await page.getByTestId('rail-tab-pipeline').click();
+      await expect(page.getByTestId('settings-setup-prompt-card').getByText('Reconstructed from project config')).toBeVisible();
+      await page
+        .getByTestId('settings-setup-prompt-card')
+        .getByRole('button', { name: /View or edit prompt before copying/i })
+        .click();
+      await expect(page.getByTestId('settings-setup-prompt-textarea')).toHaveValue(/# New Game Kickoff: Lantern Echo/);
+
+      watcher.assertClean();
+    } finally {
+      await switchSidecarProject(path.join(TOOL_ROOT, 'examples', 'cinder-hop')).catch(() => {});
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
 });

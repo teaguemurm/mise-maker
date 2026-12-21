@@ -391,8 +391,10 @@ function writeLauncherOpen(next: boolean): void {
 export const App: React.FC = () => {
   const [config, setConfig] = useState<StudioConfig | null>(null);
   const [bootLoaded, setBootLoaded] = useState(false);
-  const [newGameOpen, setNewGameOpen] = useState(false);
-  const [attachOpen, setAttachOpen] = useState(false);
+  const [newGameMode, setNewGameMode] = useState<'closed' | 'inline' | 'overlay'>('closed');
+  const [attachMode, setAttachMode] = useState<'closed' | 'inline' | 'overlay'>('closed');
+  const newGameOpen = newGameMode !== 'closed';
+  const attachOpen = attachMode !== 'closed';
   const [attachInitialPath, setAttachInitialPath] = useState<string | undefined>(undefined);
   const [removeTarget, setRemoveTarget] = useState<ProjectSummary | null>(null);
   const [resetDemoTarget, setResetDemoTarget] = useState<ProjectSummary | null>(null);
@@ -426,13 +428,16 @@ export const App: React.FC = () => {
 
   const configRef = useRef<StudioConfig | null>(null);
   configRef.current = config;
+  const launcherOpenRef = useRef<boolean>(launcherOpen);
+  launcherOpenRef.current = launcherOpen;
   const activeGameDirRef = useRef<string | null>(null);
   activeGameDirRef.current = config?.gameDir || null;
   const configSyncGenRef = useRef(0);
   const configSyncAbortRef = useRef<AbortController | null>(null);
   const refreshProjects = projectsApi.refresh;
 
-  const syncConfigFromServer = useCallback(async (forceResetOnChange = false) => {
+  const syncConfigFromServer = useCallback(
+    async (forceResetOnChange = false, opts?: { closeLauncherOnSwitch?: boolean }) => {
     configSyncAbortRef.current?.abort();
     const controller = new AbortController();
     configSyncAbortRef.current = controller;
@@ -469,6 +474,9 @@ export const App: React.FC = () => {
             if (!forceResetOnChange || changed) {
               setConfig(payload);
               document.title = `${payload.title} — Mise Maker`;
+              if (opts?.closeLauncherOnSwitch) {
+                setLauncherOpen(false);
+              }
             }
             if (forceResetOnChange && changed) {
               if (activeGameDirRef.current !== null) {
@@ -499,7 +507,7 @@ export const App: React.FC = () => {
     } finally {
       if (gen === configSyncGenRef.current) setBootLoaded(true);
     }
-  }, [refreshProjects]);
+  }, [refreshProjects, setLauncherOpen]);
 
   useEffect(() => {
     void syncConfigFromServer(false);
@@ -520,10 +528,9 @@ export const App: React.FC = () => {
         if (msg.type === 'connected' || msg.type === 'project_switched') {
           const serverDir = msg.gameDir ?? null;
           if (serverDir !== activeGameDirRef.current) {
-            if (msg.type === 'project_switched' && serverDir) {
-              setLauncherOpen(false);
-            }
-            void syncConfigFromServer(true);
+            void syncConfigFromServer(true, {
+              closeLauncherOnSwitch: msg.type === 'project_switched' && Boolean(serverDir),
+            });
           }
         }
       } catch {
@@ -539,7 +546,7 @@ export const App: React.FC = () => {
       unsubscribe();
       window.removeEventListener('focus', onFocus);
     };
-  }, [syncConfigFromServer, setLauncherOpen]);
+  }, [syncConfigFromServer]);
 
   const updateCaptureConfig = useCallback(async (patch: Partial<CaptureHotkeyConfig>) => {
     const targetDir = projectsApi.activeGameDir;
@@ -640,14 +647,12 @@ export const App: React.FC = () => {
       const nextCfg = await projectsApi.switchProject(gameDir);
       if (nextCfg) {
         configSyncGenRef.current += 1;
-        // Keep the inline NewGameModal mounted through Step 4 even when booting from zero-project launcher mode
-        if (newGameOpen && !config) setLauncherOpen(true);
-        else if (!newGameOpen) setLauncherOpen(false);
+        setLauncherOpen(false);
         setConfig(nextCfg);
         document.title = `${nextCfg.title} — Mise Maker`;
       }
     },
-    [projectsApi, newGameOpen, config, setLauncherOpen]
+    [projectsApi, setLauncherOpen]
   );
 
   const handleStartGuidedDemo = useCallback(
@@ -663,13 +668,11 @@ export const App: React.FC = () => {
     (nextCfg: StudioConfig) => {
       configSyncAbortRef.current?.abort();
       configSyncGenRef.current += 1;
-      // Keep the inline AttachProjectModal mounted while it shows the post-attach Integration Prompt
-      if (attachOpen && !config) setLauncherOpen(true);
-      else if (!attachOpen) setLauncherOpen(false);
+      setLauncherOpen(false);
       setConfig(nextCfg);
       document.title = `${nextCfg.title} — Mise Maker`;
     },
-    [attachOpen, config, setLauncherOpen]
+    [setLauncherOpen]
   );
 
   const handleRemovedProject = useCallback((res: RemoveProjectResponse) => {
@@ -692,27 +695,35 @@ export const App: React.FC = () => {
   }, []);
 
   const handleOpenNewGame = useCallback(() => {
+    const inLauncher = !configRef.current || launcherOpenRef.current;
     onboarding.closeDrawer();
-    setAttachOpen(false);
-    setNewGameOpen(true);
+    setAttachMode('closed');
+    setNewGameMode(inLauncher ? 'inline' : 'overlay');
   }, [onboarding]);
 
   const handleOpenAttachProject = useCallback(
     (initialPath?: string) => {
+      const inLauncher = !configRef.current || launcherOpenRef.current;
       onboarding.closeDrawer();
-      setNewGameOpen(false);
+      setNewGameMode('closed');
       setAttachInitialPath(typeof initialPath === 'string' ? initialPath : undefined);
-      setAttachOpen(true);
+      setAttachMode(inLauncher ? 'inline' : 'overlay');
     },
     [onboarding]
   );
 
   const workspaceKey = config ? `${config.gameDir || config.project}::${workspaceResetNonce}` : 'launcher';
   const welcomeBackLabel = onboarding.state.welcomeSetupCompleted ? '← Dashboard' : '← Back to Setup';
+  const showWorkspace = Boolean(
+    bootLoaded && config && !launcherOpen && newGameMode !== 'inline' && attachMode !== 'inline'
+  );
+  const showWelcome = Boolean(
+    bootLoaded && !showWorkspace && newGameMode !== 'inline' && attachMode !== 'inline'
+  );
 
   return (
     <>
-      {!bootLoaded ? (
+      {!bootLoaded && (
         <div
           style={{
             minHeight: '100vh',
@@ -726,7 +737,8 @@ export const App: React.FC = () => {
         >
           Loading Mise Maker…
         </div>
-      ) : config && !launcherOpen ? (
+      )}
+      {showWorkspace && config && (
         <StudioWorkspace
           key={workspaceKey}
           config={config}
@@ -753,43 +765,8 @@ export const App: React.FC = () => {
           updateTabsConfig={updateTabsConfig}
           updateAssetsIgnoreConfig={updateAssetsIgnoreConfig}
         />
-      ) : newGameOpen ? (
-        <Suspense fallback={null}>
-          <NewGameModal
-            open
-            inline
-            backLabel={welcomeBackLabel}
-            onClose={() => {
-              setNewGameOpen(false);
-              if (config) setLauncherOpen(false);
-            }}
-            projectsApi={projectsApi}
-            mcpStatusApi={mcpStatusApi}
-            toolRoot={projectsApi.toolRoot}
-            activeGameDir={config?.gameDir || projectsApi.activeGameDir}
-            onSwitchProject={handleSwitchProject}
-          />
-        </Suspense>
-      ) : attachOpen ? (
-        <Suspense fallback={null}>
-          <AttachProjectModal
-            open
-            inline
-            backLabel={welcomeBackLabel}
-            initialPath={attachInitialPath}
-            onClose={() => {
-              setAttachOpen(false);
-              setAttachInitialPath(undefined);
-              if (config) setLauncherOpen(false);
-            }}
-            projectsApi={projectsApi}
-            mcpStatusApi={mcpStatusApi}
-            toolRoot={projectsApi.toolRoot}
-            onSwitchProject={handleSwitchProject}
-            onAttached={handleAttachedProject}
-          />
-        </Suspense>
-      ) : (
+      )}
+      {showWelcome && (
         <Suspense
           fallback={
             <div
@@ -824,26 +801,30 @@ export const App: React.FC = () => {
           />
         </Suspense>
       )}
-      {config && !launcherOpen && newGameOpen && (
+      {newGameOpen && (
         <Suspense fallback={null}>
           <NewGameModal
-            open={newGameOpen}
-            onClose={() => setNewGameOpen(false)}
+            open
+            inline={newGameMode === 'inline'}
+            backLabel={welcomeBackLabel}
+            onClose={() => setNewGameMode('closed')}
             projectsApi={projectsApi}
             mcpStatusApi={mcpStatusApi}
             toolRoot={projectsApi.toolRoot}
-            activeGameDir={config.gameDir || projectsApi.activeGameDir}
+            activeGameDir={config?.gameDir || projectsApi.activeGameDir}
             onSwitchProject={handleSwitchProject}
           />
         </Suspense>
       )}
-      {config && !launcherOpen && attachOpen && (
+      {attachOpen && (
         <Suspense fallback={null}>
           <AttachProjectModal
-            open={attachOpen}
+            open
+            inline={attachMode === 'inline'}
+            backLabel={welcomeBackLabel}
             initialPath={attachInitialPath}
             onClose={() => {
-              setAttachOpen(false);
+              setAttachMode('closed');
               setAttachInitialPath(undefined);
             }}
             projectsApi={projectsApi}

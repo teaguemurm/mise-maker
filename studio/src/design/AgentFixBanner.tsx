@@ -7,12 +7,9 @@ export interface AgentFixBannerProps {
   agentFix?: AgentFixMetadata;
   isAgentDelivery?: boolean;
   onApprove: () => void;
-  onApproveAndArchive?: () => void;
   onReopen: () => void;
   onCompareCapture?: (verificationCapture: string) => void;
   approveLabel?: string;
-  approveOnlyLabel?: string;
-  approveArchiveLabel?: string;
   compact?: boolean;
 }
 
@@ -25,12 +22,9 @@ export const AgentFixBanner: React.FC<AgentFixBannerProps> = ({
   agentFix,
   isAgentDelivery = false,
   onApprove,
-  onApproveAndArchive,
   onReopen,
   onCompareCapture,
   approveLabel = 'Approve',
-  approveOnlyLabel = 'Approve',
-  approveArchiveLabel = 'Approve & Archive',
   compact = false,
 }) => {
   const isReReview = status === 're-review' || Boolean(agentFix?.summary);
@@ -94,34 +88,14 @@ export const AgentFixBanner: React.FC<AgentFixBannerProps> = ({
           >
             Re-open
           </button>
-          {onApproveAndArchive ? (
-            <>
-              <button
-                type="button"
-                onClick={onApprove}
-                style={{ fontSize: 11.5, padding: '4px 8px' }}
-              >
-                {approveOnlyLabel}
-              </button>
-              <button
-                type="button"
-                className="btn-approve"
-                onClick={onApproveAndArchive}
-                style={{ fontSize: 11.5, padding: '4px 10px' }}
-              >
-                {approveArchiveLabel}
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="btn-approve"
-              onClick={onApprove}
-              style={{ fontSize: 11.5, padding: '4px 10px' }}
-            >
-              {approveLabel}
-            </button>
-          )}
+          <button
+            type="button"
+            className="btn-approve"
+            onClick={onApprove}
+            style={{ fontSize: 11.5, padding: '4px 10px' }}
+          >
+            {approveLabel}
+          </button>
         </div>
       </div>
 

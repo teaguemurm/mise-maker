@@ -10,8 +10,10 @@ import { SplitInspector } from '../design/SplitInspector.tsx';
 import { subscribeSse } from '../design/sseHub.ts';
 import { useHotkeys } from '../design/useHotkeys.ts';
 import { pickDirectoryOnDisk } from '../design/useProjects.ts';
+import { appendTranscript } from '../design/useVoiceDictation.ts';
+import { VoiceInputButton } from '../design/VoiceInputButton.tsx';
 import { formatCaptureStatus } from '../shared/reviewLabels.ts';
-import { hasWholeCaptureTask } from '../shared/reviewQueue.ts';
+import { countOpenCaptureIssues, hasWholeCaptureTask } from '../shared/reviewQueue.ts';
 import type {
   AgentFixMetadata,
   CaptureAnnotation,
@@ -34,28 +36,6 @@ const CATEGORIES = [
   { value: 'layout', label: 'Level Layout' },
   { value: 'gameplay', label: 'Gameplay / Feel' },
   { value: 'other', label: 'Other' },
-];
-
-const QUICK_TAGS = [
-  'clipping',
-  'misaligned',
-  'seam',
-  'too dark',
-  'wrong sprite',
-  'hitbox',
-  'z-order',
-  'scale',
-];
-
-const QUICK_TAGS_3D = [
-  'clipping',
-  'lighting',
-  'scale',
-  'camera-angle',
-  'collider',
-  'material',
-  'ui-overlap',
-  'too dark',
 ];
 
 function stripCaptureExt(nameOrRel: string): string {
@@ -357,6 +337,8 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   const [cropVersion, setCropVersion] = useState(1);
   const [snapping, setSnapping] = useState(false);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const [statusBannerUndo, setStatusBannerUndo] = useState<(() => Promise<void>) | null>(null);
+  const statusBannerTimerRef = useRef<number | null>(null);
   const [confirmDeleteRel, setConfirmDeleteRel] = useState<string | null>(null);
   const [recordingHotkey, setRecordingHotkey] = useState<'silent' | 'pause' | null>(null);
   const [compareMode, setCompareMode] = useState<CompareMode>('off');
@@ -385,11 +367,12 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   const [annNoteDrafts, setAnnNoteDrafts] = useState<Record<string, string>>({});
   const [wholeUndo, setWholeUndo] = useState<{
     rel: string;
+    archivedRel?: string;
     label: string;
     snapshot: CaptureReviewEntry;
   } | null>(null);
   const [annUndo, setAnnUndo] = useState<
-    Record<string, { rel: string; label: string; snapshot: CaptureAnnotation }>
+    Record<string, { rel: string; archivedRel?: string; label: string; snapshot: CaptureAnnotation }>
   >({});
 
   const searchRef = useRef<HTMLInputElement | null>(null);
@@ -440,11 +423,21 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     void refreshWatchStatus();
   }, [refreshWatchStatus, config.project, config.capture?.watchDir]);
 
-  const showBanner = useCallback((msg: string) => {
+  const showBanner = useCallback((msg: string, undoFn?: () => Promise<void>) => {
+    if (statusBannerTimerRef.current !== null) {
+      window.clearTimeout(statusBannerTimerRef.current);
+      statusBannerTimerRef.current = null;
+    }
     setStatusBanner(msg);
-    window.setTimeout(() => {
-      setStatusBanner((prev) => (prev === msg ? null : prev));
-    }, 2600);
+    setStatusBannerUndo(() => undoFn || null);
+    statusBannerTimerRef.current = window.setTimeout(
+      () => {
+        statusBannerTimerRef.current = null;
+        setStatusBanner((prev) => (prev === msg ? null : prev));
+        setStatusBannerUndo(null);
+      },
+      undoFn ? 7000 : 2600
+    );
   }, []);
 
   const fetchAbortRef = useRef<AbortController | null>(null);
@@ -609,9 +602,15 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   );
 
   const applyCaptureArchiveResult = useCallback(
-    async (rel: string, archived: boolean, nextRel: string | null, labelPrefix: string) => {
+    async (
+      rel: string,
+      archived: boolean,
+      nextRel: string | null,
+      labelPrefix: string,
+      undoFn?: () => Promise<void>
+    ) => {
       if (!nextRel) return;
-      showBanner(`${labelPrefix} ${rel.split('/').pop() || rel}`);
+      showBanner(`${labelPrefix} ${rel.split('/').pop() || rel}`, undoFn);
       if (selectedRel === rel) {
         setSelectedRel(archived && !showArchived ? '' : nextRel);
       }
@@ -625,37 +624,13 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
       try {
         const nextRel = await ledgerApi.archiveCapture(rel, archived);
         await applyCaptureArchiveResult(rel, archived, nextRel, archived ? 'Archived' : 'Restored');
-      } catch {
-        // ignore
+      } catch (err) {
+        if (err instanceof Error && err.message) {
+          showBanner(err.message);
+        }
       }
     },
-    [applyCaptureArchiveResult, ledgerApi]
-  );
-
-  const handleApproveAndArchiveWhole = useCallback(
-    async (rel: string) => {
-      try {
-        await ledgerApi.setCaptureVerdict({ rel, status: 'approved' });
-        const nextRel = await ledgerApi.archiveCapture(rel, true);
-        await applyCaptureArchiveResult(rel, true, nextRel, 'Resolved & archived');
-      } catch {
-        // ignore
-      }
-    },
-    [applyCaptureArchiveResult, ledgerApi]
-  );
-
-  const handleApproveAndArchiveAnnotation = useCallback(
-    async (rel: string, annotation: CaptureAnnotation) => {
-      try {
-        await ledgerApi.saveCaptureAnnotation({ rel, annotation });
-        const nextRel = await ledgerApi.archiveCapture(rel, true);
-        await applyCaptureArchiveResult(rel, true, nextRel, 'Resolved & archived');
-      } catch {
-        // ignore
-      }
-    },
-    [applyCaptureArchiveResult, ledgerApi]
+    [applyCaptureArchiveResult, ledgerApi, showBanner]
   );
 
   // Initial load + shared SSE live feed + focus refresh
@@ -1171,7 +1146,17 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   const setWholeStatus = useCallback(
     async (status: ReviewStatus, undoLabel?: string) => {
       if (!selected) return;
+      const origRel = selected.rel;
       const prev = selected.review;
+      const snapshot: CaptureReviewEntry = {
+        ...prev,
+        tags: [...(prev.tags || [])],
+        annotations: prev.annotations || [],
+        ...(prev.agent_fix ? { agent_fix: { ...prev.agent_fix } } : {}),
+        ...(prev.previous_agent_fixes?.length
+          ? { previous_agent_fixes: prev.previous_agent_fixes.map((f) => ({ ...f })) }
+          : {}),
+      };
       const label =
         undoLabel ||
         (prev.status === 're-review' && status === 'edit'
@@ -1181,32 +1166,64 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
             : status === 'edit'
               ? 'Flagged Open'
               : 'Updated status');
-      setWholeUndo({
-        rel: selected.rel,
-        label,
-        snapshot: {
-          ...prev,
-          tags: [...(prev.tags || [])],
-          annotations: prev.annotations || [],
-          ...(prev.agent_fix ? { agent_fix: { ...prev.agent_fix } } : {}),
-          ...(prev.previous_agent_fixes?.length
-            ? { previous_agent_fixes: prev.previous_agent_fixes.map((f) => ({ ...f })) }
-            : {}),
-        },
-      });
-      await ledgerApi.setCaptureVerdict({ rel: selected.rel, status });
+      const res = await ledgerApi.setCaptureVerdict({ rel: origRel, status });
+      const restoreWhole = async (archivedRel?: string) => {
+        if (archivedRel) {
+          await ledgerApi.archiveCapture(archivedRel, false);
+        }
+        setWholeNoteDraft(snapshot.note || '');
+        await ledgerApi.restoreCaptureState({
+          rel: origRel,
+          whole: {
+            status: snapshot.status,
+            tags: snapshot.tags,
+            note: snapshot.note,
+            agent_fix: snapshot.agent_fix ?? null,
+            previous_agent_fixes: snapshot.previous_agent_fixes || [],
+          },
+        });
+        if (archivedRel) {
+          setSelectedRel(origRel);
+          await fetchCaptures(origRel);
+        }
+      };
+      if (res.autoArchived) {
+        setWholeUndo({
+          rel: res.rel,
+          archivedRel: res.rel,
+          label: `${label} — capture archived`,
+          snapshot,
+        });
+        await applyCaptureArchiveResult(
+          origRel,
+          true,
+          res.rel,
+          'Resolved & archived',
+          () => restoreWhole(res.rel)
+        );
+      } else {
+        setWholeUndo({
+          rel: origRel,
+          label,
+          snapshot,
+        });
+      }
     },
-    [selected, ledgerApi]
+    [selected, ledgerApi, applyCaptureArchiveResult, fetchCaptures]
   );
 
   const handleUndoWhole = useCallback(async () => {
     if (!wholeUndo) return;
     const snap = wholeUndo.snapshot;
-    const rel = wholeUndo.rel;
+    const archivedRel = wholeUndo.archivedRel;
+    const targetRel = archivedRel ? archivedRel.replace(/^_archive\//, '') : wholeUndo.rel;
     setWholeUndo(null);
+    if (archivedRel) {
+      await ledgerApi.archiveCapture(archivedRel, false);
+    }
     setWholeNoteDraft(snap.note || '');
     await ledgerApi.restoreCaptureState({
-      rel,
+      rel: targetRel,
       whole: {
         status: snap.status,
         tags: snap.tags,
@@ -1215,7 +1232,11 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         previous_agent_fixes: snap.previous_agent_fixes || [],
       },
     });
-  }, [wholeUndo, ledgerApi]);
+    if (archivedRel) {
+      setSelectedRel(targetRel);
+      await fetchCaptures(targetRel);
+    }
+  }, [wholeUndo, ledgerApi, fetchCaptures]);
 
   const handleRestoreWholeToVerify = useCallback(async () => {
     if (!selected) return;
@@ -1246,8 +1267,13 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         return next;
       });
       const snap = entry.snapshot;
+      const archivedRel = entry.archivedRel;
+      const targetRel = archivedRel ? archivedRel.replace(/^_archive\//, '') : entry.rel;
+      if (archivedRel) {
+        await ledgerApi.archiveCapture(archivedRel, false);
+      }
       await ledgerApi.restoreCaptureState({
-        rel: entry.rel,
+        rel: targetRel,
         annotationId: annId,
         annotation: {
           status: snap.status,
@@ -1258,8 +1284,75 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
           previous_agent_fixes: snap.previous_agent_fixes || [],
         },
       });
+      if (archivedRel) {
+        setSelectedRel(targetRel);
+        await fetchCaptures(targetRel);
+      }
     },
-    [annUndo, ledgerApi]
+    [annUndo, ledgerApi, fetchCaptures]
+  );
+
+  const handleSaveAnnotationStatus = useCallback(
+    async (
+      origRel: string,
+      prevAnn: CaptureAnnotation,
+      nextAnn: CaptureAnnotation,
+      undoLabel?: string
+    ) => {
+      const snapshot: CaptureAnnotation = { ...prevAnn };
+      const res = await ledgerApi.saveCaptureAnnotation({
+        rel: origRel,
+        annotation: nextAnn,
+      });
+      if (res?.autoArchived) {
+        const archivedRel = res.rel;
+        const restoreAnn = async () => {
+          await ledgerApi.archiveCapture(archivedRel, false);
+          await ledgerApi.restoreCaptureState({
+            rel: origRel,
+            annotationId: snapshot.id,
+            annotation: {
+              status: snapshot.status,
+              note: snapshot.note,
+              tags: snapshot.tags,
+              category: snapshot.category,
+              agent_fix: snapshot.agent_fix ?? null,
+              previous_agent_fixes: snapshot.previous_agent_fixes || [],
+            },
+          });
+          setSelectedRel(origRel);
+          await fetchCaptures(origRel);
+        };
+        if (undoLabel) {
+          setAnnUndo((prev) => ({
+            ...prev,
+            [snapshot.id]: {
+              rel: archivedRel,
+              archivedRel,
+              label: `${undoLabel} — capture archived`,
+              snapshot,
+            },
+          }));
+        }
+        await applyCaptureArchiveResult(
+          origRel,
+          true,
+          archivedRel,
+          'Resolved & archived',
+          restoreAnn
+        );
+      } else if (undoLabel) {
+        setAnnUndo((prev) => ({
+          ...prev,
+          [snapshot.id]: {
+            rel: origRel,
+            label: undoLabel,
+            snapshot,
+          },
+        }));
+      }
+    },
+    [ledgerApi, applyCaptureArchiveResult, fetchCaptures]
   );
 
   const handleRestoreAnnotationToVerify = useCallback(
@@ -1346,7 +1439,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         selected?.meta || null,
         naturalSize
       );
-      const saved = await ledgerApi.saveCaptureAnnotation({
+      const savedRes = await ledgerApi.saveCaptureAnnotation({
         rel,
         annotation: existingAnn
           ? {
@@ -1368,6 +1461,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
             },
         cropPngBase64,
       });
+      const saved = savedRes?.annotation ?? null;
       setCropVersion((v) => v + 1);
       if (saved) {
         setSelectedAnnId(saved.id);
@@ -2212,7 +2306,12 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                             },
                             {
                               id: 'archive',
-                              label: cap.archived ? 'Restore from Archive' : 'Archive Capture',
+                              label: cap.archived
+                                ? 'Restore from Archive'
+                                : countOpenCaptureIssues(cap.review) > 0
+                                  ? `Archive Capture (resolve ${countOpenCaptureIssues(cap.review)} open first)`
+                                  : 'Archive Capture',
+                              disabled: !cap.archived && countOpenCaptureIssues(cap.review) > 0,
                               separatorBefore: true,
                               onSelect: () => void handleArchiveCapture(cap.rel, !cap.archived),
                             },
@@ -2618,22 +2717,6 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                 ⌖ Teleport Camera
               </button>
             )}
-
-          {statusBanner && (
-            <span
-              style={{
-                marginLeft: 6,
-                fontSize: 11,
-                color: 'var(--status-approved)',
-                background: 'var(--bg-elevated)',
-                border: '1px solid var(--border-strong)',
-                borderRadius: 999,
-                padding: '2px 9px',
-              }}
-            >
-              {statusBanner}
-            </span>
-          )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -2832,6 +2915,57 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
               : 'crosshair',
         }}
       >
+        {statusBanner && (
+          <div
+            data-testid="capture-status-banner"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: 'absolute',
+              top: 12,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 25,
+              fontSize: 11.5,
+              color: 'var(--status-approved)',
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--border-strong)',
+              boxShadow: 'var(--shadow-card)',
+              borderRadius: 999,
+              padding: '4px 11px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 8,
+              maxWidth: 'calc(100% - 32px)',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{statusBanner}</span>
+            {statusBannerUndo && (
+              <button
+                type="button"
+                data-testid="capture-banner-undo-btn"
+                className="ghost"
+                onClick={() => {
+                  const fn = statusBannerUndo;
+                  setStatusBanner(null);
+                  setStatusBannerUndo(null);
+                  void fn();
+                }}
+                style={{
+                  fontSize: 10.5,
+                  fontWeight: 600,
+                  padding: '1px 7px',
+                  color: 'var(--accent-text)',
+                  borderColor: 'var(--accent-border)',
+                  flexShrink: 0,
+                }}
+              >
+                Undo
+              </button>
+            )}
+          </div>
+        )}
         {!selected ? (
           <div style={{ textAlign: 'center', color: 'var(--text-muted)', maxWidth: 360, padding: 24 }}>
             <div style={{ fontSize: 15, color: 'var(--text-secondary)', marginBottom: 8 }}>
@@ -3520,16 +3654,34 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
             </div>
           ) : (
             <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-              <button
-                type="button"
-                className="ghost"
-                data-testid="capture-archive-btn"
-                onClick={() => void handleArchiveCapture(selected.rel, !selected.archived)}
-                title={selected.archived ? 'Restore screenshot from _archive' : 'Move screenshot into _archive'}
-                style={{ fontSize: 11, padding: '3px 6px', color: 'var(--text-muted)' }}
-              >
-                {selected.archived ? 'Restore' : 'Archive'}
-              </button>
+              {(() => {
+                const openCount = countOpenCaptureIssues(selected.review);
+                const archiveBlocked = !selected.archived && openCount > 0;
+                return (
+                  <button
+                    type="button"
+                    className="ghost"
+                    data-testid="capture-archive-btn"
+                    disabled={archiveBlocked}
+                    onClick={() => void handleArchiveCapture(selected.rel, !selected.archived)}
+                    title={
+                      selected.archived
+                        ? 'Restore screenshot from _archive'
+                        : archiveBlocked
+                          ? `Resolve ${openCount} open issue${openCount === 1 ? '' : 's'} before archiving (captures auto-archive when the last issue is resolved)`
+                          : 'Move screenshot into _archive'
+                    }
+                    style={{
+                      fontSize: 11,
+                      padding: '3px 6px',
+                      color: 'var(--text-muted)',
+                      opacity: archiveBlocked ? 0.45 : 1,
+                    }}
+                  >
+                    {selected.archived ? 'Restore' : 'Archive'}
+                  </button>
+                );
+              })()}
               <button
                 className="ghost"
                 onClick={() => setConfirmDeleteRel(selected.rel)}
@@ -3701,12 +3853,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         agentFix={selected.review.agent_fix}
         compact
         approveLabel="Resolve"
-        approveOnlyLabel="Resolve"
-        approveArchiveLabel="Resolve & Archive"
         onApprove={() => void setWholeStatus('approved', 'Marked Resolved')}
-        onApproveAndArchive={
-          !selected.archived ? () => void handleApproveAndArchiveWhole(selected.rel) : undefined
-        }
         onReopen={() => void setWholeStatus('edit', 'Re-opened — moved back to Open')}
         onCompareCapture={(verCap) => openCompare(verCap, 'swipe')}
       />
@@ -3785,7 +3932,19 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                 <span className="section-heading">
                   {isSelectedVideo ? 'Whole-Video Feedback' : 'Whole-Screenshot Feedback'}
                 </span>
-                <span className={`pill pill-${wholeStatus}`}>{formatCaptureStatus(wholeStatus)}</span>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <VoiceInputButton
+                    compact
+                    testId="capture-whole-voice-btn"
+                    targetRef={wholeNoteInputRef}
+                    onTranscript={(spoken) => {
+                      const nextVal = appendTranscript(wholeNoteDraft, spoken);
+                      setWholeNoteDraft(nextVal);
+                      void ledgerApi.setCaptureVerdict({ rel: selected.rel, note: nextVal });
+                    }}
+                  />
+                  <span className={`pill pill-${wholeStatus}`}>{formatCaptureStatus(wholeStatus)}</span>
+                </div>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
@@ -4083,21 +4242,6 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
               }, 400);
             };
 
-            const toggleTag = (tag: string) => {
-              const existingTimer = noteSaveTimersRef.current[ann.id];
-              if (existingTimer) {
-                window.clearTimeout(existingTimer);
-                delete noteSaveTimersRef.current[ann.id];
-              }
-              delete pendingAnnSavesRef.current[ann.id];
-              const has = ann.tags.includes(tag);
-              const nextTags = has ? ann.tags.filter((t) => t !== tag) : [...ann.tags, tag];
-              void ledgerApi.saveCaptureAnnotation({
-                rel: selected.rel,
-                annotation: mergedAnn({ tags: nextTags }),
-              });
-            };
-
             return (
               <div
                 key={ann.id}
@@ -4119,10 +4263,12 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                         id: 'toggle-status',
                         label: ann.status === 'open' ? 'Mark Resolved' : 'Re-Open Annotation',
                         onSelect: () =>
-                          ledgerApi.saveCaptureAnnotation({
-                            rel: selected.rel,
-                            annotation: mergedAnn({ status: nextStatus }),
-                          }),
+                          void handleSaveAnnotationStatus(
+                            selected.rel,
+                            ann,
+                            mergedAnn({ status: nextStatus }),
+                            nextStatus === 'resolved' ? `Marked ${ann.label} Resolved` : undefined
+                          ),
                       },
                       ...(ann.world_pos
                         ? [
@@ -4193,10 +4339,12 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                       onClick={(e) => {
                         e.stopPropagation();
                         const nextStatus = ann.status === 'open' ? 'resolved' : 'open';
-                        void ledgerApi.saveCaptureAnnotation({
-                          rel: selected.rel,
-                          annotation: mergedAnn({ status: nextStatus }),
-                        });
+                        void handleSaveAnnotationStatus(
+                          selected.rel,
+                          ann,
+                          mergedAnn({ status: nextStatus }),
+                          nextStatus === 'resolved' ? `Marked ${ann.label} Resolved` : undefined
+                        );
                       }}
                       style={{
                         fontSize: 10,
@@ -4230,31 +4378,14 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                     agentFix={ann.agent_fix}
                     compact
                     approveLabel="Resolve"
-                    approveOnlyLabel="Resolve"
-                    approveArchiveLabel="Resolve & Archive"
                     onApprove={() => {
-                      setAnnUndo((prev) => ({
-                        ...prev,
-                        [ann.id]: {
-                          rel: selected.rel,
-                          label: `Marked ${ann.label} Resolved`,
-                          snapshot: { ...ann },
-                        },
-                      }));
-                      void ledgerApi.saveCaptureAnnotation({
-                        rel: selected.rel,
-                        annotation: mergedAnn({ status: 'resolved' }),
-                      });
+                      void handleSaveAnnotationStatus(
+                        selected.rel,
+                        ann,
+                        mergedAnn({ status: 'resolved' }),
+                        `Marked ${ann.label} Resolved`
+                      );
                     }}
-                    onApproveAndArchive={
-                      !selected.archived
-                        ? () =>
-                            void handleApproveAndArchiveAnnotation(
-                              selected.rel,
-                              mergedAnn({ status: 'resolved' })
-                            )
-                        : undefined
-                    }
                     onReopen={() => {
                       setAnnUndo((prev) => ({
                         ...prev,
@@ -4452,48 +4583,36 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                   </div>
                 )}
 
-                {/* Category Select */}
-                <select
-                  value={ann.category}
-                  onChange={(e) =>
-                    void ledgerApi.saveCaptureAnnotation({
-                      rel: selected.rel,
-                      annotation: mergedAnn({ category: e.target.value }),
-                    })
-                  }
-                  style={{ width: '100%', fontSize: 12 }}
-                >
-                  {CATEGORIES.map((c) => (
-                    <option key={c.value} value={c.value}>
-                      {c.label}
-                    </option>
-                  ))}
-                </select>
-
-                {/* Quick Tag Chips */}
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                  {(is3DCameraMeta(selected.meta?.camera) || selected.meta?.player?.world_pos ? QUICK_TAGS_3D : QUICK_TAGS).map((tag) => {
-                    const active = ann.tags.includes(tag);
-                    return (
-                      <button
-                        key={tag}
-                        className={active ? 'active' : 'ghost'}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleTag(tag);
-                        }}
-                        style={{
-                          fontSize: 10,
-                          padding: '2px 6px',
-                          border: active
-                            ? '1px solid var(--accent-border)'
-                            : '1px solid var(--border-subtle)',
-                        }}
-                      >
-                        {tag}
-                      </button>
-                    );
-                  })}
+                {/* Category Select + Voice Dictation */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <select
+                    value={ann.category}
+                    onChange={(e) =>
+                      void ledgerApi.saveCaptureAnnotation({
+                        rel: selected.rel,
+                        annotation: mergedAnn({ category: e.target.value }),
+                      })
+                    }
+                    style={{ flex: 1, minWidth: 0, fontSize: 12 }}
+                  >
+                    {CATEGORIES.map((c) => (
+                      <option key={c.value} value={c.value}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                  <VoiceInputButton
+                    compact
+                    testId={`capture-crop-voice-btn-${ann.id}`}
+                    onTranscript={(spoken) => {
+                      const current = annNoteDraftsRef.current[ann.id] ?? noteVal;
+                      const nextText = appendTranscript(current, spoken);
+                      annNoteDraftsRef.current = { ...annNoteDraftsRef.current, [ann.id]: nextText };
+                      setAnnNoteDrafts((prev) => ({ ...prev, [ann.id]: nextText }));
+                      saveNote(nextText);
+                      annInputRefs.current[ann.id]?.focus();
+                    }}
+                  />
                 </div>
 
                 {/* Comment Textarea */}

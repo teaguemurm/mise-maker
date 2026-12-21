@@ -22,7 +22,7 @@ Every built-in and custom workspace shares one visual language defined in `studi
 
 - **Layout (`SplitInspector`):** Consistent master-detail split with list/tree rail on the left, interactive stage in the center, and inspector/verdict panel on the right.
 - **Stage (`CanvasStage`):** Standardized wheel zoom, drag pan, backdrop cycle (`dark` / `light` / `checker` / `crypt`), pixel-grid overlay, and `Fit` / `1×`–`8×` zoom presets.
-- **Verdicts (`VerdictPanel`):** Shared review controls (`A` Approve, `E` Edit, `R` Redo, `D` Defer), modality-aware target tiers, quick tags, **Feedback for Agent** notes, `previous_notes` history, and cyan `AgentFixBanner` when awaiting human re-verification.
+- **Verdicts (`VerdictPanel`):** Shared review controls (`A` Approve, `E` Edit, `R` Redo, `D` Defer), modality-aware target tiers, **Notes for Agent** with inline voice dictation (`Alt+M`), `previous_notes` history, and cyan `AgentFixBanner` when awaiting human re-verification.
 - **Lightbox & Hotkeys:** `F` / `Esc` fullscreen preview, `T` for `2×2` tile-seam check, `C` backdrop cycle, `?` global hotkey help modal (`useHotkeys` auto-disables inside text inputs).
 
 ### Tab Shortcuts

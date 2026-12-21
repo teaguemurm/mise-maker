@@ -91,6 +91,7 @@ Companion `.meta.json` (`CaptureMeta`):
 | `assets/provenance.json` & `assets/CREDITS.md` | **Assets & Settings** (`pipeline.ts`) | Per-asset `source_type`, `license`, `author`, `pack_name`, `source_url`, `attribution_required` + auto-generated `CREDITS.md`. |
 | `docs/local_asset_inventory.json` | **Settings** (`nodeAssetScanner.ts`) | Pre-indexed catalog of a user's local asset library folder for reuse-first asset sourcing. |
 | `.mise-maker/tabs/*.tsx` & `_*.mcp.ts` | **Custom Tabs** (`customTabs.ts`) | Per-game self-mutating React workspaces and optional MCP summary companions. |
+| `.mise-maker/setup-prompt.md` | **Settings & Project Wizards** (`projects.ts`) | Saved copy of the project's initial agent kickoff or attach integration prompt for re-copying in Settings (reconstructed automatically if absent). |
 | `.mise-maker/launch.mjs` | **Game Launch Shim** (`agentDocs.ts`) | Zero-dependency launcher (`npm run mise`) that invokes `mise-maker open` via `PATH` or `~/.cache/mise-maker/install.json`. |
 
 ---
