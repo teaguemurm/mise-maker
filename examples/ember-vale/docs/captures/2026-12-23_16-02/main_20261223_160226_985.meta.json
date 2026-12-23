@@ -1,0 +1,63 @@
+{
+  "captured_at": "2026-12-23T15:02:26.985Z",
+  "source": "hotkey",
+  "engine": "Godot 4.7.2-stable (official)",
+  "paused_on_capture": false,
+  "level_id": "main",
+  "scene": "main",
+  "camera": {
+    "fov": 46,
+    "position": [
+      0,
+      6.2,
+      9.4
+    ],
+    "rotation": [
+      -35,
+      0,
+      0
+    ],
+    "zoom": 1
+  },
+  "viewport": {
+    "height": 648,
+    "width": 1152
+  },
+  "player": {
+    "elevation": 0.72,
+    "state": "active",
+    "world_pos": [
+      0,
+      0.72,
+      2.6
+    ],
+    "x": 0,
+    "y": 2.6
+  },
+  "entities": [
+    {
+      "id": "AshKnight",
+      "kind": "enemy",
+      "x": 1.87,
+      "y": -0.4,
+      "z": 0.78
+    },
+    {
+      "id": "RelicChest",
+      "kind": "interactable",
+      "x": -2.5,
+      "y": -3.1,
+      "z": 0
+    },
+    {
+      "id": "EmberShrine",
+      "kind": "interactable",
+      "x": 0,
+      "y": -2.4,
+      "z": 0.68
+    }
+  ],
+  "extra": {
+    "fps": 120
+  }
+}

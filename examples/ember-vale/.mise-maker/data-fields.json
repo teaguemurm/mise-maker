@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "files": {
+    "tuning.json": {
+      "hero_speed": { "widget": "range", "label": "Hero Move Speed", "unit": "m/s", "min": 1, "max": 12, "step": 0.2 },
+      "jump_velocity": { "widget": "range", "label": "Jump Impulse", "unit": "m/s", "min": 2, "max": 14, "step": 0.2 },
+      "gravity": { "widget": "range", "label": "Gravity", "unit": "m/s²", "min": 5, "max": 35, "step": 0.5 },
+      "camera_fov": { "widget": "range", "label": "Camera FOV", "unit": "deg", "min": 25, "max": 75, "step": 1 },
+      "torch_energy": { "widget": "range", "label": "Torch Energy", "unit": "lm", "min": 0.2, "max": 6, "step": 0.1 },
+      "knight_patrol_speed": { "widget": "range", "label": "Knight Patrol Speed", "unit": "rad/s", "min": 0.2, "max": 5, "step": 0.1 },
+      "knight_patrol_span": { "widget": "range", "label": "Knight Patrol Span", "unit": "m", "min": 0.5, "max": 6, "step": 0.2 }
+    }
+  }
+}

@@ -1,0 +1,96 @@
+{
+  "id": "encounters",
+  "name": "Ember Vale — Live Encounters (2.5D JSON)",
+  "dimension": "3d",
+  "unitSize": 1,
+  "rotationUnit": "deg",
+  "objects": [
+    {
+      "id": "hero_spawn",
+      "label": "Hero Spawn (Sprite3D)",
+      "kind": "player",
+      "asset": "sprites/hero_sheet.png",
+      "billboard": "y",
+      "pixelSize": 0.06,
+      "hframes": 4,
+      "vframes": 1,
+      "frame": 0,
+      "spriteCentered": true,
+      "position": [0, 0.72, 2.6],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "color": "#3fb950"
+    },
+    {
+      "id": "ash_knight_1",
+      "label": "Ash Knight Patrol (Sprite3D)",
+      "kind": "enemy",
+      "asset": "sprites/knight_sheet.png",
+      "billboard": "y",
+      "pixelSize": 0.065,
+      "hframes": 4,
+      "vframes": 1,
+      "frame": 0,
+      "spriteCentered": true,
+      "position": [2.1, 0.78, -0.4],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "color": "#f85149",
+      "patrolSpan": 2.2
+    },
+    {
+      "id": "ember_shrine",
+      "label": "Ember Shrine (Sprite3D)",
+      "kind": "pickup",
+      "asset": "textures/cinder_shrine.png",
+      "billboard": "y",
+      "pixelSize": 0.075,
+      "spriteCentered": true,
+      "position": [0, 0.68, -2.4],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "color": "#e3b341"
+    },
+    {
+      "id": "relic_chest",
+      "label": "Relic Chest (3D .glb)",
+      "kind": "pickup",
+      "asset": "models/chest.glb",
+      "position": [-2.5, 0, -3.1],
+      "rotation": [0, 0, 0],
+      "scale": [1.15, 1.15, 1.15],
+      "color": "#e3b341"
+    },
+    {
+      "id": "barrel_west",
+      "label": "Courtyard Barrel (West)",
+      "kind": "prop",
+      "asset": "models/barrel.glb",
+      "position": [-3.9, 0, 1.6],
+      "rotation": [0, 18, 0],
+      "scale": [1.1, 1.1, 1.1],
+      "color": "#a87447"
+    },
+    {
+      "id": "barrel_east",
+      "label": "Courtyard Barrel (East)",
+      "kind": "prop",
+      "asset": "models/barrel.glb",
+      "position": [3.5, 0, 1.9],
+      "rotation": [0, -24, 0],
+      "scale": [1.1, 1.1, 1.1],
+      "color": "#a87447"
+    },
+    {
+      "id": "shrine_light",
+      "label": "Shrine Torch Glow",
+      "kind": "light",
+      "shape": "light",
+      "position": [0, 1.8, -1.4],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "color": "#ffd26a",
+      "lightIntensity": 2.4
+    }
+  ]
+}

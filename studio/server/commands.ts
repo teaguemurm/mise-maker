@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { CommandResult } from '../src/shared/types.ts';
 import { canonicalPath, withKeyedLock } from './atomicFs.ts';
 import type { ResolvedStudioContext } from './config.ts';
+import { findInstalledGodotBinary } from './godotEditor.ts';
 import { type LedgerStateCache, promoteAssetOption, recordLastVerify, rescanAssets } from './ledger.ts';
 import { rebuildCreditsMarkdown } from './pipeline.ts';
 import { killProcessTree, spawnCommand } from './processUtils.ts';
@@ -25,8 +26,16 @@ function runSpawn(
   timeoutMs = DEFAULT_COMMAND_TIMEOUT_MS
 ): Promise<{ exitCode: number; stdout: string; stderr: string; durationMs: number }> {
   const t0 = Date.now();
+  let resolvedCmd = cmd;
+  const binName = path.basename(cmd).toLowerCase().replace(/\.(cmd|exe|bat)$/i, '');
+  if (binName === 'godot' || binName === 'godot4') {
+    const discovered = findInstalledGodotBinary();
+    if (discovered) {
+      resolvedCmd = discovered.binaryPath;
+    }
+  }
   return new Promise((resolve) => {
-    const child = spawnCommand(cmd, args, {
+    const child = spawnCommand(resolvedCmd, args, {
       cwd,
       env: { ...process.env, ...envExtra },
       stdio: ['ignore', 'pipe', 'pipe'],

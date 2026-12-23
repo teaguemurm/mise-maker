@@ -1141,13 +1141,13 @@ describe('projects server module', () => {
       assert.match(created.kickoffPrompt, /Playtest Connection & Verify All Tabs/i);
       assert.match(created.kickoffPrompt, /STACK_UNITY\.md/);
 
-      // Godot also defaults World & Scene OFF and Tuning ON
+      // Godot now defaults World & Scene (direct .tscn reader) ON and Tuning ON
       const godotDir = path.join(root, 'moss-godot');
       fs.mkdirSync(godotDir, { recursive: true });
       fs.writeFileSync(path.join(godotDir, 'project.godot'), 'config/name="Moss Godot"\n', 'utf-8');
       const godotInspected = inspectExistingProject(godotDir);
       assert.equal(godotInspected.detectedEngine, 'godot');
-      assert.equal(godotInspected.detectedTabs.includes('levels'), false, 'Godot should default World & Scene (levels) OFF');
+      assert.equal(godotInspected.detectedTabs.includes('levels'), true, 'Godot should default World & Scene (levels) ON');
       assert.equal(godotInspected.detectedTabs.includes('tuning'), true, 'Godot should keep Tuning ON');
     } finally {
       fs.rmSync(root, { recursive: true, force: true });

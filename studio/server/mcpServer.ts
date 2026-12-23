@@ -913,7 +913,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         since: { type: 'number', description: 'Log cursor ID.' },
         tail: { type: 'number', description: 'Max lines (default 80, max 500).' },
         level: { type: 'string', enum: ['info', 'warn', 'error'] },
-        stream: { type: 'string', enum: ['stdout', 'stderr', 'system', 'browser', 'unity'] },
+        stream: { type: 'string', enum: ['stdout', 'stderr', 'system', 'browser', 'unity', 'godot'] },
       },
       additionalProperties: false,
     },
@@ -928,7 +928,8 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         args.stream === 'stderr' ||
         args.stream === 'system' ||
         args.stream === 'browser' ||
-        args.stream === 'unity'
+        args.stream === 'unity' ||
+        args.stream === 'godot'
           ? args.stream
           : undefined;
       const status = await backend.gameControl(action, since, { level, stream });

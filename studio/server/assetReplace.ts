@@ -542,6 +542,8 @@ function buildIntegrationCheckNote(opts: {
 
   if (engine === 'unity') {
     parts.push('Sibling .meta GUID was preserved in place; verify Unity import settings and references.');
+  } else if (engine === 'godot') {
+    parts.push('Sibling .import/.uid sidecars were preserved in place; verify Godot re-import settings and references.');
   }
   if (refs.length > 0) {
     parts.push(`Referencing files: ${refs.join(', ')}.`);
@@ -562,12 +564,13 @@ const REF_SCAN_SKIP_DIRS = new Set([
   'Temp',
   'Logs',
   'Builds',
+  '.godot',
   '_staging',
   '_meshes',
 ]);
 const REF_SCAN_EXTS = new Set([
   '.json', '.ron', '.toml', '.yaml', '.yml',
-  '.ts', '.tsx', '.js', '.mjs', '.cs', '.rs', '.gd', '.unity', '.prefab', '.asset',
+  '.ts', '.tsx', '.js', '.mjs', '.cs', '.rs', '.gd', '.tscn', '.tres', '.unity', '.prefab', '.asset',
 ]);
 
 function findAssetReferences(ctx: ResolvedStudioContext, targetRel: string, repoRel: string, existingRefs: string[]): string[] {

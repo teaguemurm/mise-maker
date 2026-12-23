@@ -287,6 +287,21 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
   const ctxMenu = useContextMenu();
 
   const isUnityProject = config.engine === 'unity';
+  const isGodotProject = config.engine === 'godot';
+
+  const handleOpenGodotEditor = useCallback(() => {
+    void fetch('/api/godot/open-editor', { method: 'POST' })
+      .then((r) => r.json())
+      .then((res: { message?: string }) => {
+        if (res?.message) {
+          setStatusNote(res.message);
+          window.setTimeout(() => setStatusNote(''), 3000);
+        }
+      })
+      .catch(() => {
+        // ignore network errors
+      });
+  }, []);
 
   const handleOpenUnityEditor = useCallback(() => {
     void fetch('/api/unity/open-editor', { method: 'POST' })
@@ -351,9 +366,12 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
     loadAbortRef.current = controller;
     const { signal } = controller;
     try {
-      const [resp, filesResp] = await Promise.all([
+      const [resp, filesResp, godotResp] = await Promise.all([
         fetch('/api/data/levels', { signal }),
         fetch('/api/data/all', { signal }),
+        config.engine === 'godot'
+          ? fetch('/api/godot/scenes', { signal }).catch(() => null)
+          : Promise.resolve(null),
       ]);
       if (signal.aborted) return;
 
@@ -378,6 +396,24 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
 
       const discoveredGrids: GridDocRecord[] = [];
       const discoveredScenes: SceneDocRecord[] = [];
+      if (godotResp && godotResp.ok) {
+        try {
+          const gJson = (await godotResp.json()) as {
+            scenes?: Array<{ fileRel: string; scene: SceneDocument; rawDoc: unknown }>;
+          };
+          for (const gs of gJson.scenes || []) {
+            if (!gs?.scene) continue;
+            discoveredScenes.push({
+              fileRel: gs.fileRel,
+              scene: gs.scene,
+              rawDoc: gs.rawDoc,
+              gitStatus: null,
+            });
+          }
+        } catch {
+          // ignore invalid godot scene response
+        }
+      }
       if (filesResp.ok) {
         const listJson = (await filesResp.json()) as { files?: TuningFileSummary[] };
         if (signal.aborted) return;
@@ -493,7 +529,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
     } finally {
       if (!signal.aborted) setLoaded(true);
     }
-  }, []);
+  }, [config.engine]);
 
   useEffect(() => {
     void loadLevels();
@@ -507,7 +543,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
         const msg = JSON.parse(ev.data) as { type?: string; path?: string };
         if (msg.type === 'external_file_changed') {
           const p = String(msg.path || '');
-          if (!p || /(level|map|board|puzzle|stage|arena|grid|scene|world|courtyard|room|\.(tmj|ldtk)$)/i.test(p)) {
+          if (!p || /(level|map|board|puzzle|stage|arena|grid|scene|world|courtyard|room|\.(tmj|ldtk|tscn)$)/i.test(p)) {
             if (timer !== null) window.clearTimeout(timer);
             timer = window.setTimeout(() => {
               timer = null;
@@ -525,16 +561,21 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
     };
   }, [loadLevels]);
 
+  const lastHandledNavNonceRef = useRef<number | null>(null);
+
   useEffect(() => {
     if (!navigationTarget || navigationTarget.tabId !== 'levels') return;
+    if (lastHandledNavNonceRef.current === navigationTarget.nonce) return;
     if (navigationTarget.filter === 'git_changed' && !navigationTarget.key) {
       const changedScene = sceneDocs.find((s) => Boolean(s.gitStatus));
       if (changedScene) {
+        lastHandledNavNonceRef.current = navigationTarget.nonce;
         setActiveMapKey(`scene::${changedScene.fileRel}`);
         return;
       }
       const changedGrid = gridDocs.find((g) => Boolean(g.gitStatus));
       if (changedGrid) {
+        lastHandledNavNonceRef.current = navigationTarget.nonce;
         setActiveMapKey(`grid::${changedGrid.fileRel}`);
       }
       return;
@@ -553,6 +594,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
         s.scene.id === levelPrefix
     );
     if (sceneMatch) {
+      lastHandledNavNonceRef.current = navigationTarget.nonce;
       setActiveMapKey(`scene::${sceneMatch.fileRel}`);
       if (restTarget) {
         setChildNavTarget({ target: restTarget, nonce: navigationTarget.nonce });
@@ -567,6 +609,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
         g.map.id === levelPrefix
     );
     if (gridMatch) {
+      lastHandledNavNonceRef.current = navigationTarget.nonce;
       setActiveMapKey(`grid::${gridMatch.fileRel}`);
       if (restTarget) {
         setChildNavTarget({ target: restTarget, nonce: navigationTarget.nonce });
@@ -581,6 +624,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
         levelPrefix.endsWith(`/${l.path}`)
     );
     if (roomMatch) {
+      lastHandledNavNonceRef.current = navigationTarget.nonce;
       setSelectedPath(roomMatch.path);
       setActiveMapKey(`room::${roomMatch.path}`);
       if (parts.length === 3 && parts[1] === 'pin') {
@@ -597,6 +641,7 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
       (n) => n.id === raw && n.scope === 'level' && n.status !== 'approved'
     );
     if (gnoteMatch) {
+      lastHandledNavNonceRef.current = navigationTarget.nonce;
       setSelectedLevelNoteId(gnoteMatch.id);
     }
   }, [navigationTarget, sceneDocs, gridDocs, levels, ledgerApi.ledger.level_pins, ledgerApi.ledger.general_notes]);
@@ -1177,9 +1222,10 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
             bevyApi={bevyApi}
             onCopySetupPrompt={() => void handleCopySetup()}
             copiedPrompt={copiedPrompt}
-            forceReadOnly={isUnityProject}
+            forceReadOnly={isUnityProject || !selectedSceneDoc.scene.editable}
             engine={config.engine}
             onOpenUnityEditor={isUnityProject ? handleOpenUnityEditor : undefined}
+            onOpenGodotEditor={isGodotProject ? handleOpenGodotEditor : undefined}
             navigationTarget={childNavTarget}
             reviewAlerts={compiledSceneReviews.alerts}
             onSelectReviewAlert={handleSelectReviewAlert}
@@ -1202,9 +1248,10 @@ export const LevelBlueprintTab: React.FC<StudioTabContext> = ({
         bevyApi={bevyApi}
         onCopySetupPrompt={() => void handleCopySetup()}
         copiedPrompt={copiedPrompt}
-        forceReadOnly={isUnityProject}
+        forceReadOnly={isUnityProject || !selectedSceneDoc.scene.editable}
         engine={config.engine}
         onOpenUnityEditor={isUnityProject ? handleOpenUnityEditor : undefined}
+        onOpenGodotEditor={isGodotProject ? handleOpenGodotEditor : undefined}
         navigationTarget={childNavTarget}
         reviewAlerts={compiledSceneReviews.alerts}
         onSelectReviewAlert={handleSelectReviewAlert}

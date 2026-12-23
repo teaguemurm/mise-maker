@@ -53,8 +53,8 @@ const OPTIONAL_TABS: Array<{ id: string; label: string; hint: string; for2DOnly?
 function inferDefaultGenre(engine: NewGameEngine, tabs: string[]): string {
   if (tabs.includes('narrative') && engine !== 'three') return '2d-narrative';
   if (engine === 'three' || engine === 'unity') return '3d-action-rpg';
-  if (engine === 'phaser' || engine === 'godot') return '2d-game';
-  if (engine === 'monogame' || engine === 'bevy') return '2.5d-rpg';
+  if (engine === 'phaser') return '2d-game';
+  if (engine === 'monogame' || engine === 'bevy' || engine === 'godot') return '2.5d-rpg';
   return 'custom';
 }
 
@@ -969,7 +969,12 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                     <strong>World &amp; Scene</strong> opens as a <strong>1-way Read-Only Unity Mirror</strong> (<span className="mono">MiseSceneSync.cs</span>) for 3D inspection, hierarchy paths &amp; spatial pins while Unity stays your scene editor.
                   </span>
                 )}
-                {ENGINE_PRESETS[form.engine]?.nativeSceneEditor && form.engine !== 'unity' && (
+                {form.engine === 'godot' && (
+                  <span style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                    <strong>World &amp; Scene</strong> reads Godot <span className="mono">.tscn</span> scenes directly (read-only with node paths, 2.5D <span className="mono">Sprite3D</span> &amp; spatial pins) alongside optional live-editable <span className="mono">data/scenes/*.json</span> files.
+                  </span>
+                )}
+                {ENGINE_PRESETS[form.engine]?.nativeSceneEditor && form.engine !== 'unity' && form.engine !== 'godot' && (
                   <span style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
                     <strong>World &amp; Scene</strong> is off by default for {ENGINE_PRESETS[form.engine].label} since your engine editor handles scenes natively (re-enable anytime in Settings).
                   </span>
@@ -1634,6 +1639,23 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                         <strong>Scaffold <span className="mono">Assets/MiseMaker/MiseBridge.cs</span></strong>
                         <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
                           Drop-in zero-dependency Unity Play Mode bridge for <span className="mono">\</span>/<span className="mono">F10</span> captures, live heartbeat, remote <strong>Snap Now</strong>, console errors &amp; perf.
+                        </div>
+                      </span>
+                    </label>
+                  )}
+
+                  {form.engine === 'godot' && (
+                    <label style={{ display: 'flex', alignItems: 'flex-start', gap: 7, fontSize: 12, cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        data-testid="new-game-scaffold-godot-starter"
+                        checked={Boolean(form.scaffoldStarter)}
+                        onChange={(e) => setForm((prev) => ({ ...prev, scaffoldStarter: e.target.checked }))}
+                      />
+                      <span>
+                        <strong>Scaffold minimal Godot 4 starter + <span className="mono">mise_bridge.gd</span></strong>
+                        <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                          Writes runnable <span className="mono">project.godot</span>, <span className="mono">scenes/main.tscn</span>, <span className="mono">scripts/main.gd</span>, <span className="mono">data/tuning.json</span> &amp; <span className="mono">mise_bridge.gd</span> Autoload.
                         </div>
                       </span>
                     </label>

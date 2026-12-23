@@ -1160,22 +1160,29 @@ button.feedback-cat-btn[data-active='true']:hover:not(:disabled) {
 
 .home-workspace-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+
+@media (min-width: 1480px) {
+  .home-workspace-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
 }
 
 button.home-workspace-chip {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
-  padding: 7px 9px;
+  padding: 7px 8px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;

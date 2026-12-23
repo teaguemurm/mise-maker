@@ -36,6 +36,7 @@ function formatStackShort(stack?: NewGameEngine): string | null {
   if (stack === 'monogame') return 'MonoGame';
   if (stack === 'bevy') return 'Bevy';
   if (stack === 'unity') return 'Unity';
+  if (stack === 'godot') return 'Godot 4';
   return null;
 }
 
@@ -178,7 +179,7 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = ({
             position: 'absolute',
             top: 'calc(100% + 6px)',
             left: 0,
-            width: 312,
+            width: 360,
             zIndex: 80,
             padding: 8,
             display: 'flex',

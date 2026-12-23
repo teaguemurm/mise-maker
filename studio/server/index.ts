@@ -14,6 +14,9 @@ import { callBevyRemote } from './bevyProxy.ts';
 import { buildBrowserBridgeScript } from './browserBridge.ts';
 import { probeToolchainsAsync } from './toolchains.ts';
 import { SseClientHub } from './sseWatcher.ts';
+import { focusOrOpenGodotEditor } from './godotEditor.ts';
+import { scaffoldGodotBridgeForContext } from './godotTemplates.ts';
+import { discoverGodotTscnScenes } from './godotTscn.ts';
 import { scaffoldUnityScriptsForContext } from './unityTemplates.ts';
 import {
   archiveCapture,
@@ -572,6 +575,60 @@ function rebindDataDirWatcher(nextCtx: ResolvedStudioContext | null): void {
 }
 rebindDataDirWatcher(ctx);
 
+// Live Godot .tscn watcher so saving a scene inside Godot Editor refreshes World & Scene live
+let godotScenesWatcher: fs.FSWatcher | null = null;
+const godotTscnChangeTimers = new Map<string, NodeJS.Timeout>();
+
+function rebindGodotScenesWatcher(nextCtx: ResolvedStudioContext | null): void {
+  for (const t of godotTscnChangeTimers.values()) clearTimeout(t);
+  godotTscnChangeTimers.clear();
+  try {
+    godotScenesWatcher?.close();
+  } catch {
+    // ignore
+  }
+  godotScenesWatcher = null;
+  if (!nextCtx) return;
+  const isGodot =
+    nextCtx.config.engine === 'godot' || fs.existsSync(path.join(nextCtx.gameDir, 'project.godot'));
+  if (!isGodot) return;
+  const scenesDir = path.join(nextCtx.gameDir, 'scenes');
+  const watchRoot = fs.existsSync(scenesDir) ? scenesDir : nextCtx.gameDir;
+  const baseRel = watchRoot === scenesDir ? 'scenes/' : '';
+  const handleChange = (_event: string, fileName: string | Buffer | null) => {
+    if (!fileName) return;
+    const rawRel = String(fileName).replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!rawRel.toLowerCase().endsWith('.tscn') || rawRel.startsWith('.godot/')) return;
+    const rel = `${baseRel}${rawRel}`;
+    const prev = godotTscnChangeTimers.get(rel);
+    if (prev) clearTimeout(prev);
+    const timer = setTimeout(() => {
+      godotTscnChangeTimers.delete(rel);
+      broadcastSceneEvent({ type: 'external_file_changed', path: rel, engine: 'godot', ts: Date.now() });
+    }, 250);
+    timer.unref?.();
+    godotTscnChangeTimers.set(rel, timer);
+  };
+  try {
+    godotScenesWatcher = fs.watch(watchRoot, { persistent: false, recursive: true }, handleChange);
+  } catch {
+    try {
+      godotScenesWatcher = fs.watch(watchRoot, { persistent: false }, handleChange);
+    } catch {
+      // ignore watcher unavailability
+    }
+  }
+  godotScenesWatcher?.on('error', () => {
+    try {
+      godotScenesWatcher?.close();
+    } catch {
+      // ignore
+    }
+    godotScenesWatcher = null;
+  });
+}
+rebindGodotScenesWatcher(ctx);
+
 // Live assets/ watcher so external/agent asset additions and hash changes auto-rescan without manual reload
 const recentStudioAssetWrites = new Map<string, number>();
 let assetsDirWatcher: fs.FSWatcher | null = null;
@@ -622,7 +679,9 @@ function rebindAssetsDirWatcher(nextCtx: ResolvedStudioContext | null): void {
         rel.startsWith('.') ||
         rel.endsWith('.tmp') ||
         rel.endsWith('.meta') ||
-        /(?:^|\/)(?:_staging|_meshes|\.git|node_modules)(?:\/|$)/i.test(rel)
+        rel.endsWith('.import') ||
+        rel.endsWith('.uid') ||
+        /(?:^|\/)(?:_staging|_meshes|\.godot|\.git|node_modules)(?:\/|$)/i.test(rel)
       ) {
         return;
       }
@@ -1046,6 +1105,7 @@ function rebindActiveProject(nextCtx: ResolvedStudioContext | null): void {
   pendingLiveCommands.length = 0;
   perfWatcher.rebind(nextCtx);
   rebindDataDirWatcher(nextCtx);
+  rebindGodotScenesWatcher(nextCtx);
   rebindAssetsDirWatcher(nextCtx);
   // Allocate a fresh cache object so any in-flight rescanAssets(oldCtx, oldCache) cannot overwrite the new project.
   cache = createEmptyCache(nextLedger);
@@ -1594,12 +1654,12 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' && pathname === '/api/config') {
       if (requestedGameDir) {
         const bg = resolveValidatedBackgroundProject(requestedGameDir);
-        return sendJson(res, 200, bg.ctx.config);
+        return sendJson(res, 200, { ...bg.ctx.config, apiPort: bg.ctx.apiPort });
       }
       if (!ctx) {
         return sendJson(res, 200, { active: false, config: null });
       }
-      return sendJson(res, 200, ctx.config);
+      return sendJson(res, 200, { ...ctx.config, apiPort: ctx.apiPort });
     }
     if (method === 'GET' && pathname === '/api/projects') {
       return sendJson(res, 200, discoverProjects(ctx?.gameDir ?? null));
@@ -1613,7 +1673,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (method === 'POST' && pathname === '/api/projects/create') {
       const body = (await readJsonBody(req, 80 * 1024 * 1024)) as unknown as CreateProjectRequest;
-      const created = await createNewProject(body);
+      const created = await createNewProject(body, { apiPort });
       return sendJson(res, 201, {
         ...created,
         projects: discoverProjects(ctx?.gameDir ?? null),
@@ -1627,7 +1687,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (method === 'POST' && pathname === '/api/projects/attach') {
       const body = (await readJsonBody(req)) as unknown as AttachProjectRequest;
-      const attached = attachExistingProject(body);
+      const attached = attachExistingProject(body, { apiPort });
       const switched = await switchActiveProject(attached.gameDir);
       return sendJson(res, 200, {
         ...switched,
@@ -2938,6 +2998,16 @@ const server = http.createServer(async (req, res) => {
       });
       return sendJson(res, 200, result);
     }
+    if (method === 'POST' && pathname === '/api/godot/open-editor') {
+      const result = await focusOrOpenGodotEditor(activeCtx.gameDir, {
+        liveConnected: isSseLiveBridgeActive(),
+      });
+      return sendJson(res, 200, result);
+    }
+    if (method === 'GET' && pathname === '/api/godot/scenes') {
+      const scenes = discoverGodotTscnScenes(activeCtx);
+      return sendJson(res, 200, { scenes });
+    }
     if (method === 'GET' && pathname === '/api/changes') {
       const summary = await getChangesSummary(activeCtx, activeCache);
       return sendJson(res, 200, summary);
@@ -3260,6 +3330,9 @@ const server = http.createServer(async (req, res) => {
       });
       if (isActiveProject) {
         broadcastSceneEvent({ type: 'data_saved', path: savedPath });
+        if (liveBridgeState?.engine?.toLowerCase().startsWith('godot')) {
+          enqueueLiveCommand('mise/data_saved', { path: savedPath });
+        }
       }
       return sendJson(res, 200, doc);
     }
@@ -3322,6 +3395,18 @@ const server = http.createServer(async (req, res) => {
         ts: Date.now(),
       };
       broadcastSceneEvent(event);
+      if (liveBridgeState?.engine?.toLowerCase().startsWith('godot')) {
+        // Coalesce pending transform commands per entity so polling heartbeats stay fresh
+        for (let i = pendingLiveCommands.length - 1; i >= 0; i--) {
+          if (
+            pendingLiveCommands[i].method === 'mise/set_transform' &&
+            pendingLiveCommands[i].params.entityId === event.entityId
+          ) {
+            pendingLiveCommands.splice(i, 1);
+          }
+        }
+        enqueueLiveCommand('mise/set_transform', event);
+      }
       if (body.forwardToBevy) {
         void callBevyRemote(activeCtx, 'mise/set_transform', event, 1200).catch(() => {});
       }
@@ -3434,7 +3519,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, ignored: true, reason: 'project_mismatch' });
       }
       if (expectedProject && !incomingProject && incomingSceneRaw) {
-        const KNOWN_DEMO_SCENES = new Set(['sunstone-keep', 'cinder-hop', 'hexbound', 'lantern-ward', 'ashenvale-chronicles', 'driftline']);
+        const KNOWN_DEMO_SCENES = new Set(['sunstone-keep', 'cinder-hop', 'hexbound', 'lantern-ward', 'ashenvale-chronicles', 'driftline', 'ember-vale']);
         const normScene = incomingSceneRaw.toLowerCase().replace(/_/g, '-');
         const normProj = expectedProject.toLowerCase().replace(/_/g, '-');
         if (KNOWN_DEMO_SCENES.has(normScene) && normScene !== normProj) {
@@ -3512,6 +3597,26 @@ const server = http.createServer(async (req, res) => {
         capture: activeCtx.config.capture,
         snapshot: buildLiveBridgeSnapshot(),
       });
+    }
+
+    // Godot 4 1-Click Non-Destructive Bridge (`mise_bridge.gd` + `[autoload]` registration)
+    if (method === 'POST' && pathname === '/api/godot/scaffold-bridge') {
+      const body = await readJsonBody(req);
+      const resPayload = scaffoldGodotBridgeForContext(activeCtx, {
+        overwrite: Boolean(body.overwrite),
+        registerAutoload: body.registerAutoload !== false,
+      });
+      if (resPayload.created.length > 0) {
+        activityStore.record(activeCtx.gameDir, {
+          kind: 'file_changed',
+          actor: { kind: 'system', name: 'Studio' },
+          title: `Scaffolded ${resPayload.created.join(', ')}`,
+          detail: 'Godot 4 Mise Maker bridge Autoload added non-destructively',
+          tabId: 'captures',
+          status: 'ok',
+        });
+      }
+      return sendJson(res, 200, resPayload);
     }
 
     // Unity 1-Click Non-Destructive Bridge, Tuning Sync, Scene Mirror & Log Stream Scaffolding
@@ -3688,6 +3793,7 @@ const cleanup = async (opts?: { notifyRunner?: boolean }) => {
   sceneSse.closeAll();
   gameLogSse.closeAll();
   rebindDataDirWatcher(null);
+  rebindGodotScenesWatcher(null);
   rebindAssetsDirWatcher(null);
   try {
     server.close();

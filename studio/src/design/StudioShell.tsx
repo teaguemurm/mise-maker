@@ -288,7 +288,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   }, [captureToast, captureToastHovered, onDismissCaptureToast]);
   const [inboxOpen, setInboxOpen] = useState(false);
   const [bottomPanel, setBottomPanel] = useState<'none' | 'logs' | 'changes'>('none');
-  const [logLevelFilter, setLogLevelFilter] = useState<'all' | 'error' | 'warn' | 'info' | 'unity'>('all');
+  const [logLevelFilter, setLogLevelFilter] = useState<'all' | 'error' | 'warn' | 'info' | 'unity' | 'godot'>('all');
   const [copiedLogs, setCopiedLogs] = useState(false);
   const [logScaffoldMsg, setLogScaffoldMsg] = useState('');
   const [scaffoldingLogs, setScaffoldingLogs] = useState(false);
@@ -337,9 +337,32 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   const preflight = gameProcApi.status.preflight;
   const isEditorManaged = preflight?.status === 'editor-managed';
   const isUnityProject = config.engine === 'unity';
+  const isGodotProject = config.engine === 'godot';
   const [copiedSetupCmd, setCopiedSetupCmd] = useState(false);
   const [openingUnity, setOpeningUnity] = useState(false);
   const [unityLaunchNotice, setUnityLaunchNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [openingGodot, setOpeningGodot] = useState(false);
+
+  const handleOpenInGodot = async () => {
+    setOpeningGodot(true);
+    setUnityLaunchNotice(null);
+    try {
+      const res = await fetch('/api/godot/open-editor', { method: 'POST' });
+      const data = (await res.json()) as { ok?: boolean; action?: string; message?: string };
+      const text = data.message || (data.ok ? 'Switched to Godot Editor.' : 'Could not open Godot Editor.');
+      setUnityLaunchNotice({ ok: Boolean(data.ok), text });
+      window.setTimeout(() => {
+        setUnityLaunchNotice((prev) => (prev?.text === text ? null : prev));
+      }, data.ok ? 4000 : 7000);
+    } catch (err) {
+      setUnityLaunchNotice({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Failed to reach sidecar to open Godot Editor.',
+      });
+    } finally {
+      setOpeningGodot(false);
+    }
+  };
 
   const handleOpenInUnity = async () => {
     setOpeningUnity(true);
@@ -1161,21 +1184,71 @@ function isSafeHttpUrl(raw: string | null | undefined): raw is string {
                 </span>
               )
             ) : !isRunning ? (
-              <button
-                data-testid="topbar-play-btn"
-                className="primary"
-                disabled={gameProcApi.busy}
-                onClick={() => void handlePlay()}
-                title={
-                  preflight?.status === 'missing-runtime' || preflight?.status === 'missing-deps'
-                    ? preflight.title
-                    : 'Launch playable game'
-                }
-                style={{ padding: '4px 12px', fontSize: 12.5, height: 28 }}
-              >
-                <span style={{ display: 'inline-block', transform: 'translateX(1px)', fontSize: 10 }}>▶</span>
-                <span>Play</span>
-              </button>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <button
+                  data-testid="topbar-play-btn"
+                  className="primary"
+                  disabled={gameProcApi.busy}
+                  onClick={() => void handlePlay()}
+                  title={
+                    preflight?.status === 'missing-runtime' || preflight?.status === 'missing-deps'
+                      ? preflight.title
+                      : 'Launch playable game'
+                  }
+                  style={{ padding: '4px 12px', fontSize: 12.5, height: 28 }}
+                >
+                  <span style={{ display: 'inline-block', transform: 'translateX(1px)', fontSize: 10 }}>▶</span>
+                  <span>Play</span>
+                </button>
+                {isGodotProject && (
+                  <div style={{ display: 'inline-flex', alignItems: 'center', position: 'relative' }}>
+                    <button
+                      type="button"
+                      data-testid="topbar-open-godot-btn"
+                      className="ghost"
+                      disabled={openingGodot}
+                      onClick={() => void handleOpenInGodot()}
+                      title="Open this project in Godot Editor (or focus running editor)"
+                      style={{
+                        height: 28,
+                        padding: '0 10px',
+                        fontSize: 12,
+                        background: 'var(--bg-elevated)',
+                        border: '1px solid var(--border-subtle)',
+                        color: 'var(--text-primary)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 5,
+                      }}
+                    >
+                      <span>{openingGodot ? 'Opening…' : 'Open in Godot'}</span>
+                      <span style={{ fontSize: 11, opacity: 0.78 }}>↗</span>
+                    </button>
+                    {unityLaunchNotice && (
+                      <div
+                        role="status"
+                        style={{
+                          position: 'absolute',
+                          top: 'calc(100% + 6px)',
+                          right: 0,
+                          zIndex: 60,
+                          minWidth: 240,
+                          maxWidth: 340,
+                          padding: '8px 11px',
+                          borderRadius: 'var(--radius-sm)',
+                          background: 'var(--bg-elevated)',
+                          border: `1px solid ${unityLaunchNotice.ok ? 'var(--border-subtle)' : 'var(--status-redo)'}`,
+                          boxShadow: '0 8px 24px rgba(0,0,0,0.28)',
+                          fontSize: 11.5,
+                          color: unityLaunchNotice.ok ? 'var(--text-primary)' : 'var(--status-redo)',
+                        }}
+                      >
+                        {unityLaunchNotice.text}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             ) : (
               <div
                 style={{
@@ -1338,13 +1411,17 @@ function isSafeHttpUrl(raw: string | null | undefined): raw is string {
           const warnCount = allLogs.filter((l) => l.level === 'warn').length;
           const infoCount = allLogs.filter((l) => l.level === 'info').length;
           const unityCount = allLogs.filter((l) => l.stream === 'unity').length;
+          const godotCount = allLogs.filter((l) => l.stream === 'godot').length;
           const isUnityProj = config?.engine === 'unity';
+          const isGodotProj = config?.engine === 'godot';
           const visibleLogs =
             logLevelFilter === 'all'
               ? allLogs
               : logLevelFilter === 'unity'
                 ? allLogs.filter((l) => l.stream === 'unity')
-                : allLogs.filter((l) => l.level === logLevelFilter);
+                : logLevelFilter === 'godot'
+                  ? allLogs.filter((l) => l.stream === 'godot')
+                  : allLogs.filter((l) => l.level === logLevelFilter);
 
           const handleCopyLogs = async () => {
             try {
@@ -1468,6 +1545,17 @@ function isSafeHttpUrl(raw: string | null | undefined): raw is string {
                       style={{ padding: '1px 6px', fontSize: 10.5 }}
                     >
                       Unity ({unityCount})
+                    </button>
+                  )}
+                  {isGodotProj && (
+                    <button
+                      type="button"
+                      data-testid="logs-filter-godot"
+                      className={logLevelFilter === 'godot' ? 'active' : 'ghost'}
+                      onClick={() => setLogLevelFilter('godot')}
+                      style={{ padding: '1px 6px', fontSize: 10.5 }}
+                    >
+                      Godot ({godotCount})
                     </button>
                   )}
                 </div>
@@ -1659,6 +1747,20 @@ function isSafeHttpUrl(raw: string | null | undefined): raw is string {
                         }}
                       >
                         unity
+                      </span>
+                    )}
+                    {line.stream === 'godot' && (
+                      <span
+                        style={{
+                          color: 'var(--text-secondary)',
+                          background: 'var(--surface-tint)',
+                          borderRadius: 4,
+                          padding: '0 4px',
+                          marginRight: 6,
+                          fontSize: 10,
+                        }}
+                      >
+                        godot
                       </span>
                     )}
                     {line.text}

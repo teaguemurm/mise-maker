@@ -98,3 +98,8 @@ Browser-based games (e.g., Phaser or Three.js running on `http://127.0.0.1:5181`
 - Reads `ProjectSettings/ProjectVersion.txt` (`m_EditorVersion`) to locate the exact installed Unity Hub Editor binary across macOS, Windows, and Linux.
 - **`POST /api/unity/open-editor`:** Focuses an already-open Unity Editor instance for the project or launches the matching version (falling back to Unity Hub if unavailable).
 - **`POST /api/unity/scaffold-bridge`:** Scaffolds lightweight C# bridge scripts (`Assets/Editor/` / runtime capture & telemetry helpers) so Unity games participate in captures, live telemetry, and review loops without heavy packages.
+
+### Godot 4 (GDScript) Integration (`studio/server/godotEditor.ts`, `godotTscn.ts` & `godotTemplates.ts`)
+- Discovers Godot 4 binaries across `PATH`, `GODOT_BIN`, macOS `/Applications/Godot*.app`, Windows install paths, and Linux standard locations so **▶ Play** and **`POST /api/godot/open-editor`** work even without `godot` on `PATH`.
+- **Direct `.tscn` Scene Reader (`GET /api/godot/scenes`):** Parses Godot `.tscn` scenes directly from disk (no mirror plugin required), including `Transform3D` matrix composition, instanced `.glb`/`.tscn` sub-scenes, `Sprite3D` billboards, and Godot 4.3+ `TileMapLayer` data, with a live file watcher refreshing **World & Scene** on save.
+- **`POST /api/godot/scaffold-bridge`:** Scaffolds zero-dependency `addons/mise_maker/mise_bridge.gd` and registers `[autoload] MiseBridge` in `project.godot` for `\`/`F10` full-viewport captures, live heartbeat & remote controls, non-blocking SSE `/api/scene/events` sync, frame-time perf streaming, and `stream="godot"` log forwarding.

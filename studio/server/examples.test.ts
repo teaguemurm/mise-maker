@@ -24,6 +24,8 @@ import { loadDataFieldsConfig, resolveDataFieldContext } from './dataFields.ts';
 import { readDesignWorkspacePayload } from './designAudit.ts';
 import { listAllTuningFiles, readSchemaFile, readTuningFile } from './gameData.ts';
 import { GameProcessManager } from './gameProcess.ts';
+import { findInstalledGodotBinary } from './godotEditor.ts';
+import { discoverGodotTscnScenes } from './godotTscn.ts';
 import { rescanAssets, updateSectionVerdict } from './ledger.ts';
 import { scanAssetsNode } from './nodeAssetScanner.ts';
 import { readPipelinePayload, readProvenancePayload } from './pipeline.ts';
@@ -43,6 +45,7 @@ const SKIP_COPY_DIRS = new Set([
   'Logs',
   'UserSettings',
   '.utmp',
+  '.godot',
   'target',
   '.vite',
 ]);
@@ -73,7 +76,7 @@ function copyExampleToTemp(slug: string): { dir: string; cleanup: () => void } {
 }
 
 describe('bundled demo & test games (examples/)', () => {
-  it('discovers all 6 bundled examples tagged isExample with distinct asset strategies', () => {
+  it('discovers all 7 bundled examples tagged isExample with distinct asset strategies', () => {
     const tmpReg = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mise-maker-ex-reg-')), 'projects.json');
     try {
       const list = discoverProjects(null, {
@@ -82,7 +85,7 @@ describe('bundled demo & test games (examples/)', () => {
         registryPath: tmpReg,
       });
       const examples = list.projects.filter((p) => p.isExample);
-      assert.equal(examples.length, 6);
+      assert.equal(examples.length, 7);
       const bySlug = Object.fromEntries(examples.map((p) => [p.project, p]));
       assert.equal(bySlug['ashenvale-chronicles']?.demo?.assetStrategy, 'generated');
       assert.equal(bySlug['ashenvale-chronicles']?.demo?.stack, 'phaser');
@@ -90,6 +93,8 @@ describe('bundled demo & test games (examples/)', () => {
       assert.equal(bySlug['cinder-hop']?.demo?.stack, 'phaser');
       assert.equal(bySlug['driftline']?.demo?.assetStrategy, 'open-source');
       assert.equal(bySlug['driftline']?.demo?.stack, 'unity');
+      assert.equal(bySlug['ember-vale']?.demo?.assetStrategy, 'open-source');
+      assert.equal(bySlug['ember-vale']?.demo?.stack, 'godot');
       assert.equal(bySlug['hexbound']?.demo?.assetStrategy, 'generated');
       assert.equal(bySlug['hexbound']?.demo?.stack, 'monogame');
       assert.equal(bySlug['lantern-ward']?.demo?.assetStrategy, 'mixed');
@@ -100,6 +105,7 @@ describe('bundled demo & test games (examples/)', () => {
       assert.equal(inspectExistingProject(path.join(TOOL_ROOT, 'examples', 'ashenvale-chronicles')).detectedEngine, 'phaser');
       assert.equal(inspectExistingProject(path.join(TOOL_ROOT, 'examples', 'cinder-hop')).detectedEngine, 'phaser');
       assert.equal(inspectExistingProject(path.join(TOOL_ROOT, 'examples', 'driftline')).detectedEngine, 'unity');
+      assert.equal(inspectExistingProject(path.join(TOOL_ROOT, 'examples', 'ember-vale')).detectedEngine, 'godot');
       assert.equal(inspectExistingProject(path.join(TOOL_ROOT, 'examples', 'sunstone-keep')).detectedEngine, 'three');
       assert.equal(inspectExistingProject(path.join(TOOL_ROOT, 'examples', 'hexbound')).detectedEngine, 'monogame');
       assert.equal(inspectExistingProject(path.join(TOOL_ROOT, 'examples', 'lantern-ward')).detectedEngine, 'bevy');
@@ -577,6 +583,58 @@ describe('bundled demo & test games (examples/)', () => {
       );
       assert.equal(verifyRes.ok, true, `Driftline verify check should pass without Cargo: ${verifyRes.stderr}`);
       assert.equal(verifyRes.exitCode, 0);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('validates Ember Vale (Godot 4 2.5D Hybrid): direct .tscn parsing, Sprite3D, live encounters JSON, CC0 provenance & parity', async () => {
+    const { dir, cleanup } = copyExampleToTemp('ember-vale');
+    try {
+      const ctx = loadStudioContextForDir(dir);
+      const prov = readProvenancePayload(ctx);
+      assert.ok(Object.keys(prov.assets).length >= 16);
+      assert.ok(Object.values(prov.assets).every((e) => e.source_type === 'cc0' && e.license === 'CC0-1.0'));
+      assert.match(prov.creditsMarkdown, /Kenney/);
+
+      const { items } = scanAssetsNode(ctx);
+      assert.ok(items.some((i) => i.modality === 'model' && i.rel.endsWith('.glb')));
+      assert.ok(items.some((i) => i.modality === 'visual' && i.rel === 'sprites/hero_sheet.png'));
+      assert.ok(items.some((i) => i.modality === 'audio' && i.rel.endsWith('.ogg')));
+
+      // Direct .tscn scene reading (no mirror export required)
+      const tscnScenes = discoverGodotTscnScenes(ctx);
+      assert.ok(tscnScenes.length >= 1, 'Should discover scenes/main.tscn directly');
+      const mainScene = tscnScenes[0].scene;
+      assert.equal(mainScene.sourceEngine, 'godot');
+      assert.equal(mainScene.editable, false);
+      assert.equal(mainScene.dimension, '3d');
+      assert.ok(mainScene.objects.some((o) => o.kind === 'sprite3d' && o.label === 'Hero'));
+      assert.ok(mainScene.objects.some((o) => o.assetRel === 'models/gate.glb'));
+      assert.ok(mainScene.objects.some((o) => o.shape === 'light'));
+
+      // Live-editable 2.5D JSON encounters scene
+      const encDoc = await readTuningFile(ctx, 'scenes/encounters.json');
+      assert.equal(encDoc.mode, 'structured');
+      const parsedEnc = parseSceneDocument('scenes/encounters.json', encDoc.data);
+      assert.ok(parsedEnc);
+      assert.equal(parsedEnc.editable, true);
+      assert.ok(parsedEnc.objects.some((o) => o.spriteBillboard === 'y' && o.assetRel === 'sprites/hero_sheet.png'));
+
+      const perfRuns = listPerfRuns(ctx);
+      assert.equal(perfRuns.length, 1);
+
+      assert.ok(fs.existsSync(path.join(dir, 'addons', 'mise_maker', 'mise_bridge.gd')));
+      const parity = auditProjectParity(ctx);
+      assert.equal(parity.ok, true, `Ember Vale parity errors: ${JSON.stringify(parity.errors)}`);
+
+      const godot = findInstalledGodotBinary();
+      if (godot && godot.majorVersion === 4) {
+        execFileSync(godot.binaryPath, ['--headless', '--path', dir, '--quit'], {
+          stdio: 'pipe',
+          timeout: 15000,
+        });
+      }
     } finally {
       cleanup();
     }

@@ -72,6 +72,15 @@ export function getOnboardingStepCopy(
       summary: 'Open the project in Unity to edit scenes, press Play, and stream logs & captures via MiseBridge.',
     };
   }
+  if (
+    step.id === 'play-game' &&
+    (config?.engine === 'godot' || config?.engine === 'monogame' || config?.engine === 'bevy')
+  ) {
+    return {
+      title: step.title,
+      summary: 'Runs commands.play with live engine & stdout logs streamed to the bottom drawer.',
+    };
+  }
   if (step.id === 'capture-and-annotate' && isUnityNoPlay) {
     return {
       title: 'Snap a capture (\\ or F10) or flag a review item',

@@ -364,6 +364,8 @@ export interface StudioConfig {
   title: string;
   genre: string;
   engine?: NewGameEngine;
+  /** Runtime-injected local sidecar API port (not persisted to studio.config.json). */
+  apiPort?: number;
   defaultLevel: string;
   assetsDir: string;
   assetsIgnore?: string[];
@@ -695,7 +697,7 @@ export interface PlaytestTelemetryData {
 export interface GameLogLine {
   id: number;
   ts: string;
-  stream: 'stdout' | 'stderr' | 'system' | 'browser' | 'unity';
+  stream: 'stdout' | 'stderr' | 'system' | 'browser' | 'unity' | 'godot';
   level: 'info' | 'warn' | 'error';
   text: string;
 }

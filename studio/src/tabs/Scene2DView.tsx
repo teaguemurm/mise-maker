@@ -69,6 +69,7 @@ export interface Scene2DViewProps {
   forceReadOnly?: boolean;
   engine?: string;
   onOpenUnityEditor?: () => void;
+  onOpenGodotEditor?: () => void;
   navigationTarget?: { target: string; nonce: number } | null;
   reviewAlerts?: SceneReviewAlert[];
   onSelectReviewAlert?: (alert: SceneReviewAlert) => void;
@@ -91,6 +92,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
   forceReadOnly = false,
   engine,
   onOpenUnityEditor,
+  onOpenGodotEditor,
   navigationTarget,
   reviewAlerts = [],
   onSelectReviewAlert,
@@ -211,6 +213,7 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
     return parsed;
   }, [fileRel, rawDoc, forceReadOnly, engine]);
   const isUnityMirror = sceneDoc?.sourceEngine === 'unity' || engine === 'unity';
+  const isGodotTscn = sceneDoc?.sourceEngine === 'godot' && !sceneDoc.editable;
   const yUp = sceneDoc?.yAxis === 'up';
   const ppu = useMemo(() => compute2DRenderPpu(sceneDoc), [sceneDoc]);
   const objects = sceneDoc?.objects ?? [];
@@ -1830,17 +1833,33 @@ export const Scene2DView: React.FC<Scene2DViewProps> = ({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flexWrap: 'wrap' }}>
             <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-              {isUnityMirror ? 'Read-only Unity mirror' : 'Read-only scene mirror'}
+              {isGodotTscn
+                ? 'Read-only Godot .tscn scene'
+                : isUnityMirror
+                  ? 'Read-only Unity mirror'
+                  : 'Read-only scene mirror'}
             </span>
             <span style={{ color: 'var(--text-tertiary)' }}>
               {sceneDoc.sourceScene ? (
                 <>
-                  Snapshot of <span className="mono" style={{ color: 'var(--text-secondary)' }}>{sceneDoc.sourceScene}</span> ·{' '}
+                  {isGodotTscn ? 'Direct read of ' : 'Snapshot of '}
+                  <span className="mono" style={{ color: 'var(--text-secondary)' }}>{sceneDoc.sourceScene}</span> ·{' '}
                 </>
               ) : null}
-              Drop pins or verdicts for your agent{isUnityMirror ? ', or edit directly in Unity.' : '.'}
+              Drop pins or verdicts for your agent
+              {isGodotTscn ? ', or edit directly in Godot Editor.' : isUnityMirror ? ', or edit directly in Unity.' : '.'}
             </span>
           </div>
+          {isGodotTscn && onOpenGodotEditor && (
+            <button
+              type="button"
+              data-testid="scene-open-godot-btn"
+              onClick={onOpenGodotEditor}
+              style={{ fontSize: 11.5, padding: '3px 9px', flexShrink: 0 }}
+            >
+              Open in Godot ↗
+            </button>
+          )}
           {isUnityMirror && onOpenUnityEditor && (
             <button
               type="button"

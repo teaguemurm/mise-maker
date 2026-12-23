@@ -33,6 +33,7 @@ import type {
 } from '../src/shared/types.ts';
 import { writeAttachProjectAgentDocs, writeNewProjectAgentDocs } from './agentDocs.ts';
 import { importStarterAssetsIntoProject } from './assetSeedImport.ts';
+import { scaffoldMinimalGodotStarter } from './godotTemplates.ts';
 import {
   DEFAULT_CAPTURE_CONFIG,
   getProjectsRegistryPath,
@@ -71,6 +72,7 @@ export interface ProjectServiceOptions {
   scanParentDir?: string;
   registryPath?: string;
   skipRegistryWrite?: boolean;
+  apiPort?: number;
 }
 
 function resolveUserPath(raw: string): string {
@@ -1533,6 +1535,7 @@ export function attachExistingProject(
   const integrationPrompt = buildAttachIntegrationPrompt(rawReq, inspected, {
     gameDir: resolvedCtx.gameDir,
     toolRoot,
+    apiPort: opts.apiPort,
     createdFiles,
     localInventoryCreated,
   });
@@ -2295,6 +2298,9 @@ export async function createNewProject(
       logStream: true,
     });
     createdFiles.push(...unityCreated.created);
+  } else if (req.scaffoldStarter && req.engine === 'godot') {
+    const godotCreated = scaffoldMinimalGodotStarter(targetDir, req, slug);
+    createdFiles.push(...godotCreated);
   }
 
   const pipelineCfgPath = path.join(targetDir, 'pipeline.config.json');
@@ -2433,6 +2439,7 @@ export async function createNewProject(
   const kickoffPrompt = buildKickoffPrompt(req, {
     gameDir: resolvedCtx.gameDir,
     toolRoot,
+    apiPort: opts.apiPort,
     savedReferenceFiles,
     importedAssets,
     importedGdd,
@@ -2537,6 +2544,7 @@ export function getProjectSetupPrompt(
     const prompt = buildAttachIntegrationPrompt(attachReq, inspected, {
       gameDir: ctx.gameDir,
       toolRoot,
+      apiPort: ctx.apiPort,
       createdFiles: baselineFiles,
       localInventoryCreated,
     });
@@ -2696,6 +2704,7 @@ export function getProjectSetupPrompt(
   const prompt = buildKickoffPrompt(req, {
     gameDir: ctx.gameDir,
     toolRoot,
+    apiPort: ctx.apiPort,
     savedReferenceFiles,
     localInventoryCreated,
     importedAssets,

@@ -64,6 +64,7 @@ const SKIP_DIRS = new Set([
   '.vite',
   '__pycache__',
   'tests',
+  '.godot',
 ]);
 const OPT_OUT_RE = /@mise-(fx|floor|decor|allow-inline)\b/i;
 
@@ -141,6 +142,7 @@ function detectStack(ctx: ResolvedStudioContext, sourceFiles: string[]): string 
     // ignore
   }
   if (sourceFiles.some((f) => f.endsWith('.rs'))) return 'bevy';
+  if (sourceFiles.some((f) => f.endsWith('.gd')) || fs.existsSync(path.join(ctx.gameDir, 'project.godot'))) return 'godot';
   if (sourceFiles.some((f) => f.endsWith('.cs'))) return 'monogame';
   for (const sf of sourceFiles) {
     try {
@@ -160,9 +162,11 @@ function detectStack(ctx: ResolvedStudioContext, sourceFiles: string[]): string 
  */
 export function auditProjectParity(ctx: ResolvedStudioContext): ParityAuditReport {
   const srcDir = path.join(ctx.gameDir, 'src');
+  const scriptsDir = path.join(ctx.gameDir, 'scripts');
   const unityScriptsDir = path.join(ctx.gameDir, 'Assets', 'Scripts');
   const sourceFiles = [
-    ...walkFiles(srcDir, new Set(['.ts', '.tsx', '.js', '.mjs', '.rs', '.cs'])),
+    ...walkFiles(srcDir, new Set(['.ts', '.tsx', '.js', '.mjs', '.rs', '.cs', '.gd'])),
+    ...walkFiles(scriptsDir, new Set(['.gd'])),
     ...walkFiles(unityScriptsDir, new Set(['.cs'])),
   ];
   const stack = detectStack(ctx, sourceFiles);
@@ -235,13 +239,14 @@ export function auditProjectParity(ctx: ResolvedStudioContext): ParityAuditRepor
       /loadGlb\(\s*['"]([^'"]+)['"]\s*\)/g,
       /asset_server\.load\(\s*"([^"]+)"\s*\)/g,
       /this\.load\.(?:image|audio|spritesheet)\([^,]+,\s*['"]([^'"]+)['"]/g,
+      /['"]res:\/\/assets\/([^'"]+\.(?:png|jpg|jpeg|webp|wav|ogg|mp3|glb|gltf|fbx|obj))['"]/gi,
       /['"]\/assets\/([^'"]+\.(?:png|jpg|jpeg|webp|wav|ogg|mp3|glb|gltf))['"]/gi,
       /['"]((?:audio|units|cards|textures|portraits|models|sprites)\/[^'"]+\.(?:png|jpg|jpeg|webp|wav|ogg|mp3|glb|gltf))['"]/gi,
     ];
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      if (line.trim().startsWith('//') || line.trim().startsWith('*')) continue;
+      if (line.trim().startsWith('//') || line.trim().startsWith('*') || line.trim().startsWith('#')) continue;
       for (const re of loaderRegexes) {
         re.lastIndex = 0;
         let m: RegExpExecArray | null;

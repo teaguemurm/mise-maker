@@ -126,4 +126,28 @@ describe('stack-aware Scene & Asset Parity Auditor', () => {
       bad.cleanup();
     }
   });
+
+  it('catches missing res://assets/... references in Godot .gd scripts', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-parity-godot-'));
+    try {
+      fs.mkdirSync(path.join(dir, 'assets'), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'scripts'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'project.godot'), 'config/name="Parity Godot"\n');
+      fs.writeFileSync(
+        path.join(dir, 'studio.config.json'),
+        JSON.stringify({ project: 'parity-godot', title: 'Parity Godot', engine: 'godot', assetsDir: 'assets', dataDir: 'data' })
+      );
+      fs.writeFileSync(
+        path.join(dir, 'scripts', 'main.gd'),
+        'extends Node\nfunc _ready():\n\tload("res://assets/sprites/missing.png")\n'
+      );
+      const report = auditProjectParity(loadStudioContextForDir(dir));
+      assert.equal(report.stack, 'godot');
+      assert.equal(report.ok, false);
+      assert.ok(report.errors.some((e) => e.code === 'code-missing-asset'));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

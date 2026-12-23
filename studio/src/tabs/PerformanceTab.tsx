@@ -624,6 +624,13 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
     });
   }, [loadPerfOverview, loadLiveStatus, loadBudgets]);
 
+  // Refresh managed game process status promptly when game logs report start/exit
+  useEffect(() => {
+    return subscribeSse('/api/game/logs/events', () => {
+      void pollProcess();
+    });
+  }, [pollProcess]);
+
   // Poll managed game process RSS/CPU only while tab is mounted (faster on Live view)
   useEffect(() => {
     const intervalMs = subView === 'live' ? 1500 : 4000;
@@ -1185,7 +1192,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
         <strong style={{ fontSize: 14 }}>No Recorded Frame Runs Yet</strong>
         <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4, lineHeight: 1.5 }}>
           <strong>Asset Budgets</strong> already works with zero setup. To record frame-time timelines and hitch spikes, enter play mode with your telemetry probe wired (e.g.{' '}
-          <span className="mono">{config.engine === 'unity' ? 'MiseBridge.cs' : '/api/perf/ingest'}</span>), then click <strong>Save Snapshot</strong> in <strong>Live Playtest</strong>.
+          <span className="mono">{config.engine === 'unity' ? 'MiseBridge.cs' : config.engine === 'godot' ? 'mise_bridge.gd' : '/api/perf/ingest'}</span>), then click <strong>Save Snapshot</strong> in <strong>Live Playtest</strong>.
         </div>
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -1881,7 +1888,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
               <div>
                 <strong style={{ fontSize: 15 }}>Live Telemetry &amp; Process Monitor</strong>
                 <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>
-                  Receives batched frames at <span className="mono">POST http://127.0.0.1:4174/api/perf/ingest</span> (last 1,800 frames).
+                  Receives batched frames at <span className="mono">POST http://127.0.0.1:{config.apiPort || 4174}/api/perf/ingest</span> (last 1,800 frames).
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -2034,6 +2041,8 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.5, padding: '8px 2px' }}>
                   {config.engine === 'unity' ? (
                     'No live frames received yet. Press Play in Unity Editor with MiseBridge.cs attached, or copy the setup prompt below so your coding agent wires it in one step.'
+                  ) : config.engine === 'godot' ? (
+                    'No live frames received yet. Launch your Godot 4 game with addons/mise_maker/mise_bridge.gd Autoload enabled, or copy the setup prompt below.'
                   ) : (
                     <>
                       No live frames received yet. Launch your game with <strong>▶ Play</strong> (with the perf probe wired) or copy the setup prompt below so your coding agent wires it in one step.
@@ -2122,7 +2131,7 @@ export const PerformanceTab: React.FC<StudioTabContext> = ({
               >
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
                   <strong style={{ color: 'var(--text-primary)' }}>Showing zero-setup Asset Budgets</strong> — no runtime frame runs recorded yet. Stream frames during playtesting via{' '}
-                  <span className="mono">{config.engine === 'unity' ? 'MiseBridge.cs' : '/api/perf/ingest'}</span> to unlock Frame Runs &amp; Compare.
+                  <span className="mono">{config.engine === 'unity' ? 'MiseBridge.cs' : config.engine === 'godot' ? 'mise_bridge.gd' : '/api/perf/ingest'}</span> to unlock Frame Runs &amp; Compare.
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
                   {setupBundle.actions[0] && (

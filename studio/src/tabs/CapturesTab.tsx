@@ -1912,7 +1912,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
             <PopoverMenu
               align="left"
               width={324}
-              title="Automatically import new OBS, Unity Recorder, or screen recording clips from a local folder"
+              title="Automatically import new OBS or screen recording clips from a local folder"
               label={
                 <span
                   data-testid="captures-watch-folder-btn"
@@ -1951,7 +1951,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                 {!watchStatus?.configured ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
                     <div>
-                      <strong>1.</strong> Point to the folder where <strong>OBS</strong> (<em>Settings → Output → Recording Path</em>), <strong>Unity Recorder</strong>, or screen recording saves clips.
+                      <strong>1.</strong> Point to the folder where <strong>OBS</strong> (<em>Settings → Output → Recording Path</em>) or your screen recorder saves clips.
                     </div>
                     <div>
                       <strong>2.</strong> Record or save a replay — Mise Maker waits for writing to finish and loads new <code className="mono">.mp4</code>, <code className="mono">.webm</code>, <code className="mono">.mov</code>, or <code className="mono">.png</code> files straight into your active session.
@@ -2967,14 +2967,24 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
           </div>
         )}
         {!selected ? (
-          <div style={{ textAlign: 'center', color: 'var(--text-muted)', maxWidth: 360, padding: 24 }}>
-            <div style={{ fontSize: 15, color: 'var(--text-secondary)', marginBottom: 8 }}>
+          <div
+            style={{
+              textAlign: 'center',
+              color: 'var(--text-secondary)',
+              maxWidth: 380,
+              padding: '22px 24px',
+              background: 'var(--bg-panel)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-md)',
+            }}
+          >
+            <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 8 }}>
               No Screenshot Selected
             </div>
             <div style={{ fontSize: 12, lineHeight: 1.55 }}>
               Click <strong>Snap Now</strong> while the game is running, press your capture hotkey (
               <span className="kbd">{formatKeyCodeLabel(config.capture.silentHotkey)}</span>), or link an{' '}
-              <strong>OBS / Unity Recorder</strong> folder so new clips appear automatically.
+              <strong>OBS / screen recorder</strong> folder so new clips appear automatically.
             </div>
             <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
               <button
@@ -3029,6 +3039,47 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                   style={{ fontSize: 12 }}
                 >
                   {scaffoldingUnityBridge ? 'Scaffolding…' : 'Scaffold Assets/MiseMaker/MiseBridge.cs'}
+                </button>
+                {unityScaffoldMsg && (
+                  <div className="mono" style={{ fontSize: 11, color: 'var(--status-approved)', maxWidth: 440 }}>
+                    {unityScaffoldMsg}
+                  </div>
+                )}
+              </div>
+            )}
+            {config.engine === 'godot' && (
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, marginTop: 10 }}>
+                <button
+                  type="button"
+                  className="primary"
+                  data-testid="captures-scaffold-godot-bridge-btn"
+                  disabled={scaffoldingUnityBridge}
+                  onClick={async () => {
+                    setScaffoldingUnityBridge(true);
+                    setUnityScaffoldMsg(null);
+                    try {
+                      const resp = await fetch('/api/godot/scaffold-bridge', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ registerAutoload: true }),
+                      });
+                      const data = (await resp.json()) as { created?: string[]; skipped?: string[]; error?: string };
+                      if (!resp.ok) {
+                        setUnityScaffoldMsg(data.error || 'Failed to scaffold mise_bridge.gd');
+                      } else if ((data.created?.length || 0) > 0) {
+                        setUnityScaffoldMsg(`Created ${data.created!.join(', ')} — run the game and press \\ or F10.`);
+                      } else {
+                        setUnityScaffoldMsg('addons/mise_maker/mise_bridge.gd already exists in this project.');
+                      }
+                    } catch (err) {
+                      setUnityScaffoldMsg(err instanceof Error ? err.message : String(err));
+                    } finally {
+                      setScaffoldingUnityBridge(false);
+                    }
+                  }}
+                  style={{ fontSize: 12 }}
+                >
+                  {scaffoldingUnityBridge ? 'Scaffolding…' : 'Scaffold addons/mise_maker/mise_bridge.gd'}
                 </button>
                 {unityScaffoldMsg && (
                   <div className="mono" style={{ fontSize: 11, color: 'var(--status-approved)', maxWidth: 440 }}>

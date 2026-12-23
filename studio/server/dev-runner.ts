@@ -175,6 +175,7 @@ async function main(): Promise<void> {
   };
   const watchEnabled =
     process.env.MISE_MAKER_WATCH_SERVER !== '0' &&
+    (process.env.MISE_MAKER_WATCH_SERVER === '1' || process.env.MISE_MAKER_DETACHED !== '1') &&
     (process.platform === 'darwin' || process.platform === 'win32');
   const sidecarArgs = [
     ...(watchEnabled ? ['--watch-path=server', '--watch-path=src/shared', '--watch-preserve-output'] : []),

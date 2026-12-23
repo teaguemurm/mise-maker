@@ -6,7 +6,7 @@ Generated directly by introspecting [`createMiseMcpServer()`](../../studio/serve
 
 - **Streamable HTTP Endpoint (auto-launched with `npm start`):** `http://127.0.0.1:4174/mcp` (also proxied at `http://127.0.0.1:5173/mcp`)
 - **Standalone `stdio` Transport:** `npm run mcp -- --game-dir /path/to/game` (proxies to live sidecar when online, read-only disk fallback when offline)
-- **Summary:** **16** tools · **6** static resources · **17** auto-discovered agent docs · **3** resource templates · **4** workflow prompts
+- **Summary:** **16** tools · **6** static resources · **18** auto-discovered agent docs · **3** resource templates · **4** workflow prompts
 
 ---
 
@@ -131,7 +131,7 @@ Start/stop/restart/status/tail logs (stdout/stderr/browser/unity) for the manage
 | `since` | `number` | No | Log cursor ID. |
 | `tail` | `number` | No | Max lines (default 80, max 500). |
 | `level` | `"info"` \| `"warn"` \| `"error"` | No |  |
-| `stream` | `"stdout"` \| `"stderr"` \| `"system"` \| `"browser"` \| `"unity"` | No |  |
+| `stream` | `"stdout"` \| `"stderr"` \| `"system"` \| `"browser"` \| `"unity"` \| `"godot"` | No |  |
 
 ### `capture_snap`
 
@@ -242,7 +242,7 @@ Read pipeline.config.json sourcing rules, presets, provenance, and local invento
 | `mise-maker://docs/{filename}#{section}` | `text/markdown` | Read a single heading section from docs/agent/*.md (discover slugs via mise-maker://docs/index). |
 | `mise-maker://custom-tabs/{tabId}` | `application/json` | Manifest, tabMeta.mcp guidance, mcpReadiness, open reviews, and optional _<tabId>.mcp.ts computed summary for a custom tab. |
 
-### Auto-Registered Agent Contract Docs (`docs/agent/*.md`, 17 files)
+### Auto-Registered Agent Contract Docs (`docs/agent/*.md`, 18 files)
 
 Every Markdown file in `docs/agent/` is automatically exposed as a `mise-maker://docs/<filename>` resource:
 
@@ -257,6 +257,7 @@ Every Markdown file in `docs/agent/` is automatically exposed as a `mise-maker:/
 - `mise-maker://docs/PERFORMANCE.md` — [`docs/agent/PERFORMANCE.md`](../../docs/agent/PERFORMANCE.md)
 - `mise-maker://docs/SIMULATIONS.md` — [`docs/agent/SIMULATIONS.md`](../../docs/agent/SIMULATIONS.md)
 - `mise-maker://docs/STACK_BEVY.md` — [`docs/agent/STACK_BEVY.md`](../../docs/agent/STACK_BEVY.md)
+- `mise-maker://docs/STACK_GODOT.md` — [`docs/agent/STACK_GODOT.md`](../../docs/agent/STACK_GODOT.md)
 - `mise-maker://docs/STACK_MONOGAME.md` — [`docs/agent/STACK_MONOGAME.md`](../../docs/agent/STACK_MONOGAME.md)
 - `mise-maker://docs/STACK_PHASER.md` — [`docs/agent/STACK_PHASER.md`](../../docs/agent/STACK_PHASER.md)
 - `mise-maker://docs/STACK_THREE.md` — [`docs/agent/STACK_THREE.md`](../../docs/agent/STACK_THREE.md)

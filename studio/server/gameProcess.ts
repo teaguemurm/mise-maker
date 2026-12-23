@@ -4,6 +4,7 @@ import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import type { GameLogLine, GameProcessStatus, ProjectPreflightResult } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
+import { findInstalledGodotBinary } from './godotEditor.ts';
 import { killProcessTree, spawnCommand } from './processUtils.ts';
 import { checkProjectPreflight } from './toolchains.ts';
 
@@ -39,7 +40,7 @@ function extractGameUrl(line: string, ignoredPorts: Set<number>): string | null 
 }
 
 export interface BrowserLogIngestEntry {
-  stream?: 'browser' | 'unity';
+  stream?: 'browser' | 'unity' | 'godot';
   level?: 'info' | 'warn' | 'error';
   source?: string;
   message?: string;
@@ -65,7 +66,7 @@ export class GameProcessManager {
   private needsInstall = false;
   private nextLogId = 1;
   private logs: GameLogLine[] = [];
-  private lastIngestStream: 'browser' | 'unity' | null = null;
+  private lastIngestStream: 'browser' | 'unity' | 'godot' | null = null;
   private lastIngestBaseText: string | null = null;
   private lastIngestRepeatCount = 1;
   private readyWaiters: Array<() => void> = [];
@@ -91,6 +92,13 @@ export class GameProcessManager {
   private getPlayCommand(): [string, string[]] | null {
     const cmdArr = this.ctx.config.commands?.play;
     if (!cmdArr || cmdArr.length === 0) return null;
+    const binName = path.basename(cmdArr[0]).toLowerCase().replace(/\.(cmd|exe|bat)$/i, '');
+    if (binName === 'godot' || binName === 'godot4') {
+      const discovered = findInstalledGodotBinary();
+      if (discovered) {
+        return [discovered.binaryPath, cmdArr.slice(1)];
+      }
+    }
     return [cmdArr[0], cmdArr.slice(1)];
   }
 
@@ -138,6 +146,7 @@ export class GameProcessManager {
           (line.includes('Creating new window') ||
             line.includes('AdapterInfo') ||
             line.includes('Window ready') ||
+            line.includes('Godot Engine v') ||
             /\b(Local:|Playable at|listening on)\b/i.test(line))
         ) {
           this.state = 'running';
@@ -159,13 +168,20 @@ export class GameProcessManager {
         typeof raw.source === 'string' && raw.source.trim()
           ? raw.source.trim().replace(/[^a-zA-Z0-9_.:-]/g, '').slice(0, 32)
           : '';
-      const targetStream: 'browser' | 'unity' =
-        raw.stream === 'unity' || rawSource.toLowerCase().startsWith('unity') ? 'unity' : 'browser';
-      const source = rawSource || (targetStream === 'unity' ? 'unity' : 'error');
+      const lowerSource = rawSource.toLowerCase();
+      const targetStream: 'browser' | 'unity' | 'godot' =
+        raw.stream === 'unity' || lowerSource.startsWith('unity')
+          ? 'unity'
+          : raw.stream === 'godot' || lowerSource.startsWith('godot')
+            ? 'godot'
+            : 'browser';
+      const source = rawSource || (targetStream === 'unity' ? 'unity' : targetStream === 'godot' ? 'godot' : 'error');
       const normalizedSubSource =
         targetStream === 'unity'
           ? source.replace(/^unity[-_:./]?/i, '')
-          : source;
+          : targetStream === 'godot'
+            ? source.replace(/^godot[-_:./]?/i, '')
+            : source;
       const prefix = normalizedSubSource ? `[${targetStream}:${normalizedSubSource}]` : `[${targetStream}]`;
       const urlSuffix =
         typeof raw.url === 'string' && raw.url.trim() ? ` (${raw.url.trim().slice(0, 240)})` : '';
@@ -337,16 +353,76 @@ export class GameProcessManager {
     this.startedAt = new Date().toISOString();
     this.state = 'starting';
     this.explicitStop = false;
-    this.pushLog('system', `Launching: ${cmd} ${args.join(' ')} (cwd: ${this.ctx.gameDir})`);
 
-    const isWin = process.platform === 'win32';
-    const child = spawnCommand(cmd, args, {
-      cwd: this.ctx.gameDir,
-      detached: !isWin,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env },
-    });
-    this.child = child;
+    const apiPort = this.ctx.apiPort || 4174;
+    const childEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      MISE_MAKER_API_PORT: String(apiPort),
+      MISE_MAKER_API_URL: `http://127.0.0.1:${apiPort}`,
+    };
+
+    // First-launch Godot asset import: fresh clones omit .godot/imported/
+    const isGodotBin = binName === 'godot' || binName === 'godot4';
+    const needsGodotImport =
+      isGodotBin &&
+      fs.existsSync(path.join(this.ctx.gameDir, 'project.godot')) &&
+      !fs.existsSync(path.join(this.ctx.gameDir, '.godot', 'imported'));
+
+    const spawnMainChild = () => {
+      if (this.explicitStop) {
+        this.state = 'stopped';
+        return;
+      }
+      this.pushLog('system', `Launching: ${cmd} ${args.join(' ')} (cwd: ${this.ctx.gameDir})`);
+
+      const isWin = process.platform === 'win32';
+      const child = spawnCommand(cmd, args, {
+        cwd: this.ctx.gameDir,
+        detached: !isWin,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: childEnv,
+      });
+      this.child = child;
+      this.attachChildHandlers(child, cmd);
+    };
+
+    if (needsGodotImport) {
+      this.pushLog('system', 'First launch: importing Godot assets (.godot/imported/)…');
+      const importChild = spawnCommand(cmd, ['--headless', '--path', this.ctx.gameDir, '--import', '--quit'], {
+        cwd: this.ctx.gameDir,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: childEnv,
+      });
+      this.child = importChild;
+      const timer = setTimeout(() => {
+        try {
+          importChild.kill('SIGKILL');
+        } catch {
+          // ignore
+        }
+      }, 45_000);
+      timer.unref?.();
+      importChild.stderr?.on('data', (d) => this.pushLog('stderr', String(d)));
+      importChild.on('error', (err) => {
+        clearTimeout(timer);
+        this.pushLog('stderr', `Godot asset import failed: ${err.message}`);
+        this.child = null;
+        spawnMainChild();
+      });
+      importChild.on('close', () => {
+        clearTimeout(timer);
+        this.child = null;
+        this.pushLog('system', 'Godot asset import complete.');
+        spawnMainChild();
+      });
+      return this.getStatus();
+    }
+
+    spawnMainChild();
+    return this.getStatus();
+  }
+
+  private attachChildHandlers(child: ChildProcess, cmd: string): void {
 
     const stdoutDecoder = new StringDecoder('utf8');
     const stderrDecoder = new StringDecoder('utf8');
@@ -426,8 +502,6 @@ export class GameProcessManager {
       this.child = null;
       this.notifyReadyWaiters();
     });
-
-    return this.getStatus();
   }
 
   public async startAndWait(timeoutMs = 1500): Promise<GameProcessStatus> {

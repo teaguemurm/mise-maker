@@ -71,6 +71,7 @@ export interface Scene3DViewProps {
   forceReadOnly?: boolean;
   engine?: string;
   onOpenUnityEditor?: () => void;
+  onOpenGodotEditor?: () => void;
   navigationTarget?: { target: string; nonce: number } | null;
   reviewAlerts?: SceneReviewAlert[];
   onSelectReviewAlert?: (alert: SceneReviewAlert) => void;
@@ -257,6 +258,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
   forceReadOnly = false,
   engine,
   onOpenUnityEditor,
+  onOpenGodotEditor,
   navigationTarget,
   reviewAlerts = [],
   onSelectReviewAlert,
@@ -377,6 +379,7 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
   }, [fileRel, rawDoc, forceReadOnly, engine]);
   const coordSys = sceneDoc?.coordinateSystem || 'right-handed';
   const isUnityMirror = sceneDoc?.sourceEngine === 'unity' || engine === 'unity';
+  const isGodotTscn = sceneDoc?.sourceEngine === 'godot' && !sceneDoc.editable;
   const objects = sceneDoc?.objects ?? [];
 
   const scenePins = useMemo(
@@ -502,7 +505,10 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
     grid: THREE.GridHelper;
     groupById: Map<string, THREE.Group>;
     glbCache: Map<string, Promise<THREE.Group | null>>;
+    textureCache: Map<string, Promise<THREE.Texture | null>>;
+    billboardMeshes: Map<string, { mesh: THREE.Object3D; mode: 'y' | 'enabled' }>;
     loader: GLTFLoader;
+    textureLoader: THREE.TextureLoader;
     isDraggingGizmo: boolean;
     rafId: number;
   } | null>(null);
@@ -1130,7 +1136,10 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
       grid,
       groupById: new Map<string, THREE.Group>(),
       glbCache: new Map<string, Promise<THREE.Group | null>>(),
+      textureCache: new Map<string, Promise<THREE.Texture | null>>(),
+      billboardMeshes: new Map<string, { mesh: THREE.Object3D; mode: 'y' | 'enabled' }>(),
       loader: new GLTFLoader(),
+      textureLoader: new THREE.TextureLoader(),
       isDraggingGizmo: false,
       rafId: 0,
     };
@@ -1479,9 +1488,21 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
     });
     ro.observe(container);
 
+    const bbWorldPos = new THREE.Vector3();
     const animate = () => {
       ctx.rafId = requestAnimationFrame(animate);
       orbit.update();
+      if (ctx.billboardMeshes.size > 0) {
+        for (const entry of ctx.billboardMeshes.values()) {
+          if (!entry.mesh.parent) continue;
+          if (entry.mode === 'y') {
+            entry.mesh.getWorldPosition(bbWorldPos);
+            entry.mesh.lookAt(camera.position.x, bbWorldPos.y, camera.position.z);
+          } else {
+            entry.mesh.quaternion.copy(camera.quaternion);
+          }
+        }
+      }
       renderer.render(scene, camera);
     };
     animate();
@@ -1509,6 +1530,12 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
           if (loaded) disposeObject3D(loaded, { disposeSharedResources: true });
         });
       }
+      for (const promise of ctx.textureCache.values()) {
+        void promise.then((tex) => {
+          tex?.dispose();
+        });
+      }
+      ctx.billboardMeshes.clear();
       ctx.glbCache.clear();
       renderer.dispose();
       renderer.forceContextLoss();
@@ -1540,19 +1567,25 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
         t.objectsRoot.remove(grp);
         disposeObject3D(grp);
         t.groupById.delete(id);
+        t.billboardMeshes.delete(id);
       }
     }
 
     for (const obj of objects) {
       let grp = t.groupById.get(obj.id);
       const assetKey = obj.assetRel && /\.(glb|gltf|fbx|obj)$/i.test(obj.assetRel) ? obj.assetRel : '';
+      const spriteAssetKey =
+        !assetKey && obj.assetRel && /\.(png|jpg|jpeg|webp|gif|svg)$/i.test(obj.assetRel) ? obj.assetRel : '';
       const meshVersion =
         sceneDoc?.exportedAt && assetKey && assetKey.includes('_meshes/')
           ? `?v=${encodeURIComponent(sceneDoc.exportedAt)}`
           : '';
       const cacheKey = assetKey ? `${assetKey}${meshVersion}` : '';
+      const spriteSig = spriteAssetKey
+        ? `${spriteAssetKey}|${obj.hframes || 1}x${obj.vframes || 1}|${obj.spriteFrame || 0}|${(obj.spriteRect || []).join(',')}|${obj.flipX ? 1 : 0}|${obj.pixelSize || 0}|${obj.spriteBillboard || ''}`
+        : '';
       const fovSig = obj.shape === 'camera' ? String(obj.rawObject.fov ?? 50) : '';
-      const visualSig = `${cacheKey}|${obj.shape}|${obj.color}|${(obj.size || []).join(',')}|${fovSig}|${coordSys}`;
+      const visualSig = `${cacheKey}|${spriteSig}|${obj.shape}|${obj.color}|${(obj.size || []).join(',')}|${fovSig}|${coordSys}`;
 
       if (!grp) {
         grp = new THREE.Group();
@@ -1685,6 +1718,100 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
               clone.rotation.y += Math.PI;
             }
             targetGrp.add(clone);
+          });
+        } else if (spriteAssetKey) {
+          t.billboardMeshes.delete(obj.id);
+          let texPromise = t.textureCache.get(spriteSig);
+          if (!texPromise) {
+            const url = assetUrl(spriteAssetKey);
+            texPromise = t.textureLoader
+              .loadAsync(url)
+              .then((tex) => {
+                tex.colorSpace = THREE.SRGBColorSpace;
+                tex.magFilter = THREE.NearestFilter;
+                tex.minFilter = THREE.NearestFilter;
+                tex.generateMipmaps = false;
+                const img = tex.image as { width?: number; height?: number } | undefined;
+                const iw = Math.max(1, img?.width || 1);
+                const ih = Math.max(1, img?.height || 1);
+                const hf = Math.max(1, obj.hframes || 1);
+                const vf = Math.max(1, obj.vframes || 1);
+                let rx = 1;
+                let ry = 1;
+                let ox = 0;
+                let oy = 0;
+                if (obj.spriteRect && obj.spriteRect[2] > 0 && obj.spriteRect[3] > 0) {
+                  const [sx, sy, sw, sh] = obj.spriteRect;
+                  rx = sw / iw;
+                  ry = sh / ih;
+                  ox = sx / iw;
+                  oy = 1 - (sy + sh) / ih;
+                } else if (hf > 1 || vf > 1) {
+                  const frame = Math.max(0, obj.spriteFrame || 0) % (hf * vf);
+                  const col = frame % hf;
+                  const row = Math.floor(frame / hf);
+                  rx = 1 / hf;
+                  ry = 1 / vf;
+                  ox = col / hf;
+                  oy = 1 - (row + 1) / vf;
+                }
+                if (obj.flipX) {
+                  ox += rx;
+                  rx = -rx;
+                }
+                if (obj.flipY) {
+                  oy += ry;
+                  ry = -ry;
+                }
+                tex.repeat.set(rx, ry);
+                tex.offset.set(ox, oy);
+                tex.needsUpdate = true;
+                return tex;
+              })
+              .catch(() => null);
+            t.textureCache.set(spriteSig, texPromise);
+          }
+
+          const targetGrp = grp;
+          const expectedSig = visualSig;
+          void texPromise.then((tex) => {
+            if (threeRef.current !== t || !tex || targetGrp.userData.visualSig !== expectedSig) return;
+            targetGrp.remove(proxy);
+            disposeObject3D(proxy);
+            const img = tex.image as { width?: number; height?: number } | undefined;
+            const iw = Math.max(1, img?.width || 32);
+            const ih = Math.max(1, img?.height || 32);
+            const frameW =
+              obj.spriteRect && obj.spriteRect[2] > 0
+                ? obj.spriteRect[2]
+                : iw / Math.max(1, obj.hframes || 1);
+            const frameH =
+              obj.spriteRect && obj.spriteRect[3] > 0
+                ? obj.spriteRect[3]
+                : ih / Math.max(1, obj.vframes || 1);
+            const pxSize = obj.pixelSize ?? 0.04;
+            const quadW = obj.size && obj.size[0] > 0 ? obj.size[0] : Math.max(0.2, frameW * pxSize);
+            const quadH = obj.size && obj.size[1] > 0 ? obj.size[1] : Math.max(0.2, frameH * pxSize);
+            const mat = new THREE.MeshBasicMaterial({
+              map: tex,
+              transparent: true,
+              alphaTest: 0.2,
+              side: THREE.DoubleSide,
+            });
+            const quad = new THREE.Mesh(new THREE.PlaneGeometry(quadW, quadH), mat);
+            quad.userData.usesSharedAsset = true;
+            const centered = obj.rawObject.spriteCentered === true;
+            if (!centered) {
+              quad.position.y = quadH * 0.5;
+            }
+            const holder = new THREE.Group();
+            holder.userData.usesSharedAsset = true;
+            holder.add(quad);
+            targetGrp.add(holder);
+            const bbMode = obj.spriteBillboard === 'y' || obj.spriteBillboard === 'enabled' ? obj.spriteBillboard : 'none';
+            if (bbMode !== 'none') {
+              t.billboardMeshes.set(obj.id, { mesh: holder, mode: bbMode });
+            }
           });
         }
       }
@@ -2918,7 +3045,13 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
                 <rect x="3" y="7" width="10" height="7" rx="1.5" />
                 <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
               </svg>
-              <span>{isUnityMirror ? 'Read-only Unity mirror' : 'Read-only scene mirror'}</span>
+              <span>
+                {isGodotTscn
+                  ? 'Read-only Godot .tscn scene'
+                  : isUnityMirror
+                    ? 'Read-only Unity mirror'
+                    : 'Read-only scene mirror'}
+              </span>
             </span>
             <span style={{ color: 'var(--text-tertiary)' }}>
               {sceneDoc.sourceScene ? (
@@ -2928,6 +3061,16 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
               )}
             </span>
           </div>
+          {isGodotTscn && onOpenGodotEditor && (
+            <button
+              type="button"
+              data-testid="scene-open-godot-btn"
+              onClick={onOpenGodotEditor}
+              style={{ fontSize: 11.5, padding: '3px 9px', flexShrink: 0, whiteSpace: 'nowrap' }}
+            >
+              Open in Godot ↗
+            </button>
+          )}
           {isUnityMirror && onOpenUnityEditor && (
             <button
               type="button"
@@ -3361,10 +3504,17 @@ export const Scene3DView: React.FC<Scene3DViewProps> = ({
             </>
           ) : (
             <>
-              This 3D scene is a <strong>read-only mirror</strong>
-              {isUnityMirror ? ' exported from Unity' : ''}. Click any object to inspect its hierarchy path and
-              Unity-native coordinates, or press <strong>+ Pin (P)</strong> to leave spatial feedback for your coding
-              agent.
+              {isGodotTscn ? (
+                <>
+                  This 3D scene is read directly from <strong>Godot</strong> (<span className="mono">{sceneDoc?.sourceScene || fileRel}</span>). Click any node to inspect its node path and coordinates, or press <strong>+ Pin (P)</strong> to leave spatial feedback for your coding agent.
+                </>
+              ) : (
+                <>
+                  This 3D scene is a <strong>read-only mirror</strong>
+                  {isUnityMirror ? ' exported from Unity' : ''}. Click any object to inspect its hierarchy path and{' '}
+                  {isUnityMirror ? 'Unity-native coordinates' : 'properties'}, or press <strong>+ Pin (P)</strong> to leave spatial feedback for your coding agent.
+                </>
+              )}
             </>
           )}
         </p>

@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "label": "baseline_courtyard",
+  "captured_at": "2026-12-23T14:32:00+00:00",
+  "engine": "godot",
+  "scene": "main",
+  "frame_count": 120,
+  "summary": {
+    "avg_ms": 8.4,
+    "p50_ms": 8.1,
+    "p95_ms": 11.2,
+    "p99_ms": 14.1,
+    "max_ms": 15.8,
+    "avg_fps": 119.0,
+    "hitch_count": 0
+  },
+  "frames": [
+    { "frame_ms": 8.1 }, { "frame_ms": 8.2 }, { "frame_ms": 8.0 }, { "frame_ms": 8.5 },
+    { "frame_ms": 8.3 }, { "frame_ms": 8.9 }, { "frame_ms": 9.4 }, { "frame_ms": 8.2 },
+    { "frame_ms": 8.1 }, { "frame_ms": 8.4 }, { "frame_ms": 11.2 }, { "frame_ms": 8.6 }
+  ]
+}

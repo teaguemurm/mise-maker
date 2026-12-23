@@ -69,6 +69,13 @@ export interface SceneObject {
   flipY?: boolean;
   sortingOrder?: number;
   tiledTexture?: boolean;
+  /** Optional 3D sprite billboard mode (e.g. Godot Sprite3D / 2.5D HD-2D games). */
+  spriteBillboard?: 'none' | 'y' | 'enabled';
+  /** Optional world units per texture pixel for 3D sprites (Godot Sprite3D default 0.01). */
+  pixelSize?: number;
+  /** Optional sprite sheet horizontal/vertical frame counts for 3D sprites. */
+  hframes?: number;
+  vframes?: number;
   /** Optional compact 2D Tilemap layer payload (e.g. Unity Tilemap exported as a single outliner object). */
   tilemap?: SceneTilemapLayer;
   shape: SceneProxyShape;
@@ -509,10 +516,25 @@ function parseSingleObject(
     isNumArray(raw.textureSize, 2) && raw.textureSize[0] > 0 && raw.textureSize[1] > 0
       ? [raw.textureSize[0], raw.textureSize[1]]
       : undefined;
-  const flipX = raw.flipX === true ? true : undefined;
-  const flipY = raw.flipY === true ? true : undefined;
+  const flipX = raw.flipX === true || raw.flip_h === true ? true : undefined;
+  const flipY = raw.flipY === true || raw.flip_v === true ? true : undefined;
   const sortingOrder =
     typeof raw.sortingOrder === 'number' && Number.isFinite(raw.sortingOrder) ? Math.round(raw.sortingOrder) : undefined;
+  const rawBb = raw.spriteBillboard ?? raw.billboard;
+  const spriteBillboard: SceneObject['spriteBillboard'] =
+    rawBb === 'y' || rawBb === 2
+      ? 'y'
+      : rawBb === 'enabled' || rawBb === true || rawBb === 1
+        ? 'enabled'
+        : rawBb === 'none' || rawBb === false || rawBb === 0
+          ? 'none'
+          : undefined;
+  const rawPxSize = Number(raw.pixelSize ?? raw.pixel_size);
+  const pixelSize = Number.isFinite(rawPxSize) && rawPxSize > 0 ? rawPxSize : undefined;
+  const rawHf = Number(raw.hframes);
+  const hframes = Number.isFinite(rawHf) && rawHf >= 1 ? Math.round(rawHf) : undefined;
+  const rawVf = Number(raw.vframes);
+  const vframes = Number.isFinite(rawVf) && rawVf >= 1 ? Math.round(rawVf) : undefined;
 
   let tilemap: SceneTilemapLayer | undefined;
   if (isPlainObj(raw.tilemap) && Array.isArray(raw.tilemap.cells) && Array.isArray(raw.tilemap.palette)) {
@@ -587,6 +609,10 @@ function parseSingleObject(
     ...(flipY ? { flipY: true } : {}),
     ...(sortingOrder !== undefined ? { sortingOrder } : {}),
     ...(tiledTexture ? { tiledTexture: true } : {}),
+    ...(spriteBillboard ? { spriteBillboard } : {}),
+    ...(pixelSize !== undefined ? { pixelSize } : {}),
+    ...(hframes !== undefined ? { hframes } : {}),
+    ...(vframes !== undefined ? { vframes } : {}),
     ...(tilemap ? { tilemap } : {}),
     shape,
     size,
@@ -752,7 +778,9 @@ export function parseSceneDocument(fileRel: string, rawData: unknown): SceneDocu
       : isReadOnly
         ? sourceEngine === 'unity'
           ? 'Read-only Unity scene mirror — inspect, drop pins, and leave notes for your agent, or edit directly in Unity.'
-          : 'This scene snapshot is read-only. Drop pins or verdicts for your agent to request edits.'
+          : sourceEngine === 'godot'
+            ? 'Read-only Godot .tscn scene — inspect, drop pins, and leave notes for your agent, or edit directly in Godot Editor.'
+            : 'This scene snapshot is read-only. Drop pins or verdicts for your agent to request edits.'
         : undefined;
 
   return {

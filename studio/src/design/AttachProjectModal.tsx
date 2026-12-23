@@ -573,6 +573,26 @@ export const AttachProjectModal: React.FC<AttachProjectModalProps> = ({
                 </div>
               )}
 
+              {engine === 'godot' && (
+                <div
+                  style={{
+                    padding: '9px 11px',
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'var(--bg-panel)',
+                    border: '1px solid var(--border-subtle)',
+                    fontSize: 11.5,
+                    color: 'var(--text-secondary)',
+                    lineHeight: 1.45,
+                  }}
+                >
+                  <strong style={{ color: 'var(--text-primary)' }}>Godot 4 (GDScript) workflow:</strong> Existing{' '}
+                  <span className="mono">.tscn</span> scenes are read directly in <strong>World &amp; Scene</strong> (no
+                  mirror plugin required). Add <span className="mono">mise_bridge.gd</span> in one click from{' '}
+                  <strong>Captures</strong> (see <span className="mono">STACK_GODOT.md</span>) while keeping{' '}
+                  <span className="mono">.import</span>/<span className="mono">.uid</span> sidecars intact.
+                </div>
+              )}
+
               <div
                 style={{
                   padding: '8px 10px',

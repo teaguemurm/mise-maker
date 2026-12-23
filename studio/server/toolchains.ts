@@ -4,6 +4,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import type { ProjectPreflightResult, ToolchainCheck, ToolchainReport } from '../src/shared/types.ts';
 import type { ResolvedStudioContext } from './config.ts';
+import { findInstalledGodotBinary } from './godotEditor.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -123,13 +124,20 @@ export async function probeToolchainsAsync(forceRefresh = false): Promise<Toolch
   const platform = process.platform;
   const nodeVer = process.version.replace(/^v/, '');
   const run = async (): Promise<ToolchainReport> => {
-    const [dotnet, cargo, godot, wingetOut, brewOut] = await Promise.all([
+    const [dotnet, cargo, godotPath, wingetOut, brewOut] = await Promise.all([
       probeDotnetAsync(),
       probeSimpleAsync('cargo'),
       probeSimpleAsync('godot'),
       platform === 'win32' ? runVersionProbeAsync('winget', ['--version']) : Promise.resolve(null),
       platform === 'darwin' ? runVersionProbeAsync('brew', ['--version']) : Promise.resolve(null),
     ]);
+    let godot = godotPath;
+    if (!godot.installed) {
+      const discovered = findInstalledGodotBinary({ platform, skipPath: true });
+      if (discovered) {
+        godot = { installed: true, version: discovered.version, majorVersion: discovered.majorVersion };
+      }
+    }
     cachedReport = {
       platform,
       node: { installed: true, version: nodeVer, majorVersion: parseMajor(nodeVer) },
@@ -151,12 +159,19 @@ export function probeToolchains(forceRefresh = false): ToolchainReport {
   if (cachedReport && !forceRefresh) return cachedReport;
   const platform = process.platform;
   const nodeVer = process.version.replace(/^v/, '');
+  let godot = probeSimple('godot');
+  if (!godot.installed) {
+    const discovered = findInstalledGodotBinary({ platform, skipPath: true });
+    if (discovered) {
+      godot = { installed: true, version: discovered.version, majorVersion: discovered.majorVersion };
+    }
+  }
   cachedReport = {
     platform,
     node: { installed: true, version: nodeVer, majorVersion: parseMajor(nodeVer) },
     dotnet: probeDotnet(),
     cargo: probeSimple('cargo'),
-    godot: probeSimple('godot'),
+    godot,
     hasWinget: platform === 'win32' && Boolean(runVersionProbe('winget', ['--version'])),
     hasBrew: platform === 'darwin' && Boolean(runVersionProbe('brew', ['--version'])),
   };
@@ -390,20 +405,29 @@ export function checkProjectPreflight(
     };
   }
 
-  if (binName === 'godot' && !report.godot.installed) {
+  if (binName === 'godot' || binName === 'godot4') {
+    if (!report.godot.installed) {
+      return {
+        status: 'missing-runtime',
+        runtimeLabel: 'Godot 4',
+        installedVersion: null,
+        title: `Godot 4 CLI is required to launch ${ctx.config.title}`,
+        detail: 'Install Godot 4 and ensure `godot` is in PATH or /Applications/Godot.app (or launch directly from the Godot Editor).',
+        docsUrl: 'https://godotengine.org/download',
+        installHintCmd:
+          report.platform === 'darwin'
+            ? 'brew install --cask godot'
+            : report.platform === 'win32'
+              ? 'winget install GodotEngine.GodotEngine'
+              : 'Install Godot 4 from https://godotengine.org/download or your distro package manager',
+      };
+    }
     return {
-      status: 'missing-runtime',
+      status: 'ready',
       runtimeLabel: 'Godot 4',
-      installedVersion: null,
-      title: `Godot 4 CLI is required to launch ${ctx.config.title}`,
-      detail: 'Install Godot 4 and ensure `godot` is in PATH (or launch directly from the Godot Editor).',
-      docsUrl: 'https://godotengine.org/download',
-      installHintCmd:
-        report.platform === 'darwin'
-          ? 'brew install --cask godot'
-          : report.platform === 'win32'
-            ? 'winget install GodotEngine.GodotEngine'
-            : 'Install Godot 4 from https://godotengine.org/download or your distro package manager',
+      installedVersion: report.godot.version,
+      title: 'Ready to play',
+      detail: `Godot ${report.godot.version || '4'} detected.`,
     };
   }
 

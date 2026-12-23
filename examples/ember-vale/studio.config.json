@@ -1,0 +1,51 @@
+{
+  "project": "ember-vale",
+  "title": "Ember Vale (2.5D)",
+  "genre": "2.5d-rpg",
+  "engine": "godot",
+  "defaultLevel": "encounters",
+  "assetsDir": "assets",
+  "dataDir": "data",
+  "capturesDir": "docs/captures",
+  "ledgerPath": "docs/review_ledger.json",
+  "tabs": [
+    "assets",
+    "tuning",
+    "levels",
+    "captures",
+    "performance",
+    "pipeline"
+  ],
+  "capture": {
+    "silentHotkey": "Backslash",
+    "pauseHotkey": "F10",
+    "autoFocusNew": true
+  },
+  "dataFormat": "json",
+  "commands": {
+    "play": [
+      "godot",
+      "--path",
+      "."
+    ],
+    "linter": [
+      "godot",
+      "--headless",
+      "--path",
+      ".",
+      "--quit"
+    ],
+    "verify": [
+      "godot",
+      "--headless",
+      "--path",
+      ".",
+      "--quit"
+    ]
+  },
+  "demo": {
+    "assetStrategy": "open-source",
+    "stack": "godot",
+    "tagline": "Godot 4 (GDScript) · 2.5D Hybrid (Sprite3D + .glb), Direct .tscn Reader & mise_bridge.gd"
+  }
+}

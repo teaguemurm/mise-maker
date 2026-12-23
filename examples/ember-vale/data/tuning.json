@@ -1,0 +1,9 @@
+{
+  "hero_speed": 4.6,
+  "jump_velocity": 6.4,
+  "gravity": 17.0,
+  "camera_fov": 46,
+  "torch_energy": 2.6,
+  "knight_patrol_speed": 1.6,
+  "knight_patrol_span": 2.2
+}

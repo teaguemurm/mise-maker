@@ -1,0 +1,260 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-23T14:34:13.982Z",
+  "tool_feedback": "",
+  "general_feedback": "",
+  "general_notes": [],
+  "assets": {
+    "assets/audio/coin_pickup.ogg": {
+      "sha256": "8a91f969e932df709df80ee124d86a51389eed9b67f22e5e716bc2bbf60d8dab",
+      "modality": "audio",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-23T14:34:13.958Z"
+    },
+    "assets/audio/impact_hit.ogg": {
+      "sha256": "f0e982611e97512fee5f777986b67e8b435434b601f94992ec044f7e89fb5acb",
+      "modality": "audio",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-23T14:34:13.958Z"
+    },
+    "assets/audio/jump.ogg": {
+      "sha256": "c60069ed7108678dd6a1306404d168a93cc2575cda37b06add9dd6c4d46352a3",
+      "modality": "audio",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-23T14:34:13.958Z"
+    },
+    "assets/audio/sword_slash.ogg": {
+      "sha256": "276403e72c3b71c47bc24db3083970c23f8e5551ffa78f436f83483c56f3f0bb",
+      "modality": "audio",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-23T14:34:13.958Z"
+    },
+    "assets/models/Textures/colormap.png": {
+      "sha256": "2acae7ff27edbb52417c92beb6a741628b18c2052ca4a77741d70bc84b5bd5e9",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-23T14:34:13.958Z"
+    },
+    "assets/models/banner.glb": {
+      "sha256": "4bf81fe57be35c39a7307444f4735781598425dfb32fa9377c41306db84dc2f1",
+      "modality": "model",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-23T14:34:13.958Z"
+    },
+    "assets/models/barrel.glb": {
+      "sha256": "ca735e8eb8f9170b3d9413ee9e30a51cb275e9597b87e0b70dd5c02f404cea4d",
+      "modality": "model",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-23T14:34:13.958Z"
+    },
+    "assets/models/character-human.glb": {
+      "sha256": "f4d2e223bb8c42c12fd9ecf68d78e41bcbda136b1214fada76d40bd499e58095",
+      "modality": "model",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-23T14:34:13.958Z"
+    },
+    "assets/models/character-orc.glb": {
+      "sha256": "f14cf4b2c484969b2ab4cf848a210c6e2f566e739b8e8685eb37a384e7242574",
+      "modality": "model",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-23T14:34:13.958Z"
+    },
+    "assets/models/chest.glb": {
+      "sha256": "5f66c05e59c893c9411ad061914f2490fb11e8bcbff8fe63be652166f2c54e07",
+      "modality": "model",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-23T14:34:13.958Z"
+    },
+    "assets/models/coin.glb": {
+      "sha256": "364ee0ee0019daf0a34079ba82a685f8fd292b67c7e73f652f1e9854892ae1f0",
+      "modality": "model",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-23T14:34:13.958Z"
+    },
+    "assets/models/column.glb": {
+      "sha256": "c214208b90950c964820cf7fa636767cb2de3a2e51f196df451e543b19f761c5",
+      "modality": "model",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-23T14:34:13.958Z"
+    },
+    "assets/models/floor.glb": {
+      "sha256": "1f4e4c6edcb86c5e19fbe97390160c2e844e13a776e0ad3f1c97f001c540fcb5",
+      "modality": "model",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-23T14:34:13.958Z"
+    },
+    "assets/models/gate.glb": {
+      "sha256": "50dd5a912d6cb2cb7bf9f1f5c2e0ec721d5265626ce7c16ac8a7eaba3c7cbc13",
+      "modality": "model",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-23T14:34:13.958Z"
+    },
+    "assets/models/rocks.glb": {
+      "sha256": "9ebf00ac3d8666a1019b10845a93252c39fe50d9cee68f188d0ce61a90d9eaec",
+      "modality": "model",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-23T14:34:13.958Z"
+    },
+    "assets/models/stairs.glb": {
+      "sha256": "1b954aa217f3f40e1fc97569ee71d9729927afc89c14a6a5a7f7293062b149b2",
+      "modality": "model",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-23T14:34:13.958Z"
+    },
+    "assets/models/wall.glb": {
+      "sha256": "6c74c80556ebba2143a9c9e2570862791e8bfd7f3bc1308f6fbaeba312911cf7",
+      "modality": "model",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-23T14:34:13.958Z"
+    },
+    "assets/sprites/hero_sheet.png": {
+      "sha256": "c5b75d242373086df7d65076506abfa238385bf075b5169f5c63b60e5f2e698a",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-23T14:34:13.958Z"
+    },
+    "assets/sprites/knight_sheet.png": {
+      "sha256": "809a7884f11cd75657d2aad92aa20b38862cc41afb08cb762ddf0254648a234a",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-23T14:34:13.958Z"
+    },
+    "assets/textures/cinder_shrine.png": {
+      "sha256": "c958abb4618f9b670006b3baff4cc96937762e4d022065c4fde8656d54e033bd",
+      "modality": "visual",
+      "status": "unreviewed",
+      "tags": [],
+      "note": "",
+      "target_tier": "",
+      "winner_candidate": null,
+      "previous_notes": [],
+      "updated_at": "2026-12-23T14:34:13.958Z"
+    }
+  },
+  "animation_reviews": {},
+  "level_pins": [
+    {
+      "id": "pin_ember_shrine",
+      "level": "scenes_main",
+      "x": 0,
+      "y": 1.1,
+      "z": -2.4,
+      "category": "sightline",
+      "note": "Verify warm torchlight separates the 2D Ember Shrine sprite clearly against the north gate.",
+      "status": "open",
+      "created_at": "2026-12-23T14:35:00+00:00",
+      "room_id": "EmberShrine"
+    }
+  ],
+  "level_entity_reviews": {
+    "encounters::enemy::ash_knight_1": {
+      "status": "edit",
+      "note": "Check patrol span clearance near the east courtyard pillar.",
+      "updated_at": "2026-12-23T14:35:00+00:00"
+    }
+  },
+  "level_general_feedback": {},
+  "combat_reviews": {},
+  "capture_reviews": {},
+  "data_reviews": {},
+  "design_reviews": {},
+  "simulation_reviews": {},
+  "narrative_reviews": {},
+  "perf_reviews": {},
+  "custom_reviews": {}
+}

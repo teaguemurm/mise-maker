@@ -1,0 +1,5 @@
+.godot/
+*.translation
+.DS_Store
+*.tmp
+assets/_staging/

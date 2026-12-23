@@ -68,9 +68,9 @@ Evolve Mise Maker from a single-developer local tool into something multi-dev te
 
 ---
 
-## 7. Thin Godot 4 QA Bridge
+## 7. Godot 4 Optional Extensions *(Core Flagship Bridge & Direct `.tscn` Reader Shipped)*
 
-Building on existing `project.godot` detection and toolchain preflight, ship a lightweight GDScript `Autoload` (`mise_bridge.gd`) + `docs/agent/STACK_GODOT.md` focused strictly on what Godot's editor lacks natively: `\`/`F10` playtest captures with `.meta.json` world-space projection, optional live camera teleport / verification re-captures, asset provenance, and MCP routing.
+Core Godot 4 (GDScript) support is now shipped (`mise_bridge.gd` Autoload, direct `.tscn` parser with 2.5D `Sprite3D`, Editor discovery/launch, `STACK_GODOT.md`, and `examples/ember-vale`). Future optional ideas include Godot C# project templates, live camera teleport RPCs, and verification re-capture automation.
 
 ---
 

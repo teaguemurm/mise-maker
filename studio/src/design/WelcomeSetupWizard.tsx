@@ -74,6 +74,7 @@ function formatStackShort(stack?: NewGameEngine): string | null {
   if (stack === 'monogame') return 'C# + MonoGame';
   if (stack === 'bevy') return 'Rust + Bevy';
   if (stack === 'unity') return 'Unity (C#)';
+  if (stack === 'godot') return 'Godot 4';
   return null;
 }
 

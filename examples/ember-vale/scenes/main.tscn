@@ -1,0 +1,158 @@
+[gd_scene load_steps=16 format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+[ext_resource type="PackedScene" path="res://assets/models/floor.glb" id="2_floor"]
+[ext_resource type="PackedScene" path="res://assets/models/wall.glb" id="3_wall"]
+[ext_resource type="PackedScene" path="res://assets/models/gate.glb" id="4_gate"]
+[ext_resource type="PackedScene" path="res://assets/models/column.glb" id="5_column"]
+[ext_resource type="PackedScene" path="res://assets/models/stairs.glb" id="6_stairs"]
+[ext_resource type="PackedScene" path="res://assets/models/chest.glb" id="7_chest"]
+[ext_resource type="PackedScene" path="res://assets/models/barrel.glb" id="8_barrel"]
+[ext_resource type="PackedScene" path="res://assets/models/banner.glb" id="9_banner"]
+[ext_resource type="PackedScene" path="res://assets/models/rocks.glb" id="10_rocks"]
+[ext_resource type="Texture2D" path="res://assets/sprites/hero_sheet.png" id="11_hero"]
+[ext_resource type="Texture2D" path="res://assets/sprites/knight_sheet.png" id="12_knight"]
+[ext_resource type="Texture2D" path="res://assets/textures/cinder_shrine.png" id="13_shrine"]
+
+[sub_resource type="ProceduralSkyMaterial" id="SkyMat_1"]
+sky_top_color = Color(0.11, 0.14, 0.22, 1)
+sky_horizon_color = Color(0.32, 0.28, 0.34, 1)
+ground_bottom_color = Color(0.08, 0.09, 0.12, 1)
+ground_horizon_color = Color(0.22, 0.2, 0.24, 1)
+
+[sub_resource type="Sky" id="Sky_1"]
+sky_material = SubResource("SkyMat_1")
+
+[sub_resource type="Environment" id="Env_1"]
+background_mode = 2
+sky = SubResource("Sky_1")
+ambient_light_source = 3
+ambient_light_color = Color(0.45, 0.42, 0.52, 1)
+ambient_light_energy = 0.65
+
+[node name="EmberValeCourtyard" type="Node3D"]
+script = ExtResource("1_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Env_1")
+
+[node name="SunLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 0, 9, 0)
+light_color = Color(1, 0.89, 0.74, 1)
+light_energy = 1.15
+shadow_enabled = true
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.819152, 0.573576, 0, -0.573576, 0.819152, 0, 6.2, 9.4)
+fov = 46.0
+
+[node name="Courtyard" type="Node3D" parent="."]
+
+[node name="FloorCenter" parent="Courtyard" instance=ExtResource("2_floor")]
+transform = Transform3D(11.6, 0, 0, 0, 1, 0, 0, 0, 10.2, 0, 0, 0.2)
+
+[node name="NorthGate" parent="Courtyard" instance=ExtResource("4_gate")]
+transform = Transform3D(1.8, 0, 0, 0, 1.8, 0, 0, 0, 1.5, 0, 0, -4.6)
+
+[node name="WallNorthWest" parent="Courtyard" instance=ExtResource("3_wall")]
+transform = Transform3D(2.6, 0, 0, 0, 1.8, 0, 0, 0, 1.1, -3.2, 0, -4.6)
+
+[node name="WallNorthEast" parent="Courtyard" instance=ExtResource("3_wall")]
+transform = Transform3D(2.6, 0, 0, 0, 1.8, 0, 0, 0, 1.1, 3.2, 0, -4.6)
+
+[node name="WallWest" parent="Courtyard" instance=ExtResource("3_wall")]
+transform = Transform3D(0, 0, 1.1, 0, 1.7, 0, -3.6, 0, 0, -5.6, 0, -0.2)
+
+[node name="WallEast" parent="Courtyard" instance=ExtResource("3_wall")]
+transform = Transform3D(0, 0, 1.1, 0, 1.7, 0, -3.6, 0, 0, 5.6, 0, -0.2)
+
+[node name="PillarWest" parent="Courtyard" instance=ExtResource("5_column")]
+transform = Transform3D(1.25, 0, 0, 0, 1.4, 0, 0, 0, 1.25, -3.0, 0, -1.0)
+
+[node name="PillarEast" parent="Courtyard" instance=ExtResource("5_column")]
+transform = Transform3D(1.25, 0, 0, 0, 1.4, 0, 0, 0, 1.25, 3.0, 0, -1.0)
+
+[node name="EntryStairs" parent="Courtyard" instance=ExtResource("6_stairs")]
+transform = Transform3D(-1.5, 0, 0, 0, 1, 0, 0, 0, -1.3, 0, 0, 4.6)
+
+[node name="BannerWest" parent="Courtyard" instance=ExtResource("9_banner")]
+transform = Transform3D(1.25, 0, 0, 0, 1.25, 0, 0, 0, 1.25, -1.8, 0, -3.8)
+
+[node name="RelicChest" parent="Courtyard" groups=["interactable"] instance=ExtResource("7_chest")]
+transform = Transform3D(1.15, 0, 0, 0, 1.15, 0, 0, 0, 1.15, -2.5, 0, -3.1)
+
+[node name="SupplyBarrelWest" parent="Courtyard" instance=ExtResource("8_barrel")]
+transform = Transform3D(1.1, 0, 0, 0, 1.1, 0, 0, 0, 1.1, -3.9, 0, 1.6)
+
+[node name="SupplyBarrelEast" parent="Courtyard" instance=ExtResource("8_barrel")]
+transform = Transform3D(1.1, 0, 0, 0, 1.1, 0, 0, 0, 1.1, 3.5, 0, 1.9)
+
+[node name="CourtyardRocks" parent="Courtyard" instance=ExtResource("10_rocks")]
+transform = Transform3D(1.2, 0, 0, 0, 1.2, 0, 0, 0, 1.2, 3.8, 0, -2.7)
+
+[node name="TorchWest" type="OmniLight3D" parent="Courtyard"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 2.0, -3.4)
+light_color = Color(1, 0.58, 0.22, 1)
+light_energy = 2.8
+omni_range = 10.0
+
+[node name="TorchEast" type="OmniLight3D" parent="Courtyard"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 2.0, -3.4)
+light_color = Color(1, 0.62, 0.26, 1)
+light_energy = 2.5
+omni_range = 10.0
+
+[node name="TorchShrine" type="OmniLight3D" parent="Courtyard"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.8, -1.4)
+light_color = Color(1, 0.82, 0.42, 1)
+light_energy = 2.0
+omni_range = 7.0
+
+[node name="Hero" type="Sprite3D" parent="." groups=["player"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.72, 2.6)
+centered = true
+pixel_size = 0.06
+billboard = 2
+texture_filter = 0
+texture = ExtResource("11_hero")
+hframes = 4
+vframes = 1
+frame = 0
+
+[node name="AshKnight" type="Sprite3D" parent="." groups=["enemy"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.1, 0.78, -0.4)
+centered = true
+pixel_size = 0.065
+billboard = 2
+texture_filter = 0
+texture = ExtResource("12_knight")
+hframes = 4
+vframes = 1
+frame = 0
+
+[node name="EmberShrine" type="Sprite3D" parent="." groups=["interactable"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.68, -2.4)
+centered = true
+pixel_size = 0.075
+billboard = 2
+texture_filter = 0
+texture = ExtResource("13_shrine")
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="BannerPanel" type="PanelContainer" parent="HUD"]
+offset_left = 16.0
+offset_top = 14.0
+offset_right = 460.0
+offset_bottom = 72.0
+
+[node name="BannerVBox" type="VBoxContainer" parent="HUD/BannerPanel"]
+layout_mode = 2
+
+[node name="TitleLabel" type="Label" parent="HUD/BannerPanel/BannerVBox"]
+layout_mode = 2
+text = "Ember Vale — 2.5D Hybrid Courtyard"
+
+[node name="StatusLabel" type="Label" parent="HUD/BannerPanel/BannerVBox"]
+layout_mode = 2
+text = "WASD/Arrows move · Space jump · \\ capture · F10 pause+capture"
