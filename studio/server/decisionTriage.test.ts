@@ -30,8 +30,12 @@ import {
   updateDecisionSettings,
 } from './decisionSettings.ts';
 import {
+  cancelAutoDecisionTriage,
   getDecisionTriageOverviewState,
+  isAutoDecisionTriagePending,
+  recordDecisionEditActivity,
   runDecisionTriage,
+  scheduleAutoDecisionTriage,
 } from './decisionTriage.ts';
 import { defaultLedger, markLedgerItemAddressed, type LedgerStateCache } from './ledger.ts';
 
@@ -626,3 +630,133 @@ test(
     assert.equal(second.fromCache, true);
   }
 );
+
+test('scheduleAutoDecisionTriage: defers during active edits, coalesces agent_finished, and cancels cleanly when mode leaves auto', async () => {
+  const cacheDir = makeTempDir('mise-dec-auto-cache-');
+  const gameDir = makeTempDir('mise-dec-auto-game-');
+  const prevCache = process.env.MISE_MAKER_CACHE;
+  process.env.MISE_MAKER_CACHE = cacheDir;
+
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  let calls = 0;
+  const mockTransport: DecisionTransport = {
+    async evaluate(req: DecisionApiRequest): Promise<DecisionApiResponse> {
+      calls += 1;
+      const answers: DecisionApiResponse['answers'] = {};
+      for (const id of Object.keys(req.questions)) {
+        const q = req.questions[id];
+        if (q.type === 'score') {
+          answers[id] = {
+            type: 'score',
+            score: 1.0,
+            confidence: 0.9,
+            probabilities: { '0': 0.1, '1': 0.8, '2': 0.1, '3': 0 },
+            legend: { '0': 'Tiny', '1': 'Focused', '2': 'Multi-system', '3': 'Overhaul' },
+          };
+        } else if (q.type === 'noul') {
+          answers[id] = { type: 'noul', noul: 0.8, confidence: 0.8 };
+        } else {
+          const firstKey = Object.keys(q.criteria)[0] || 'standard';
+          answers[id] = { type: 'choice', choice: firstKey, confidence: 0.9, probabilities: { [firstKey]: 0.9 } };
+        }
+      }
+      return {
+        answers,
+        usage: { inputTokens: 100, outputTokens: 0, totalTokens: 100, estimatedUsd: 0.00001 },
+        latencyMs: 5,
+      };
+    },
+  };
+
+  try {
+    const ctx = makeFakeCtx(gameDir);
+    const cache = makeEmptyCache();
+    fs.writeFileSync(path.join(gameDir, 'data', 'hero.json'), JSON.stringify({ hp: 10 }));
+    captureBaseline(ctx, cache, 'manual_checkin');
+    fs.writeFileSync(path.join(gameDir, 'data', 'hero.json'), JSON.stringify({ hp: 20 }));
+
+    updateDecisionSettings({ mode: 'auto', apiKey: 'AIzaAutoTestKey1234' }, {});
+
+    const baselineDelta = computeBaselineDelta(ctx, cache, { gitAvailable: false });
+    let fpSeq = 0;
+    const resolveFor = (fpTag: string) => async () => ({
+      baselineDelta,
+      openItems: [],
+      activeTabs: [{ id: 'tuning', label: 'Tuning' }],
+      currentFingerprint: `${fpTag}-${fpSeq}`,
+    });
+
+    // 1. Active edits defer idle_settle: repeated recordDecisionEditActivity cancels pending timer
+    const armed1 = scheduleAutoDecisionTriage(ctx, cache, resolveFor('idle'), {
+      reason: 'idle_settle',
+      idleSettleMs: 120,
+      transport: mockTransport,
+      env: {},
+    });
+    assert.equal(armed1, true);
+    assert.equal(isAutoDecisionTriagePending(gameDir), true);
+
+    await sleep(60);
+    recordDecisionEditActivity(gameDir);
+    assert.equal(isAutoDecisionTriagePending(gameDir), false);
+    await sleep(100);
+    assert.equal(calls, 0, 'Active editing must cancel and prevent mid-edit auto-triage calls');
+
+    // Re-arm once editing stops; should fire after quiet settle window
+    const armed2 = scheduleAutoDecisionTriage(ctx, cache, resolveFor('idle-done'), {
+      reason: 'idle_settle',
+      idleSettleMs: 120,
+      transport: mockTransport,
+      env: {},
+    });
+    assert.equal(armed2, true);
+    await sleep(220);
+    assert.equal(calls, 1, 'Auto-triage should fire once after edits settle');
+
+    // 2. Rapid agent_finished signals coalesce into a single call
+    fs.writeFileSync(path.join(gameDir, 'data', 'hero.json'), JSON.stringify({ hp: 30 }));
+    const baselineDelta2 = computeBaselineDelta(ctx, cache, { gitAvailable: false });
+    fpSeq += 1;
+    const resolveFinish = async () => ({
+      baselineDelta: baselineDelta2,
+      openItems: [],
+      activeTabs: [{ id: 'tuning', label: 'Tuning' }],
+      currentFingerprint: `finish-${fpSeq}`,
+    });
+    scheduleAutoDecisionTriage(ctx, cache, resolveFinish, {
+      reason: 'agent_finished',
+      finishCoalesceMs: 80,
+      transport: mockTransport,
+      env: {},
+    });
+    scheduleAutoDecisionTriage(ctx, cache, resolveFinish, {
+      reason: 'agent_finished',
+      finishCoalesceMs: 80,
+      transport: mockTransport,
+      env: {},
+    });
+    await sleep(180);
+    assert.equal(calls, 2, 'Rapid agent_finished signals should coalesce into one evaluation');
+
+    // 3. Switching mode to manual cancels pending auto-triage
+    fpSeq += 1;
+    scheduleAutoDecisionTriage(ctx, cache, resolveFor('cancelled'), {
+      reason: 'agent_finished',
+      finishCoalesceMs: 80,
+      transport: mockTransport,
+      env: {},
+    });
+    assert.equal(isAutoDecisionTriagePending(gameDir), true);
+    updateDecisionSettings({ mode: 'manual' }, {});
+    cancelAutoDecisionTriage(gameDir);
+    assert.equal(isAutoDecisionTriagePending(gameDir), false);
+    await sleep(150);
+    assert.equal(calls, 2, 'Cancelled / manual mode must not fire decision model');
+  } finally {
+    cancelAutoDecisionTriage(gameDir);
+    if (prevCache === undefined) delete process.env.MISE_MAKER_CACHE;
+    else process.env.MISE_MAKER_CACHE = prevCache;
+    fs.rmSync(cacheDir, { recursive: true, force: true });
+    fs.rmSync(gameDir, { recursive: true, force: true });
+  }
+});

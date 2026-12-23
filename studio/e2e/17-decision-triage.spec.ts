@@ -213,21 +213,33 @@ test.describe('Decision Model Change Report (Machine-Local Prototype)', () => {
       await page.getByTestId('home-workspace-link-tuning').click();
       await expect(page.getByTestId('rail-tab-tuning')).toHaveAttribute('data-active', 'true');
 
-      // 2. Settings -> Decision Model card -> switch to Manual
+      // 2. Settings -> Decision Model card -> verify mode hints & switch to Manual
       await page.getByTestId('rail-tab-pipeline').click();
       await expect(page.getByTestId('decision-settings-card')).toBeVisible();
+      await expect(page.getByTestId('decision-mode-hint')).toContainText('Off — Change Report is hidden');
       await page.getByTestId('decision-mode-manual').click();
       await expect(page.getByTestId('decision-mode-manual')).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByTestId('decision-mode-hint')).toContainText('Auto-check is off');
 
       // Confirm studio.config.json in game repo was NEVER modified
       expect(fs.readFileSync(studioCfgPath, 'utf-8')).toBe(studioCfgBefore);
 
-      // 3. Return to Home -> Change Report toggle & unified hero card are now visible
+      // 3. Return to Home -> Change Report toggle, Auto: Off toggle, & unified hero card are now visible
       await page.getByTestId('rail-tab-home').click();
       await expect(page.getByTestId('home-view-changes-btn')).toBeVisible();
       await expect(page.getByTestId('home-decision-strip')).toBeVisible();
+      await expect(page.getByTestId('home-decision-auto-toggle')).toContainText('Auto: Off');
+      await expect(page.getByTestId('home-decision-auto-toggle')).toHaveAttribute('aria-pressed', 'false');
+      await page.getByTestId('home-decision-auto-toggle').click();
+      await expect(page.getByTestId('home-decision-auto-toggle')).toContainText('Auto: On');
+      await expect(page.getByTestId('home-decision-auto-toggle')).toHaveAttribute('aria-pressed', 'true');
+      await page.getByTestId('home-decision-auto-toggle').click();
+      await expect(page.getByTestId('home-decision-auto-toggle')).toContainText('Auto: Off');
+
       await page.getByTestId('home-view-changes-btn').click();
       await expect(page.getByTestId('change-report-view')).toBeVisible();
+      await expect(page.getByTestId('change-report-auto-toggle')).toContainText('Auto: Off');
+      await expect(page.getByTestId('change-report-run-btn')).toBeVisible();
       await expect(page.getByTestId('change-report-set-baseline-btn')).toBeVisible();
 
       // Set baseline cleanly
@@ -334,6 +346,8 @@ test.describe('Decision Model Change Report (Machine-Local Prototype)', () => {
       await page.getByTestId('rail-tab-home').click();
       await expect(page.getByTestId('home-decision-strip')).toHaveAttribute('data-mode', 'quiet-l0');
       await expect(page.getByTestId('home-decision-strip')).toContainText('Housekeeping only');
+      await expect(page.getByTestId('home-decision-auto-toggle')).toBeVisible();
+      await expect(page.getByTestId('home-decision-run-btn')).toBeVisible();
 
       watcher.assertClean();
     } finally {

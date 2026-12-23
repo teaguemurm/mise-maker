@@ -76,7 +76,10 @@ import {
 } from './voiceSettings.ts';
 import { MAX_VOICE_AUDIO_BYTES, transcribeAudioBuffer } from './voiceTranscribe.ts';
 import {
+  cancelAutoDecisionTriage,
   getDecisionTriageOverviewState,
+  isAutoDecisionTriagePending,
+  recordDecisionEditActivity,
   runDecisionTriage,
   scheduleAutoDecisionTriage,
 } from './decisionTriage.ts';
@@ -488,6 +491,85 @@ async function buildDecisionTriageInputs(
   };
 }
 
+const lastObservedHeadShaByGameDir = new Map<string, string>();
+
+async function collectDecisionTriageInputs(
+  activeCtx: ResolvedStudioContext,
+  targetCache: LedgerStateCache
+) {
+  await ensureFreshAssetsCache(activeCtx, targetCache);
+  const lastSeenAt = activityStore.getLastSeenAt(activeCtx.gameDir);
+  const [changes, recentCommits, customTabsRes] = await Promise.all([
+    getChangesSummary(activeCtx, targetCache),
+    getRecentGitCommits(activeCtx.gameDir, 25, lastSeenAt, {
+      assetsDir: activeCtx.config.assetsDir,
+      dataDir: activeCtx.config.dataDir,
+      stagingDir: activeCtx.config.stagingDir,
+      assetsIgnore: activeCtx.config.assetsIgnore,
+    }),
+    listCustomTabs(activeCtx).catch(() => null),
+  ]);
+  const activity = activityStore.list(activeCtx.gameDir, 40);
+  const sinceCheckIn = buildSinceCheckInSummary(
+    activeCtx,
+    targetCache,
+    changes,
+    recentCommits,
+    lastSeenAt,
+    activity
+  );
+  const customTabDataFiles = Array.from(
+    new Set(
+      (customTabsRes?.tabs || []).flatMap((t) => [
+        ...(t.mcp?.dataFiles || []),
+        ...(t.inferredDataFiles || []),
+      ])
+    )
+  );
+  const studioDrift = detectStudioDrift(activeCtx, targetCache, {
+    sinceCheckIn,
+    recentCommits,
+    activity,
+    customTabDataFiles,
+    hasCustomTabs: (customTabsRes?.tabs.length || 0) > 0,
+  });
+  return buildDecisionTriageInputs(
+    activeCtx,
+    targetCache,
+    lastSeenAt,
+    recentCommits,
+    studioDrift,
+    customTabsRes?.tabs.map((t) => ({ id: t.id, label: t.label })) || null
+  );
+}
+
+function scheduleAutoTriageForActiveProject(
+  activeCtx: ResolvedStudioContext,
+  targetCache: LedgerStateCache,
+  reason: 'agent_finished' | 'idle_settle',
+  hints?: { currentFingerprint?: string; latestFileMtimeMs?: number }
+): void {
+  const s = readStoredDecisionSettings();
+  if (s.mode !== 'auto') return;
+  if (!resolveDecisionApiKey(process.env, s).apiKey) return;
+  scheduleAutoDecisionTriage(
+    activeCtx,
+    targetCache,
+    async () => {
+      if (ctx?.gameDir !== activeCtx.gameDir) return null;
+      const fresh = await collectDecisionTriageInputs(activeCtx, cache);
+      const st = await getDecisionTriageOverviewState(activeCtx, cache, fresh);
+      if (!st.stale || !st.apiKeyConfigured || st.baseline.totalChangedFiles === 0) return null;
+      return { ...fresh, currentFingerprint: st.currentFingerprint };
+    },
+    {
+      reason,
+      ...hints,
+      onComplete: () => broadcastLedgerUpdate('decision_triage_updated'),
+    }
+  );
+}
+
 function broadcastLedgerUpdate(reason = 'updated', extra?: Record<string, unknown>) {
   checkAndCaptureQueueClearedBaseline(reason);
   ledgerSse.broadcast({ type: reason, ...(extra || {}), ts: Date.now() });
@@ -535,6 +617,7 @@ function rebindDataDirWatcher(nextCtx: ResolvedStudioContext | null): void {
     }
     const lastStudioWrite = recentStudioDataWrites.get(rel);
     if (lastStudioWrite && Date.now() - lastStudioWrite < 750) return;
+    recordDecisionEditActivity(nextCtx.gameDir);
     const prev = dataChangeTimers.get(rel);
     if (prev) clearTimeout(prev);
     const timer = setTimeout(() => {
@@ -599,6 +682,7 @@ function rebindGodotScenesWatcher(nextCtx: ResolvedStudioContext | null): void {
     if (!fileName) return;
     const rawRel = String(fileName).replace(/\\/g, '/').replace(/^\/+/, '');
     if (!rawRel.toLowerCase().endsWith('.tscn') || rawRel.startsWith('.godot/')) return;
+    recordDecisionEditActivity(nextCtx.gameDir);
     const rel = `${baseRel}${rawRel}`;
     const prev = godotTscnChangeTimers.get(rel);
     if (prev) clearTimeout(prev);
@@ -694,9 +778,12 @@ function rebindAssetsDirWatcher(nextCtx: ResolvedStudioContext | null): void {
         return;
       }
       if (isRecentStudioAssetWrite(rel)) return;
+      recordDecisionEditActivity(watchedCtx.gameDir);
       pendingAssetRelChanges.add(rel);
     } else if (isRecentStudioAssetWrite('')) {
       return;
+    } else {
+      recordDecisionEditActivity(watchedCtx.gameDir);
     }
 
     if (assetsRescanTimer) clearTimeout(assetsRescanTimer);
@@ -1015,7 +1102,12 @@ const mcpBackend = new InProcessSidecarBackend({
   resolveBackgroundProject: (targetGameDir) => resolveValidatedBackgroundProject(targetGameDir),
   broadcastCaptureUpdate: (rel) =>
     captureWatcher.broadcast({ type: 'added_or_updated', rel, ts: Date.now() }),
-  broadcastLedgerUpdate: () => broadcastLedgerUpdate('agent_addressed'),
+  broadcastLedgerUpdate: () => {
+    broadcastLedgerUpdate('agent_addressed');
+    if (ctx) {
+      scheduleAutoTriageForActiveProject(ctx, cache, 'agent_finished');
+    }
+  },
   broadcastProjectQueueUpdated: (targetGameDir) => broadcastProjectQueueUpdated(targetGameDir),
   dispatchLiveRpc: async (rpcMethod, params) => {
     const activeCtx = requireActiveCtx();
@@ -1049,6 +1141,13 @@ mcpServer.setActivityListener((event) => {
   });
   if (input) {
     activityStore.record(recordDir, { ...input, at: event.at });
+  }
+  const isFinishAction =
+    event.toolName === 'review_mark_addressed' ||
+    (event.toolName === 'run_studio_action' &&
+      (event.toolArgs?.action === 'verify' || event.toolArgs?.action === 'linter'));
+  if (!isFinishAction) {
+    recordDecisionEditActivity(recordDir);
   }
 });
 
@@ -1091,6 +1190,9 @@ function resolveCaptureTargetCtx(
 function rebindActiveProject(nextCtx: ResolvedStudioContext | null): void {
   // Read the target ledger FIRST so a corrupt target never leaves ctx/watchers in a split-brain state.
   const nextLedger = nextCtx ? readLedgerSync(nextCtx.ledgerPath) : readLedgerSync('');
+  if (ctx) {
+    cancelAutoDecisionTriage(ctx.gameDir);
+  }
   clearPendingWebCaptureWaiters('Active project changed before capture completed.');
   ctx = nextCtx;
   gameProc = nextCtx ? createGameProcess(nextCtx) : null;
@@ -1611,6 +1713,9 @@ const server = http.createServer(async (req, res) => {
     if (method === 'PUT' && pathname === '/api/decision-triage/settings') {
       const body = (await readJsonBody(req)) as DecisionSettingsPatch;
       const updated = updateDecisionSettings(body);
+      if (updated.mode !== 'auto') {
+        cancelAutoDecisionTriage();
+      }
       broadcastLedgerUpdate('decision_triage_updated');
       return sendJson(res, 200, updated);
     }
@@ -1983,6 +2088,7 @@ const server = http.createServer(async (req, res) => {
         }
         if (isActiveProject && ctx?.gameDir === activeCtx.gameDir) {
           broadcastLedgerUpdate('agent_addressed');
+          scheduleAutoTriageForActiveProject(activeCtx, targetCache, 'agent_finished');
         } else {
           broadcastProjectQueueUpdated(activeCtx.gameDir);
         }
@@ -2038,6 +2144,7 @@ const server = http.createServer(async (req, res) => {
       });
       if (isActiveProject && ctx?.gameDir === activeCtx.gameDir) {
         broadcastLedgerUpdate('agent_addressed');
+        scheduleAutoTriageForActiveProject(activeCtx, targetCache, 'agent_finished');
       } else {
         broadcastProjectQueueUpdated(activeCtx.gameDir);
       }
@@ -3084,18 +3191,35 @@ const server = http.createServer(async (req, res) => {
         customTabsRes?.tabs.map((t) => ({ id: t.id, label: t.label })) || null
       );
       const decisionTriage = await getDecisionTriageOverviewState(activeCtx, cache, triageInputs);
+      const headSha = recentCommits[0]?.sha || '';
+      const dirKey = normalizeDirKey(activeCtx.gameDir);
+      const prevHead = lastObservedHeadShaByGameDir.get(dirKey);
+      if (headSha) lastObservedHeadShaByGameDir.set(dirKey, headSha);
+      const headAdvanced = Boolean(prevHead && headSha && prevHead !== headSha);
       if (
         decisionTriage.mode === 'auto' &&
         decisionTriage.stale &&
         decisionTriage.apiKeyConfigured &&
         decisionTriage.baseline.totalChangedFiles > 0
       ) {
-        scheduleAutoDecisionTriage(
+        let latestFileMtimeMs = 0;
+        for (const grp of decisionTriage.baseline.groups) {
+          for (const f of grp.files) {
+            if (typeof f.mtimeMs === 'number' && f.mtimeMs > latestFileMtimeMs) {
+              latestFileMtimeMs = f.mtimeMs;
+            }
+          }
+        }
+        scheduleAutoTriageForActiveProject(
           activeCtx,
           cache,
-          { ...triageInputs, currentFingerprint: decisionTriage.currentFingerprint },
-          () => broadcastLedgerUpdate('decision_triage_updated')
+          headAdvanced ? 'agent_finished' : 'idle_settle',
+          {
+            currentFingerprint: decisionTriage.currentFingerprint,
+            ...(latestFileMtimeMs > 0 ? { latestFileMtimeMs } : {}),
+          }
         );
+        decisionTriage.autoTriggerPending = isAutoDecisionTriagePending(activeCtx.gameDir);
       }
       return sendJson(res, 200, {
         changes,
@@ -3129,85 +3253,14 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, lastSeenAt });
     }
     if (method === 'GET' && pathname === '/api/decision-triage') {
-      await ensureFreshAssetsCache(activeCtx, cache);
-      const lastSeenAt = activityStore.getLastSeenAt(activeCtx.gameDir);
-      const [changes, recentCommits, customTabsRes] = await Promise.all([
-        getChangesSummary(activeCtx, cache),
-        getRecentGitCommits(activeCtx.gameDir, 25, lastSeenAt, {
-          assetsDir: activeCtx.config.assetsDir,
-          dataDir: activeCtx.config.dataDir,
-          stagingDir: activeCtx.config.stagingDir,
-          assetsIgnore: activeCtx.config.assetsIgnore,
-        }),
-        listCustomTabs(activeCtx).catch(() => null),
-      ]);
-      const activity = activityStore.list(activeCtx.gameDir, 40);
-      const sinceCheckIn = buildSinceCheckInSummary(activeCtx, cache, changes, recentCommits, lastSeenAt, activity);
-      const customTabDataFiles = Array.from(
-        new Set(
-          (customTabsRes?.tabs || []).flatMap((t) => [
-            ...(t.mcp?.dataFiles || []),
-            ...(t.inferredDataFiles || []),
-          ])
-        )
-      );
-      const studioDrift = detectStudioDrift(activeCtx, cache, {
-        sinceCheckIn,
-        recentCommits,
-        activity,
-        customTabDataFiles,
-        hasCustomTabs: (customTabsRes?.tabs.length || 0) > 0,
-      });
-      const triageInputs = await buildDecisionTriageInputs(
-        activeCtx,
-        cache,
-        lastSeenAt,
-        recentCommits,
-        studioDrift,
-        customTabsRes?.tabs.map((t) => ({ id: t.id, label: t.label })) || null
-      );
+      const triageInputs = await collectDecisionTriageInputs(activeCtx, cache);
       const state = await getDecisionTriageOverviewState(activeCtx, cache, triageInputs);
       return sendJson(res, 200, state);
     }
     if (method === 'POST' && pathname === '/api/decision-triage/run') {
       const body = (await readJsonBody(req).catch(() => ({}))) as { force?: boolean };
-      await ensureFreshAssetsCache(activeCtx, cache);
-      const lastSeenAt = activityStore.getLastSeenAt(activeCtx.gameDir);
-      const [changes, recentCommits, customTabsRes] = await Promise.all([
-        getChangesSummary(activeCtx, cache),
-        getRecentGitCommits(activeCtx.gameDir, 25, lastSeenAt, {
-          assetsDir: activeCtx.config.assetsDir,
-          dataDir: activeCtx.config.dataDir,
-          stagingDir: activeCtx.config.stagingDir,
-          assetsIgnore: activeCtx.config.assetsIgnore,
-        }),
-        listCustomTabs(activeCtx).catch(() => null),
-      ]);
-      const activity = activityStore.list(activeCtx.gameDir, 40);
-      const sinceCheckIn = buildSinceCheckInSummary(activeCtx, cache, changes, recentCommits, lastSeenAt, activity);
-      const customTabDataFiles = Array.from(
-        new Set(
-          (customTabsRes?.tabs || []).flatMap((t) => [
-            ...(t.mcp?.dataFiles || []),
-            ...(t.inferredDataFiles || []),
-          ])
-        )
-      );
-      const studioDrift = detectStudioDrift(activeCtx, cache, {
-        sinceCheckIn,
-        recentCommits,
-        activity,
-        customTabDataFiles,
-        hasCustomTabs: (customTabsRes?.tabs.length || 0) > 0,
-      });
-      const triageInputs = await buildDecisionTriageInputs(
-        activeCtx,
-        cache,
-        lastSeenAt,
-        recentCommits,
-        studioDrift,
-        customTabsRes?.tabs.map((t) => ({ id: t.id, label: t.label })) || null
-      );
+      cancelAutoDecisionTriage(activeCtx.gameDir);
+      const triageInputs = await collectDecisionTriageInputs(activeCtx, cache);
       try {
         await runDecisionTriage(activeCtx, cache, {
           ...triageInputs,
@@ -3227,6 +3280,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (method === 'POST' && pathname === '/api/decision-triage/baseline') {
       await ensureFreshAssetsCache(activeCtx, cache);
+      cancelAutoDecisionTriage(activeCtx.gameDir);
       const headRef = await resolveGitCommitRef(activeCtx.gameDir).catch(() => null);
       const baseline = captureBaseline(activeCtx, cache, 'manual_checkin', headRef?.sha ?? null);
       broadcastLedgerUpdate('decision_triage_updated');
@@ -3679,6 +3733,9 @@ const server = http.createServer(async (req, res) => {
       );
       if (act === 'verify' || act === 'linter' || act === 'promote-seed') {
         broadcastLedgerUpdate(act === 'promote-seed' ? 'promote_seed' : 'verify');
+        if (act === 'verify' || act === 'linter') {
+          scheduleAutoTriageForActiveProject(activeCtx, cache, 'agent_finished');
+        }
       }
       if (
         act === 'verify' ||

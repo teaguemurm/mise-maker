@@ -809,6 +809,22 @@ export interface TierOptionConfig {
   kind: 'source_local' | 'source_open' | 'source_paid' | 'ai_gen' | 'finish' | 'procedural' | 'manual';
 }
 
+export type SourcingChannelKey =
+  | 'allow_open_source'
+  | 'allow_paid_packs'
+  | 'allow_ai_generation';
+
+export interface ModalitySourcingPolicy {
+  allow_open_source: boolean;
+  allow_paid_packs: boolean;
+  allow_ai_generation: boolean;
+}
+
+export interface AssetSourcingByModality {
+  visual?: ModalitySourcingPolicy;
+  audio?: ModalitySourcingPolicy;
+}
+
 export interface PipelineConfig {
   version: number;
   sourcing: {
@@ -817,6 +833,7 @@ export interface PipelineConfig {
     allow_open_source: boolean;
     allow_paid_packs: boolean;
     allow_ai_generation: boolean;
+    by_modality?: AssetSourcingByModality;
     auto_generate_credits: boolean;
     preferred_licenses: string[];
   };
@@ -1159,9 +1176,10 @@ export interface CreateProjectRequest {
     allow_open_source: boolean;
     allow_paid_packs: boolean;
     allow_ai_generation: boolean;
+    by_modality?: AssetSourcingByModality;
   };
-  defaultVisualTier: string;
-  defaultAudioTier: string;
+  defaultVisualTier?: string;
+  defaultAudioTier?: string;
   visualStyle: NewGameVisualStyle;
   customVisualStyle?: string;
   audioScope: NewGameAudioScope;
@@ -2004,6 +2022,7 @@ export interface DecisionTriageOverviewState {
   apiKeyConfigured: boolean;
   apiKeySource: 'env' | 'local' | 'none';
   running: boolean;
+  autoTriggerPending?: boolean;
   stale: boolean;
   currentFingerprint: string;
   baseline: DecisionBaselineSummary;

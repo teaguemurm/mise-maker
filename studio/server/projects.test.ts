@@ -1515,4 +1515,102 @@ describe('projects server module', () => {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it('persists mixed and non-binary per-modality sourcing policies without forcing default priority tiers', async () => {
+    const root = makeTempDir('mise-modality-sourcing-');
+    const regPath = path.join(root, 'projects.json');
+    const fakeToolRoot = path.join(root, 'mise-maker');
+    fs.mkdirSync(fakeToolRoot, { recursive: true });
+    try {
+      // 1. Mixed binary split: AI visuals + CC0 audio
+      const mixedReq = createDefaultProjectRequest(root);
+      mixedReq.title = 'Hybrid Audio Visual';
+      mixedReq.slug = 'hybrid-av';
+      mixedReq.engine = 'three';
+      mixedReq.initGit = false;
+      mixedReq.sourcing = {
+        ...mixedReq.sourcing,
+        allow_open_source: true,
+        allow_paid_packs: false,
+        allow_ai_generation: true,
+        by_modality: {
+          visual: { allow_open_source: false, allow_paid_packs: false, allow_ai_generation: true },
+          audio: { allow_open_source: true, allow_paid_packs: false, allow_ai_generation: false },
+        },
+      };
+
+      const mixed = await createNewProject(mixedReq, {
+        toolRoot: fakeToolRoot,
+        registryPath: regPath,
+      });
+
+      const mixedPipe = JSON.parse(
+        fs.readFileSync(path.join(mixed.project.gameDir, 'pipeline.config.json'), 'utf-8')
+      ) as PipelineConfig;
+      assert.equal(mixedPipe.sourcing.allow_open_source, true);
+      assert.equal(mixedPipe.sourcing.allow_paid_packs, false);
+      assert.equal(mixedPipe.sourcing.allow_ai_generation, true);
+      assert.deepEqual(mixedPipe.sourcing.by_modality, {
+        visual: { allow_open_source: false, allow_paid_packs: false, allow_ai_generation: true },
+        audio: { allow_open_source: true, allow_paid_packs: false, allow_ai_generation: false },
+      });
+      assert.equal(mixedPipe.visual.default_tier, '');
+      assert.equal(mixedPipe.audio.default_tier, '');
+      assert.equal(mixedPipe.target_tiers.visual.find((t) => t.value === 'ai-generate-fast')?.enabled, true);
+      assert.equal(mixedPipe.target_tiers.visual.find((t) => t.value === 'tier0-opensource')?.enabled, false);
+      assert.equal(mixedPipe.target_tiers.model.find((t) => t.value === 'ai-3d')?.enabled, true);
+      assert.equal(mixedPipe.target_tiers.model.find((t) => t.value === 'tier0-opensource')?.enabled, false);
+      assert.equal(mixedPipe.target_tiers.audio.find((t) => t.value === 'tier0-opensource')?.enabled, true);
+      assert.equal(mixedPipe.target_tiers.audio.find((t) => t.value === 'ai-sfx')?.enabled, false);
+
+      assert.doesNotMatch(mixed.kickoffPrompt, /Primary Visual Sourcing:/);
+      assert.doesNotMatch(mixed.kickoffPrompt, /Primary Audio Sourcing:/);
+      assert.match(mixed.kickoffPrompt, /Visual Assets \(2D \/ 3D\) — Allowed:.*AI asset generation/);
+      assert.match(mixed.kickoffPrompt, /Visual Assets \(2D \/ 3D\) — Do NOT Use:.*Open-source \/ CC0/);
+      assert.match(mixed.kickoffPrompt, /Audio Assets \(SFX \/ Music\) — Allowed:.*Open-source \/ CC0/);
+      assert.match(mixed.kickoffPrompt, /Audio Assets \(SFX \/ Music\) — Do NOT Use:.*AI asset generation/);
+      assert.match(mixed.kickoffPrompt, /ASSET_PIPELINE\.md/);
+
+      // Round-trip via reconstructed setup prompt
+      fs.unlinkSync(path.join(mixed.project.gameDir, SETUP_PROMPT_REL_PATH));
+      const mixedCtx = loadStudioContextForDir(mixed.project.gameDir);
+      const recon = getProjectSetupPrompt(mixedCtx, { toolRoot: fakeToolRoot });
+      assert.equal(recon.source, 'reconstructed');
+      assert.match(recon.prompt, /Visual Assets \(2D \/ 3D\) — Allowed:.*AI asset generation/);
+      assert.match(recon.prompt, /Audio Assets \(SFX \/ Music\) — Allowed:.*Open-source \/ CC0/);
+      assert.doesNotMatch(recon.prompt, /Primary Visual Sourcing:/);
+
+      // 2. Non-binary visuals (CC0 + AI) with CC0-only audio
+      const nonBinReq = createDefaultProjectRequest(root);
+      nonBinReq.title = 'Blend Visuals';
+      nonBinReq.slug = 'blend-visuals';
+      nonBinReq.engine = 'phaser';
+      nonBinReq.initGit = false;
+      nonBinReq.sourcing = {
+        ...nonBinReq.sourcing,
+        allow_open_source: true,
+        allow_paid_packs: false,
+        allow_ai_generation: true,
+        by_modality: {
+          visual: { allow_open_source: true, allow_paid_packs: false, allow_ai_generation: true },
+          audio: { allow_open_source: true, allow_paid_packs: false, allow_ai_generation: false },
+        },
+      };
+
+      const nonBin = await createNewProject(nonBinReq, {
+        toolRoot: fakeToolRoot,
+        registryPath: regPath,
+      });
+      const nonBinPipe = JSON.parse(
+        fs.readFileSync(path.join(nonBin.project.gameDir, 'pipeline.config.json'), 'utf-8')
+      ) as PipelineConfig;
+      assert.equal(nonBinPipe.target_tiers.visual.find((t) => t.value === 'tier0-opensource')?.enabled, true);
+      assert.equal(nonBinPipe.target_tiers.visual.find((t) => t.value === 'ai-generate-fast')?.enabled, true);
+      assert.equal(nonBinPipe.target_tiers.audio.find((t) => t.value === 'tier0-opensource')?.enabled, true);
+      assert.equal(nonBinPipe.target_tiers.audio.find((t) => t.value === 'ai-sfx')?.enabled, false);
+      assert.match(nonBin.kickoffPrompt, /Visual Assets \(2D \/ 3D\) — Allowed:.*Open-source \/ CC0.*AI asset generation/);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

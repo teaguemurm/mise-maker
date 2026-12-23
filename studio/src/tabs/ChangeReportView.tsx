@@ -89,6 +89,7 @@ export const ChangeReportView: React.FC<ChangeReportViewProps> = ({
   onToast,
 }) => {
   const [running, setRunning] = useState(false);
+  const [togglingMode, setTogglingMode] = useState(false);
   const [settingBaseline, setSettingBaseline] = useState(false);
   const [showProbs, setShowProbs] = useState(false);
   const [showFolded, setShowFolded] = useState(false);
@@ -123,6 +124,38 @@ export const ChangeReportView: React.FC<ChangeReportViewProps> = ({
       setRunning(false);
     }
   };
+
+  const handleToggleAutoMode = async () => {
+    setTogglingMode(true);
+    setLocalError(null);
+    const nextMode = triage.mode === 'auto' ? 'manual' : 'auto';
+    try {
+      const resp = await fetch('/api/decision-triage/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: nextMode }),
+      });
+      if (!resp.ok) throw new Error((await resp.text().catch(() => '')) || `HTTP ${resp.status}`);
+      await onRefreshOverview();
+      onToast(
+        nextMode === 'auto'
+          ? 'Auto-check on (runs when agent finishes)'
+          : 'Auto-check off (Manual mode)'
+      );
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTogglingMode(false);
+    }
+  };
+
+  const runButtonLabel = isBusy
+    ? 'Analyzing…'
+    : !result
+      ? 'Check changes'
+      : triage.stale || triage.autoTriggerPending
+        ? '↻ Check now'
+        : '↻ Re-check';
 
   const handleSetBaseline = async () => {
     setSettingBaseline(true);
@@ -263,6 +296,9 @@ export const ChangeReportView: React.FC<ChangeReportViewProps> = ({
             <span className="badge-neutral mono">
               {triage.baseline.gitAvailable ? 'disk baseline + git hints' : 'disk baseline'}
             </span>
+            {triage.mode === 'auto' && triage.autoTriggerPending && triage.stale && !isBusy && (
+              <span className="badge-neutral">Waiting for edits to settle…</span>
+            )}
           </div>
           <p style={{ margin: '3px 0 0', fontSize: 12, color: 'var(--text-tertiary)' }}>
             Tracks all modified assets, data, and source files since your last clean checkpoint — even without git commits.
@@ -272,13 +308,36 @@ export const ChangeReportView: React.FC<ChangeReportViewProps> = ({
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, flexShrink: 0 }}>
           <button
             type="button"
+            data-testid="change-report-auto-toggle"
+            aria-pressed={triage.mode === 'auto'}
+            disabled={togglingMode}
+            onClick={() => void handleToggleAutoMode()}
+            title={
+              triage.mode === 'auto'
+                ? 'Auto-check runs when an agent finishes editing (click to turn off)'
+                : 'Auto-check is off — click Check changes manually (click to turn on)'
+            }
+            style={{
+              height: 28,
+              padding: '0 10px',
+              fontSize: 12,
+              background: triage.mode === 'auto' ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+              borderColor: triage.mode === 'auto' ? 'var(--accent-border)' : 'var(--border-subtle)',
+              color: triage.mode === 'auto' ? 'var(--accent-text)' : 'var(--text-secondary)',
+              fontWeight: triage.mode === 'auto' ? 600 : 400,
+            }}
+          >
+            {triage.mode === 'auto' ? 'Auto: On' : 'Auto: Off'}
+          </button>
+          <button
+            type="button"
             data-testid="change-report-run-btn"
             className="primary"
             disabled={isBusy || !triage.apiKeyConfigured || triage.baseline.totalChangedFiles === 0}
             onClick={() => void handleRunTriage(true)}
             style={{ height: 28, padding: '0 10px', fontSize: 12 }}
           >
-            {isBusy ? 'Analyzing…' : result ? '↻ Re-run triage' : 'Run triage'}
+            {runButtonLabel}
           </button>
           <button
             type="button"

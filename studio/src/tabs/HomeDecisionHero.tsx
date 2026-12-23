@@ -52,6 +52,7 @@ export const HomeDecisionHero: React.FC<HomeDecisionHeroProps> = ({
   onToast,
 }) => {
   const [running, setRunning] = useState(false);
+  const [togglingMode, setTogglingMode] = useState(false);
   const [settingBaseline, setSettingBaseline] = useState(false);
   const [showProbs, setShowProbs] = useState(false);
   const [promotingUid, setPromotingUid] = useState<string | null>(null);
@@ -112,6 +113,64 @@ export const HomeDecisionHero: React.FC<HomeDecisionHeroProps> = ({
       setRunning(false);
     }
   };
+
+  const handleToggleAutoMode = async () => {
+    setTogglingMode(true);
+    setLocalError(null);
+    const nextMode = triage.mode === 'auto' ? 'manual' : 'auto';
+    try {
+      const resp = await fetch('/api/decision-triage/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: nextMode }),
+      });
+      if (!resp.ok) throw new Error((await resp.text().catch(() => '')) || `HTTP ${resp.status}`);
+      await onRefreshOverview();
+      onToast(
+        nextMode === 'auto'
+          ? 'Auto-check on (runs when agent finishes)'
+          : 'Auto-check off (Manual mode)'
+      );
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTogglingMode(false);
+    }
+  };
+
+  const runButtonLabel = isBusy
+    ? 'Analyzing…'
+    : !result
+      ? 'Check changes'
+      : triage.stale || triage.autoTriggerPending
+        ? '↻ Check now'
+        : '↻ Re-check';
+
+  const autoToggleButton = (compact: boolean) => (
+    <button
+      type="button"
+      data-testid="home-decision-auto-toggle"
+      aria-pressed={triage.mode === 'auto'}
+      disabled={togglingMode}
+      onClick={() => void handleToggleAutoMode()}
+      title={
+        triage.mode === 'auto'
+          ? 'Auto-check runs when an agent finishes editing (click to turn off)'
+          : 'Auto-check is off — click Check changes manually (click to turn on)'
+      }
+      style={{
+        height: compact ? 24 : 26,
+        padding: compact ? '0 8px' : '0 9px',
+        fontSize: 12,
+        background: triage.mode === 'auto' ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+        borderColor: triage.mode === 'auto' ? 'var(--accent-border)' : 'var(--border-subtle)',
+        color: triage.mode === 'auto' ? 'var(--accent-text)' : 'var(--text-secondary)',
+        fontWeight: triage.mode === 'auto' ? 600 : 400,
+      }}
+    >
+      {triage.mode === 'auto' ? 'Auto: On' : 'Auto: Off'}
+    </button>
+  );
 
   const handleSetBaseline = async () => {
     setSettingBaseline(true);
@@ -224,9 +283,24 @@ export const HomeDecisionHero: React.FC<HomeDecisionHeroProps> = ({
           <span className="num" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
             {totalCount} {totalCount === 1 ? 'file' : 'files'} folded · no player-visible impact
           </span>
+          {triage.mode === 'auto' && triage.autoTriggerPending && triage.stale && !isBusy && (
+            <span className="badge-neutral">Waiting for edits to settle…</span>
+          )}
           {triage.stale && <span className="pill pill-edit">Stale</span>}
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, minWidth: 0 }}>
+          {autoToggleButton(true)}
+          {triage.apiKeyConfigured && (
+            <button
+              type="button"
+              data-testid="home-decision-run-btn"
+              disabled={isBusy || triage.baseline.totalChangedFiles === 0}
+              onClick={() => void handleRun()}
+              style={{ height: 24, padding: '0 9px', fontSize: 12 }}
+            >
+              {runButtonLabel}
+            </button>
+          )}
           <button
             type="button"
             data-testid="home-open-change-report-btn"
@@ -288,6 +362,9 @@ export const HomeDecisionHero: React.FC<HomeDecisionHeroProps> = ({
                 {foldedCount > 0 ? ` · ${foldedCount} folded` : ''}
               </span>
             )}
+            {triage.mode === 'auto' && triage.autoTriggerPending && triage.stale && !isBusy && (
+              <span className="badge-neutral">Waiting for edits to settle…</span>
+            )}
             {triage.stale && result && <span className="pill pill-edit">Stale</span>}
           </div>
           {checklistSteps.length === 0 && (
@@ -325,6 +402,7 @@ export const HomeDecisionHero: React.FC<HomeDecisionHeroProps> = ({
               Start in {result.primaryFocus.label} →
             </button>
           )}
+          {autoToggleButton(false)}
           {!triage.apiKeyConfigured ? (
             <button
               type="button"
@@ -342,7 +420,7 @@ export const HomeDecisionHero: React.FC<HomeDecisionHeroProps> = ({
               onClick={() => void handleRun()}
               style={{ height: 26, padding: '0 10px', fontSize: 12 }}
             >
-              {isBusy ? 'Analyzing…' : result ? '↻ Re-run' : 'Run triage'}
+              {runButtonLabel}
             </button>
           )}
           <button

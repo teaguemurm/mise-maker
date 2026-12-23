@@ -33,7 +33,8 @@ import type { LedgerStateCache } from './ledger.ts';
 import type { DecisionBaselineSummary } from '../src/shared/types.ts';
 
 const MAX_CACHED_RESULTS = 10;
-const AUTO_DEBOUNCE_MS = 2500;
+export const AUTO_FINISH_COALESCE_MS = 2500;
+export const AUTO_IDLE_SETTLE_MS = 30_000;
 
 interface DiskDecisionCache {
   version: 1;
@@ -68,6 +69,45 @@ const DISPLAY_CRITERIA: Record<'spotlight' | 'standard' | 'fold_plumbing', strin
 const inflightByGameDir = new Map<string, Promise<DecisionTriageResult>>();
 const autoTimerByGameDir = new Map<string, NodeJS.Timeout>();
 const lastAutoFingerprintByGameDir = new Map<string, string>();
+const lastEditActivityByGameDir = new Map<string, number>();
+
+function canonicalGameDirKey(gameDir: string): string {
+  try {
+    return fs.realpathSync(gameDir);
+  } catch {
+    return path.resolve(gameDir);
+  }
+}
+
+export function recordDecisionEditActivity(gameDir: string, nowMs = Date.now()): void {
+  const key = canonicalGameDirKey(gameDir);
+  lastEditActivityByGameDir.set(key, nowMs);
+  const existing = autoTimerByGameDir.get(key);
+  if (existing) {
+    clearTimeout(existing);
+    autoTimerByGameDir.delete(key);
+  }
+}
+
+export function cancelAutoDecisionTriage(gameDir?: string): void {
+  if (gameDir) {
+    const key = canonicalGameDirKey(gameDir);
+    const existing = autoTimerByGameDir.get(key);
+    if (existing) {
+      clearTimeout(existing);
+      autoTimerByGameDir.delete(key);
+    }
+    return;
+  }
+  for (const timer of autoTimerByGameDir.values()) {
+    clearTimeout(timer);
+  }
+  autoTimerByGameDir.clear();
+}
+
+export function isAutoDecisionTriagePending(gameDir: string): boolean {
+  return autoTimerByGameDir.has(canonicalGameDirKey(gameDir));
+}
 
 export function getDecisionCachePath(gameDir: string): string {
   return path.join(getDecisionCacheDir(), `${projectHash(gameDir)}.cache.json`);
@@ -502,7 +542,7 @@ export async function runDecisionTriage(
     }
   }
 
-  const inflightKey = path.resolve(ctx.gameDir);
+  const inflightKey = canonicalGameDirKey(ctx.gameDir);
   const existing = inflightByGameDir.get(inflightKey);
   if (existing && !inputs.force) {
     return existing;
@@ -570,7 +610,7 @@ export async function getDecisionTriageOverviewState(
       : disk.entries[0] || null;
   const result = exactHit || fallbackLatest;
   const stale = !exactHit && inputs.baselineDelta.totalChangedFiles > 0;
-  const running = inflightByGameDir.has(path.resolve(ctx.gameDir));
+  const running = inflightByGameDir.has(canonicalGameDirKey(ctx.gameDir));
 
   return {
     mode: settings.mode,
@@ -579,6 +619,7 @@ export async function getDecisionTriageOverviewState(
     apiKeyConfigured: Boolean(resolvedKey.apiKey),
     apiKeySource: resolvedKey.source,
     running,
+    autoTriggerPending: isAutoDecisionTriagePending(ctx.gameDir),
     stale,
     currentFingerprint: packet.fingerprint,
     baseline: inputs.baselineDelta,
@@ -587,33 +628,96 @@ export async function getDecisionTriageOverviewState(
   };
 }
 
+export interface AutoTriageResolvedInputs {
+  baselineDelta: DecisionBaselineSummary;
+  recentCommits?: OverviewCommitSummary[];
+  studioDrift?: StudioDriftReport;
+  openItems: DecisionOpenItemRef[];
+  activeTabs: DecisionTabRef[];
+  currentFingerprint: string;
+}
+
+export interface ScheduleAutoTriageOptions {
+  reason: 'agent_finished' | 'idle_settle';
+  currentFingerprint?: string;
+  latestFileMtimeMs?: number;
+  finishCoalesceMs?: number;
+  idleSettleMs?: number;
+  transport?: DecisionTransport;
+  env?: NodeJS.ProcessEnv;
+  onComplete?: () => void;
+}
+
 export function scheduleAutoDecisionTriage(
   ctx: ResolvedStudioContext,
   cache: LedgerStateCache,
-  inputs: {
-    baselineDelta: DecisionBaselineSummary;
-    recentCommits?: OverviewCommitSummary[];
-    studioDrift?: StudioDriftReport;
-    openItems: DecisionOpenItemRef[];
-    activeTabs: DecisionTabRef[];
-    currentFingerprint: string;
-  },
-  onComplete: () => void
-): void {
-  const key = path.resolve(ctx.gameDir);
-  if (inflightByGameDir.has(key)) return;
-  if (lastAutoFingerprintByGameDir.get(key) === inputs.currentFingerprint) return;
+  resolveInputs: () => Promise<AutoTriageResolvedInputs | null>,
+  options: ScheduleAutoTriageOptions
+): boolean {
+  const settings = readStoredDecisionSettings();
+  if (settings.mode !== 'auto') return false;
+
+  const key = canonicalGameDirKey(ctx.gameDir);
+  if (inflightByGameDir.has(key)) return false;
+  if (options.currentFingerprint && lastAutoFingerprintByGameDir.get(key) === options.currentFingerprint) {
+    return false;
+  }
 
   const existingTimer = autoTimerByGameDir.get(key);
-  if (existingTimer) clearTimeout(existingTimer);
-
-  const timer = setTimeout(() => {
+  if (existingTimer) {
+    clearTimeout(existingTimer);
     autoTimerByGameDir.delete(key);
-    lastAutoFingerprintByGameDir.set(key, inputs.currentFingerprint);
-    void runDecisionTriage(ctx, cache, inputs)
-      .then(() => onComplete())
-      .catch(() => onComplete());
-  }, AUTO_DEBOUNCE_MS);
-  timer.unref?.();
-  autoTimerByGameDir.set(key, timer);
+  }
+
+  const finishMs = options.finishCoalesceMs ?? AUTO_FINISH_COALESCE_MS;
+  const settleMs = options.idleSettleMs ?? AUTO_IDLE_SETTLE_MS;
+  const minDelayMs = Math.min(1000, settleMs);
+
+  let delayMs = finishMs;
+  if (options.reason === 'idle_settle') {
+    const lastEdit = Math.max(lastEditActivityByGameDir.get(key) ?? 0, options.latestFileMtimeMs ?? 0);
+    if (lastEdit > 0) {
+      const remaining = settleMs - Math.max(0, Date.now() - lastEdit);
+      delayMs = Math.max(minDelayMs, Math.min(settleMs, remaining));
+    } else {
+      delayMs = settleMs;
+    }
+  }
+
+  const arm = (waitMs: number) => {
+    const timer = setTimeout(() => {
+      autoTimerByGameDir.delete(key);
+      if (readStoredDecisionSettings().mode !== 'auto') return;
+
+      if (options.reason === 'idle_settle') {
+        const lastAct = lastEditActivityByGameDir.get(key) ?? 0;
+        const quietFor = Date.now() - lastAct;
+        if (lastAct > 0 && quietFor < settleMs) {
+          arm(Math.max(minDelayMs, settleMs - quietFor));
+          return;
+        }
+      }
+
+      void resolveInputs()
+        .then((fresh) => {
+          if (!fresh || fresh.baselineDelta.totalChangedFiles === 0) return;
+          if (readStoredDecisionSettings().mode !== 'auto') return;
+          if (lastAutoFingerprintByGameDir.get(key) === fresh.currentFingerprint) return;
+          lastAutoFingerprintByGameDir.set(key, fresh.currentFingerprint);
+          return runDecisionTriage(ctx, cache, {
+            ...fresh,
+            transport: options.transport,
+            env: options.env,
+          })
+            .then(() => options.onComplete?.())
+            .catch(() => options.onComplete?.());
+        })
+        .catch(() => options.onComplete?.());
+    }, waitMs);
+    timer.unref?.();
+    autoTimerByGameDir.set(key, timer);
+  };
+
+  arm(delayMs);
+  return true;
 }

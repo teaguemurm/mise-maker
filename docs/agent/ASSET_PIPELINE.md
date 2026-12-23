@@ -26,6 +26,10 @@ Every game configures its allowed channels, style presets, and review dropdown t
     "allow_open_source": true,
     "allow_paid_packs": false,
     "allow_ai_generation": true,
+    "by_modality": {
+      "visual": { "allow_open_source": false, "allow_paid_packs": false, "allow_ai_generation": true },
+      "audio": { "allow_open_source": true, "allow_paid_packs": false, "allow_ai_generation": false }
+    },
     "auto_generate_credits": true
   },
   "visual": {

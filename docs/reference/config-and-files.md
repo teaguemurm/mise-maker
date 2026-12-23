@@ -36,7 +36,7 @@ Defined by `StudioConfig` in [`studio/src/shared/types.ts`](../../studio/src/sha
 
 Defined by `PipelineConfig` in [`studio/src/shared/types.ts`](../../studio/src/shared/types.ts). Governs asset sourcing compliance, local library reuse, visual/audio finishing presets, and review target tiers. Read by coding agents via MCP `pipeline_get_rules`.
 
-- **`sourcing`:** `allow_local_library`, `local_library_path`, `allow_open_source`, `allow_paid_packs`, `allow_ai_generation`, `auto_generate_credits`, `preferred_licenses[]`.
+- **`sourcing`:** `allow_local_library`, `local_library_path`, `allow_open_source`, `allow_paid_packs`, `allow_ai_generation`, optional `by_modality` (`{ visual?, audio? }` with `{ allow_open_source, allow_paid_packs, allow_ai_generation }` when visual and audio policies differ, while top-level booleans remain their logical OR), `auto_generate_credits`, `preferred_licenses[]`.
 - **`visual`:** `default_tier`, `local_model`, `gen_size`, `steps`, `quantize`, `style_prefix`, `style_suffix`, `palette`, `loras[]`, `pixelize` (`size`, `colors`, `dither`, `alpha_threshold`, `auto_cutout_bg`), `sprite_packer` (`cell_w`, `cell_h`, `cols`, `foot_margin`, `target_height`, `align`).
 - **`audio`:** `default_tier`, `candidates`, `foley_suffix`, `presets`.
 - **`target_tiers`:** Custom review tiers per modality (`visual[]`, `audio[]`, `model[]`).

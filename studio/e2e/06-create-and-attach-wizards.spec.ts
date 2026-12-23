@@ -75,8 +75,39 @@ test.describe('Create New Game & Attach Existing Project Wizards', () => {
       await page.getByRole('button', { name: 'Edit folder' }).click();
       await page.getByLabel('Parent Directory').fill(newParentDir);
 
-      // Step 1 -> Step 2 -> Step 3 -> Create
+      // Step 1 -> Step 2 (per-modality sourcing without premature priority dropdowns) -> Step 3 -> Create
       await page.getByRole('button', { name: 'Next', exact: true }).click();
+      await expect(page.getByText('Default Visual Sourcing Priority')).toHaveCount(0);
+      await expect(page.getByText('Default Audio Sourcing Priority')).toHaveCount(0);
+
+      const visOpenBtn = page.getByTestId('sourcing-visual-allow_open_source');
+      const audOpenBtn = page.getByTestId('sourcing-audio-allow_open_source');
+      const visAiBtn = page.getByTestId('sourcing-visual-allow_ai_generation');
+      const audAiBtn = page.getByTestId('sourcing-audio-allow_ai_generation');
+
+      // Defaults: CC0 on for both, AI off for both
+      await expect(visOpenBtn).toHaveAttribute('aria-pressed', 'true');
+      await expect(audOpenBtn).toHaveAttribute('aria-pressed', 'true');
+      await expect(visAiBtn).toHaveAttribute('aria-pressed', 'false');
+      await expect(audAiBtn).toHaveAttribute('aria-pressed', 'false');
+
+      // Non-binary: turn AI on for visuals while keeping CC0 on for visuals
+      await visAiBtn.click();
+      await expect(visOpenBtn).toHaveAttribute('aria-pressed', 'true');
+      await expect(visAiBtn).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByTestId('sourcing-summary')).toContainText(
+        'Visuals: Open-Source / CC0 + AI Generation · Audio: Open-Source / CC0'
+      );
+
+      // Turn CC0 off for visuals -> AI Visuals + CC0 Audio
+      await visOpenBtn.click();
+      await expect(visOpenBtn).toHaveAttribute('aria-pressed', 'false');
+      await expect(audOpenBtn).toHaveAttribute('aria-pressed', 'true');
+      await expect(audAiBtn).toHaveAttribute('aria-pressed', 'false');
+      await expect(page.getByTestId('sourcing-summary')).toContainText(
+        'Visuals: AI Generation · Audio: Open-Source / CC0'
+      );
+
       await page.getByRole('button', { name: 'Next', exact: true }).click();
       await page.getByRole('button', { name: 'Create Project & Generate Prompt' }).click();
 
@@ -84,17 +115,50 @@ test.describe('Create New Game & Attach Existing Project Wizards', () => {
       await expect(page.getByTestId('new-game-handoff-mcp-panel')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Copy Kickoff Prompt' })).toBeVisible();
 
-      // Verify scaffolded files on disk include MCP + tabMeta.mcp rules
+      // Verify scaffolded files on disk include MCP + tabMeta.mcp rules and mixed pipeline.config.json
       const createdDir = path.join(newParentDir, 'nebula-drift');
       expect(fs.existsSync(path.join(createdDir, 'studio.config.json'))).toBe(true);
       const agentsMd = fs.readFileSync(path.join(createdDir, 'AGENTS.md'), 'utf-8');
       expect(agentsMd).toContain('http://127.0.0.1:4174/mcp');
       expect(agentsMd).toContain('tabMeta.mcp');
+      const pipelineCfg = JSON.parse(
+        fs.readFileSync(path.join(createdDir, 'pipeline.config.json'), 'utf-8')
+      );
+      expect(pipelineCfg.sourcing.allow_open_source).toBe(true);
+      expect(pipelineCfg.sourcing.allow_ai_generation).toBe(true);
+      expect(pipelineCfg.sourcing.by_modality).toEqual({
+        visual: { allow_open_source: false, allow_paid_packs: false, allow_ai_generation: true },
+        audio: { allow_open_source: true, allow_paid_packs: false, allow_ai_generation: false },
+      });
+      expect(pipelineCfg.visual.default_tier).toBe('');
+      expect(pipelineCfg.audio.default_tier).toBe('');
+      expect(
+        pipelineCfg.target_tiers.visual.find((t: { value: string }) => t.value === 'ai-generate-fast').enabled
+      ).toBe(true);
+      expect(
+        pipelineCfg.target_tiers.visual.find((t: { value: string }) => t.value === 'tier0-opensource').enabled
+      ).toBe(false);
+      expect(
+        pipelineCfg.target_tiers.audio.find((t: { value: string }) => t.value === 'tier0-opensource').enabled
+      ).toBe(true);
+      expect(
+        pipelineCfg.target_tiers.audio.find((t: { value: string }) => t.value === 'ai-sfx').enabled
+      ).toBe(false);
 
       // Project creation auto-switches Studio & MCP to the new game
       await expect(page.getByRole('button', { name: /Active in Studio/i })).toBeVisible({ timeout: 10_000 });
       await page.getByRole('button', { name: /Open Nebula Drift|Done/i }).click();
       await expect(page.getByTestId('rail-tab-assets')).toBeVisible();
+      // Verify Settings -> Assets & Sourcing reflects the mixed toggles cleanly
+      await page.getByTestId('rail-tab-pipeline').click();
+      await page.getByRole('button', { name: 'Assets & Sourcing' }).click();
+      await expect(page.getByTestId('settings-sourcing-visual-allow_ai_generation')).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByTestId('settings-sourcing-visual-allow_open_source')).toHaveAttribute('aria-pressed', 'false');
+      await expect(page.getByTestId('settings-sourcing-audio-allow_open_source')).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByTestId('settings-sourcing-audio-allow_ai_generation')).toHaveAttribute('aria-pressed', 'false');
+      await expect(page.getByTestId('settings-sourcing-summary')).toContainText(
+        'Visuals: AI Generation · Audio: Open-Source / CC0'
+      );
       // Verify Tuning tab renders empty state cleanly with zero React hooks crash
       await page.getByTestId('rail-tab-tuning').click();
       await expect(page.getByText(/No data files found under/i)).toBeVisible();

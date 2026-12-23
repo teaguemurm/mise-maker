@@ -14,10 +14,16 @@ import {
   copyPromptText,
   type AssetPipelineRecipeId,
 } from '../shared/labSetupPrompts.ts';
-import { slugifyProjectName } from '../shared/projectPresets.ts';
+import {
+  formatModalitySourcesSummary,
+  resolveModalitySourcing,
+  slugifyProjectName,
+  updateModalitySourcing,
+} from '../shared/projectPresets.ts';
 import type {
   ProjectInfoPayload,
   ProjectSetupPromptPayload,
+  SourcingChannelKey,
   SystemCapabilities,
   TierOptionConfig,
 } from '../shared/types.ts';
@@ -1070,40 +1076,172 @@ export const PipelineTab: React.FC<StudioTabContext> = ({
             )}
           </div>
 
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-              gap: 10,
-              padding: 14,
-              background: 'var(--bg-panel)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-md)',
-            }}
-          >
-            {(
-              [
-                ['allow_open_source', 'Allow Open-Source / CC0 Packs'],
-                ['allow_paid_packs', 'Allow Purchased / Store Packs'],
-                ['allow_ai_generation', 'Enable AI Generation Pipeline (Opt-in)'],
-                ['auto_generate_credits', 'Auto-Generate assets/CREDITS.md'],
-              ] as const
-            ).map(([field, label]) => (
-              <label key={field} style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 12.5 }}>
-                <input
-                  type="checkbox"
-                  checked={cfg.sourcing[field]}
-                  onChange={(e) =>
-                    pipelineApi.setConfig((d) => ({
-                      ...d,
-                      sourcing: { ...d.sourcing, [field]: e.target.checked },
-                    }))
-                  }
-                />
-                <span>{label}</span>
-              </label>
-            ))}
-          </div>
+          {(() => {
+            const visualPolicy = resolveModalitySourcing(cfg.sourcing, 'visual');
+            const audioPolicy = resolveModalitySourcing(cfg.sourcing, 'audio');
+            const channelKindMap: Record<SourcingChannelKey, TierOptionConfig['kind']> = {
+              allow_open_source: 'source_open',
+              allow_paid_packs: 'source_paid',
+              allow_ai_generation: 'ai_gen',
+            };
+            const toggleSettingsChannel = (
+              modality: 'visual' | 'audio',
+              channel: SourcingChannelKey
+            ) => {
+              const current = modality === 'visual' ? visualPolicy : audioPolicy;
+              const nextEnabled = !current[channel];
+              const targetKind = channelKindMap[channel];
+              pipelineApi.setConfig((d) => {
+                const nextSourcing = updateModalitySourcing(d.sourcing, modality, channel, nextEnabled);
+                const syncList = (tiers: TierOptionConfig[]) =>
+                  tiers.map((tier) => (tier.kind === targetKind ? { ...tier, enabled: nextEnabled } : tier));
+                return {
+                  ...d,
+                  sourcing: nextSourcing,
+                  target_tiers:
+                    modality === 'visual'
+                      ? {
+                          ...d.target_tiers,
+                          visual: syncList(d.target_tiers.visual || []),
+                          model: syncList(d.target_tiers.model || []),
+                        }
+                      : {
+                          ...d.target_tiers,
+                          audio: syncList(d.target_tiers.audio || []),
+                        },
+                };
+              });
+            };
+
+            return (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                  padding: 14,
+                  background: 'var(--bg-panel)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: 'var(--radius-md)',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                    gap: 10,
+                  }}
+                >
+                  {(
+                    [
+                      ['allow_open_source', 'Open-Source / CC0 Packs'],
+                      ['allow_paid_packs', 'Purchased / Store Packs'],
+                      ['allow_ai_generation', 'AI Generation Pipeline (Opt-in)'],
+                    ] as const
+                  ).map(([field, label]) => {
+                    const visOn = visualPolicy[field];
+                    const audOn = audioPolicy[field];
+                    const anyOn = visOn || audOn;
+                    return (
+                      <div
+                        key={field}
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 8,
+                          padding: '10px 11px',
+                          borderRadius: 'var(--radius-sm)',
+                          background: 'var(--bg-elevated)',
+                          border: `1px solid ${anyOn ? 'var(--accent-border)' : 'var(--border-subtle)'}`,
+                        }}
+                      >
+                        <strong
+                          style={{
+                            fontSize: 12,
+                            color: anyOn ? 'var(--accent-text)' : 'var(--text-primary)',
+                          }}
+                        >
+                          {label}
+                        </strong>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                          <button
+                            type="button"
+                            data-testid={`settings-sourcing-visual-${field}`}
+                            aria-pressed={visOn}
+                            aria-label={`${label} — Visuals`}
+                            onClick={() => toggleSettingsChannel('visual', field)}
+                            style={{
+                              justifyContent: 'center',
+                              fontSize: 11,
+                              padding: '5px 8px',
+                              borderRadius: 'var(--radius-sm)',
+                              background: visOn ? 'var(--accent-soft)' : 'var(--bg-panel)',
+                              borderColor: visOn ? 'var(--accent-border)' : 'var(--border-subtle)',
+                              color: visOn ? 'var(--accent-text)' : 'var(--text-muted)',
+                              fontWeight: visOn ? 600 : 400,
+                            }}
+                          >
+                            {visOn ? '✓ Visuals' : 'Visuals'}
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`settings-sourcing-audio-${field}`}
+                            aria-pressed={audOn}
+                            aria-label={`${label} — Audio`}
+                            onClick={() => toggleSettingsChannel('audio', field)}
+                            style={{
+                              justifyContent: 'center',
+                              fontSize: 11,
+                              padding: '5px 8px',
+                              borderRadius: 'var(--radius-sm)',
+                              background: audOn ? 'var(--accent-soft)' : 'var(--bg-panel)',
+                              borderColor: audOn ? 'var(--accent-border)' : 'var(--border-subtle)',
+                              color: audOn ? 'var(--accent-text)' : 'var(--text-muted)',
+                              fontWeight: audOn ? 600 : 400,
+                            }}
+                          >
+                            {audOn ? '✓ Audio' : 'Audio'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    flexWrap: 'wrap',
+                    paddingTop: 2,
+                  }}
+                >
+                  <div data-testid="settings-sourcing-summary" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                    <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Visuals:</span>{' '}
+                    {formatModalitySourcesSummary(visualPolicy)}
+                    {' · '}
+                    <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Audio:</span>{' '}
+                    {formatModalitySourcesSummary(audioPolicy)}
+                  </div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 12 }}>
+                    <input
+                      type="checkbox"
+                      checked={cfg.sourcing.auto_generate_credits}
+                      onChange={(e) =>
+                        pipelineApi.setConfig((d) => ({
+                          ...d,
+                          sourcing: { ...d.sourcing, auto_generate_credits: e.target.checked },
+                        }))
+                      }
+                    />
+                    <span>Auto-Generate assets/CREDITS.md</span>
+                  </label>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Bring-Your-Own Asset Pipeline Setup Kit */}
           <div

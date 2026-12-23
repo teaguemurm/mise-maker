@@ -171,6 +171,17 @@ export const DecisionSettingsCard: React.FC = () => {
         </div>
       </div>
 
+      <p
+        data-testid="decision-mode-hint"
+        style={{ margin: '-4px 0 0', fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.4 }}
+      >
+        {settings.mode === 'off'
+          ? 'Off — Change Report is hidden and the decision model is never called.'
+          : settings.mode === 'manual'
+            ? 'Manual (Recommended) — Auto-check is off. Click Check changes on Home or Change Report whenever you want to run the decision model.'
+            : 'Auto (On finish) — Runs automatically when an agent marks items addressed, runs verify, commits, or after edits stay quiet for 30s (never mid-edit).'}
+      </p>
+
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
           <span style={{ fontWeight: 500, color: 'var(--text-secondary)' }}>Model</span>

@@ -10,7 +10,9 @@ import {
   createDefaultProjectRequest,
   ENGINE_PRESETS,
   getDefaultTabsForEngine,
+  modalityPoliciesEqual,
   resolveGenreSlug,
+  resolveModalitySourcing,
   slugifyProjectName,
 } from '../src/shared/projectPresets.ts';
 import type {
@@ -20,6 +22,7 @@ import type {
   ImportedGddSummary,
   ImportedStarterAssetsSummary,
   InspectProjectResponse,
+  ModalitySourcingPolicy,
   NewGameEngine,
   PipelineConfig,
   ProjectQueueSummary,
@@ -1567,24 +1570,38 @@ function buildPipelineConfigFromRequest(req: CreateProjectRequest): PipelineConf
       (req.assetZipUploads && req.assetZipUploads.length > 0)
   );
   const strictOnly = Boolean(hasSeedAssets && req.strictProvidedAssetsOnly);
+  const zeroPolicy: ModalitySourcingPolicy = {
+    allow_open_source: false,
+    allow_paid_packs: false,
+    allow_ai_generation: false,
+  };
+  const visualPolicy = strictOnly ? zeroPolicy : resolveModalitySourcing(req.sourcing, 'visual');
+  const audioPolicy = strictOnly ? zeroPolicy : resolveModalitySourcing(req.sourcing, 'audio');
+
   // Starter asset folders/.zips provided during creation are copied into the game folder — never stored as a live external link
   cfg.sourcing.local_library_path = '';
   cfg.sourcing.allow_local_library = false;
-  cfg.sourcing.allow_open_source = strictOnly ? false : Boolean(req.sourcing.allow_open_source);
-  cfg.sourcing.allow_paid_packs = strictOnly ? false : Boolean(req.sourcing.allow_paid_packs);
-  cfg.sourcing.allow_ai_generation = strictOnly ? false : Boolean(req.sourcing.allow_ai_generation);
+  cfg.sourcing.allow_open_source = visualPolicy.allow_open_source || audioPolicy.allow_open_source;
+  cfg.sourcing.allow_paid_packs = visualPolicy.allow_paid_packs || audioPolicy.allow_paid_packs;
+  cfg.sourcing.allow_ai_generation = visualPolicy.allow_ai_generation || audioPolicy.allow_ai_generation;
+  if (!strictOnly && !modalityPoliciesEqual(visualPolicy, audioPolicy)) {
+    cfg.sourcing.by_modality = { visual: visualPolicy, audio: audioPolicy };
+  } else {
+    delete cfg.sourcing.by_modality;
+  }
 
-  const fallbackTier = cfg.sourcing.allow_open_source ? 'tier0-opensource' : '';
+  const explicitVisualTier = (req.defaultVisualTier || '').trim();
+  const explicitAudioTier = (req.defaultAudioTier || '').trim();
   cfg.visual.default_tier = strictOnly
     ? ''
-    : req.defaultVisualTier && req.defaultVisualTier !== 'tier0-local-library'
-      ? req.defaultVisualTier
-      : fallbackTier;
+    : explicitVisualTier && explicitVisualTier !== 'tier0-local-library'
+      ? explicitVisualTier
+      : '';
   cfg.audio.default_tier = strictOnly
     ? ''
-    : req.defaultAudioTier && req.defaultAudioTier !== 'tier0-local-library'
-      ? req.defaultAudioTier
-      : fallbackTier;
+    : explicitAudioTier && explicitAudioTier !== 'tier0-local-library'
+      ? explicitAudioTier
+      : '';
 
   if (req.visualStyle === 'pixel-art') {
     cfg.visual.style_prefix = 'crisp pixel art, clean silhouette, flat albedo';
@@ -1604,17 +1621,20 @@ function buildPipelineConfigFromRequest(req: CreateProjectRequest): PipelineConf
     cfg.visual.style_prefix = 'minimalist geometric game art, high contrast, clean shapes';
   }
 
-  // Sync target_tiers.*.enabled with sourcing toggles so pipeline.config.json matches the wizard 1:1
+  // Sync target_tiers.*.enabled with per-modality sourcing toggles so pipeline.config.json matches the wizard 1:1
   const usesPixelSheets = req.visualStyle === 'pixel-art';
-  const syncTierEnabled = <T extends { enabled: boolean; kind?: string }>(tier: T): T => {
+  const syncTierEnabled = <T extends { enabled: boolean; kind?: string }>(
+    tier: T,
+    policy: ModalitySourcingPolicy
+  ): T => {
     if (tier.kind === 'source_local') return { ...tier, enabled: Boolean(cfg.sourcing.allow_local_library) };
-    if (tier.kind === 'source_open') return { ...tier, enabled: Boolean(cfg.sourcing.allow_open_source) };
-    if (tier.kind === 'source_paid') return { ...tier, enabled: Boolean(cfg.sourcing.allow_paid_packs) };
-    if (tier.kind === 'ai_gen') return { ...tier, enabled: Boolean(cfg.sourcing.allow_ai_generation) };
+    if (tier.kind === 'source_open') return { ...tier, enabled: Boolean(policy.allow_open_source) };
+    if (tier.kind === 'source_paid') return { ...tier, enabled: Boolean(policy.allow_paid_packs) };
+    if (tier.kind === 'ai_gen') return { ...tier, enabled: Boolean(policy.allow_ai_generation) };
     return tier;
   };
   cfg.target_tiers.visual = cfg.target_tiers.visual.map((tier) => {
-    const synced = syncTierEnabled(tier);
+    const synced = syncTierEnabled(tier, visualPolicy);
     if (synced.value === 'pack-spritesheet' && !req.tabs.includes('sprites')) {
       return { ...synced, enabled: false };
     }
@@ -1623,8 +1643,8 @@ function buildPipelineConfigFromRequest(req: CreateProjectRequest): PipelineConf
     }
     return synced;
   });
-  cfg.target_tiers.audio = cfg.target_tiers.audio.map(syncTierEnabled);
-  cfg.target_tiers.model = cfg.target_tiers.model.map(syncTierEnabled);
+  cfg.target_tiers.audio = cfg.target_tiers.audio.map((tier) => syncTierEnabled(tier, audioPolicy));
+  cfg.target_tiers.model = cfg.target_tiers.model.map((tier) => syncTierEnabled(tier, visualPolicy));
 
   return cfg;
 }
@@ -2576,13 +2596,14 @@ export function getProjectSetupPrompt(
       allow_open_source: Boolean(pipelineCfg.sourcing.allow_open_source),
       allow_paid_packs: Boolean(pipelineCfg.sourcing.allow_paid_packs),
       allow_ai_generation: Boolean(pipelineCfg.sourcing.allow_ai_generation),
+      ...(pipelineCfg.sourcing.by_modality ? { by_modality: pipelineCfg.sourcing.by_modality } : {}),
     };
   }
-  if (pipelineCfg?.visual?.default_tier) {
-    req.defaultVisualTier = pipelineCfg.visual.default_tier;
+  if (pipelineCfg?.visual?.default_tier?.trim()) {
+    req.defaultVisualTier = pipelineCfg.visual.default_tier.trim();
   }
-  if (pipelineCfg?.audio?.default_tier) {
-    req.defaultAudioTier = pipelineCfg.audio.default_tier;
+  if (pipelineCfg?.audio?.default_tier?.trim()) {
+    req.defaultAudioTier = pipelineCfg.audio.default_tier.trim();
   }
 
   let importedAssets: ImportedStarterAssetsSummary | null = null;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { resolveModalitySourcing } from '../shared/projectPresets.ts';
 import type {
   AssetModality,
   PipelineApiPayload,
@@ -130,12 +131,13 @@ export function usePipelineConfig(): PipelineConfigApi {
       if (!config) return base;
       const list: TierOptionConfig[] = config.target_tiers?.[modality] || [];
       const src = config.sourcing;
+      const modPolicy = resolveModalitySourcing(src, modality);
       const filtered = list.filter((t) => {
         if (!t.enabled) return false;
         if (t.kind === 'source_local' && !src.allow_local_library) return false;
-        if (t.kind === 'source_open' && !src.allow_open_source) return false;
-        if (t.kind === 'source_paid' && !src.allow_paid_packs) return false;
-        if (t.kind === 'ai_gen' && !src.allow_ai_generation) return false;
+        if (t.kind === 'source_open' && !modPolicy.allow_open_source) return false;
+        if (t.kind === 'source_paid' && !modPolicy.allow_paid_packs) return false;
+        if (t.kind === 'ai_gen' && !modPolicy.allow_ai_generation) return false;
         return true;
       });
       return [...base, ...filtered.map((t) => ({ value: t.value, label: t.label }))];

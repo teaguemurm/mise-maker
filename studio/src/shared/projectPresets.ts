@@ -1,13 +1,16 @@
 import type {
+  AssetSourcingByModality,
   AttachProjectRequest,
   CreateProjectRequest,
   ImportedGddSummary,
   ImportedStarterAssetsSummary,
   InspectProjectResponse,
+  ModalitySourcingPolicy,
   NewGameAudioScope,
   NewGameEngine,
   NewGameMilestone,
   NewGameVisualStyle,
+  SourcingChannelKey,
 } from './types.ts';
 
 export interface GenrePreset {
@@ -327,6 +330,97 @@ export function slugifyProjectName(title: string): string {
   return cleaned || 'new-game';
 }
 
+export const SOURCING_CHANNEL_KEYS: SourcingChannelKey[] = [
+  'allow_open_source',
+  'allow_paid_packs',
+  'allow_ai_generation',
+];
+
+const SOURCING_SHORT_LABELS: Record<SourcingChannelKey, string> = {
+  allow_open_source: 'Open-Source / CC0',
+  allow_paid_packs: 'Paid Packs',
+  allow_ai_generation: 'AI Generation',
+};
+
+const SOURCING_PROMPT_LABELS: Record<SourcingChannelKey, string> = {
+  allow_open_source: 'Open-source / CC0 asset packs (Kenney, OpenGameArt, Freesound, Poly Pizza, etc.)',
+  allow_paid_packs: 'Paid packs (itch.io / asset stores — scout & link for approval)',
+  allow_ai_generation: 'AI asset generation (bring-your-own local or API pipeline)',
+};
+
+export interface SourcingLike {
+  allow_open_source: boolean;
+  allow_paid_packs: boolean;
+  allow_ai_generation: boolean;
+  by_modality?: AssetSourcingByModality;
+}
+
+export function resolveModalitySourcing(
+  sourcing: SourcingLike,
+  modality: 'visual' | 'audio' | 'model'
+): ModalitySourcingPolicy {
+  const override = modality === 'audio' ? sourcing.by_modality?.audio : sourcing.by_modality?.visual;
+  if (override) {
+    return {
+      allow_open_source: Boolean(override.allow_open_source),
+      allow_paid_packs: Boolean(override.allow_paid_packs),
+      allow_ai_generation: Boolean(override.allow_ai_generation),
+    };
+  }
+  return {
+    allow_open_source: Boolean(sourcing.allow_open_source),
+    allow_paid_packs: Boolean(sourcing.allow_paid_packs),
+    allow_ai_generation: Boolean(sourcing.allow_ai_generation),
+  };
+}
+
+export function modalityPoliciesEqual(
+  a: ModalitySourcingPolicy,
+  b: ModalitySourcingPolicy
+): boolean {
+  return (
+    Boolean(a.allow_open_source) === Boolean(b.allow_open_source) &&
+    Boolean(a.allow_paid_packs) === Boolean(b.allow_paid_packs) &&
+    Boolean(a.allow_ai_generation) === Boolean(b.allow_ai_generation)
+  );
+}
+
+export function updateModalitySourcing<T extends SourcingLike>(
+  sourcing: T,
+  modality: 'visual' | 'audio',
+  channel: SourcingChannelKey,
+  enabled: boolean
+): T {
+  const visual = resolveModalitySourcing(sourcing, 'visual');
+  const audio = resolveModalitySourcing(sourcing, 'audio');
+  if (modality === 'visual') {
+    visual[channel] = enabled;
+  } else {
+    audio[channel] = enabled;
+  }
+
+  const next: T = {
+    ...sourcing,
+    allow_open_source: visual.allow_open_source || audio.allow_open_source,
+    allow_paid_packs: visual.allow_paid_packs || audio.allow_paid_packs,
+    allow_ai_generation: visual.allow_ai_generation || audio.allow_ai_generation,
+  };
+
+  if (modalityPoliciesEqual(visual, audio)) {
+    delete next.by_modality;
+  } else {
+    next.by_modality = { visual, audio };
+  }
+  return next;
+}
+
+export function formatModalitySourcesSummary(policy: ModalitySourcingPolicy): string {
+  const labels = SOURCING_CHANNEL_KEYS.filter((k) => Boolean(policy[k])).map(
+    (k) => SOURCING_SHORT_LABELS[k]
+  );
+  return labels.length > 0 ? labels.join(' + ') : 'Procedural / code-drawn only';
+}
+
 export function createDefaultProjectRequest(
   defaultParentDir = '',
   _defaultLocalLibraryPath = ''
@@ -354,8 +448,8 @@ export function createDefaultProjectRequest(
       allow_paid_packs: false,
       allow_ai_generation: false,
     },
-    defaultVisualTier: 'tier0-opensource',
-    defaultAudioTier: 'tier0-opensource',
+    defaultVisualTier: '',
+    defaultAudioTier: '',
     visualStyle: 'stylized-2d',
     customVisualStyle: '',
     audioScope: 'sfx-only',
@@ -451,19 +545,35 @@ export function buildKickoffPrompt(
       ? `**Custom Milestone** — ${req.customMilestone.trim()}`
       : `**${milestone?.label || req.milestone}** — ${milestone?.summary || ''}`;
 
+  const zeroPolicy: ModalitySourcingPolicy = {
+    allow_open_source: false,
+    allow_paid_packs: false,
+    allow_ai_generation: false,
+  };
+  const visualPolicy = strictProvidedOnly ? zeroPolicy : resolveModalitySourcing(req.sourcing, 'visual');
+  const audioPolicy = strictProvidedOnly ? zeroPolicy : resolveModalitySourcing(req.sourcing, 'audio');
+  const policiesMatch = modalityPoliciesEqual(visualPolicy, audioPolicy);
+
   const enabledSources: string[] = [];
   const disabledSources: string[] = [];
-  const sourceChecks: Array<[boolean, string]> = [
-    ...(hasImportedAssets
-      ? [[true, `Starter assets copied into \`${assetsDirLabel}/\` (use these first)`] as [boolean, string]]
-      : []),
-    [!strictProvidedOnly && req.sourcing.allow_open_source, 'Open-source / CC0 asset packs (Kenney, OpenGameArt, Freesound, Poly Pizza, etc.)'],
-    [!strictProvidedOnly && req.sourcing.allow_paid_packs, 'Paid packs (itch.io / asset stores — scout & link for approval)'],
-    [!strictProvidedOnly && req.sourcing.allow_ai_generation, 'AI asset generation (bring-your-own local or API pipeline)'],
-  ];
-  for (const [on, desc] of sourceChecks) {
-    (on ? enabledSources : disabledSources).push(desc);
+  if (hasImportedAssets) {
+    enabledSources.push(`Starter assets copied into \`${assetsDirLabel}/\` (use these first)`);
   }
+  for (const key of SOURCING_CHANNEL_KEYS) {
+    (visualPolicy[key] ? enabledSources : disabledSources).push(SOURCING_PROMPT_LABELS[key]);
+  }
+  const visualAllowed = SOURCING_CHANNEL_KEYS.filter((k) => visualPolicy[k]).map(
+    (k) => SOURCING_PROMPT_LABELS[k]
+  );
+  const visualDisabled = SOURCING_CHANNEL_KEYS.filter((k) => !visualPolicy[k]).map(
+    (k) => SOURCING_PROMPT_LABELS[k]
+  );
+  const audioAllowed = SOURCING_CHANNEL_KEYS.filter((k) => audioPolicy[k]).map(
+    (k) => SOURCING_PROMPT_LABELS[k]
+  );
+  const audioDisabled = SOURCING_CHANNEL_KEYS.filter((k) => !audioPolicy[k]).map(
+    (k) => SOURCING_PROMPT_LABELS[k]
+  );
 
   const effectiveTabs = req.tabs?.length ? req.tabs : getDefaultTabsForEngine(req.engine);
   const allSchemaLabs = ['balance', 'simulations', 'narrative', 'sprites', 'combat'];
@@ -557,25 +667,52 @@ export function buildKickoffPrompt(
     );
   }
 
+  const explicitVisualTier = (req.defaultVisualTier || '').trim();
+  const explicitAudioTier = (req.defaultAudioTier || '').trim();
+
   lines.push(
     '',
     '## Asset Sourcing & Art Direction',
     `- **Visual Style:** ${visualStyleDisplay}`,
     ...(!hasImportedAssets
       ? [
-          `- **Primary Visual Sourcing:** ${tierLabel(VISUAL_DEFAULT_TIERS, req.defaultVisualTier)}`,
-          `- **Primary Audio Sourcing:** ${tierLabel(AUDIO_DEFAULT_TIERS, req.defaultAudioTier)}`,
+          ...(explicitVisualTier
+            ? [`- **Primary Visual Sourcing:** ${tierLabel(VISUAL_DEFAULT_TIERS, explicitVisualTier)}`]
+            : []),
+          ...(explicitAudioTier
+            ? [`- **Primary Audio Sourcing:** ${tierLabel(AUDIO_DEFAULT_TIERS, explicitAudioTier)}`]
+            : []),
           `- **Audio Scope:** ${audioScopeDisplay}`,
         ]
       : []),
-    `- **Allowed Sources:** ${enabledSources.length ? enabledSources.join('; ') : 'Provided starter assets / procedural only'}`,
   );
 
-  if (disabledSources.length > 0) {
-    lines.push(`- **Do NOT Use:** ${disabledSources.join('; ')}`);
+  if (policiesMatch) {
+    lines.push(
+      `- **Allowed Sources:** ${enabledSources.length ? enabledSources.join('; ') : 'Provided starter assets / procedural only'}`
+    );
+    if (disabledSources.length > 0) {
+      lines.push(`- **Do NOT Use:** ${disabledSources.join('; ')}`);
+    }
+  } else {
+    if (hasImportedAssets) {
+      lines.push(`- **Starter Assets:** Copied into \`${assetsDirLabel}/\` (use these first)`);
+    }
+    lines.push(
+      `- **Visual Assets (2D / 3D) — Allowed:** ${visualAllowed.length ? visualAllowed.join('; ') : 'Procedural / code-drawn only'}`
+    );
+    if (visualDisabled.length > 0) {
+      lines.push(`- **Visual Assets (2D / 3D) — Do NOT Use:** ${visualDisabled.join('; ')}`);
+    }
+    lines.push(
+      `- **Audio Assets (SFX / Music) — Allowed:** ${audioAllowed.length ? audioAllowed.join('; ') : 'Procedural / synthesized only'}`
+    );
+    if (audioDisabled.length > 0) {
+      lines.push(`- **Audio Assets (SFX / Music) — Do NOT Use:** ${audioDisabled.join('; ')}`);
+    }
   }
 
-  if (!strictProvidedOnly && req.sourcing.allow_ai_generation) {
+  if (!strictProvidedOnly && (visualPolicy.allow_ai_generation || audioPolicy.allow_ai_generation)) {
     lines.push(
       `- **Bring-Your-Own Asset Pipeline Guide:** Read \`${paths.toolRoot}/docs/agent/ASSET_PIPELINE.md\` if you need to wire local or cloud API generators into \`scripts/\` and \`pipeline.config.json\`.`
     );

@@ -4,16 +4,17 @@ import { McpConnectPanel } from './McpConnectPanel.tsx';
 import { ModalShell } from './ModalShell.tsx';
 import { copyToClipboard } from '../shared/clipboard.ts';
 import {
-  AUDIO_DEFAULT_TIERS,
   AUDIO_SCOPE_OPTIONS,
   CORE_DEFAULT_TABS,
   createDefaultProjectRequest,
   ENGINE_PRESETS,
   FLAGSHIP_ENGINE_IDS,
+  formatModalitySourcesSummary,
   getDefaultTabsForEngine,
   MILESTONE_OPTIONS,
+  resolveModalitySourcing,
   slugifyProjectName,
-  VISUAL_DEFAULT_TIERS,
+  updateModalitySourcing,
   VISUAL_STYLE_PRESETS,
 } from '../shared/projectPresets.ts';
 import type {
@@ -22,6 +23,7 @@ import type {
   NewGameEngine,
   ReferenceFileAttachment,
   ReferenceLinkItem,
+  SourcingChannelKey,
 } from '../shared/types.ts';
 import { useHotkeys } from './useHotkeys.ts';
 import type { McpStatusApi } from './useMcpStatus.ts';
@@ -157,29 +159,6 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
     return `${parent}/${effectiveSlug}`;
   }, [form.parentDir, projectsApi.defaultParentDir, effectiveSlug]);
 
-  const availableVisualTiers = useMemo(
-    () => VISUAL_DEFAULT_TIERS.filter((t) => !t.sourceFlag || form.sourcing[t.sourceFlag]),
-    [form.sourcing]
-  );
-
-  const availableAudioTiers = useMemo(
-    () => AUDIO_DEFAULT_TIERS.filter((t) => !t.sourceFlag || form.sourcing[t.sourceFlag]),
-    [form.sourcing]
-  );
-
-  // Keep selected default tiers aligned with enabled sources
-  useEffect(() => {
-    if (availableVisualTiers.length > 0 && !availableVisualTiers.some((t) => t.value === form.defaultVisualTier)) {
-      setForm((prev) => ({ ...prev, defaultVisualTier: availableVisualTiers[0].value }));
-    }
-  }, [availableVisualTiers, form.defaultVisualTier]);
-
-  useEffect(() => {
-    if (availableAudioTiers.length > 0 && !availableAudioTiers.some((t) => t.value === form.defaultAudioTier)) {
-      setForm((prev) => ({ ...prev, defaultAudioTier: availableAudioTiers[0].value }));
-    }
-  }, [availableAudioTiers, form.defaultAudioTier]);
-
   if (!open) return null;
 
   const selectEngine = (engine: NewGameEngine) => {
@@ -220,14 +199,14 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
     });
   };
 
-  const toggleSource = (key: 'allow_local_library' | 'allow_open_source' | 'allow_paid_packs' | 'allow_ai_generation') => {
-    setForm((prev) => ({
-      ...prev,
-      sourcing: {
-        ...prev.sourcing,
-        [key]: !prev.sourcing[key],
-      },
-    }));
+  const toggleModalitySource = (modality: 'visual' | 'audio', key: SourcingChannelKey) => {
+    setForm((prev) => {
+      const current = resolveModalitySourcing(prev.sourcing, modality);
+      return {
+        ...prev,
+        sourcing: updateModalitySourcing(prev.sourcing, modality, key, !current[key]),
+      };
+    });
   };
 
   const addReferenceLink = () => {
@@ -1028,6 +1007,9 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
             const strictProvidedOnly = Boolean(hasProvidedAssets && form.strictProvidedAssetsOnly !== false);
             const targetAssetsDirLabel = form.engine === 'unity' ? 'Assets' : 'assets';
 
+            const visualPolicy = resolveModalitySourcing(form.sourcing, 'visual');
+            const audioPolicy = resolveModalitySourcing(form.sourcing, 'audio');
+
             const sourcingAndStyleBlock = (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -1036,7 +1018,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                       {hasProvidedAssets ? 'Fallback Asset Sources (for Missing Gaps)' : 'Where should assets come from?'}
                     </label>
                     <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                      Saved directly to <span className="mono">pipeline.config.json</span> and enforced in the Kickoff Prompt.
+                      Mix and match freely for visuals and audio — saved to <span className="mono">pipeline.config.json</span> and enforced in the Kickoff Prompt.
                     </div>
                   </div>
 
@@ -1058,91 +1040,95 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
                         desc: 'Bring your own local or API generators (setup prompt in Settings).',
                       },
                     ].map((src) => {
-                      const enabled = form.sourcing[src.key];
+                      const visOn = visualPolicy[src.key];
+                      const audOn = audioPolicy[src.key];
+                      const anyEnabled = visOn || audOn;
                       return (
-                        <button
+                        <div
                           key={src.key}
-                          type="button"
-                          onClick={() => toggleSource(src.key)}
                           style={{
+                            display: 'flex',
                             flexDirection: 'column',
-                            alignItems: 'flex-start',
-                            gap: 3,
-                            padding: '9px 11px',
-                            textAlign: 'left',
+                            gap: 6,
+                            padding: '10px 11px',
                             borderRadius: 'var(--radius-md)',
-                            background: enabled ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                            borderColor: enabled ? 'var(--accent-border)' : 'var(--border-subtle)',
+                            background: 'var(--bg-elevated)',
+                            border: `1px solid ${anyEnabled ? 'var(--accent-border)' : 'var(--border-subtle)'}`,
                           }}
                         >
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-                            <strong style={{ fontSize: 12, color: enabled ? 'var(--accent-text)' : 'var(--text-primary)' }}>
-                              {src.title}
-                            </strong>
-                            <span className={enabled ? 'pill pill-approved' : 'pill pill-unreviewed'}>
-                              {enabled ? 'On' : 'Off'}
-                            </span>
-                          </div>
-                          <span style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.3 }}>
+                          <strong
+                            style={{
+                              fontSize: 12,
+                              color: anyEnabled ? 'var(--accent-text)' : 'var(--text-primary)',
+                            }}
+                          >
+                            {src.title}
+                          </strong>
+                          <span
+                            style={{
+                              fontSize: 11,
+                              color: 'var(--text-secondary)',
+                              lineHeight: 1.35,
+                              flex: 1,
+                            }}
+                          >
                             {src.desc}
                           </span>
-                        </button>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginTop: 2 }}>
+                            <button
+                              type="button"
+                              data-testid={`sourcing-visual-${src.key}`}
+                              aria-pressed={visOn}
+                              aria-label={`${src.title} — Visuals`}
+                              onClick={() => toggleModalitySource('visual', src.key)}
+                              style={{
+                                justifyContent: 'center',
+                                fontSize: 11,
+                                padding: '5px 8px',
+                                borderRadius: 'var(--radius-sm)',
+                                background: visOn ? 'var(--accent-soft)' : 'var(--bg-panel)',
+                                borderColor: visOn ? 'var(--accent-border)' : 'var(--border-subtle)',
+                                color: visOn ? 'var(--accent-text)' : 'var(--text-muted)',
+                                fontWeight: visOn ? 600 : 400,
+                              }}
+                            >
+                              {visOn ? '✓ Visuals' : 'Visuals'}
+                            </button>
+                            <button
+                              type="button"
+                              data-testid={`sourcing-audio-${src.key}`}
+                              aria-pressed={audOn}
+                              aria-label={`${src.title} — Audio`}
+                              onClick={() => toggleModalitySource('audio', src.key)}
+                              style={{
+                                justifyContent: 'center',
+                                fontSize: 11,
+                                padding: '5px 8px',
+                                borderRadius: 'var(--radius-sm)',
+                                background: audOn ? 'var(--accent-soft)' : 'var(--bg-panel)',
+                                borderColor: audOn ? 'var(--accent-border)' : 'var(--border-subtle)',
+                                color: audOn ? 'var(--accent-text)' : 'var(--text-muted)',
+                                fontWeight: audOn ? 600 : 400,
+                              }}
+                            >
+                              {audOn ? '✓ Audio' : 'Audio'}
+                            </button>
+                          </div>
+                        </div>
                       );
                     })}
                   </div>
-                </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                  <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12, fontWeight: 600 }}>
-                    Default Visual Sourcing Priority
-                    {availableVisualTiers.length === 1 ? (
-                      <div
-                        style={{
-                          padding: '6px 10px',
-                          borderRadius: 'var(--radius-sm)',
-                          background: 'var(--bg-elevated)',
-                          border: '1px solid var(--border-subtle)',
-                          fontSize: 12,
-                          fontWeight: 400,
-                          color: 'var(--text-secondary)',
-                        }}
-                      >
-                        {availableVisualTiers[0].label}
-                      </div>
-                    ) : (
-                      <select
-                        value={form.defaultVisualTier}
-                        onChange={(e) => setForm((prev) => ({ ...prev, defaultVisualTier: e.target.value }))}
-                        disabled={availableVisualTiers.length === 0}
-                        style={{ fontWeight: 400, fontSize: 12 }}
-                      >
-                        {availableVisualTiers.length === 0 ? (
-                          <option value="">Procedural / Code-drawn only</option>
-                        ) : (
-                          availableVisualTiers.map((t) => (
-                            <option key={t.value} value={t.value}>
-                              {t.label}
-                            </option>
-                          ))
-                        )}
-                      </select>
-                    )}
-                  </label>
-
-                  <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12, fontWeight: 600 }}>
-                    Default Audio Sourcing Priority
-                    <select
-                      value={form.defaultAudioTier}
-                      onChange={(e) => setForm((prev) => ({ ...prev, defaultAudioTier: e.target.value }))}
-                      style={{ fontWeight: 400, fontSize: 12 }}
-                    >
-                      {availableAudioTiers.map((t) => (
-                        <option key={t.value} value={t.value}>
-                          {t.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <div
+                    data-testid="sourcing-summary"
+                    style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.4 }}
+                  >
+                    <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Visuals:</span>{' '}
+                    {formatModalitySourcesSummary(visualPolicy)}
+                    {' · '}
+                    <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Audio:</span>{' '}
+                    {formatModalitySourcesSummary(audioPolicy)}
+                  </div>
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
