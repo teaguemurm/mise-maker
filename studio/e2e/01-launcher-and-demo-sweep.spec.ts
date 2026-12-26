@@ -5,8 +5,8 @@ import {
   switchSidecarProject,
 } from './fixtures.ts';
 
-test.describe('Welcome Launcher & 6-Demo Full Tab Smoke Sweep', () => {
-  test('boots into Welcome Launcher and sweeps every active tab across all 6 bundled demos with zero errors', async ({
+test.describe('Welcome Launcher & 7-Demo Full Tab Smoke Sweep', () => {
+  test('boots into Welcome Launcher and sweeps every active tab across all 7 bundled demos with zero errors', async ({
     page,
   }) => {
     const watcher = attachErrorWatchers(page);
@@ -63,9 +63,11 @@ test.describe('Welcome Launcher & 6-Demo Full Tab Smoke Sweep', () => {
     await expect(page.getByTestId('welcome-demo-stack-sunstone-keep')).toHaveText('TS + Three.js');
     await expect(page.getByTestId('welcome-demo-driftline')).toBeVisible();
     await expect(page.getByTestId('welcome-demo-stack-driftline')).toHaveText('Unity (C#)');
+    await expect(page.getByTestId('welcome-demo-ember-vale')).toBeVisible();
+    await expect(page.getByTestId('welcome-demo-stack-ember-vale')).toHaveText('Godot 4');
 
     const demos: Array<{
-      slug: 'cinder-hop' | 'ashenvale-chronicles' | 'hexbound' | 'lantern-ward' | 'sunstone-keep' | 'driftline';
+      slug: 'cinder-hop' | 'ashenvale-chronicles' | 'hexbound' | 'lantern-ward' | 'sunstone-keep' | 'driftline' | 'ember-vale';
       expectedTabs: string[];
     }> = [
       {
@@ -91,6 +93,10 @@ test.describe('Welcome Launcher & 6-Demo Full Tab Smoke Sweep', () => {
       {
         slug: 'driftline',
         expectedTabs: ['home', 'review', 'assets', 'tuning', 'levels', 'track-designer', 'captures', 'performance', 'pipeline'],
+      },
+      {
+        slug: 'ember-vale',
+        expectedTabs: ['home', 'review', 'assets', 'tuning', 'levels', 'captures', 'performance', 'pipeline'],
       },
     ];
 

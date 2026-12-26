@@ -132,7 +132,7 @@ function readDiskCache(gameDir: string): DiskDecisionCache {
 }
 
 function writeDiskCache(gameDir: string, cache: DiskDecisionCache): void {
-  writeJsonAtomic(getDecisionCachePath(gameDir), cache);
+  writeJsonAtomic(getDecisionCachePath(gameDir), cache, { dirMode: 0o700 });
 }
 
 function saveResultToCache(gameDir: string, result: DecisionTriageResult): void {

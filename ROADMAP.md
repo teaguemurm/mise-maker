@@ -9,7 +9,7 @@ A loose collection of planned improvements and exploratory ideas for `mise-maker
 ## 1. Battle-Testing, Stability & Real-World Reliability *(Top Priority)*
 
 The highest-leverage work right now is proving Mise Maker out in real day-to-day game development rather than adding new tabs:
-- **Multi-Week Dogfooding on Real Games:** Build and maintain non-trivial games across supported engines (2D/3D web, MonoGame, Bevy, and Unity 2D/3D) to surface friction that synthetic demos and quick smoke tests miss.
+- **Multi-Week Dogfooding on Real Games:** Build and maintain non-trivial games across supported engines (2D/3D web, MonoGame, Bevy, Unity 2D/3D, and Godot 4) to surface friction that synthetic demos and quick smoke tests miss.
 - **Scale & Long-Session Hardening:** Stress-test large asset folders, deep `data/` hierarchies, long capture histories, and multi-round MCP sessions for UI responsiveness, memory leaks, and edge-case bugs.
 - **Cross-Platform & Toolchain Polish:** Smooth out Windows/Linux/macOS process lifecycle quirks, Unity/native attach edge cases, and flaky setup/verification flows.
 - **MCP Loop Reliability:** Continue tightening tool clarity, error recovery, and token efficiency based on real agent runs across Claude Code, Cursor, Codex, and Antigravity.
@@ -93,13 +93,11 @@ Building on the Tier 1 HTTP/MCP request, CSP, SSRF, and symlink boundaries docum
 - **Isolate Custom Tab MCP Companions (`_<id>.mcp.ts`):** Run companion summary scripts in a short-lived child process with a stripped environment, hard `SIGKILL` timeout, and Node 22 `--permission --allow-fs-read=<gameDir>` instead of importing them directly inside the main sidecar process.
 - **Sandbox Custom Tab UI:** Render repo-authored `.mise-maker/tabs/*.tsx` tabs inside a sandboxed `<iframe sandbox="allow-scripts">` over a narrow `postMessage` SDK bridge (or strictly gate execution behind Workspace Trust).
 - **Per-Launch Session Auth Token:** Generate a random bearer token at startup stored with `0600` permissions in `~/.cache/mise-maker/runtime-<port>.json` so sensitive sidecar routes and `/mcp` are protected even from other local processes or rogue localhost tabs.
-- **Command Timeouts, Output Caps & Cache Bounds:** Enforce execution timeouts, stdout/stderr byte caps, and per-action concurrency locks in `commands.ts`, plus LRU/TTL pruning on the custom-tab `compileCache`.
-- **Static Production Serving & Owner-Only Cache Permissions:** Serve prebuilt `studio/dist/` directly from the sidecar in normal (non-`--dev`) launches instead of spawning the Vite dev server, and enforce `0700`/`0600` permissions on `~/.cache/mise-maker/` and preview temp directories.
+- **Custom-Tab Cache TTL & Sandbox Polish:** *(Note: command timeouts, output caps, per-action concurrency locks, static production `studio/dist/` serving, and `0700`/`0600` cache/preview permissions are now shipped.)* Add optional TTL/LRU pruning on long-running custom-tab compile caches.
 
 ---
 
 ## 10. Smaller Ideas & Future Polish
 
-- **MCP Session Token Telemetry:** Surface approximate tokens returned and top tools per session inside the MCP connection panel.
 - **Narrative Graph Formal Flag Registry:** Revisit only if real-world playtesting shows shared flag registries help rather than fighting LLM-owned gameplay code.
 - **Brand Charm & Mascot ("Mise"):** A fussy stage-director mouse mascot (tiny headset, viewfinder framing gesture, clipboard) for favicon/wordmark, empty states, and subtle review celebrations once core reliability is proven.

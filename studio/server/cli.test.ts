@@ -13,10 +13,12 @@ import {
   getStudioLogPath,
   readInstallPointer,
   readRuntimeState,
+  STUDIO_ROOT,
   TOOL_ROOT,
   writeInstallPointer,
   writeRuntimeState,
 } from './config.ts';
+import { isStudioDistFresh } from './staticUi.ts';
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -63,11 +65,17 @@ describe('mise-maker CLI and launch shim', () => {
     assert.equal(def.command, 'open');
     assert.equal(def.noOpen, false);
     assert.equal(def.detach, false);
+    assert.equal(def.dev, false);
     assert.equal(def.follow, false);
     assert.equal(def.lines, 80);
     assert.equal(def.launcher, false);
     assert.equal(def.apiPort, 4174);
     assert.equal(def.uiPort, 5173);
+    assert.equal(def.uiPortExplicit, false);
+
+    const devCmd = parseCliArgs(['open', '--dev']);
+    assert.equal(devCmd.dev, true);
+    assert.equal(devCmd.uiPortExplicit, false);
 
     const custom = parseCliArgs([
       'open',
@@ -84,6 +92,7 @@ describe('mise-maker CLI and launch shim', () => {
     assert.equal(custom.detach, true);
     assert.equal(custom.apiPort, 4274);
     assert.equal(custom.uiPort, 5273);
+    assert.equal(custom.uiPortExplicit, true);
     assert.equal(custom.error, undefined);
 
     const fgOverride = parseCliArgs(['-d', '--fg']);
@@ -128,6 +137,7 @@ describe('mise-maker CLI and launch shim', () => {
     // STUDIO_UI_PORT fallback works when VITE_PORT is unset
     const envPort = parseCliArgs([], { STUDIO_UI_PORT: '5333' });
     assert.equal(envPort.uiPort, 5333);
+    assert.equal(envPort.uiPortExplicit, true);
   });
 
   it('finds enclosing studio.config.json from nested directories and skips TOOL_ROOT', () => {
@@ -494,6 +504,70 @@ describe('mise-maker CLI and launch shim', () => {
       }
       await runCli(['stop', '--api-port', String(apiPort)]).catch(() => {});
       await runCli(['stop', '--api-port', String(detApiPort)]).catch(() => {});
+      if (prevCache === undefined) delete process.env.MISE_MAKER_CACHE;
+      else process.env.MISE_MAKER_CACHE = prevCache;
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('serves prebuilt studio/dist directly on apiPort in static production mode without spawning Vite', async (t) => {
+    if (!isStudioDistFresh(STUDIO_ROOT).fresh) {
+      t.skip('studio/dist is not freshly built in this pre-build test run');
+      return;
+    }
+    const root = makeTempDir('mise-cli-static-');
+    const prevCache = process.env.MISE_MAKER_CACHE;
+    const cacheDir = path.join(root, 'cache');
+    process.env.MISE_MAKER_CACHE = cacheDir;
+    const binPath = path.join(TOOL_ROOT, 'bin', 'mise-maker.mjs');
+    const apiPort = await getFreePort();
+    const env: NodeJS.ProcessEnv = { ...process.env, MISE_MAKER_CACHE: cacheDir };
+    delete env.VITE_PORT;
+    delete env.STUDIO_UI_PORT;
+    delete env.MISE_MAKER_DEV;
+
+    try {
+      execFileSync(
+        process.execPath,
+        [binPath, 'open', '-d', '--launcher', '--no-open', '--api-port', String(apiPort)],
+        { cwd: root, env, encoding: 'utf-8' }
+      );
+      const rt = readRuntimeState(apiPort);
+      assert.ok(rt, 'Static production launch should write runtime state');
+      assert.equal(rt.apiPort, apiPort);
+      assert.equal(rt.uiPort, apiPort, 'Static production mode should serve UI on apiPort');
+      assert.ok(rt.sidecarPid, 'Sidecar PID should be recorded');
+      assert.equal(rt.uiPid, undefined, 'Static production mode must not spawn a Vite UI child process');
+
+      const [healthResp, htmlResp] = await Promise.all([
+        fetch(`http://127.0.0.1:${apiPort}/api/health`),
+        fetch(`http://127.0.0.1:${apiPort}/`),
+      ]);
+      assert.equal(healthResp.status, 200);
+      const health = (await healthResp.json()) as { ok: boolean; servingStaticUi?: boolean; uiPort?: number };
+      assert.equal(health.ok, true);
+      assert.equal(health.servingStaticUi, true);
+      assert.equal(health.uiPort, apiPort);
+
+      assert.equal(htmlResp.status, 200);
+      assert.match(htmlResp.headers.get('content-type') || '', /text\/html/);
+      assert.ok(htmlResp.headers.get('content-security-policy'), 'Static HTML must include CSP header');
+      assert.match(await htmlResp.text(), /<div id="root"/);
+
+      execFileSync(process.execPath, [binPath, 'status', '--api-port', String(apiPort)], {
+        cwd: root,
+        env,
+        encoding: 'utf-8',
+      });
+      execFileSync(process.execPath, [binPath, 'stop', '--api-port', String(apiPort)], {
+        cwd: root,
+        env,
+        encoding: 'utf-8',
+      });
+      assert.equal(fs.existsSync(getRuntimeStatePath(apiPort)), false);
+      assert.equal(await isPortFree(apiPort), true);
+    } finally {
+      await runCli(['stop', '--api-port', String(apiPort)]).catch(() => {});
       if (prevCache === undefined) delete process.env.MISE_MAKER_CACHE;
       else process.env.MISE_MAKER_CACHE = prevCache;
       fs.rmSync(root, { recursive: true, force: true });

@@ -32,6 +32,8 @@ function reportStdioActivity(event: {
   toolName?: string;
   toolArgs?: Record<string, unknown>;
   isError?: boolean;
+  responseBytes?: number;
+  approxTokens?: number;
 }): void {
   try {
     const parsed = new URL(`${apiUrl}/api/mcp/activity`);
@@ -48,6 +50,8 @@ function reportStdioActivity(event: {
       ...(event.toolName ? { toolName: event.toolName } : {}),
       ...(toolArgsSummary ? { toolArgsSummary } : {}),
       ...(event.isError ? { isError: true } : {}),
+      ...(typeof event.responseBytes === 'number' ? { responseBytes: event.responseBytes } : {}),
+      ...(typeof event.approxTokens === 'number' ? { approxTokens: event.approxTokens } : {}),
     });
     const req = http.request(
       {

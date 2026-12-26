@@ -27,7 +27,7 @@ flowchart TB
 
 ### Key Runtime Characteristics
 
-1. **Zero-Build Server Execution & Ordered Startup:** Both `dev-runner.ts` and `index.ts` execute TypeScript directly via Node 22.6+'s `--experimental-strip-types` (using `--watch-path=server --watch-path=src/shared` on macOS/Windows unless `MISE_MAKER_WATCH_SERVER=0`). `dev-runner.ts` waits for `GET /api/health` on the sidecar before spawning Vite so the first browser load never races ahead of port `4174`, and Vite's proxy converts upstream disconnect errors into structured `503` JSON responses rather than empty `500`s.
+1. **Zero-Build Server Execution, Static Production UI & Ordered Startup:** Both `dev-runner.ts` and `index.ts` execute TypeScript directly via Node 22.6+'s `--experimental-strip-types`. When launched via `mise-maker` / `mise-maker open` and a fresh `studio/dist/` production build exists (and neither `--dev` nor a separate `--ui-port` was requested), the sidecar serves the built SPA directly on `http://127.0.0.1:4174/` via [`studio/server/staticUi.ts`](../../studio/server/staticUi.ts) with zero Vite child process or `--watch` supervisor. When developing Mise Maker (`npm run dev`, `mise-maker open --dev`, or before `npm run build`), `dev-runner.ts` runs `--watch-path=server --watch-path=src/shared` on macOS/Windows, waits for `GET /api/health` on the sidecar before spawning Vite on `5173`, and converts upstream proxy disconnect errors into structured `503` JSON responses.
 2. **Customizable Ports:** Set `STUDIO_API_PORT` (default `4174`) and `VITE_PORT` (default `5173`) to run isolated instances—for example, Playwright E2E tests run on `4274` / `5273` so they never collide with a live studio session.
 3. **Zero-Project Launcher Boot (`ctx = null`):** If no active game is resolved at startup (or `--launcher` / `MISE_MAKER_LAUNCHER_MODE=1` is passed), the sidecar boots cleanly with `ctx = null`. Project-independent endpoints (`/api/health`, `/api/mcp/status`, `/api/capabilities`, `/api/system/*`, `/api/projects/*`) remain live so the UI renders the **Welcome Launcher** and can create, attach, or switch projects at runtime without restarting the server.
 4. **Dynamic Project Switching (`POST /api/projects/switch`):** Switching projects tears down old file watchers (`fs.watch` on captures, perf, simulations, design, custom tabs), stops any managed game process, rebinds `ResolvedStudioContext` (`studio/server/config.ts`), updates `lastGameDir` in `~/.cache/mise-maker/projects.json`, and broadcasts `notifications/resources/list_changed` to connected MCP clients.
@@ -46,7 +46,7 @@ Clicking **▶ Play** (`POST /api/game/start`) or calling MCP `game_control({ ac
 
 ## Local Cache Layout (`~/.cache/mise-maker/`)
 
-Controlled by `MISE_MAKER_CACHE` (default `~/.cache/mise-maker/`):
+Controlled by `MISE_MAKER_CACHE` (default `~/.cache/mise-maker/`, created with owner-only `0700` permissions on POSIX):
 - `install.json` — Local `toolRoot` & `nodeBin` pointer written by `npm run setup`, `npm start`, and the `mise-maker` CLI so `.mise-maker/launch.mjs` works from any game repo without committing machine-specific paths.
 - `runtime-<apiPort>.json` — Active Studio runner PID, child process-group PIDs (`sidecarPid`, `uiPid`), ports, mode (`detached` vs. foreground), and log path tracked by `dev-runner.ts` so `mise-maker status`, `mise-maker stop`, and `mise-maker restart` tear down the runner, `--watch` sidecar, and Vite UI cleanly without orphaning port `5173`.
 - `projects.json` — Known project paths, `lastGameDir`, and user-hidden project directories.

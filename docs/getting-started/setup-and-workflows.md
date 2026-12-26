@@ -62,7 +62,7 @@ npm run mcp -- --game-dir /path/to/your-game
 ## 2. Creating vs. Attaching a Game
 
 ### Create New Game (`POST /api/projects/create`)
-From the **Welcome Launcher** or **Project Switcher**, pick a stack (**TypeScript + Phaser**, **TypeScript + Three.js**, **C# + MonoGame**, **Rust + Bevy**, **Unity**, or **Custom**), optionally point at a **Local Asset Library** folder (indexed into `docs/local_asset_inventory.json`), and Mise Maker scaffolds:
+From the **Welcome Launcher** or **Project Switcher**, pick a stack (**TypeScript + Phaser**, **TypeScript + Three.js**, **C# + MonoGame**, **Rust + Bevy**, **Unity**, **Godot 4**, or **Custom**), optionally copy starter asset `.zip` archives or folders into the new project, and toggle **Visuals** and **Audio** sourcing independently (Open-Source/CC0, Paid Packs, AI Generation — written to `pipeline.config.json`, including `sourcing.by_modality.{visual,audio}` when they differ). Mise Maker scaffolds:
 - `studio.config.json` & `pipeline.config.json`
 - `AGENTS.md`, `CLAUDE.md`, and `.mise-maker/README.md` (via `studio/server/agentDocs.ts`)
 - Starter `data/`, `assets/`, and runnable game template

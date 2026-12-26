@@ -22,6 +22,13 @@ const CLIENT_OPTIONS: Array<{ id: ClientPreset; label: string; shortLabel: strin
   { id: 'stdio-json', label: 'Stdio (Offline)', shortLabel: 'Stdio' },
 ];
 
+function formatApproxTokens(tokens: number): string {
+  if (tokens >= 1_000_000) return `~${(tokens / 1_000_000).toFixed(1)}M tok`;
+  if (tokens >= 10_000) return `~${Math.round(tokens / 1000)}k tok`;
+  if (tokens >= 1_000) return `~${(tokens / 1000).toFixed(1)}k tok`;
+  return `~${tokens} tok`;
+}
+
 export const McpConnectPanel: React.FC<McpConnectPanelProps> = ({
   status,
   toolRoot,
@@ -167,12 +174,31 @@ export const McpConnectPanel: React.FC<McpConnectPanelProps> = ({
       </div>
 
       {/* Quiet status line when connected, or short intro when waiting */}
-      {isConnected && status?.lastToolCall ? (
-        <div className="mono" style={{ fontSize: 11, color: 'var(--text-tertiary)', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-          <span>Last call: {status.lastToolCall.name}</span>
+      {isConnected && (status?.lastToolCall || (status?.totalRequests ?? 0) > 0) ? (
+        <div
+          data-testid="mcp-session-telemetry"
+          className="mono"
+          style={{ fontSize: 11, color: 'var(--text-tertiary)', display: 'flex', gap: 12, flexWrap: 'wrap' }}
+        >
+          {status?.lastToolCall && <span>Last call: {status.lastToolCall.name}</span>}
           <span>
-            {status.totalRequests} request{status.totalRequests === 1 ? '' : 's'}
+            {status?.totalRequests ?? 0} request{(status?.totalRequests ?? 0) === 1 ? '' : 's'}
           </span>
+          {(status?.telemetry?.approxResponseTokens ?? 0) > 0 && (
+            <span
+              title={`${status!.telemetry!.responseBytes.toLocaleString()} bytes returned across this session`}
+            >
+              {formatApproxTokens(status!.telemetry!.approxResponseTokens)} returned
+            </span>
+          )}
+          {!isCompact && (status?.telemetry?.topTools?.length ?? 0) > 0 && (
+            <span>
+              Top:{' '}
+              {status!.telemetry!.topTools
+                .map((t) => `${t.name} (${t.calls})`)
+                .join(', ')}
+            </span>
+          )}
         </div>
       ) : !isCompact && !isConnected ? (
         <span style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>

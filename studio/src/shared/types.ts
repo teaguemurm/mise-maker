@@ -1714,6 +1714,20 @@ export interface McpClientSummary {
   transport: 'http' | 'stdio';
 }
 
+export interface McpToolUsageSummary {
+  name: string;
+  calls: number;
+  approxTokens: number;
+}
+
+export interface McpSessionTelemetry {
+  approxResponseTokens: number;
+  responseBytes: number;
+  toolCalls: number;
+  toolErrors: number;
+  topTools: McpToolUsageSummary[];
+}
+
 export interface McpConnectionStatus {
   ready: boolean;
   endpoint: string;
@@ -1725,6 +1739,7 @@ export interface McpConnectionStatus {
   lastClient: McpClientSummary | null;
   lastToolCall: { name: string; at: string } | null;
   lastActivityAt: string | null;
+  telemetry?: McpSessionTelemetry;
 }
 
 export type ActivityActorKind = 'agent' | 'human' | 'system';

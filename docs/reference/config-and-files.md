@@ -103,4 +103,6 @@ Controlled by `MISE_MAKER_CACHE` (never committed to git):
 - `runtime-<apiPort>.json` — Active `dev-runner.ts` PID, ports, and log path used by `mise-maker status`, `mise-maker stop`, and `mise-maker restart`.
 - `projects.json` — Known projects list, `lastGameDir`, `hideDemos` preference, and hidden project paths.
 - `activity/<sha256-16>.json` — Per-project `ProjectActivityStore` timeline (max 80 coalesced events + `lastSeenAt` cursor).
+- `decision-settings.json` (`0600` permissions) — Machine-local Decision Model configuration (`mode: "off" | "manual" | "auto"`, `model`, calibrated `thresholds`, optional local BYOK `GEMINI_API_KEY` override; never written to game repos).
+- `decisions/<projectHash>.{baseline,cache}.json` — Per-project git-independent disk baseline snapshots and cached Decision Model triage evaluations.
 - `studio.log` (or `studio-<apiPort>.log` on custom ports) — Background log output when Studio is started detached via `mise-maker open -d` (viewable with `mise-maker logs`).

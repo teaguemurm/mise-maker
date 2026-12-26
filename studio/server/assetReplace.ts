@@ -15,7 +15,7 @@ import type {
   ReplaceAssetResponse,
   UndoReplaceAssetResponse,
 } from '../src/shared/types.ts';
-import { canonicalPath, withKeyedLock, writeJsonAtomic } from './atomicFs.ts';
+import { canonicalPath, ensurePrivateDir, withKeyedLock, writeJsonAtomic } from './atomicFs.ts';
 import { resolveContainedPath } from './security.ts';
 
 const execFileAsync = promisify(execFile);
@@ -753,7 +753,7 @@ export async function replaceAssetFile(
   const backupId = `bk_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
   const projectBackupDir = getProjectBackupDir(ctx.gameDir);
   const backupDir = path.join(projectBackupDir, backupId);
-  fs.mkdirSync(backupDir, { recursive: true });
+  ensurePrivateDir(backupDir);
 
   const prevProvDoc = readProvenancePayload(ctx);
   const prevProvEntry = prevProvDoc.assets[targetRel] || null;
@@ -852,7 +852,7 @@ export async function replaceAssetFile(
     integrationNoteText: integrationNote?.note || null,
     createdAt: now,
   };
-  writeJsonAtomic(path.join(backupDir, 'manifest.json'), manifest);
+  writeJsonAtomic(path.join(backupDir, 'manifest.json'), manifest, { dirMode: 0o700 });
   pruneOldBackups(projectBackupDir);
 
   const scanned = await rescanAssets(ctx, cache);

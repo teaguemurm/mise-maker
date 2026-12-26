@@ -12,6 +12,61 @@ import { auditProjectParity, formatParityReport } from './sceneParity.ts';
 const MAX_COMMAND_OUTPUT_BYTES = 512 * 1024;
 const DEFAULT_COMMAND_TIMEOUT_MS = 5 * 60 * 1000;
 
+interface InFlightActionEntry {
+  action: string;
+  gameDir: string;
+  startedAt: number;
+}
+
+const inFlightActions = new Map<string, InFlightActionEntry>();
+
+function actionLockKey(gameDir: string, action: string): string {
+  const canon = canonicalPath(gameDir);
+  return `${process.platform === 'win32' ? canon.toLowerCase() : canon}::${action}`;
+}
+
+export function getInFlightActions(gameDir?: string): Array<{ action: string; gameDir: string; startedAt: number }> {
+  const filterCanon = gameDir ? canonicalPath(gameDir) : null;
+  const out: Array<{ action: string; gameDir: string; startedAt: number }> = [];
+  for (const entry of inFlightActions.values()) {
+    if (filterCanon) {
+      const match =
+        process.platform === 'win32'
+          ? entry.gameDir.toLowerCase() === filterCanon.toLowerCase()
+          : entry.gameDir === filterCanon;
+      if (!match) continue;
+    }
+    out.push({ ...entry });
+  }
+  return out;
+}
+
+async function withExclusiveActionLock<T>(
+  gameDir: string,
+  action: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  const key = actionLockKey(gameDir, action);
+  const existing = inFlightActions.get(key);
+  if (existing) {
+    const elapsedSec = Math.max(0, Math.round((Date.now() - existing.startedAt) / 1000));
+    throw Object.assign(
+      new Error(`Action '${action}' is already running for this project (started ${elapsedSec}s ago).`),
+      { statusCode: 409, code: 'ACTION_IN_PROGRESS' }
+    );
+  }
+  inFlightActions.set(key, {
+    action,
+    gameDir: canonicalPath(gameDir),
+    startedAt: Date.now(),
+  });
+  try {
+    return await fn();
+  } finally {
+    inFlightActions.delete(key);
+  }
+}
+
 function appendCappedTail(prev: string, chunk: string, maxBytes: number): string {
   const combined = prev + chunk;
   if (combined.length <= maxBytes) return combined;
@@ -246,24 +301,26 @@ export async function runAllowlistedCommand(
   }
 
   if (action === 'verify') {
-    return runVerifyLike('verify');
+    return withExclusiveActionLock(ctx.gameDir, 'verify', () => runVerifyLike('verify'));
   }
 
   if (action === 'linter') {
-    return runVerifyLike('linter');
+    return withExclusiveActionLock(ctx.gameDir, 'linter', () => runVerifyLike('linter'));
   }
 
   if (action === 'capture-views') {
-    const [cmd, ...args] = ctx.config.commands?.captureViews || [
-      'cargo',
-      'run',
-      '-p',
-      'game_app',
-      '--',
-      '--capture-views',
-    ];
-    const r = await runSpawn(cmd, args, ctx.gameDir);
-    return { action, ok: r.exitCode === 0, ...r };
+    return withExclusiveActionLock(ctx.gameDir, 'capture-views', async () => {
+      const [cmd, ...args] = ctx.config.commands?.captureViews || [
+        'cargo',
+        'run',
+        '-p',
+        'game_app',
+        '--',
+        '--capture-views',
+      ];
+      const r = await runSpawn(cmd, args, ctx.gameDir);
+      return { action, ok: r.exitCode === 0, ...r };
+    });
   }
 
   if (action === 'rebuild-credits') {
@@ -319,28 +376,30 @@ export async function runAllowlistedCommand(
         { statusCode: 400 }
       );
     }
-    const [cmd, ...args] = simCmd;
-    const rawLabel = String(params.label || 'run')
-      .trim()
-      .replace(/[^a-zA-Z0-9_-]+/g, '_')
-      .slice(0, 48) || 'run';
-    const seeds = Math.max(1, Math.min(10000, Math.round(Number(params.seeds ?? 25) || 25)));
-    const suite = String(params.suite || 'all')
-      .trim()
-      .replace(/[^a-zA-Z0-9_,.-]+/g, '')
-      .slice(0, 80) || 'all';
-    const simDir = path.join(ctx.gameDir, 'docs', 'simulations');
-    fs.mkdirSync(simDir, { recursive: true });
-    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+$/, '').replace('T', '_');
-    const suggestedOut = path.join(simDir, `${stamp}_${rawLabel}.json`);
-    const r = await runSpawn(cmd, args, ctx.gameDir, {
-      MISE_MAKER_SIM_LABEL: rawLabel,
-      MISE_MAKER_SIM_SEEDS: String(seeds),
-      MISE_MAKER_SIM_SUITE: suite,
-      MISE_MAKER_SIM_OUT: suggestedOut,
-      STUDIO_GAME_DIR: ctx.gameDir,
+    return withExclusiveActionLock(ctx.gameDir, 'simulate', async () => {
+      const [cmd, ...args] = simCmd;
+      const rawLabel = String(params.label || 'run')
+        .trim()
+        .replace(/[^a-zA-Z0-9_-]+/g, '_')
+        .slice(0, 48) || 'run';
+      const seeds = Math.max(1, Math.min(10000, Math.round(Number(params.seeds ?? 25) || 25)));
+      const suite = String(params.suite || 'all')
+        .trim()
+        .replace(/[^a-zA-Z0-9_,.-]+/g, '')
+        .slice(0, 80) || 'all';
+      const simDir = path.join(ctx.gameDir, 'docs', 'simulations');
+      fs.mkdirSync(simDir, { recursive: true });
+      const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+$/, '').replace('T', '_');
+      const suggestedOut = path.join(simDir, `${stamp}_${rawLabel}.json`);
+      const r = await runSpawn(cmd, args, ctx.gameDir, {
+        MISE_MAKER_SIM_LABEL: rawLabel,
+        MISE_MAKER_SIM_SEEDS: String(seeds),
+        MISE_MAKER_SIM_SUITE: suite,
+        MISE_MAKER_SIM_OUT: suggestedOut,
+        STUDIO_GAME_DIR: ctx.gameDir,
+      });
+      return { action, ok: r.exitCode === 0, ...r, extra: { suggestedOut } };
     });
-    return { action, ok: r.exitCode === 0, ...r, extra: { suggestedOut } };
   }
 
   if (action === 'benchmark') {
@@ -351,24 +410,26 @@ export async function runAllowlistedCommand(
         { statusCode: 400 }
       );
     }
-    const [cmd, ...args] = benchCmd;
-    const rawLabel =
-      String(params.label || 'benchmark')
-        .trim()
-        .replace(/[^a-zA-Z0-9_-]+/g, '_')
-        .slice(0, 48) || 'benchmark';
-    const durationS = Math.max(1, Math.min(300, Math.round(Number(params.durationS ?? 10) || 10)));
-    const perfDir = path.join(ctx.gameDir, 'docs', 'perf');
-    fs.mkdirSync(perfDir, { recursive: true });
-    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+$/, '').replace('T', '_');
-    const suggestedOut = path.join(perfDir, `${stamp}_${rawLabel}.json`);
-    const r = await runSpawn(cmd, args, ctx.gameDir, {
-      MISE_MAKER_PERF_LABEL: rawLabel,
-      MISE_MAKER_PERF_DURATION_S: String(durationS),
-      MISE_MAKER_PERF_OUT: suggestedOut,
-      STUDIO_GAME_DIR: ctx.gameDir,
+    return withExclusiveActionLock(ctx.gameDir, 'benchmark', async () => {
+      const [cmd, ...args] = benchCmd;
+      const rawLabel =
+        String(params.label || 'benchmark')
+          .trim()
+          .replace(/[^a-zA-Z0-9_-]+/g, '_')
+          .slice(0, 48) || 'benchmark';
+      const durationS = Math.max(1, Math.min(300, Math.round(Number(params.durationS ?? 10) || 10)));
+      const perfDir = path.join(ctx.gameDir, 'docs', 'perf');
+      fs.mkdirSync(perfDir, { recursive: true });
+      const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+$/, '').replace('T', '_');
+      const suggestedOut = path.join(perfDir, `${stamp}_${rawLabel}.json`);
+      const r = await runSpawn(cmd, args, ctx.gameDir, {
+        MISE_MAKER_PERF_LABEL: rawLabel,
+        MISE_MAKER_PERF_DURATION_S: String(durationS),
+        MISE_MAKER_PERF_OUT: suggestedOut,
+        STUDIO_GAME_DIR: ctx.gameDir,
+      });
+      return { action, ok: r.exitCode === 0, ...r, extra: { suggestedOut } };
     });
-    return { action, ok: r.exitCode === 0, ...r, extra: { suggestedOut } };
   }
 
   throw Object.assign(new Error(`Action '${action}' is not in the allowlist.`), { statusCode: 403 });

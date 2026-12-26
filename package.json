@@ -22,7 +22,8 @@
     "threejs",
     "monogame",
     "bevy",
-    "unity"
+    "unity",
+    "godot"
   ],
   "bin": {
     "mise-maker": "./bin/mise-maker.mjs"

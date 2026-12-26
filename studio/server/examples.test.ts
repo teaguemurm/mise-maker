@@ -422,8 +422,8 @@ describe('bundled demo & test games (examples/)', () => {
       const courtyardFields = await resolveDataFieldContext(ctx, 'scenes/courtyard.json', items);
       assert.ok((courtyardFields.resolvedOptions['objects[*].loot']?.length ?? 0) >= 4);
 
-      // Verify all 6 bundled examples ship valid .mise-maker/data-fields.json schemas
-      for (const slug of ['ashenvale-chronicles', 'cinder-hop', 'driftline', 'hexbound', 'lantern-ward', 'sunstone-keep']) {
+      // Verify all 7 bundled examples ship valid .mise-maker/data-fields.json schemas
+      for (const slug of ['ashenvale-chronicles', 'cinder-hop', 'driftline', 'ember-vale', 'hexbound', 'lantern-ward', 'sunstone-keep']) {
         const exCtx = loadStudioContextForDir(path.join(TOOL_ROOT, 'examples', slug));
         const exDf = loadDataFieldsConfig(exCtx);
         assert.equal(exDf.hasConfig, true, `${slug} should include .mise-maker/data-fields.json`);

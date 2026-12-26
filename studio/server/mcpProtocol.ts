@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type http from 'node:http';
 import readline from 'node:readline';
-import type { McpClientSummary, McpConnectionStatus } from '../src/shared/types.ts';
+import type { McpClientSummary, McpConnectionStatus, McpToolUsageSummary } from '../src/shared/types.ts';
 import { runWithMcpProjectScope } from './mcpContext.ts';
 import {
   applyBaselineSecurityHeaders,
@@ -13,6 +13,8 @@ import {
 const MCP_HTTP_MAX_BODY_BYTES = 4 * 1024 * 1024;
 const MCP_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 const MCP_MAX_SESSIONS = 500;
+const MCP_IMAGE_BLOCK_APPROX_TOKENS = 258;
+const MCP_MAX_TRACKED_TOOLS = 64;
 
 export interface McpActivityEvent {
   method: string;
@@ -21,7 +23,65 @@ export interface McpActivityEvent {
   toolName?: string;
   toolArgs?: Record<string, unknown>;
   isError?: boolean;
+  responseBytes?: number;
+  approxTokens?: number;
   at: string;
+}
+
+/**
+ * Estimates response byte size and approximate LLM token footprint for an MCP
+ * JSON-RPC result. Inline image blocks use a fixed vision-tile token estimate
+ * instead of inflating base64 payload bytes by /4.
+ */
+export function estimateMcpResultMetrics(result: unknown): { responseBytes: number; approxTokens: number } {
+  if (result && typeof result === 'object' && !Array.isArray(result)) {
+    const rec = result as Record<string, unknown>;
+    if (Array.isArray(rec.content)) {
+      let responseBytes = 0;
+      let approxTokens = 0;
+      for (const block of rec.content) {
+        if (!block || typeof block !== 'object') continue;
+        const b = block as Record<string, unknown>;
+        if (b.type === 'text' && typeof b.text === 'string') {
+          const bytes = Buffer.byteLength(b.text, 'utf-8');
+          responseBytes += bytes;
+          approxTokens += Math.ceil(bytes / 4);
+        } else if (b.type === 'image' && typeof b.data === 'string') {
+          responseBytes += Buffer.byteLength(b.data, 'utf-8');
+          approxTokens += MCP_IMAGE_BLOCK_APPROX_TOKENS;
+        } else {
+          const bytes = Buffer.byteLength(JSON.stringify(block), 'utf-8');
+          responseBytes += bytes;
+          approxTokens += Math.ceil(bytes / 4);
+        }
+      }
+      return { responseBytes, approxTokens };
+    }
+    if (Array.isArray(rec.contents)) {
+      let responseBytes = 0;
+      let approxTokens = 0;
+      for (const item of rec.contents) {
+        if (!item || typeof item !== 'object') continue;
+        const entry = item as Record<string, unknown>;
+        if (typeof entry.text === 'string') {
+          const bytes = Buffer.byteLength(entry.text, 'utf-8');
+          responseBytes += bytes;
+          approxTokens += Math.ceil(bytes / 4);
+        } else if (typeof entry.blob === 'string') {
+          responseBytes += Buffer.byteLength(entry.blob, 'utf-8');
+          approxTokens += MCP_IMAGE_BLOCK_APPROX_TOKENS;
+        }
+      }
+      return { responseBytes, approxTokens };
+    }
+  }
+  try {
+    const json = JSON.stringify(result ?? {});
+    const responseBytes = Buffer.byteLength(json, 'utf-8');
+    return { responseBytes, approxTokens: Math.ceil(responseBytes / 4) };
+  } catch {
+    return { responseBytes: 0, approxTokens: 0 };
+  }
 }
 
 export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-03-26', '2024-11-05'] as const;
@@ -128,6 +188,11 @@ export class McpProtocolServer {
   private lastActivityMs: number | null = null;
   private lastClient: McpClientSummary | null = null;
   private lastToolCall: { name: string; at: string } | null = null;
+  private totalResponseBytes = 0;
+  private totalApproxTokens = 0;
+  private totalToolCalls = 0;
+  private totalToolErrors = 0;
+  private readonly toolUsage = new Map<string, { calls: number; approxTokens: number }>();
   private activityListener: ((event: McpActivityEvent) => void) | null = null;
 
   constructor(info: { name: string; version: string }) {
@@ -138,9 +203,41 @@ export class McpProtocolServer {
     this.activityListener = listener;
   }
 
+  private recordResponseMetrics(opts: {
+    toolName?: string;
+    isError?: boolean;
+    responseBytes?: number;
+    approxTokens?: number;
+  }): void {
+    const bytes =
+      typeof opts.responseBytes === 'number' && Number.isFinite(opts.responseBytes) && opts.responseBytes > 0
+        ? Math.min(Math.round(opts.responseBytes), 100 * 1024 * 1024)
+        : 0;
+    const tokens =
+      typeof opts.approxTokens === 'number' && Number.isFinite(opts.approxTokens) && opts.approxTokens > 0
+        ? Math.min(Math.round(opts.approxTokens), 10_000_000)
+        : 0;
+    this.totalResponseBytes += bytes;
+    this.totalApproxTokens += tokens;
+    if (opts.toolName) {
+      this.totalToolCalls += 1;
+      if (opts.isError) this.totalToolErrors += 1;
+      const existing = this.toolUsage.get(opts.toolName);
+      if (existing) {
+        existing.calls += 1;
+        existing.approxTokens += tokens;
+      } else if (this.toolUsage.size < MCP_MAX_TRACKED_TOOLS) {
+        this.toolUsage.set(opts.toolName, { calls: 1, approxTokens: tokens });
+      }
+    }
+  }
+
   recordExternalActivity(activity: {
     client?: McpClientSummary;
     toolName?: string;
+    isError?: boolean;
+    responseBytes?: number;
+    approxTokens?: number;
     at?: string;
   }): void {
     const nowMs = Date.now();
@@ -157,6 +254,12 @@ export class McpProtocolServer {
     if (activity.toolName) {
       this.lastToolCall = { name: activity.toolName, at };
     }
+    this.recordResponseMetrics({
+      toolName: activity.toolName,
+      isError: activity.isError,
+      responseBytes: activity.responseBytes,
+      approxTokens: activity.approxTokens,
+    });
   }
 
   getConnectionStats(endpoint: string, nowMs = Date.now()): McpConnectionStatus {
@@ -164,6 +267,10 @@ export class McpProtocolServer {
     const recentWindowMs = 10 * 60_000;
     const isRecentlyActive =
       this.lastActivityMs !== null && nowMs - this.lastActivityMs < recentWindowMs;
+    const topTools: McpToolUsageSummary[] = Array.from(this.toolUsage.entries())
+      .map(([name, stats]) => ({ name, calls: stats.calls, approxTokens: stats.approxTokens }))
+      .sort((a, b) => b.calls - a.calls || b.approxTokens - a.approxTokens || a.name.localeCompare(b.name))
+      .slice(0, 3);
     return {
       ready: true,
       endpoint,
@@ -175,6 +282,13 @@ export class McpProtocolServer {
       lastClient: this.lastClient,
       lastToolCall: this.lastToolCall,
       lastActivityAt: this.lastActivityMs !== null ? new Date(this.lastActivityMs).toISOString() : null,
+      telemetry: {
+        approxResponseTokens: this.totalApproxTokens,
+        responseBytes: this.totalResponseBytes,
+        toolCalls: this.totalToolCalls,
+        toolErrors: this.totalToolErrors,
+        topTools,
+      },
     };
   }
 
@@ -186,6 +300,8 @@ export class McpProtocolServer {
       toolName?: string;
       toolArgs?: Record<string, unknown>;
       isError?: boolean;
+      responseBytes?: number;
+      approxTokens?: number;
     }
   ): void {
     const nowMs = Date.now();
@@ -198,6 +314,12 @@ export class McpProtocolServer {
     if (extra?.toolName) {
       this.lastToolCall = { name: extra.toolName, at };
     }
+    this.recordResponseMetrics({
+      toolName: extra?.toolName,
+      isError: extra?.isError,
+      responseBytes: extra?.responseBytes,
+      approxTokens: extra?.approxTokens,
+    });
     if (this.activityListener) {
       try {
         this.activityListener({
@@ -207,6 +329,8 @@ export class McpProtocolServer {
           ...(extra?.toolName ? { toolName: extra.toolName } : {}),
           ...(extra?.toolArgs ? { toolArgs: extra.toolArgs } : {}),
           ...(extra?.isError ? { isError: true } : {}),
+          ...(typeof extra?.responseBytes === 'number' ? { responseBytes: extra.responseBytes } : {}),
+          ...(typeof extra?.approxTokens === 'number' ? { approxTokens: extra.approxTokens } : {}),
           at,
         });
       } catch {
@@ -401,29 +525,34 @@ export class McpProtocolServer {
             sess.pinnedGameDir = switchedDir;
           }
         }
+        const metrics = estimateMcpResultMetrics(result);
         this.trackActivity(method, transport, {
           ...(sess?.client ? { client: sess.client } : {}),
           toolName: name,
           toolArgs,
           ...(isToolError ? { isError: true } : {}),
+          responseBytes: metrics.responseBytes,
+          approxTokens: metrics.approxTokens,
         });
       } else if (method === 'resources/list') {
-        this.trackActivity(method, transport);
         const resources = await this.listResourcesFn();
         result = { resources };
+        const metrics = estimateMcpResultMetrics(result);
+        this.trackActivity(method, transport, metrics);
       } else if (method === 'resources/templates/list') {
-        this.trackActivity(method, transport);
         result = { resourceTemplates: this.resourceTemplates };
+        const metrics = estimateMcpResultMetrics(result);
+        this.trackActivity(method, transport, metrics);
       } else if (method === 'resources/read') {
-        this.trackActivity(method, transport);
         const uri = String(params.uri || '');
         if (!uri) {
           throw Object.assign(new Error('Missing resource uri'), { code: -32602 });
         }
         const content = await this.readResourceFn(uri);
         result = { contents: [content] };
+        const metrics = estimateMcpResultMetrics(result);
+        this.trackActivity(method, transport, metrics);
       } else if (method === 'prompts/list') {
-        this.trackActivity(method, transport);
         result = {
           prompts: Array.from(this.prompts.values()).map((p) => ({
             name: p.name,
@@ -431,8 +560,9 @@ export class McpProtocolServer {
             arguments: p.arguments || [],
           })),
         };
+        const metrics = estimateMcpResultMetrics(result);
+        this.trackActivity(method, transport, metrics);
       } else if (method === 'prompts/get') {
-        this.trackActivity(method, transport);
         const name = String(params.name || '');
         const prompt = this.prompts.get(name);
         if (!prompt) {
@@ -447,6 +577,8 @@ export class McpProtocolServer {
           if (v !== undefined && v !== null) strArgs[k] = String(v);
         }
         result = await prompt.handler(strArgs);
+        const metrics = estimateMcpResultMetrics(result);
+        this.trackActivity(method, transport, metrics);
       } else {
         if (isNotification) return null;
         return {

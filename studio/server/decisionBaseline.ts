@@ -304,7 +304,7 @@ export function captureBaseline(
     ...(resolvedHeadSha ? { headSha: resolvedHeadSha } : {}),
     files: scanProjectFilesForBaseline(ctx, cache),
   };
-  writeJsonAtomic(getBaselinePath(ctx.gameDir), baseline);
+  writeJsonAtomic(getBaselinePath(ctx.gameDir), baseline, { dirMode: 0o700 });
   return baseline;
 }
 

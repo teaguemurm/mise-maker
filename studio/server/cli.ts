@@ -11,7 +11,7 @@ import { BUILTIN_TABS_META } from '../src/shared/capabilities.ts';
 import { buildInboxBuckets } from '../src/shared/reviewQueue.ts';
 import {
   clearRuntimeState,
-  getAssetCacheRoot,
+  ensureAssetCacheRoot,
   getStudioLogPath,
   loadStudioContextForDir,
   readRuntimeState,
@@ -32,6 +32,7 @@ import { readStoredDecisionSettings, resolveDecisionApiKey } from './decisionSet
 import { buildTriageQuestions, interpretDecisionAnswers, runDecisionTriage } from './decisionTriage.ts';
 import { type LedgerStateCache, readLedgerSync, rescanAssets } from './ledger.ts';
 import { killProcessTree, killProcessTreeSync } from './processUtils.ts';
+import { isStudioDistFresh } from './staticUi.ts';
 import { detectStudioDrift } from './studioDrift.ts';
 
 const execFileAsync = promisify(execFile);
@@ -52,11 +53,13 @@ export interface ParsedCliArgs {
   explicitGameDir?: string;
   noOpen: boolean;
   detach: boolean;
+  dev: boolean;
   follow: boolean;
   lines: number;
   launcher: boolean;
   apiPort: number;
   uiPort: number;
+  uiPortExplicit: boolean;
   replay?: number;
   model?: string;
   json: boolean;
@@ -87,12 +90,14 @@ export function parseCliArgs(
   let command: CliCommand = 'open';
   let noOpen = false;
   let detach = false;
+  let dev = env.MISE_MAKER_DEV === '1';
   let follow = false;
   let lines = 80;
   let launcher = false;
   let explicitGameDir: string | undefined;
   let positionalDir: string | undefined;
   let apiPort = Number(env.STUDIO_API_PORT || 4174);
+  let uiPortExplicit = Boolean(env.VITE_PORT || env.STUDIO_UI_PORT);
   let uiPort = Number(env.VITE_PORT || env.STUDIO_UI_PORT || 5173);
   let replay: number | undefined;
   let model: string | undefined;
@@ -104,11 +109,13 @@ export function parseCliArgs(
     command: 'open',
     noOpen,
     detach,
+    dev,
     follow,
     lines: Number.isInteger(lines) && lines > 0 ? lines : 80,
     launcher,
     apiPort: Number.isInteger(apiPort) && apiPort > 0 && apiPort <= 65535 ? apiPort : 4174,
     uiPort: Number.isInteger(uiPort) && uiPort > 0 && uiPort <= 65535 ? uiPort : 5173,
+    uiPortExplicit,
     ...(replay !== undefined ? { replay } : {}),
     ...(model ? { model } : {}),
     json,
@@ -137,6 +144,10 @@ export function parseCliArgs(
       }
       if (arg === '--foreground' || arg === '--fg') {
         detach = false;
+        continue;
+      }
+      if (arg === '--dev') {
+        dev = true;
         continue;
       }
       if (arg === '-f' || arg === '--follow') {
@@ -181,10 +192,12 @@ export function parseCliArgs(
         const next = argv[i + 1];
         if (!next) return fail('Missing value for --ui-port');
         uiPort = Number(argv[++i]);
+        uiPortExplicit = true;
         continue;
       }
       if (arg.startsWith('--ui-port=')) {
         uiPort = Number(arg.slice('--ui-port='.length));
+        uiPortExplicit = true;
         continue;
       }
       if (arg === '--replay') {
@@ -260,11 +273,13 @@ export function parseCliArgs(
     ...(explicitGameDir ? { explicitGameDir } : {}),
     noOpen,
     detach,
+    dev,
     follow,
     lines,
     launcher,
     apiPort,
     uiPort,
+    uiPortExplicit,
     ...(replay !== undefined ? { replay } : {}),
     ...(model ? { model } : {}),
     json,
@@ -321,6 +336,7 @@ interface HealthInfo {
   gameDir?: string | null;
   runnerPid?: number;
   uiPort?: number;
+  servingStaticUi?: boolean;
 }
 
 async function fetchSidecarHealth(apiPort: number): Promise<HealthInfo | null> {
@@ -461,6 +477,7 @@ Commands:
 Options:
   -d, --detach        Run Mise Maker in the background and exit once ready
   --fg, --foreground  Run Mise Maker attached to this terminal (default)
+  --dev               Force Vite HMR dev server instead of serving prebuilt studio/dist
   --game-dir <path>   Explicit game directory containing studio.config.json
   --launcher          Open the Welcome Launcher instead of a specific game
   --no-open           Start/switch Mise Maker without opening a browser tab
@@ -1071,7 +1088,6 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
   }
 
   const cwd = process.cwd();
-  const uiUrl = `http://127.0.0.1:${parsed.uiPort}`;
   let targetGameDir: string | null = null;
 
   if (!parsed.launcher) {
@@ -1152,20 +1168,31 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
     return 0;
   }
 
-  // 2. Not running yet — verify studio dependencies & port availability before launching.
-  const viteJs = path.join(STUDIO_ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
-  if (!fs.existsSync(viteJs)) {
-    console.error('[mise-maker] Studio dependencies are not installed yet.');
-    console.error(`Run this first:\n\n  npm --prefix "${TOOL_ROOT}" run setup\n`);
-    return 1;
+  // 2. Not running yet — choose static production UI serving when studio/dist is built & fresh
+  // (unless --dev or an explicit separate --ui-port was requested), otherwise spawn Vite dev server.
+  const distCheck = isStudioDistFresh(STUDIO_ROOT);
+  const useStaticProd =
+    !parsed.dev &&
+    distCheck.fresh &&
+    (!parsed.uiPortExplicit || parsed.uiPort === parsed.apiPort);
+  const launchUiPort = useStaticProd ? parsed.apiPort : parsed.uiPort;
+  const uiUrl = `http://127.0.0.1:${launchUiPort}`;
+
+  if (!useStaticProd) {
+    const viteJs = path.join(STUDIO_ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
+    if (!fs.existsSync(viteJs)) {
+      console.error('[mise-maker] Studio dependencies are not installed yet.');
+      console.error(`Run this first:\n\n  npm --prefix "${TOOL_ROOT}" run setup\n`);
+      return 1;
+    }
   }
 
   const [apiFree, uiFree] = await Promise.all([
     isPortAvailable(parsed.apiPort),
-    isPortAvailable(parsed.uiPort),
+    useStaticProd ? Promise.resolve(true) : isPortAvailable(launchUiPort),
   ]);
   if (!apiFree || !uiFree) {
-    const busyPort = !apiFree ? parsed.apiPort : parsed.uiPort;
+    const busyPort = !apiFree ? parsed.apiPort : launchUiPort;
     console.error(
       `[mise-maker] Port ${busyPort} is already in use by another process. Free port ${busyPort} or pass --api-port / --ui-port.`
     );
@@ -1173,6 +1200,9 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
   }
 
   const runnerArgs = ['--experimental-strip-types', 'server/dev-runner.ts'];
+  if (useStaticProd) {
+    runnerArgs.push('--prod');
+  }
   if (parsed.launcher) {
     runnerArgs.push('--launcher');
   } else if (targetGameDir) {
@@ -1184,8 +1214,9 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
   const childEnv: NodeJS.ProcessEnv = {
     ...process.env,
     STUDIO_API_PORT: String(parsed.apiPort),
-    VITE_PORT: String(parsed.uiPort),
-    STUDIO_UI_PORT: String(parsed.uiPort),
+    VITE_PORT: String(launchUiPort),
+    STUDIO_UI_PORT: String(launchUiPort),
+    ...(useStaticProd ? { MISE_MAKER_SERVE_STATIC: '1' } : {}),
   };
 
   if (!parsed.detach) {
@@ -1226,7 +1257,7 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
     });
 
     if (!parsed.noOpen) {
-      void waitForStudioReady(parsed.apiPort, parsed.uiPort, () => exitCode).then((ready) => {
+      void waitForStudioReady(parsed.apiPort, launchUiPort, () => exitCode).then((ready) => {
         if (ready) openUrlInBrowser(uiUrl);
       });
     }
@@ -1254,8 +1285,7 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
   }
 
   // Detached background launch (-d / --detach, ideal for coding agents).
-  const cacheRoot = getAssetCacheRoot();
-  fs.mkdirSync(cacheRoot, { recursive: true });
+  ensureAssetCacheRoot();
   const logPath = getStudioLogPath(parsed.apiPort);
   const logFd = fs.openSync(logPath, 'w');
 
@@ -1290,7 +1320,7 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
 
   const ready = await waitForStudioReady(
     parsed.apiPort,
-    parsed.uiPort,
+    launchUiPort,
     () => earlyExitCode,
     15000
   );

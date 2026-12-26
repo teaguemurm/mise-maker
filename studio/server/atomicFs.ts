@@ -31,18 +31,63 @@ export function pathsEqual(a: string, b: string): boolean {
 }
 
 /**
+ * Creates a directory with owner-only `0o700` permissions on POSIX (no-op mode on Windows)
+ * and tightens existing directory permissions to `0o700` when permitted.
+ */
+export function ensurePrivateDir(dirPath: string): void {
+  fs.mkdirSync(dirPath, { recursive: true, mode: 0o700 });
+  if (process.platform !== 'win32') {
+    try {
+      fs.chmodSync(dirPath, 0o700);
+    } catch {
+      // Non-fatal on exotic filesystems or when directory is owned by another user
+    }
+  }
+}
+
+export interface WriteAtomicOptions {
+  /** Optional POSIX file mode (e.g. `0o600`) applied to the temp file before atomic rename. */
+  mode?: number;
+  /** Optional POSIX directory mode (e.g. `0o700`) applied when creating/tightening the parent dir. */
+  dirMode?: number;
+}
+
+/**
  * Atomically writes text or binary content using a PID+random temp file in the same
  * directory, cleaning up on error and retrying brief Windows `EPERM`/`EBUSY` locks.
  */
-export function writeFileAtomic(filePath: string, content: string | Buffer): void {
+export function writeFileAtomic(
+  filePath: string,
+  content: string | Buffer,
+  opts?: WriteAtomicOptions
+): void {
   const dir = path.dirname(filePath);
-  fs.mkdirSync(dir, { recursive: true });
+  if (opts?.dirMode !== undefined) {
+    fs.mkdirSync(dir, { recursive: true, mode: opts.dirMode });
+    if (process.platform !== 'win32') {
+      try {
+        fs.chmodSync(dir, opts.dirMode);
+      } catch {
+        // non-fatal
+      }
+    }
+  } else {
+    fs.mkdirSync(dir, { recursive: true });
+  }
   const tmp = `${filePath}.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString('hex')}.tmp`;
   try {
+    const fileOpts = opts?.mode !== undefined ? { mode: opts.mode } : undefined;
     if (typeof content === 'string') {
-      fs.writeFileSync(tmp, content, 'utf-8');
+      fs.writeFileSync(tmp, content, { encoding: 'utf-8', ...(fileOpts || {}) });
     } else {
-      fs.writeFileSync(tmp, content);
+      fs.writeFileSync(tmp, content, fileOpts);
+    }
+    if (opts?.mode !== undefined && process.platform !== 'win32') {
+      try {
+        fs.chmodSync(tmp, opts.mode);
+      } catch {
+        // non-fatal
+      }
     }
     const maxAttempts = process.platform === 'win32' ? 5 : 1;
     let lastErr: unknown;
@@ -75,8 +120,12 @@ export function writeFileAtomic(filePath: string, content: string | Buffer): voi
   }
 }
 
-export function writeJsonAtomic(filePath: string, value: unknown): void {
-  writeFileAtomic(filePath, JSON.stringify(value, null, 2) + '\n');
+export function writeJsonAtomic(
+  filePath: string,
+  value: unknown,
+  opts?: WriteAtomicOptions
+): void {
+  writeFileAtomic(filePath, JSON.stringify(value, null, 2) + '\n', opts);
 }
 
 /**

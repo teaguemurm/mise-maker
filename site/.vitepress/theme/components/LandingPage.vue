@@ -139,8 +139,8 @@ const workspaces: Record<WorkspaceKey, WorkspaceItem> = {
     title: 'Playtest Captures with World-Space Crops',
     body: 'Press \\ while playing to snap a screenshot plus its .meta.json (camera, player position, and repro seed). Drag marquee crops over issues so agents inspect exact PNG regions over MCP.',
     bullets: [
-      'Silent capture (\\) and pause + snap (F10) organized by playtest session',
-      'Inline PNG crops + world coordinates delivered via review_inspect_capture',
+      'Silent capture (\\) and pause + snap (F10) with auto-archiving once issues resolve',
+      'Inline PNG crops, world coordinates & voice dictation (Alt+M) delivered via MCP',
       'Built-in Before / After swipe and side-by-side verification comparison',
     ],
     image: '/images/captures-triage.png',
@@ -154,7 +154,7 @@ const workspaces: Record<WorkspaceKey, WorkspaceItem> = {
     body: 'Audition sprites, interactive .glb turntables, and Web Audio SFX with a pitch-shift stress-tester. Compare staged candidate options and auto-trigger re-review on any SHA-256 change.',
     bullets: [
       'Pitch-shift dry-foley check (0.75x – 1.50x) and seamless loop auditioning',
-      'Multi-option staging promotion from assets/_staging/ via asset_propose_options',
+      'Multi-option staging promotion & per-modality sourcing rules (visual vs. audio)',
       'Pure-Node CREDITS.md builder backed by assets/provenance.json',
     ],
     image: '/images/assets-audio-triage.png',
@@ -167,7 +167,7 @@ const workspaces: Record<WorkspaceKey, WorkspaceItem> = {
     title: 'Project Dailies & Review Queue',
     body: 'Start every session in Project Home: see the Review status progress bar, items waiting for sign-off, live MCP agent connection status, latest playtest frame, and smoke check health.',
     bullets: [
-      'Live SSE updates as coding agents run checks and mark fixes addressed',
+      'Live SSE updates, inline review replies, and optional Decision Model Change Triage',
       'Git changed files mapped straight back to their owning workspace',
       'Zero-setup Copy for Agent fallback whenever MCP is offline',
     ],
@@ -243,6 +243,11 @@ const demos = [
     name: 'Driftline',
     stack: 'Unity 6 + C#',
     desc: 'Read-only 3D World Mirror, Track Designer custom tab & MiseBridge.cs captures.',
+  },
+  {
+    name: 'Ember Vale',
+    stack: 'Godot 4 + GDScript',
+    desc: '2.5D HD-2D courtyard, direct .tscn reader, Sprite3D billboards & mise_bridge.gd.',
   },
 ];
 </script>
@@ -658,12 +663,12 @@ const demos = [
     </section>
 
     <!-- =================================================================== -->
-    <!-- SECTION 5: SIX BUNDLED DEMOS & ENGINE MATRIX                        -->
+    <!-- SECTION 5: SEVEN BUNDLED DEMOS & ENGINE MATRIX                      -->
     <!-- =================================================================== -->
     <section class="lp-section lp-bordered">
       <div class="lp-container lp-stack-md">
         <div class="lp-demos-head">
-          <h2 class="lp-h2 lp-h2-sm">Six bundled demos. Any engine. Any coding agent.</h2>
+          <h2 class="lp-h2 lp-h2-sm">Seven bundled demos. Any engine. Any coding agent.</h2>
           <a :href="withBase('/handbook/integrations/engines')" class="lp-inline-link">Compare engine integrations</a>
         </div>
 
@@ -677,12 +682,13 @@ const demos = [
 
         <div class="lp-unity-strip">
           <div class="lp-unity-copy">
-            <strong>Already in Unity?</strong> Keep your editor and drop in the non-destructive
-            <code class="lp-inline-code">MiseBridge.cs</code> companion — or explore the
-            <code class="lp-inline-code">driftline</code> Unity 6 demo.
+            <strong>Already in Unity or Godot 4?</strong> Keep your editor and drop in the non-destructive
+            <code class="lp-inline-code">MiseBridge.cs</code> or <code class="lp-inline-code">mise_bridge.gd</code>
+            companion (with direct <code class="lp-inline-code">.tscn</code> reading) — or explore the
+            <code class="lp-inline-code">driftline</code> and <code class="lp-inline-code">ember-vale</code> demos.
           </div>
           <a :href="withBase('/handbook/integrations/engines')" class="lp-inline-link lp-unity-link">
-            Unity integration guide →
+            Engine integration guides →
           </a>
         </div>
       </div>
@@ -1870,7 +1876,7 @@ const demos = [
 .tok-str { color: #52c47d; }
 .tok-fn { color: #4ecdc4; }
 
-/* Six Bundled Demos */
+/* Seven Bundled Demos */
 .lp-demos-head {
   display: flex;
   flex-wrap: wrap;
@@ -1881,7 +1887,7 @@ const demos = [
 
 .lp-demos-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 12px;
 }
 

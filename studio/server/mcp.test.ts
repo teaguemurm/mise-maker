@@ -15,6 +15,7 @@ import {
   writeLedgerAtomic,
 } from './ledger.ts';
 import { HttpProxyMcpBackend, InProcessSidecarBackend } from './mcpBackend.ts';
+import { estimateMcpResultMetrics } from './mcpProtocol.ts';
 import { createMiseMcpServer, MCP_TOOL_NAMES } from './mcpServer.ts';
 import { LivePerfBuffer } from './perf.ts';
 import { discoverProjects } from './projects.ts';
@@ -591,19 +592,51 @@ test('McpProtocolServer tracks live connection status, clientInfo, tool calls, a
   const afterTool = mcp.getConnectionStats(endpoint);
   assert.equal(afterTool.totalRequests, 2);
   assert.equal(afterTool.lastToolCall?.name, 'mise_status');
+  assert.ok(afterTool.telemetry);
+  assert.equal(afterTool.telemetry.toolCalls, 1);
+  assert.equal(afterTool.telemetry.toolErrors, 0);
+  assert.ok(afterTool.telemetry.approxResponseTokens > 0);
+  assert.ok(afterTool.telemetry.responseBytes > 0);
+  assert.equal(afterTool.telemetry.topTools[0]?.name, 'mise_status');
+  assert.equal(afterTool.telemetry.topTools[0]?.calls, 1);
 
   mcp.recordExternalActivity({
     client: { name: 'cursor', version: '1.0', transport: 'stdio' },
     toolName: 'review_get_queue',
+    responseBytes: 1200,
+    approxTokens: 300,
+  });
+  mcp.recordExternalActivity({
+    client: { name: 'cursor', version: '1.0', transport: 'stdio' },
+    toolName: 'review_get_queue',
+    responseBytes: 800,
+    approxTokens: 200,
   });
   const afterStdio = mcp.getConnectionStats(endpoint);
-  assert.equal(afterStdio.totalRequests, 3);
+  assert.equal(afterStdio.totalRequests, 4);
   assert.deepEqual(afterStdio.lastClient, {
     name: 'cursor',
     version: '1.0',
     transport: 'stdio',
   });
   assert.equal(afterStdio.lastToolCall?.name, 'review_get_queue');
+  assert.ok(afterStdio.telemetry);
+  assert.equal(afterStdio.telemetry.toolCalls, 3);
+  assert.equal(afterStdio.telemetry.topTools[0]?.name, 'review_get_queue');
+  assert.equal(afterStdio.telemetry.topTools[0]?.calls, 2);
+  assert.equal(afterStdio.telemetry.topTools[0]?.approxTokens, 500);
+  assert.equal(afterStdio.telemetry.topTools[1]?.name, 'mise_status');
+
+  // Verify inline image blocks use flat vision-tile estimate instead of inflating base64 bytes by /4
+  const hugeBase64 = 'A'.repeat(40_000);
+  const imgMetrics = estimateMcpResultMetrics({
+    content: [
+      { type: 'text', text: 'hello world' },
+      { type: 'image', data: hugeBase64, mimeType: 'image/png' },
+    ],
+  });
+  assert.ok(imgMetrics.responseBytes >= 40_000);
+  assert.equal(imgMetrics.approxTokens, Math.ceil(11 / 4) + 258);
 });
 
 test('MCP asset_propose_options stages options for existing & new assets and exposes proposal_options in review_get_queue', async () => {

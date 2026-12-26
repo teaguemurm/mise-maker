@@ -62,7 +62,7 @@ function readPersistedFile(filePath: string): PersistedActivityFile {
 
 function writePersistedFileAtomic(filePath: string, data: PersistedActivityFile): void {
   try {
-    writeJsonAtomic(filePath, data);
+    writeJsonAtomic(filePath, data, { dirMode: 0o700 });
   } catch {
     // Non-fatal: never break studio APIs if cache dir is unwritable
   }

@@ -11,6 +11,7 @@ import {
   writeRuntimeState,
 } from './config.ts';
 import { killProcessTree, parseValidPort } from './processUtils.ts';
+import { isStudioDistFresh } from './staticUi.ts';
 
 function checkNodeVersion(): void {
   const [major, minor] = process.versions.node.split('.').map(Number);
@@ -89,14 +90,21 @@ async function main(): Promise<void> {
   checkNodeVersion();
   writeInstallPointer(TOOL_ROOT);
 
+  const extraArgs = process.argv.slice(2);
+  const requestedStaticProd =
+    extraArgs.includes('--prod') ||
+    extraArgs.includes('--serve-static') ||
+    process.env.MISE_MAKER_SERVE_STATIC === '1';
+  const distCheck = requestedStaticProd ? isStudioDistFresh(STUDIO_ROOT) : null;
+  const serveStaticProd = Boolean(requestedStaticProd && distCheck?.available);
+
   const viteJs = path.join(STUDIO_ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
-  if (!fs.existsSync(viteJs)) {
+  if (!serveStaticProd && !fs.existsSync(viteJs)) {
     console.error('[mise-maker] Dependencies are not installed yet.');
     console.error('Run this first:\n\n  npm run setup\n');
     process.exit(1);
   }
 
-  const extraArgs = process.argv.slice(2);
   let apiPort: number;
   let uiPort: number;
   try {
@@ -105,11 +113,13 @@ async function main(): Promise<void> {
       4174,
       'API port'
     );
-    uiPort = parseValidPort(
-      parseArgValue(extraArgs, '--ui-port') || process.env.VITE_PORT || process.env.STUDIO_UI_PORT,
-      5173,
-      'UI port'
-    );
+    uiPort = serveStaticProd
+      ? apiPort
+      : parseValidPort(
+          parseArgValue(extraArgs, '--ui-port') || process.env.VITE_PORT || process.env.STUDIO_UI_PORT,
+          5173,
+          'UI port'
+        );
   } catch (err) {
     console.error(`[mise-maker] ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);
@@ -121,7 +131,7 @@ async function main(): Promise<void> {
   const requestedGameDir = hasExplicitGameDir ? tryResolveGameDir(extraArgs) : null;
 
   const apiFree = await isPortAvailable(apiPort);
-  const uiFree = await isPortAvailable(uiPort);
+  const uiFree = serveStaticProd ? true : await isPortAvailable(uiPort);
   if (!apiFree || !uiFree) {
     if (await isMiseSidecarHealthy(apiPort)) {
       if (requestedGameDir) {
@@ -172,20 +182,24 @@ async function main(): Promise<void> {
     VITE_PORT: String(uiPort),
     STUDIO_UI_PORT: String(uiPort),
     MISE_MAKER_RUNNER_PID: String(process.pid),
+    ...(serveStaticProd ? { MISE_MAKER_SERVE_STATIC: '1' } : {}),
   };
   const watchEnabled =
+    !serveStaticProd &&
     process.env.MISE_MAKER_WATCH_SERVER !== '0' &&
     (process.env.MISE_MAKER_WATCH_SERVER === '1' || process.env.MISE_MAKER_DETACHED !== '1') &&
     (process.platform === 'darwin' || process.platform === 'win32');
+  const forwardedSidecarArgs = extraArgs.filter((a) => a !== '--prod');
   const sidecarArgs = [
     ...(watchEnabled ? ['--watch-path=server', '--watch-path=src/shared', '--watch-preserve-output'] : []),
     '--experimental-strip-types',
     'server/index.ts',
-    ...extraArgs,
+    ...(serveStaticProd && !forwardedSidecarArgs.includes('--serve-static') ? ['--serve-static'] : []),
+    ...forwardedSidecarArgs,
   ];
 
   console.log('');
-  console.log('  Mise Maker Studio');
+  console.log(`  Mise Maker Studio${serveStaticProd ? ' (production UI)' : ''}`);
   console.log(`  ├─ Studio UI  : http://127.0.0.1:${uiPort}`);
   console.log(`  ├─ Sidecar API: http://127.0.0.1:${apiPort}`);
   console.log(`  ├─ Local MCP  : http://127.0.0.1:${apiPort}/mcp`);
@@ -321,6 +335,10 @@ async function main(): Promise<void> {
     console.warn(
       `[mise-maker] Sidecar on http://127.0.0.1:${apiPort} is taking longer than expected; starting Studio UI anyway.`
     );
+  }
+
+  if (serveStaticProd) {
+    return;
   }
 
   // Spawn Vite via node + vite.js so macOS, Linux, and Windows all work identically

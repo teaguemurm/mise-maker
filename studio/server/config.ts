@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CaptureHotkeyConfig, StudioConfig } from '../src/shared/types.ts';
-import { expandTilde, readJsonOrQuarantine, writeJsonAtomic } from './atomicFs.ts';
+import { ensurePrivateDir, expandTilde, readJsonOrQuarantine, writeJsonAtomic } from './atomicFs.ts';
 import { parseValidPort } from './processUtils.ts';
 import {
   resolveContainedPath,
@@ -44,6 +44,12 @@ export function getAssetCacheRoot(): string {
   return path.join(os.homedir(), '.cache', 'mise-maker');
 }
 
+export function ensureAssetCacheRoot(): string {
+  const root = getAssetCacheRoot();
+  ensurePrivateDir(root);
+  return root;
+}
+
 export function getProjectsRegistryPath(): string {
   return path.join(getAssetCacheRoot(), 'projects.json');
 }
@@ -79,7 +85,7 @@ export function writeRuntimeState(
   runtimePath: string = getRuntimeStatePath(state.apiPort)
 ): void {
   try {
-    writeJsonAtomic(runtimePath, state);
+    writeJsonAtomic(runtimePath, state, { mode: 0o600, dirMode: 0o700 });
   } catch {
     // Non-fatal if cache dir is not writable
   }
@@ -157,7 +163,7 @@ export function writeInstallPointer(
       nodeBin: process.execPath,
       updatedAt: new Date().toISOString(),
     };
-    writeJsonAtomic(pointerPath, payload);
+    writeJsonAtomic(pointerPath, payload, { dirMode: 0o700 });
   } catch {
     // Non-fatal if cache dir is not writable
   }
@@ -547,6 +553,11 @@ export function loadStudioContextForDir(gameDirInput: string, apiPort = 4174): R
   const rawDir = fs.existsSync(rawCandidate) ? rawCandidate : null;
 
   const previewDir = path.join(os.tmpdir(), `mise-maker-previews-${safeProjectSlug}`);
+  try {
+    ensurePrivateDir(previewDir);
+  } catch {
+    // Non-fatal if temp dir is unwritable
+  }
 
   return {
     toolRoot: TOOL_ROOT,

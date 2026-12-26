@@ -159,13 +159,6 @@ export function updateDecisionSettings(
   };
 
   const filePath = getDecisionSettingsPath();
-  writeJsonAtomic(filePath, next);
-  if (process.platform !== 'win32') {
-    try {
-      fs.chmodSync(filePath, 0o600);
-    } catch {
-      // Non-fatal on exotic filesystems
-    }
-  }
+  writeJsonAtomic(filePath, next, { mode: 0o600, dirMode: 0o700 });
   return getPublicDecisionSettings(env);
 }

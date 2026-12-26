@@ -13,6 +13,7 @@ import { canonicalPath, expandTilde, pathsEqual, withKeyedLock, writeFileAtomic 
 import { callBevyRemote } from './bevyProxy.ts';
 import { buildBrowserBridgeScript } from './browserBridge.ts';
 import { probeToolchainsAsync } from './toolchains.ts';
+import { serveStaticUiRequest } from './staticUi.ts';
 import { SseClientHub } from './sseWatcher.ts';
 import { focusOrOpenGodotEditor } from './godotEditor.ts';
 import { scaffoldGodotBridgeForContext } from './godotTemplates.ts';
@@ -90,6 +91,7 @@ import {
   getApiPort,
   loadStudioContextForDir,
   type ResolvedStudioContext,
+  STUDIO_ROOT,
   TOOL_ROOT,
   tryLoadStudioContext,
   updateAssetsIgnoreAtomic,
@@ -239,6 +241,10 @@ import {
 } from './ledger.ts';
 
 const apiPort = getApiPort();
+const studioDistDir = path.join(STUDIO_ROOT, 'dist');
+const serveStaticUi =
+  (process.env.MISE_MAKER_SERVE_STATIC === '1' || process.argv.includes('--serve-static')) &&
+  fs.existsSync(path.join(studioDistDir, 'index.html'));
 let ctx: ResolvedStudioContext | null = tryLoadStudioContext();
 const gameLogSse = new SseClientHub();
 const ledgerSse = new SseClientHub();
@@ -1453,6 +1459,14 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // Production static Studio UI (always active, including zero-project launcher mode)
+    if (serveStaticUi && pathname !== '/api' && !pathname.startsWith('/api/')) {
+      if (serveStaticUiRequest(req, res, pathname, studioDistDir)) {
+        return;
+      }
+      return sendJson(res, 404, { error: `Not found: ${method} ${pathname}` });
+    }
+
     // Localhost CORS preflight for browser-game capture, perf, logs & live scene sync
     if (
       method === 'OPTIONS' &&
@@ -1497,13 +1511,15 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' && pathname === '/api/health') {
       const rawRunnerPid = Number(process.env.MISE_MAKER_RUNNER_PID);
       const rawUiPort = Number(process.env.VITE_PORT || process.env.STUDIO_UI_PORT);
+      const effectiveUiPort = serveStaticUi ? apiPort : rawUiPort;
       return sendJson(res, 200, {
         ok: true,
         active: Boolean(ctx),
         project: ctx?.config.project ?? null,
         gameDir: ctx?.gameDir ?? null,
+        ...(serveStaticUi ? { servingStaticUi: true } : {}),
         ...(Number.isInteger(rawRunnerPid) && rawRunnerPid > 0 ? { runnerPid: rawRunnerPid } : {}),
-        ...(Number.isInteger(rawUiPort) && rawUiPort > 0 ? { uiPort: rawUiPort } : {}),
+        ...(Number.isInteger(effectiveUiPort) && effectiveUiPort > 0 ? { uiPort: effectiveUiPort } : {}),
       });
     }
     if (method === 'GET' && pathname === '/api/diagnostics') {
@@ -1584,9 +1600,20 @@ const server = http.createServer(async (req, res) => {
           ? body.toolArgsSummary.trim().slice(0, 200)
           : undefined;
       const isError = Boolean(body.isError);
+      const responseBytes =
+        typeof body.responseBytes === 'number' && Number.isFinite(body.responseBytes) && body.responseBytes >= 0
+          ? Math.min(Math.round(body.responseBytes), 100 * 1024 * 1024)
+          : undefined;
+      const approxTokens =
+        typeof body.approxTokens === 'number' && Number.isFinite(body.approxTokens) && body.approxTokens >= 0
+          ? Math.min(Math.round(body.approxTokens), 10_000_000)
+          : undefined;
       mcpServer.recordExternalActivity({
         ...(client ? { client } : {}),
         ...(toolName ? { toolName } : {}),
+        ...(isError ? { isError: true } : {}),
+        ...(responseBytes !== undefined ? { responseBytes } : {}),
+        ...(approxTokens !== undefined ? { approxTokens } : {}),
       });
       const bodyGameDir = typeof body.gameDir === 'string' && body.gameDir.trim() ? body.gameDir.trim() : '';
       let activityDir = ctx?.gameDir || '';
@@ -3817,6 +3844,9 @@ if (ctx) {
 
 server.listen(apiPort, '127.0.0.1', () => {
   console.log(`[mise-maker sidecar] listening on http://127.0.0.1:${apiPort}`);
+  if (serveStaticUi) {
+    console.log(`[mise-maker sidecar] serving production Studio UI from ${studioDistDir}`);
+  }
   console.log(`[mise-maker sidecar] MCP Streamable HTTP ready at http://127.0.0.1:${apiPort}/mcp`);
   if (ctx) {
     console.log(`[mise-maker sidecar] gameDir = ${ctx.gameDir} (${ctx.config.title} / ${ctx.config.genre})`);

@@ -11,7 +11,7 @@ This handbook explains **what Mise Maker does** (every workspace, workflow, and 
 ## Documentation Map
 
 ### 1. Getting Started
-- **[Mental Model & Core Loop](getting-started/mental-model.md)** — The Two-Repo Boundary, the Human ↔ Agent closed loop, why agents can never self-approve verdicts, and the 6 bundled demos feature map.
+- **[Mental Model & Core Loop](getting-started/mental-model.md)** — The Two-Repo Boundary, the Human ↔ Agent closed loop, why agents can never self-approve verdicts, and the 7 bundled demos feature map.
 - **[Setup & Daily Workflows](getting-started/setup-and-workflows.md)** — Installation, ports, zero-project Welcome Launcher boot, creating/attaching projects, and closed-loop MCP vs. clipboard workflows.
 
 ### 2. Practical Tutorials

@@ -41,6 +41,7 @@ Neither the browser UI (`POST /api/actions/run`) nor MCP (`run_studio_action`) c
 - Only the **9 hardcoded action IDs** registered in `ALLOWLISTED_STUDIO_ACTIONS` (`rescan`, `verify`, `parity-audit`, `linter`, `capture-views`, `rebuild-credits`, `promote-seed`, `simulate`, `benchmark`) are accepted.
 - External commands are read exclusively from the repository's own `studio.config.json` (`commands.*`) as argv arrays (`spawn(cmd[0], cmd.slice(1))`)—avoiding shell interpolation.
 - Numeric/string parameters (`seeds`, `durationS`, `label`, `candidateRel`, `targetRel`) are validated and clamped inside `commands.ts`.
+- Subprocess actions (`verify`, `linter`, `capture-views`, `simulate`, `benchmark`) enforce a 5-minute timeout, 512 KiB tail output cap, and per-`(gameDir, action)` fail-fast concurrency locking (`409 Conflict` if the same action is already running for that project).
 
 ---
 
@@ -70,3 +71,4 @@ Neither the browser UI (`POST /api/actions/run`) nor MCP (`run_studio_action`) c
 - **Normalized Cross-Site GET Blocking:** `validateLoopbackRequest` normalizes `req.url` via `new URL(...)` (returning HTTP `400` on malformed URLs) and blocks `Sec-Fetch-Site: cross-site` across all `/mcp` and `/api/*` routes.
 - **Symlink Write Containment & Deduplicated Corrupt-JSON Quarantine:** Asset promotion, capture writes/archives, design doc paths, narrative layout, and Unity scaffolding all resolve through `resolveContainedPath(..., { rejectSymlinkLeaf: true })`. `readJsonOrQuarantine` writes a single content-hashed `.corrupt.<sha8>` backup per distinct corrupt payload and rejects root JSON arrays for plain-object files.
 - **Subprocess, Archive & ReDoS Guards:** `resolveGitCommitRef` rejects leading `-` flags and passes `--end-of-options`; `assetSeedImport.ts` inspects OS fallback ZIP listings (`tar -tvf` / `unzip -Zl`) for symlinks and cumulative uncompressed size; glob and data-field matchers use linear-time/memoized matching.
+- **Static Production UI CSP & Owner-Only Cache Permissions:** Prebuilt `studio/dist/` assets served by `staticUi.ts` enforce `resolveContainedPath` symlink/traversal containment and emit a strict `Content-Security-Policy` on HTML responses; `~/.cache/mise-maker/` and preview temp directories enforce `0700` on POSIX, with `0600` pre-rename permissions on `runtime-*.json`, `decision-settings.json`, and `voice-settings.json`.

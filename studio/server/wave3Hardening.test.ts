@@ -5,10 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { buildMcpToolActivityInput, summarizeMcpToolArgs } from './activity.ts';
-import { readJsonOrQuarantine, writeFileAtomic } from './atomicFs.ts';
+import { ensurePrivateDir, readJsonOrQuarantine, writeFileAtomic } from './atomicFs.ts';
 import { buildBrowserBridgeScript } from './browserBridge.ts';
 import { resolveGitCommitRef } from './changes.ts';
-import { loadStudioContextForDir } from './config.ts';
+import { getInFlightActions, runAllowlistedCommand } from './commands.ts';
+import { getRuntimeStatePath, loadStudioContextForDir, writeRuntimeState } from './config.ts';
 import { getCompiledCustomTabBundle, runCustomTabMcpSummary } from './customTabs.ts';
 import {
   defaultLedger,
@@ -280,5 +281,76 @@ describe('Wave 3 security, concurrency & hygiene regression suite', () => {
     assert.equal(matchHotkeyBinding('Mod+y', key('y', { ctrlKey: true })), true);
     assert.equal(matchHotkeyBinding('+', key('+')), true);
     assert.equal(matchHotkeyBinding('?', key('?', { shiftKey: true })), true);
+  });
+
+  it('enforces owner-only 0700 cache/preview dir permissions and 0600 runtime files on POSIX', () => {
+    const dir = makeTempProject();
+    const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-priv-cache-'));
+    const nested = path.join(cacheDir, 'private-sub');
+    const prevCache = process.env.MISE_MAKER_CACHE;
+    process.env.MISE_MAKER_CACHE = nested;
+    try {
+      ensurePrivateDir(nested);
+      const ctx = loadStudioContextForDir(dir);
+      writeRuntimeState({
+        pid: process.pid,
+        apiPort: 4999,
+        uiPort: 4999,
+        detached: false,
+        startedAt: new Date().toISOString(),
+      });
+      const runtimePath = getRuntimeStatePath(4999);
+      assert.equal(fs.existsSync(runtimePath), true);
+      if (process.platform !== 'win32') {
+        assert.equal(fs.statSync(nested).mode & 0o777, 0o700);
+        assert.equal(fs.statSync(ctx.previewDir).mode & 0o777, 0o700);
+        assert.equal(fs.statSync(runtimePath).mode & 0o777, 0o600);
+      }
+    } finally {
+      if (prevCache === undefined) delete process.env.MISE_MAKER_CACHE;
+      else process.env.MISE_MAKER_CACHE = prevCache;
+      fs.rmSync(cacheDir, { recursive: true, force: true });
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects overlapping subprocess actions for the same project with 409 and releases lock after completion', async () => {
+    const dir = makeTempProject();
+    try {
+      // Configure a short 250ms node script as `verify`
+      const cfgPath = path.join(dir, 'studio.config.json');
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
+      cfg.commands = {
+        verify: [process.execPath, '-e', 'setTimeout(() => console.log("verify-ok"), 250)'],
+      };
+      fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), 'utf-8');
+
+      const ctx = loadStudioContextForDir(dir);
+      const cache: LedgerStateCache = {
+        ledger: readLedgerSync(ctx.ledgerPath),
+        items: [],
+        waveformCache: new Map(),
+      };
+
+      const firstRun = runAllowlistedCommand(ctx, cache, 'verify');
+      assert.equal(getInFlightActions(ctx.gameDir).some((a) => a.action === 'verify'), true);
+
+      await assert.rejects(
+        () => runAllowlistedCommand(ctx, cache, 'verify'),
+        (err: unknown) =>
+          (err as { statusCode?: number; code?: string })?.statusCode === 409 &&
+          (err as { code?: string })?.code === 'ACTION_IN_PROGRESS'
+      );
+
+      const res = await firstRun;
+      assert.equal(res.ok, true);
+      assert.equal(getInFlightActions(ctx.gameDir).length, 0);
+
+      // Subsequent run after completion succeeds cleanly
+      const second = await runAllowlistedCommand(ctx, cache, 'verify');
+      assert.equal(second.ok, true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

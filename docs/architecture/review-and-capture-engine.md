@@ -76,3 +76,20 @@ When a capture has a companion `<filename>.meta.json` containing `camera` (2D `x
 - Coalesces rapid file edits within a 10-second window (`FILE_COALESCE_WINDOW_MS`) and deduplicates identical events within 2 seconds (`DUPLICATE_COALESCE_WINDOW_MS`) so noisy saves don't flood the dailies feed.
 - Tracks actor identity (`agent` vs. `human` vs. `studio`, plus MCP transport `http`/`stdio`) and a `lastSeenAt` watermark (`POST /api/overview/seen`).
 - Hydrates initial demo/template timelines from optional `.mise-maker/seed-activity.json` when no cached activity file exists yet, and clears cached state during **↺ Reset Demo** so seeded timelines restore cleanly.
+
+---
+
+## 5. Decision Model Change Triage (`decisionTriage.ts`, `decisionBaseline.ts`, `decisionSettings.ts`)
+
+Machine-local, optional change-triage layer stored entirely under `~/.cache/mise-maker/` (`decision-settings.json` and `decisions/<projectHash>.{baseline,cache}.json`) — never written into game repos:
+
+- **Trigger Modes:**
+  - **`off` (default):** Change Report is hidden and the decision model is never called.
+  - **`manual` (recommended):** Auto-check is off; developers trigger evaluation on demand via **Check changes** / **↻ Check now** / **↻ Re-check** on **Home** (including the Quiet L0 **`Housekeeping only`** strip) or **Change Report**.
+  - **`auto`:** Runs automatically when edits finish rather than mid-edit, with inline **`Auto: On / Off`** toggles on both **Home** and **Change Report**.
+- **Edit-Aware Auto-Trigger Lifecycle:**
+  - **Active-edit deferral:** File-watcher updates (`assets/`, `data/`, Godot `.tscn`) and non-finish MCP tool calls invoke `recordDecisionEditActivity`, cancelling and deferring pending timers so active agent editing never triggers repeated calls.
+  - **Agent-finish coalescing:** Explicit finish signals (`review_mark_addressed`, `verify`/`linter` actions, and git `HEAD` commit advances) coalesce over `2.5s` (`AUTO_FINISH_COALESCE_MS`).
+  - **Quiet-settle fallback:** Standalone edits without an explicit finish signal wait for a `30s` quiet window (`AUTO_IDLE_SETTLE_MS`), re-checking both `mode === 'auto'` and elapsed quiet time before calling the API.
+  - **Cancellation:** Switching mode away from `auto`, triggering a manual `/api/decision-triage/run`, updating the baseline (`/api/decision-triage/baseline`), or switching projects calls `cancelAutoDecisionTriage`.
+  - **Cache key normalization:** In-flight, timer, and edit-activity maps normalize project paths with `fs.realpathSync` so symlinked paths (e.g., `/var` vs `/private/var` on macOS) always share the same entry.

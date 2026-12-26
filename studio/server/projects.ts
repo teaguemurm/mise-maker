@@ -688,7 +688,7 @@ function readRegistry(registryPath: string): ProjectsRegistry {
 }
 
 function writeRegistryAtomic(registryPath: string, data: ProjectsRegistry): void {
-  writeJsonAtomic(registryPath, data);
+  writeJsonAtomic(registryPath, data, { dirMode: 0o700 });
 }
 
 export function recordProjectOpened(
