@@ -185,8 +185,8 @@ test.describe('Deep-Link Selection, Issue Capture Display & Game-Agnostic UI-Inc
       await expect(olderRow).toHaveAttribute('data-selected', 'true');
       await expect(page.getByTestId(`capture-item-${newestVerify.rel}`)).toHaveAttribute('data-selected', 'false');
 
-      // And the targeted annotation note should be visible in the inspector
-      await expect(page.getByText('Cannot walk under carport')).toBeVisible();
+      // And the targeted annotation note should be visible in both the on-image #N tag and inspector
+      await expect(page.getByText('Cannot walk under carport').first()).toBeVisible();
 
       // Return to Review & Notes -> lands on Your Review; resolving the capture crop moves it into the collapsed Past & resolved reviews archive
       await page.getByTestId('rail-tab-review').click();

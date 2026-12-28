@@ -16,6 +16,132 @@ export function buildBrowserBridgeScript(): string {
 // Served live by Mise Maker sidecar at /api/bridge/browser.js
 
 const OVERLAY_ROOT_ID = '__mise_capture_overlay_root__';
+const fontDataUrlCache = new Map();
+
+function cssSelectorForEl(el) {
+  if (!el || !el.tagName) return '';
+  if (el.id) return '#' + el.id;
+  const dataUi = el.getAttribute('data-ui') || el.getAttribute('data-testid') || el.getAttribute('role');
+  const tag = String(el.tagName).toLowerCase();
+  if (dataUi) {
+    const attr = el.hasAttribute('data-ui') ? 'data-ui' : el.hasAttribute('data-testid') ? 'data-testid' : 'role';
+    return tag + '[' + attr + '="' + String(dataUi).slice(0, 40) + '"]';
+  }
+  const cls = typeof el.className === 'string'
+    ? el.className.trim().split(/\\s+/).filter((c) => c && c.length < 32).slice(0, 2)
+    : [];
+  if (cls.length > 0) return tag + '.' + cls.join('.');
+  return tag;
+}
+
+/**
+ * Collects visible DOM/UI HUD element boxes (normalized 0..1) so crop annotations
+ * can tell coding agents the exact DOM element(s) intersecting a bug report.
+ */
+function collectVisibleUiElements(primaryCanvas, vw, vh) {
+  if (typeof document === 'undefined' || !document.body || vw <= 0 || vh <= 0) return [];
+  const skipTags = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'LINK', 'META', 'TEMPLATE', 'CANVAS', 'HTML', 'BODY', 'BR', 'HR']);
+  const hits = [];
+  const all = document.body.querySelectorAll('*');
+  for (let i = 0; i < all.length && hits.length < 40; i++) {
+    const el = all[i];
+    if (!(el instanceof Element)) continue;
+    const tag = String(el.tagName || '').toUpperCase();
+    if (skipTags.has(tag)) continue;
+    if (el.getAttribute('data-mise-overlay') === 'true' || el.closest('[data-mise-overlay="true"]')) continue;
+    if (primaryCanvas && el.contains(primaryCanvas)) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 10 || r.height < 10) continue;
+    if (r.right <= 0 || r.bottom <= 0 || r.left >= vw || r.top >= vh) continue;
+    const st = window.getComputedStyle(el);
+    if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity || '1') <= 0.05) continue;
+    const hasSemanticAttr = Boolean(el.id || el.hasAttribute('data-ui') || el.hasAttribute('data-testid') || el.hasAttribute('role'));
+    const hasBg = st.backgroundColor && st.backgroundColor !== 'rgba(0, 0, 0, 0)' && st.backgroundColor !== 'transparent';
+    const hasDirectText = Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent && n.textContent.trim().length > 0);
+    if (!hasSemanticAttr && !hasDirectText && !hasBg) continue;
+    const areaFrac = (r.width * r.height) / (vw * vh);
+    if (areaFrac > 0.78 && !hasSemanticAttr) continue;
+    const c01 = (v) => Math.max(0, Math.min(1, Math.round(v * 10000) / 10000));
+    const textSample = (el.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 64);
+    hits.push({
+      selector: cssSelectorForEl(el),
+      tag: tag.toLowerCase(),
+      rect: {
+        x: c01(r.left / vw),
+        y: c01(r.top / vh),
+        w: c01(Math.min(vw, r.right) / vw - Math.max(0, r.left) / vw),
+        h: c01(Math.min(vh, r.bottom) / vh - Math.max(0, r.top) / vh),
+      },
+      ...(textSample ? { text: textSample } : {}),
+      ...(st.zIndex && st.zIndex !== 'auto' ? { zIndex: String(st.zIndex) } : {}),
+      ...(st.fontSize ? { fontSize: String(st.fontSize) } : {}),
+    });
+  }
+  return hits;
+}
+
+async function inlineCssFonts(cssText) {
+  if (!cssText || !cssText.includes('@font-face')) return cssText;
+  const urlRe = /url\\((['"]?)([^'")]+\\.(?:woff2|woff|ttf|otf)(?:\\?[^'")]*)?)\\1\\)/gi;
+  const urls = new Set();
+  let m;
+  while ((m = urlRe.exec(cssText)) !== null) {
+    const raw = m[2].trim();
+    if (!raw.startsWith('data:') && !raw.startsWith('blob:')) urls.add(raw);
+  }
+  if (urls.size === 0) return cssText;
+  await Promise.all(
+    Array.from(urls).slice(0, 8).map(async (u) => {
+      if (fontDataUrlCache.has(u)) return;
+      try {
+        const resolved = new URL(u, window.location.href);
+        if (resolved.origin !== window.location.origin) {
+          fontDataUrlCache.set(u, null);
+          return;
+        }
+        const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+        const timer = ctrl ? window.setTimeout(() => ctrl.abort(), 500) : null;
+        const resp = await fetch(resolved.href, ctrl ? { signal: ctrl.signal } : undefined);
+        if (timer !== null) window.clearTimeout(timer);
+        if (!resp.ok) {
+          fontDataUrlCache.set(u, null);
+          return;
+        }
+        const blob = await resp.blob();
+        const dataUrl = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+          reader.onerror = () => resolve(null);
+          reader.readAsDataURL(blob);
+        });
+        fontDataUrlCache.set(u, dataUrl);
+      } catch {
+        fontDataUrlCache.set(u, null);
+      }
+    })
+  );
+  return cssText.replace(urlRe, (full, _q, rawUrl) => {
+    const cached = fontDataUrlCache.get(String(rawUrl).trim());
+    return cached ? 'url("' + cached + '")' : full;
+  });
+}
+
+function collectCssCustomProperties(el) {
+  try {
+    const st = window.getComputedStyle(el);
+    const parts = [];
+    for (let i = 0; i < st.length; i++) {
+      const prop = st[i];
+      if (prop && prop.startsWith('--')) {
+        const val = st.getPropertyValue(prop);
+        if (val) parts.push(prop + ':' + val.trim());
+      }
+    }
+    return parts.join(';');
+  } catch {
+    return '';
+  }
+}
 
 function escapeAttr(val) {
   return String(val || '')
@@ -256,8 +382,25 @@ export async function captureViewportPng(opts = {}) {
     const liveVideos = Array.from(document.body.querySelectorAll('video'));
     const liveImgs = Array.from(document.body.querySelectorAll('img'));
     const liveInputs = Array.from(document.body.querySelectorAll('input, textarea, select'));
+    const liveAllEls = Array.from(document.body.querySelectorAll('*'));
 
     const bodyClone = document.body.cloneNode(true);
+    const cloneAllEls = Array.from(bodyClone.querySelectorAll('*'));
+
+    // Graceful backdrop-filter fallback so frosted HUD cards don't render invisible over WebGL
+    for (let i = 0; i < Math.min(liveAllEls.length, cloneAllEls.length); i++) {
+      const liveEl = liveAllEls[i];
+      const cloneEl = cloneAllEls[i];
+      if (!(liveEl instanceof HTMLElement) || !(cloneEl instanceof HTMLElement)) continue;
+      const st = window.getComputedStyle(liveEl);
+      const bf = st.backdropFilter || st.webkitBackdropFilter || '';
+      if (bf && bf !== 'none') {
+        const bgCol = st.backgroundColor || '';
+        if (!bgCol || bgCol === 'transparent' || bgCol === 'rgba(0, 0, 0, 0)') {
+          cloneEl.style.setProperty('background-color', 'rgba(20, 19, 18, 0.72)', 'important');
+        }
+      }
+    }
 
     // Sync live form values into clone before stripping nodes
     const cloneInputs = Array.from(bodyClone.querySelectorAll('input, textarea, select'));
@@ -381,12 +524,16 @@ export async function captureViewportPng(opts = {}) {
       bodyClone.style.setProperty('overflow', 'hidden', 'important');
     }
 
-    const cssText = stripInvalidXmlChars(collectDocumentCss()).replace(/]]>/g, ']]]]><![CDATA[>');
+    const rawCssText = collectDocumentCss();
+    const inlinedCssText = await inlineCssFonts(rawCssText);
+    const cssText = stripInvalidXmlChars(inlinedCssText).replace(/]]>/g, ']]]]><![CDATA[>');
+    const rootVars = collectCssCustomProperties(document.documentElement);
+    const bodyVars = collectCssCustomProperties(document.body);
     const htmlEl = document.documentElement;
     const htmlClass = escapeAttr(htmlEl.className || '');
-    const htmlStyle = escapeAttr(htmlEl.getAttribute('style') || '');
+    const htmlStyle = escapeAttr([rootVars, htmlEl.getAttribute('style') || ''].filter(Boolean).join(';'));
     const bodyClass = escapeAttr(document.body.className || '');
-    const bodyStyle = escapeAttr(document.body.getAttribute('style') || '');
+    const bodyStyle = escapeAttr([bodyVars, document.body.getAttribute('style') || ''].filter(Boolean).join(';'));
     const serializedBody = stripInvalidXmlChars(new XMLSerializer().serializeToString(bodyClone));
 
     const svgMarkup = [
@@ -635,6 +782,10 @@ export async function captureAndUpload(opts = {}) {
       if (showPopup) showCapturePopup({ ok: false, error: 'Empty frame buffer' });
       return { ok: false, error: 'Empty frame buffer' };
     }
+    const canvas = resolveDefaultCanvas(opts.canvas);
+    const vw = Math.max(1, Math.round(window.innerWidth || canvas?.clientWidth || canvas?.width || 1280));
+    const vh = Math.max(1, Math.round(window.innerHeight || canvas?.clientHeight || canvas?.height || 720));
+    const uiElements = includeUi ? collectVisibleUiElements(canvas, vw, vh) : [];
     const baseMeta = typeof opts.getMeta === 'function' ? opts.getMeta() || {} : {};
     const prevExtra =
       baseMeta && typeof baseMeta.extra === 'object' && baseMeta.extra && !Array.isArray(baseMeta.extra)
@@ -645,10 +796,11 @@ export async function captureAndUpload(opts = {}) {
       source: opts.source || 'hotkey',
       paused_on_capture: paused,
       viewport: {
-        width: Math.round(window.innerWidth || 0),
-        height: Math.round(window.innerHeight || 0),
+        width: vw,
+        height: vh,
       },
       ...baseMeta,
+      ...(uiElements.length > 0 && !baseMeta.ui_elements ? { ui_elements: uiElements } : {}),
       extra: {
         ...prevExtra,
         include_ui: shot.includedUi,

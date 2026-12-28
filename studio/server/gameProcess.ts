@@ -266,6 +266,25 @@ export class GameProcessManager {
     };
   }
 
+  /**
+   * Returns a compact tail of recent runtime logs for capture metadata enrichment.
+   * Prioritizes recent error/warn lines so agents see issues immediately without bloating .meta.json.
+   */
+  public getRecentLogTail(
+    limit = 12
+  ): Array<{ ts?: string; level: 'error' | 'warn' | 'info'; stream?: string; text: string }> {
+    const cap = Math.max(1, Math.min(30, Math.round(limit)));
+    if (this.logs.length === 0) return [];
+    const notable = this.logs.filter((l) => l.level === 'error' || l.level === 'warn');
+    const chosen = notable.length > 0 ? notable.slice(-cap) : this.logs.slice(-Math.min(8, cap));
+    return chosen.map((l) => ({
+      ts: l.ts,
+      level: l.level === 'error' || l.level === 'warn' ? l.level : 'info',
+      stream: l.stream,
+      text: l.text.length > 320 ? `${l.text.slice(0, 317)}...` : l.text,
+    }));
+  }
+
   public clearLogs(): GameProcessStatus {
     this.logs = [];
     this.lastIngestStream = null;

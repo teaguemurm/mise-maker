@@ -4,7 +4,7 @@
 
 Generated directly from [`studio/server/index.ts`](../../studio/server/index.ts). The sidecar listens on `http://127.0.0.1:4174` (and is proxied by the Vite dev server on `http://127.0.0.1:5173` for `/api/*` and `/mcp`).
 
-- **Total Endpoints:** **158**
+- **Total Endpoints:** **166**
 - **SSE Real-Time Streams:** **9** (`text/event-stream`)
 - **Localhost CORS Ingest Endpoints:** **10** (accessible directly from local browser games on `127.0.0.1` / `localhost`)
 
@@ -16,246 +16,254 @@ For behavioral architecture, see [Real-Time Sync & Live Engine Bridge](../archit
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `GET / POST / DELETE` | `/mcp` | `SSE` | [`index.ts#L1457`](../../studio/server/index.ts#L1457) |
-| `GET` | `/api/health` | — | [`index.ts#L1511`](../../studio/server/index.ts#L1511) |
-| `GET` | `/api/diagnostics` | — | [`index.ts#L1525`](../../studio/server/index.ts#L1525) |
-| `GET` | `/api/mcp/status` | — | [`index.ts#L1575`](../../studio/server/index.ts#L1575) |
-| `POST` | `/api/mcp/activity` | — | [`index.ts#L1578`](../../studio/server/index.ts#L1578) |
-| `GET` | `/api/capabilities` | — | [`index.ts#L1732`](../../studio/server/index.ts#L1732) |
+| `GET / POST / DELETE` | `/mcp` | `SSE` | [`index.ts#L1468`](../../studio/server/index.ts#L1468) |
+| `GET` | `/api/health` | — | [`index.ts#L1522`](../../studio/server/index.ts#L1522) |
+| `GET` | `/api/diagnostics` | — | [`index.ts#L1536`](../../studio/server/index.ts#L1536) |
+| `GET` | `/api/mcp/status` | — | [`index.ts#L1586`](../../studio/server/index.ts#L1586) |
+| `POST` | `/api/mcp/activity` | — | [`index.ts#L1589`](../../studio/server/index.ts#L1589) |
+| `GET` | `/api/capabilities` | — | [`index.ts#L1743`](../../studio/server/index.ts#L1743) |
 
 ## System & Toolchains
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/system/shutdown` | — | [`index.ts#L1568`](../../studio/server/index.ts#L1568) |
-| `GET` | `/api/system/capabilities` | — | [`index.ts#L1647`](../../studio/server/index.ts#L1647) |
-| `GET` | `/api/system/toolchains` | — | [`index.ts#L1651`](../../studio/server/index.ts#L1651) |
-| `POST` | `/api/system/pick-directory` | — | [`index.ts#L1655`](../../studio/server/index.ts#L1655) |
-| `POST` | `/api/system/pick-file` | — | [`index.ts#L1662`](../../studio/server/index.ts#L1662) |
-| `POST` | `/api/system/browse-fs` | — | [`index.ts#L1673`](../../studio/server/index.ts#L1673) |
-| `POST` | `/api/system/reveal` | — | [`index.ts#L1684`](../../studio/server/index.ts#L1684) |
+| `POST` | `/api/system/shutdown` | — | [`index.ts#L1579`](../../studio/server/index.ts#L1579) |
+| `GET` | `/api/system/capabilities` | — | [`index.ts#L1658`](../../studio/server/index.ts#L1658) |
+| `GET` | `/api/system/toolchains` | — | [`index.ts#L1662`](../../studio/server/index.ts#L1662) |
+| `POST` | `/api/system/pick-directory` | — | [`index.ts#L1666`](../../studio/server/index.ts#L1666) |
+| `POST` | `/api/system/pick-file` | — | [`index.ts#L1673`](../../studio/server/index.ts#L1673) |
+| `POST` | `/api/system/browse-fs` | — | [`index.ts#L1684`](../../studio/server/index.ts#L1684) |
+| `POST` | `/api/system/reveal` | — | [`index.ts#L1695`](../../studio/server/index.ts#L1695) |
 
 ## Projects & Configuration
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/config/capture` | `Localhost CORS` | [`index.ts#L1503`](../../studio/server/index.ts#L1503) |
-| `GET` | `/api/config` | — | [`index.ts#L1786`](../../studio/server/index.ts#L1786) |
-| `GET` | `/api/projects` | — | [`index.ts#L1796`](../../studio/server/index.ts#L1796) |
-| `POST` | `/api/projects/switch` | — | [`index.ts#L1799`](../../studio/server/index.ts#L1799) |
-| `POST` | `/api/projects/create` | — | [`index.ts#L1806`](../../studio/server/index.ts#L1806) |
-| `POST` | `/api/projects/inspect` | — | [`index.ts#L1814`](../../studio/server/index.ts#L1814) |
-| `POST` | `/api/projects/attach` | — | [`index.ts#L1820`](../../studio/server/index.ts#L1820) |
-| `POST` | `/api/projects/remove` | — | [`index.ts#L1830`](../../studio/server/index.ts#L1830) |
-| `POST` | `/api/projects/reset-demo` | — | [`index.ts#L1835`](../../studio/server/index.ts#L1835) |
-| `PUT` | `/api/projects/preferences` | — | [`index.ts#L1840`](../../studio/server/index.ts#L1840) |
-| `PUT` | `/api/config/capture` | `Localhost CORS` | [`index.ts#L1893`](../../studio/server/index.ts#L1893) |
-| `PUT` | `/api/config/tabs` | — | [`index.ts#L1912`](../../studio/server/index.ts#L1912) |
-| `PUT` | `/api/config/assets-ignore` | — | [`index.ts#L1924`](../../studio/server/index.ts#L1924) |
+| `GET` | `/api/config/capture` | `Localhost CORS` | [`index.ts#L1514`](../../studio/server/index.ts#L1514) |
+| `GET` | `/api/config` | — | [`index.ts#L1797`](../../studio/server/index.ts#L1797) |
+| `GET` | `/api/projects` | — | [`index.ts#L1807`](../../studio/server/index.ts#L1807) |
+| `POST` | `/api/projects/switch` | — | [`index.ts#L1810`](../../studio/server/index.ts#L1810) |
+| `POST` | `/api/projects/create` | — | [`index.ts#L1817`](../../studio/server/index.ts#L1817) |
+| `POST` | `/api/projects/inspect` | — | [`index.ts#L1825`](../../studio/server/index.ts#L1825) |
+| `POST` | `/api/projects/attach` | — | [`index.ts#L1831`](../../studio/server/index.ts#L1831) |
+| `POST` | `/api/projects/remove` | — | [`index.ts#L1841`](../../studio/server/index.ts#L1841) |
+| `POST` | `/api/projects/reset-demo` | — | [`index.ts#L1846`](../../studio/server/index.ts#L1846) |
+| `PUT` | `/api/projects/preferences` | — | [`index.ts#L1851`](../../studio/server/index.ts#L1851) |
+| `PUT` | `/api/config/capture` | `Localhost CORS` | [`index.ts#L1904`](../../studio/server/index.ts#L1904) |
+| `PUT` | `/api/config/tabs` | — | [`index.ts#L1923`](../../studio/server/index.ts#L1923) |
+| `PUT` | `/api/config/assets-ignore` | — | [`index.ts#L1935`](../../studio/server/index.ts#L1935) |
 
 ## Files, Assets & Waveform
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/files/:slot/:relPath*` | — | [`index.ts#L2005`](../../studio/server/index.ts#L2005) |
-| `GET` | `/api/waveform` | — | [`index.ts#L2016`](../../studio/server/index.ts#L2016) |
-| `POST` | `/api/assets/upload` | — | [`index.ts#L2616`](../../studio/server/index.ts#L2616) |
-| `POST` | `/api/assets/replace` | — | [`index.ts#L2673`](../../studio/server/index.ts#L2673) |
-| `POST` | `/api/assets/undo-replace` | — | [`index.ts#L2703`](../../studio/server/index.ts#L2703) |
-| `POST` | `/api/assets/propose-options` | — | [`index.ts#L2732`](../../studio/server/index.ts#L2732) |
-| `GET` | `/api/assets/groups` | — | [`index.ts#L2770`](../../studio/server/index.ts#L2770) |
-| `POST` | `/api/assets/groups` | — | [`index.ts#L2775`](../../studio/server/index.ts#L2775) |
-| `POST` | `/api/assets/promote-option` | — | [`index.ts#L2793`](../../studio/server/index.ts#L2793) |
+| `GET` | `/api/files/:slot/:relPath*` | — | [`index.ts#L2016`](../../studio/server/index.ts#L2016) |
+| `GET` | `/api/waveform` | — | [`index.ts#L2027`](../../studio/server/index.ts#L2027) |
+| `POST` | `/api/assets/upload` | — | [`index.ts#L2645`](../../studio/server/index.ts#L2645) |
+| `POST` | `/api/assets/replace` | — | [`index.ts#L2702`](../../studio/server/index.ts#L2702) |
+| `POST` | `/api/assets/undo-replace` | — | [`index.ts#L2732`](../../studio/server/index.ts#L2732) |
+| `POST` | `/api/assets/propose-options` | — | [`index.ts#L2761`](../../studio/server/index.ts#L2761) |
+| `GET` | `/api/assets/groups` | — | [`index.ts#L2799`](../../studio/server/index.ts#L2799) |
+| `POST` | `/api/assets/groups` | — | [`index.ts#L2804`](../../studio/server/index.ts#L2804) |
+| `POST` | `/api/assets/promote-option` | — | [`index.ts#L2822`](../../studio/server/index.ts#L2822) |
 
 ## Review Ledger & Activity
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/ledger/events` | `SSE` | [`index.ts#L1854`](../../studio/server/index.ts#L1854) |
-| `GET` | `/api/ledger` | — | [`index.ts#L2025`](../../studio/server/index.ts#L2025) |
-| `POST` | `/api/ledger/rescan` | — | [`index.ts#L2033`](../../studio/server/index.ts#L2033) |
-| `GET` | `/api/ledger/open-queue` | — | [`index.ts#L2037`](../../studio/server/index.ts#L2037) |
-| `POST` | `/api/ledger/agent-addressed` | — | [`index.ts#L2051`](../../studio/server/index.ts#L2051) |
-| `POST` | `/api/ledger/queue-preferences` | — | [`index.ts#L2187`](../../studio/server/index.ts#L2187) |
-| `POST` | `/api/ledger/verdict` | — | [`index.ts#L2197`](../../studio/server/index.ts#L2197) |
-| `POST` | `/api/ledger/assets/batch-status` | — | [`index.ts#L2202`](../../studio/server/index.ts#L2202) |
-| `POST` | `/api/ledger/animation` | — | [`index.ts#L2236`](../../studio/server/index.ts#L2236) |
-| `POST` | `/api/ledger/combat` | — | [`index.ts#L2246`](../../studio/server/index.ts#L2246) |
-| `POST` | `/api/ledger/data` | — | [`index.ts#L2256`](../../studio/server/index.ts#L2256) |
-| `POST` | `/api/ledger/design` | — | [`index.ts#L2266`](../../studio/server/index.ts#L2266) |
-| `POST` | `/api/ledger/simulation` | — | [`index.ts#L2276`](../../studio/server/index.ts#L2276) |
-| `POST` | `/api/ledger/narrative` | — | [`index.ts#L2286`](../../studio/server/index.ts#L2286) |
-| `POST` | `/api/ledger/narrative/rename` | — | [`index.ts#L2296`](../../studio/server/index.ts#L2296) |
-| `POST` | `/api/ledger/perf` | — | [`index.ts#L2307`](../../studio/server/index.ts#L2307) |
-| `POST` | `/api/ledger/custom` | — | [`index.ts#L2317`](../../studio/server/index.ts#L2317) |
-| `POST` | `/api/ledger/pin` | — | [`index.ts#L2328`](../../studio/server/index.ts#L2328) |
-| `DELETE` | `/api/ledger/pin/:param*` | — | [`index.ts#L2333`](../../studio/server/index.ts#L2333) |
-| `POST` | `/api/ledger/tool-feedback` | — | [`index.ts#L2338`](../../studio/server/index.ts#L2338) |
-| `POST` | `/api/ledger/general-feedback` | — | [`index.ts#L2343`](../../studio/server/index.ts#L2343) |
-| `POST` | `/api/ledger/general-note` | — | [`index.ts#L2349`](../../studio/server/index.ts#L2349) |
-| `POST` | `/api/ledger/general-note/restore` | — | [`index.ts#L2381`](../../studio/server/index.ts#L2381) |
-| `DELETE` | `/api/ledger/general-note/:param*` | — | [`index.ts#L2387`](../../studio/server/index.ts#L2387) |
-| `POST` | `/api/ledger/dismiss` | — | [`index.ts#L2393`](../../studio/server/index.ts#L2393) |
-| `POST` | `/api/ledger/reply` | — | [`index.ts#L2400`](../../studio/server/index.ts#L2400) |
-| `POST` | `/api/ledger/reply/delete` | — | [`index.ts#L2408`](../../studio/server/index.ts#L2408) |
-| `POST` | `/api/ledger/level-entity` | — | [`index.ts#L2416`](../../studio/server/index.ts#L2416) |
-| `POST` | `/api/ledger/level-general` | — | [`index.ts#L2426`](../../studio/server/index.ts#L2426) |
-| `POST` | `/api/ledger/capture` | — | [`index.ts#L2436`](../../studio/server/index.ts#L2436) |
-| `POST` | `/api/ledger/capture/restore` | — | [`index.ts#L2454`](../../studio/server/index.ts#L2454) |
-| `POST` | `/api/ledger/capture/annotation` | — | [`index.ts#L2460`](../../studio/server/index.ts#L2460) |
-| `DELETE` | `/api/ledger/capture/annotation` | — | [`index.ts#L2491`](../../studio/server/index.ts#L2491) |
-| `GET` | `/api/changes` | — | [`index.ts#L3145`](../../studio/server/index.ts#L3145) |
-| `GET` | `/api/overview` | — | [`index.ts#L3157`](../../studio/server/index.ts#L3157) |
-| `POST` | `/api/overview/seen` | — | [`index.ts#L3273`](../../studio/server/index.ts#L3273) |
+| `GET` | `/api/ledger/events` | `SSE` | [`index.ts#L1865`](../../studio/server/index.ts#L1865) |
+| `GET` | `/api/ledger` | — | [`index.ts#L2036`](../../studio/server/index.ts#L2036) |
+| `POST` | `/api/ledger/rescan` | — | [`index.ts#L2044`](../../studio/server/index.ts#L2044) |
+| `GET` | `/api/ledger/open-queue` | — | [`index.ts#L2048`](../../studio/server/index.ts#L2048) |
+| `POST` | `/api/ledger/agent-addressed` | — | [`index.ts#L2062`](../../studio/server/index.ts#L2062) |
+| `POST` | `/api/ledger/queue-preferences` | — | [`index.ts#L2198`](../../studio/server/index.ts#L2198) |
+| `POST` | `/api/ledger/verdict` | — | [`index.ts#L2208`](../../studio/server/index.ts#L2208) |
+| `POST` | `/api/ledger/assets/batch-status` | — | [`index.ts#L2213`](../../studio/server/index.ts#L2213) |
+| `POST` | `/api/ledger/animation` | — | [`index.ts#L2247`](../../studio/server/index.ts#L2247) |
+| `POST` | `/api/ledger/combat` | — | [`index.ts#L2257`](../../studio/server/index.ts#L2257) |
+| `POST` | `/api/ledger/data` | — | [`index.ts#L2267`](../../studio/server/index.ts#L2267) |
+| `POST` | `/api/ledger/design` | — | [`index.ts#L2277`](../../studio/server/index.ts#L2277) |
+| `POST` | `/api/ledger/simulation` | — | [`index.ts#L2287`](../../studio/server/index.ts#L2287) |
+| `POST` | `/api/ledger/narrative` | — | [`index.ts#L2297`](../../studio/server/index.ts#L2297) |
+| `POST` | `/api/ledger/narrative/rename` | — | [`index.ts#L2307`](../../studio/server/index.ts#L2307) |
+| `POST` | `/api/ledger/perf` | — | [`index.ts#L2318`](../../studio/server/index.ts#L2318) |
+| `POST` | `/api/ledger/custom` | — | [`index.ts#L2328`](../../studio/server/index.ts#L2328) |
+| `POST` | `/api/ledger/pin` | — | [`index.ts#L2339`](../../studio/server/index.ts#L2339) |
+| `DELETE` | `/api/ledger/pin/:param*` | — | [`index.ts#L2344`](../../studio/server/index.ts#L2344) |
+| `POST` | `/api/ledger/tool-feedback` | — | [`index.ts#L2349`](../../studio/server/index.ts#L2349) |
+| `POST` | `/api/ledger/general-feedback` | — | [`index.ts#L2354`](../../studio/server/index.ts#L2354) |
+| `POST` | `/api/ledger/general-note` | — | [`index.ts#L2360`](../../studio/server/index.ts#L2360) |
+| `POST` | `/api/ledger/general-note/restore` | — | [`index.ts#L2392`](../../studio/server/index.ts#L2392) |
+| `DELETE` | `/api/ledger/general-note/:param*` | — | [`index.ts#L2398`](../../studio/server/index.ts#L2398) |
+| `POST` | `/api/ledger/dismiss` | — | [`index.ts#L2404`](../../studio/server/index.ts#L2404) |
+| `POST` | `/api/ledger/reply` | — | [`index.ts#L2411`](../../studio/server/index.ts#L2411) |
+| `POST` | `/api/ledger/reply/delete` | — | [`index.ts#L2419`](../../studio/server/index.ts#L2419) |
+| `POST` | `/api/ledger/level-entity` | — | [`index.ts#L2427`](../../studio/server/index.ts#L2427) |
+| `POST` | `/api/ledger/level-general` | — | [`index.ts#L2437`](../../studio/server/index.ts#L2437) |
+| `POST` | `/api/ledger/capture` | — | [`index.ts#L2447`](../../studio/server/index.ts#L2447) |
+| `POST` | `/api/ledger/capture/restore` | — | [`index.ts#L2465`](../../studio/server/index.ts#L2465) |
+| `POST` | `/api/ledger/capture/annotation` | — | [`index.ts#L2471`](../../studio/server/index.ts#L2471) |
+| `DELETE` | `/api/ledger/capture/annotation` | — | [`index.ts#L2511`](../../studio/server/index.ts#L2511) |
+| `GET` | `/api/changes` | — | [`index.ts#L3339`](../../studio/server/index.ts#L3339) |
+| `GET` | `/api/overview` | — | [`index.ts#L3351`](../../studio/server/index.ts#L3351) |
+| `POST` | `/api/overview/seen` | — | [`index.ts#L3467`](../../studio/server/index.ts#L3467) |
 
 ## Game Process & Live Engine Bridge
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/game/logs/events` | `SSE` | [`index.ts#L3028`](../../studio/server/index.ts#L3028) |
-| `GET` | `/api/game/status` | — | [`index.ts#L3041`](../../studio/server/index.ts#L3041) |
-| `POST` | `/api/game/logs/ingest` | `Localhost CORS` | [`index.ts#L3058`](../../studio/server/index.ts#L3058) |
-| `POST` | `/api/game/start` | — | [`index.ts#L3081`](../../studio/server/index.ts#L3081) |
-| `POST` | `/api/game/stop` | — | [`index.ts#L3088`](../../studio/server/index.ts#L3088) |
-| `POST` | `/api/game/restart` | — | [`index.ts#L3097`](../../studio/server/index.ts#L3097) |
-| `POST` | `/api/game/clear-logs` | — | [`index.ts#L3106`](../../studio/server/index.ts#L3106) |
-| `GET` | `/api/game/preflight` | — | [`index.ts#L3111`](../../studio/server/index.ts#L3111) |
-| `POST` | `/api/game/setup` | — | [`index.ts#L3118`](../../studio/server/index.ts#L3118) |
-| `POST` | `/api/game/install` | — | [`index.ts#L3124`](../../studio/server/index.ts#L3124) |
-| `POST` | `/api/game/live-state` | `Localhost CORS` | [`index.ts#L3588`](../../studio/server/index.ts#L3588) |
-| `GET` | `/api/bevy/status` | — | [`index.ts#L3727`](../../studio/server/index.ts#L3727) |
-| `POST` | `/api/bevy/rpc` | — | [`index.ts#L3738`](../../studio/server/index.ts#L3738) |
+| `GET` | `/api/game/logs/events` | `SSE` | [`index.ts#L3222`](../../studio/server/index.ts#L3222) |
+| `GET` | `/api/game/status` | — | [`index.ts#L3235`](../../studio/server/index.ts#L3235) |
+| `POST` | `/api/game/logs/ingest` | `Localhost CORS` | [`index.ts#L3252`](../../studio/server/index.ts#L3252) |
+| `POST` | `/api/game/start` | — | [`index.ts#L3275`](../../studio/server/index.ts#L3275) |
+| `POST` | `/api/game/stop` | — | [`index.ts#L3282`](../../studio/server/index.ts#L3282) |
+| `POST` | `/api/game/restart` | — | [`index.ts#L3291`](../../studio/server/index.ts#L3291) |
+| `POST` | `/api/game/clear-logs` | — | [`index.ts#L3300`](../../studio/server/index.ts#L3300) |
+| `GET` | `/api/game/preflight` | — | [`index.ts#L3305`](../../studio/server/index.ts#L3305) |
+| `POST` | `/api/game/setup` | — | [`index.ts#L3312`](../../studio/server/index.ts#L3312) |
+| `POST` | `/api/game/install` | — | [`index.ts#L3318`](../../studio/server/index.ts#L3318) |
+| `POST` | `/api/game/live-state` | `Localhost CORS` | [`index.ts#L3782`](../../studio/server/index.ts#L3782) |
+| `GET` | `/api/bevy/status` | — | [`index.ts#L3921`](../../studio/server/index.ts#L3921) |
+| `POST` | `/api/bevy/rpc` | — | [`index.ts#L3932`](../../studio/server/index.ts#L3932) |
 
 ## World & Scene
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/scene/events` | `SSE` · `Localhost CORS` | [`index.ts#L3448`](../../studio/server/index.ts#L3448) |
-| `POST` | `/api/scene/live-transform` | `Localhost CORS` | [`index.ts#L3462`](../../studio/server/index.ts#L3462) |
+| `GET` | `/api/scene/events` | `SSE` · `Localhost CORS` | [`index.ts#L3642`](../../studio/server/index.ts#L3642) |
+| `POST` | `/api/scene/live-transform` | `Localhost CORS` | [`index.ts#L3656`](../../studio/server/index.ts#L3656) |
 
 ## Captures & Media
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/captures` | — | [`index.ts#L2825`](../../studio/server/index.ts#L2825) |
-| `POST` | `/api/captures/session` | — | [`index.ts#L2837`](../../studio/server/index.ts#L2837) |
-| `POST` | `/api/captures/session/archive` | — | [`index.ts#L2844`](../../studio/server/index.ts#L2844) |
-| `POST` | `/api/captures/archive` | — | [`index.ts#L2858`](../../studio/server/index.ts#L2858) |
-| `GET` | `/api/captures/events` | `SSE` | [`index.ts#L2883`](../../studio/server/index.ts#L2883) |
-| `GET` | `/api/captures/watch-status` | — | [`index.ts#L2887`](../../studio/server/index.ts#L2887) |
-| `POST` | `/api/captures/watch-import-existing` | — | [`index.ts#L2890`](../../studio/server/index.ts#L2890) |
-| `POST` | `/api/captures/ingest` | `Localhost CORS` | [`index.ts#L2900`](../../studio/server/index.ts#L2900) |
-| `POST` | `/api/captures/ingest-media` | `Localhost CORS` | [`index.ts#L2936`](../../studio/server/index.ts#L2936) |
-| `POST` | `/api/captures/snap` | — | [`index.ts#L2988`](../../studio/server/index.ts#L2988) |
-| `POST` | `/api/captures/crop` | — | [`index.ts#L3010`](../../studio/server/index.ts#L3010) |
-| `DELETE` | `/api/captures/:param*` | — | [`index.ts#L3019`](../../studio/server/index.ts#L3019) |
+| `GET` | `/api/captures` | — | [`index.ts#L2854`](../../studio/server/index.ts#L2854) |
+| `POST` | `/api/captures/session` | — | [`index.ts#L2866`](../../studio/server/index.ts#L2866) |
+| `POST` | `/api/captures/session/archive` | — | [`index.ts#L2873`](../../studio/server/index.ts#L2873) |
+| `POST` | `/api/captures/archive` | — | [`index.ts#L2887`](../../studio/server/index.ts#L2887) |
+| `GET` | `/api/captures/events` | `SSE` | [`index.ts#L2912`](../../studio/server/index.ts#L2912) |
+| `GET` | `/api/captures/watch-status` | — | [`index.ts#L2916`](../../studio/server/index.ts#L2916) |
+| `POST` | `/api/captures/watch-import-existing` | — | [`index.ts#L2919`](../../studio/server/index.ts#L2919) |
+| `POST` | `/api/captures/ingest` | `Localhost CORS` | [`index.ts#L2929`](../../studio/server/index.ts#L2929) |
+| `POST` | `/api/captures/ingest-media` | `Localhost CORS` | [`index.ts#L2971`](../../studio/server/index.ts#L2971) |
+| `POST` | `/api/captures/snap` | — | [`index.ts#L3029`](../../studio/server/index.ts#L3029) |
+| `POST` | `/api/captures/crop` | — | [`index.ts#L3052`](../../studio/server/index.ts#L3052) |
+| `POST` | `/api/captures/overview` | — | [`index.ts#L3061`](../../studio/server/index.ts#L3061) |
+| `POST` | `/api/captures/reference` | — | [`index.ts#L3075`](../../studio/server/index.ts#L3075) |
+| `DELETE` | `/api/captures/reference` | — | [`index.ts#L3101`](../../studio/server/index.ts#L3101) |
+| `POST` | `/api/captures/bulk` | — | [`index.ts#L3123`](../../studio/server/index.ts#L3123) |
+| `GET` | `/api/captures/viewpoints` | — | [`index.ts#L3169`](../../studio/server/index.ts#L3169) |
+| `POST` | `/api/captures/viewpoints` | — | [`index.ts#L3172`](../../studio/server/index.ts#L3172) |
+| `POST` | `/api/captures/viewpoints/snap` | — | [`index.ts#L3177`](../../studio/server/index.ts#L3177) |
+| `DELETE` | `/api/captures/viewpoints/:param*` | — | [`index.ts#L3208`](../../studio/server/index.ts#L3208) |
+| `DELETE` | `/api/captures/:param*` | — | [`index.ts#L3213`](../../studio/server/index.ts#L3213) |
 
 ## Game Data & Tuning
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/data/all` | — | [`index.ts#L3381`](../../studio/server/index.ts#L3381) |
-| `GET` | `/api/data/field-context` | — | [`index.ts#L3388`](../../studio/server/index.ts#L3388) |
-| `GET` | `/api/data/file` | — | [`index.ts#L3393`](../../studio/server/index.ts#L3393) |
-| `PUT` | `/api/data/file` | — | [`index.ts#L3399`](../../studio/server/index.ts#L3399) |
-| `GET` | `/api/data/levels` | — | [`index.ts#L3498`](../../studio/server/index.ts#L3498) |
-| `GET` | `/api/data/sprites` | — | [`index.ts#L3518`](../../studio/server/index.ts#L3518) |
-| `PUT` | `/api/data/sprites` | — | [`index.ts#L3536`](../../studio/server/index.ts#L3536) |
-| `GET` | `/api/data/combat` | — | [`index.ts#L3544`](../../studio/server/index.ts#L3544) |
-| `PUT` | `/api/data/combat/weapons` | — | [`index.ts#L3570`](../../studio/server/index.ts#L3570) |
-| `PUT` | `/api/data/combat/enemies` | — | [`index.ts#L3578`](../../studio/server/index.ts#L3578) |
+| `GET` | `/api/data/all` | — | [`index.ts#L3575`](../../studio/server/index.ts#L3575) |
+| `GET` | `/api/data/field-context` | — | [`index.ts#L3582`](../../studio/server/index.ts#L3582) |
+| `GET` | `/api/data/file` | — | [`index.ts#L3587`](../../studio/server/index.ts#L3587) |
+| `PUT` | `/api/data/file` | — | [`index.ts#L3593`](../../studio/server/index.ts#L3593) |
+| `GET` | `/api/data/levels` | — | [`index.ts#L3692`](../../studio/server/index.ts#L3692) |
+| `GET` | `/api/data/sprites` | — | [`index.ts#L3712`](../../studio/server/index.ts#L3712) |
+| `PUT` | `/api/data/sprites` | — | [`index.ts#L3730`](../../studio/server/index.ts#L3730) |
+| `GET` | `/api/data/combat` | — | [`index.ts#L3738`](../../studio/server/index.ts#L3738) |
+| `PUT` | `/api/data/combat/weapons` | — | [`index.ts#L3764`](../../studio/server/index.ts#L3764) |
+| `PUT` | `/api/data/combat/enemies` | — | [`index.ts#L3772`](../../studio/server/index.ts#L3772) |
 
 ## Design Audit
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/design` | — | [`index.ts#L2502`](../../studio/server/index.ts#L2502) |
-| `GET` | `/api/design/events` | `SSE` | [`index.ts#L2506`](../../studio/server/index.ts#L2506) |
-| `PUT` | `/api/design/gdd` | — | [`index.ts#L2510`](../../studio/server/index.ts#L2510) |
-| `PUT` | `/api/design/rubric` | — | [`index.ts#L2516`](../../studio/server/index.ts#L2516) |
-| `POST` | `/api/design/rubric/reset` | — | [`index.ts#L2522`](../../studio/server/index.ts#L2522) |
-| `POST` | `/api/design/audit/suggestion` | — | [`index.ts#L2527`](../../studio/server/index.ts#L2527) |
+| `GET` | `/api/design` | — | [`index.ts#L2531`](../../studio/server/index.ts#L2531) |
+| `GET` | `/api/design/events` | `SSE` | [`index.ts#L2535`](../../studio/server/index.ts#L2535) |
+| `PUT` | `/api/design/gdd` | — | [`index.ts#L2539`](../../studio/server/index.ts#L2539) |
+| `PUT` | `/api/design/rubric` | — | [`index.ts#L2545`](../../studio/server/index.ts#L2545) |
+| `POST` | `/api/design/rubric/reset` | — | [`index.ts#L2551`](../../studio/server/index.ts#L2551) |
+| `POST` | `/api/design/audit/suggestion` | — | [`index.ts#L2556`](../../studio/server/index.ts#L2556) |
 
 ## Simulations
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/simulations` | — | [`index.ts#L2540`](../../studio/server/index.ts#L2540) |
-| `GET` | `/api/simulations/events` | `SSE` | [`index.ts#L2546`](../../studio/server/index.ts#L2546) |
-| `GET` | `/api/simulations/:param*` | — | [`index.ts#L2550`](../../studio/server/index.ts#L2550) |
-| `DELETE` | `/api/simulations/:param*` | — | [`index.ts#L2555`](../../studio/server/index.ts#L2555) |
+| `GET` | `/api/simulations` | — | [`index.ts#L2569`](../../studio/server/index.ts#L2569) |
+| `GET` | `/api/simulations/events` | `SSE` | [`index.ts#L2575`](../../studio/server/index.ts#L2575) |
+| `GET` | `/api/simulations/:param*` | — | [`index.ts#L2579`](../../studio/server/index.ts#L2579) |
+| `DELETE` | `/api/simulations/:param*` | — | [`index.ts#L2584`](../../studio/server/index.ts#L2584) |
 
 ## Narrative Graph
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/narrative/layout` | — | [`index.ts#L3422`](../../studio/server/index.ts#L3422) |
-| `PUT` | `/api/narrative/layout` | — | [`index.ts#L3428`](../../studio/server/index.ts#L3428) |
+| `GET` | `/api/narrative/layout` | — | [`index.ts#L3616`](../../studio/server/index.ts#L3616) |
+| `PUT` | `/api/narrative/layout` | — | [`index.ts#L3622`](../../studio/server/index.ts#L3622) |
 
 ## Performance Profiler
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/perf` | — | [`index.ts#L2563`](../../studio/server/index.ts#L2563) |
-| `GET` | `/api/perf/events` | `SSE` | [`index.ts#L2570`](../../studio/server/index.ts#L2570) |
-| `GET` | `/api/perf/live` | — | [`index.ts#L2574`](../../studio/server/index.ts#L2574) |
-| `POST` | `/api/perf/ingest` | `Localhost CORS` | [`index.ts#L2577`](../../studio/server/index.ts#L2577) |
-| `POST` | `/api/perf/live/save` | — | [`index.ts#L2586`](../../studio/server/index.ts#L2586) |
-| `POST` | `/api/perf/live/clear` | — | [`index.ts#L2593`](../../studio/server/index.ts#L2593) |
-| `GET` | `/api/perf/budgets` | — | [`index.ts#L2597`](../../studio/server/index.ts#L2597) |
-| `GET` | `/api/perf/process` | — | [`index.ts#L2600`](../../studio/server/index.ts#L2600) |
-| `GET` | `/api/perf/:param*` | — | [`index.ts#L2604`](../../studio/server/index.ts#L2604) |
-| `DELETE` | `/api/perf/:param*` | — | [`index.ts#L2609`](../../studio/server/index.ts#L2609) |
+| `GET` | `/api/perf` | — | [`index.ts#L2592`](../../studio/server/index.ts#L2592) |
+| `GET` | `/api/perf/events` | `SSE` | [`index.ts#L2599`](../../studio/server/index.ts#L2599) |
+| `GET` | `/api/perf/live` | — | [`index.ts#L2603`](../../studio/server/index.ts#L2603) |
+| `POST` | `/api/perf/ingest` | `Localhost CORS` | [`index.ts#L2606`](../../studio/server/index.ts#L2606) |
+| `POST` | `/api/perf/live/save` | — | [`index.ts#L2615`](../../studio/server/index.ts#L2615) |
+| `POST` | `/api/perf/live/clear` | — | [`index.ts#L2622`](../../studio/server/index.ts#L2622) |
+| `GET` | `/api/perf/budgets` | — | [`index.ts#L2626`](../../studio/server/index.ts#L2626) |
+| `GET` | `/api/perf/process` | — | [`index.ts#L2629`](../../studio/server/index.ts#L2629) |
+| `GET` | `/api/perf/:param*` | — | [`index.ts#L2633`](../../studio/server/index.ts#L2633) |
+| `DELETE` | `/api/perf/:param*` | — | [`index.ts#L2638`](../../studio/server/index.ts#L2638) |
 
 ## Custom Tabs
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/custom-tabs` | — | [`index.ts#L1956`](../../studio/server/index.ts#L1956) |
-| `GET` | `/api/custom-tabs/events` | `SSE` | [`index.ts#L1960`](../../studio/server/index.ts#L1960) |
-| `POST` | `/api/custom-tabs/runtime-error` | — | [`index.ts#L1964`](../../studio/server/index.ts#L1964) |
-| `DELETE` | `/api/custom-tabs/runtime-error/:param*` | — | [`index.ts#L1975`](../../studio/server/index.ts#L1975) |
-| `GET` | `/api/custom-tabs/:id/mcp-summary` | — | [`index.ts#L1981`](../../studio/server/index.ts#L1981) |
-| `GET` | `/api/custom-tabs/:param*` | — | [`index.ts#L1989`](../../studio/server/index.ts#L1989) |
+| `GET` | `/api/custom-tabs` | — | [`index.ts#L1967`](../../studio/server/index.ts#L1967) |
+| `GET` | `/api/custom-tabs/events` | `SSE` | [`index.ts#L1971`](../../studio/server/index.ts#L1971) |
+| `POST` | `/api/custom-tabs/runtime-error` | — | [`index.ts#L1975`](../../studio/server/index.ts#L1975) |
+| `DELETE` | `/api/custom-tabs/runtime-error/:param*` | — | [`index.ts#L1986`](../../studio/server/index.ts#L1986) |
+| `GET` | `/api/custom-tabs/:id/mcp-summary` | — | [`index.ts#L1992`](../../studio/server/index.ts#L1992) |
+| `GET` | `/api/custom-tabs/:param*` | — | [`index.ts#L2000`](../../studio/server/index.ts#L2000) |
 
 ## Pipeline & Asset Sourcing
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/pipeline` | — | [`index.ts#L3327`](../../studio/server/index.ts#L3327) |
-| `PUT` | `/api/pipeline` | — | [`index.ts#L3330`](../../studio/server/index.ts#L3330) |
-| `POST` | `/api/pipeline/scan-local-library` | — | [`index.ts#L3343`](../../studio/server/index.ts#L3343) |
-| `GET` | `/api/pipeline/provenance` | — | [`index.ts#L3376`](../../studio/server/index.ts#L3376) |
+| `GET` | `/api/pipeline` | — | [`index.ts#L3521`](../../studio/server/index.ts#L3521) |
+| `PUT` | `/api/pipeline` | — | [`index.ts#L3524`](../../studio/server/index.ts#L3524) |
+| `POST` | `/api/pipeline/scan-local-library` | — | [`index.ts#L3537`](../../studio/server/index.ts#L3537) |
+| `GET` | `/api/pipeline/provenance` | — | [`index.ts#L3570`](../../studio/server/index.ts#L3570) |
 
 ## Unity Editor Integration
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/unity/open-editor` | — | [`index.ts#L3129`](../../studio/server/index.ts#L3129) |
-| `POST` | `/api/unity/scaffold-bridge` | — | [`index.ts#L3704`](../../studio/server/index.ts#L3704) |
+| `POST` | `/api/unity/open-editor` | — | [`index.ts#L3323`](../../studio/server/index.ts#L3323) |
+| `POST` | `/api/unity/scaffold-bridge` | — | [`index.ts#L3898`](../../studio/server/index.ts#L3898) |
 
 ## Studio Actions
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/actions/run` | — | [`index.ts#L3752`](../../studio/server/index.ts#L3752) |
+| `POST` | `/api/actions/run` | — | [`index.ts#L3946`](../../studio/server/index.ts#L3946) |
 
 ## Other
 
 | Method | Path | Flags | Source |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/bridge/browser.js` | `Localhost CORS` | [`index.ts#L1490`](../../studio/server/index.ts#L1490) |
-| `GET` | `/api/decision-triage/settings` | — | [`index.ts#L1737`](../../studio/server/index.ts#L1737) |
-| `PUT` | `/api/decision-triage/settings` | — | [`index.ts#L1740`](../../studio/server/index.ts#L1740) |
-| `POST` | `/api/decision-triage/test` | — | [`index.ts#L1749`](../../studio/server/index.ts#L1749) |
-| `GET` | `/api/voice/settings` | — | [`index.ts#L1766`](../../studio/server/index.ts#L1766) |
-| `PUT` | `/api/voice/settings` | — | [`index.ts#L1770`](../../studio/server/index.ts#L1770) |
-| `POST` | `/api/voice/transcribe` | — | [`index.ts#L1775`](../../studio/server/index.ts#L1775) |
-| `POST` | `/api/godot/open-editor` | — | [`index.ts#L3135`](../../studio/server/index.ts#L3135) |
-| `GET` | `/api/godot/scenes` | — | [`index.ts#L3141`](../../studio/server/index.ts#L3141) |
-| `GET` | `/api/project/info` | — | [`index.ts#L3149`](../../studio/server/index.ts#L3149) |
-| `GET` | `/api/project/setup-prompt` | — | [`index.ts#L3153`](../../studio/server/index.ts#L3153) |
-| `GET` | `/api/decision-triage` | — | [`index.ts#L3282`](../../studio/server/index.ts#L3282) |
-| `POST` | `/api/decision-triage/run` | — | [`index.ts#L3287`](../../studio/server/index.ts#L3287) |
-| `POST` | `/api/decision-triage/baseline` | — | [`index.ts#L3308`](../../studio/server/index.ts#L3308) |
-| `POST` | `/api/godot/scaffold-bridge` | — | [`index.ts#L3684`](../../studio/server/index.ts#L3684) |
+| `GET` | `/api/bridge/browser.js` | `Localhost CORS` | [`index.ts#L1501`](../../studio/server/index.ts#L1501) |
+| `GET` | `/api/decision-triage/settings` | — | [`index.ts#L1748`](../../studio/server/index.ts#L1748) |
+| `PUT` | `/api/decision-triage/settings` | — | [`index.ts#L1751`](../../studio/server/index.ts#L1751) |
+| `POST` | `/api/decision-triage/test` | — | [`index.ts#L1760`](../../studio/server/index.ts#L1760) |
+| `GET` | `/api/voice/settings` | — | [`index.ts#L1777`](../../studio/server/index.ts#L1777) |
+| `PUT` | `/api/voice/settings` | — | [`index.ts#L1781`](../../studio/server/index.ts#L1781) |
+| `POST` | `/api/voice/transcribe` | — | [`index.ts#L1786`](../../studio/server/index.ts#L1786) |
+| `POST` | `/api/godot/open-editor` | — | [`index.ts#L3329`](../../studio/server/index.ts#L3329) |
+| `GET` | `/api/godot/scenes` | — | [`index.ts#L3335`](../../studio/server/index.ts#L3335) |
+| `GET` | `/api/project/info` | — | [`index.ts#L3343`](../../studio/server/index.ts#L3343) |
+| `GET` | `/api/project/setup-prompt` | — | [`index.ts#L3347`](../../studio/server/index.ts#L3347) |
+| `GET` | `/api/decision-triage` | — | [`index.ts#L3476`](../../studio/server/index.ts#L3476) |
+| `POST` | `/api/decision-triage/run` | — | [`index.ts#L3481`](../../studio/server/index.ts#L3481) |
+| `POST` | `/api/decision-triage/baseline` | — | [`index.ts#L3502`](../../studio/server/index.ts#L3502) |
+| `POST` | `/api/godot/scaffold-bridge` | — | [`index.ts#L3878`](../../studio/server/index.ts#L3878) |

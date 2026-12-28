@@ -16,6 +16,14 @@ export interface BevyRemoteApi {
   refreshTelemetry: () => Promise<void>;
   clearTelemetry: () => Promise<void>;
   teleportCamera: (x: number, y: number, zoom?: number) => Promise<boolean>;
+  teleportCameraPose: (pose: {
+    x?: number;
+    y?: number;
+    zoom?: number;
+    position?: [number, number, number];
+    target?: [number, number, number];
+    fov?: number;
+  }) => Promise<boolean>;
   teleportPlayer: (x: number, y: number) => Promise<boolean>;
   setDebug: (patch: Partial<MiseDebugState>) => Promise<boolean>;
   stepFrame: (frames?: number) => Promise<boolean>;
@@ -178,6 +186,28 @@ export function useBevyRemote(pollIntervalMs = 1500): BevyRemoteApi {
     [callRpc, pollNow]
   );
 
+  const teleportCameraPose = useCallback(
+    async (pose: {
+      x?: number;
+      y?: number;
+      zoom?: number;
+      position?: [number, number, number];
+      target?: [number, number, number];
+      fov?: number;
+    }) => {
+      const res = await callRpc('mise/teleport_camera', {
+        ...pose,
+        follow_player: false,
+      });
+      if (res.connected && !res.error) {
+        void pollNow();
+        return true;
+      }
+      return false;
+    },
+    [callRpc, pollNow]
+  );
+
   const teleportPlayer = useCallback(
     async (x: number, y: number) => {
       const res = await callRpc('mise/teleport_player', { x, y });
@@ -280,6 +310,7 @@ export function useBevyRemote(pollIntervalMs = 1500): BevyRemoteApi {
       refreshTelemetry,
       clearTelemetry,
       teleportCamera,
+      teleportCameraPose,
       teleportPlayer,
       setDebug,
       stepFrame,
@@ -300,6 +331,7 @@ export function useBevyRemote(pollIntervalMs = 1500): BevyRemoteApi {
       refreshTelemetry,
       clearTelemetry,
       teleportCamera,
+      teleportCameraPose,
       teleportPlayer,
       setDebug,
       stepFrame,

@@ -757,11 +757,31 @@ const bridge = attachMiseBridge({
     chest_opened: chestOpened,
     gate_opened: gateOpened,
     camera: {
-      x: Math.round(camera.position.x * 100) / 100,
-      y: Math.round(camera.position.z * 100) / 100,
-      zoom: 1,
+      position: [
+        Math.round(camera.position.x * 100) / 100,
+        Math.round(camera.position.y * 100) / 100,
+        Math.round(camera.position.z * 100) / 100,
+      ],
+      target: [
+        Math.round(orbit.target.x * 100) / 100,
+        Math.round(orbit.target.y * 100) / 100,
+        Math.round(orbit.target.z * 100) / 100,
+      ],
+      fov: camera.fov,
+      aspect: Number(camera.aspect.toFixed(3)),
     },
-    player: heroGroup ? { x: Number(heroGroup.position.x.toFixed(2)), y: Number(heroGroup.position.z.toFixed(2)) } : undefined,
+    player: heroGroup
+      ? {
+          world_pos: [
+            Number(heroGroup.position.x.toFixed(2)),
+            Number(heroGroup.position.y.toFixed(2)),
+            Number(heroGroup.position.z.toFixed(2)),
+          ],
+          x: Number(heroGroup.position.x.toFixed(2)),
+          y: Number(heroGroup.position.y.toFixed(2)),
+          z: Number(heroGroup.position.z.toFixed(2)),
+        }
+      : undefined,
   }),
   getLiveState: () => ({
     engine: 'three',

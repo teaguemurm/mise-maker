@@ -14,6 +14,7 @@ import type {
   AssetProposal,
   AssetProposalOption,
   CaptureAnnotation,
+  CaptureAnnotationShape,
   CaptureCropRect,
   CaptureReviewEntry,
   FeedbackCommitRef,
@@ -964,11 +965,153 @@ export function updateCaptureReview(
     tags: nextTags,
     note: nextNote,
     annotations: Array.isArray(existing.annotations) ? existing.annotations : [],
+    ...(existing.overview_image ? { overview_image: existing.overview_image } : {}),
     ...keepAgentFix,
     ...(prevFixes?.length ? { previous_agent_fixes: prevFixes } : {}),
     ...(existing.replies?.length ? { replies: existing.replies } : {}),
     updated_at: now,
   };
+  const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+  cache.ledger = saved;
+  return saved;
+}
+
+function sanitizeAnnotationShape(raw: unknown): CaptureAnnotationShape | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const c01 = (v: unknown) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return 0;
+    return Math.max(0, Math.min(1, Math.round(n * 10000) / 10000));
+  };
+  if (obj.kind === 'rect') return { kind: 'rect' };
+  if (obj.kind === 'ellipse') {
+    return {
+      kind: 'ellipse',
+      cx: c01(obj.cx),
+      cy: c01(obj.cy),
+      rx: Math.max(0.005, c01(obj.rx)),
+      ry: Math.max(0.005, c01(obj.ry)),
+    };
+  }
+  if (obj.kind === 'arrow') {
+    return {
+      kind: 'arrow',
+      x1: c01(obj.x1),
+      y1: c01(obj.y1),
+      x2: c01(obj.x2),
+      y2: c01(obj.y2),
+    };
+  }
+  if (obj.kind === 'pin') {
+    return { kind: 'pin', x: c01(obj.x), y: c01(obj.y) };
+  }
+  if (obj.kind === 'freehand' && Array.isArray(obj.points)) {
+    const pts: Array<[number, number]> = [];
+    for (const p of obj.points.slice(0, 400)) {
+      if (Array.isArray(p) && p.length >= 2) {
+        pts.push([c01(p[0]), c01(p[1])]);
+      }
+    }
+    return pts.length > 0 ? { kind: 'freehand', points: pts } : undefined;
+  }
+  return undefined;
+}
+
+function sanitizeRefImages(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out = Array.from(
+    new Set(
+      raw
+        .filter((s): s is string => typeof s === 'string')
+        .map((s) => s.trim())
+        .filter((s) => s.startsWith('_refs/') && !s.includes('..') && !s.includes('\\'))
+    )
+  ).slice(0, 4);
+  return out.length > 0 ? out : undefined;
+}
+
+function sanitizeWorldPos3d(raw: unknown): [number, number, number] | null | undefined {
+  if (raw === null) return null;
+  if (!Array.isArray(raw) || raw.length < 3) return undefined;
+  const nums: [number, number, number] = [Number(raw[0]), Number(raw[1]), Number(raw[2])];
+  if (!nums.every(Number.isFinite)) return undefined;
+  return [
+    Math.round(nums[0] * 100) / 100,
+    Math.round(nums[1] * 100) / 100,
+    Math.round(nums[2] * 100) / 100,
+  ];
+}
+
+function sanitizeUiHits(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out = Array.from(
+    new Set(raw.filter((s): s is string => typeof s === 'string').map((s) => s.trim().slice(0, 140)).filter(Boolean))
+  ).slice(0, 6);
+  return out.length > 0 ? out : undefined;
+}
+
+export function setCaptureOverviewImage(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  rel: string,
+  overviewRel: string
+): ReviewLedger {
+  const safeRel = assertSafeObjectKey(rel, 'capture rel');
+  if (!overviewRel.startsWith('_crops/') || overviewRel.includes('..')) {
+    throw new Error('Invalid overview_image path');
+  }
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  const now = new Date().toISOString();
+  const existing =
+    hasOwn(ledger.capture_reviews, safeRel) && isPlainRecord(ledger.capture_reviews[safeRel])
+      ? ledger.capture_reviews[safeRel]
+      : defaultCaptureReview(now);
+  ledger.capture_reviews[safeRel] = {
+    ...existing,
+    overview_image: overviewRel,
+    updated_at: now,
+  };
+  const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
+  cache.ledger = saved;
+  return saved;
+}
+
+export function bulkUpdateCaptureStatus(
+  ctx: ResolvedStudioContext,
+  cache: LedgerStateCache,
+  rels: string[],
+  status: ReviewStatus | 'open' | 'resolved'
+): ReviewLedger {
+  const normalizedStatus: ReviewStatus =
+    status === 'open' ? 'edit' : status === 'resolved' ? 'approved' : status;
+  if (!VALID_STATUSES.has(normalizedStatus)) {
+    throw new Error(`Invalid status: ${status}`);
+  }
+  const ledger = readLedgerSync(ctx.ledgerPath);
+  const now = new Date().toISOString();
+  let changed = false;
+  for (const rawRel of Array.from(new Set(rels.map((r) => r.trim()).filter(Boolean)))) {
+    const safeRel = assertSafeObjectKey(rawRel, 'capture rel');
+    const existing =
+      hasOwn(ledger.capture_reviews, safeRel) && isPlainRecord(ledger.capture_reviews[safeRel])
+        ? ledger.capture_reviews[safeRel]
+        : defaultCaptureReview(now);
+    const nextAnns =
+      normalizedStatus === 'approved'
+        ? (existing.annotations || []).map((a) =>
+            a.status === 'resolved' ? a : { ...a, status: 'resolved' as const, updated_at: now }
+          )
+        : existing.annotations || [];
+    ledger.capture_reviews[safeRel] = {
+      ...existing,
+      status: normalizedStatus,
+      annotations: nextAnns,
+      updated_at: now,
+    };
+    changed = true;
+  }
+  if (!changed) return ledger;
   const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
   cache.ledger = saved;
   return saved;
@@ -1006,11 +1149,25 @@ export function upsertCaptureAnnotation(
     shouldClearFix && prev?.agent_fix
       ? archiveAgentFix(prev.previous_agent_fixes, prev.agent_fix)
       : prev?.previous_agent_fixes;
+  const nextShape =
+    annIn.shape !== undefined ? sanitizeAnnotationShape(annIn.shape) : prev?.shape;
+  const nextRefs =
+    annIn.reference_images !== undefined
+      ? sanitizeRefImages(annIn.reference_images)
+      : prev?.reference_images;
+  const nextWorld3d =
+    annIn.world_pos_3d !== undefined
+      ? sanitizeWorldPos3d(annIn.world_pos_3d)
+      : prev?.world_pos_3d;
+  const nextUiHits =
+    annIn.ui_hits !== undefined ? sanitizeUiHits(annIn.ui_hits) : prev?.ui_hits;
   const nextAnn: CaptureAnnotation = {
     id,
     label: annIn.label ?? prev?.label ?? `#${list.length + 1}`,
     crop: sanitizeCrop(annIn.crop),
+    ...(nextShape ? { shape: nextShape } : {}),
     crop_image: annIn.crop_image !== undefined ? annIn.crop_image : prev?.crop_image,
+    ...(nextRefs?.length ? { reference_images: nextRefs } : {}),
     ...(typeof annIn.timestamp_sec === 'number' && Number.isFinite(annIn.timestamp_sec)
       ? { timestamp_sec: Math.max(0, Math.round(annIn.timestamp_sec * 100) / 100) }
       : typeof prev?.timestamp_sec === 'number'
@@ -1024,6 +1181,8 @@ export function upsertCaptureAnnotation(
     note: annIn.note !== undefined ? clampNoteText(annIn.note) : prev?.note || '',
     status: nextStatus,
     world_pos: annIn.world_pos !== undefined ? annIn.world_pos : (prev?.world_pos ?? null),
+    ...(nextWorld3d !== undefined ? { world_pos_3d: nextWorld3d } : {}),
+    ...(nextUiHits?.length ? { ui_hits: nextUiHits } : {}),
     nearby_entities:
       annIn.nearby_entities !== undefined ? annIn.nearby_entities : (prev?.nearby_entities || []),
     linked_pin_id:
@@ -1127,6 +1286,7 @@ export function restoreCaptureState(
       tags: payload.whole.tags !== undefined ? payload.whole.tags : existing.tags || [],
       note: payload.whole.note !== undefined ? payload.whole.note : existing.note || '',
       annotations: Array.isArray(existing.annotations) ? existing.annotations : [],
+      ...(existing.overview_image ? { overview_image: existing.overview_image } : {}),
       ...(payload.whole.agent_fix ? { agent_fix: payload.whole.agent_fix } : {}),
       ...(payload.whole.previous_agent_fixes?.length
         ? { previous_agent_fixes: payload.whole.previous_agent_fixes }
@@ -1146,18 +1306,20 @@ export function deleteCaptureAnnotation(
   cache: LedgerStateCache,
   rel: string,
   annotationId: string
-): { ledger: ReviewLedger; removedCropImage?: string } {
+): { ledger: ReviewLedger; removedCropImage?: string; removedReferenceImages: string[] } {
   const safeRel = assertSafeObjectKey(rel, 'capture rel');
   const ledger = readLedgerSync(ctx.ledgerPath);
   const existing =
     hasOwn(ledger.capture_reviews, safeRel) && isPlainRecord(ledger.capture_reviews[safeRel])
       ? ledger.capture_reviews[safeRel]
       : undefined;
-  if (!existing) return { ledger };
+  if (!existing) return { ledger, removedReferenceImages: [] };
   let removedCropImage: string | undefined;
+  const removedReferenceImages: string[] = [];
   const remaining = (existing.annotations || []).filter((a) => {
     if (a.id === annotationId) {
       removedCropImage = a.crop_image;
+      for (const refRel of a.reference_images || []) removedReferenceImages.push(refRel);
       return false;
     }
     return true;
@@ -1175,7 +1337,7 @@ export function deleteCaptureAnnotation(
   };
   const saved = writeLedgerAtomic(ctx.ledgerPath, ledger);
   cache.ledger = saved;
-  return { ledger: saved, removedCropImage };
+  return { ledger: saved, removedCropImage, removedReferenceImages };
 }
 
 export function removeCaptureReview(

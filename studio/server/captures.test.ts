@@ -6,17 +6,25 @@ import test from 'node:test';
 import {
   archiveCapture,
   archiveCaptureSession,
+  bulkArchiveCaptures,
+  bulkDeleteCaptures,
   clearActiveCaptureSession,
   countArchivedSessions,
   deleteCaptureBundle,
+  deleteCaptureViewpoint,
   ExternalCaptureFolderWatcher,
   ingestPlaytestCapture,
   ingestPlaytestMedia,
+  listCaptureViewpoints,
   listRichCaptures,
   maybeAutoArchiveCapture,
+  moveCapturesToSession,
+  saveOverviewPng,
+  saveReferencePng,
   snapLiveCapture,
   startCaptureSession,
   summarizeCaptureSessions,
+  upsertCaptureViewpoint,
 } from './captures.ts';
 import { buildBrowserBridgeScript } from './browserBridge.ts';
 import { DEFAULT_CAPTURE_CONFIG, updateCaptureConfigAtomic, type ResolvedStudioContext } from './config.ts';
@@ -424,6 +432,92 @@ test('buildBrowserBridgeScript exposes UI-included capture and Shadow DOM popup 
     .replace(/\bexport\s+default\s+/g, '')
     .replace(/\bexport\s+(?=(?:async\s+)?function\b)/g, '');
   assert.doesNotThrow(() => new Function(checkable));
+});
+
+test('refs, overview PNG, enrichment hooks, bulk ops, and viewpoints CRUD work end-to-end', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-cap-enh-'));
+  try {
+    const ctx = makeCtx(dir);
+    fs.mkdirSync(path.dirname(ctx.ledgerPath), { recursive: true });
+    const cache: LedgerStateCache = {
+      items: [],
+      ledger: readLedgerSync(ctx.ledgerPath),
+      lastScanAtMs: 0,
+      waveformCache: new Map(),
+    };
+
+    const s1 = startCaptureSession(ctx, 'enh');
+    const c1 = ingestPlaytestCapture(
+      ctx,
+      {
+        pngBase64: TINY_PNG_BASE64,
+        namePrefix: 'shot_a',
+        meta: { level_id: 'courtyard', source: 'hotkey' },
+      },
+      {
+        getRecentLogTail: () => [{ level: 'warn', text: 'shadow bias low' }],
+        getLiveFps: () => 58.6,
+      }
+    );
+    assert.equal(c1.meta?.logs_tail?.[0]?.text, 'shadow bias low');
+    assert.equal(c1.meta?.fps, 58.6);
+
+    const refRel = saveReferencePng(ctx, 'ref_test_1', TINY_PNG_BASE64);
+    assert.ok(refRel.startsWith('_refs/'));
+    const ovRel = saveOverviewPng(ctx, c1.rel, TINY_PNG_BASE64);
+    assert.ok(ovRel.startsWith('_crops/ov_'));
+
+    const annOut = upsertCaptureAnnotation(ctx, cache, {
+      rel: c1.rel,
+      annotation: {
+        crop: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 },
+        shape: { kind: 'arrow', x1: 0.15, y1: 0.25, x2: 0.22, y2: 0.18 },
+        reference_images: [refRel],
+        world_pos_3d: [1.5, 0, -2.5],
+        ui_hits: ['#hud-stamina (120x16, z:20)'],
+        note: 'Shift stamina bar',
+      },
+    });
+    assert.equal(annOut.annotation.shape?.kind, 'arrow');
+    assert.deepEqual(annOut.annotation.reference_images, [refRel]);
+    assert.deepEqual(annOut.annotation.world_pos_3d, [1.5, 0, -2.5]);
+
+    // Deleting capture bundle unlinks ref PNG as well
+    const c2 = ingestPlaytestCapture(ctx, { pngBase64: TINY_PNG_BASE64, namePrefix: 'shot_b' });
+    const c3 = ingestPlaytestCapture(ctx, { pngBase64: TINY_PNG_BASE64, namePrefix: 'shot_c' });
+
+    // Move c2 to a fresh session
+    const moved = moveCapturesToSession(ctx, cache, [c2.rel], '2026-12-28_15-00_moved');
+    assert.equal(moved.moved.length, 1);
+    assert.ok(moved.moved[0].to.startsWith('2026-12-28_15-00_moved/'));
+
+    // Bulk archive skips c1 when force=false (open issue) and succeeds when force=true
+    const skippedArch = bulkArchiveCaptures(ctx, cache, [c1.rel], true, false);
+    assert.equal(skippedArch.skipped.length, 1);
+    const forcedArch = bulkArchiveCaptures(ctx, cache, [c3.rel], true, true);
+    assert.equal(forcedArch.moved.length, 1);
+
+    // Bulk delete c1 removes its _refs PNG cleanly
+    const delRes = bulkDeleteCaptures(ctx, cache, [c1.rel]);
+    assert.equal(delRes.deleted.length, 1);
+    assert.equal(fs.existsSync(path.join(ctx.capturesDir, refRel)), false);
+
+    // Golden Viewpoints CRUD
+    const savedVp = upsertCaptureViewpoint(ctx, {
+      name: 'Courtyard Arch',
+      level_id: 'courtyard',
+      camera: { position: [10, 4, 8], target: [0, 1, 0], fov: 50 },
+    });
+    assert.equal(listCaptureViewpoints(ctx).length, 1);
+    const delVp = deleteCaptureViewpoint(ctx, savedVp.viewpoint.id);
+    assert.equal(delVp.deleted, true);
+    assert.equal(listCaptureViewpoints(ctx).length, 0);
+
+    assert.ok(s1);
+    clearActiveCaptureSession(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('maybeAutoArchiveCapture keeps capture active until the final open issue resolves, then auto-archives', () => {

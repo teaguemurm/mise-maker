@@ -12,19 +12,37 @@ import { useHotkeys } from '../design/useHotkeys.ts';
 import { pickDirectoryOnDisk } from '../design/useProjects.ts';
 import { appendTranscript } from '../design/useVoiceDictation.ts';
 import { VoiceInputButton } from '../design/VoiceInputButton.tsx';
+import {
+  computeShapeCropRect,
+  extract2DCameraMeta,
+  extract3DCameraPos,
+  formatAnnotationShapeLabel,
+  projectCaptureAnnotationContext,
+  renderAnnotatedCropPng,
+  renderAnnotatedOverviewPng,
+} from '../shared/captureGeometry.ts';
 import { formatCaptureStatus } from '../shared/reviewLabels.ts';
 import { countOpenCaptureIssues, hasWholeCaptureTask } from '../shared/reviewQueue.ts';
 import type {
   AgentFixMetadata,
   CaptureAnnotation,
+  CaptureAnnotationShape,
   CaptureCropRect,
   CaptureGalleryItem,
   CaptureMeta,
   CaptureReviewEntry,
   CaptureSessionSummary,
+  CaptureViewpoint,
   CaptureWatchStatus,
   ReviewStatus,
 } from '../shared/types.ts';
+import { CaptureCompareStage, type CompareMode } from './CaptureCompareStage.tsx';
+import {
+  type ActiveShapeDraft,
+  CaptureMarkupOverlay,
+  type RulerLineState,
+  type StageTool,
+} from './CaptureMarkupOverlay.tsx';
 import type { StudioTabContext } from './registry.ts';
 
 const CATEGORIES = [
@@ -68,23 +86,15 @@ const NEUTRAL_TOGGLE_ACTIVE_STYLE: React.CSSProperties = {
   fontWeight: 600,
 };
 
-const CropToolIcon = () => (
-  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M4.5 2v9.5H14" />
-    <path d="M2 4.5h9.5V14" />
-  </svg>
-);
-
 const PanToolIcon = () => (
   <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M8 2v12M2 8h12" />
     <path d="M6 4l2-2 2 2M6 12l2 2 2-2M4 6l-2 2 2 2M12 6l2 2-2 2" />
   </svg>
 );
-type StageTool = 'crop' | 'pan';
-type CompareMode = 'off' | 'swipe' | 'side-by-side';
 type DragAction =
-  | { kind: 'new'; startX: number; startY: number; curX: number; curY: number }
+  | { kind: 'shape'; tool: 'rect' | 'ellipse' | 'arrow' | 'freehand'; startX: number; startY: number; curX: number; curY: number; points: Array<[number, number]> }
+  | { kind: 'ruler'; startX: number; startY: number; curX: number; curY: number }
   | { kind: 'move'; annId: string; startX: number; startY: number; orig: CaptureCropRect }
   | {
       kind: 'resize';
@@ -141,23 +151,6 @@ function formatTimecode(sec: number): string {
   return `${String(mins).padStart(2, '0')}:${String(whole).padStart(2, '0')}.${String(hundredths).padStart(2, '0')}`;
 }
 
-function is3DCameraMeta(cam: CaptureMeta['camera'] | null | undefined): boolean {
-  if (!cam) return false;
-  if (Array.isArray(cam.position) && cam.position.length >= 3) return true;
-  return typeof cam.x === 'number' && typeof cam.y === 'number' && typeof cam.z === 'number';
-}
-
-function extract3DCameraPos(cam: CaptureMeta['camera'] | null | undefined): [number, number, number] | null {
-  if (!cam) return null;
-  if (Array.isArray(cam.position) && cam.position.length >= 3) {
-    return [Number(cam.position[0]), Number(cam.position[1]), Number(cam.position[2])];
-  }
-  if (typeof cam.x === 'number' && typeof cam.y === 'number' && typeof cam.z === 'number') {
-    return [cam.x, cam.y, cam.z];
-  }
-  return null;
-}
-
 function extractPlayerPosLabel(player: CaptureMeta['player'] | null | undefined): string | null {
   if (!player) return null;
   if (Array.isArray(player.world_pos) && player.world_pos.length >= 3) {
@@ -182,96 +175,31 @@ function formatMetaExtraValue(val: unknown): string {
   }
 }
 
-function extract2DCameraMeta(
-  cam: CaptureMeta['camera'] | null | undefined
-): { x: number; y: number; zoom: number } | null {
-  if (!cam || is3DCameraMeta(cam)) return null;
-  const pos = Array.isArray(cam.position) ? (cam.position as unknown as number[]) : null;
-  const x = typeof cam.x === 'number' ? cam.x : pos && pos.length === 2 && typeof pos[0] === 'number' ? pos[0] : null;
-  const y = typeof cam.y === 'number' ? cam.y : pos && pos.length === 2 && typeof pos[1] === 'number' ? pos[1] : null;
-  if (x === null || y === null) return null;
-  const zoom = typeof cam.zoom === 'number' && Number.isFinite(cam.zoom) && cam.zoom > 0 ? cam.zoom : 1;
-  return { x, y, zoom };
-}
-
-function projectCropContext(
-  crop: CaptureCropRect,
-  meta: CaptureMeta | null,
-  naturalSize: { w: number; h: number }
-): { worldPos: { x: number; y: number } | null; nearbyEntities: string[] } {
-  const cam2d = extract2DCameraMeta(meta?.camera);
-  if (!cam2d) {
-    return { worldPos: null, nearbyEntities: [] };
-  }
-  const vpW = meta?.viewport?.width || naturalSize.w || 1120;
-  const vpH = meta?.viewport?.height || naturalSize.h || 640;
-  const cx = crop.x + crop.w / 2;
-  const cy = crop.y + crop.h / 2;
-  const wx = Math.round((cam2d.x + (cx - 0.5) * vpW * cam2d.zoom) * 10) / 10;
-  const wy = Math.round((cam2d.y - (cy - 0.5) * vpH * cam2d.zoom) * 10) / 10;
-
-  const nearby: Array<{ label: string; dist: number }> = [];
-  for (const ent of meta?.entities || []) {
-    if (typeof ent.x !== 'number' || typeof ent.y !== 'number') continue;
-    const dx = ent.x - wx;
-    const dy = ent.y - wy;
-    const dist = Math.hypot(dx, dy);
-    if (dist <= 160) {
-      nearby.push({ label: `${ent.id} (${ent.kind})`, dist });
+function parseCaptureNavKey(rawKey: string): {
+  rel: string;
+  annotationId: string | null;
+  compareMode: Exclude<CompareMode, 'off'> | null;
+} {
+  let working = rawKey;
+  let compareMode: Exclude<CompareMode, 'off'> | null = null;
+  const cmpIdx = working.indexOf('::compare::');
+  if (cmpIdx >= 0) {
+    const rawMode = working.slice(cmpIdx + '::compare::'.length).trim();
+    if (rawMode === 'diff' || rawMode === 'swipe' || rawMode === 'side-by-side' || rawMode === 'blink') {
+      compareMode = rawMode;
     }
+    working = working.slice(0, cmpIdx);
   }
-  nearby.sort((a, b) => a.dist - b.dist);
-  return {
-    worldPos: { x: wx, y: wy },
-    nearbyEntities: nearby.slice(0, 3).map((e) => e.label),
-  };
-}
-
-function renderCropToPngBase64(
-  source: HTMLImageElement | HTMLVideoElement | null,
-  crop: CaptureCropRect
-): string | undefined {
-  if (!source) return undefined;
-  let srcW = 0;
-  let srcH = 0;
-  if (source instanceof HTMLVideoElement) {
-    if (source.readyState < 2 || source.videoWidth <= 0 || source.videoHeight <= 0) return undefined;
-    srcW = source.videoWidth;
-    srcH = source.videoHeight;
-  } else {
-    if (!source.complete || source.naturalWidth <= 0 || source.naturalHeight <= 0) return undefined;
-    srcW = source.naturalWidth;
-    srcH = source.naturalHeight;
-  }
-  const sx = Math.max(0, Math.floor(crop.x * srcW));
-  const sy = Math.max(0, Math.floor(crop.y * srcH));
-  const sw = Math.max(2, Math.min(srcW - sx, Math.round(crop.w * srcW)));
-  const sh = Math.max(2, Math.min(srcH - sy, Math.round(crop.h * srcH)));
-  const canvas = document.createElement('canvas');
-  canvas.width = sw;
-  canvas.height = sh;
-  const ctx2d = canvas.getContext('2d');
-  if (!ctx2d) return undefined;
-  ctx2d.imageSmoothingEnabled = false;
-  ctx2d.drawImage(source, sx, sy, sw, sh, 0, 0, sw, sh);
-  try {
-    return canvas.toDataURL('image/png');
-  } catch {
-    return undefined;
-  }
-}
-
-function parseCaptureNavKey(rawKey: string): { rel: string; annotationId: string | null } {
-  const idx = rawKey.indexOf('::ann::');
-  const rawRel = (idx >= 0 ? rawKey.slice(0, idx) : rawKey)
+  const idx = working.indexOf('::ann::');
+  const rawRel = (idx >= 0 ? working.slice(0, idx) : working)
     .trim()
     .replace(/\\/g, '/')
     .replace(/^\.\//, '')
     .replace(/^\/+/, '')
     .replace(/^docs\/captures\//, '')
     .replace(/^captures\//, '');
-  const annotationId = idx >= 0 ? rawKey.slice(idx + '::ann::'.length).trim() || null : null;
-  return { rel: rawRel, annotationId };
+  const annotationId = idx >= 0 ? working.slice(idx + '::ann::'.length).trim() || null : null;
+  return { rel: rawRel, annotationId, compareMode };
 }
 
 function matchCaptureTarget(list: CaptureGalleryItem[], rawKey: string): CaptureGalleryItem | undefined {
@@ -312,12 +240,18 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   const [search, setSearch] = useState('');
   const lastHandledNavNonceRef = useRef<number>(-1);
   const pendingNavAnnRef = useRef<{ rel: string; annId: string } | null>(null);
+  const pendingNavCompareRef = useRef<{ rel: string; mode: Exclude<CompareMode, 'off'> } | null>(null);
   const navigationTargetRef = useRef(navigationTarget);
   navigationTargetRef.current = navigationTarget;
   const captureRowRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
-  const [tool, setTool] = useState<StageTool>('crop');
+  const [tool, setTool] = useState<StageTool>('rect');
   const [showBoxes, setShowBoxes] = useState(true);
+  const [showOnImageText, setShowOnImageText] = useState(true);
+  const [commentOnDraw, setCommentOnDraw] = useState(true);
+  const [inlineEditAnnId, setInlineEditAnnId] = useState<string | null>(null);
+  const [rulerLine, setRulerLine] = useState<RulerLineState | null>(null);
+  const [inspectReadout, setInspectReadout] = useState<{ text: string; insertValue: string; swatch?: string } | null>(null);
   const [pixelCrisp, setPixelCrisp] = useState(true);
   const [zoom, setZoom] = useState<number>(1);
   const [fitMode, setFitMode] = useState(true);
@@ -345,6 +279,16 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   const [compareAfterRel, setCompareAfterRel] = useState<string>('');
   const [compareSwapped, setCompareSwapped] = useState(false);
   const [swipePct, setSwipePct] = useState<number>(50);
+  const [diffThreshold, setDiffThreshold] = useState<number>(24);
+  const [blinkShowAfter, setBlinkShowAfter] = useState<boolean>(true);
+  const [onionOpacity, setOnionOpacity] = useState<number>(50);
+  const [selectMode, setSelectMode] = useState<boolean>(false);
+  const [selectedRels, setSelectedRels] = useState<Set<string>>(new Set());
+  const lastClickedRelRef = useRef<string | null>(null);
+  const [viewpoints, setViewpoints] = useState<CaptureViewpoint[]>([]);
+  const [snappingViewpoints, setSnappingViewpoints] = useState<boolean>(false);
+  const refInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingRefAnnIdRef = useRef<string | null>(null);
   const [recapturing, setRecapturing] = useState(false);
   const [reproCopied, setReproCopied] = useState(false);
   const [metaCopied, setMetaCopied] = useState(false);
@@ -419,9 +363,21 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     }
   }, []);
 
+  const refreshViewpoints = useCallback(async () => {
+    try {
+      const resp = await fetch('/api/captures/viewpoints');
+      if (!resp.ok) return;
+      const data = (await resp.json()) as { viewpoints?: CaptureViewpoint[] };
+      setViewpoints(data.viewpoints || []);
+    } catch {
+      // ignore offline
+    }
+  }, []);
+
   useEffect(() => {
     void refreshWatchStatus();
-  }, [refreshWatchStatus, config.project, config.capture?.watchDir]);
+    void refreshViewpoints();
+  }, [refreshWatchStatus, refreshViewpoints, config.project, config.capture?.watchDir]);
 
   const showBanner = useCallback((msg: string, undoFn?: () => Promise<void>) => {
     if (statusBannerTimerRef.current !== null) {
@@ -774,10 +730,23 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
       pendingNavAnnRef.current = null;
     }
     setSelectedAnnId(pendingAnn);
+    setInlineEditAnnId(null);
+    setRulerLine(null);
+    setInspectReadout(null);
     setConfirmDeleteRel(null);
     setPan({ x: 0, y: 0 });
     setFitMode(true);
-    setCompareMode('off');
+    const pendingCmp =
+      pendingNavCompareRef.current && selected?.rel === pendingNavCompareRef.current.rel
+        ? pendingNavCompareRef.current.mode
+        : null;
+    if (pendingCmp) {
+      pendingNavCompareRef.current = null;
+      setCompareMode(pendingCmp);
+      setSwipePct(50);
+    } else {
+      setCompareMode('off');
+    }
     setSwipePct(50);
     setVideoPlaying(false);
     setVideoTime(0);
@@ -803,7 +772,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     if (!navigationTarget || navigationTarget.tabId !== 'captures' || !navigationTarget.key) return;
     if (navigationTarget.nonce === lastHandledNavNonceRef.current) return;
     if (loading) return;
-    const { rel: parsedRel, annotationId } = parseCaptureNavKey(navigationTarget.key);
+    const { rel: parsedRel, annotationId, compareMode: navCompareMode } = parseCaptureNavKey(navigationTarget.key);
     const match = matchCaptureTarget(captures, navigationTarget.key);
     if (!match) {
       if (!showArchived && (parsedRel.startsWith('_archive/') || archivedSessionCount > 0)) {
@@ -824,6 +793,21 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
       next.delete(groupKey);
       return next;
     });
+    if (navCompareMode) {
+      const targetAnn = annotationId
+        ? (match.review.annotations || []).find((a) => a.id === annotationId)
+        : undefined;
+      const verifyTarget =
+        targetAnn?.agent_fix?.verification_capture || match.review.agent_fix?.verification_capture;
+      if (verifyTarget) setCompareAfterRel(verifyTarget);
+      if (selected?.rel === match.rel) {
+        pendingNavCompareRef.current = null;
+        setCompareMode(navCompareMode);
+        setSwipePct(50);
+      } else {
+        pendingNavCompareRef.current = { rel: match.rel, mode: navCompareMode };
+      }
+    }
     if (annotationId) {
       if (selected?.rel === match.rel) {
         pendingNavAnnRef.current = null;
@@ -939,7 +923,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
   }, [compareAfterRel, mergedCaptures, suggestedAfterRel]);
 
   const openCompare = useCallback(
-    (targetAfterRel?: string, mode: 'swipe' | 'side-by-side' = 'swipe') => {
+    (targetAfterRel?: string, mode: Exclude<CompareMode, 'off'> = 'swipe') => {
       const resolved = targetAfterRel?.trim() || suggestedAfterRel;
       if (resolved) setCompareAfterRel(resolved);
       const partner = mergedCaptures.find((c) => c.rel === resolved);
@@ -961,7 +945,14 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     setRecapturing(true);
     try {
       const cam2d = extract2DCameraMeta(beforeCamera);
-      if (bevyApi.connected && cam2d) {
+      const cam3d = extract3DCameraPos(beforeCamera);
+      if (bevyApi.connected && cam3d) {
+        await bevyApi.teleportCameraPose({
+          position: cam3d,
+          ...(Array.isArray(beforeCamera?.target) ? { target: beforeCamera!.target } : {}),
+          ...(typeof beforeCamera?.fov === 'number' ? { fov: beforeCamera.fov } : {}),
+        });
+      } else if (bevyApi.connected && cam2d) {
         await bevyApi.teleportCamera(cam2d.x, cam2d.y, cam2d.zoom);
       }
       const resp = await fetch('/api/captures/snap', {
@@ -1383,6 +1374,135 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     [selected, ledgerApi]
   );
 
+  const handleToggleGoldenViewpoint = useCallback(async () => {
+    if (!selected) return;
+    const existing = viewpoints.find((v) => v.captureRel === selected.rel || v.name === selected.name);
+    if (existing) {
+      const resp = await fetch(`/api/captures/viewpoints/${encodeURIComponent(existing.id)}`, { method: 'DELETE' });
+      if (resp.ok) {
+        const data = (await resp.json()) as { viewpoints?: CaptureViewpoint[] };
+        setViewpoints(data.viewpoints || []);
+        showBanner(`Removed Golden Viewpoint: ${existing.name}`);
+      }
+      return;
+    }
+    const resp = await fetch('/api/captures/viewpoints', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: selected.name,
+        captureRel: selected.rel,
+        level_id: selected.meta?.level_id,
+        scene: selected.meta?.scene,
+        camera: selected.meta?.camera,
+        repro: selected.meta?.repro,
+        includeUi: config.capture.includeUi !== false,
+      }),
+    });
+    if (resp.ok) {
+      const data = (await resp.json()) as { viewpoint?: CaptureViewpoint; viewpoints?: CaptureViewpoint[] };
+      setViewpoints(data.viewpoints || []);
+      showBanner(`Saved Golden Viewpoint: ${data.viewpoint?.name || selected.name}`);
+    }
+  }, [selected, viewpoints, config.capture.includeUi, showBanner]);
+
+  const handleSnapViewpoints = useCallback(async (id?: string) => {
+    if (snappingViewpoints) return;
+    setSnappingViewpoints(true);
+    try {
+      const resp = await fetch('/api/captures/viewpoints/snap', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(id ? { id } : {}),
+      });
+      const data = (await resp.json().catch(() => ({}))) as { results?: Array<{ ok: boolean; rel?: string }> };
+      const okCount = (data.results || []).filter((r) => r.ok).length;
+      if (okCount > 0) {
+        const lastRel = [...(data.results || [])].reverse().find((r) => r.ok && r.rel)?.rel;
+        showBanner(`Snapped ${okCount} Golden Viewpoint${okCount === 1 ? '' : 's'}`);
+        await fetchCaptures(lastRel, false);
+      } else {
+        showBanner('Viewpoint snap failed (is the game bridge connected?)');
+      }
+    } finally {
+      setSnappingViewpoints(false);
+    }
+  }, [snappingViewpoints, fetchCaptures, showBanner]);
+
+  const handleBulkAction = useCallback(
+    async (action: 'resolve' | 'archive' | 'delete' | 'move_session') => {
+      const rels = Array.from(selectedRels);
+      if (rels.length === 0) return;
+      const res = await ledgerApi.bulkCapturesAction({
+        action,
+        rels,
+        ...(action === 'archive' ? { force: true } : {}),
+      });
+      if (res?.ok) {
+        setSelectedRels(new Set());
+        setSelectMode(false);
+        const label =
+          action === 'resolve'
+            ? `Resolved ${rels.length} capture${rels.length === 1 ? '' : 's'}`
+            : action === 'archive'
+              ? `Archived ${res.moved?.length ?? rels.length} capture${rels.length === 1 ? '' : 's'}`
+              : action === 'delete'
+                ? `Deleted ${res.deleted?.length ?? rels.length} capture${rels.length === 1 ? '' : 's'}`
+                : `Moved ${res.moved?.length ?? rels.length} capture${rels.length === 1 ? '' : 's'} to new session`;
+        showBanner(label);
+        await fetchCaptures();
+      }
+    },
+    [selectedRels, ledgerApi, fetchCaptures, showBanner]
+  );
+
+  const handleAttachRefFile = useCallback(
+    async (annId: string, file: File) => {
+      if (!selected) return;
+      const reader = new FileReader();
+      const dataUrl = await new Promise<string | null>((resolve) => {
+        reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(file);
+      });
+      if (!dataUrl) return;
+      const refRel = await ledgerApi.attachCaptureReference(selected.rel, annId, dataUrl);
+      if (refRel) showBanner('Attached reference image');
+    },
+    [selected, ledgerApi, showBanner]
+  );
+
+  // Global Cmd+V clipboard image paste (attaches to selected annotation if focused inside inspector, else ingests capture)
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const imgItem = Array.from(items).find((it) => it.type.startsWith('image/'));
+      if (!imgItem) return;
+      const file = imgItem.getAsFile();
+      if (!file) return;
+      const target = e.target as HTMLElement | null;
+      const inInspector = Boolean(target?.closest?.('[data-ann-card-id]'));
+      const annId =
+        inInspector
+          ? target?.closest?.('[data-ann-card-id]')?.getAttribute('data-ann-card-id') || null
+          : pendingRefAnnIdRef.current;
+      if (annId && selected) {
+        e.preventDefault();
+        pendingRefAnnIdRef.current = null;
+        void handleAttachRefFile(annId, file);
+        return;
+      }
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      e.preventDefault();
+      void handleImportMediaFiles([
+        new File([file], `clipboard_${Date.now().toString(36)}.png`, { type: file.type || 'image/png' }),
+      ]);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [selected, handleAttachRefFile, handleImportMediaFiles]);
+
   useHotkeys(
     {
       j: () => stepSelection(1),
@@ -1394,8 +1514,49 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         void setWholeStatus('edit');
         wholeNoteInputRef.current?.focus();
       },
-      x: () => setTool('crop'),
+      x: () => setTool('rect'),
+      o: () => setTool('ellipse'),
+      v: () => setTool('arrow'),
+      t: () => setTool('pin'),
+      d: () => setTool('freehand'),
+      m: () => {
+        setTool('ruler');
+        setInspectReadout({ text: 'Drag anywhere on the screenshot to measure pixels…', insertValue: '' });
+      },
+      i: () => {
+        setTool('eyedropper');
+        setInspectReadout({ text: 'Click any pixel to sample #hex color…', insertValue: '' });
+      },
       h: () => setTool('pan'),
+      c: () => {
+        if (!selected || isSelectedVideo) return;
+        if (compareMode !== 'off') {
+          const pendingCmp =
+      pendingNavCompareRef.current && selected?.rel === pendingNavCompareRef.current.rel
+        ? pendingNavCompareRef.current.mode
+        : null;
+    if (pendingCmp) {
+      pendingNavCompareRef.current = null;
+      setCompareMode(pendingCmp);
+      setSwipePct(50);
+    } else {
+      setCompareMode('off');
+    }
+          return;
+        }
+        const idx = filteredCaptures.findIndex((c) => c.rel === selected.rel);
+        const prevShot = filteredCaptures[idx + 1] || filteredCaptures[idx - 1];
+        const target = suggestedAfterRel || prevShot?.rel;
+        if (target) openCompare(target, 'swipe');
+      },
+      b: () => {
+        if (compareMode === 'blink') {
+          setBlinkShowAfter((v) => !v);
+        } else if (compareMode !== 'off') {
+          setCompareMode('blink');
+          setBlinkShowAfter((v) => !v);
+        }
+      },
       f: () => {
         if (selected && !isSelectedVideo) setLightboxOpen((v) => !v);
       },
@@ -1407,7 +1568,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
       },
       '/': () => searchRef.current?.focus(),
     },
-    !lightboxOpen && !recordingHotkey
+    !lightboxOpen && !recordingHotkey && !inlineEditAnnId
   );
 
   const getNormCoords = useCallback((clientX: number, clientY: number) => {
@@ -1425,41 +1586,80 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     async (
       rel: string,
       crop: CaptureCropRect,
-      existingAnn?: CaptureAnnotation
+      existingAnn?: CaptureAnnotation,
+      shapeOverride?: CaptureAnnotationShape
     ) => {
       const mediaSource = selected?.mediaType === 'video' ? videoRef.current : imgRef.current;
-      const cropPngBase64 = renderCropToPngBase64(mediaSource, crop);
+      const shape = shapeOverride ?? existingAnn?.shape ?? { kind: 'rect' as const };
+      const finalCrop = shape.kind === 'rect' ? crop : computeShapeCropRect(shape, crop);
+      const nextLabel = existingAnn?.label || `#${(selected?.review.annotations || []).length + 1}`;
+      const cropPngBase64 = renderAnnotatedCropPng(mediaSource, finalCrop, {
+        shape,
+        label: nextLabel,
+        status:
+          existingAnn?.status === 'resolved'
+            ? 'resolved'
+            : existingAnn?.agent_fix?.summary
+              ? 're-review'
+              : 'open',
+      });
       const timestampSec =
         selected?.mediaType === 'video'
           ? existingAnn?.timestamp_sec ??
             (videoRef.current ? Math.round(videoRef.current.currentTime * 100) / 100 : undefined)
           : existingAnn?.timestamp_sec;
-      const { worldPos, nearbyEntities } = projectCropContext(
-        crop,
+      const { worldPos, worldPos3d, nearbyEntities, uiHits } = projectCaptureAnnotationContext(
+        finalCrop,
         selected?.meta || null,
         naturalSize
       );
+      const previewList = existingAnn
+        ? (selected?.review.annotations || []).map((a) =>
+            a.id === existingAnn.id ? { ...a, crop: finalCrop, shape } : a
+          )
+        : [
+            ...(selected?.review.annotations || []),
+            {
+              id: 'preview',
+              label: nextLabel,
+              crop: finalCrop,
+              shape,
+              category: 'visual',
+              tags: [],
+              note: '',
+              status: 'open' as const,
+              updated_at: '',
+            },
+          ];
+      const overviewPngBase64 = renderAnnotatedOverviewPng(mediaSource, previewList, 960);
       const savedRes = await ledgerApi.saveCaptureAnnotation({
         rel,
         annotation: existingAnn
           ? {
               ...existingAnn,
-              crop,
+              crop: finalCrop,
+              shape,
               ...(typeof timestampSec === 'number' ? { timestamp_sec: timestampSec } : {}),
               world_pos: worldPos,
+              world_pos_3d: worldPos3d,
+              ui_hits: uiHits,
               nearby_entities: nearbyEntities,
             }
           : {
-              crop,
+              crop: finalCrop,
+              shape,
               ...(typeof timestampSec === 'number' ? { timestamp_sec: timestampSec } : {}),
               category: 'visual',
               tags: [],
               note: '',
               status: 'open',
               world_pos: worldPos,
+              world_pos_3d: worldPos3d,
+              ui_hits: uiHits,
               nearby_entities: nearbyEntities,
             },
         cropPngBase64,
+        overviewPngBase64,
       });
       const saved = savedRes?.annotation ?? null;
       setCropVersion((v) => v + 1);
@@ -1467,16 +1667,47 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
         setSelectedAnnId(saved.id);
         if (!existingAnn) {
           setAnnNoteDrafts((prev) => ({ ...prev, [saved.id]: saved.note || '' }));
-          window.requestAnimationFrame(() => {
-            annInputRefs.current[saved.id]?.focus();
-          });
+          if (commentOnDraw) {
+            setInlineEditAnnId(saved.id);
+          } else {
+            window.requestAnimationFrame(() => {
+              annInputRefs.current[saved.id]?.focus();
+            });
+          }
         }
       }
     },
-    [ledgerApi, selected?.meta, selected?.mediaType, naturalSize]
+    [ledgerApi, selected?.meta, selected?.mediaType, selected?.review.annotations, naturalSize, commentOnDraw]
   );
 
-  // Stage pointer handlers (Pan & Draw/Move/Resize Crop)
+  const samplePixelColor = useCallback(
+    (pt: { x: number; y: number }) => {
+      const imgEl = imgRef.current;
+      if (!imgEl || !imgEl.complete || imgEl.naturalWidth <= 0 || imgEl.naturalHeight <= 0) return;
+      const sx = Math.max(0, Math.min(imgEl.naturalWidth - 1, Math.round(pt.x * imgEl.naturalWidth)));
+      const sy = Math.max(0, Math.min(imgEl.naturalHeight - 1, Math.round(pt.y * imgEl.naturalHeight)));
+      const c = document.createElement('canvas');
+      c.width = imgEl.naturalWidth;
+      c.height = imgEl.naturalHeight;
+      const ctx2d = c.getContext('2d');
+      if (!ctx2d) return;
+      ctx2d.drawImage(imgEl, 0, 0);
+      try {
+        const px = ctx2d.getImageData(sx, sy, 1, 1).data;
+        const hex = `#${[px[0], px[1], px[2]].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+        setInspectReadout({
+          text: `${hex}  rgb(${px[0]}, ${px[1]}, ${px[2]})  @ (${sx}, ${sy})`,
+          insertValue: hex,
+          swatch: hex,
+        });
+      } catch {
+        setInspectReadout({ text: 'Cannot read pixel color', insertValue: '' });
+      }
+    },
+    []
+  );
+
+  // Stage pointer handlers (Pan, Ruler, Eyedropper & Unified Shape Annotations)
   const handleStageMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     if (e.button === 1 || tool === 'pan' || spaceDown) {
       e.preventDefault();
@@ -1492,12 +1723,38 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     if (e.button !== 0 || !selected) return;
     const pt = getNormCoords(e.clientX, e.clientY);
     if (!pt) return;
+    setInlineEditAnnId(null);
+
+    if (tool === 'eyedropper') {
+      samplePixelColor(pt);
+      return;
+    }
+    if (tool === 'pin') {
+      e.preventDefault();
+      const shape: CaptureAnnotationShape = { kind: 'pin', x: pt.x, y: pt.y };
+      const crop = computeShapeCropRect(shape);
+      void commitAnnotationCrop(selected.rel, crop, undefined, shape);
+      return;
+    }
+    if (tool === 'ruler') {
+      e.preventDefault();
+      setDragAction({ kind: 'ruler', startX: pt.x, startY: pt.y, curX: pt.x, curY: pt.y });
+      return;
+    }
     if (selected.mediaType === 'video' && videoRef.current && !videoRef.current.paused) {
       videoRef.current.pause();
       setVideoPlaying(false);
     }
     e.preventDefault();
-    setDragAction({ kind: 'new', startX: pt.x, startY: pt.y, curX: pt.x, curY: pt.y });
+    setDragAction({
+      kind: 'shape',
+      tool,
+      startX: pt.x,
+      startY: pt.y,
+      curX: pt.x,
+      curY: pt.y,
+      points: [[pt.x, pt.y]],
+    });
   };
 
   const handleStageMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -1511,8 +1768,25 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     const pt = getNormCoords(e.clientX, e.clientY);
     if (!pt) return;
 
-    if (dragAction.kind === 'new') {
+    if (dragAction.kind === 'shape') {
+      const nextPts =
+        dragAction.tool === 'freehand' && dragAction.points.length < 360
+          ? [...dragAction.points, [pt.x, pt.y] as [number, number]]
+          : dragAction.points;
+      setDragAction({ ...dragAction, curX: pt.x, curY: pt.y, points: nextPts });
+      return;
+    }
+
+    if (dragAction.kind === 'ruler') {
       setDragAction({ ...dragAction, curX: pt.x, curY: pt.y });
+      setRulerLine({ x1: dragAction.startX, y1: dragAction.startY, x2: pt.x, y2: pt.y });
+      const dx = Math.round((pt.x - dragAction.startX) * (naturalSize.w || 1000));
+      const dy = Math.round((pt.y - dragAction.startY) * (naturalSize.h || 600));
+      const dist = Math.round(Math.hypot(dx, dy));
+      setInspectReadout({
+        text: `${dist}px (dx: ${dx}px, dy: ${dy}px)`,
+        insertValue: `${dist}px (dx ${dx}px, dy ${dy}px)`,
+      });
       return;
     }
 
@@ -1557,31 +1831,59 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
       return;
     }
 
-    if (dragAction.kind === 'new') {
-      const x = Math.min(dragAction.startX, dragAction.curX);
-      const y = Math.min(dragAction.startY, dragAction.curY);
-      const w = Math.abs(dragAction.curX - dragAction.startX);
-      const h = Math.abs(dragAction.curY - dragAction.startY);
+    if (dragAction.kind === 'ruler') {
+      const { startX, startY, curX, curY } = dragAction;
       setDragAction(null);
-      // Require meaningful drag (> ~8px in natural image or > 1% of frame)
+      setRulerLine({ x1: startX, y1: startY, x2: curX, y2: curY });
+      return;
+    }
+
+    if (dragAction.kind === 'shape') {
+      const { tool: shapeTool, startX, startY, curX, curY, points } = dragAction;
+      setDragAction(null);
+      const x = Math.min(startX, curX);
+      const y = Math.min(startY, curY);
+      const w = Math.abs(curX - startX);
+      const h = Math.abs(curY - startY);
       const pxW = w * (naturalSize.w || 1000);
       const pxH = h * (naturalSize.h || 600);
-      if (pxW >= 8 && pxH >= 8) {
-        void commitAnnotationCrop(selected.rel, { x, y, w, h });
+      if (Math.hypot(pxW, pxH) < 10) return;
+
+      if (shapeTool === 'rect') {
+        if (pxW < 8 || pxH < 8) return;
+        void commitAnnotationCrop(selected.rel, { x, y, w, h }, undefined, { kind: 'rect' });
+      } else if (shapeTool === 'ellipse') {
+        const shape: CaptureAnnotationShape = {
+          kind: 'ellipse',
+          cx: (startX + curX) / 2,
+          cy: (startY + curY) / 2,
+          rx: Math.max(0.01, w / 2),
+          ry: Math.max(0.01, h / 2),
+        };
+        void commitAnnotationCrop(selected.rel, computeShapeCropRect(shape), undefined, shape);
+      } else if (shapeTool === 'arrow') {
+        const shape: CaptureAnnotationShape = {
+          kind: 'arrow',
+          x1: startX,
+          y1: startY,
+          x2: curX,
+          y2: curY,
+        };
+        void commitAnnotationCrop(selected.rel, computeShapeCropRect(shape), undefined, shape);
+      } else if (shapeTool === 'freehand') {
+        const shape: CaptureAnnotationShape = { kind: 'freehand', points };
+        void commitAnnotationCrop(selected.rel, computeShapeCropRect(shape), undefined, shape);
       }
       return;
     }
 
-    if (
-      (dragAction.kind === 'move' || dragAction.kind === 'resize') &&
-      liveCropOverride
-    ) {
+    if ((dragAction.kind === 'move' || dragAction.kind === 'resize') && liveCropOverride) {
       const ann = (selected.review.annotations || []).find((a) => a.id === dragAction.annId);
       const nextCrop = liveCropOverride.crop;
       setDragAction(null);
       setLiveCropOverride(null);
       if (ann) {
-        void commitAnnotationCrop(selected.rel, nextCrop, ann);
+        void commitAnnotationCrop(selected.rel, nextCrop, ann, ann.shape);
       }
       return;
     }
@@ -1642,20 +1944,36 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
     showBanner(`Pinned ${ann.label} onto World map`);
   };
 
-  const activeDraftRect: CaptureCropRect | null = useMemo(() => {
-    if (!dragAction || dragAction.kind !== 'new') return null;
+  const activeDraft: ActiveShapeDraft | null = useMemo(() => {
+    if (!dragAction || dragAction.kind !== 'shape') return null;
     return {
-      x: Math.min(dragAction.startX, dragAction.curX),
-      y: Math.min(dragAction.startY, dragAction.curY),
-      w: Math.abs(dragAction.curX - dragAction.startX),
-      h: Math.abs(dragAction.curY - dragAction.startY),
+      tool: dragAction.tool,
+      startX: dragAction.startX,
+      startY: dragAction.startY,
+      curX: dragAction.curX,
+      curY: dragAction.curY,
+      points: dragAction.points,
     };
   }, [dragAction]);
 
-  const activeDraftWorld = useMemo(() => {
-    if (!activeDraftRect || !selected?.meta?.camera) return null;
-    return projectCropContext(activeDraftRect, selected.meta, naturalSize).worldPos;
-  }, [activeDraftRect, selected?.meta, naturalSize]);
+  const activeDraftWorldLabel = useMemo(() => {
+    if (!activeDraft || activeDraft.tool !== 'rect' || !selected?.meta?.camera) return null;
+    const rect: CaptureCropRect = {
+      x: Math.min(activeDraft.startX, activeDraft.curX),
+      y: Math.min(activeDraft.startY, activeDraft.curY),
+      w: Math.abs(activeDraft.curX - activeDraft.startX),
+      h: Math.abs(activeDraft.curY - activeDraft.startY),
+    };
+    const p = projectCaptureAnnotationContext(rect, selected.meta, naturalSize);
+    if (p.worldPos3d) return `3D (${p.worldPos3d[0]}, ${p.worldPos3d[1]}, ${p.worldPos3d[2]})`;
+    if (p.worldPos) return `world (${p.worldPos.x}, ${p.worldPos.y})`;
+    return null;
+  }, [activeDraft, selected?.meta, naturalSize]);
+
+  const isSelectedGolden = useMemo(
+    () => Boolean(selected && viewpoints.some((v) => v.captureRel === selected.rel || v.name === selected.name)),
+    [selected, viewpoints]
+  );
 
   const annotations = selected?.review.annotations || [];
   const imgUrl = selected ? captureFileUrl(selected.rel, selected.mtimeMs) : '';
@@ -2079,19 +2397,171 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
               + Session
             </button>
           </div>
-          {(archivedSessionCount > 0 || showArchived) && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <PopoverMenu
+              align="left"
+              width={300}
+              title="Saved Golden Viewpoints for visual regression recaptures"
+              label={
+                <span data-testid="captures-viewpoints-btn" style={{ fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <span style={{ color: viewpoints.length > 0 ? 'var(--accent)' : 'var(--text-muted)' }}>★</span>
+                  <span>Viewpoints ({viewpoints.length})</span>
+                </span>
+              }
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                  <strong style={{ fontSize: 12, color: 'var(--text-primary)' }}>Golden Viewpoints</strong>
+                  {viewpoints.length > 0 && bevyApi.connected && (
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={snappingViewpoints}
+                      onClick={() => void handleSnapViewpoints()}
+                      style={{ fontSize: 11, padding: '3px 8px' }}
+                    >
+                      {snappingViewpoints ? 'Snapping…' : `▶ Snap All (${viewpoints.length})`}
+                    </button>
+                  )}
+                </div>
+                {viewpoints.length === 0 ? (
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                    Click <strong>★ Golden</strong> in the toolbar to save a capture&apos;s camera pose &amp; repro state for one-click regression checks.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {viewpoints.map((vp) => (
+                      <div
+                        key={vp.id}
+                        style={{
+                          padding: '6px 8px',
+                          borderRadius: 'var(--radius-sm)',
+                          background: 'var(--bg-input)',
+                          border: '1px solid var(--border-subtle)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                        }}
+                      >
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {vp.name}
+                          </div>
+                          <div className="mono" style={{ fontSize: 10, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {vp.scene || vp.level_id || 'saved pose'}
+                            {vp.repro?.seed !== undefined ? ` · seed ${vp.repro.seed}` : ''}
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
+                          {bevyApi.connected && (
+                            <button
+                              type="button"
+                              className="ghost"
+                              disabled={snappingViewpoints}
+                              onClick={() => void handleSnapViewpoints(vp.id)}
+                              style={{ fontSize: 10.5, padding: '2px 6px' }}
+                            >
+                              Snap
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="ghost"
+                            onClick={async () => {
+                              const resp = await fetch(`/api/captures/viewpoints/${encodeURIComponent(vp.id)}`, { method: 'DELETE' });
+                              if (resp.ok) {
+                                const data = (await resp.json()) as { viewpoints?: CaptureViewpoint[] };
+                                setViewpoints(data.viewpoints || []);
+                              }
+                            }}
+                            style={{ fontSize: 10.5, padding: '2px 5px', color: 'var(--text-muted)' }}
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </PopoverMenu>
             <button
               type="button"
-              className={showArchived ? 'active' : 'ghost'}
-              data-testid="captures-toggle-archived-btn"
-              onClick={() => setShowArchived((v) => !v)}
+              className={selectMode ? 'active' : 'ghost'}
+              data-testid="captures-select-mode-btn"
+              onClick={() => {
+                setSelectMode((v) => {
+                  const next = !v;
+                  if (!next) setSelectedRels(new Set());
+                  return next;
+                });
+              }}
+              title="Multi-select captures for bulk Resolve, Archive, Move Session, or Delete"
               style={{ fontSize: 10.5, padding: '3px 7px' }}
             >
-              {showArchived ? 'Hide Archived' : `Archived (${archivedSessionCount})`}
+              {selectMode ? 'Done' : 'Select'}
             </button>
-          )}
+            {(archivedSessionCount > 0 || showArchived) && (
+              <button
+                type="button"
+                className={showArchived ? 'active' : 'ghost'}
+                data-testid="captures-toggle-archived-btn"
+                onClick={() => setShowArchived((v) => !v)}
+                style={{ fontSize: 10.5, padding: '3px 7px' }}
+              >
+                {showArchived ? 'Hide Archived' : `Archived (${archivedSessionCount})`}
+              </button>
+            )}
+          </div>
         </div>
       </div>
+
+      {/* Docked Bulk Selection Action Bar */}
+      {selectedRels.size > 0 && (
+        <div
+          data-testid="captures-bulk-bar"
+          style={{
+            padding: '7px 10px',
+            borderBottom: '1px solid var(--border-strong)',
+            background: 'var(--bg-elevated)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11.5 }}>
+            <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+              {selectedRels.size} selected
+            </span>
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => {
+                setSelectedRels(new Set());
+                setSelectMode(false);
+              }}
+              style={{ fontSize: 10.5, padding: '1px 6px' }}
+            >
+              Clear
+            </button>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
+            <button type="button" data-testid="captures-bulk-resolve" onClick={() => void handleBulkAction('resolve')} style={{ fontSize: 11, justifyContent: 'center', padding: '4px 6px' }}>
+              ✓ Resolve
+            </button>
+            <button type="button" data-testid="captures-bulk-archive" onClick={() => void handleBulkAction('archive')} style={{ fontSize: 11, justifyContent: 'center', padding: '4px 6px' }}>
+              Archive
+            </button>
+            <button type="button" data-testid="captures-bulk-move" onClick={() => void handleBulkAction('move_session')} style={{ fontSize: 11, justifyContent: 'center', padding: '4px 6px' }}>
+              Move Session
+            </button>
+            <button type="button" data-testid="captures-bulk-delete" onClick={() => void handleBulkAction('delete')} style={{ fontSize: 11, justifyContent: 'center', padding: '4px 6px', color: 'var(--status-redo)', borderColor: 'var(--status-redo-border)' }}>
+              Delete
+            </button>
+          </div>
+        </div>
+      )}
 
       <div style={{ flex: 1, overflowY: 'auto', padding: 8, display: 'flex', flexDirection: 'column', gap: 10 }}>
         {loading && (
@@ -2257,6 +2727,14 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                       ? 'Playtest'
                       : 'View';
 
+                  const isMultiChecked = selectedRels.has(cap.rel);
+                  const isGoldenItem = viewpoints.some((v) => v.captureRel === cap.rel || v.name === cap.name);
+                  const itemIdxInGroup = grp.items.indexOf(cap);
+                  const prevInGroup = itemIdxInGroup > 0 ? grp.items[itemIdxInGroup - 1] : null;
+                  const nextInGroup = itemIdxInGroup < grp.items.length - 1 ? grp.items[itemIdxInGroup + 1] : null;
+                  const isBurstWithPrev = Boolean(prevInGroup && Math.abs(prevInGroup.mtimeMs - cap.mtimeMs) <= 20_000);
+                  const isBurstWithNext = Boolean(nextInGroup && Math.abs(cap.mtimeMs - nextInGroup.mtimeMs) <= 20_000);
+
                   return (
                     <button
                       key={cap.rel}
@@ -2266,7 +2744,32 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                       }}
                       data-testid={`capture-item-${cap.rel}`}
                       data-selected={isSel ? 'true' : 'false'}
-                      onClick={() => setSelectedRel(cap.rel)}
+                      onClick={(e) => {
+                        if (selectMode || e.metaKey || e.ctrlKey) {
+                          e.preventDefault();
+                          setSelectedRels((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(cap.rel)) next.delete(cap.rel);
+                            else next.add(cap.rel);
+                            return next;
+                          });
+                          lastClickedRelRef.current = cap.rel;
+                          return;
+                        }
+                        if (e.shiftKey && lastClickedRelRef.current) {
+                          e.preventDefault();
+                          const a = filteredCaptures.findIndex((c) => c.rel === lastClickedRelRef.current);
+                          const b = filteredCaptures.findIndex((c) => c.rel === cap.rel);
+                          if (a >= 0 && b >= 0) {
+                            const [lo, hi] = a <= b ? [a, b] : [b, a];
+                            setSelectedRels(new Set(filteredCaptures.slice(lo, hi + 1).map((c) => c.rel)));
+                            setSelectMode(true);
+                            return;
+                          }
+                        }
+                        lastClickedRelRef.current = cap.rel;
+                        setSelectedRel(cap.rel);
+                      }}
                       onContextMenu={(e) => {
                         setSelectedRel(cap.rel);
                         ctxMenu.openMenu(
@@ -2334,8 +2837,10 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                         padding: 7,
                         textAlign: 'left',
                         borderRadius: 'var(--radius-md)',
-                        background: isSel ? 'var(--bg-hover)' : 'var(--bg-elevated)',
-                        borderColor: isSel ? 'var(--accent)' : 'var(--border-subtle)',
+                        background: isMultiChecked ? 'var(--accent-soft)' : isSel ? 'var(--bg-hover)' : 'var(--bg-elevated)',
+                        borderColor: isMultiChecked || isSel ? 'var(--accent)' : 'var(--border-subtle)',
+                        marginLeft: isBurstWithPrev || isBurstWithNext ? 6 : 0,
+                        boxShadow: isBurstWithPrev || isBurstWithNext ? '-3px 0 0 0 var(--border-strong)' : undefined,
                         opacity: cap.archived ? 0.78 : 1,
                       }}
                     >
@@ -2469,9 +2974,28 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
                             whiteSpace: 'nowrap',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            minWidth: 0,
                           }}
                         >
-                          {cap.name}
+                          {selectMode && (
+                            <input
+                              type="checkbox"
+                              checked={isMultiChecked}
+                              readOnly
+                              style={{ pointerEvents: 'none', margin: 0 }}
+                            />
+                          )}
+                          {isGoldenItem && (
+                            <span title="Golden Viewpoint" style={{ color: 'var(--accent)', fontSize: 11, flexShrink: 0 }}>
+                              ★
+                            </span>
+                          )}
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {cap.name}
+                          </span>
                         </span>
                         <span className={`pill pill-${effStatus}`} style={{ flexShrink: 0 }}>
                           {formatCaptureStatus(effStatus)}
@@ -2536,28 +3060,119 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                   border: '1px solid var(--border-subtle)',
                 }}
               >
+                {(
+                  [
+                    ['rect', 'Box', 'X', 'Box / Crop annotation (X)'],
+                    ['ellipse', 'Circle', 'O', 'Circle annotation (O)'],
+                    ['arrow', 'Arrow', 'V', 'Arrow annotation (V)'],
+                    ['pin', 'Pin', 'T', 'Pin / Comment annotation (T)'],
+                    ['freehand', 'Draw', 'D', 'Freehand sketch annotation (D)'],
+                  ] as Array<[StageTool, string, string, string]>
+                ).map(([tId, tLabel, tKey, tTitle]) => (
+                  <button
+                    key={tId}
+                    type="button"
+                    data-testid={`capture-tool-${tId}`}
+                    className={tool === tId ? 'active' : 'ghost'}
+                    onClick={() => {
+                      setTool(tId);
+                      setInspectReadout(null);
+                    }}
+                    title={tTitle}
+                    style={{ fontSize: 11, padding: '3px 6px', whiteSpace: 'nowrap', gap: 3 }}
+                  >
+                    <span>{tLabel}</span>
+                    <span className="kbd" style={{ fontSize: 9.5, padding: '0 3px' }}>{tKey}</span>
+                  </button>
+                ))}
+              </div>
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 2,
+                  padding: 2,
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--bg-input)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
                 <button
                   type="button"
-                  className={tool === 'crop' ? 'active' : 'ghost'}
-                  onClick={() => setTool('crop')}
-                  title="Drag anywhere on screenshot to crop & comment (X)"
-                  style={{ fontSize: 11, padding: '3px 7px', whiteSpace: 'nowrap', gap: 5 }}
+                  data-testid="capture-tool-ruler"
+                  className={tool === 'ruler' ? 'active' : 'ghost'}
+                  onClick={() => {
+                    setTool('ruler');
+                    setInspectReadout({ text: 'Drag anywhere to measure pixels…', insertValue: '' });
+                  }}
+                  title="Pixel Distance Ruler (M)"
+                  style={{ fontSize: 11, padding: '3px 6px', whiteSpace: 'nowrap' }}
                 >
-                  <CropToolIcon />
-                  <span>Crop</span>
+                  ↔ <span className="kbd" style={{ fontSize: 9.5, padding: '0 3px' }}>M</span>
                 </button>
                 <button
                   type="button"
+                  data-testid="capture-tool-eyedropper"
+                  className={tool === 'eyedropper' ? 'active' : 'ghost'}
+                  onClick={() => {
+                    setTool('eyedropper');
+                    setInspectReadout({ text: 'Click any pixel to sample #hex…', insertValue: '' });
+                  }}
+                  title="Color Eyedropper (I)"
+                  style={{ fontSize: 11, padding: '3px 6px', whiteSpace: 'nowrap' }}
+                >
+                  ◉ <span className="kbd" style={{ fontSize: 9.5, padding: '0 3px' }}>I</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="capture-tool-pan"
                   className={tool === 'pan' ? 'active' : 'ghost'}
-                  onClick={() => setTool('pan')}
+                  onClick={() => {
+                    setTool('pan');
+                    setInspectReadout(null);
+                  }}
                   title="Drag to pan canvas (H or hold Space)"
-                  style={{ fontSize: 11, padding: '3px 7px', whiteSpace: 'nowrap', gap: 5 }}
+                  style={{ fontSize: 11, padding: '3px 6px', whiteSpace: 'nowrap' }}
                 >
                   <PanToolIcon />
-                  <span>Pan</span>
                 </button>
               </div>
               <span style={{ width: 1, height: 15, background: 'var(--border-subtle)', margin: '0 2px', flexShrink: 0 }} />
+              <label
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  fontSize: 10.5,
+                  color: 'var(--text-secondary)',
+                  cursor: 'pointer',
+                  padding: '2px 5px',
+                  whiteSpace: 'nowrap',
+                }}
+                title="Automatically open inline comment box right on the image after drawing any shape"
+              >
+                <input
+                  type="checkbox"
+                  checked={commentOnDraw}
+                  onChange={(e) => setCommentOnDraw(e.target.checked)}
+                  style={{ margin: 0 }}
+                />
+                <span>Auto-note</span>
+              </label>
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => setShowOnImageText((v) => !v)}
+                title="Toggle note text preview beside #N tags on the screenshot"
+                style={{
+                  fontSize: 10.5,
+                  padding: '3px 6px',
+                  whiteSpace: 'nowrap',
+                  ...(showOnImageText ? NEUTRAL_TOGGLE_ACTIVE_STYLE : {}),
+                }}
+              >
+                {showOnImageText ? 'Text: On' : '# Only'}
+              </button>
               <button
                 type="button"
                 className="ghost"
@@ -2569,7 +3184,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                   ...(showBoxes ? NEUTRAL_TOGGLE_ACTIVE_STYLE : {}),
                 }}
               >
-                Boxes ({annotations.length})
+                Shapes ({annotations.length})
               </button>
             </>
           ) : null}
@@ -2628,6 +3243,25 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                   >
                     Side-by-Side
                   </button>
+                  <button
+                    type="button"
+                    data-testid="capture-compare-mode-diff"
+                    className={compareMode === 'diff' ? 'active' : 'ghost'}
+                    onClick={() => setCompareMode('diff')}
+                    style={{ fontSize: 10.5, padding: '2px 7px', whiteSpace: 'nowrap' }}
+                  >
+                    Pixel Diff
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="capture-compare-mode-blink"
+                    className={compareMode === 'blink' ? 'active' : 'ghost'}
+                    onClick={() => setCompareMode('blink')}
+                    title="Onion-skin / Blink compare (B)"
+                    style={{ fontSize: 10.5, padding: '2px 7px', whiteSpace: 'nowrap' }}
+                  >
+                    Blink
+                  </button>
                   <select
                     data-testid="capture-compare-select"
                     value={effectiveCompareAfterRel}
@@ -2640,7 +3274,17 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                       }
                     }}
                     title="Select second capture to compare against"
-                    style={{ fontSize: 11, padding: '2px 6px', maxWidth: 165, textOverflow: 'ellipsis' }}
+                    style={{
+                      fontSize: 11,
+                      height: 26,
+                      padding: '2px 24px 2px 7px',
+                      minWidth: 110,
+                      maxWidth: 180,
+                      overflow: 'hidden',
+                      whiteSpace: 'nowrap',
+                      textOverflow: 'ellipsis',
+                      flexShrink: 1,
+                    }}
                   >
                     {mergedCaptures.map((c) => {
                       const isAgentVer =
@@ -2670,6 +3314,18 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
             </>
           )}
 
+          {selected && !isSelectedVideo && (
+            <button
+              type="button"
+              data-testid="capture-golden-star-btn"
+              className={isSelectedGolden ? 'active' : 'ghost'}
+              onClick={() => void handleToggleGoldenViewpoint()}
+              title="Bookmark camera pose & repro state as a Golden Viewpoint"
+              style={{ fontSize: 11, padding: '3px 7px', whiteSpace: 'nowrap' }}
+            >
+              <span>{isSelectedGolden ? '★' : '☆'}</span> Golden
+            </button>
+          )}
           {bevyApi.connected && selected && (
             <button
               type="button"
@@ -2915,6 +3571,73 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
               : 'crosshair',
         }}
       >
+        {inspectReadout && compareMode === 'off' && (tool === 'ruler' || tool === 'eyedropper') && (
+          <div
+            data-testid="capture-inspect-hud-pill"
+            onMouseDown={(e) => e.stopPropagation()}
+            style={{
+              position: 'absolute',
+              top: inspectReadout && compareMode === 'off' && (tool === 'ruler' || tool === 'eyedropper') ? 48 : 12,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 28,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '4px 10px',
+              borderRadius: 999,
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--border-strong)',
+              boxShadow: 'var(--shadow-popover)',
+              fontSize: 11,
+              whiteSpace: 'nowrap',
+              maxWidth: 'calc(100% - 20px)',
+            }}
+          >
+            {inspectReadout.swatch && (
+              <span
+                style={{
+                  width: 12,
+                  height: 12,
+                  borderRadius: 3,
+                  background: inspectReadout.swatch,
+                  border: '1px solid var(--border-strong)',
+                  flexShrink: 0,
+                }}
+              />
+            )}
+            <span className="mono" style={{ color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {inspectReadout.text}
+            </span>
+            {inspectReadout.insertValue && (
+              <button
+                type="button"
+                className="active"
+                data-testid="capture-inspect-insert-btn"
+                onClick={() => {
+                  if (!selected) return;
+                  const targetAnn = selected.review.annotations?.find((a) => a.id === selectedAnnId) || selected.review.annotations?.[0];
+                  if (targetAnn) {
+                    const cur = annNoteDraftsRef.current[targetAnn.id] ?? targetAnn.note ?? '';
+                    const next = `${cur.trim()}${cur.trim() ? ' ' : ''}[${inspectReadout.insertValue}]`;
+                    annNoteDraftsRef.current = { ...annNoteDraftsRef.current, [targetAnn.id]: next };
+                    setAnnNoteDrafts((prev) => ({ ...prev, [targetAnn.id]: next }));
+                    void ledgerApi.saveCaptureAnnotation({ rel: selected.rel, annotation: { ...targetAnn, note: next } });
+                    showBanner(`Inserted ${inspectReadout.insertValue} into ${targetAnn.label}`);
+                  } else {
+                    const next = `${wholeNoteDraft.trim()}${wholeNoteDraft.trim() ? ' ' : ''}[${inspectReadout.insertValue}]`;
+                    setWholeNoteDraft(next);
+                    void ledgerApi.setCaptureVerdict({ rel: selected.rel, note: next });
+                    showBanner(`Inserted ${inspectReadout.insertValue} into capture note`);
+                  }
+                }}
+                style={{ fontSize: 10.5, padding: '2px 7px' }}
+              >
+                + Insert into note
+              </button>
+            )}
+          </div>
+        )}
         {statusBanner && (
           <div
             data-testid="capture-status-banner"
@@ -2922,7 +3645,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
             onClick={(e) => e.stopPropagation()}
             style={{
               position: 'absolute',
-              top: 12,
+              top: inspectReadout && compareMode === 'off' && (tool === 'ruler' || tool === 'eyedropper') ? 48 : 12,
               left: '50%',
               transform: 'translateX(-50%)',
               zIndex: 25,
@@ -3101,165 +3824,25 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
             const afterUrl = compareSwapped ? imgUrl : partnerUrl;
             const beforeLabel = compareSwapped ? partnerLabel : selectedLabel;
             const afterLabel = compareSwapped ? selectedLabel : partnerLabel;
-            if (compareMode === 'side-by-side') {
-              return (
-                <div
-                  data-testid="capture-compare-side"
-                  style={{
-                    width: '100%',
-                    height: '100%',
-                    padding: 16,
-                    display: 'grid',
-                    gridTemplateColumns: '1fr 1fr',
-                    gap: 12,
-                    alignItems: 'center',
-                    justifyItems: 'center',
-                    overflow: 'auto',
-                  }}
-                >
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxWidth: '100%', alignItems: 'center' }}>
-                    <span className="pill pill-edit" style={{ fontSize: 10 }}>
-                      BEFORE · {beforeLabel}
-                    </span>
-                    <img
-                      src={beforeUrl}
-                      alt={`Before: ${beforeLabel}`}
-                      className={pixelCrisp ? 'pixelated' : ''}
-                      style={{ maxWidth: '100%', maxHeight: '72vh', objectFit: 'contain', borderRadius: 6, border: '1px solid var(--border-strong)' }}
-                    />
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxWidth: '100%', alignItems: 'center' }}>
-                    <span className="pill pill-approved" style={{ fontSize: 10 }}>
-                      AFTER · {afterLabel}
-                    </span>
-                    <img
-                      src={afterUrl}
-                      alt={`After: ${afterLabel}`}
-                      className={pixelCrisp ? 'pixelated' : ''}
-                      style={{ maxWidth: '100%', maxHeight: '72vh', objectFit: 'contain', borderRadius: 6, border: '1px solid var(--border-strong)' }}
-                    />
-                  </div>
-                </div>
-              );
-            }
             return (
-              <div
-                data-testid="capture-compare-swipe"
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 10,
-                  maxWidth: '94%',
-                  maxHeight: '94%',
-                }}
-                onMouseDown={(e) => e.stopPropagation()}
-              >
-                <div
-                  style={{
-                    position: 'relative',
-                    width: naturalSize.w ? Math.round(naturalSize.w * effectiveScale) : 'auto',
-                    height: naturalSize.h ? Math.round(naturalSize.h * effectiveScale) : 'auto',
-                    boxShadow: '0 16px 48px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--border-strong)',
-                    overflow: 'hidden',
-                    userSelect: 'none',
-                  }}
-                >
-                  {/* Before (left/full base) */}
-                  <img
-                    src={beforeUrl}
-                    alt={`Before: ${beforeLabel}`}
-                    draggable={false}
-                    className={pixelCrisp ? 'pixelated' : ''}
-                    style={{ display: 'block', width: '100%', height: '100%', objectFit: 'contain' }}
-                  />
-                  {/* After (right reveal clipped by swipePct) */}
-                  <img
-                    src={afterUrl}
-                    alt={`After: ${afterLabel}`}
-                    draggable={false}
-                    className={pixelCrisp ? 'pixelated' : ''}
-                    style={{
-                      position: 'absolute',
-                      inset: 0,
-                      width: '100%',
-                      height: '100%',
-                      objectFit: 'contain',
-                      clipPath: `inset(0 0 0 ${swipePct}%)`,
-                    }}
-                  />
-                  {/* Divider line */}
-                  <div
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      bottom: 0,
-                      left: `${swipePct}%`,
-                      width: 2,
-                      background: 'var(--accent)',
-                      boxShadow: '0 0 8px rgba(0, 0, 0, 0.7)',
-                      pointerEvents: 'none',
-                    }}
-                  />
-                  <span
-                    style={{
-                      position: 'absolute',
-                      top: 8,
-                      left: 8,
-                      maxWidth: '46%',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                      fontSize: 10,
-                      fontWeight: 700,
-                      padding: '2px 7px',
-                      borderRadius: 4,
-                      background: 'rgba(20, 19, 18, 0.88)',
-                      color: 'var(--status-edit)',
-                      border: '1px solid var(--accent-border)',
-                    }}
-                  >
-                    BEFORE · {beforeLabel}
-                  </span>
-                  <span
-                    style={{
-                      position: 'absolute',
-                      top: 8,
-                      right: 8,
-                      maxWidth: '46%',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                      fontSize: 10,
-                      fontWeight: 700,
-                      padding: '2px 7px',
-                      borderRadius: 4,
-                      background: 'rgba(20, 19, 18, 0.88)',
-                      color: 'var(--status-approved)',
-                      border: '1px solid var(--border-strong)',
-                    }}
-                  >
-                    AFTER · {afterLabel}
-                  </span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', maxWidth: 420 }}>
-                  <span className="mono" style={{ fontSize: 10.5, color: 'var(--status-edit)' }}>
-                    Before
-                  </span>
-                  <input
-                    data-testid="capture-compare-slider"
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={swipePct}
-                    onChange={(e) => setSwipePct(Number(e.target.value))}
-                    style={{ flex: 1 }}
-                  />
-                  <span className="mono" style={{ fontSize: 10.5, color: 'var(--status-approved)' }}>
-                    After ({100 - swipePct}%)
-                  </span>
-                </div>
-              </div>
+              <CaptureCompareStage
+                mode={compareMode}
+                beforeUrl={beforeUrl}
+                afterUrl={afterUrl}
+                beforeLabel={beforeLabel}
+                afterLabel={afterLabel}
+                pixelCrisp={pixelCrisp}
+                naturalSize={naturalSize}
+                effectiveScale={effectiveScale}
+                swipePct={swipePct}
+                onSwipePctChange={setSwipePct}
+                diffThreshold={diffThreshold}
+                onDiffThresholdChange={setDiffThreshold}
+                blinkShowAfter={blinkShowAfter}
+                onToggleBlink={() => setBlinkShowAfter((v) => !v)}
+                onionOpacity={onionOpacity}
+                onOnionOpacityChange={setOnionOpacity}
+              />
             );
           })()
         ) : (
@@ -3323,173 +3906,72 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
               />
             )}
 
-            {/* Existing Crop Boxes Overlay */}
-            {showBoxes &&
-              annotations.map((ann) => {
-                const crop =
-                  liveCropOverride?.annId === ann.id ? liveCropOverride.crop : ann.crop;
-                const isSel = selectedAnnId === ann.id;
-                const isHov = hoveredAnnId === ann.id;
-                const borderCol =
-                  ann.status === 'resolved'
-                    ? 'var(--status-approved)'
-                    : isSel
-                    ? '#ffb86c'
-                    : 'var(--accent)';
-
-                return (
-                  <div
-                    key={ann.id}
-                    onMouseEnter={() => setHoveredAnnId(ann.id)}
-                    onMouseLeave={() => setHoveredAnnId((cur) => (cur === ann.id ? null : cur))}
-                    onMouseDown={(e) => {
-                      if (tool === 'pan' || spaceDown || e.button !== 0) return;
-                      e.stopPropagation();
-                      setSelectedAnnId(ann.id);
-                      const pt = getNormCoords(e.clientX, e.clientY);
-                      if (!pt) return;
-                      setDragAction({
-                        kind: 'move',
-                        annId: ann.id,
-                        startX: pt.x,
-                        startY: pt.y,
-                        orig: { ...ann.crop },
-                      });
-                    }}
-                    style={{
-                      position: 'absolute',
-                      left: `${crop.x * 100}%`,
-                      top: `${crop.y * 100}%`,
-                      width: `${crop.w * 100}%`,
-                      height: `${crop.h * 100}%`,
-                      border: `2px solid ${borderCol}`,
-                      background: isSel
-                        ? 'rgba(244, 196, 48, 0.16)'
-                        : isHov
-                        ? 'rgba(244, 196, 48, 0.11)'
-                        : 'rgba(244, 196, 48, 0.05)',
-                      boxShadow: isSel
-                        ? '0 0 0 1px rgba(0,0,0,0.7), inset 0 0 0 1px rgba(0,0,0,0.35)'
-                        : '0 0 0 1px rgba(0,0,0,0.6)',
-                      cursor: tool === 'crop' && !spaceDown ? 'move' : 'inherit',
-                      zIndex: isSel ? 12 : 8,
-                    }}
-                  >
-                    <span
-                      style={{
-                        position: 'absolute',
-                        top: -19,
-                        left: -2,
-                        padding: '1px 6px',
-                        borderRadius: '3px 3px 3px 0',
-                        background: borderCol,
-                        color: '#0b0d10',
-                        fontSize: 10,
-                        fontWeight: 700,
-                        whiteSpace: 'nowrap',
-                        pointerEvents: 'none',
-                      }}
-                    >
-                      {ann.label}
-                      {typeof ann.timestamp_sec === 'number' ? ` · ${formatTimecode(ann.timestamp_sec)}` : ''}{' '}
-                      {ann.category}
-                    </span>
-
-                    {/* 4 Corner Resize Handles when selected */}
-                    {isSel &&
-                      tool === 'crop' &&
-                      !spaceDown &&
-                      (['nw', 'ne', 'sw', 'se'] as const).map((handle) => (
-                        <div
-                          key={handle}
-                          onMouseDown={(e) => {
-                            e.stopPropagation();
-                            const pt = getNormCoords(e.clientX, e.clientY);
-                            if (!pt) return;
-                            setDragAction({
-                              kind: 'resize',
-                              annId: ann.id,
-                              handle,
-                              startX: pt.x,
-                              startY: pt.y,
-                              orig: { ...ann.crop },
-                            });
-                          }}
-                          style={{
-                            position: 'absolute',
-                            width: 10,
-                            height: 10,
-                            background: '#fff',
-                            border: `2px solid ${borderCol}`,
-                            borderRadius: 2,
-                            left: handle.includes('w') ? -6 : undefined,
-                            right: handle.includes('e') ? -6 : undefined,
-                            top: handle.includes('n') ? -6 : undefined,
-                            bottom: handle.includes('s') ? -6 : undefined,
-                            cursor: `${handle}-resize`,
-                            zIndex: 20,
-                          }}
-                        />
-                      ))}
-                  </div>
-                );
-              })}
-
-            {/* Active Marquee Crop Preview */}
-            {activeDraftRect && (
-              <>
-                <div
-                  style={{
-                    position: 'absolute',
-                    inset: 0,
-                    background: 'rgba(5, 7, 10, 0.48)',
-                    pointerEvents: 'none',
-                    zIndex: 15,
-                    clipPath: `polygon(
-                      0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%,
-                      ${activeDraftRect.x * 100}% ${activeDraftRect.y * 100}%,
-                      ${activeDraftRect.x * 100}% ${(activeDraftRect.y + activeDraftRect.h) * 100}%,
-                      ${(activeDraftRect.x + activeDraftRect.w) * 100}% ${(activeDraftRect.y + activeDraftRect.h) * 100}%,
-                      ${(activeDraftRect.x + activeDraftRect.w) * 100}% ${activeDraftRect.y * 100}%,
-                      ${activeDraftRect.x * 100}% ${activeDraftRect.y * 100}%
-                    )`,
-                  }}
-                />
-                <div
-                  style={{
-                    position: 'absolute',
-                    left: `${activeDraftRect.x * 100}%`,
-                    top: `${activeDraftRect.y * 100}%`,
-                    width: `${activeDraftRect.w * 100}%`,
-                    height: `${activeDraftRect.h * 100}%`,
-                    border: '2px dashed var(--accent)',
-                    boxShadow: '0 0 0 1px rgba(0,0,0,0.8)',
-                    pointerEvents: 'none',
-                    zIndex: 16,
-                  }}
-                >
-                  <span
-                    className="mono"
-                    style={{
-                      position: 'absolute',
-                      bottom: -22,
-                      left: 0,
-                      padding: '2px 6px',
-                      borderRadius: 4,
-                      background: 'rgba(11, 13, 16, 0.92)',
-                      border: '1px solid var(--border-strong)',
-                      color: 'var(--text-primary)',
-                      fontSize: 10,
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {Math.round(activeDraftRect.w * naturalSize.w)}×
-                    {Math.round(activeDraftRect.h * naturalSize.h)} px
-                    {activeDraftWorld ? ` · world (${activeDraftWorld.x}, ${activeDraftWorld.y})` : ''}
-                  </span>
-                </div>
-              </>
-            )}
+            <CaptureMarkupOverlay
+              annotations={annotations}
+              tool={tool}
+              spaceDown={spaceDown}
+              showBoxes={showBoxes}
+              showOnImageText={showOnImageText}
+              selectedAnnId={selectedAnnId}
+              hoveredAnnId={hoveredAnnId}
+              inlineEditAnnId={inlineEditAnnId}
+              annNoteDrafts={annNoteDrafts}
+              liveCropOverride={liveCropOverride}
+              activeDraft={activeDraft}
+              activeDraftWorldLabel={activeDraftWorldLabel}
+              rulerLine={tool === 'ruler' ? rulerLine : null}
+              naturalSize={naturalSize}
+              onSelectAnn={(annId) => setSelectedAnnId(annId)}
+              onHoverAnn={(annId) => setHoveredAnnId(annId)}
+              onStartMoveRect={(ann, clientX, clientY) => {
+                const pt = getNormCoords(clientX, clientY);
+                if (!pt) return;
+                setDragAction({
+                  kind: 'move',
+                  annId: ann.id,
+                  startX: pt.x,
+                  startY: pt.y,
+                  orig: { ...ann.crop },
+                });
+              }}
+              onStartResizeRect={(ann, handle, clientX, clientY) => {
+                const pt = getNormCoords(clientX, clientY);
+                if (!pt) return;
+                setDragAction({
+                  kind: 'resize',
+                  annId: ann.id,
+                  handle,
+                  startX: pt.x,
+                  startY: pt.y,
+                  orig: { ...ann.crop },
+                });
+              }}
+              onOpenInlineEdit={(annId) => setInlineEditAnnId(annId)}
+              onCloseInlineEdit={() => setInlineEditAnnId(null)}
+              onChangeInlineNote={(ann, value) => {
+                annNoteDraftsRef.current = { ...annNoteDraftsRef.current, [ann.id]: value };
+                setAnnNoteDrafts((prev) => ({ ...prev, [ann.id]: value }));
+              }}
+              onCommitInlineNote={(ann, value) => {
+                const trimmed = value.trim();
+                annNoteDraftsRef.current = { ...annNoteDraftsRef.current, [ann.id]: trimmed };
+                setAnnNoteDrafts((prev) => ({ ...prev, [ann.id]: trimmed }));
+                setInlineEditAnnId(null);
+                const nextList = annotations.map((a) => (a.id === ann.id ? { ...a, note: trimmed } : a));
+                const mediaSource = selected?.mediaType === 'video' ? videoRef.current : imgRef.current;
+                const overviewPngBase64 = renderAnnotatedOverviewPng(mediaSource, nextList, 960);
+                void ledgerApi.saveCaptureAnnotation({
+                  rel: selected.rel,
+                  annotation: { ...ann, note: trimmed },
+                  overviewPngBase64,
+                });
+                showBanner(`Saved ${ann.label}`);
+              }}
+              onDeleteAnn={(annId) => {
+                void ledgerApi.removeCaptureAnnotation(selected.rel, annId);
+                if (selectedAnnId === annId) setSelectedAnnId(null);
+              }}
+            />
           </div>
 
           {/* Video Transport, Frame Stepper & Annotated Scrubber */}
@@ -3647,9 +4129,17 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
               textAlign: 'center',
             }}
           >
-            {tool === 'crop'
-              ? 'Drag on screenshot to crop & comment · Hold Space to pan · Scroll to zoom'
-              : 'Drag to pan · Press X to switch back to Crop tool'}
+            {tool === 'rect'
+              ? 'Drag a Box (X), Circle (O), Arrow (V), Pin (T), or Draw (D) · Click any #N tag to comment · Hold Space to pan'
+              : tool === 'pan'
+                ? 'Drag to pan · Press X for Box tool'
+                : tool === 'ruler'
+                  ? 'Drag anywhere to measure pixels (px) · Press X for Box tool'
+                  : tool === 'eyedropper'
+                    ? 'Click any pixel to sample #hex color · Press X for Box tool'
+                    : tool === 'pin'
+                      ? 'Click anywhere to drop a numbered Pin annotation · Hold Space to pan'
+                      : `Draw ${tool === 'ellipse' ? 'a Circle' : tool === 'arrow' ? 'an Arrow' : 'a Freehand sketch'} to create a numbered annotation · Hold Space to pan`}
           </div>
         )}
       </div>
@@ -3810,7 +4300,14 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                <span className="section-heading">Capture Metadata</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                  <span className="section-heading">Capture Metadata</span>
+                  {m.git?.head && (
+                    <span className="pill pill-unreviewed mono" style={{ fontSize: 10, padding: '0 5px' }} title={m.git.branch ? `Branch: ${m.git.branch}` : undefined}>
+                      git {m.git.head}{m.git.dirty ? '*' : ''}
+                    </span>
+                  )}
+                </div>
                 <button
                   type="button"
                   className="ghost"
@@ -3835,6 +4332,45 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                     </React.Fragment>
                   ))}
                 </div>
+              )}
+              {m.logs_tail && m.logs_tail.length > 0 && (
+                <Disclosure
+                  title={`Runtime logs (${m.logs_tail.length}${m.logs_tail.some((l) => l.level === 'error') ? ' · errors' : ''})`}
+                  defaultOpen={false}
+                >
+                  <div
+                    className="mono"
+                    style={{
+                      marginTop: 4,
+                      padding: '6px 8px',
+                      borderRadius: 4,
+                      background: 'var(--bg-input)',
+                      fontSize: 10.5,
+                      maxHeight: 130,
+                      overflow: 'auto',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 3,
+                    }}
+                  >
+                    {m.logs_tail.map((line, li) => (
+                      <div
+                        key={li}
+                        style={{
+                          color:
+                            line.level === 'error'
+                              ? 'var(--status-redo)'
+                              : line.level === 'warn'
+                                ? 'var(--accent-text)'
+                                : 'var(--text-secondary)',
+                          wordBreak: 'break-word',
+                        }}
+                      >
+                        [{line.level}] {line.text}
+                      </div>
+                    ))}
+                  </div>
+                </Disclosure>
               )}
               {m.repro && (
                 <span
@@ -4296,6 +4832,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
             return (
               <div
                 key={ann.id}
+                data-ann-card-id={ann.id}
                 onMouseEnter={() => setHoveredAnnId(ann.id)}
                 onMouseLeave={() => setHoveredAnnId((cur) => (cur === ann.id ? null : cur))}
                 onClick={() => {
@@ -4365,7 +4902,11 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                         padding: '1px 6px',
                         borderRadius: 4,
                         background:
-                          ann.status === 'resolved' ? 'var(--status-approved)' : 'var(--accent)',
+                          ann.status === 'resolved'
+                            ? 'var(--status-approved)'
+                            : ann.agent_fix?.summary
+                              ? 'var(--accent-cyan)'
+                              : 'var(--accent)',
                         color:
                           ann.status === 'resolved' ? 'var(--status-approved-ink)' : 'var(--accent-ink)',
                         fontSize: 11,
@@ -4373,6 +4914,9 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                       }}
                     >
                       {ann.label}
+                    </span>
+                    <span className="pill pill-unreviewed" style={{ fontSize: 10, padding: '0 5px' }}>
+                      {formatAnnotationShapeLabel(ann.shape)}
                     </span>
                     {typeof ann.timestamp_sec === 'number' && (
                       <span className="pill pill-unreviewed mono" style={{ fontSize: 10, padding: '0px 5px' }}>
@@ -4385,6 +4929,19 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <button
+                      type="button"
+                      className="ghost"
+                      title={`Edit ${ann.label} comment directly on the screenshot`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedAnnId(ann.id);
+                        setInlineEditAnnId(ann.id);
+                      }}
+                      style={{ fontSize: 10.5, padding: '2px 5px' }}
+                    >
+                      💬
+                    </button>
                     <button
                       className="ghost"
                       onClick={(e) => {
@@ -4604,8 +5161,58 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                   />
                 )}
 
-                {/* Cropped Cutout Thumbnail */}
-                {ann.crop_image && (
+                {/* Cropped Cutout Thumbnail (or Before/After pair when verification_capture exists) */}
+                {ann.agent_fix?.verification_capture && ann.crop_image ? (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                    <div
+                      style={{
+                        borderRadius: 4,
+                        overflow: 'hidden',
+                        background: '#080a0e',
+                        border: '1px solid var(--border-subtle)',
+                      }}
+                    >
+                      <img
+                        src={`/api/files/capture/${ann.crop_image}?v=${cropVersion}`}
+                        alt={`Before ${ann.label}`}
+                        className={pixelCrisp ? 'pixelated' : ''}
+                        style={{ width: '100%', height: 76, objectFit: 'contain', display: 'block' }}
+                      />
+                      <div className="mono" style={{ padding: '2px 5px', fontSize: 9.5, color: 'var(--accent-text)', background: 'var(--bg-input)' }}>
+                        BEFORE
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="ghost"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openCompare(ann.agent_fix!.verification_capture!, 'diff');
+                      }}
+                      title="Open Pixel Diff compare"
+                      style={{
+                        padding: 0,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'stretch',
+                        borderRadius: 4,
+                        overflow: 'hidden',
+                        background: '#080a0e',
+                        border: '1px solid var(--status-approved-border)',
+                      }}
+                    >
+                      <img
+                        src={captureFileUrl(ann.agent_fix.verification_capture)}
+                        alt={`After ${ann.label}`}
+                        className={pixelCrisp ? 'pixelated' : ''}
+                        style={{ width: '100%', height: 76, objectFit: 'cover', display: 'block' }}
+                      />
+                      <div className="mono" style={{ padding: '2px 5px', fontSize: 9.5, color: 'var(--status-approved)', background: 'var(--bg-input)', textAlign: 'left' }}>
+                        AFTER · Diff →
+                      </div>
+                    </button>
+                  </div>
+                ) : ann.crop_image ? (
                   <div
                     style={{
                       width: '100%',
@@ -4631,6 +5238,29 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                         display: 'block',
                       }}
                     />
+                  </div>
+                ) : null}
+
+                {/* Matched DOM / UI Hit-Test Chips */}
+                {ann.ui_hits && ann.ui_hits.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
+                    <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>DOM:</span>
+                    {ann.ui_hits.map((hit) => (
+                      <span
+                        key={hit}
+                        className="mono"
+                        style={{
+                          fontSize: 10,
+                          padding: '1px 5px',
+                          borderRadius: 4,
+                          background: 'var(--bg-input)',
+                          border: '1px solid var(--border-subtle)',
+                          color: 'var(--text-secondary)',
+                        }}
+                      >
+                        {hit}
+                      </span>
+                    ))}
                   </div>
                 )}
 
@@ -4693,8 +5323,54 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                   style={{ width: '100%', fontSize: 12, resize: 'vertical' }}
                 />
 
-                {/* Projected World Coordinates & Pin Promotion */}
-                {ann.world_pos && (
+                {/* Reference Images Strip & Projected World Coordinates */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  {(ann.reference_images || []).length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                      {(ann.reference_images || []).map((refRel) => (
+                        <div
+                          key={refRel}
+                          style={{
+                            position: 'relative',
+                            width: 56,
+                            height: 40,
+                            borderRadius: 4,
+                            overflow: 'hidden',
+                            border: '1px solid var(--border-strong)',
+                            background: 'var(--bg-input)',
+                          }}
+                        >
+                          <img
+                            src={captureFileUrl(refRel)}
+                            alt="Reference"
+                            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                          />
+                          <button
+                            type="button"
+                            className="ghost"
+                            title="Remove reference image"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void ledgerApi.removeCaptureReference(selected.rel, ann.id, refRel);
+                            }}
+                            style={{
+                              position: 'absolute',
+                              top: 1,
+                              right: 1,
+                              padding: '0 3px',
+                              fontSize: 9,
+                              lineHeight: '14px',
+                              background: 'rgba(18,17,16,0.85)',
+                              color: '#f4efe6',
+                              borderRadius: 3,
+                            }}
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   <div
                     style={{
                       display: 'flex',
@@ -4705,26 +5381,45 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                       borderTop: '1px solid var(--border-subtle)',
                     }}
                   >
-                    <div className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-                      world ({ann.world_pos.x}, {ann.world_pos.y})
-                      {ann.nearby_entities?.length
-                        ? ` · near ${ann.nearby_entities[0]}`
-                        : ''}
+                    <div className="mono" style={{ fontSize: 10, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {ann.world_pos_3d
+                        ? `3D (${ann.world_pos_3d[0]}, ${ann.world_pos_3d[1]}, ${ann.world_pos_3d[2]})`
+                        : ann.world_pos
+                          ? `world (${ann.world_pos.x}, ${ann.world_pos.y})`
+                          : `${Math.round(ann.crop.w * (naturalSize.w || 100))}×${Math.round(ann.crop.h * (naturalSize.h || 100))}${naturalSize.w ? 'px' : '%'}`}
+                      {ann.nearby_entities?.length ? ` · ${ann.nearby_entities[0]}` : ''}
                     </div>
-                    {selected.meta?.level_id && (
-                      <button
-                        className={ann.linked_pin_id ? 'active' : 'ghost'}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handlePromoteToWorldPin(ann);
-                        }}
-                        style={{ fontSize: 10, padding: '2px 6px' }}
-                      >
-                        {ann.linked_pin_id ? 'Pinned ✓' : 'Pin on World'}
-                      </button>
-                    )}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                      {(ann.reference_images?.length || 0) < 4 && (
+                        <button
+                          type="button"
+                          className="ghost"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            pendingRefAnnIdRef.current = ann.id;
+                            refInputRef.current?.click();
+                          }}
+                          title="Attach a reference image (or Cmd+V while focused in this card)"
+                          style={{ fontSize: 10, padding: '2px 5px' }}
+                        >
+                          + Ref
+                        </button>
+                      )}
+                      {ann.world_pos && selected.meta?.level_id && (
+                        <button
+                          className={ann.linked_pin_id ? 'active' : 'ghost'}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handlePromoteToWorldPin(ann);
+                          }}
+                          style={{ fontSize: 10, padding: '2px 6px' }}
+                        >
+                          {ann.linked_pin_id ? 'Pinned ✓' : 'Pin on World'}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                )}
+                </div>
               </div>
             );
           })
@@ -4739,6 +5434,19 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
 
   return (
     <>
+      <input
+        ref={refInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          const annId = pendingRefAnnIdRef.current;
+          pendingRefAnnIdRef.current = null;
+          if (file && annId) void handleAttachRefFile(annId, file);
+          e.target.value = '';
+        }}
+      />
       <SplitInspector
         left={leftPanel}
         center={centerPanel}

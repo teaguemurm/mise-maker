@@ -195,8 +195,23 @@ export interface ReviewLedgerApi {
     rel: string;
     annotation: Partial<CaptureAnnotation> & { crop: CaptureCropRect };
     cropPngBase64?: string;
+    overviewPngBase64?: string;
     clearAgentFix?: boolean;
   }) => Promise<{ annotation: CaptureAnnotation; autoArchived: boolean; rel: string } | null>;
+  attachCaptureReference: (rel: string, annotationId: string, pngBase64: string) => Promise<string | null>;
+  removeCaptureReference: (rel: string, annotationId: string, refRel: string) => Promise<void>;
+  bulkCapturesAction: (payload: {
+    action: 'resolve' | 'archive' | 'restore' | 'delete' | 'move_session';
+    rels: string[];
+    session?: string;
+    force?: boolean;
+  }) => Promise<{
+    ok?: boolean;
+    session?: string;
+    skipped?: Array<{ rel: string; reason: string }>;
+    moved?: Array<{ from: string; to: string }>;
+    deleted?: string[];
+  } | null>;
   removeCaptureAnnotation: (rel: string, id: string) => Promise<void>;
   archiveCapture: (rel: string, archived?: boolean) => Promise<string | null>;
   setToolFeedback: (text: string) => Promise<void>;
@@ -594,6 +609,7 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       rel: string;
       annotation: Partial<CaptureAnnotation> & { crop: CaptureCropRect };
       cropPngBase64?: string;
+      overviewPngBase64?: string;
       clearAgentFix?: boolean;
     }): Promise<{ annotation: CaptureAnnotation; autoArchived: boolean; rel: string } | null> => {
       const data = await postLedgerJson<{
@@ -608,6 +624,43 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
         autoArchived: Boolean(data.autoArchived),
         rel: data.rel || payload.rel,
       };
+    },
+    [postLedgerJson]
+  );
+
+  const attachCaptureReference = useCallback(
+    async (rel: string, annotationId: string, pngBase64: string): Promise<string | null> => {
+      const data = await postLedgerJson<{ ok?: boolean; refRel?: string; ledger?: ReviewLedger }>(
+        '/api/captures/reference',
+        { rel, annotationId, pngBase64 }
+      );
+      return data?.refRel ?? null;
+    },
+    [postLedgerJson]
+  );
+
+  const removeCaptureReference = useCallback(
+    async (rel: string, annotationId: string, refRel: string): Promise<void> => {
+      await postLedgerJson('/api/captures/reference', { rel, annotationId, refRel }, 'DELETE');
+    },
+    [postLedgerJson]
+  );
+
+  const bulkCapturesAction = useCallback(
+    async (payload: {
+      action: 'resolve' | 'archive' | 'restore' | 'delete' | 'move_session';
+      rels: string[];
+      session?: string;
+      force?: boolean;
+    }): Promise<{ ok?: boolean; session?: string; skipped?: Array<{ rel: string; reason: string }>; moved?: Array<{ from: string; to: string }>; deleted?: string[] } | null> => {
+      return await postLedgerJson<{
+        ledger?: ReviewLedger;
+        ok?: boolean;
+        session?: string;
+        skipped?: Array<{ rel: string; reason: string }>;
+        moved?: Array<{ from: string; to: string }>;
+        deleted?: string[];
+      }>('/api/captures/bulk', payload);
     },
     [postLedgerJson]
   );
@@ -1451,6 +1504,9 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       setCaptureVerdict,
       restoreCaptureState,
       saveCaptureAnnotation,
+      attachCaptureReference,
+      removeCaptureReference,
+      bulkCapturesAction,
       removeCaptureAnnotation,
       archiveCapture,
       setToolFeedback,
@@ -1499,6 +1555,9 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       setCaptureVerdict,
       restoreCaptureState,
       saveCaptureAnnotation,
+      attachCaptureReference,
+      removeCaptureReference,
+      bulkCapturesAction,
       removeCaptureAnnotation,
       archiveCapture,
       setToolFeedback,

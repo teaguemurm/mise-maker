@@ -1602,3 +1602,113 @@ test('mise_status includes compact changeTriage only when mode!=off and scope>=1
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('MCP review_inspect_capture returns annotated overview, baked crop, reference image, and enriched meta', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-mcp-cap-enh-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'assets'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'docs', 'captures', '2026-12-28_14-00'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'docs', 'captures', '_crops'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'docs', 'captures', '_refs'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'studio.config.json'),
+      JSON.stringify({
+        project: 'mcp-cap-enh',
+        title: 'MCP Cap Enh',
+        genre: '3d-action',
+        assetsDir: 'assets',
+        dataDir: 'data',
+        capturesDir: 'docs/captures',
+        ledgerPath: 'docs/review_ledger.json',
+        tabs: ['captures'],
+        dataFormat: 'json',
+      }),
+      'utf-8'
+    );
+    const tinyPng = Buffer.from(TINY_PNG_BASE64, 'base64');
+    const rel = '2026-12-28_14-00/shot.png';
+    fs.writeFileSync(path.join(dir, 'docs', 'captures', rel), tinyPng);
+    fs.writeFileSync(path.join(dir, 'docs', 'captures', '_crops', 'ov_test.png'), tinyPng);
+    fs.writeFileSync(path.join(dir, 'docs', 'captures', '_crops', 'c1.png'), tinyPng);
+    fs.writeFileSync(path.join(dir, 'docs', 'captures', '_refs', 'r1.png'), tinyPng);
+    fs.writeFileSync(
+      path.join(dir, 'docs', 'captures', '2026-12-28_14-00', 'shot.meta.json'),
+      JSON.stringify({
+        captured_at: '2026-12-28T14:00:00Z',
+        source: 'hotkey',
+        git: { head: 'abc1234', dirty: true },
+        logs_tail: [{ level: 'warn', text: 'bias too low' }],
+      }),
+      'utf-8'
+    );
+    fs.writeFileSync(
+      path.join(dir, 'docs', 'review_ledger.json'),
+      JSON.stringify({
+        version: 1,
+        updated_at: '2026-12-28T14:00:00Z',
+        assets: {},
+        capture_reviews: {
+          [rel]: {
+            status: 'edit',
+            tags: [],
+            note: '',
+            overview_image: '_crops/ov_test.png',
+            annotations: [
+              {
+                id: 'c1',
+                label: '#1',
+                crop: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 },
+                shape: { kind: 'arrow', x1: 0.12, y1: 0.2, x2: 0.25, y2: 0.15 },
+                crop_image: '_crops/c1.png',
+                reference_images: ['_refs/r1.png'],
+                category: 'ui',
+                tags: [],
+                note: 'Shift stamina bar',
+                status: 'open',
+                world_pos_3d: [12, 1, -4],
+                ui_hits: ['#hud-stamina (168x16)'],
+                updated_at: '2026-12-28T14:00:00Z',
+              },
+            ],
+            updated_at: '2026-12-28T14:00:00Z',
+          },
+        },
+        general_notes: [],
+        level_pins: [],
+        data_reviews: {},
+        design_reviews: {},
+        simulation_reviews: {},
+        narrative_reviews: {},
+        perf_reviews: {},
+        custom_reviews: {},
+      }),
+      'utf-8'
+    );
+
+    const { server: mcp } = makeInProcessMcp(dir);
+    const resp = (await mcp.handleMessage(
+      {
+        jsonrpc: '2.0',
+        id: 21,
+        method: 'tools/call',
+        params: { name: 'review_inspect_capture', arguments: { rel } },
+      },
+      'http'
+    )) as { result: { content: Array<{ type: string; text?: string; data?: string }> } };
+
+    const texts = resp.result.content.filter((b) => b.type === 'text').map((b) => b.text || '');
+    const images = resp.result.content.filter((b) => b.type === 'image');
+    // 1 overview PNG + 1 crop PNG + 1 reference PNG = 3 inline image blocks
+    assert.equal(images.length, 3);
+    assert.ok(texts.some((t) => t.includes('Annotated overview')));
+    assert.ok(texts.some((t) => t.includes('shape=arrow')));
+    assert.ok(texts.some((t) => t.includes('ui_hits=[#hud-stamina (168x16)]')));
+    assert.ok(texts.some((t) => t.includes('Reference image for #1')));
+    const payload = JSON.parse(texts[0]);
+    assert.equal(payload.meta?.git?.head, 'abc1234');
+    assert.equal(payload.meta?.logs_tail?.[0]?.text, 'bias too low');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

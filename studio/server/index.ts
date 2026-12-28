@@ -22,21 +22,30 @@ import { scaffoldUnityScriptsForContext } from './unityTemplates.ts';
 import {
   archiveCapture,
   archiveCaptureSession,
+  bulkArchiveCaptures,
+  bulkDeleteCaptures,
   maybeAutoArchiveCapture,
+  moveCapturesToSession,
   CaptureWatcher,
   clearActiveCaptureSession,
   countArchivedSessions,
   deleteCaptureBundle,
+  deleteCaptureViewpoint,
   ExternalCaptureFolderWatcher,
   getActiveCaptureSession,
   ingestPlaytestCapture,
   ingestPlaytestMedia,
+  listCaptureViewpoints,
   listRichCaptures,
   removeCropPngSafe,
+  removeReferencePngSafe,
   saveCropPng,
+  saveOverviewPng,
+  saveReferencePng,
   snapLiveCapture,
   startCaptureSession,
   summarizeCaptureSessions,
+  upsertCaptureViewpoint,
 } from './captures.ts';
 import {
   buildSinceCheckInSummary,
@@ -201,6 +210,7 @@ import {
   addLedgerItemReply,
   batchUpdateAssetStatus,
   buildOpenReviewQueue,
+  bulkUpdateCaptureStatus,
   deleteCaptureAnnotation,
   deleteGeneralNote,
   deleteLedgerItemReply,
@@ -227,6 +237,7 @@ import {
   rescanAssets,
   restoreCaptureState,
   restoreGeneralNoteState,
+  setCaptureOverviewImage,
   updateAssetVerdict,
   updateCaptureReview,
   updateCustomSectionVerdict,
@@ -2458,10 +2469,11 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ledger });
     }
     if (method === 'POST' && pathname === '/api/ledger/capture/annotation') {
-      const body = await readJsonBody(req, 12 * 1024 * 1024);
+      const body = await readJsonBody(req, 16 * 1024 * 1024);
       const rel = String(body.rel || '');
       const annIn = (body.annotation || {}) as Record<string, unknown>;
       const cropPngBase64 = typeof body.cropPngBase64 === 'string' ? body.cropPngBase64 : '';
+      const overviewPngBase64 = typeof body.overviewPngBase64 === 'string' ? body.overviewPngBase64 : '';
       const clearAgentFix = body.clearAgentFix === true;
       const out = await withKeyedLock(canonicalPath(activeCtx.ledgerPath), () => {
         let result = upsertCaptureAnnotation(activeCtx, cache, {
@@ -2475,6 +2487,14 @@ const server = http.createServer(async (req, res) => {
             rel,
             annotation: { ...result.annotation, crop_image: cropRel },
           });
+        }
+        if (overviewPngBase64 && rel) {
+          try {
+            const ovRel = saveOverviewPng(activeCtx, rel, overviewPngBase64);
+            result.ledger = setCaptureOverviewImage(activeCtx, cache, rel, ovRel);
+          } catch {
+            // Non-fatal overview save failure
+          }
         }
         if (result.annotation.status === 'resolved' && rel) {
           const arch = maybeAutoArchiveCapture(activeCtx, cache, rel);
@@ -2493,8 +2513,17 @@ const server = http.createServer(async (req, res) => {
       const rel = String(body.rel || '');
       const id = String(body.id || '');
       if (!rel || !id) return sendJson(res, 400, { error: 'Missing rel or id' });
-      const { ledger, removedCropImage } = deleteCaptureAnnotation(activeCtx, cache, rel, id);
+      const { ledger, removedCropImage, removedReferenceImages } = deleteCaptureAnnotation(
+        activeCtx,
+        cache,
+        rel,
+        id
+      );
       removeCropPngSafe(activeCtx, removedCropImage);
+      for (const refRel of removedReferenceImages) {
+        removeReferencePngSafe(activeCtx, refRel);
+      }
+      broadcastLedgerUpdate('capture_annotation');
       return sendJson(res, 200, { ledger });
     }
 
@@ -2909,15 +2938,21 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, ignored: true, reason: 'project_mismatch' });
       }
       const { targetCtx, isActive } = resolvedTarget;
-      const ingested = ingestPlaytestCapture(targetCtx, {
-        pngBase64: String(body.pngBase64 || ''),
-        namePrefix: typeof body.namePrefix === 'string' ? body.namePrefix : 'playtest',
-        session: typeof body.session === 'string' ? body.session : undefined,
-        meta:
-          body.meta && typeof body.meta === 'object'
-            ? (body.meta as Partial<CaptureMeta>)
-            : undefined,
-      });
+      const ingested = ingestPlaytestCapture(
+        targetCtx,
+        {
+          pngBase64: String(body.pngBase64 || ''),
+          namePrefix: typeof body.namePrefix === 'string' ? body.namePrefix : 'playtest',
+          session: typeof body.session === 'string' ? body.session : undefined,
+          meta:
+            body.meta && typeof body.meta === 'object'
+              ? (body.meta as Partial<CaptureMeta>)
+              : undefined,
+        },
+        {
+          getRecentLogTail: () => (isActive ? gameProc?.getRecentLogTail(12) ?? [] : []),
+        }
+      );
       if (isActive) {
         captureWatcher.broadcast({ type: 'added_or_updated', rel: ingested.rel, ts: Date.now() });
         notifyWebCaptureIngested(ingested);
@@ -2959,12 +2994,18 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, ignored: true, reason: 'project_mismatch' });
       }
       const { targetCtx, isActive } = resolvedTarget;
-      const ingested = ingestPlaytestMedia(targetCtx, {
-        filename: headerFilename || 'capture.mp4',
-        buffer: rawBuf,
-        session: headerSession,
-        meta: parsedMeta,
-      });
+      const ingested = ingestPlaytestMedia(
+        targetCtx,
+        {
+          filename: headerFilename || 'capture.mp4',
+          buffer: rawBuf,
+          session: headerSession,
+          meta: parsedMeta,
+        },
+        {
+          getRecentLogTail: () => (isActive ? gameProc?.getRecentLogTail(12) ?? [] : []),
+        }
+      );
       if (isActive) {
         captureWatcher.broadcast({ type: 'added_or_updated', rel: ingested.rel, ts: Date.now() });
         notifyWebCaptureIngested(ingested);
@@ -2992,7 +3033,8 @@ const server = http.createServer(async (req, res) => {
         namePrefix: typeof body.namePrefix === 'string' ? body.namePrefix : 'playtest',
         includeUi: typeof body.includeUi === 'boolean' ? body.includeUi : undefined,
         requestWebCapture: (params) => requestWebCaptureViaSse(params),
-      });
+        getRecentLogTail: () => gameProc?.getRecentLogTail(12) ?? [],
+      } as Parameters<typeof snapLiveCapture>[1]);
       if (result.ok && result.rel) {
         captureWatcher.broadcast({ type: 'added_or_updated', rel: result.rel, ts: Date.now() });
         activityStore.record(activeCtx.gameDir, {
@@ -3015,6 +3057,158 @@ const server = http.createServer(async (req, res) => {
         String(body.pngBase64 || '')
       );
       return sendJson(res, 200, { ok: true, cropRel });
+    }
+    if (method === 'POST' && pathname === '/api/captures/overview') {
+      const body = await readJsonBody(req, 12 * 1024 * 1024);
+      const rel = String(body.rel || '').trim();
+      const pngBase64 = String(body.pngBase64 || '');
+      if (!rel || !pngBase64) {
+        return sendJson(res, 400, { error: 'Missing rel or pngBase64' });
+      }
+      const overviewRel = saveOverviewPng(activeCtx, rel, pngBase64);
+      const ledger = await withKeyedLock(canonicalPath(activeCtx.ledgerPath), () =>
+        setCaptureOverviewImage(activeCtx, cache, rel, overviewRel)
+      );
+      broadcastLedgerUpdate('capture_annotation');
+      return sendJson(res, 200, { ok: true, overviewRel, ledger });
+    }
+    if (method === 'POST' && pathname === '/api/captures/reference') {
+      const body = await readJsonBody(req, 12 * 1024 * 1024);
+      const rel = String(body.rel || '').trim();
+      const annotationId = String(body.annotationId || '').trim();
+      const pngBase64 = String(body.pngBase64 || '');
+      if (!pngBase64) {
+        return sendJson(res, 400, { error: 'Missing pngBase64' });
+      }
+      const refId = `ref_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const refRel = saveReferencePng(activeCtx, refId, pngBase64);
+      if (rel && annotationId) {
+        const ledger = await withKeyedLock(canonicalPath(activeCtx.ledgerPath), () => {
+          const cur = readLedgerSync(activeCtx.ledgerPath);
+          const ann = (cur.capture_reviews?.[rel]?.annotations || []).find((a) => a.id === annotationId);
+          if (!ann) throw Object.assign(new Error(`Annotation not found: ${annotationId}`), { statusCode: 404 });
+          const nextRefs = [...(ann.reference_images || []), refRel].slice(0, 4);
+          return upsertCaptureAnnotation(activeCtx, cache, {
+            rel,
+            annotation: { ...ann, reference_images: nextRefs },
+          }).ledger;
+        });
+        broadcastLedgerUpdate('capture_annotation');
+        return sendJson(res, 200, { ok: true, refRel, ledger });
+      }
+      return sendJson(res, 200, { ok: true, refRel });
+    }
+    if (method === 'DELETE' && pathname === '/api/captures/reference') {
+      const body = await readJsonBody(req);
+      const rel = String(body.rel || '').trim();
+      const annotationId = String(body.annotationId || '').trim();
+      const refRel = String(body.refRel || '').trim();
+      if (!rel || !annotationId || !refRel) {
+        return sendJson(res, 400, { error: 'Missing rel, annotationId, or refRel' });
+      }
+      const ledger = await withKeyedLock(canonicalPath(activeCtx.ledgerPath), () => {
+        const cur = readLedgerSync(activeCtx.ledgerPath);
+        const ann = (cur.capture_reviews?.[rel]?.annotations || []).find((a) => a.id === annotationId);
+        if (!ann) return cur;
+        const nextRefs = (ann.reference_images || []).filter((r) => r !== refRel);
+        return upsertCaptureAnnotation(activeCtx, cache, {
+          rel,
+          annotation: { ...ann, reference_images: nextRefs },
+        }).ledger;
+      });
+      removeReferencePngSafe(activeCtx, refRel);
+      broadcastLedgerUpdate('capture_annotation');
+      return sendJson(res, 200, { ok: true, ledger });
+    }
+    if (method === 'POST' && pathname === '/api/captures/bulk') {
+      const body = await readJsonBody(req);
+      const action = String(body.action || '').trim();
+      const rels = Array.isArray(body.rels) ? body.rels.filter((r): r is string => typeof r === 'string') : [];
+      if (rels.length === 0) {
+        return sendJson(res, 400, { error: 'Provide at least one capture rel in rels[]' });
+      }
+      if (action === 'resolve') {
+        const out = await withKeyedLock(canonicalPath(activeCtx.ledgerPath), () => {
+          const ledger = bulkUpdateCaptureStatus(activeCtx, cache, rels, 'approved');
+          const arch = bulkArchiveCaptures(activeCtx, cache, rels, true, false);
+          return { ok: true, ledger: arch.ledger || ledger, moved: arch.moved, skipped: arch.skipped };
+        });
+        captureWatcher.broadcast({ type: 'session_changed', ts: Date.now() });
+        broadcastLedgerUpdate('capture_bulk_resolve');
+        return sendJson(res, 200, out);
+      }
+      if (action === 'archive' || action === 'restore') {
+        const out = await withKeyedLock(canonicalPath(activeCtx.ledgerPath), () =>
+          bulkArchiveCaptures(activeCtx, cache, rels, action === 'archive', body.force === true)
+        );
+        captureWatcher.broadcast({ type: 'session_changed', ts: Date.now() });
+        broadcastLedgerUpdate('capture_bulk_archive');
+        return sendJson(res, 200, { ok: true, ...out });
+      }
+      if (action === 'delete') {
+        const out = await withKeyedLock(canonicalPath(activeCtx.ledgerPath), () =>
+          bulkDeleteCaptures(activeCtx, cache, rels)
+        );
+        captureWatcher.broadcast({ type: 'session_changed', ts: Date.now() });
+        broadcastLedgerUpdate('capture_bulk_delete');
+        return sendJson(res, 200, { ok: true, ...out });
+      }
+      if (action === 'move_session') {
+        const targetSession = typeof body.session === 'string' && body.session.trim()
+          ? body.session.trim()
+          : startCaptureSession(activeCtx);
+        const out = await withKeyedLock(canonicalPath(activeCtx.ledgerPath), () =>
+          moveCapturesToSession(activeCtx, cache, rels, targetSession)
+        );
+        captureWatcher.broadcast({ type: 'session_changed', ts: Date.now() });
+        broadcastLedgerUpdate('capture_bulk_move');
+        return sendJson(res, 200, { ok: true, ...out });
+      }
+      return sendJson(res, 400, { error: `Unknown bulk capture action '${action}'` });
+    }
+    if (method === 'GET' && pathname === '/api/captures/viewpoints') {
+      return sendJson(res, 200, { viewpoints: listCaptureViewpoints(activeCtx) });
+    }
+    if (method === 'POST' && pathname === '/api/captures/viewpoints') {
+      const body = await readJsonBody(req);
+      const out = upsertCaptureViewpoint(activeCtx, body as Parameters<typeof upsertCaptureViewpoint>[1]);
+      return sendJson(res, 200, { ok: true, ...out });
+    }
+    if (method === 'POST' && pathname === '/api/captures/viewpoints/snap') {
+      const body = await readJsonBody(req);
+      const requestedId = typeof body.id === 'string' ? body.id.trim() : '';
+      const allVps = listCaptureViewpoints(activeCtx);
+      const targets = requestedId ? allVps.filter((v) => v.id === requestedId || v.name === requestedId) : allVps;
+      if (targets.length === 0) {
+        return sendJson(res, 404, { error: requestedId ? `Viewpoint not found: ${requestedId}` : 'No golden viewpoints saved' });
+      }
+      const results: Array<{ id: string; name: string; ok: boolean; rel?: string; error?: string }> = [];
+      for (const vp of targets) {
+        if (vp.camera) {
+          await dispatchLiveRpcUnified(activeCtx, 'mise/teleport_camera', {
+            ...vp.camera,
+            follow_player: false,
+          });
+          await new Promise((r) => setTimeout(r, 120));
+        }
+        const snapped = await snapLiveCapture(activeCtx, {
+          pause: false,
+          namePrefix: `vp_${vp.id}`,
+          includeUi: vp.includeUi,
+          requestWebCapture: (params) => requestWebCaptureViaSse(params),
+          getRecentLogTail: () => gameProc?.getRecentLogTail(12) ?? [],
+        } as Parameters<typeof snapLiveCapture>[1]);
+        if (snapped.ok && snapped.rel) {
+          captureWatcher.broadcast({ type: 'added_or_updated', rel: snapped.rel, ts: Date.now() });
+        }
+        results.push({ id: vp.id, name: vp.name, ok: snapped.ok, rel: snapped.rel, error: snapped.error });
+      }
+      return sendJson(res, results.some((r) => r.ok) ? 200 : 503, { ok: results.every((r) => r.ok), results });
+    }
+    if (method === 'DELETE' && pathname.startsWith('/api/captures/viewpoints/')) {
+      const vpId = safeDecodeURIComponent(pathname.slice('/api/captures/viewpoints/'.length));
+      const out = deleteCaptureViewpoint(activeCtx, vpId);
+      return sendJson(res, out.deleted ? 200 : 404, { ok: out.deleted, ...out });
     }
     if (method === 'DELETE' && pathname.startsWith('/api/captures/')) {
       const rel = safeDecodeURIComponent(pathname.slice('/api/captures/'.length));

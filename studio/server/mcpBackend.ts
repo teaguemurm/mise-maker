@@ -13,6 +13,7 @@ import type {
   AssetModality,
   CaptureGalleryItem,
   CaptureMeta,
+  CaptureViewpoint,
   ChangesSummary,
   CommandResult,
   CustomTabManifest,
@@ -41,7 +42,7 @@ import type {
 import { ProjectActivityStore } from './activity.ts';
 import { canonicalPath, withKeyedLock } from './atomicFs.ts';
 import { type BrpProxyResponse, callBevyRemote } from './bevyProxy.ts';
-import { listRichCaptures, snapLiveCapture } from './captures.ts';
+import { listCaptureViewpoints, listRichCaptures, snapLiveCapture } from './captures.ts';
 import {
   buildSinceCheckInSummary,
   getChangesSummary,
@@ -227,7 +228,8 @@ export interface McpBackend {
     opts?: { includeReReview?: boolean; gameDir?: string }
   ): Promise<OpenReviewQueueResult>;
   listCaptures(): Promise<CaptureGalleryItem[]>;
-  readCapturePngBase64(kind: 'full' | 'crop', rel: string): Promise<{ base64: string; absPath: string } | null>;
+  listViewpoints(): Promise<CaptureViewpoint[]>;
+  readCapturePngBase64(kind: 'full' | 'crop' | 'ref', rel: string): Promise<{ base64: string; absPath: string } | null>;
   markAddressed(
     payload: MarkAddressedPayload & { gameDir?: string }
   ): Promise<{ updated: Record<string, unknown>; project?: { project: string; title: string; gameDir: string } }>;
@@ -253,7 +255,16 @@ export interface McpBackend {
     pause?: boolean;
     namePrefix?: string;
     includeUi?: boolean;
-    camera?: { x: number; y: number; zoom?: number; follow_player?: boolean };
+    viewpoint?: string;
+    camera?: {
+      x?: number;
+      y?: number;
+      zoom?: number;
+      follow_player?: boolean;
+      position?: [number, number, number];
+      target?: [number, number, number];
+      fov?: number;
+    };
   }): Promise<{ ok: boolean; rel?: string; error?: string; meta?: unknown }>;
   liveRpc(method: string, params?: unknown): Promise<BrpProxyResponse>;
   runAction(action: string, params?: Record<string, unknown>): Promise<CommandResult>;
@@ -702,15 +713,22 @@ export class InProcessSidecarBackend implements McpBackend {
     return listRichCaptures(ctx, ledger);
   }
 
+  async listViewpoints(): Promise<CaptureViewpoint[]> {
+    const { ctx } = this.resolveTarget();
+    return listCaptureViewpoints(ctx);
+  }
+
   async readCapturePngBase64(
-    kind: 'full' | 'crop',
+    kind: 'full' | 'crop' | 'ref',
     rel: string
   ): Promise<{ base64: string; absPath: string } | null> {
     const { ctx } = this.resolveTarget();
     const cleanRel =
       kind === 'crop' && !rel.startsWith('_crops/') && !rel.includes('/')
         ? `_crops/${rel}`
-        : rel;
+        : kind === 'ref' && !rel.startsWith('_refs/') && !rel.includes('/')
+          ? `_refs/${rel}`
+          : rel;
     try {
       const full = resolveSafeFile(ctx, 'capture', cleanRel);
       if (!fs.existsSync(full)) return null;
@@ -796,15 +814,40 @@ export class InProcessSidecarBackend implements McpBackend {
     pause?: boolean;
     namePrefix?: string;
     includeUi?: boolean;
-    camera?: { x: number; y: number; zoom?: number; follow_player?: boolean };
+    viewpoint?: string;
+    camera?: {
+      x?: number;
+      y?: number;
+      zoom?: number;
+      follow_player?: boolean;
+      position?: [number, number, number];
+      target?: [number, number, number];
+      fov?: number;
+    };
   }) {
     const ctx = this.requireActiveTarget('capture_snap');
-    if (opts.camera) {
+    let resolvedCamera = opts.camera;
+    let resolvedIncludeUi = opts.includeUi;
+    let resolvedPrefix = opts.namePrefix || 'verify';
+    if (opts.viewpoint) {
+      const vp = listCaptureViewpoints(ctx).find(
+        (v) => v.id === opts.viewpoint || v.name === opts.viewpoint
+      );
+      if (!vp) {
+        return { ok: false, error: `Golden viewpoint not found: ${opts.viewpoint}` };
+      }
+      if (!resolvedCamera && vp.camera) {
+        resolvedCamera = vp.camera;
+      }
+      if (resolvedIncludeUi === undefined && typeof vp.includeUi === 'boolean') {
+        resolvedIncludeUi = vp.includeUi;
+      }
+      resolvedPrefix = opts.namePrefix || `vp_${vp.id}`;
+    }
+    if (resolvedCamera) {
       const tele = await this.liveRpc('mise/teleport_camera', {
-        x: opts.camera.x,
-        y: opts.camera.y,
-        ...(opts.camera.zoom !== undefined ? { zoom: opts.camera.zoom } : {}),
-        follow_player: opts.camera.follow_player ?? false,
+        ...resolvedCamera,
+        follow_player: resolvedCamera.follow_player ?? false,
       });
       if (!tele.connected || tele.error) {
         return {
@@ -815,10 +858,11 @@ export class InProcessSidecarBackend implements McpBackend {
     }
     const result = await snapLiveCapture(ctx, {
       pause: Boolean(opts.pause),
-      namePrefix: opts.namePrefix || 'verify',
-      includeUi: typeof opts.includeUi === 'boolean' ? opts.includeUi : undefined,
+      namePrefix: resolvedPrefix,
+      includeUi: typeof resolvedIncludeUi === 'boolean' ? resolvedIncludeUi : undefined,
       requestWebCapture: this.h.requestWebCapture,
-    });
+      getRecentLogTail: () => this.h.getGameProc()?.getRecentLogTail(12) ?? [],
+    } as Parameters<typeof snapLiveCapture>[1]);
     if (result.ok && result.rel) {
       this.h.broadcastCaptureUpdate(result.rel);
     }
@@ -1313,11 +1357,21 @@ export class HttpProxyMcpBackend implements McpBackend {
     return listRichCaptures(ctx, readLedgerSync(ctx.ledgerPath));
   }
 
-  async readCapturePngBase64(kind: 'full' | 'crop', rel: string) {
+  async listViewpoints(): Promise<CaptureViewpoint[]> {
+    if (await this.ensureProjectSynced()) {
+      const res = await this.fetchSidecar<{ viewpoints: CaptureViewpoint[] }>('/api/captures/viewpoints');
+      if (res.online) return res.data.viewpoints;
+    }
+    return listCaptureViewpoints(this.getOfflineCtx());
+  }
+
+  async readCapturePngBase64(kind: 'full' | 'crop' | 'ref', rel: string) {
     const cleanRel =
       kind === 'crop' && !rel.startsWith('_crops/') && !rel.includes('/')
         ? `_crops/${rel}`
-        : rel;
+        : kind === 'ref' && !rel.startsWith('_refs/') && !rel.includes('/')
+          ? `_refs/${rel}`
+          : rel;
     if (await this.ensureProjectSynced()) {
       try {
         const resp = await fetch(
@@ -1476,16 +1530,34 @@ export class HttpProxyMcpBackend implements McpBackend {
     pause?: boolean;
     namePrefix?: string;
     includeUi?: boolean;
-    camera?: { x: number; y: number; zoom?: number; follow_player?: boolean };
+    viewpoint?: string;
+    camera?: {
+      x?: number;
+      y?: number;
+      zoom?: number;
+      follow_player?: boolean;
+      position?: [number, number, number];
+      target?: [number, number, number];
+      fov?: number;
+    };
   }) {
     if (!(await this.ensureProjectSynced())) {
       this.requireSidecarOnlineError('capture_snap');
     }
+    if (opts.viewpoint && !opts.camera) {
+      const res = await this.fetchSidecar<{ ok: boolean; results?: Array<{ ok: boolean; rel?: string; error?: string }> }>(
+        '/api/captures/viewpoints/snap',
+        { method: 'POST', body: JSON.stringify({ id: opts.viewpoint }) }
+      );
+      if (res.online) {
+        const first = res.data.results?.[0];
+        return first ? { ok: first.ok, rel: first.rel, error: first.error } : { ok: false, error: 'Viewpoint not found' };
+      }
+      this.requireSidecarOnlineError('capture_snap');
+    }
     if (opts.camera) {
       const tele = await this.liveRpc('mise/teleport_camera', {
-        x: opts.camera.x,
-        y: opts.camera.y,
-        ...(opts.camera.zoom !== undefined ? { zoom: opts.camera.zoom } : {}),
+        ...opts.camera,
         follow_player: opts.camera.follow_player ?? false,
       });
       if (!tele.connected || tele.error) {

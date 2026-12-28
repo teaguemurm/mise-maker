@@ -57,15 +57,19 @@ flowchart TB
 
 ### Sessions & Reserved Directories
 - Captures are grouped into timestamped session folders (`YYYY-MM-DD_HH-MM[_label]`), validated against `SESSION_ID_RE` to block path traversal.
-- Two reserved subfolders under `docs/captures/` are excluded from session listings:
-  - `_crops/` — Client-cropped PNG issue cutouts (up to 10 MB per crop).
-  - `_archive/` — Archived playtest captures and sessions moved via `POST /api/captures/archive` or `POST /api/captures/session/archive`, or automatically when the final open issue on a capture is resolved (`POST /api/ledger/capture` / `POST /api/ledger/capture/annotation`). Individual manual archiving (`POST /api/captures/archive`) guards against hiding unresolved work (`409 Conflict` when open issues remain unless `force: true`). Archived items remain out of active review queues, tab badges, and MCP `review_get_queue` until explicitly restored.
-- Video clips (`.mp4`, `.webm`, `.mov`, up to 100 MB via `POST /api/captures/ingest-media`) support companion `.meta.json` files with `CaptureVideoMarker[]` (`{ t_sec, label, kind? }`) so agents know the exact timestamp and game state of a recorded bug.
+- Reserved subfolders & files under `docs/captures/` are excluded from session listings:
+  - `_crops/` — Baked cutout PNGs (`<id>.png`) and 960px annotated overview PNGs (`ov_<hash>.png`) with numbered shapes and short note pills (up to 10 MB each).
+  - `_refs/` — Pasted/uploaded reference images attached to annotations (`reference_images[]`, max 4 per annotation, automatically unlinked when parent annotation/capture is deleted).
+  - `_archive/` — Archived playtest captures and sessions moved via `POST /api/captures/archive`, `POST /api/captures/session/archive`, or `POST /api/captures/bulk`, or automatically when the final open issue on a capture is resolved. Individual manual archiving guards against hiding unresolved work (`409 Conflict` when open issues remain unless `force: true`).
+  - `_viewpoints.json` — Saved **Golden Viewpoints** (`id`, `name`, `camera`, `repro`, `includeUi`) for one-click regression recaptures (`GET/POST/DELETE /api/captures/viewpoints`, `POST /api/captures/viewpoints/snap`).
+- Video clips (`.mp4`, `.webm`, `.mov`, up to 100 MB via `POST /api/captures/ingest-media`) support companion `.meta.json` files with `CaptureVideoMarker[]` (`{ t_sec, label, kind }`) so agents know the exact timestamp and game state of a recorded bug.
 
-### Screen-to-World Coordinate Projection
-When a capture has a companion `<filename>.meta.json` containing `camera` (2D `x, y, zoom` or 3D `position, target, fov, aspect`) and `viewport` (`width, height`), drawing a normalized crop box (`{ x, y, w, h }` in `0..1`) computes the corresponding game **world coordinate (`world_pos`)** and identifies **nearby entities** from `.meta.json`. When the coding agent calls `review_inspect_capture`, it receives:
-1. The structured `.meta.json` (camera, player state, repro seed/URL params, `world_pos`, nearby entities).
-2. The cropped PNG cutout (and/or full screenshot) as **inline multimodal `image` content blocks**—eliminating guesswork about *where* on screen or in the world the bug occurred.
+### Unified Shape Annotations, Enrichment & Screen-to-World Projection
+- Every annotation shape (`rect` box, `ellipse` circle, `arrow`, `pin`, or `freehand` sketch) stores an optional normalized `shape` alongside its padded `crop` bounding box in `capture_reviews[rel].annotations[]`.
+- On ingest/snap, `enrichCaptureMeta()` automatically stamps `git` (`head`, `dirty`, `branch`), `logs_tail` (recent errors/warnings from `GameProcessManager.getRecentLogTail()`), and browser `ui_elements` hit-test rectangles collected by `browserBridge.ts` (which also caches same-origin `@font-face` data URIs, snapshots CSS custom properties, and applies a `backdrop-filter` fallback).
+- When a capture has companion `camera` + `viewport` metadata, `captureGeometry.ts` projects normalized crop rectangles into **2D world coordinates (`world_pos`)** or **3D perspective raycast intersections (`world_pos_3d`)**, ranks nearby entities, and matches overlapping DOM selectors (`ui_hits`). When the coding agent calls `review_inspect_capture`, it receives:
+  1. The enriched `.meta.json` (`git`, `logs_tail`, `repro`, `world_pos`/`world_pos_3d`, `ui_hits`, nearby entities).
+  2. The 960px **annotated overview PNG** (when available, saving image tokens over raw 4K full frames), baked native-resolution **cutout PNGs**, and any attached **reference images** as inline multimodal `image` content blocks.
 
 ---
 

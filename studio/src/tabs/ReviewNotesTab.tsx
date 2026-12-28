@@ -1991,31 +1991,48 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                           if (issueThumbRel && issueRel) {
                             const thumbW = hasDistinctVerify ? 148 : 188;
                             const thumbH = hasDistinctVerify ? 88 : 108;
-                            const issueBadge = item.annotation?.crop_image
-                              ? `Crop ${item.annotation.label} ↗`
-                              : 'Issue shot ↗';
+                            const issueBadge = hasDistinctVerify
+                              ? item.annotation?.crop_image
+                                ? `BEFORE · ${item.annotation.label}`
+                                : 'BEFORE · Issue'
+                              : item.annotation?.crop_image
+                                ? `Crop ${item.annotation.label} ↗`
+                                : 'Issue shot ↗';
                             return (
-                              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, flexShrink: 0, flexWrap: 'wrap' }}>
-                                {renderCaptureThumb(issueThumbRel, {
-                                  width: thumbW,
-                                  height: thumbH,
-                                  badgeLabel: issueBadge,
-                                  captionRel: issueRel,
-                                  navTargetKey: targetKey || issueRel,
-                                  testId: `review-issue-thumb-${issueRel}`,
-                                  title: `Inspect issue capture: ${issueRel}`,
-                                })}
-                                {hasDistinctVerify &&
-                                  verifyRel &&
-                                  renderCaptureThumb(verifyRel, {
+                              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5, flexShrink: 0 }}>
+                                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' }}>
+                                  {renderCaptureThumb(issueThumbRel, {
                                     width: thumbW,
                                     height: thumbH,
-                                    badgeLabel: 'Verify shot ↗',
-                                    captionRel: verifyRel,
-                                    navTargetKey: verifyRel,
-                                    testId: `review-verify-thumb-${verifyRel}`,
-                                    title: `Inspect verification capture: ${verifyRel}`,
+                                    badgeLabel: issueBadge,
+                                    captionRel: issueRel,
+                                    navTargetKey: targetKey || issueRel,
+                                    testId: `review-issue-thumb-${issueRel}`,
+                                    title: `Inspect issue capture: ${issueRel}`,
                                   })}
+                                  {hasDistinctVerify &&
+                                    verifyRel &&
+                                    renderCaptureThumb(verifyRel, {
+                                      width: thumbW,
+                                      height: thumbH,
+                                      badgeLabel: 'AFTER · Verify',
+                                      captionRel: verifyRel,
+                                      navTargetKey: verifyRel,
+                                      testId: `review-verify-thumb-${verifyRel}`,
+                                      title: `Inspect verification capture: ${verifyRel}`,
+                                    })}
+                                </div>
+                                {hasDistinctVerify && verifyRel && (
+                                  <button
+                                    type="button"
+                                    className="ghost"
+                                    data-testid={`review-compare-diff-${issueRel}`}
+                                    onClick={() => navigate('captures', `${targetKey || issueRel}::compare::diff`)}
+                                    style={{ fontSize: 10.5, padding: '2px 7px', color: 'var(--text-secondary)' }}
+                                  >
+                                    Compare in Captures →
+                                  </button>
+                                )}
                               </div>
                             );
                           }

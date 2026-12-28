@@ -17,12 +17,12 @@ Generated directly by introspecting [`createMiseMcpServer()`](../../studio/serve
 | [`mise_status`](#mise_status) | Active project summary: tabs, open review counts, bounded git changes, game process state, live perf brief, and per-game custom tabs with MCP readiness. |
 | [`mise_switch_project`](#mise_switch_project) | List known game projects (omit `gameDir`) or switch Mise Maker to a project directory (`gameDir`). |
 | [`review_get_queue`](#review_get_queue) | Open human review items from docs/review_ledger.json (excludes `re-review` by default). Notes are Feedback for Agent. |
-| [`review_inspect_capture`](#review_inspect_capture) | List open captures or inspect one capture (.meta.json + inline PNGs for open crops/full frame). |
+| [`review_inspect_capture`](#review_inspect_capture) | List open captures or inspect one (.meta.json + inline PNGs). |
 | [`review_mark_addressed`](#review_mark_addressed) | Mark item(s) addressed (`re-review`) or log chat-driven deliveries. For multi-part external work, batch `items[]` (max 25)—1 atomic item per verifiable change (route edits to `assets`/`data_reviews`/`level_entity_reviews`/`custom_reviews`; split code/VFX/UI into separate `general_notes` omitting `key`). Never approves. |
 | [`asset_propose_options`](#asset_propose_options) | Propose 1–12 staged candidates (`assets/_staging/`) for an existing or new asset slot (`re-review`). Never approves human verdicts. |
 | [`asset_groups`](#asset_groups) | List/filter assets or organize virtual groups in docs/review_ledger.json (never moves files). |
 | [`game_control`](#game_control) | Start/stop/restart/status/tail logs (stdout/stderr/browser/unity) for the managed game process. |
-| [`capture_snap`](#capture_snap) | Trigger a live screenshot + .meta.json via the engine bridge (optional camera pose) and return inline PNG. |
+| [`capture_snap`](#capture_snap) | Snap live screenshot + .meta.json via bridge (optional camera/viewpoint). |
 | [`game_live_rpc`](#game_live_rpc) | Call a safe live runtime RPC on the running game bridge (`mise/*`, `bevy/query`, `bevy/get`, `bevy/list`). |
 | [`run_studio_action`](#run_studio_action) | Run an allowlisted local action (rescan, verify, parity-audit, linter, capture-views, rebuild-credits, promote-seed, simulate, benchmark). |
 | [`game_data`](#game_data) | List, read, patch, or write declarative data/ files (JSON, RON via data_codec, TOML, YAML). Prefer `patch` for targeted edits. |
@@ -59,16 +59,17 @@ Open human review items from docs/review_ledger.json (excludes `re-review` by de
 
 ### `review_inspect_capture`
 
-List open captures or inspect one capture (.meta.json + inline PNGs for open crops/full frame).
+List open captures or inspect one (.meta.json + inline PNGs).
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `rel` | `string` | No | Capture rel path (omit to list open captures). |
-| `annotationId` | `string` | No | Specific annotation ID. |
-| `includeFullImage` | `boolean` | No | Include full PNG. |
-| `includeCrops` | `boolean` | No | Include crop PNGs (default true). |
-| `includeResolved` | `boolean` | No | Include resolved annotations (default false). |
-| `all` | `boolean` | No | List all captures, not just open (default false). |
+| `rel` | `string` | No |  |
+| `annotationId` | `string` | No |  |
+| `includeOverview` | `boolean` | No |  |
+| `includeFullImage` | `boolean` | No |  |
+| `includeCrops` | `boolean` | No |  |
+| `includeResolved` | `boolean` | No |  |
+| `all` | `boolean` | No |  |
 
 ### `review_mark_addressed`
 
@@ -135,15 +136,16 @@ Start/stop/restart/status/tail logs (stdout/stderr/browser/unity) for the manage
 
 ### `capture_snap`
 
-Trigger a live screenshot + .meta.json via the engine bridge (optional camera pose) and return inline PNG.
+Snap live screenshot + .meta.json via bridge (optional camera/viewpoint).
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `pause` | `boolean` | No | Pause on capture (default false). |
-| `namePrefix` | `string` | No | Filename prefix (default "verify"). |
-| `camera` | `object` | No | Optional camera pose. |
-| `includeUi` | `boolean` | No | Include UI/HUD (default true). |
-| `includeImage` | `boolean` | No | Return inline PNG (default true). |
+| `pause` | `boolean` | No |  |
+| `namePrefix` | `string` | No |  |
+| `viewpoint` | `string` | No | Golden viewpoint ID. |
+| `camera` | `object` | No | 2D {x,y,zoom} or 3D {position,target,fov}. |
+| `includeUi` | `boolean` | No |  |
+| `includeImage` | `boolean` | No |  |
 
 ### `game_live_rpc`
 

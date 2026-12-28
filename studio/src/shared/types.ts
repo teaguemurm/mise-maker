@@ -160,6 +160,51 @@ export interface CaptureCropRect {
   h: number; // normalized 0..1 height
 }
 
+/**
+ * Unified annotation shape stored in normalized 0..1 frame coordinates.
+ * Defaults to `{ kind: 'rect' }` when omitted for full backward compatibility.
+ */
+export type CaptureAnnotationShape =
+  | { kind: 'rect' }
+  | { kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number }
+  | { kind: 'arrow'; x1: number; y1: number; x2: number; y2: number }
+  | { kind: 'pin'; x: number; y: number }
+  | { kind: 'freehand'; points: Array<[number, number]> };
+
+export interface CaptureUiElementHit {
+  selector: string; // e.g. "#hud-stamina" or ".hp-badge"
+  tag: string;
+  rect: CaptureCropRect; // normalized 0..1 viewport box
+  text?: string;
+  zIndex?: string;
+  fontSize?: string;
+}
+
+export interface CaptureGitMeta {
+  head: string;
+  dirty?: boolean;
+  branch?: string;
+}
+
+export interface CaptureLogTailEntry {
+  ts?: string;
+  level: 'error' | 'warn' | 'info';
+  stream?: string;
+  text: string;
+}
+
+export interface CaptureViewpoint {
+  id: string;
+  name: string;
+  captureRel?: string;
+  level_id?: string;
+  scene?: string;
+  camera?: CaptureCameraMeta;
+  repro?: CaptureReproMeta;
+  includeUi?: boolean;
+  created_at: string;
+}
+
 export interface CaptureReproMeta {
   seed?: string | number;
   url_params?: Record<string, string>;
@@ -221,6 +266,9 @@ export interface CaptureMeta {
   player?: CapturePlayerMeta;
   entities?: BevySnapshot['entities'];
   markers?: CaptureVideoMarker[];
+  git?: CaptureGitMeta;
+  logs_tail?: CaptureLogTailEntry[];
+  ui_elements?: CaptureUiElementHit[];
   extra?: Record<string, unknown>;
   repro?: CaptureReproMeta;
 }
@@ -229,7 +277,11 @@ export interface CaptureAnnotation {
   id: string;
   label: string;
   crop: CaptureCropRect;
+  /** Optional unified visual shape (defaults to rect/box when omitted). */
+  shape?: CaptureAnnotationShape;
   crop_image?: string;
+  /** Optional reference images attached under docs/captures/_refs/ (max 4). */
+  reference_images?: string[];
   /** Video timestamp in seconds when annotating a video capture */
   timestamp_sec?: number;
   category: string;
@@ -237,6 +289,8 @@ export interface CaptureAnnotation {
   note: string;
   status: 'open' | 'resolved';
   world_pos?: { x: number; y: number } | null;
+  world_pos_3d?: [number, number, number] | null;
+  ui_hits?: string[];
   nearby_entities?: string[];
   linked_pin_id?: string | null;
   updated_at: string;
@@ -250,6 +304,8 @@ export interface CaptureReviewEntry {
   tags: string[];
   note: string;
   annotations: CaptureAnnotation[];
+  /** Optional downscaled 960px overview PNG with numbered shapes & notes baked in. */
+  overview_image?: string;
   updated_at: string;
   agent_fix?: AgentFixMetadata;
   previous_agent_fixes?: AgentFixMetadata[];

@@ -123,7 +123,16 @@ export const AgentFixBanner: React.FC<AgentFixBannerProps> = ({
       )}
 
       {agentFix?.verification_capture && (
-        <div className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+        <div
+          className="mono"
+          title={agentFix.verification_capture}
+          style={{
+            fontSize: 10.5,
+            color: 'var(--text-muted)',
+            wordBreak: 'break-all',
+            overflowWrap: 'anywhere',
+          }}
+        >
           Verification capture: {agentFix.verification_capture}
         </div>
       )}

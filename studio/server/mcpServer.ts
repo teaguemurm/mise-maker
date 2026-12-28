@@ -411,16 +411,17 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   // 4. review_inspect_capture
   server.registerTool({
     name: 'review_inspect_capture',
-    description: 'List open captures or inspect one capture (.meta.json + inline PNGs for open crops/full frame).',
+    description: 'List open captures or inspect one (.meta.json + inline PNGs).',
     inputSchema: {
       type: 'object',
       properties: {
-        rel: { type: 'string', description: 'Capture rel path (omit to list open captures).' },
-        annotationId: { type: 'string', description: 'Specific annotation ID.' },
-        includeFullImage: { type: 'boolean', description: 'Include full PNG.' },
-        includeCrops: { type: 'boolean', description: 'Include crop PNGs (default true).' },
-        includeResolved: { type: 'boolean', description: 'Include resolved annotations (default false).' },
-        all: { type: 'boolean', description: 'List all captures, not just open (default false).' },
+        rel: { type: 'string' },
+        annotationId: { type: 'string' },
+        includeOverview: { type: 'boolean' },
+        includeFullImage: { type: 'boolean' },
+        includeCrops: { type: 'boolean' },
+        includeResolved: { type: 'boolean' },
+        all: { type: 'boolean' },
       },
       additionalProperties: false,
     },
@@ -490,10 +491,15 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
           : 0;
 
       const includeCrops = args.includeCrops !== false;
+      const hasOverview = Boolean(found.review.overview_image);
+      const includeOverview =
+        typeof args.includeOverview === 'boolean'
+          ? args.includeOverview && hasOverview
+          : hasOverview && !annotationId && args.includeFullImage !== true;
       const includeFull =
         typeof args.includeFullImage === 'boolean'
           ? args.includeFullImage
-          : targetAnnotations.length === 0 || (!annotationId && Boolean(found.review.note?.trim()));
+          : !includeOverview && (targetAnnotations.length === 0 || (!annotationId && Boolean(found.review.note?.trim())));
 
       const blocks: McpContentBlock[] = [
         {
@@ -509,6 +515,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
                     status: found.review.status,
                     tags: found.review.tags,
                     note: found.review.note,
+                    ...(found.review.overview_image ? { overview_image: found.review.overview_image } : {}),
                     agent_fix: found.review.agent_fix,
                     ...(found.review.previous_agent_fixes?.length
                       ? { previous_agent_fixes: found.review.previous_agent_fixes }
@@ -531,6 +538,17 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
         },
       ];
 
+      if (includeOverview && found.review.overview_image) {
+        const ovImg = await backend.readCapturePngBase64('crop', found.review.overview_image);
+        if (ovImg) {
+          blocks.push({
+            type: 'text',
+            text: `Annotated overview (${found.rel} — numbered shapes & notes baked in):`,
+          });
+          blocks.push({ type: 'image', data: ovImg.base64, mimeType: 'image/png' });
+        }
+      }
+
       if (includeFull) {
         if (found.mediaType === 'video') {
           blocks.push({
@@ -548,14 +566,33 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
 
       if (includeCrops) {
         for (const ann of targetAnnotations.slice(0, 6)) {
-          if (!ann.crop_image) continue;
-          const cropImg = await backend.readCapturePngBase64('crop', ann.crop_image);
-          if (cropImg) {
-            blocks.push({
-              type: 'text',
-              text: `Crop for annotation ${ann.id} (${ann.label}, category=${ann.category}${typeof ann.timestamp_sec === 'number' ? `, timestamp=${ann.timestamp_sec.toFixed(2)}s` : ''}${ann.world_pos ? `, world_pos=(${ann.world_pos.x}, ${ann.world_pos.y})` : ''}):`,
-            });
-            blocks.push({ type: 'image', data: cropImg.base64, mimeType: imageMimeForRel(ann.crop_image) });
+          if (ann.crop_image) {
+            const cropImg = await backend.readCapturePngBase64('crop', ann.crop_image);
+            if (cropImg) {
+              const shapePart = ann.shape?.kind && ann.shape.kind !== 'rect' ? `, shape=${ann.shape.kind}` : '';
+              const worldPart = ann.world_pos_3d
+                ? `, world_3d=(${ann.world_pos_3d.join(', ')})`
+                : ann.world_pos
+                  ? `, world_pos=(${ann.world_pos.x}, ${ann.world_pos.y})`
+                  : '';
+              const uiPart = ann.ui_hits?.length ? `, ui_hits=[${ann.ui_hits.join('; ')}]` : '';
+              const tsPart = typeof ann.timestamp_sec === 'number' ? `, timestamp=${ann.timestamp_sec.toFixed(2)}s` : '';
+              blocks.push({
+                type: 'text',
+                text: `Crop for annotation ${ann.id} (${ann.label}, category=${ann.category}${shapePart}${tsPart}${worldPart}${uiPart}):`,
+              });
+              blocks.push({ type: 'image', data: cropImg.base64, mimeType: imageMimeForRel(ann.crop_image) });
+            }
+          }
+          for (const refRel of (ann.reference_images || []).slice(0, 2)) {
+            const refImg = await backend.readCapturePngBase64('ref', refRel);
+            if (refImg) {
+              blocks.push({
+                type: 'text',
+                text: `Reference image for ${ann.label} (${refRel}):`,
+              });
+              blocks.push({ type: 'image', data: refImg.base64, mimeType: imageMimeForRel(refRel) });
+            }
           }
         }
       }
@@ -962,59 +999,103 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
   server.registerTool({
     name: 'capture_snap',
     description:
-      'Trigger a live screenshot + .meta.json via the engine bridge (optional camera pose) and return inline PNG.',
+      'Snap live screenshot + .meta.json via bridge (optional camera/viewpoint).',
     inputSchema: {
       type: 'object',
       properties: {
-        pause: { type: 'boolean', description: 'Pause on capture (default false).' },
-        namePrefix: { type: 'string', description: 'Filename prefix (default "verify").' },
+        pause: { type: 'boolean' },
+        namePrefix: { type: 'string' },
+        viewpoint: { type: 'string', description: 'Golden viewpoint ID.' },
         camera: {
           type: 'object',
-          description: 'Optional camera pose.',
+          description: '2D {x,y,zoom} or 3D {position,target,fov}.',
           properties: {
             x: { type: 'number' },
             y: { type: 'number' },
             zoom: { type: 'number' },
             follow_player: { type: 'boolean' },
+            position: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
+            target: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
+            fov: { type: 'number' },
           },
-          required: ['x', 'y'],
           additionalProperties: false,
         },
-        includeUi: { type: 'boolean', description: 'Include UI/HUD (default true).' },
-        includeImage: { type: 'boolean', description: 'Return inline PNG (default true).' },
+        includeUi: { type: 'boolean' },
+        includeImage: { type: 'boolean' },
       },
       additionalProperties: false,
     },
     handler: async (args) => {
       const rawCam =
         args.camera && typeof args.camera === 'object' ? (args.camera as Record<string, unknown>) : null;
-      let camera: { x: number; y: number; zoom?: number; follow_player?: boolean } | undefined;
+      let camera:
+        | {
+            x?: number;
+            y?: number;
+            zoom?: number;
+            follow_player?: boolean;
+            position?: [number, number, number];
+            target?: [number, number, number];
+            fov?: number;
+          }
+        | undefined;
       if (rawCam) {
-        const x = Number(rawCam.x);
-        const y = Number(rawCam.y);
-        if (!Number.isFinite(x) || !Number.isFinite(y)) {
-          return {
-            isError: true,
-            content: [{ type: 'text', text: 'Invalid camera coordinates: x and y must be finite numbers.' }],
+        if (Array.isArray(rawCam.position) && rawCam.position.length >= 3) {
+          const pos: [number, number, number] = [
+            Number(rawCam.position[0]),
+            Number(rawCam.position[1]),
+            Number(rawCam.position[2]),
+          ];
+          if (!pos.every(Number.isFinite)) {
+            return { isError: true, content: [{ type: 'text', text: 'Invalid 3D camera position.' }] };
+          }
+          let target: [number, number, number] | undefined;
+          if (Array.isArray(rawCam.target) && rawCam.target.length >= 3) {
+            const t: [number, number, number] = [
+              Number(rawCam.target[0]),
+              Number(rawCam.target[1]),
+              Number(rawCam.target[2]),
+            ];
+            if (!t.every(Number.isFinite)) {
+              return { isError: true, content: [{ type: 'text', text: 'Invalid 3D camera target.' }] };
+            }
+            target = t;
+          }
+          const fov = rawCam.fov !== undefined ? Number(rawCam.fov) : undefined;
+          camera = {
+            position: pos,
+            ...(target ? { target } : {}),
+            ...(fov !== undefined && Number.isFinite(fov) ? { fov } : {}),
+            ...(typeof rawCam.follow_player === 'boolean' ? { follow_player: rawCam.follow_player } : {}),
+          };
+        } else {
+          const x = Number(rawCam.x);
+          const y = Number(rawCam.y);
+          if (!Number.isFinite(x) || !Number.isFinite(y)) {
+            return {
+              isError: true,
+              content: [{ type: 'text', text: 'Invalid camera coordinates: x and y (or 3D position) must be finite numbers.' }],
+            };
+          }
+          const zoom = rawCam.zoom !== undefined ? Number(rawCam.zoom) : undefined;
+          if (zoom !== undefined && !Number.isFinite(zoom)) {
+            return {
+              isError: true,
+              content: [{ type: 'text', text: 'Invalid camera zoom: must be a finite number.' }],
+            };
+          }
+          camera = {
+            x,
+            y,
+            ...(zoom !== undefined ? { zoom } : {}),
+            ...(typeof rawCam.follow_player === 'boolean' ? { follow_player: rawCam.follow_player } : {}),
           };
         }
-        const zoom = rawCam.zoom !== undefined ? Number(rawCam.zoom) : undefined;
-        if (zoom !== undefined && !Number.isFinite(zoom)) {
-          return {
-            isError: true,
-            content: [{ type: 'text', text: 'Invalid camera zoom: must be a finite number.' }],
-          };
-        }
-        camera = {
-          x,
-          y,
-          ...(zoom !== undefined ? { zoom } : {}),
-          ...(typeof rawCam.follow_player === 'boolean' ? { follow_player: rawCam.follow_player } : {}),
-        };
       }
       const res = await backend.snapCapture({
         pause: Boolean(args.pause),
         namePrefix: typeof args.namePrefix === 'string' ? args.namePrefix : 'verify',
+        ...(typeof args.viewpoint === 'string' && args.viewpoint.trim() ? { viewpoint: args.viewpoint.trim() } : {}),
         ...(typeof args.includeUi === 'boolean' ? { includeUi: args.includeUi } : {}),
         camera,
       });

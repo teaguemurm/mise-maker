@@ -61,7 +61,7 @@ For clients that prefer `stdio` (`command` + `args`), point at `studio/server/mc
 
 1. **`mise_status`** — Compact active project summary (tabs, non-zero open counts, bounded git changes, non-empty `sinceCheckIn` & `studioDrift` alerts, live perf brief, custom tabs + MCP readiness, plus `playtestAfterFixes: true` when armed; pass `verbose: true` for full `studio.config.json` & git diff). Check `studioDrift` after major feature work to refresh `data-fields.json`, custom tabs, `assetsIgnore`, and `review_mark_addressed` deliveries.
 2. **`review_get_queue`** — Open actionable items from `docs/review_ledger.json` (filterable by section; excludes `re-review` by default; includes `playtestAfterFixes: true` + `playtestGuidance` when the human armed **Playtest after fixes**).
-3. **`review_inspect_capture`** — Capture `.meta.json` + inline PNGs for **open** issue crops and/or full screenshots (pass `includeResolved: true` for resolved crops, `all: true` in list mode to include captures with no open items).
+3. **`review_inspect_capture`** — Enriched `.meta.json` (`git`, `logs_tail`, `world_pos`/`world_pos_3d`, `ui_hits`) + inline 960px annotated overview PNG, baked `#N` cutouts, and attached reference images (pass `includeResolved: true` or `all: true` to expand).
 4. **Apply fixes inside the game repo:**
    - Use **`game_data`** (`list`, `read` with optional `select` path or `format: "raw"`, `patch` with `ops[]` for targeted edits, or `write`). Prefer `patch` over `write` so you don't resend entire files (RON still validates through `data_codec`).
    - Check **`pipeline_get_rules`** (defaults to compact `summary` with all sourcing flags & license constraints; pass `section: "visual" | "audio" | "tiers" | "provenance" | "full"` for deeper slices).
