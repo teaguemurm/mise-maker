@@ -599,4 +599,158 @@ test.describe('Deep-Link Selection, Issue Capture Display & Game-Agnostic UI-Inc
       temp.cleanup();
     }
   });
+
+  test('Focus Review Modal opens from cards and Expand, supports compare modes, Crop/Full toggle, queue stepping, and inline resolve', async ({
+    page,
+  }) => {
+    const temp = cloneExampleToTemp('cinder-hop');
+    try {
+      await switchSidecarProject(temp.gameDir);
+      const watcher = attachErrorWatchers(page);
+
+      const session = '2026-12-30_10-20';
+      const ingest = async (namePrefix: string) => {
+        const r = await fetch(`${E2E_API_URL}/api/captures/ingest`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            pngBase64: TINY_PNG_BASE64,
+            namePrefix,
+            session,
+            meta: { level_id: 'stage_01', source: 'hotkey' },
+          }),
+        });
+        expect(r.ok).toBe(true);
+        return (await r.json()) as { rel: string };
+      };
+
+      const cropShot = await ingest('focus_crop_before');
+      await new Promise((r) => setTimeout(r, 30));
+      const wholeShot = await ingest('focus_whole_before');
+      await new Promise((r) => setTimeout(r, 30));
+      const verifyShot = await ingest('focus_after_verify');
+
+      const annResp = await fetch(`${E2E_API_URL}/api/ledger/capture/annotation`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rel: cropShot.rel,
+          cropPngBase64: `data:image/png;base64,${TINY_PNG_BASE64}`,
+          annotation: {
+            crop: { x: 0.15, y: 0.2, w: 0.35, h: 0.3 },
+            category: 'visual',
+            note: 'Can see seam along cliff edge',
+            status: 'open',
+          },
+        }),
+      });
+      expect(annResp.ok).toBe(true);
+      const annData = (await annResp.json()) as { annotation: { id: string } };
+      const annId = annData.annotation.id;
+
+      const wholeResp = await fetch(`${E2E_API_URL}/api/ledger/capture`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rel: wholeShot.rel,
+          status: 'edit',
+          note: 'Sloping grass looks faceted',
+        }),
+      });
+      expect(wholeResp.ok).toBe(true);
+
+      await callMcp('tools/call', {
+        name: 'review_mark_addressed',
+        arguments: {
+          items: [
+            {
+              section: 'capture_reviews',
+              key: cropShot.rel,
+              annotationId: annId,
+              summary: 'Feathered cliff turf crest lip.',
+              verifyHint: 'Check cliff crest from rear orbit angle.',
+              verificationCapture: verifyShot.rel,
+            },
+            {
+              section: 'capture_reviews',
+              key: wholeShot.rel,
+              summary: 'Switched to analytic heightfield normals.',
+              verifyHint: 'Confirm smooth coastal grass shading.',
+              verificationCapture: verifyShot.rel,
+            },
+          ],
+        },
+      });
+
+      await page.goto('/');
+      await page.getByTestId('rail-tab-review').click();
+      await expect(page.getByTestId('review-notes-tab')).toBeVisible();
+
+      // Filter to Captures so the Focus Review Modal steps cleanly through the 2 capture items
+      await page.getByTestId('review-filter-section-captures').click();
+
+      const cropCard = page.getByTestId(`review-reverify-item-capture_ann:${cropShot.rel}:${annId}`);
+      await expect(cropCard).toBeVisible({ timeout: 8000 });
+
+      // 1. Clicking card body opens Focus Review Modal in Side-by-side mode with full fix/verify context
+      await cropCard.getByText('Can see seam along cliff edge').click();
+      const modal = page.getByTestId('review-focus-modal');
+      await expect(modal).toBeVisible();
+      await expect(page.getByTestId('review-capture-lightbox')).toBeVisible();
+      await expect(modal).toContainText('Feathered cliff turf crest lip.');
+      await expect(modal).toContainText('Check cliff crest from rear orbit angle.');
+      await expect(page.getByTestId('capture-compare-side')).toBeVisible();
+      const counter = page.getByTestId('review-focus-counter');
+      const initialCounterText = (await counter.textContent())?.trim() || '';
+      const match = initialCounterText.match(/^(\d+)\s*\/\s*(\d+)$/);
+      expect(match).not.toBeNull();
+      const startIdx = Number(match![1]);
+      const totalCount = Number(match![2]);
+      expect(totalCount).toBeGreaterThanOrEqual(2);
+      expect(startIdx).toBeLessThan(totalCount);
+
+      // 2. Toggle Crop -> Full frame while staying in Side-by-side
+      await page.getByTestId('review-focus-crop-toggle-full').click();
+      await expect(page.getByTestId('review-focus-crop-toggle-full')).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByTestId('capture-compare-side')).toBeVisible();
+      await page.getByTestId('review-focus-crop-toggle-crop').click();
+
+      // 3. Switch comparison modes (Swipe, Blink, Diff) without leaving Review & Notes
+      await page.getByTestId('review-focus-mode-swipe').click();
+      await expect(page.getByTestId('capture-compare-swipe')).toBeVisible();
+      await page.getByTestId('review-focus-mode-blink').click();
+      await expect(page.getByTestId('capture-compare-blink')).toBeVisible();
+      await page.getByTestId('review-focus-mode-diff').click();
+      await expect(page.getByTestId('capture-compare-diff')).toBeVisible();
+      await expect(page.getByTestId('review-notes-tab')).toBeVisible();
+
+      // 4. Step Next -> Prev across the queue
+      await page.getByTestId('review-focus-next').click();
+      await expect(counter).toHaveText(`${startIdx + 1} / ${totalCount}`);
+      await expect(modal).toContainText('Switched to analytic heightfield normals.');
+      await page.getByTestId('review-focus-prev').click();
+      await expect(counter).toHaveText(`${startIdx} / ${totalCount}`);
+
+      // 5. Resolve inside modal -> removes resolved item & auto-advances to the remaining item
+      await page.getByTestId('review-focus-resolve-btn').click();
+      await expect(modal).toContainText('Switched to analytic heightfield normals.', { timeout: 8000 });
+      await expect(page.getByTestId('review-focus-undo')).toBeVisible();
+
+      // 6. Close with Escape -> returns to Review & Notes where only the second item remains
+      await page.keyboard.press('Escape');
+      await expect(modal).toHaveCount(0);
+      await expect(cropCard).toHaveCount(0);
+      await expect(page.getByTestId(`review-reverify-item-capture:${wholeShot.rel}`)).toBeVisible();
+
+      // 7. Explicit Expand button also opens the modal
+      await page.getByTestId(`review-expand-btn-capture:${wholeShot.rel}`).click();
+      await expect(modal).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(modal).toHaveCount(0);
+
+      watcher.assertClean();
+    } finally {
+      temp.cleanup();
+    }
+  });
 });

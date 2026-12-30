@@ -24,8 +24,25 @@ import type {
   ReviewReply,
 } from '../shared/types.ts';
 import type { StudioTabContext } from './registry.ts';
+import {
+  ReviewFocusModal,
+  type ReviewFocusEntry,
+  type ReviewFocusInitialView,
+} from './ReviewFocusModal.tsx';
 
 type ReviewQueueTab = 'reverify' | 'agent';
+type FocusSource = 'reverify' | 'agent' | 'resolved';
+
+function shouldIgnoreCardClick(e: React.MouseEvent): boolean {
+  if (typeof window !== 'undefined') {
+    const sel = window.getSelection()?.toString().trim();
+    if (sel) return true;
+  }
+  const target = e.target as HTMLElement | null;
+  return Boolean(
+    target?.closest('button, a, input, textarea, select, label, [role="button"]')
+  );
+}
 type ActiveSectionFilter = 'all' | 'notes' | 'captures' | 'assets' | 'levels' | 'tuning' | 'other';
 type ArchiveSectionFilter = 'all' | ResolvedArchiveGroup;
 type ArchiveOriginFilter = 'all' | 'agent' | 'human';
@@ -216,10 +233,10 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
   const [togglingPlaytest, setTogglingPlaytest] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [migratingLegacy, setMigratingLegacy] = useState(false);
-  const [lightboxItem, setLightboxItem] = useState<{
-    rel: string;
-    caption: string;
-    navTargetKey: string;
+  const [focusState, setFocusState] = useState<{
+    source: FocusSource;
+    uid: string;
+    initialFocus?: ReviewFocusInitialView;
   } | null>(null);
   const [undoEntry, setUndoEntry] = useState<{
     label: string;
@@ -307,11 +324,10 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
   useHotkeys(
     {
       Escape: () => {
-        if (lightboxItem) setLightboxItem(null);
-        else if (confirmRemoveId) setConfirmRemoveId(null);
+        if (confirmRemoveId) setConfirmRemoveId(null);
       },
     },
-    Boolean(lightboxItem || confirmRemoveId)
+    Boolean(confirmRemoveId && !focusState)
   );
 
   const { ledger, inbox } = ledgerApi;
@@ -527,6 +543,83 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
   );
   const agentGroups = useMemo(() => groupOpenBySection(visibleForAgent), [visibleForAgent]);
 
+  const focusEntries = useMemo<ReviewFocusEntry[]>(() => {
+    if (!focusState) return [];
+    if (focusState.source === 'reverify') {
+      return visibleReVerify.map((item) => ({ kind: 'inbox', item }));
+    }
+    if (focusState.source === 'agent') {
+      return visibleForAgent.map((item) => ({ kind: 'inbox', item }));
+    }
+    return filteredResolvedReviews.map((item) => ({ kind: 'resolved', item }));
+  }, [focusState, visibleReVerify, visibleForAgent, filteredResolvedReviews]);
+
+  const pendingFocusAdvanceRef = useRef<{
+    source: FocusSource;
+    removedUid: string;
+    nextUid: string | null;
+  } | null>(null);
+
+  // Close or deterministically advance focus modal when the active item leaves the current list
+  useEffect(() => {
+    if (!focusState) return;
+    if (focusEntries.length === 0) {
+      pendingFocusAdvanceRef.current = null;
+      setFocusState(null);
+      return;
+    }
+    if (!focusEntries.some((e) => e.item.uid === focusState.uid)) {
+      const pending = pendingFocusAdvanceRef.current;
+      if (
+        pending &&
+        pending.source === focusState.source &&
+        pending.removedUid === focusState.uid
+      ) {
+        pendingFocusAdvanceRef.current = null;
+        if (pending.nextUid && focusEntries.some((e) => e.item.uid === pending.nextUid)) {
+          setFocusState({ source: pending.source, uid: pending.nextUid, initialFocus: undefined });
+          return;
+        }
+        setFocusState((cur) =>
+          cur ? { ...cur, uid: focusEntries[0].item.uid, initialFocus: undefined } : null
+        );
+        return;
+      }
+      setFocusState((cur) => (cur ? { ...cur, uid: focusEntries[0].item.uid, initialFocus: undefined } : null));
+    }
+  }, [focusState, focusEntries]);
+
+  const getNextUidAfterRemoval = (source: FocusSource, currentUid: string): string | null => {
+    const list =
+      source === 'reverify'
+        ? visibleReVerify
+        : source === 'agent'
+          ? visibleForAgent
+          : filteredResolvedReviews;
+    const idx = list.findIndex((x) => x.uid === currentUid);
+    if (idx < 0) return list[0]?.uid ?? null;
+    return list[idx + 1]?.uid ?? list[idx - 1]?.uid ?? null;
+  };
+
+  const primeFocusAdvance = (source: FocusSource, removedUid: string): string | null => {
+    const nextUid = getNextUidAfterRemoval(source, removedUid);
+    pendingFocusAdvanceRef.current = { source, removedUid, nextUid };
+    return nextUid;
+  };
+
+  const advanceFocusAfter = (source: FocusSource, removedUid: string, nextUid: string | null) => {
+    if (
+      pendingFocusAdvanceRef.current?.source === source &&
+      pendingFocusAdvanceRef.current?.removedUid === removedUid
+    ) {
+      pendingFocusAdvanceRef.current = null;
+    }
+    setFocusState((cur) => {
+      if (!cur || cur.source !== source || cur.uid !== removedUid) return cur;
+      return nextUid ? { source, uid: nextUid, initialFocus: undefined } : null;
+    });
+  };
+
   const buildUndoRestore = (item: InboxItem): (() => Promise<void>) | null => {
     if (item.section === 'capture_reviews') {
       const prev = ledger.capture_reviews?.[item.key];
@@ -641,13 +734,13 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
     customTabId: item.customTabId,
   });
 
-  const handleSubmitItemReply = async (item: InboxItem, reopen: boolean) => {
-    const text = replyDraft.trim();
-    if (!text) return;
+  const handleSubmitItemReply = async (item: InboxItem, reopen: boolean, textOverride?: string): Promise<boolean> => {
+    const text = (textOverride ?? replyDraft).trim();
+    if (!text) return false;
     setBusyId(item.uid);
     try {
       const res = await ledgerApi.replyToInboxItem(item, text, { reopen });
-      if (!res) return;
+      if (!res) return false;
       setUndoEntry({
         label: reopen
           ? 'Replied & sent back to Agent Review'
@@ -663,14 +756,15 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
       setReplyingUid(null);
       setReplyDraft('');
       await refreshOverview();
+      return true;
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleSubmitResolvedReply = async (item: ResolvedReviewItem) => {
-    const text = replyDraft.trim();
-    if (!text) return;
+  const handleSubmitResolvedReply = async (item: ResolvedReviewItem, textOverride?: string): Promise<boolean> => {
+    const text = (textOverride ?? replyDraft).trim();
+    if (!text) return false;
     setBusyId(item.uid);
     try {
       let targetKey = item.section === 'capture_annotation' ? item.captureRel || item.key : item.key;
@@ -681,7 +775,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
       }
       const asInbox = resolvedToInboxItem(item, targetKey);
       const res = await ledgerApi.replyToInboxItem(asInbox, text, { reopen: true });
-      if (!res) return;
+      if (!res) return false;
       setUndoEntry({
         label: 'Added follow-up reply and re-opened into Agent Review',
         restore: async () => {
@@ -698,6 +792,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
       setReplyingUid(null);
       setReplyDraft('');
       await refreshOverview();
+      return true;
     } finally {
       setBusyId(null);
     }
@@ -888,14 +983,14 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
     }
   };
 
-  const handleSubmitNoteReply = async (note: GeneralFeedbackNote) => {
-    const text = replyDraft.trim();
-    if (!text) return;
+  const handleSubmitNoteReply = async (note: GeneralFeedbackNote, textOverride?: string): Promise<boolean> => {
+    const text = (textOverride ?? replyDraft).trim();
+    if (!text) return false;
     setBusyId(note.id);
     const snap: GeneralFeedbackNote = JSON.parse(JSON.stringify(note));
     try {
       const saved = await ledgerApi.saveGeneralNote({ id: note.id, replyText: text });
-      if (!saved) return;
+      if (!saved) return false;
       setUndoEntry({
         label:
           note.status === 'approved'
@@ -909,6 +1004,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
       setReplyingUid(null);
       setReplyDraft('');
       await refreshOverview();
+      return true;
     } finally {
       setBusyId(null);
     }
@@ -985,6 +1081,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
           navTargetKey?: string;
           testId?: string;
           title?: string;
+          onOpen?: () => void;
         } = 180,
     heightArg = 104
   ) => {
@@ -993,14 +1090,18 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
     const height = opts.height ?? 104;
     const badgeLabel = opts.badgeLabel ?? 'Verify shot ↗';
     const captionRel = opts.captionRel || rel;
-    const navTargetKey = opts.navTargetKey || captionRel;
     const testId = opts.testId || `review-verify-thumb-${rel}`;
     const title = opts.title || `Inspect capture: ${captionRel}`;
     return (
       <button
         type="button"
         data-testid={testId}
-        onClick={() => setLightboxItem({ rel, caption: captionRel, navTargetKey })}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (opts.onOpen) {
+            opts.onOpen();
+          }
+        }}
         title={title}
         style={{
           padding: 0,
@@ -1162,7 +1263,12 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
     );
   };
 
-  const renderNoteHistoryBlocks = (note: GeneralFeedbackNote, inboxItem?: InboxItem) => {
+  const renderNoteHistoryBlocks = (
+    note: GeneralFeedbackNote,
+    inboxItem?: InboxItem,
+    focusSource?: FocusSource,
+    focusUid?: string
+  ) => {
     const targetItem: InboxItem = inboxItem || {
       uid: `general_notes:${note.id}`,
       bucket: note.status === 're-review' ? 're-verify' : 'agent',
@@ -1183,7 +1289,21 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
         approvedMode={note.status === 'approved'}
         deletingReplyId={deletingReplyId}
         itemIdForTestId={note.id}
-        renderCaptureThumb={(rel) => renderCaptureThumb(rel, 164, 92)}
+        renderCaptureThumb={(rel) =>
+          renderCaptureThumb(rel, {
+            width: 164,
+            height: 92,
+            onOpen:
+              focusSource && focusUid
+                ? () =>
+                    setFocusState({
+                      source: focusSource,
+                      uid: focusUid,
+                      initialFocus: { captureRel: rel },
+                    })
+                : undefined,
+          })
+        }
         onDeleteReply={(rep) => void handleDeleteInboxReply(targetItem, rep)}
       />
     );
@@ -1677,6 +1797,12 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                       <div key={item.uid} data-testid={`review-reverify-item-${item.uid}`}>
                         <article
                           data-testid={`review-note-card-${gnote.id}`}
+                          className="review-card-clickable"
+                          onClick={(e) => {
+                            if (!shouldIgnoreCardClick(e)) {
+                              setFocusState({ source: 'reverify', uid: item.uid });
+                            }
+                          }}
                           style={{
                             padding: 14,
                             borderRadius: 'var(--radius-md)',
@@ -1769,15 +1895,34 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                 </div>
                             </div>
 
-                            {verifyRel && renderCaptureThumb(verifyRel, 188, 108)}
+                            {verifyRel &&
+                              renderCaptureThumb(verifyRel, {
+                                width: 188,
+                                height: 108,
+                                onOpen: () =>
+                                  setFocusState({
+                                    source: 'reverify',
+                                    uid: item.uid,
+                                    initialFocus: 'after',
+                                  }),
+                              })}
                           </div>
 
-                          {renderNoteHistoryBlocks(gnote, item)}
+                          {renderNoteHistoryBlocks(gnote, item, 'reverify', item.uid)}
                           {renderInlineReplyBox(gnote, busy, 're-review', item)}
 
                           {/* Actions */}
                           <div className="review-card-actions" style={{ justifyContent: 'space-between' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <button
+                                type="button"
+                                className="ghost"
+                                data-testid={`review-expand-btn-${item.uid}`}
+                                onClick={() => setFocusState({ source: 'reverify', uid: item.uid })}
+                                style={{ fontSize: 11.5, padding: '4px 8px' }}
+                              >
+                                Expand
+                              </button>
                               {gnote.scope === 'level' && gnote.level_id && (
                                 <button
                                   type="button"
@@ -1868,6 +2013,12 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                     <article
                       key={item.uid}
                       data-testid={`review-reverify-item-${item.uid}`}
+                      className="review-card-clickable"
+                      onClick={(e) => {
+                        if (!shouldIgnoreCardClick(e)) {
+                          setFocusState({ source: 'reverify', uid: item.uid });
+                        }
+                      }}
                       style={{
                         padding: 14,
                         borderRadius: 'var(--radius-md)',
@@ -2009,6 +2160,12 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                     navTargetKey: targetKey || issueRel,
                                     testId: `review-issue-thumb-${issueRel}`,
                                     title: `Inspect issue capture: ${issueRel}`,
+                                    onOpen: () =>
+                                      setFocusState({
+                                        source: 'reverify',
+                                        uid: item.uid,
+                                        initialFocus: hasDistinctVerify ? 'compare' : 'before',
+                                      }),
                                   })}
                                   {hasDistinctVerify &&
                                     verifyRel &&
@@ -2020,6 +2177,12 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                       navTargetKey: verifyRel,
                                       testId: `review-verify-thumb-${verifyRel}`,
                                       title: `Inspect verification capture: ${verifyRel}`,
+                                      onOpen: () =>
+                                        setFocusState({
+                                          source: 'reverify',
+                                          uid: item.uid,
+                                          initialFocus: 'compare',
+                                        }),
                                     })}
                                 </div>
                                 {hasDistinctVerify && verifyRel && (
@@ -2036,7 +2199,18 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                               </div>
                             );
                           }
-                          return verifyRel ? renderCaptureThumb(verifyRel, 188, 108) : null;
+                          return verifyRel
+                            ? renderCaptureThumb(verifyRel, {
+                                width: 188,
+                                height: 108,
+                                onOpen: () =>
+                                  setFocusState({
+                                    source: 'reverify',
+                                    uid: item.uid,
+                                    initialFocus: 'after',
+                                  }),
+                              })
+                            : null;
                         })()}
                       </div>
 
@@ -2044,7 +2218,18 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                         previousAgentFixes={item.previousAgentFixes}
                         replies={item.replies}
                         deletingReplyId={deletingReplyId}
-                        renderCaptureThumb={(rel) => renderCaptureThumb(rel, 164, 92)}
+                        renderCaptureThumb={(rel) =>
+                          renderCaptureThumb(rel, {
+                            width: 164,
+                            height: 92,
+                            onOpen: () =>
+                              setFocusState({
+                                source: 'reverify',
+                                uid: item.uid,
+                                initialFocus: { captureRel: rel },
+                              }),
+                          })
+                        }
                         onDeleteReply={(rep) => void handleDeleteInboxReply(item, rep)}
                       />
 
@@ -2068,7 +2253,16 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
 
                       {/* Actions */}
                       <div className="review-card-actions" style={{ justifyContent: 'space-between' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className="ghost"
+                            data-testid={`review-expand-btn-${item.uid}`}
+                            onClick={() => setFocusState({ source: 'reverify', uid: item.uid })}
+                            style={{ fontSize: 11.5, padding: '4px 8px' }}
+                          >
+                            Expand
+                          </button>
                           {item.tabId && item.tabId !== 'general' && (
                             <button
                               type="button"
@@ -2289,6 +2483,12 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                             <div key={item.uid} data-testid={`review-agent-item-${item.uid}`}>
                               <article
                                 data-testid={`review-note-card-${gnote.id}`}
+                                className="review-card-clickable"
+                                onClick={(e) => {
+                                  if (!shouldIgnoreCardClick(e)) {
+                                    setFocusState({ source: 'agent', uid: item.uid });
+                                  }
+                                }}
                                 style={{
                                   padding: 13,
                                   borderRadius: 'var(--radius-md)',
@@ -2354,10 +2554,20 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                   {gnote.note}
                                 </div>
 
-                                {renderNoteHistoryBlocks(gnote, item)}
+                                {renderNoteHistoryBlocks(gnote, item, 'agent', item.uid)}
                                 {renderInlineReplyBox(gnote, busy, 'open', item)}
 
-                                <div className="review-card-actions">
+                                <div className="review-card-actions" style={{ justifyContent: 'space-between' }}>
+                                  <button
+                                    type="button"
+                                    className="ghost"
+                                    data-testid={`review-expand-btn-${item.uid}`}
+                                    onClick={() => setFocusState({ source: 'agent', uid: item.uid })}
+                                    style={{ fontSize: 11.5, padding: '3px 8px' }}
+                                  >
+                                    Expand
+                                  </button>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                                   {confirmingRemove ? (
                                     <>
                                       <button
@@ -2435,6 +2645,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                       </button>
                                     </>
                                   )}
+                                  </div>
                                 </div>
                               </article>
                             </div>
@@ -2454,6 +2665,12 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                           <article
                             key={item.uid}
                             data-testid={`review-agent-item-${item.uid}`}
+                            className="review-card-clickable"
+                            onClick={(e) => {
+                              if (!shouldIgnoreCardClick(e)) {
+                                setFocusState({ source: 'agent', uid: item.uid });
+                              }
+                            }}
                             style={{
                               padding: 12,
                               borderRadius: 'var(--radius-md)',
@@ -2523,6 +2740,12 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                   navTargetKey: targetKey || item.captureRel || item.key,
                                   testId: `review-issue-thumb-${item.captureRel || item.key}`,
                                   title: `Inspect issue capture: ${item.captureRel || item.key}`,
+                                  onOpen: () =>
+                                    setFocusState({
+                                      source: 'agent',
+                                      uid: item.uid,
+                                      initialFocus: 'before',
+                                    }),
                                 })}
                             </div>
 
@@ -2530,7 +2753,18 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                               previousAgentFixes={item.previousAgentFixes}
                               replies={item.replies}
                               deletingReplyId={deletingReplyId}
-                              renderCaptureThumb={(rel) => renderCaptureThumb(rel, 164, 92)}
+                              renderCaptureThumb={(rel) =>
+                                renderCaptureThumb(rel, {
+                                  width: 164,
+                                  height: 92,
+                                  onOpen: () =>
+                                    setFocusState({
+                                      source: 'agent',
+                                      uid: item.uid,
+                                      initialFocus: { captureRel: rel },
+                                    }),
+                                })
+                              }
                               onDeleteReply={(rep) => void handleDeleteInboxReply(item, rep)}
                             />
 
@@ -2550,7 +2784,17 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                               />
                             )}
 
-                            <div className="review-card-actions">
+                            <div className="review-card-actions" style={{ justifyContent: 'space-between' }}>
+                              <button
+                                type="button"
+                                className="ghost"
+                                data-testid={`review-expand-btn-${item.uid}`}
+                                onClick={() => setFocusState({ source: 'agent', uid: item.uid })}
+                                style={{ fontSize: 11.5, padding: '3px 8px' }}
+                              >
+                                Expand
+                              </button>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                               {confirmingRemove ? (
                                 <>
                                   <button
@@ -2624,6 +2868,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                   </button>
                                 </>
                               )}
+                              </div>
                             </div>
                           </article>
                         );
@@ -2797,7 +3042,12 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                             <article
                               key={note.id}
                               data-testid={`review-note-card-${note.id}`}
-                              className="review-archive-card"
+                              className="review-archive-card review-card-clickable"
+                              onClick={(e) => {
+                                if (!shouldIgnoreCardClick(e)) {
+                                  setFocusState({ source: 'resolved', uid: item.uid });
+                                }
+                              }}
                               style={
                                 isHighlighted
                                   ? { boxShadow: '0 0 0 1.5px var(--accent-cyan)' }
@@ -2853,11 +3103,21 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                 {note.note}
                               </div>
 
-                              {renderNoteHistoryBlocks(note)}
+                              {renderNoteHistoryBlocks(note, undefined, 'resolved', item.uid)}
                               {renderInlineReplyBox(note, busy, 'approved')}
 
                               {/* Card Footer Actions */}
-                              <div className="review-card-actions">
+                              <div className="review-card-actions" style={{ justifyContent: 'space-between' }}>
+                                <button
+                                  type="button"
+                                  className="ghost"
+                                  data-testid={`review-expand-btn-${item.uid}`}
+                                  onClick={() => setFocusState({ source: 'resolved', uid: item.uid })}
+                                  style={{ fontSize: 11.5, padding: '3px 8px' }}
+                                >
+                                  Expand
+                                </button>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                                 {confirmingRemove ? (
                                   <>
                                     <button
@@ -2923,6 +3183,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                     </button>
                                   </>
                                 )}
+                                </div>
                               </div>
                             </article>
                           );
@@ -2938,7 +3199,12 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                           <article
                             key={item.uid}
                             data-testid={`review-resolved-card-${item.uid}`}
-                            className="review-archive-card"
+                            className="review-archive-card review-card-clickable"
+                            onClick={(e) => {
+                              if (!shouldIgnoreCardClick(e)) {
+                                setFocusState({ source: 'resolved', uid: item.uid });
+                              }
+                            }}
                           >
                             <div
                               style={{
@@ -3040,6 +3306,12 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                       navTargetKey: targetKey || item.captureRel || item.issueThumbRel,
                                       testId: `review-resolved-issue-thumb-${item.uid}`,
                                       title: `Inspect capture: ${item.captureRel || item.issueThumbRel}`,
+                                      onOpen: () =>
+                                        setFocusState({
+                                          source: 'resolved',
+                                          uid: item.uid,
+                                          initialFocus: hasDistinctVerify ? 'compare' : 'before',
+                                        }),
                                     })}
                                   {hasDistinctVerify &&
                                     item.verificationCapture &&
@@ -3051,6 +3323,12 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                       navTargetKey: item.verificationCapture,
                                       testId: `review-resolved-verify-thumb-${item.uid}`,
                                       title: `Inspect verification capture: ${item.verificationCapture}`,
+                                      onOpen: () =>
+                                        setFocusState({
+                                          source: 'resolved',
+                                          uid: item.uid,
+                                          initialFocus: 'compare',
+                                        }),
                                     })}
                                 </div>
                               )}
@@ -3080,18 +3358,30 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                               />
                             )}
 
-                            <div className="review-card-actions">
-                              {item.tabId && item.tabId !== 'general' && (
+                            <div className="review-card-actions" style={{ justifyContent: 'space-between' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                                 <button
                                   type="button"
                                   className="ghost"
-                                  disabled={busy}
-                                  onClick={() => navigate(item.tabId, targetKey)}
+                                  data-testid={`review-expand-btn-${item.uid}`}
+                                  onClick={() => setFocusState({ source: 'resolved', uid: item.uid })}
                                   style={{ fontSize: 11.5, padding: '3px 8px' }}
                                 >
-                                  Inspect in {item.sectionLabel} →
+                                  Expand
                                 </button>
-                              )}
+                                {item.tabId && item.tabId !== 'general' && (
+                                  <button
+                                    type="button"
+                                    className="ghost"
+                                    disabled={busy}
+                                    onClick={() => navigate(item.tabId, targetKey)}
+                                    style={{ fontSize: 11.5, padding: '3px 8px' }}
+                                  >
+                                    Inspect in {item.sectionLabel} →
+                                  </button>
+                                )}
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                               {replyingUid !== item.uid && (
                                 <button
                                   type="button"
@@ -3117,6 +3407,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                               >
                                 Re-open
                               </button>
+                              </div>
                             </div>
                           </article>
                         );
@@ -3130,111 +3421,147 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
         </section>
       </div>
 
-      {/* Capture Preview Lightbox */}
-      {lightboxItem && (
-        <div
-          data-testid="review-capture-lightbox"
-          onClick={() => setLightboxItem(null)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 95,
-            background: 'var(--backdrop-scrim)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 20,
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Capture preview"
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: 'min(920px, 94vw)',
-              maxHeight: '90vh',
-              background: 'var(--bg-elevated)',
-              borderRadius: 'var(--radius-lg)',
-              boxShadow: 'var(--shadow-modal)',
-              overflow: 'hidden',
-              display: 'flex',
-              flexDirection: 'column',
-            }}
-          >
-            <div
-              style={{
-                padding: '12px 16px',
-                borderBottom: '1px solid var(--border-subtle)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 12,
-              }}
-            >
-              <span
-                className="mono"
-                style={{
-                  fontSize: 12,
-                  color: 'var(--text-primary)',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {lightboxItem.caption}
-              </span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = lightboxItem.navTargetKey;
-                    setLightboxItem(null);
-                    navigate('captures', target);
-                  }}
-                  style={{ height: 28, padding: '0 10px', fontSize: 12 }}
-                >
-                  Open in Captures →
-                </button>
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() => setLightboxItem(null)}
-                  style={{ height: 28, padding: '0 8px', fontSize: 12 }}
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-            <div
-              style={{
-                padding: 16,
-                background: 'var(--bg-input)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                overflow: 'auto',
-              }}
-            >
-              {isVideoRel(lightboxItem.rel) ? (
-                <video
-                  src={captureFileUrl(lightboxItem.rel)}
-                  controls
-                  autoPlay
-                  muted
-                  style={{ maxWidth: '100%', maxHeight: '74vh', borderRadius: 'var(--radius-sm)' }}
-                />
-              ) : (
-                <img
-                  src={captureFileUrl(lightboxItem.rel)}
-                  alt={lightboxItem.caption}
-                  style={{ maxWidth: '100%', maxHeight: '74vh', objectFit: 'contain', borderRadius: 'var(--radius-sm)' }}
-                />
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Focus Review Modal with Queue Stepping */}
+      <ReviewFocusModal
+        open={Boolean(focusState)}
+        entries={focusEntries}
+        activeUid={focusState?.uid ?? null}
+        initialFocus={focusState?.initialFocus}
+        assetItems={ledgerApi.items}
+        busy={Boolean(
+          focusState &&
+            (busyId === focusState.uid ||
+              focusEntries.some(
+                (e) =>
+                  e.item.uid === focusState.uid &&
+                  e.item.generalNote &&
+                  busyId === e.item.generalNote.id
+              ))
+        )}
+        deletingReplyId={deletingReplyId}
+        decisionMatch={focusState ? decisionMatchByUid.get(focusState.uid) : undefined}
+        reconciling={Boolean(focusState && reconcilingUid === focusState.uid)}
+        undoLabel={undoEntry?.label ?? null}
+        onUndo={undoEntry ? handleRunUndo : undefined}
+        onSelectUid={(uid) =>
+          setFocusState((cur) => (cur ? { ...cur, uid, initialFocus: undefined } : null))
+        }
+        onClose={() => setFocusState(null)}
+        onNavigate={navigate}
+        onApproveInbox={async (item) => {
+          const nextUid = focusState ? primeFocusAdvance(focusState.source, item.uid) : null;
+          await handleApproveInbox(item);
+          if (focusState) advanceFocusAfter(focusState.source, item.uid, nextUid);
+        }}
+        onReopenInbox={async (item) => {
+          const nextUid =
+            focusState && focusState.source === 'reverify'
+              ? primeFocusAdvance(focusState.source, item.uid)
+              : null;
+          await handleReopenInbox(item);
+          if (focusState && focusState.source === 'reverify') {
+            advanceFocusAfter(focusState.source, item.uid, nextUid);
+          }
+        }}
+        onDismissInbox={async (item) => {
+          const nextUid = focusState ? primeFocusAdvance(focusState.source, item.uid) : null;
+          await handleDismissInbox(item);
+          if (focusState) advanceFocusAfter(focusState.source, item.uid, nextUid);
+        }}
+        onApproveNote={async (note) => {
+          const uid = `general_notes:${note.id}`;
+          const nextUid = focusState ? primeFocusAdvance(focusState.source, uid) : null;
+          await handleNoteStatusChange(
+            note,
+            'approved',
+            focusState?.source === 'reverify'
+              ? 'Approved — moved to Approved archive'
+              : 'Approved note — moved to Approved archive'
+          );
+          if (focusState) advanceFocusAfter(focusState.source, uid, nextUid);
+        }}
+        onReopenNote={async (note) => {
+          const uid =
+            focusState?.source === 'resolved'
+              ? `resolved:general_notes:${note.id}`
+              : `general_notes:${note.id}`;
+          const nextUid =
+            focusState && focusState.source !== 'agent'
+              ? primeFocusAdvance(focusState.source, uid)
+              : null;
+          await handleNoteStatusChange(
+            note,
+            'open',
+            'Re-opened archived note into Agent Review'
+          );
+          if (focusState && focusState.source !== 'agent') {
+            advanceFocusAfter(focusState.source, uid, nextUid);
+          }
+        }}
+        onRemoveNote={async (noteId) => {
+          const uid =
+            focusState?.source === 'resolved'
+              ? `resolved:general_notes:${noteId}`
+              : `general_notes:${noteId}`;
+          const nextUid = focusState ? primeFocusAdvance(focusState.source, uid) : null;
+          await handleRemoveNote(noteId);
+          if (focusState) advanceFocusAfter(focusState.source, uid, nextUid);
+        }}
+        onReopenResolved={async (item) => {
+          const nextUid = focusState ? primeFocusAdvance(focusState.source, item.uid) : null;
+          await handleReopenResolved(item);
+          if (focusState) advanceFocusAfter(focusState.source, item.uid, nextUid);
+        }}
+        onSubmitInboxReply={async (item, text, reopen) => {
+          const nextUid =
+            focusState && reopen && focusState.source === 'reverify'
+              ? primeFocusAdvance(focusState.source, item.uid)
+              : null;
+          const ok = await handleSubmitItemReply(item, reopen, text);
+          if (ok && focusState && reopen && focusState.source === 'reverify') {
+            advanceFocusAfter(focusState.source, item.uid, nextUid);
+          } else {
+            pendingFocusAdvanceRef.current = null;
+          }
+          return ok;
+        }}
+        onSubmitNoteReply={async (note, text) => {
+          const uid =
+            focusState?.source === 'resolved'
+              ? `resolved:general_notes:${note.id}`
+              : `general_notes:${note.id}`;
+          const willLeave = Boolean(focusState && focusState.source === 'resolved');
+          const nextUid = willLeave && focusState ? primeFocusAdvance(focusState.source, uid) : null;
+          const ok = await handleSubmitNoteReply(note, text);
+          if (ok && willLeave && focusState) {
+            advanceFocusAfter(focusState.source, uid, nextUid);
+          } else {
+            pendingFocusAdvanceRef.current = null;
+          }
+          return ok;
+        }}
+        onSubmitResolvedReply={async (item, text) => {
+          const nextUid = focusState ? primeFocusAdvance(focusState.source, item.uid) : null;
+          const ok = await handleSubmitResolvedReply(item, text);
+          if (ok && focusState) {
+            advanceFocusAfter(focusState.source, item.uid, nextUid);
+          } else {
+            pendingFocusAdvanceRef.current = null;
+          }
+          return ok;
+        }}
+        onDeleteInboxReply={handleDeleteInboxReply}
+        onReconcileDecisionMatch={async (match, item) => {
+          const nextUid =
+            focusState && focusState.source === 'agent'
+              ? primeFocusAdvance(focusState.source, item.uid)
+              : null;
+          await handleReconcileDecisionMatch(match, item);
+          if (focusState && focusState.source === 'agent') {
+            advanceFocusAfter(focusState.source, item.uid, nextUid);
+          }
+        }}
+      />
     </div>
   );
 };
