@@ -51,6 +51,7 @@ export interface ReviewFocusModalProps {
   hasPlayCommand?: boolean;
   captureMetaByRel?: Record<string, CaptureMeta | null>;
   busy: boolean;
+  actionError?: string | null;
   deletingReplyId: string | null;
   decisionMatch?: DecisionNoteMatch;
   reconciling: boolean;
@@ -468,6 +469,7 @@ export const ReviewFocusModal: React.FC<ReviewFocusModalProps> = ({
   hasPlayCommand = false,
   captureMetaByRel,
   busy,
+  actionError,
   deletingReplyId,
   decisionMatch,
   reconciling,
@@ -516,6 +518,9 @@ export const ReviewFocusModal: React.FC<ReviewFocusModalProps> = ({
   const [replyOpen, setReplyOpen] = useState(false);
   const [replyDraft, setReplyDraft] = useState('');
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [pendingApproveWithDraft, setPendingApproveWithDraft] = useState<null | 'approve' | 'approve-jump-next'>(null);
+  const [imgErrorRel, setImgErrorRel] = useState<string | null>(null);
+  const [imgRetryNonce, setImgRetryNonce] = useState(0);
 
   const stageViewportRef = useRef<HTMLDivElement | null>(null);
   const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({ w: 800, h: 520 });
@@ -551,6 +556,8 @@ export const ReviewFocusModal: React.FC<ReviewFocusModalProps> = ({
     setReplyOpen(false);
     setReplyDraft('');
     setConfirmRemove(false);
+    setPendingApproveWithDraft(null);
+    setImgErrorRel(null);
     setZoomMode('fit');
     setSwipePct(50);
     setBlinkShowAfter(true);
@@ -660,6 +667,7 @@ export const ReviewFocusModal: React.FC<ReviewFocusModalProps> = ({
       Escape: () => {
         if (refPreviewRel) setRefPreviewRel(null);
         else if (confirmRemove) setConfirmRemove(false);
+        else if (pendingApproveWithDraft) setPendingApproveWithDraft(null);
         else onClose();
       },
       ArrowLeft: stepPrev,
@@ -747,13 +755,36 @@ export const ReviewFocusModal: React.FC<ReviewFocusModalProps> = ({
     }
   };
 
-  const handlePrimaryApprove = async () => {
-    if (busy) return;
+  const executePrimaryApprove = async () => {
+    setPendingApproveWithDraft(null);
+    setReplyOpen(false);
+    setReplyDraft('');
     if (info.generalNote) {
       await onApproveNote(info.generalNote);
     } else if (info.inboxItem) {
       await onApproveInbox(info.inboxItem);
     }
+  };
+
+  const handlePrimaryApprove = async () => {
+    if (busy) return;
+    if (replyOpen && replyDraft.trim().length > 0) {
+      setPendingApproveWithDraft('approve');
+      return;
+    }
+    await executePrimaryApprove();
+  };
+
+  const handleApproveAndJumpNextClick = async () => {
+    if (busy || !onApproveAndJumpNext || !info.inboxItem) return;
+    if (replyOpen && replyDraft.trim().length > 0) {
+      setPendingApproveWithDraft('approve-jump-next');
+      return;
+    }
+    setPendingApproveWithDraft(null);
+    setReplyOpen(false);
+    setReplyDraft('');
+    await onApproveAndJumpNext(info.inboxItem, info.generalNote);
   };
 
   const handleReopen = async () => {
@@ -825,11 +856,44 @@ export const ReviewFocusModal: React.FC<ReviewFocusModalProps> = ({
                 maxHeight: zoomMode === 'fit' ? '66vh' : 'none',
               }}
             />
+          ) : imgErrorRel === rel ? (
+            <div
+              data-testid="review-focus-img-error"
+              style={{
+                minWidth: 280,
+                minHeight: 160,
+                padding: '20px 24px',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 10,
+                color: 'var(--text-secondary)',
+                fontSize: 12.5,
+                lineHeight: 1.4,
+              }}
+            >
+              <span>Could not load capture preview</span>
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => {
+                  setImgErrorRel(null);
+                  setImgRetryNonce((n) => n + 1);
+                }}
+                style={{ fontSize: 12, padding: '4px 10px', border: '1px solid var(--border-subtle)' }}
+              >
+                Retry
+              </button>
+            </div>
           ) : (
             <img
+              key={`${url}:${imgRetryNonce}`}
               src={url}
               alt={label}
               className={pixelCrisp ? 'pixelated' : ''}
+              onError={() => setImgErrorRel(rel)}
+              onLoad={() => setImgErrorRel((cur) => (cur === rel ? null : cur))}
               style={{
                 display: 'block',
                 width:
@@ -1842,6 +1906,7 @@ export const ReviewFocusModal: React.FC<ReviewFocusModalProps> = ({
                   bareSendBackTestId="review-focus-sendback-bare"
                   onSubmit={() => void handleSubmitReply()}
                   onCancel={() => {
+                    setPendingApproveWithDraft(null);
                     setReplyOpen(false);
                     setReplyDraft('');
                   }}
@@ -1853,6 +1918,22 @@ export const ReviewFocusModal: React.FC<ReviewFocusModalProps> = ({
                 />
               )}
             </div>
+
+            {actionError && (
+              <div
+                data-testid="review-focus-action-error"
+                style={{
+                  padding: '8px 16px',
+                  fontSize: 11.5,
+                  color: 'var(--status-redo)',
+                  background: 'var(--status-redo-soft)',
+                  borderTop: '1px solid var(--status-redo-border)',
+                  wordBreak: 'break-word',
+                }}
+              >
+                {actionError}
+              </div>
+            )}
 
             {/* Sticky Action Footer */}
             <footer className="review-focus-footer">
@@ -1876,6 +1957,71 @@ export const ReviewFocusModal: React.FC<ReviewFocusModalProps> = ({
                   >
                     Confirm remove
                   </button>
+                </div>
+              ) : pendingApproveWithDraft ? (
+                <div
+                  data-testid="review-focus-unsent-guard"
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                    width: '100%',
+                  }}
+                >
+                  <span style={{ fontSize: 11.5, color: 'var(--accent-text)', fontWeight: 500 }}>
+                    Unsent reply draft — send it or discard &amp; {info.isCapture ? 'resolve' : 'approve'}?
+                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="ghost"
+                      data-testid="review-focus-unsent-cancel"
+                      disabled={busy}
+                      onClick={() => setPendingApproveWithDraft(null)}
+                      style={{ fontSize: 12, padding: '5px 10px' }}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost"
+                      data-testid="review-focus-unsent-send"
+                      disabled={busy}
+                      onClick={() => {
+                        setPendingApproveWithDraft(null);
+                        void handleSubmitReply();
+                      }}
+                      style={{
+                        fontSize: 12,
+                        padding: '5px 10px',
+                        border: '1px solid var(--accent-border)',
+                        background: 'var(--accent-soft)',
+                        color: 'var(--accent-text)',
+                      }}
+                    >
+                      Send Reply Instead
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-approve"
+                      data-testid="review-focus-unsent-discard-approve"
+                      disabled={busy}
+                      onClick={() => {
+                        const mode = pendingApproveWithDraft;
+                        setPendingApproveWithDraft(null);
+                        setReplyOpen(false);
+                        setReplyDraft('');
+                        if (mode === 'approve-jump-next' && onApproveAndJumpNext && info.inboxItem) {
+                          void onApproveAndJumpNext(info.inboxItem, info.generalNote);
+                        } else {
+                          void executePrimaryApprove();
+                        }
+                      }}
+                      style={{ fontSize: 12, padding: '5px 12px' }}
+                    >
+                      {info.isCapture ? 'Discard & Resolve' : 'Discard & Approve'}
+                    </button>
+                  </div>
                 </div>
               ) : info.isReVerify ? (
                 <>
@@ -1926,7 +2072,7 @@ export const ReviewFocusModal: React.FC<ReviewFocusModalProps> = ({
                         className="ghost"
                         data-testid="review-focus-approve-jump-next-btn"
                         disabled={busy}
-                        onClick={() => void onApproveAndJumpNext(info.inboxItem!, info.generalNote)}
+                        onClick={() => void handleApproveAndJumpNextClick()}
                         style={{ fontSize: 12, padding: '5px 12px', border: '1px solid var(--status-approved)', color: 'var(--status-approved)' }}
                       >
                         Approve &amp; Jump Next
@@ -1940,7 +2086,13 @@ export const ReviewFocusModal: React.FC<ReviewFocusModalProps> = ({
                       onClick={() => void handlePrimaryApprove()}
                       style={{ fontSize: 12, padding: '5px 14px' }}
                     >
-                      {info.isCapture ? 'Resolve' : 'Approve'}
+                      {busy
+                        ? info.isCapture
+                          ? 'Resolving…'
+                          : 'Approving…'
+                        : info.isCapture
+                          ? 'Resolve'
+                          : 'Approve'}
                     </button>
                   </div>
                 </>
@@ -2032,7 +2184,7 @@ export const ReviewFocusModal: React.FC<ReviewFocusModalProps> = ({
                         onClick={() => void handlePrimaryApprove()}
                         style={{ fontSize: 12, padding: '5px 12px' }}
                       >
-                        Approve
+                        {busy ? 'Approving…' : 'Approve'}
                       </button>
                     )}
                   </div>

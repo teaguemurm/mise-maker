@@ -1,10 +1,14 @@
 import { expect, test } from '@playwright/test';
+import { cloneExampleToTemp, switchSidecarProject } from './fixtures.ts';
 
 const API_URL = process.env.MISE_E2E_API_URL || 'http://127.0.0.1:4274';
 
 test.describe('Direct Verification Jump', () => {
   test('renders Play & Jump offline, Jump in Game + Next Review + Checkpoints live, and honest fallback without jump_to', async ({ page, request }) => {
-    // 1. Seed two re-review deliveries with verifyTarget
+    const temp = cloneExampleToTemp('cinder-hop');
+    try {
+      await switchSidecarProject(temp.gameDir);
+      // 1. Seed two re-review deliveries with verifyTarget
     const r1 = await request.post(`${API_URL}/api/ledger/agent-addressed`, {
       data: {
         section: 'general_notes',
@@ -98,5 +102,79 @@ test.describe('Direct Verification Jump', () => {
     await request.post(`${API_URL}/api/game/live-state`, {
       data: { disconnected: true },
     });
+    } finally {
+      temp.cleanup();
+    }
+  });
+
+  test('guards Approve inside ReviewFocusModal when reply composer has unsent text', async ({ page, request }) => {
+    const temp = cloneExampleToTemp('cinder-hop');
+    try {
+      await switchSidecarProject(temp.gameDir);
+      const n1 = await request.post(`${API_URL}/api/ledger/agent-addressed`, {
+      data: {
+        section: 'general_notes',
+        note: 'Guard test discard note',
+        category: 'Gameplay',
+        summary: 'Fixed first test item.',
+      },
+    });
+    expect(n1.ok()).toBeTruthy();
+
+    const n2 = await request.post(`${API_URL}/api/ledger/agent-addressed`, {
+      data: {
+        section: 'general_notes',
+        note: 'Guard test send reply note',
+        category: 'Gameplay',
+        summary: 'Fixed second test item.',
+      },
+    });
+    expect(n2.ok()).toBeTruthy();
+
+    await page.goto('/');
+    await page.locator('[data-testid="rail-tab-review"]').click();
+    await page.locator('[data-testid="review-tab-reverify"]').click();
+
+    // 1. Discard & Approve path (Cancel preserves draft, Discard & Approve removes from Your Review)
+    const card1 = page.locator('article', { hasText: 'Guard test discard note' }).first();
+    await card1.locator('text=Guard test discard note').click();
+    await expect(page.locator('[data-testid="review-focus-modal"]')).toBeVisible();
+    await page.locator('[data-testid="review-focus-reply-btn"]').click();
+    await page.locator('[data-testid="review-focus-reply-input"]').fill('Needs one more tweak');
+    await page.locator('[data-testid="review-focus-resolve-btn"]').click();
+    await expect(page.locator('[data-testid="review-focus-unsent-guard"]')).toBeVisible();
+
+    // Cancel keeps draft intact
+    await page.locator('[data-testid="review-focus-unsent-cancel"]').click();
+    await expect(page.locator('[data-testid="review-focus-unsent-guard"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="review-focus-reply-input"]')).toHaveValue('Needs one more tweak');
+
+    // Discard & Approve approves cleanly
+    await page.locator('[data-testid="review-focus-resolve-btn"]').click();
+    await page.locator('[data-testid="review-focus-unsent-discard-approve"]').click();
+    await expect(card1).toHaveCount(0, { timeout: 8000 });
+    await page.locator('[data-testid="review-focus-modal"] button', { hasText: 'Close' }).click();
+    await expect(page.locator('[data-testid="review-focus-modal"]')).toHaveCount(0);
+
+    // 2. Send Reply Instead path moves note back to Agent Review with reply saved
+    const card2 = page.locator('article', { hasText: 'Guard test send reply note' }).first();
+    await card2.locator('text=Guard test send reply note').click();
+    await expect(page.locator('[data-testid="review-focus-modal"]')).toBeVisible();
+    await page.locator('[data-testid="review-focus-reply-btn"]').click();
+    await page.locator('[data-testid="review-focus-reply-input"]').fill('Please adjust pacing');
+    await page.locator('[data-testid="review-focus-resolve-btn"]').click();
+    await expect(page.locator('[data-testid="review-focus-unsent-guard"]')).toBeVisible();
+    await page.locator('[data-testid="review-focus-unsent-send"]').click();
+    await expect(card2).toHaveCount(0, { timeout: 8000 });
+    await page.locator('[data-testid="review-focus-modal"] button', { hasText: 'Close' }).click();
+    await expect(page.locator('[data-testid="review-focus-modal"]')).toHaveCount(0);
+
+    await page.locator('[data-testid="review-tab-agent"]').click();
+    await expect(page.locator('[data-testid="review-agent-section"]')).toContainText('Please adjust pacing', {
+      timeout: 8000,
+    });
+    } finally {
+      temp.cleanup();
+    }
   });
 });

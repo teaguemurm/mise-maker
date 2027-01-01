@@ -97,6 +97,7 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [replyingUid, setReplyingUid] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState('');
+  const [confirmApproveDraftUid, setConfirmApproveDraftUid] = useState<string | null>(null);
   const [deletingReplyId, setDeletingReplyId] = useState<string | null>(null);
   const [busyAssetKey, setBusyAssetKey] = useState<string | null>(null);
   const [busyDriftId, setBusyDriftId] = useState<string | null>(null);
@@ -391,6 +392,7 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
   const openAgentPct = Math.min(100 - approvedPct - reVerifyPct, Math.round((openAgentCount / gateDenominator) * 100));
 
   const handleApprove = async (item: InboxItem) => {
+    setConfirmApproveDraftUid((cur) => (cur === item.uid ? null : cur));
     setBusyUid(item.uid);
     try {
       const res = await ledgerApi.approveInboxItem(item);
@@ -1088,31 +1090,92 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                         </div>
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, flexWrap: 'wrap' }}>
-                          <button
-                            type="button"
-                            className="btn-approve"
-                            disabled={busyUid === item.uid}
-                            onClick={() => void handleApprove(item)}
-                            style={{ height: 28, padding: '0 10px', fontSize: 12 }}
-                          >
-                            {item.section === 'capture_reviews' || item.section === 'capture_annotation'
-                              ? 'Resolve'
-                              : 'Approve'}
-                          </button>
-                          {replyingUid !== item.uid && (
-                            <button
-                              type="button"
-                              className="ghost"
-                              data-testid={`home-reverify-reply-${item.key}`}
-                              disabled={busyUid === item.uid}
-                              onClick={() => {
-                                setReplyingUid(item.uid);
-                                setReplyDraft('');
-                              }}
-                              style={{ height: 28, padding: '0 8px', fontSize: 12, color: 'var(--accent-text)' }}
-                            >
-                              Reply
-                            </button>
+                          {confirmApproveDraftUid === item.uid && replyingUid === item.uid && replyDraft.trim().length > 0 ? (
+                            <>
+                              <button
+                                type="button"
+                                className="ghost"
+                                disabled={busyUid === item.uid}
+                                onClick={() => setConfirmApproveDraftUid(null)}
+                                style={{ height: 28, padding: '0 8px', fontSize: 12 }}
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                className="ghost"
+                                disabled={busyUid === item.uid}
+                                onClick={() => {
+                                  setConfirmApproveDraftUid(null);
+                                  void handleSubmitReply(item);
+                                }}
+                                style={{
+                                  height: 28,
+                                  padding: '0 10px',
+                                  fontSize: 12,
+                                  border: '1px solid var(--accent-border)',
+                                  background: 'var(--accent-soft)',
+                                  color: 'var(--accent-text)',
+                                }}
+                              >
+                                Send Reply Instead
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-approve"
+                                disabled={busyUid === item.uid}
+                                onClick={() => void handleApprove(item)}
+                                style={{ height: 28, padding: '0 10px', fontSize: 12 }}
+                              >
+                                {item.section === 'capture_reviews' || item.section === 'capture_annotation'
+                                  ? 'Discard & Resolve'
+                                  : 'Discard & Approve'}
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                className="btn-approve"
+                                disabled={busyUid === item.uid}
+                                onClick={() => {
+                                  if (replyingUid === item.uid && replyDraft.trim().length > 0) {
+                                    setConfirmApproveDraftUid(item.uid);
+                                    return;
+                                  }
+                                  if (replyingUid === item.uid) {
+                                    setReplyingUid(null);
+                                    setReplyDraft('');
+                                  }
+                                  void handleApprove(item);
+                                }}
+                                style={{ height: 28, padding: '0 10px', fontSize: 12 }}
+                              >
+                                {busyUid === item.uid
+                                  ? item.section === 'capture_reviews' || item.section === 'capture_annotation'
+                                    ? 'Resolving…'
+                                    : 'Approving…'
+                                  : item.section === 'capture_reviews' || item.section === 'capture_annotation'
+                                    ? 'Resolve'
+                                    : 'Approve'}
+                              </button>
+                              {replyingUid !== item.uid && (
+                                <button
+                                  type="button"
+                                  className="ghost"
+                                  data-testid={`home-reverify-reply-${item.key}`}
+                                  disabled={busyUid === item.uid}
+                                  onClick={() => {
+                                    setConfirmApproveDraftUid(null);
+                                    setReplyingUid(item.uid);
+                                    setReplyDraft('');
+                                  }}
+                                  style={{ height: 28, padding: '0 8px', fontSize: 12, color: 'var(--accent-text)' }}
+                                >
+                                  Reply
+                                </button>
+                              )}
+                            </>
                           )}
                           {item.section === 'assets' &&
                             !item.agentFix &&

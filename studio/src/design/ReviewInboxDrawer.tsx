@@ -214,6 +214,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [replyingUid, setReplyingUid] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState('');
+  const [confirmApproveDraftUid, setConfirmApproveDraftUid] = useState<string | null>(null);
   const [deletingReplyId, setDeletingReplyId] = useState<string | null>(null);
   const [confirmRemoveUid, setConfirmRemoveUid] = useState<string | null>(null);
   const [noteCategory, setNoteCategory] = useState<string>(GENERAL_NOTE_CATEGORIES[0]);
@@ -362,9 +363,14 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
 
   const handleApprove = async (item: InboxItem) => {
     const baseRestoreFn = buildUndoRestore(item);
+    setConfirmApproveDraftUid((cur) => (cur === item.uid ? null : cur));
     setBusyUid(item.uid);
     try {
       const res = await ledgerApi.approveInboxItem(item);
+      if (replyingUid === item.uid) {
+        setReplyingUid(null);
+        setReplyDraft('');
+      }
       if (baseRestoreFn) {
         const restoreFn =
           res.autoArchived && res.archivedRel
@@ -919,6 +925,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                               bareSendBackTestId={`drawer-reverify-sendback-bare-${item.uid}`}
                               onSubmit={() => void handleSubmitReply(item, true)}
                               onCancel={() => {
+                                setConfirmApproveDraftUid((cur) => (cur === item.uid ? null : cur));
                                 setReplyingUid(null);
                                 setReplyDraft('');
                               }}
@@ -938,30 +945,84 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                                 Inspect
                               </button>
                             )}
-                            {replyingUid !== item.uid && (
-                              <button
-                                type="button"
-                                className="ghost"
-                                data-testid={`drawer-reverify-reply-btn-${item.uid}`}
-                                disabled={busy}
-                                onClick={() => {
-                                  setReplyingUid(item.uid);
-                                  setReplyDraft('');
-                                }}
-                                style={{ fontSize: 11.5, padding: '4px 9px', color: 'var(--accent-text)' }}
-                              >
-                                Reply
-                              </button>
+                            {confirmApproveDraftUid === item.uid && replyingUid === item.uid && replyDraft.trim().length > 0 ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="ghost"
+                                  disabled={busy}
+                                  onClick={() => setConfirmApproveDraftUid(null)}
+                                  style={{ fontSize: 11.5, padding: '4px 8px' }}
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ghost"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    setConfirmApproveDraftUid(null);
+                                    void handleSubmitReply(item, true);
+                                  }}
+                                  style={{
+                                    fontSize: 11.5,
+                                    padding: '4px 9px',
+                                    border: '1px solid var(--accent-border)',
+                                    background: 'var(--accent-soft)',
+                                    color: 'var(--accent-text)',
+                                  }}
+                                >
+                                  Send Reply Instead
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-approve"
+                                  disabled={busy}
+                                  onClick={() => void handleApprove(item)}
+                                  style={{ fontSize: 11.5, padding: '4px 10px' }}
+                                >
+                                  {isCaptureInboxItem(item) ? 'Discard & Resolve' : 'Discard & Approve'}
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                {replyingUid !== item.uid && (
+                                  <button
+                                    type="button"
+                                    className="ghost"
+                                    data-testid={`drawer-reverify-reply-btn-${item.uid}`}
+                                    disabled={busy}
+                                    onClick={() => {
+                                      setConfirmApproveDraftUid(null);
+                                      setReplyingUid(item.uid);
+                                      setReplyDraft('');
+                                    }}
+                                    style={{ fontSize: 11.5, padding: '4px 9px', color: 'var(--accent-text)' }}
+                                  >
+                                    Reply
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className="btn-approve"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    if (replyingUid === item.uid && replyDraft.trim().length > 0) {
+                                      setConfirmApproveDraftUid(item.uid);
+                                      return;
+                                    }
+                                    if (replyingUid === item.uid) {
+                                      setReplyingUid(null);
+                                      setReplyDraft('');
+                                    }
+                                    void handleApprove(item);
+                                  }}
+                                  style={{ fontSize: 11.5, padding: '4px 10px' }}
+                                >
+                                  {busy ? 'Saving…' : isCaptureInboxItem(item) ? 'Resolve' : 'Approve'}
+                                </button>
+                              </>
                             )}
-                            <button
-                              type="button"
-                              className="btn-approve"
-                              disabled={busy}
-                              onClick={() => void handleApprove(item)}
-                              style={{ fontSize: 11.5, padding: '4px 10px' }}
-                            >
-                              {busy ? 'Saving…' : isCaptureInboxItem(item) ? 'Resolve' : 'Approve'}
-                            </button>
                           </div>
                         </div>
                       );
@@ -1249,6 +1310,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                               submitTestId={`drawer-agent-comment-submit-${item.uid}`}
                               onSubmit={() => void handleSubmitReply(item, false)}
                               onCancel={() => {
+                                setConfirmApproveDraftUid((cur) => (cur === item.uid ? null : cur));
                                 setReplyingUid(null);
                                 setReplyDraft('');
                               }}

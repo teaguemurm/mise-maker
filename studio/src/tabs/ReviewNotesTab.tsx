@@ -234,6 +234,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
   const noteComposerInputRef = useRef<HTMLInputElement | null>(null);
   const [replyingUid, setReplyingUid] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState('');
+  const [confirmApproveDraftUid, setConfirmApproveDraftUid] = useState<string | null>(null);
   const [deletingReplyId, setDeletingReplyId] = useState<string | null>(null);
   const [reconcilingUid, setReconcilingUid] = useState<string | null>(null);
   const [linkingCommitNoteId, setLinkingCommitNoteId] = useState<string | null>(null);
@@ -759,11 +760,16 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
     return null;
   };
 
-  const handleApproveInbox = async (item: InboxItem) => {
+  const handleApproveInbox = async (item: InboxItem): Promise<boolean> => {
     const baseRestoreFn = buildUndoRestore(item);
     setBusyId(item.uid);
     try {
       const res = await ledgerApi.approveInboxItem(item);
+      if (replyingUid === item.uid || (item.generalNote && replyingUid === item.generalNote.id)) {
+        setReplyingUid(null);
+        setReplyDraft('');
+      }
+      setConfirmApproveDraftUid((cur) => (cur === item.uid || cur === item.generalNote?.id ? null : cur));
       if (baseRestoreFn) {
         const restoreFn =
           res.autoArchived && res.archivedRel
@@ -784,6 +790,9 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
         });
       }
       await refreshOverview();
+      return true;
+    } catch {
+      return false;
     } finally {
       setBusyId(null);
     }
@@ -1058,12 +1067,17 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
     note: GeneralFeedbackNote,
     nextStatus: 'open' | 'approved',
     label: string
-  ) => {
+  ): Promise<boolean> => {
     setBusyId(note.id);
     const snap: GeneralFeedbackNote = JSON.parse(JSON.stringify(note));
     try {
       const saved = await ledgerApi.saveGeneralNote({ id: note.id, status: nextStatus });
-      if (!saved) return;
+      if (!saved) return false;
+      if (replyingUid === note.id) {
+        setReplyingUid(null);
+        setReplyDraft('');
+      }
+      setConfirmApproveDraftUid((cur) => (cur === note.id ? null : cur));
       setUndoEntry({
         label,
         restore: async () => {
@@ -1072,6 +1086,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
         },
       });
       await refreshOverview();
+      return true;
     } finally {
       setBusyId(null);
     }
@@ -1422,6 +1437,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
         bareSendBackTestId={`review-note-sendback-bare-${note.id}`}
         onSubmit={() => void handleSubmitNoteReply(note)}
         onCancel={() => {
+          setConfirmApproveDraftUid((cur) => (cur === note.id ? null : cur));
           setReplyingUid(null);
           setReplyDraft('');
         }}
@@ -2140,6 +2156,52 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                     Confirm remove
                                   </button>
                                 </>
+                              ) : confirmApproveDraftUid === gnote.id && replyingUid === gnote.id && replyDraft.trim().length > 0 ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="ghost"
+                                    disabled={busy}
+                                    onClick={() => setConfirmApproveDraftUid(null)}
+                                    style={{ fontSize: 11.5, padding: '4px 8px' }}
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="ghost"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      setConfirmApproveDraftUid(null);
+                                      void handleSubmitNoteReply(gnote);
+                                    }}
+                                    style={{
+                                      fontSize: 11.5,
+                                      padding: '4px 9px',
+                                      border: '1px solid var(--accent-border)',
+                                      background: 'var(--accent-soft)',
+                                      color: 'var(--accent-text)',
+                                    }}
+                                  >
+                                    Send Reply Instead
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn-approve"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      setConfirmApproveDraftUid(null);
+                                      void handleNoteStatusChange(
+                                        gnote,
+                                        'approved',
+                                        'Approved — moved to Approved archive'
+                                      );
+                                    }}
+                                    style={{ fontSize: 11.5, padding: '4px 10px' }}
+                                  >
+                                    Discard &amp; Approve
+                                  </button>
+                                </>
                               ) : (
                                 <>
                                   <button
@@ -2158,6 +2220,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                       data-testid={`review-note-reply-btn-${gnote.id}`}
                                       disabled={busy}
                                       onClick={() => {
+                                        setConfirmApproveDraftUid(null);
                                         setReplyingUid(gnote.id);
                                         setReplyDraft('');
                                       }}
@@ -2170,16 +2233,24 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                     type="button"
                                     className="btn-approve"
                                     disabled={busy}
-                                    onClick={() =>
+                                    onClick={() => {
+                                      if (replyingUid === gnote.id && replyDraft.trim().length > 0) {
+                                        setConfirmApproveDraftUid(gnote.id);
+                                        return;
+                                      }
+                                      if (replyingUid === gnote.id) {
+                                        setReplyingUid(null);
+                                        setReplyDraft('');
+                                      }
                                       void handleNoteStatusChange(
                                         gnote,
                                         'approved',
                                         'Approved — moved to Approved archive'
-                                      )
-                                    }
+                                      );
+                                    }}
                                     style={{ fontSize: 11.5, padding: '4px 10px' }}
                                   >
-                                    Approve
+                                    {busy ? 'Approving…' : 'Approve'}
                                   </button>
                                 </>
                               )}
@@ -2480,31 +2551,88 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                           )}
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          {replyingUid !== item.uid && (
-                            <button
-                              type="button"
-                              className="ghost"
-                              data-testid={`review-item-reply-btn-${item.uid}`}
-                              disabled={busy}
-                              onClick={() => {
-                                setReplyingUid(item.uid);
-                                setReplyDraft('');
-                              }}
-                              style={{ fontSize: 11.5, padding: '4px 9px', color: 'var(--accent-text)' }}
-                            >
-                              Reply
-                            </button>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          {confirmApproveDraftUid === item.uid && replyingUid === item.uid && replyDraft.trim().length > 0 ? (
+                            <>
+                              <button
+                                type="button"
+                                className="ghost"
+                                disabled={busy}
+                                onClick={() => setConfirmApproveDraftUid(null)}
+                                style={{ fontSize: 11.5, padding: '4px 8px' }}
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                className="ghost"
+                                disabled={busy}
+                                onClick={() => {
+                                  setConfirmApproveDraftUid(null);
+                                  void handleSubmitItemReply(item, true);
+                                }}
+                                style={{
+                                  fontSize: 11.5,
+                                  padding: '4px 9px',
+                                  border: '1px solid var(--accent-border)',
+                                  background: 'var(--accent-soft)',
+                                  color: 'var(--accent-text)',
+                                }}
+                              >
+                                Send Reply Instead
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-approve"
+                                disabled={busy}
+                                onClick={() => {
+                                  setConfirmApproveDraftUid(null);
+                                  void handleApproveInbox(item);
+                                }}
+                                style={{ fontSize: 11.5, padding: '4px 10px' }}
+                              >
+                                {isCapture ? 'Discard & Resolve' : 'Discard & Approve'}
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              {replyingUid !== item.uid && (
+                                <button
+                                  type="button"
+                                  className="ghost"
+                                  data-testid={`review-item-reply-btn-${item.uid}`}
+                                  disabled={busy}
+                                  onClick={() => {
+                                    setConfirmApproveDraftUid(null);
+                                    setReplyingUid(item.uid);
+                                    setReplyDraft('');
+                                  }}
+                                  style={{ fontSize: 11.5, padding: '4px 9px', color: 'var(--accent-text)' }}
+                                >
+                                  Reply
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="btn-approve"
+                                disabled={busy}
+                                onClick={() => {
+                                  if (replyingUid === item.uid && replyDraft.trim().length > 0) {
+                                    setConfirmApproveDraftUid(item.uid);
+                                    return;
+                                  }
+                                  if (replyingUid === item.uid) {
+                                    setReplyingUid(null);
+                                    setReplyDraft('');
+                                  }
+                                  void handleApproveInbox(item);
+                                }}
+                                style={{ fontSize: 11.5, padding: '4px 10px' }}
+                              >
+                                {busy ? (isCapture ? 'Resolving…' : 'Approving…') : isCapture ? 'Resolve' : 'Approve'}
+                              </button>
+                            </>
                           )}
-                          <button
-                            type="button"
-                            className="btn-approve"
-                            disabled={busy}
-                            onClick={() => void handleApproveInbox(item)}
-                            style={{ fontSize: 11.5, padding: '4px 10px' }}
-                          >
-                            {isCapture ? 'Resolve' : 'Approve'}
-                          </button>
                         </div>
                       </div>
                     </article>
@@ -3644,11 +3772,10 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
             jumpableReVerify.length > 1
               ? jumpableReVerify[(curIdx >= 0 ? curIdx + 1 : 0) % jumpableReVerify.length]
               : null;
-          if (note) {
-            await handleNoteStatusChange(note, 'approved', 'Approved — moved to Approved archive');
-          } else {
-            await handleApproveInbox(item);
-          }
+          const ok = note
+            ? await handleNoteStatusChange(note, 'approved', 'Approved — moved to Approved archive')
+            : await handleApproveInbox(item);
+          if (!ok) return;
           if (nextEntry && nextEntry.item.uid !== item.uid) {
             const res = await bevyApi.verifyJump(nextEntry.resolved.target, {
               autoStart: !bevyApi.connected,
@@ -3673,6 +3800,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                   busyId === e.item.generalNote.id
               ))
         )}
+        actionError={ledgerApi.error}
         deletingReplyId={deletingReplyId}
         decisionMatch={focusState ? decisionMatchByUid.get(focusState.uid) : undefined}
         reconciling={Boolean(focusState && reconcilingUid === focusState.uid)}
@@ -3685,8 +3813,9 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
         onNavigate={navigate}
         onApproveInbox={async (item) => {
           const nextUid = focusState ? primeFocusAdvance(focusState.source, item.uid) : null;
-          await handleApproveInbox(item);
-          if (focusState) advanceFocusAfter(focusState.source, item.uid, nextUid);
+          const ok = await handleApproveInbox(item);
+          if (ok && focusState) advanceFocusAfter(focusState.source, item.uid, nextUid);
+          else pendingFocusAdvanceRef.current = null;
         }}
         onReopenInbox={async (item) => {
           const nextUid =
@@ -3706,14 +3835,15 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
         onApproveNote={async (note) => {
           const uid = `general_notes:${note.id}`;
           const nextUid = focusState ? primeFocusAdvance(focusState.source, uid) : null;
-          await handleNoteStatusChange(
+          const ok = await handleNoteStatusChange(
             note,
             'approved',
             focusState?.source === 'reverify'
               ? 'Approved — moved to Approved archive'
               : 'Approved note — moved to Approved archive'
           );
-          if (focusState) advanceFocusAfter(focusState.source, uid, nextUid);
+          if (ok && focusState) advanceFocusAfter(focusState.source, uid, nextUid);
+          else pendingFocusAdvanceRef.current = null;
         }}
         onReopenNote={async (note) => {
           const uid =
