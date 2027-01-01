@@ -13,7 +13,8 @@ function escapeGdString(raw: string): string {
  * Generates a zero-dependency Godot 4 (GDScript) dev Autoload bridge (`mise_bridge.gd`).
  * Handles:
  * - `\` (silent) and `F10` (pause + snap) full-viewport captures (including CanvasLayer HUD)
- * - Live heartbeat + remote controls (`snap_capture`, `pause`, `debug_overlays`, `god_mode`, `reload_data`)
+ * - Live heartbeat + remote controls (`snap_capture`, `pause`, `debug_overlays`, `god_mode`, `reload_data`, `jump_to`, `teleport_player`, `teleport_camera`)
+ * - Dev checkpoints registry + boot-time `MISE_VERIFY_TARGET` jump + `F8` next-review hotkey
  * - Non-blocking SSE listener on `/api/scene/events` for live World & Scene transform & data sync
  * - Frame-time telemetry batching to `/api/perf/ingest`
  * - Log/error forwarding to `/api/game/logs/ingest` (`stream: "godot"`)
@@ -28,6 +29,8 @@ signal live_transform_received(payload: Dictionary)
 signal data_reload_requested(file_path: String)
 signal debug_state_changed(state: Dictionary)
 signal capture_completed(ok: bool, rel_path: String)
+signal verify_jump_requested(target: Dictionary)
+signal checkpoint_requested(checkpoint_id: String, target: Dictionary)
 
 const DEFAULT_SIDE_CAR_HOST := "127.0.0.1"
 const DEFAULT_SIDE_CAR_PORT := ${apiPort}
@@ -40,6 +43,7 @@ const DEFAULT_SIDE_CAR_PORT := ${apiPort}
 
 var silent_hotkey: Key = KEY_BACKSLASH
 var pause_hotkey: Key = KEY_F10
+var next_review_hotkey: Key = KEY_F8
 
 var show_gizmos: bool = false
 var god_mode: bool = false
@@ -53,6 +57,10 @@ var _frame_batch: Array[float] = []
 var _log_batch: Array[Dictionary] = []
 var _log_timer: float = 0.0
 var _live_entities: Dictionary = {}
+var _checkpoints: Dictionary = {}
+var _checkpoint_order: Array[String] = []
+var _consumed_boot_jump: bool = false
+var _jumping: bool = false
 
 # Non-blocking SSE client for live World & Scene transforms
 var _sse_client: HTTPClient = null
@@ -80,6 +88,12 @@ func _ready() -> void:
 \telif not env_port.is_empty() and env_port.is_valid_int():
 \t\tsidecar_url = "http://127.0.0.1:%s" % env_port
 \t_build_toast_overlay()
+\tvar env_jump := OS.get_environment("MISE_VERIFY_TARGET").strip_edges()
+\tif not env_jump.is_empty():
+\t\tvar parsed_jump: Variant = JSON.parse_string(env_jump)
+\t\tif typeof(parsed_jump) == TYPE_DICTIONARY:
+\t\t\t_consumed_boot_jump = true
+\t\t\tcall_deferred("_execute_verify_jump", parsed_jump as Dictionary)
 \t_send_heartbeat()
 \t_connect_sse()
 
@@ -95,6 +109,32 @@ func register_live_entity(entity_id: String, node: Node) -> void:
 
 func unregister_live_entity(entity_id: String) -> void:
 \t_live_entities.erase(entity_id)
+
+func register_checkpoint(id: String, label: String, callback: Callable, scene: String = "", description: String = "") -> void:
+\tif id.strip_edges().is_empty():
+\t\treturn
+\tvar clean_id := id.strip_edges()
+\tif not _checkpoints.has(clean_id):
+\t\t_checkpoint_order.append(clean_id)
+\t_checkpoints[clean_id] = {
+\t\t"id": clean_id,
+\t\t"label": label if not label.strip_edges().is_empty() else clean_id,
+\t\t"callback": callback,
+\t\t"scene": scene.strip_edges(),
+\t\t"description": description.strip_edges(),
+\t}
+
+func unregister_checkpoint(id: String) -> void:
+\tvar clean_id := id.strip_edges()
+\t_checkpoints.erase(clean_id)
+\t_checkpoint_order.erase(clean_id)
+
+func clear_checkpoints() -> void:
+\t_checkpoints.clear()
+\t_checkpoint_order.clear()
+
+func request_next_review_point() -> void:
+\t_post_fire_and_forget("/api/game/verify-jump-next", { "autoStart": false })
 
 func log_to_studio(level: String, message: String, source: String = "godot") -> void:
 \tif not OS.is_debug_build() or message.strip_edges().is_empty():
@@ -126,6 +166,9 @@ func _unhandled_input(event: InputEvent) -> void:
 \telif key_ev.keycode == pause_hotkey or key_ev.physical_keycode == pause_hotkey:
 \t\tget_viewport().set_input_as_handled()
 \t\tcapture_and_upload(true, "hotkey")
+\telif key_ev.keycode == next_review_hotkey or key_ev.physical_keycode == next_review_hotkey:
+\t\tget_viewport().set_input_as_handled()
+\t\trequest_next_review_point()
 
 func _process(delta: float) -> void:
 \tvar now_sec := Time.get_ticks_msec() / 1000.0
@@ -278,6 +321,184 @@ func _handle_live_command(cmd: Dictionary) -> void:
 \telif method == "mise/set_transform":
 \t\t_apply_live_transform(params)
 \t\tlive_transform_received.emit(params)
+\telif method == "mise/jump_to":
+\t\t_execute_verify_jump(params)
+\telif method == "mise/teleport_player":
+\t\t_apply_player_teleport(params)
+\telif method == "mise/teleport_camera":
+\t\t_apply_camera_pose(params)
+
+func _find_player_node() -> Node:
+\tvar players := get_tree().get_nodes_in_group("player")
+\tif not players.is_empty():
+\t\treturn players[0]
+\tfor key in ["player", "hero_spawn", "hero"]:
+\t\tif _live_entities.has(key):
+\t\t\tvar wr: WeakRef = _live_entities[key] as WeakRef
+\t\t\tvar ref_node: Node = wr.get_ref() as Node if wr != null else null
+\t\t\tif ref_node != null:
+\t\t\t\treturn ref_node
+\tvar cur := get_tree().current_scene
+\tif cur != null:
+\t\tvar found := cur.find_child("Hero", true, false)
+\t\tif found == null:
+\t\t\tfound = cur.find_child("Player", true, false)
+\t\treturn found
+\treturn null
+
+func _search_tscn_recursive(dir_path: String, target_base: String) -> String:
+\tvar dir := DirAccess.open(dir_path)
+\tif dir == null:
+\t\treturn ""
+\tdir.list_dir_begin()
+\tvar entry := dir.get_next()
+\twhile not entry.is_empty():
+\t\tif not entry.begins_with("."):
+\t\t\tvar full := dir_path.path_join(entry)
+\t\t\tif dir.current_is_dir():
+\t\t\t\tvar sub := _search_tscn_recursive(full, target_base)
+\t\t\t\tif not sub.is_empty():
+\t\t\t\t\tdir.list_dir_end()
+\t\t\t\t\treturn sub
+\t\t\telif entry.get_extension().to_lower() == "tscn" and entry.get_basename().to_lower() == target_base:
+\t\t\t\tdir.list_dir_end()
+\t\t\t\treturn full
+\t\tentry = dir.get_next()
+\tdir.list_dir_end()
+\treturn ""
+
+func _resolve_scene_path(raw_scene: String) -> String:
+\tvar clean := raw_scene.strip_edges()
+\tif clean.is_empty():
+\t\treturn ""
+\tif clean.begins_with("res://") and ResourceLoader.exists(clean):
+\t\treturn clean
+\tvar candidates := [
+\t\t"res://" + clean.trim_prefix("/"),
+\t\t"res://scenes/" + clean.trim_prefix("/"),
+\t\t"res://scenes/" + clean.get_basename() + ".tscn",
+\t\t"res://" + clean.get_basename() + ".tscn",
+\t]
+\tfor cand in candidates:
+\t\tif ResourceLoader.exists(cand):
+\t\t\treturn cand
+\treturn _search_tscn_recursive("res://scenes", clean.get_file().get_basename().to_lower())
+
+func _apply_player_teleport(params: Dictionary) -> void:
+\tvar player := _find_player_node()
+\tif player == null:
+\t\treturn
+\tvar pos: Variant = params.get("position")
+\tvar has_x := params.has("x")
+\tvar has_y := params.has("y")
+\tif player is Node3D:
+\t\tvar p3 := player as Node3D
+\t\tif typeof(pos) == TYPE_ARRAY and (pos as Array).size() >= 3:
+\t\t\tvar arr := pos as Array
+\t\t\tp3.global_position = Vector3(float(arr[0]), float(arr[1]), float(arr[2]))
+\t\telif typeof(pos) == TYPE_ARRAY and (pos as Array).size() >= 2:
+\t\t\tvar arr2 := pos as Array
+\t\t\tp3.global_position = Vector3(float(arr2[0]), p3.global_position.y, float(arr2[1]))
+\t\telif has_x and has_y:
+\t\t\tvar z_val := float(params.get("z", params.get("y", p3.global_position.z)))
+\t\t\tvar y_val := float(params.get("y", p3.global_position.y)) if params.has("z") else p3.global_position.y
+\t\t\tp3.global_position = Vector3(float(params["x"]), y_val, z_val)
+\t\tif player is CharacterBody3D:
+\t\t\t(player as CharacterBody3D).velocity = Vector3.ZERO
+\telif player is Node2D:
+\t\tvar p2 := player as Node2D
+\t\tif typeof(pos) == TYPE_ARRAY and (pos as Array).size() >= 2:
+\t\t\tvar arr2d := pos as Array
+\t\t\tp2.global_position = Vector2(float(arr2d[0]), float(arr2d[1]))
+\t\telif has_x and has_y:
+\t\t\tp2.global_position = Vector2(float(params["x"]), float(params["y"]))
+\t\tif player is CharacterBody2D:
+\t\t\t(player as CharacterBody2D).velocity = Vector2.ZERO
+
+func _apply_camera_pose(params: Dictionary) -> void:
+\tvar vp := get_viewport()
+\tvar cam3 := vp.get_camera_3d()
+\tif cam3 != null:
+\t\tvar pos: Variant = params.get("position")
+\t\tif typeof(pos) == TYPE_ARRAY and (pos as Array).size() >= 3:
+\t\t\tvar p := pos as Array
+\t\t\tcam3.global_position = Vector3(float(p[0]), float(p[1]), float(p[2]))
+\t\tvar rot: Variant = params.get("rotation")
+\t\tif typeof(rot) == TYPE_ARRAY and (rot as Array).size() >= 3:
+\t\t\tvar r := rot as Array
+\t\t\tcam3.global_rotation_degrees = Vector3(float(r[0]), float(r[1]), float(r[2]))
+\t\telif typeof(params.get("target")) == TYPE_ARRAY and (params["target"] as Array).size() >= 3:
+\t\t\tvar t := params["target"] as Array
+\t\t\tvar look_pt := Vector3(float(t[0]), float(t[1]), float(t[2]))
+\t\t\tif cam3.global_position.distance_squared_to(look_pt) > 0.0001:
+\t\t\t\tcam3.look_at(look_pt, Vector3.UP)
+\t\tif params.has("fov"):
+\t\t\tcam3.fov = clampf(float(params["fov"]), 10.0, 140.0)
+\t\treturn
+\tvar cam2 := vp.get_camera_2d()
+\tif cam2 != null:
+\t\tif params.has("x") and params.has("y"):
+\t\t\tcam2.global_position = Vector2(float(params["x"]), float(params["y"]))
+\t\tif params.has("zoom"):
+\t\t\tvar z := maxf(0.05, float(params["zoom"]))
+\t\t\tcam2.zoom = Vector2(z, z)
+
+func _execute_verify_jump(target: Dictionary) -> void:
+\tif _jumping:
+\t\treturn
+\t_jumping = true
+\tvar want_scene := str(target.get("scene", "")).strip_edges()
+\tif not want_scene.is_empty():
+\t\tvar resolved_scene := _resolve_scene_path(want_scene)
+\t\tvar cur_scene := get_tree().current_scene
+\t\tvar cur_path := cur_scene.scene_file_path if cur_scene != null else ""
+\t\tif not resolved_scene.is_empty() and resolved_scene != cur_path:
+\t\t\tvar err := get_tree().change_scene_to_file(resolved_scene)
+\t\t\tif err == OK:
+\t\t\t\tawait get_tree().process_frame
+\t\t\t\tawait get_tree().process_frame
+
+\tvar cp_id := str(target.get("checkpoint", "")).strip_edges()
+\tif not cp_id.is_empty() and _checkpoints.has(cp_id):
+\t\tvar cp_info: Dictionary = _checkpoints[cp_id] as Dictionary
+\t\tvar cb: Variant = cp_info.get("callback")
+\t\tif cb is Callable and (cb as Callable).is_valid():
+\t\t\tvar fn := cb as Callable
+\t\t\tif fn.get_argument_count() == 0:
+\t\t\t\tfn.call()
+\t\t\telse:
+\t\t\t\tfn.call(target)
+\t\tcheckpoint_requested.emit(cp_id, target)
+
+\tif target.has("position") and typeof(target["position"]) == TYPE_ARRAY:
+\t\t_apply_player_teleport({ "position": target["position"] })
+
+\tif target.has("camera") and typeof(target["camera"]) == TYPE_DICTIONARY:
+\t\t_apply_camera_pose(target["camera"] as Dictionary)
+
+\tverify_jump_requested.emit(target)
+
+\tvar rpc_val: Variant = target.get("rpc")
+\tif typeof(rpc_val) == TYPE_DICTIONARY:
+\t\tvar rpc_dict := rpc_val as Dictionary
+\t\tvar rpc_method := str(rpc_dict.get("method", ""))
+\t\tif rpc_method.begins_with("mise/") and rpc_method != "mise/jump_to":
+\t\t\t_handle_live_command({ "method": rpc_method, "params": rpc_dict.get("params", {}) })
+
+\tvar state_val: Variant = target.get("state")
+\tvar keep_paused := typeof(state_val) == TYPE_DICTIONARY and bool((state_val as Dictionary).get("paused", false))
+\tif not keep_paused and get_tree().paused:
+\t\tget_tree().paused = false
+
+\tDisplayServer.window_move_to_foreground()
+\tvar toast_title := "Verify Jump"
+\tif target.has("review_index") and target.has("review_total"):
+\t\ttoast_title = "Review %s/%s" % [str(target["review_index"]), str(target["review_total"])]
+\tvar toast_sub := str(target.get("label", cp_id if not cp_id.is_empty() else _get_scene_label()))
+\t_show_toast(toast_title, toast_sub)
+\t_jumping = false
+\tif not _heartbeat_in_flight:
+\t\t_send_heartbeat()
 
 func _apply_live_transform(payload: Dictionary) -> void:
 \tvar entity_id := str(payload.get("entityId", ""))
@@ -502,6 +723,25 @@ func _save_capture_to_disk(scene_label: String, png_bytes: PackedByteArray, meta
 \t\tmf.close()
 \treturn file_name
 
+func _collect_checkpoints_payload() -> Array:
+\tvar out: Array = []
+\tfor cp_id in _checkpoint_order:
+\t\tif not _checkpoints.has(cp_id):
+\t\t\tcontinue
+\t\tvar cp: Dictionary = _checkpoints[cp_id] as Dictionary
+\t\tvar entry := {
+\t\t\t"id": str(cp.get("id", cp_id)),
+\t\t\t"label": str(cp.get("label", cp_id)),
+\t\t}
+\t\tvar sc := str(cp.get("scene", ""))
+\t\tif not sc.is_empty():
+\t\t\tentry["scene"] = sc
+\t\tvar desc := str(cp.get("description", ""))
+\t\tif not desc.is_empty():
+\t\t\tentry["description"] = desc
+\t\tout.append(entry)
+\treturn out
+
 func _send_heartbeat() -> void:
 \t_heartbeat_in_flight = true
 \tvar scene_label := _get_scene_label()
@@ -512,9 +752,12 @@ func _send_heartbeat() -> void:
 \t\t"paused": get_tree().paused,
 \t\t"show_gizmos": show_gizmos,
 \t\t"god_mode": god_mode,
-\t\t"capabilities": ["snap_capture", "pause", "debug_overlays", "god_mode", "reload_data"],
+\t\t"capabilities": ["snap_capture", "pause", "debug_overlays", "god_mode", "reload_data", "jump_to", "teleport_player", "teleport_camera"],
+\t\t"checkpoints": _collect_checkpoints_payload(),
 \t\t"camera": _collect_camera_meta(),
 \t}
+\tif _consumed_boot_jump:
+\t\tpayload["consumed_boot_jump"] = true
 \tvar player_meta := _collect_player_meta()
 \tif not player_meta.is_empty():
 \t\tpayload["player"] = player_meta
@@ -877,6 +1120,11 @@ func _ready() -> void:
 \tif has_node("/root/MiseBridge"):
 \t\tvar bridge := get_node("/root/MiseBridge")
 \t\tbridge.data_reload_requested.connect(_on_data_reload)
+\t\tbridge.register_checkpoint("spawn", "Spawn Point", _cp_spawn, "main", "Reset hero to starting position")
+
+func _cp_spawn(_target: Dictionary) -> void:
+\tif hero != null:
+\t\thero.position = Vector3(0, 0.7, 0)
 
 func _load_tuning() -> void:
 \tvar path := "res://data/tuning.json"

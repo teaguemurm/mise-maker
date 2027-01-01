@@ -36,7 +36,11 @@ export const LiveControlsMenu: React.FC<LiveControlsMenuProps> = ({
     hasCap('refill_vitals') ||
     hasCap('respawn_enemies');
   const hasFooterControls = hasCap('follow_player') || hasCap('reload_data');
-  const hasAnyControl = hasGridControls || hasFooterControls;
+  const hasJumpCap = hasCap('jump_to');
+  const checkpoints = Array.isArray(bevyApi.snapshot?.checkpoints)
+    ? bevyApi.snapshot!.checkpoints!
+    : [];
+  const hasAnyControl = hasGridControls || hasFooterControls || hasJumpCap;
 
   useEffect(() => {
     if (!hasAnyControl && open) setOpen(false);
@@ -302,6 +306,102 @@ export const LiveControlsMenu: React.FC<LiveControlsMenuProps> = ({
                 >
                   ↻ Reload Data
                 </button>
+              )}
+            </div>
+          )}
+
+          {hasJumpCap && (
+            <div
+              data-testid="live-ctrl-jump-section"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                borderTop: hasGridControls || hasFooterControls ? '1px solid var(--border-subtle)' : undefined,
+                paddingTop: hasGridControls || hasFooterControls ? 8 : 0,
+              }}
+            >
+              <button
+                type="button"
+                data-testid="live-ctrl-next-review"
+                onClick={() => {
+                  void bevyApi
+                    .verifyJumpNext({ autoStart: false })
+                    .then((res) => {
+                      if (!res.ok) {
+                        showFlash(
+                          res.reason === 'no_jumpable_items'
+                            ? 'No jumpable review items'
+                            : res.error || 'Jump failed',
+                          true
+                        );
+                        return;
+                      }
+                      showFlash(
+                        res.item?.title ? `Jumped: ${res.item.title}` : 'Jumped to next review'
+                      );
+                    })
+                    .catch((err) => {
+                      showFlash(err instanceof Error ? err.message : 'Jump failed', true);
+                    });
+                }}
+                style={{ width: '100%', justifyContent: 'center', fontSize: 11.5 }}
+              >
+                ⤳ Jump to Next Review Point
+              </button>
+              {checkpoints.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <span
+                    style={{
+                      fontSize: 10,
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.06em',
+                      color: 'var(--text-tertiary)',
+                      fontWeight: 600,
+                    }}
+                  >
+                    Checkpoints
+                  </span>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 3, maxHeight: 168, overflowY: 'auto' }}>
+                    {checkpoints.map((cp) => (
+                      <button
+                        key={cp.id}
+                        type="button"
+                        className="ghost"
+                        data-testid={`live-ctrl-checkpoint-${cp.id}`}
+                        onClick={() =>
+                          void runCmd(`Jumped: ${cp.label}`, async () => {
+                            const res = await bevyApi.verifyJump({
+                              checkpoint: cp.id,
+                              ...(cp.scene ? { scene: cp.scene } : {}),
+                              label: cp.label,
+                            });
+                            return res.ok
+                              ? { connected: true }
+                              : { connected: true, error: res.error || 'Checkpoint failed' };
+                          })
+                        }
+                        title={cp.description || cp.id}
+                        style={{
+                          width: '100%',
+                          justifyContent: 'space-between',
+                          fontSize: 11.5,
+                          padding: '4px 7px',
+                          border: '1px solid var(--border-subtle)',
+                        }}
+                      >
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {cp.label}
+                        </span>
+                        {cp.scene && (
+                          <span className="mono" style={{ fontSize: 10, color: 'var(--text-tertiary)', flexShrink: 0 }}>
+                            {cp.scene}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               )}
             </div>
           )}

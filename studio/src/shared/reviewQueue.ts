@@ -11,7 +11,9 @@ import type {
   ReviewReply,
   ReviewStatus,
   SimpleReviewEntry,
+  VerifyTarget,
 } from './types.ts';
+import { sanitizeVerifyTarget } from './verifyTarget.ts';
 
 export type InboxBucket = 're-verify' | 'agent';
 
@@ -181,11 +183,13 @@ function asAgentFix(raw: unknown): AgentFixMetadata | undefined {
   const obj = raw as Record<string, unknown>;
   if (typeof obj.summary !== 'string' || !obj.summary.trim()) return undefined;
   const commit = asCommitRef(obj.commit);
+  const verifyTarget = sanitizeVerifyTarget(obj.verify_target);
   return {
     summary: obj.summary,
     ...(typeof obj.verify_hint === 'string' && obj.verify_hint.trim()
       ? { verify_hint: obj.verify_hint.trim() }
       : {}),
+    ...(verifyTarget ? { verify_target: verifyTarget } : {}),
     ...(typeof obj.verification_capture === 'string' && obj.verification_capture.trim()
       ? { verification_capture: obj.verification_capture.trim() }
       : {}),
@@ -517,6 +521,7 @@ export interface ResolvedReviewItem {
   resolvedAt: string;
   agentSummary?: string;
   verifyHint?: string;
+  verifyTarget?: VerifyTarget;
   verificationCapture?: string;
   issueThumbRel?: string;
   archivedCapture?: boolean;
@@ -582,6 +587,7 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
       resolvedAt: gnote.approved_at || gnote.updated_at || gnote.created_at || '',
       agentSummary: fix?.summary,
       verifyHint: fix?.verify_hint,
+      ...(fix?.verify_target ? { verifyTarget: fix.verify_target } : {}),
       verificationCapture: fix?.verification_capture,
       previousAgentFixes: gnote.previous_agent_fixes,
       ...(gnote.replies?.length ? { replies: gnote.replies } : {}),
@@ -613,6 +619,7 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
         resolvedAt: ann.updated_at || fix?.addressed_at || rev.updated_at || '',
         agentSummary: fix?.summary,
         verifyHint: fix?.verify_hint,
+        ...(fix?.verify_target ? { verifyTarget: fix.verify_target } : {}),
         verificationCapture: fix?.verification_capture,
         issueThumbRel: ann.crop_image || rel,
         archivedCapture,
@@ -648,6 +655,7 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
         resolvedAt: rev.updated_at || wholeFix?.addressed_at || '',
         agentSummary: wholeFix?.summary,
         verifyHint: wholeFix?.verify_hint,
+        ...(wholeFix?.verify_target ? { verifyTarget: wholeFix.verify_target } : {}),
         verificationCapture: wholeFix?.verification_capture,
         issueThumbRel: rel,
         archivedCapture,
@@ -679,6 +687,7 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
       resolvedAt: pin.updated_at || fix?.addressed_at || '',
       agentSummary: fix?.summary,
       verifyHint: fix?.verify_hint,
+      ...(fix?.verify_target ? { verifyTarget: fix.verify_target } : {}),
       verificationCapture: fix?.verification_capture,
       previousAgentFixes: pin.previous_agent_fixes,
       ...(pin.replies?.length ? { replies: pin.replies } : {}),
@@ -723,6 +732,7 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
       resolvedAt: updatedAt,
       agentSummary: fix?.summary,
       verifyHint: fix?.verify_hint,
+      ...(fix?.verify_target ? { verifyTarget: fix.verify_target } : {}),
       verificationCapture: fix?.verification_capture,
       previousAgentFixes: prevFixes.length > 0 ? prevFixes : undefined,
       ...(replies.length > 0 ? { replies } : {}),
@@ -758,6 +768,7 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
         resolvedAt: entry.updated_at || fix?.addressed_at || '',
         agentSummary: fix?.summary,
         verifyHint: fix?.verify_hint,
+        ...(fix?.verify_target ? { verifyTarget: fix.verify_target } : {}),
         verificationCapture: fix?.verification_capture,
         previousAgentFixes: entry.previous_agent_fixes,
         ...(entry.replies?.length ? { replies: entry.replies } : {}),
@@ -793,6 +804,7 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
         resolvedAt: entry.updated_at || fix?.addressed_at || '',
         agentSummary: fix?.summary,
         verifyHint: fix?.verify_hint,
+        ...(fix?.verify_target ? { verifyTarget: fix.verify_target } : {}),
         verificationCapture: fix?.verification_capture,
         previousAgentFixes: entry.previous_agent_fixes,
         ...(entry.replies?.length ? { replies: entry.replies } : {}),

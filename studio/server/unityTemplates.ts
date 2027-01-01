@@ -74,12 +74,44 @@ namespace MiseMaker
         private float _logFlushTimer;
 #endif
 
+        private static readonly Dictionary<string, (string label, string scene, Action<string> handler)> Checkpoints
+            = new Dictionary<string, (string label, string scene, Action<string> handler)>();
+        private static readonly List<string> CheckpointOrder = new List<string>();
+        public static event Action<string> OnVerifyJump;
+        private bool _consumedBootJump;
+
+        public static void RegisterCheckpoint(string id, string label, Action<string> handler, string scene = "")
+        {
+            if (string.IsNullOrWhiteSpace(id)) return;
+            string cleanId = id.Trim();
+            if (!Checkpoints.ContainsKey(cleanId)) CheckpointOrder.Add(cleanId);
+            Checkpoints[cleanId] = (string.IsNullOrWhiteSpace(label) ? cleanId : label.Trim(), (scene ?? string.Empty).Trim(), handler);
+        }
+
+        public static void UnregisterCheckpoint(string id)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return;
+            string cleanId = id.Trim();
+            Checkpoints.Remove(cleanId);
+            CheckpointOrder.Remove(cleanId);
+        }
+
         private void Awake()
         {
             DontDestroyOnLoad(gameObject);
 #if !UNITY_EDITOR
             Application.logMessageReceivedThreaded += HandleUnityLog;
 #endif
+        }
+
+        private void Start()
+        {
+            string envJump = Environment.GetEnvironmentVariable("MISE_VERIFY_TARGET");
+            if (!string.IsNullOrWhiteSpace(envJump))
+            {
+                _consumedBootJump = true;
+                ExecuteVerifyJumpJson(envJump.Trim());
+            }
         }
 
         private void OnDestroy()
@@ -232,12 +264,27 @@ namespace MiseMaker
             float fov = cam != null ? cam.fieldOfView : 60f;
             Vector3 pp = playerTransform != null ? playerTransform.position : Vector3.zero;
 
+            var cpBuilder = new StringBuilder();
+            cpBuilder.Append('[');
+            for (int i = 0; i < CheckpointOrder.Count; i++)
+            {
+                string cid = CheckpointOrder[i];
+                if (!Checkpoints.TryGetValue(cid, out var info)) continue;
+                if (cpBuilder.Length > 1) cpBuilder.Append(',');
+                cpBuilder.Append($"{{\\"id\\":\\"{Escape(cid)}\\",\\"label\\":\\"{Escape(info.label)}\\"");
+                if (!string.IsNullOrEmpty(info.scene)) cpBuilder.Append($",\\"scene\\":\\"{Escape(info.scene)}\\"");
+                cpBuilder.Append('}');
+            }
+            cpBuilder.Append(']');
+
             string json = "{"
                 + $"\\"project\\":\\"{Escape(projectSlug)}\\","
                 + $"\\"engine\\":\\"Unity {Escape(Application.unityVersion)}\\","
                 + $"\\"level_id\\":\\"{Escape(sceneName)}\\","
                 + $"\\"paused\\":{(Time.timeScale == 0f ? "true" : "false")},"
-                + "\\"capabilities\\":[\\"snap_capture\\"],"
+                + "\\"capabilities\\":[\\"snap_capture\\",\\"jump_to\\",\\"teleport_player\\",\\"teleport_camera\\"],"
+                + $"\\"checkpoints\\":{cpBuilder},"
+                + (_consumedBootJump ? "\\"consumed_boot_jump\\":true," : string.Empty)
                 + $"\\"camera\\":{{\\"position\\":[{Fmt(cp.x)},{Fmt(cp.y)},{Fmt(cp.z)}],\\"rotation\\":[{Fmt(cr.x, "F1")},{Fmt(cr.y, "F1")},{Fmt(cr.z, "F1")}],\\"fov\\":{Fmt(fov, "F1")}}},"
                 + $"\\"player\\":{{\\"x\\":{Fmt(pp.x)},\\"y\\":{Fmt(pp.z)},\\"elevation\\":{Fmt(pp.y)}}}"
                 + "}";
@@ -279,12 +326,117 @@ namespace MiseMaker
                             _hasPendingSnap = true;
                         }
                     }
+                    if (cmdSlice.Contains("mise/jump_to"))
+                    {
+                        ExecuteVerifyJumpJson(cmdSlice);
+                    }
+                    else if (cmdSlice.Contains("mise/teleport_player"))
+                    {
+                        TryApplyTeleportPlayerFromJson(cmdSlice);
+                    }
+                    else if (cmdSlice.Contains("mise/teleport_camera"))
+                    {
+                        TryApplyTeleportCameraFromJson(cmdSlice);
+                    }
                 }
             }
             finally
             {
                 _heartbeatInFlight = false;
             }
+        }
+
+        private static string ExtractJsonString(string json, string key)
+        {
+            string token = $"\\"{key}\\":\\"";
+            int idx = json.IndexOf(token, StringComparison.Ordinal);
+            if (idx < 0) return string.Empty;
+            int start = idx + token.Length;
+            int end = json.IndexOf('"', start);
+            return end > start ? json.Substring(start, end - start) : string.Empty;
+        }
+
+        private static float[] ExtractJsonFloatArray(string json, string key)
+        {
+            string token = $"\\"{key}\\":[";
+            int idx = json.IndexOf(token, StringComparison.Ordinal);
+            if (idx < 0) return null;
+            int start = idx + token.Length;
+            int end = json.IndexOf(']', start);
+            if (end <= start) return null;
+            string[] parts = json.Substring(start, end - start).Split(',');
+            var vals = new List<float>(parts.Length);
+            foreach (string p in parts)
+            {
+                if (float.TryParse(p.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float f))
+                    vals.Add(f);
+            }
+            return vals.Count >= 2 ? vals.ToArray() : null;
+        }
+
+        private void TryApplyTeleportPlayerFromJson(string json)
+        {
+            if (playerTransform == null) return;
+            float[] pos = ExtractJsonFloatArray(json, "position");
+            if (pos != null)
+            {
+                playerTransform.position = pos.Length >= 3
+                    ? new Vector3(pos[0], pos[1], pos[2])
+                    : new Vector3(pos[0], playerTransform.position.y, pos[1]);
+            }
+        }
+
+        private void TryApplyTeleportCameraFromJson(string json)
+        {
+            var cam = Camera.main;
+            if (cam == null) return;
+            float[] pos = ExtractJsonFloatArray(json, "position");
+            if (pos != null && pos.Length >= 3)
+            {
+                cam.transform.position = new Vector3(pos[0], pos[1], pos[2]);
+            }
+            float[] rot = ExtractJsonFloatArray(json, "rotation");
+            if (rot != null && rot.Length >= 3)
+            {
+                cam.transform.eulerAngles = new Vector3(rot[0], rot[1], rot[2]);
+            }
+        }
+
+        private void ExecuteVerifyJumpJson(string json)
+        {
+            string sceneName = ExtractJsonString(json, "scene");
+            if (!string.IsNullOrEmpty(sceneName) && sceneName != GetSafeSceneName())
+            {
+                StartCoroutine(LoadSceneAndApplyJump(sceneName, json));
+                return;
+            }
+            ApplyVerifyJumpInCurrentScene(json);
+        }
+
+        private IEnumerator LoadSceneAndApplyJump(string sceneName, string json)
+        {
+            var op = SceneManager.LoadSceneAsync(sceneName);
+            if (op != null)
+            {
+                while (!op.isDone) yield return null;
+            }
+            yield return null;
+            ApplyVerifyJumpInCurrentScene(json);
+        }
+
+        private void ApplyVerifyJumpInCurrentScene(string json)
+        {
+            string cpId = ExtractJsonString(json, "checkpoint");
+            if (!string.IsNullOrEmpty(cpId) && Checkpoints.TryGetValue(cpId, out var cpInfo))
+            {
+                cpInfo.handler?.Invoke(json);
+            }
+            TryApplyTeleportPlayerFromJson(json);
+            TryApplyTeleportCameraFromJson(json);
+            Time.timeScale = 1f;
+            OnVerifyJump?.Invoke(json);
+            string label = ExtractJsonString(json, "label");
+            ShowCaptureToast("Verify Jump", !string.IsNullOrEmpty(label) ? label : (!string.IsNullOrEmpty(cpId) ? cpId : GetSafeSceneName()));
         }
 
         private bool _hasPendingSnap;

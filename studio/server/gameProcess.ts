@@ -294,7 +294,7 @@ export class GameProcessManager {
     return this.getStatus();
   }
 
-  public start(): GameProcessStatus {
+  public start(opts?: { extraEnv?: Record<string, string> }): GameProcessStatus {
     if (this.child && this.child.exitCode === null && !this.child.killed) {
       return this.getStatus();
     }
@@ -379,6 +379,10 @@ export class GameProcessManager {
       MISE_MAKER_API_PORT: String(apiPort),
       MISE_MAKER_API_URL: `http://127.0.0.1:${apiPort}`,
     };
+    const mainChildEnv: NodeJS.ProcessEnv = {
+      ...childEnv,
+      ...(opts?.extraEnv || {}),
+    };
 
     // First-launch Godot asset import: fresh clones omit .godot/imported/
     const isGodotBin = binName === 'godot' || binName === 'godot4';
@@ -399,7 +403,7 @@ export class GameProcessManager {
         cwd: this.ctx.gameDir,
         detached: !isWin,
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: childEnv,
+        env: mainChildEnv,
       });
       this.child = child;
       this.attachChildHandlers(child, cmd);
@@ -523,8 +527,11 @@ export class GameProcessManager {
     });
   }
 
-  public async startAndWait(timeoutMs = 1500): Promise<GameProcessStatus> {
-    this.start();
+  public async startAndWait(
+    timeoutMs = 1500,
+    opts?: { extraEnv?: Record<string, string> }
+  ): Promise<GameProcessStatus> {
+    this.start(opts);
     if (this.url || this.state === 'running' || this.state === 'exited' || this.state === 'stopped') {
       return this.getStatus();
     }

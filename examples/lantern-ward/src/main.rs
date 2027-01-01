@@ -1613,7 +1613,7 @@ fn process_live_commands(
     mut bridge: ResMut<MiseBridgeState>,
     mut state: ResMut<SanctuaryState>,
     mut guard_q: Query<(&mut Transform, &mut GuardPatrol), Without<PlayerTag>>,
-    player_q: Query<&Transform, With<PlayerTag>>,
+    mut player_q: Query<&mut Transform, With<PlayerTag>>,
     mut gizmos: Gizmos,
 ) {
     let cmds = bridge.drain_commands();
@@ -1670,6 +1670,51 @@ fn process_live_commands(
                     state.banner_message = "Reloaded sanctuary.json".into();
                     state.banner_timer = 2.0;
                 }
+            }
+            "mise/teleport_player" => {
+                if let Ok(mut ptf) = player_q.get_single_mut() {
+                    let pos = cmd.params.get("position").and_then(|v| v.as_array());
+                    let x = pos.and_then(|a| a.first()).and_then(|v| v.as_f64()).or_else(|| cmd.params.get("x").and_then(|v| v.as_f64()));
+                    let y = pos.and_then(|a| a.get(1)).and_then(|v| v.as_f64()).or_else(|| cmd.params.get("y").and_then(|v| v.as_f64()));
+                    if let (Some(nx), Some(ny)) = (x, y) {
+                        ptf.translation.x = nx as f32 - 384.0;
+                        ptf.translation.y = 240.0 - ny as f32;
+                        state.banner_message = format!("Teleported ({:.0}, {:.0})", nx, ny);
+                        state.banner_timer = 2.0;
+                    }
+                }
+            }
+            "mise/jump_to" => {
+                let cp = cmd.params.get("checkpoint").and_then(|v| v.as_str()).unwrap_or("");
+                if let Ok(mut ptf) = player_q.get_single_mut() {
+                    match cp {
+                        "sanctuary_entry" => {
+                            ptf.translation.x = -260.0;
+                            ptf.translation.y = 0.0;
+                            state.detection_meter = 0.0;
+                        }
+                        "guard_corridor" => {
+                            ptf.translation.x = 0.0;
+                            ptf.translation.y = 20.0;
+                        }
+                        "high_alert" => {
+                            state.detection_meter = 0.85;
+                            state.alert_flash_timer = 1.0;
+                        }
+                        _ => {}
+                    }
+                    if let Some(pos) = cmd.params.get("position").and_then(|v| v.as_array()) {
+                        if let (Some(nx), Some(ny)) = (pos.first().and_then(|v| v.as_f64()), pos.get(1).and_then(|v| v.as_f64())) {
+                            ptf.translation.x = nx as f32 - 384.0;
+                            ptf.translation.y = 240.0 - ny as f32;
+                        }
+                    }
+                }
+                bridge.paused = false;
+                let label = cmd.params.get("label").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).unwrap_or(if cp.is_empty() { "Verify target" } else { cp });
+                state.banner_message = format!("Verify Jump: {label}");
+                state.banner_timer = 2.4;
+                bridge.push_live_state(player_pos);
             }
             _ => {}
         }

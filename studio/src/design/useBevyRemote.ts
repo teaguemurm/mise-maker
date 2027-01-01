@@ -4,7 +4,33 @@ import type {
   MiseDebugState,
   LiveSceneTransformPayload,
   PlaytestTelemetryData,
+  VerifyTarget,
 } from '../shared/types.ts';
+
+export interface VerifyJumpResponse {
+  ok: boolean;
+  supported?: boolean;
+  mode?: 'live' | 'launched' | 'offline';
+  method?: string;
+  reason?: string;
+  error?: string;
+  launchUrl?: string;
+  missingCapability?: string;
+  reviewUid?: string;
+}
+
+export interface VerifyJumpNextResponse extends VerifyJumpResponse {
+  item?: {
+    uid: string;
+    section: string;
+    key: string;
+    title: string;
+    verifyHint?: string;
+  };
+  origin?: 'agent' | 'capture' | 'pin';
+  index?: number;
+  total?: number;
+}
 
 export interface BevyRemoteApi {
   connected: boolean;
@@ -25,6 +51,8 @@ export interface BevyRemoteApi {
     fov?: number;
   }) => Promise<boolean>;
   teleportPlayer: (x: number, y: number) => Promise<boolean>;
+  verifyJump: (target: VerifyTarget, opts?: { autoStart?: boolean; reviewUid?: string }) => Promise<VerifyJumpResponse>;
+  verifyJumpNext: (opts?: { currentUid?: string; autoStart?: boolean }) => Promise<VerifyJumpNextResponse>;
   setDebug: (patch: Partial<MiseDebugState>) => Promise<boolean>;
   stepFrame: (frames?: number) => Promise<boolean>;
   refillVitals: () => Promise<boolean>;
@@ -220,6 +248,62 @@ export function useBevyRemote(pollIntervalMs = 1500): BevyRemoteApi {
     [callRpc, pollNow]
   );
 
+  const verifyJump = useCallback(
+    async (
+      target: VerifyTarget,
+      opts?: { autoStart?: boolean; reviewUid?: string }
+    ): Promise<VerifyJumpResponse> => {
+      try {
+        const resp = await fetch('/api/game/verify-jump', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            target,
+            autoStart: opts?.autoStart === true,
+            ...(opts?.reviewUid ? { reviewUid: opts.reviewUid } : {}),
+          }),
+        });
+        const data = (await resp.json()) as VerifyJumpResponse;
+        if (!resp.ok) {
+          return { ok: false, error: data.error || `HTTP ${resp.status}` };
+        }
+        if (data.ok) {
+          void pollNow();
+        }
+        return data;
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    },
+    [pollNow]
+  );
+
+  const verifyJumpNext = useCallback(
+    async (opts?: { currentUid?: string; autoStart?: boolean }): Promise<VerifyJumpNextResponse> => {
+      try {
+        const resp = await fetch('/api/game/verify-jump-next', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...(opts?.currentUid ? { currentUid: opts.currentUid } : {}),
+            autoStart: opts?.autoStart === true,
+          }),
+        });
+        const data = (await resp.json()) as VerifyJumpNextResponse;
+        if (!resp.ok) {
+          return { ok: false, error: data.error || `HTTP ${resp.status}` };
+        }
+        if (data.ok) {
+          void pollNow();
+        }
+        return data;
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    },
+    [pollNow]
+  );
+
   const setDebug = useCallback(
     async (patch: Partial<MiseDebugState>) => {
       const res = await callRpc('mise/set_debug', patch);
@@ -312,6 +396,8 @@ export function useBevyRemote(pollIntervalMs = 1500): BevyRemoteApi {
       teleportCamera,
       teleportCameraPose,
       teleportPlayer,
+      verifyJump,
+      verifyJumpNext,
       setDebug,
       stepFrame,
       refillVitals,
@@ -333,6 +419,8 @@ export function useBevyRemote(pollIntervalMs = 1500): BevyRemoteApi {
       teleportCamera,
       teleportCameraPose,
       teleportPlayer,
+      verifyJump,
+      verifyJumpNext,
       setDebug,
       stepFrame,
       refillVitals,

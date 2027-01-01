@@ -62,3 +62,8 @@ Read `capture.silentHotkey` (default `Backslash`) and `capture.pauseHotkey` (def
 - **Single Source of Truth for Worlds:** Author static world layout and placed entities in declarative data files (`data/levels/*.json` or `.ron`) rather than hardcoding literal world coordinates (e.g., `to_world(x, y)`) in Rust startup systems—whether your game places terrain, structures, lights, characters, interactables, or triggers—so **World & Scene** matches the live Bevy world 1:1.
 - **Explicit Opt-Outs for Pure Decor / VFX:** Annotate purely cosmetic ambient overlays or transient runtime VFX with `// @mise-decor` or `// @mise-fx`.
 - **Discoverable Assets on Disk:** Ensure every `asset_server.load("...")` path and every asset reference in `data/` resolves to a real file under `assets/`—enforced automatically by Mise Maker's `verify` and `parity-audit` actions.
+
+## Direct Verification Jump (`mise/jump_to` & Checkpoints)
+- Advertise `"jump_to"` (and optional `"teleport_player"`) plus `checkpoints: [{ id, label, scene? }]` in `POST /api/game/live-state`.
+- Read `MISE_VERIFY_TARGET` on startup for **Play & Jump** boot warps and report `"consumed_boot_jump": true` once handled.
+- Handle `"mise/jump_to"` and `"mise/teleport_player"` inside `process_live_commands` (see `examples/lantern-ward/src/mise_bridge.rs` & `main.rs`).

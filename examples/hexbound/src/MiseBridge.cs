@@ -15,7 +15,9 @@ public sealed record MiseSceneEvent(
     bool? Paused = null,
     bool? ShowGizmos = null,
     bool? GodMode = null,
-    int? Frames = null);
+    int? Frames = null,
+    string? Checkpoint = null,
+    string? Label = null);
 
 public sealed class MiseBridge : IDisposable
 {
@@ -26,12 +28,37 @@ public sealed class MiseBridge : IDisposable
     private readonly List<double> _frameSamples = [];
     private double _lastPerfPushSec;
     private double _lastStatePushSec = -10.0;
+    private bool _consumedBootJump;
 
     public bool Connected { get; private set; }
 
     public MiseBridge(string apiBase = "http://127.0.0.1:4174")
     {
-        _apiBase = apiBase.TrimEnd('/');
+        var envUrl = Environment.GetEnvironmentVariable("MISE_MAKER_API_URL");
+        var envPort = Environment.GetEnvironmentVariable("MISE_MAKER_API_PORT");
+        if (!string.IsNullOrWhiteSpace(envUrl))
+            _apiBase = envUrl.Trim().TrimEnd('/');
+        else if (!string.IsNullOrWhiteSpace(envPort) && int.TryParse(envPort.Trim(), out var parsedPort) && parsedPort > 0)
+            _apiBase = $"http://127.0.0.1:{parsedPort}";
+        else
+            _apiBase = apiBase.TrimEnd('/');
+        var envJump = Environment.GetEnvironmentVariable("MISE_VERIFY_TARGET");
+        if (!string.IsNullOrWhiteSpace(envJump))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(envJump);
+                var root = doc.RootElement;
+                var cp = root.TryGetProperty("checkpoint", out var cpEl) ? cpEl.GetString() : null;
+                var label = root.TryGetProperty("label", out var lbEl) ? lbEl.GetString() : null;
+                _consumedBootJump = true;
+                _events.Enqueue(new MiseSceneEvent("live_command", null, null, null, null, "mise/jump_to", null, null, null, null, cp, label));
+            }
+            catch
+            {
+                // ignore malformed boot jump env
+            }
+        }
     }
 
     public void StartLiveSync()
@@ -69,6 +96,8 @@ public sealed class MiseBridge : IDisposable
                                 bool? showGizmos = null;
                                 bool? godMode = null;
                                 int? frames = null;
+                                string? checkpoint = null;
+                                string? label = null;
                                 if (root.TryGetProperty("params", out var p) && p.ValueKind == JsonValueKind.Object)
                                 {
                                     if (p.TryGetProperty("paused", out var pv) && (pv.ValueKind is JsonValueKind.True or JsonValueKind.False))
@@ -79,10 +108,14 @@ public sealed class MiseBridge : IDisposable
                                         godMode = gdv.GetBoolean();
                                     if (p.TryGetProperty("frames", out var fv) && fv.ValueKind == JsonValueKind.Number)
                                         frames = fv.GetInt32();
+                                    if (p.TryGetProperty("checkpoint", out var cpv) && cpv.ValueKind == JsonValueKind.String)
+                                        checkpoint = cpv.GetString();
+                                    if (p.TryGetProperty("label", out var lv) && lv.ValueKind == JsonValueKind.String)
+                                        label = lv.GetString();
                                 }
                                 if (!string.IsNullOrEmpty(method))
                                 {
-                                    _events.Enqueue(new MiseSceneEvent(type, null, null, null, null, method, paused, showGizmos, godMode, frames));
+                                    _events.Enqueue(new MiseSceneEvent(type, null, null, null, null, method, paused, showGizmos, godMode, frames, checkpoint, label));
                                 }
                             }
                         }
@@ -131,7 +164,14 @@ public sealed class MiseBridge : IDisposable
                 "refill_vitals",
                 "respawn_enemies",
                 "reload_data",
+                "jump_to",
             },
+            checkpoints = new[]
+            {
+                new { id = "opening_turn", label = "Opening Turn", scene },
+                new { id = "mid_skirmish", label = "Mid Skirmish", scene },
+            },
+            consumed_boot_jump = _consumedBootJump,
         };
 
         _ = Task.Run(async () =>

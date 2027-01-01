@@ -29,6 +29,7 @@ pub struct MiseBridgeState {
     pub toast_timer_sec: f32,
     pub toast_delay_frames: u8,
     pub heartbeat_timer: f32,
+    pub consumed_boot_jump: bool,
     pub command_queue: Arc<Mutex<VecDeque<MiseLiveCommand>>>,
     pub api_host: String,
     pub api_port: u16,
@@ -47,6 +48,7 @@ impl Default for MiseBridgeState {
             toast_timer_sec: 0.0,
             toast_delay_frames: 0,
             heartbeat_timer: 0.0,
+            consumed_boot_jump: false,
             command_queue: Arc::new(Mutex::new(VecDeque::new())),
             api_host: "127.0.0.1".into(),
             api_port: 4174,
@@ -80,8 +82,16 @@ impl MiseBridgeState {
                 "god_mode",
                 "refill_vitals",
                 "respawn_enemies",
-                "reload_data"
+                "reload_data",
+                "jump_to",
+                "teleport_player"
             ],
+            "checkpoints": [
+                { "id": "sanctuary_entry", "label": "Sanctuary Entry", "scene": "sanctuary" },
+                { "id": "guard_corridor", "label": "Guard Corridor", "scene": "sanctuary" },
+                { "id": "high_alert", "label": "High Alert Test", "scene": "sanctuary" }
+            ],
+            "consumed_boot_jump": self.consumed_boot_jump,
             "player": player_pos.map(|p| json!({
                 "x": (p.x + 384.0).round(),
                 "y": (240.0 - p.y).round(),
@@ -153,15 +163,44 @@ pub struct MiseBridgePlugin {
 
 impl Plugin for MiseBridgePlugin {
     fn build(&self, app: &mut App) {
-        let port: u16 = std::env::var("STUDIO_API_PORT")
+        let mut api_host = "127.0.0.1".to_string();
+        let mut api_port: u16 = std::env::var("MISE_MAKER_API_PORT")
+            .or_else(|_| std::env::var("STUDIO_API_PORT"))
             .ok()
             .and_then(|s| s.parse().ok())
             .unwrap_or(4174);
-        let state = MiseBridgeState {
+        if let Ok(env_url) = std::env::var("MISE_MAKER_API_URL") {
+            let trimmed = env_url.trim().trim_end_matches('/');
+            let without_scheme = trimmed
+                .strip_prefix("http://")
+                .or_else(|| trimmed.strip_prefix("https://"))
+                .unwrap_or(trimmed);
+            if let Some((h, p)) = without_scheme.split_once(':') {
+                if !h.is_empty() {
+                    api_host = h.to_string();
+                }
+                if let Ok(parsed) = p.split('/').next().unwrap_or("").parse::<u16>() {
+                    api_port = parsed;
+                }
+            }
+        }
+        let mut state = MiseBridgeState {
             capture_views_mode: self.capture_views_mode,
-            api_port: port,
+            api_host,
+            api_port,
             ..default()
         };
+        if let Ok(raw_jump) = std::env::var("MISE_VERIFY_TARGET") {
+            if let Ok(val) = serde_json::from_str::<Value>(&raw_jump) {
+                state.consumed_boot_jump = true;
+                if let Ok(mut q) = state.command_queue.lock() {
+                    q.push_back(MiseLiveCommand {
+                        method: "mise/jump_to".to_string(),
+                        params: val,
+                    });
+                }
+            }
+        }
         if !self.capture_views_mode {
             spawn_sse_live_listener(state.api_host.clone(), state.api_port, Arc::clone(&state.command_queue));
             state.push_live_state(None);

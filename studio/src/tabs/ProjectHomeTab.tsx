@@ -3,9 +3,11 @@ import {
   ReviewInlineReplyComposer,
   ReviewReplyThread,
 } from '../design/ReviewReplyComponents.tsx';
+import { VerifyJumpButton } from '../design/VerifyJumpButton.tsx';
 import { useProjectOverview } from '../design/useProjectOverview.ts';
 import { copyToClipboard } from '../shared/clipboard.ts';
 import type { InboxItem } from '../shared/reviewQueue.ts';
+import { resolveEffectiveVerifyTarget } from '../shared/verifyTarget.ts';
 import { buildStudioSyncPrompt } from '../shared/studioDriftPrompt.ts';
 import type {
   OverviewChangedFile,
@@ -75,6 +77,7 @@ function resolveInboxTargetKey(item: InboxItem): string | undefined {
 export const ProjectHomeTab: React.FC<StudioTabContext> = ({
   config,
   ledgerApi,
+  bevyApi,
   gameProcApi,
   customTabsApi,
   mcpStatusApi,
@@ -1050,6 +1053,27 @@ export const ProjectHomeTab: React.FC<StudioTabContext> = ({
                               {item.agentFix.verify_hint}
                             </p>
                           )}
+                          {(() => {
+                            const eff = resolveEffectiveVerifyTarget({
+                              agentFix: item.agentFix,
+                              pin: item.pin,
+                            });
+                            if (!eff) return null;
+                            return (
+                              <div style={{ marginTop: 2 }}>
+                                <VerifyJumpButton
+                                  target={eff.target}
+                                  origin={eff.origin}
+                                  reviewUid={item.uid}
+                                  bevyApi={bevyApi}
+                                  gameProcApi={gameProcApi}
+                                  engine={config.engine}
+                                  hasPlayCommand={Boolean(config.commands?.play?.length)}
+                                  compact
+                                />
+                              </div>
+                            );
+                          })()}
                           {(item.previousAgentFixes?.length || item.replies?.length) ? (
                             <div style={{ marginTop: 4, maxWidth: '66ch' }}>
                               <ReviewReplyThread

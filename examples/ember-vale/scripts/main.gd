@@ -49,6 +49,52 @@ func _ready() -> void:
 		bridge.register_live_entity("ember_shrine", shrine)
 		bridge.data_reload_requested.connect(_on_data_reload)
 		bridge.live_transform_received.connect(_on_live_transform)
+		bridge.verify_jump_requested.connect(_on_verify_jump)
+		bridge.register_checkpoint("courtyard_spawn", "Courtyard Entrance", _cp_courtyard_spawn, "main", "Hero at spawn with shrine unlit")
+		bridge.register_checkpoint("knight_patrol", "Ash Knight Patrol", _cp_knight_patrol, "main", "Hero facing the patrolling Ash Knight")
+		bridge.register_checkpoint("ember_shrine", "Ember Shrine Approach", _cp_ember_shrine, "main", "Hero one step away from igniting the shrine")
+		bridge.register_checkpoint("shrine_ignited", "Shrine Ignited State", _cp_shrine_ignited, "main", "Shrine already lit with updated HUD banner")
+
+func _cp_courtyard_spawn(_target: Dictionary) -> void:
+	_shrines_lit = 0
+	_hero_vel_y = 0.0
+	if hero != null:
+		hero.position = Vector3(-2.1, _hero_base_y, 1.4)
+	if status_label != null:
+		status_label.text = "Courtyard · WASD move · \\ capture · F8 next review · F10 pause+capture"
+
+func _cp_knight_patrol(_target: Dictionary) -> void:
+	_hero_vel_y = 0.0
+	if hero != null and knight != null:
+		hero.position = Vector3(_knight_anchor_x - 1.6, _hero_base_y, knight.position.z)
+		hero.flip_h = false
+
+func _cp_ember_shrine(_target: Dictionary) -> void:
+	_shrines_lit = 0
+	_hero_vel_y = 0.0
+	if hero != null and shrine != null:
+		hero.position = Vector3(shrine.position.x - 1.8, _hero_base_y, shrine.position.z + 0.4)
+		hero.flip_h = false
+	if status_label != null:
+		status_label.text = "Step east to ignite the Ember Shrine!"
+
+func _cp_shrine_ignited(_target: Dictionary) -> void:
+	_shrines_lit = 1
+	_hero_vel_y = 0.0
+	if hero != null and shrine != null:
+		hero.position = Vector3(shrine.position.x - 0.85, _hero_base_y, shrine.position.z + 0.5)
+	if status_label != null:
+		status_label.text = "Shrine ignited! · WASD move · \\ capture · F8 next review · F10 pause+capture"
+
+func _on_verify_jump(target: Dictionary) -> void:
+	_hero_vel_y = 0.0
+	var state_val: Variant = target.get("state")
+	if typeof(state_val) == TYPE_DICTIONARY:
+		var st := state_val as Dictionary
+		if st.has("shrines_lit"):
+			_shrines_lit = int(st["shrines_lit"])
+			if status_label != null and _shrines_lit > 0:
+				status_label.text = "Shrine ignited! · WASD move · \\ capture · F8 next review · F10 pause+capture"
 
 func _setup_audio() -> void:
 	_sfx_jump = _make_player("res://assets/audio/jump.ogg")

@@ -278,6 +278,21 @@ public sealed class HexboundGame : Game
                     ReloadData();
                     ShowToast($"Reset encounter: {_engine.Board.Name}");
                 }
+                else if (ev.Method == "mise/jump_to")
+                {
+                    if (ev.Checkpoint == "opening_turn")
+                    {
+                        ReloadData();
+                    }
+                    else if (ev.Checkpoint == "mid_skirmish")
+                    {
+                        ReloadData();
+                        foreach (var u in _engine.Units.Where(x => !x.IsAlly && x.Alive))
+                            u.Hp = Math.Max(1, u.MaxHp / 2);
+                    }
+                    _paused = false;
+                    ShowToast($"Verify Jump: {ev.Label ?? ev.Checkpoint ?? _engine.Board.Name}");
+                }
                 _bridge.PushLiveState(_paused, _showDebugOverlay, _godMode, gameTime.TotalGameTime.TotalSeconds, _engine.Board.Id, force: true);
             }
             else if (ev.Type == "transform" && !string.IsNullOrEmpty(ev.EntityId))

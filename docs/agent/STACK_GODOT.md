@@ -61,11 +61,30 @@ MiseBridge="*res://addons/mise_maker/mise_bridge.gd"
 
 ### Capabilities Provided (Dev/Debug Builds Only)
 - **`\` (silent) & `F10` (pause + snap):** Captures full viewport (including `CanvasLayer` 2D HUD) after `RenderingServer.frame_post_draw` + rich `.meta.json` (`engine`, `scene`, active `Camera3D`/`Camera2D`, `player` group node, nearby entities, `fps`) → `POST /api/captures/ingest` (with disk fallback to `docs/captures/` when offline).
-- **Live Heartbeat (`1.2s`):** Posts `{ project, engine: "godot", level_id, paused, show_gizmos, god_mode, capabilities: ["snap_capture", "pause", "debug_overlays", "god_mode", "reload_data"], camera, player }` to `POST /api/game/live-state`.
+- **`F8` (Next Review Point):** Calls `POST /api/game/verify-jump-next` to step through jumpable `Ready to verify` items directly from inside Godot without alt-tabbing.
+- **Live Heartbeat (`1.2s`):** Posts `{ project, engine: "godot", level_id, paused, show_gizmos, god_mode, capabilities: ["snap_capture", "pause", "debug_overlays", "god_mode", "reload_data", "jump_to", "teleport_player", "teleport_camera"], checkpoints, camera, player }` to `POST /api/game/live-state`.
 - **Non-Blocking SSE Sync:** Connects to `GET /api/scene/events` via `HTTPClient` for real-time `transform`, `data_saved`, and `live_command` updates with automatic reconnect backoff.
 - **Live Entity Binding:** Call `MiseBridge.register_live_entity("entity_id", node)` (or set metadata `node.set_meta("mise_entity_id", "entity_id")`) so dragging objects in **World & Scene** moves nodes in Godot live.
 - **Data Reload Signal:** Connect `MiseBridge.data_reload_requested` to reload `data/*.json` whenever you press Save in **Tuning**.
 - **Performance & Logs:** Streams frame-time batches to `POST /api/perf/ingest` (`1.0s`) and exposes `MiseBridge.log_warn(...)` / `MiseBridge.log_error(...)` → `POST /api/game/logs/ingest` (`stream: "godot"`).
+
+---
+
+## 3.5. Direct Verification Jump & Checkpoints
+
+`mise_bridge.gd` supports one-click **Jump in Game**, **Play & Jump**, **Jump to next review point**, and **Live Controls → Checkpoints** out of the box:
+
+- **1-Line Checkpoint Registration:** Register dev scenarios from any scene's `_ready()` so both the human and coding agent can warp straight there (exposed automatically in `mise_status.liveBridge.checkpoints` and `LiveControlsMenu`):
+  ```gdscript
+  MiseBridge.register_checkpoint("shrine_ignited", "Shrine Ignited State", _cp_shrine_ignited, "main", "Shrine already lit with banner updated")
+  ```
+- **Automatic `.tscn` Scene Switching + 2D/3D Warp:** When `mise/jump_to` arrives with `{ scene?, checkpoint?, position?, camera?, state?, rpc? }`:
+  1. Resolves `scene` (`res://...tscn`, relative path, or bare basename under `res://scenes/`), switches via `get_tree().change_scene_to_file(...)`, and awaits two frames so the new scene's `_ready()` finishes.
+  2. Runs the registered checkpoint callback (if `checkpoint` matches) and emits `checkpoint_requested`.
+  3. Teleports the `player` group / `Hero` / `Player` node (zeroing `CharacterBody3D`/`CharacterBody2D` velocity) and applies `Camera3D`/`Camera2D` pose if provided.
+  4. Emits `MiseBridge.verify_jump_requested(target)` for arbitrary `target["state"]` patches, focuses the window (`DisplayServer.window_move_to_foreground()`), and displays a brief toast.
+- **Boot-Time Jump (`MISE_VERIFY_TARGET`):** When launching via **Play & Jump**, Mise Maker passes `MISE_VERIFY_TARGET=<json>` in the process environment. `mise_bridge.gd` runs the jump deferred on `_ready()` and sets `consumed_boot_jump: true` on heartbeats so the sidecar clears its fallback queue.
+- **Upgrading Older Bridges:** Existing Godot projects without `jump_to` show a quiet **Update MiseBridge** shortcut on `verify_target` items (calls `POST /api/godot/scaffold-bridge` with `{ overwrite: true }`).
 
 ---
 

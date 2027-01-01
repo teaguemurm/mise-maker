@@ -103,9 +103,36 @@ export interface FeedbackCommitRef {
   at?: string;
 }
 
+export interface VerifyTarget {
+  /** Scene/level/map/.tscn path or basename (e.g. "res://scenes/boss.tscn", "main", "stage_01") */
+  scene?: string;
+  /** Named dev checkpoint or scenario ID registered by the game */
+  checkpoint?: string;
+  /** Short human-readable label for UI pills (e.g. "Boss Phase 2") */
+  label?: string;
+  /** Target player/world position: [x, y] (2D) or [x, y, z] (3D) */
+  position?: [number, number] | [number, number, number];
+  /** Optional camera pose override */
+  camera?: CaptureCameraMeta;
+  /** Optional game-specific state patch (e.g. { quest_step: "act2", shrines_lit: 1 }) */
+  state?: Record<string, unknown>;
+  /** Optional URL query params for web stacks */
+  url_params?: Record<string, string>;
+  /** Optional escape-hatch live RPC (method must start with "mise/") */
+  rpc?: { method: string; params?: Record<string, unknown> };
+}
+
+export interface LiveCheckpointDescriptor {
+  id: string;
+  label: string;
+  scene?: string;
+  description?: string;
+}
+
 export interface AgentFixMetadata {
   summary: string;
   verify_hint?: string;
+  verify_target?: VerifyTarget;
   verification_capture?: string;
   addressed_at: string;
   commit?: FeedbackCommitRef;
@@ -681,7 +708,10 @@ export type LiveControlCapability =
   | 'refill_vitals'
   | 'respawn_enemies'
   | 'reload_data'
-  | 'follow_player';
+  | 'follow_player'
+  | 'jump_to'
+  | 'teleport_player'
+  | 'teleport_camera';
 
 export interface MiseDebugState {
   god_mode: boolean;
@@ -694,6 +724,7 @@ export interface BevySnapshot {
   engine?: string;
   transport?: 'brp' | 'sse';
   capabilities?: LiveControlCapability[];
+  checkpoints?: LiveCheckpointDescriptor[];
   camera: {
     x: number;
     y: number;

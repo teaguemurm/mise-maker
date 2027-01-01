@@ -238,3 +238,9 @@ Forwarded errors appear in the Studio Console drawer (`stream: "browser"`), incr
 - **Single Source of Truth for Worlds & Tuning:** Author static stage layout, tile layers, placed entities, sprite sheet definitions, and gameplay parameters in declarative files under `data/` (for example, JSON/Tiled maps, animation manifests, or physics/system configs) rather than hardcoding world placements in Phaser scenes, so **World & Scene** and other Studio tabs stay 1:1 with the running game.
 - **Discoverable Assets on Disk:** Store all playable sprites, textures, and audio as real files under `assets/` (loaded via `this.load.*`) rather than hiding them solely inside inline oscillators or procedural-only code.
 - Mise Maker's `verify` and `parity-audit` actions enforce asset and scene parity automatically.
+
+
+## Direct Verification Jump (`mise/jump_to` & Checkpoints)
+- Advertise `"jump_to"` (and optional `"teleport_player"`) plus `checkpoints: [{ id, label, scene? }]` in `POST /api/game/live-state`.
+- Decode `?mise_jump=<base64url>` on boot for **Play & Jump** web launches and report `consumed_boot_jump: true` in heartbeats.
+- Handle `"mise/jump_to"` and `"mise/teleport_player"` inside `onLiveCommand` (see `examples/cinder-hop/src/miseBridge.ts` & `main.ts`).

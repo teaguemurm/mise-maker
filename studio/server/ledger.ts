@@ -31,7 +31,9 @@ import type {
   ReviewStatus,
   SimpleReviewEntry,
   SystemCapabilities,
+  VerifyTarget,
 } from '../src/shared/types.ts';
+import { validateVerifyTargetInput } from '../src/shared/verifyTarget.ts';
 import {
   canonicalPath,
   readJsonOrQuarantine,
@@ -2562,6 +2564,7 @@ export interface MarkAddressedPayload {
   tabId?: string;
   annotationId?: string;
   verificationCapture?: string;
+  verifyTarget?: VerifyTarget;
   commit?: string;
   resolvedCommit?: FeedbackCommitRef;
   status?: string;
@@ -2694,9 +2697,14 @@ export function markLedgerItemAddressed(
     typeof payload.verifyHint === 'string' && payload.verifyHint.trim()
       ? payload.verifyHint.trim().slice(0, 280)
       : undefined;
+  const cleanVerifyTarget =
+    payload.verifyTarget !== undefined
+      ? validateVerifyTargetInput(payload.verifyTarget)
+      : undefined;
   const agentFix: AgentFixMetadata = {
     summary,
     ...(cleanVerifyHint ? { verify_hint: cleanVerifyHint } : {}),
+    ...(cleanVerifyTarget ? { verify_target: cleanVerifyTarget } : {}),
     ...(cleanVerificationCapture ? { verification_capture: cleanVerificationCapture } : {}),
     ...(payload.resolvedCommit ? { commit: payload.resolvedCommit } : {}),
     addressed_at: now,

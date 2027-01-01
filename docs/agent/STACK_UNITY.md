@@ -278,3 +278,9 @@ namespace MiseMaker.Editor
 2. Verify **Assets** discovers your Unity art/audio files (with zero `.meta` or `Library/` noise).
 3. Enter Play Mode in the Unity Editor, press `\`, and verify the screenshot + `.meta.json` lands in **Captures**.
 4. Verify **Performance** receives live frame telemetry and **Tuning** / custom tabs load cleanly.
+
+
+## Direct Verification Jump (`mise/jump_to` & Checkpoints)
+- The scaffolded `MiseBridge.cs` supports `MiseBridge.RegisterCheckpoint(id, label, handler, scene)` and `MiseBridge.OnVerifyJump` out of the box.
+- Reads `MISE_VERIFY_TARGET` in `Start()` for **Play & Jump** boot warps and reports `consumed_boot_jump: true` on heartbeats.
+- Parses `mise/jump_to` (async scene load, checkpoint callback, `playerTransform.position`, `Camera.main` pose), `mise/teleport_player`, and `mise/teleport_camera` from heartbeat `commands`.

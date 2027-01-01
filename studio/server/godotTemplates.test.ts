@@ -48,6 +48,16 @@ describe('Godot 4 bridge & starter scaffolding (godotTemplates.ts)', () => {
       assert.deepEqual(second.skipped, ['addons/mise_maker/mise_bridge.gd']);
       assert.equal(second.autoloadRegistered, true);
 
+      // Verify direct verification jump & checkpoints support is baked into mise_bridge.gd
+      const bridgeSrc = fs.readFileSync(path.join(dir, 'addons/mise_maker/mise_bridge.gd'), 'utf-8');
+      assert.ok(bridgeSrc.includes('register_checkpoint'));
+      assert.ok(bridgeSrc.includes('verify_jump_requested'));
+      assert.ok(bridgeSrc.includes('MISE_VERIFY_TARGET'));
+      assert.ok(bridgeSrc.includes('mise/jump_to'));
+      assert.ok(bridgeSrc.includes('change_scene_to_file'));
+      assert.ok(bridgeSrc.includes('"jump_to"'));
+      assert.ok(bridgeSrc.includes('/api/game/verify-jump-next'));
+
       // Smoke-test real Godot 4 CLI headless parse when installed locally
       const godot = findInstalledGodotBinary();
       if (godot && godot.majorVersion === 4) {

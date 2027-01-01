@@ -5,6 +5,13 @@ export interface MiseLiveCommand {
   params: Record<string, unknown>;
 }
 
+export interface MiseCheckpointDescriptor {
+  id: string;
+  label: string;
+  scene?: string;
+  description?: string;
+}
+
 export interface MiseLiveStateReport {
   engine: string;
   level_id?: string;
@@ -12,7 +19,26 @@ export interface MiseLiveStateReport {
   show_gizmos: boolean;
   god_mode: boolean;
   capabilities: string[];
+  checkpoints?: MiseCheckpointDescriptor[];
+  consumed_boot_jump?: boolean;
   player?: { x: number; y: number; hp?: number; max_hp?: number };
+}
+
+function decodeBootJumpParam(): Record<string, unknown> | null {
+  try {
+    const raw = new URLSearchParams(window.location.search).get('mise_jump');
+    if (!raw) return null;
+    const padded = raw.replace(/-/g, '+').replace(/_/g, '/');
+    const padLen = (4 - (padded.length % 4)) % 4;
+    const binary = atob(padded + '='.repeat(padLen));
+    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 export interface MiseSceneEvent {
@@ -269,11 +295,23 @@ export function attachMiseBridge(opts: MiseBridgeOptions): {
     void fetch(`${apiUrl}/api/game/live-state`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project: opts.project || 'cinder-hop', ...opts.getLiveState() }),
+      body: JSON.stringify({
+        project: opts.project || 'cinder-hop',
+        ...opts.getLiveState(),
+        ...(consumedBootJump ? { consumed_boot_jump: true } : {}),
+      }),
     }).catch(() => {
       // sidecar offline — ignore
     });
   };
+  const bootJump = decodeBootJumpParam();
+  let consumedBootJump = Boolean(bootJump && opts.onLiveCommand);
+  if (bootJump && opts.onLiveCommand) {
+    queueMicrotask(() => {
+      opts.onLiveCommand?.({ method: 'mise/jump_to', params: bootJump });
+      pushLiveState();
+    });
+  }
 
   let es: EventSource | null = null;
   let liveHeartbeat: number | null = null;

@@ -284,3 +284,9 @@ See `examples/sunstone-keep/src/main.ts` and `examples/sunstone-keep/src/miseBri
 - **Explicit Opt-Outs for Pure VFX / Base Surfaces:** Annotate purely ephemeral runtime VFX meshes (such as particles, trails, or transient indicators) or base procedural ground/backdrop helpers with `// @mise-fx` or `// @mise-floor`.
 - **Discoverable Assets on Disk:** Store playable audio/SFX as real `.ogg`/`.wav` files under `assets/audio/` (logged in `assets/provenance.json`) rather than hiding audio solely inside inline Web Audio oscillators, so the **Assets** tab exposes every visual, 3D, and audio asset for inspection and audition.
 - Mise Maker's `verify` and `parity-audit` actions enforce these rules automatically on every check.
+
+
+## Direct Verification Jump (`mise/jump_to` & Checkpoints)
+- Advertise `"jump_to"` (plus optional `"teleport_player"`, `"teleport_camera"`) and `checkpoints: [{ id, label, scene? }]` in `POST /api/game/live-state`.
+- Decode `?mise_jump=<base64url>` on boot for **Play & Jump** web launches and report `consumed_boot_jump: true` in heartbeats.
+- Handle `"mise/jump_to"`, `"mise/teleport_player"`, and `"mise/teleport_camera"` inside `onLiveCommand` (see `examples/sunstone-keep/src/miseBridge.ts` & `main.ts`).

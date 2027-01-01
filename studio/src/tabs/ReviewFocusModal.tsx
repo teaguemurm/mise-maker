@@ -3,6 +3,9 @@ import {
   ReviewInlineReplyComposer,
   ReviewReplyThread,
 } from '../design/ReviewReplyComponents.tsx';
+import { VerifyJumpButton } from '../design/VerifyJumpButton.tsx';
+import type { BevyRemoteApi } from '../design/useBevyRemote.ts';
+import type { GameProcessApi } from '../design/useGameProcess.ts';
 import { useHotkeys } from '../design/useHotkeys.ts';
 import { formatCaptureStatus, formatReviewStatus } from '../shared/reviewLabels.ts';
 import type { InboxItem, ResolvedReviewItem } from '../shared/reviewQueue.ts';
@@ -10,12 +13,17 @@ import type {
   AssetItem,
   CaptureAnnotation,
   CaptureAnnotationShape,
+  CaptureMeta,
   DecisionNoteMatch,
   FeedbackCommitRef,
   GeneralFeedbackNote,
   LevelPin,
   ReviewReply,
 } from '../shared/types.ts';
+import {
+  resolveEffectiveVerifyTarget,
+  resolveJumpDispatchMethod,
+} from '../shared/verifyTarget.ts';
 import { CaptureCompareStage, type CompareMode } from './CaptureCompareStage.tsx';
 
 export type ReviewFocusEntry =
@@ -37,12 +45,19 @@ export interface ReviewFocusModalProps {
   activeUid: string | null;
   initialFocus?: ReviewFocusInitialView;
   assetItems: AssetItem[];
+  bevyApi?: BevyRemoteApi;
+  gameProcApi?: GameProcessApi;
+  engine?: string;
+  hasPlayCommand?: boolean;
+  captureMetaByRel?: Record<string, CaptureMeta | null>;
   busy: boolean;
   deletingReplyId: string | null;
   decisionMatch?: DecisionNoteMatch;
   reconciling: boolean;
   undoLabel?: string | null;
   onUndo?: () => Promise<void> | void;
+  onJumpNextReview?: (currentUid: string) => Promise<void> | void;
+  onApproveAndJumpNext?: (item: InboxItem, note?: GeneralFeedbackNote) => Promise<void> | void;
   onSelectUid: (uid: string) => void;
   onClose: () => void;
   onNavigate: (tabId: string, targetKey?: string) => void;
@@ -447,12 +462,19 @@ export const ReviewFocusModal: React.FC<ReviewFocusModalProps> = ({
   activeUid,
   initialFocus,
   assetItems,
+  bevyApi,
+  gameProcApi,
+  engine,
+  hasPlayCommand = false,
+  captureMetaByRel,
   busy,
   deletingReplyId,
   decisionMatch,
   reconciling,
   undoLabel,
   onUndo,
+  onJumpNextReview,
+  onApproveAndJumpNext,
   onSelectUid,
   onClose,
   onNavigate,
@@ -664,6 +686,47 @@ export const ReviewFocusModal: React.FC<ReviewFocusModalProps> = ({
     },
     open && Boolean(info)
   );
+
+  const effectiveVerifyTarget = useMemo(() => {
+    if (!info) return null;
+    const capRel = info.inboxItem?.captureRel || info.resolvedItem?.captureRel;
+    const capMeta = capRel && captureMetaByRel ? captureMetaByRel[capRel] ?? null : null;
+    const agentFix =
+      info.inboxItem?.agentFix ||
+      info.generalNote?.agent_fix ||
+      (info.resolvedItem?.verifyTarget
+        ? {
+            summary: info.resolvedItem.agentSummary || 'Resolved',
+            verify_target: info.resolvedItem.verifyTarget,
+            addressed_at: info.resolvedItem.resolvedAt,
+          }
+        : undefined);
+    return resolveEffectiveVerifyTarget(
+      { agentFix, pin: info.pin, annotation: info.annotation },
+      capMeta
+    );
+  }, [info, captureMetaByRel]);
+
+  const hasOtherJumpableInList = useMemo(() => {
+    if (!info || !info.isReVerify) return false;
+    return entries.some((e) => {
+      if (e.kind !== 'inbox' || e.item.uid === info.uid || e.item.bucket !== 're-verify') return false;
+      const capMeta = e.item.captureRel && captureMetaByRel ? captureMetaByRel[e.item.captureRel] ?? null : null;
+      return Boolean(
+        resolveEffectiveVerifyTarget(
+          { agentFix: e.item.agentFix, pin: e.item.pin, annotation: e.item.annotation },
+          capMeta
+        )
+      );
+    });
+  }, [entries, info, captureMetaByRel]);
+
+  const canLiveJumpNow = useMemo(() => {
+    if (!bevyApi?.connected || !effectiveVerifyTarget) return false;
+    return Boolean(
+      resolveJumpDispatchMethod(effectiveVerifyTarget.target, bevyApi.snapshot?.capabilities)
+    );
+  }, [bevyApi?.connected, bevyApi?.snapshot?.capabilities, effectiveVerifyTarget]);
 
   if (!open || !info) return null;
 
@@ -1586,14 +1649,72 @@ export const ReviewFocusModal: React.FC<ReviewFocusModalProps> = ({
                         borderTop: '1px solid var(--accent-cyan-border)',
                         fontSize: 12,
                         color: 'var(--text-secondary)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
                       }}
                     >
-                      <strong style={{ color: 'var(--text-primary)', fontSize: 11.5 }}>
-                        Verify:{' '}
-                      </strong>
-                      {info.verifyHint}
+                      <div>
+                        <strong style={{ color: 'var(--text-primary)', fontSize: 11.5 }}>
+                          Verify:{' '}
+                        </strong>
+                        {info.verifyHint}
+                      </div>
+                      {effectiveVerifyTarget && bevyApi && (
+                        <VerifyJumpButton
+                          target={effectiveVerifyTarget.target}
+                          origin={effectiveVerifyTarget.origin}
+                          reviewUid={info.uid}
+                          bevyApi={bevyApi}
+                          gameProcApi={gameProcApi}
+                          engine={engine}
+                          hasPlayCommand={hasPlayCommand}
+                        />
+                      )}
                     </div>
                   )}
+                  {!info.verifyHint && effectiveVerifyTarget && bevyApi && (
+                    <div
+                      style={{
+                        paddingTop: 6,
+                        borderTop: '1px solid var(--accent-cyan-border)',
+                      }}
+                    >
+                      <VerifyJumpButton
+                        target={effectiveVerifyTarget.target}
+                        origin={effectiveVerifyTarget.origin}
+                        reviewUid={info.uid}
+                        bevyApi={bevyApi}
+                        gameProcApi={gameProcApi}
+                        engine={engine}
+                        hasPlayCommand={hasPlayCommand}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {!info.agentSummary && effectiveVerifyTarget && bevyApi && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '8px 10px',
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'var(--bg-panel)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <VerifyJumpButton
+                    target={effectiveVerifyTarget.target}
+                    origin={effectiveVerifyTarget.origin}
+                    reviewUid={info.uid}
+                    bevyApi={bevyApi}
+                    gameProcApi={gameProcApi}
+                    engine={engine}
+                    hasPlayCommand={hasPlayCommand}
+                  />
                 </div>
               )}
 
@@ -1771,7 +1892,19 @@ export const ReviewFocusModal: React.FC<ReviewFocusModalProps> = ({
                       </button>
                     )}
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    {hasOtherJumpableInList && onJumpNextReview && (
+                      <button
+                        type="button"
+                        className="ghost"
+                        data-testid="review-focus-jump-next-btn"
+                        disabled={busy}
+                        onClick={() => void onJumpNextReview(info.uid)}
+                        style={{ fontSize: 12, padding: '5px 10px', border: '1px solid var(--border-subtle)' }}
+                      >
+                        ⤳ Jump to next
+                      </button>
+                    )}
                     {!replyOpen && (
                       <button
                         type="button"
@@ -1785,6 +1918,18 @@ export const ReviewFocusModal: React.FC<ReviewFocusModalProps> = ({
                         style={{ fontSize: 12, padding: '5px 10px', color: 'var(--accent-text)' }}
                       >
                         Reply
+                      </button>
+                    )}
+                    {hasOtherJumpableInList && canLiveJumpNow && onApproveAndJumpNext && info.inboxItem && (
+                      <button
+                        type="button"
+                        className="ghost"
+                        data-testid="review-focus-approve-jump-next-btn"
+                        disabled={busy}
+                        onClick={() => void onApproveAndJumpNext(info.inboxItem!, info.generalNote)}
+                        style={{ fontSize: 12, padding: '5px 12px', border: '1px solid var(--status-approved)', color: 'var(--status-approved)' }}
+                      >
+                        Approve &amp; Jump Next
                       </button>
                     )}
                     <button

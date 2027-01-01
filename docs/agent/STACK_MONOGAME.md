@@ -137,3 +137,9 @@ Drain `TryDequeue` inside `Update(GameTime)`:
 - **Single Source of Truth for Worlds & Rules:** Author static level/board layout, placed entities, and gameplay definitions in declarative files under `data/` (for example, JSON/TOML maps, entity rosters, item/card tables, or rule sets) rather than hardcoding entity or tile instances in C# startup code, so **World & Scene** and **Tuning** stay 1:1 with the running game.
 - **Discoverable Assets on Disk:** Keep all playable sprites, textures, icons, and audio files as real files under `assets/` so the **Assets** tab and your `dotnet test` suite can inspect and verify every file on disk.
 - Mise Maker's `verify` and `parity-audit` actions enforce data-to-disk and code-to-disk parity automatically.
+
+
+## Direct Verification Jump (`mise/jump_to` & Checkpoints)
+- Advertise `"jump_to"` plus `checkpoints: [{ id, label, scene? }]` in `POST /api/game/live-state`.
+- Read `MISE_VERIFY_TARGET` on startup for **Play & Jump** boot warps and report `consumed_boot_jump: true` in heartbeats.
+- Handle `"mise/jump_to"` in the SSE `live_command` loop (see `examples/hexbound/src/MiseBridge.cs` & `HexboundGame.cs`).

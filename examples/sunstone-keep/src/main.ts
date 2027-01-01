@@ -670,10 +670,65 @@ async function loadSceneFromDisk(): Promise<void> {
     if (sceneResp.ok) {
       const data = (await sceneResp.json()) as CourtyardSceneDoc;
       await rebuildScene(data);
+      if (pendingVerifyJump) {
+        const queued = pendingVerifyJump;
+        pendingVerifyJump = null;
+        applyVerifyJump(queued);
+      }
     }
   } catch {
     showToast('Failed to load courtyard.json');
   }
+}
+
+let pendingVerifyJump: Record<string, unknown> | null = null;
+
+function applyVerifyJump(params: Record<string, unknown>): void {
+  if (!heroGroup) {
+    pendingVerifyJump = params;
+    return;
+  }
+  const cp = typeof params.checkpoint === 'string' ? params.checkpoint : '';
+  if (cp === 'courtyard_spawn') {
+    heroHp = heroMaxHp;
+    heroGroup.position.set(0, 0, 5.2);
+    followCamEnabled = true;
+  } else if (cp === 'sentry_duel' && orcGroup) {
+    orcAlive = true;
+    orcHp = orcMaxHp;
+    orcGroup.visible = true;
+    orcGroup.position.copy(orcHome);
+    heroGroup.position.set(orcHome.x, 0, orcHome.z + 2.2);
+    followCamEnabled = true;
+  } else if (cp === 'low_hp_test') {
+    heroHp = Math.max(10, Math.round(heroMaxHp * 0.2));
+  }
+  if (Array.isArray(params.position)) {
+    if (params.position.length >= 3) {
+      heroGroup.position.set(Number(params.position[0]) || 0, Number(params.position[1]) || 0, Number(params.position[2]) || 0);
+    } else if (params.position.length >= 2) {
+      heroGroup.position.set(Number(params.position[0]) || 0, heroGroup.position.y, Number(params.position[1]) || 0);
+    }
+  }
+  if (params.camera && typeof params.camera === 'object') {
+    const cam = params.camera as Record<string, unknown>;
+    followCamEnabled = false;
+    if (Array.isArray(cam.position) && cam.position.length >= 3) {
+      camera.position.set(Number(cam.position[0]) || 0, Number(cam.position[1]) || 0, Number(cam.position[2]) || 0);
+    }
+    if (Array.isArray(cam.target) && cam.target.length >= 3) {
+      orbit.target.set(Number(cam.target[0]) || 0, Number(cam.target[1]) || 0, Number(cam.target[2]) || 0);
+    }
+    if (typeof cam.fov === 'number' && Number.isFinite(cam.fov)) {
+      camera.fov = cam.fov;
+      camera.updateProjectionMatrix();
+    }
+    orbit.update();
+  }
+  livePaused = false;
+  updateHud();
+  const label = typeof params.label === 'string' && params.label ? params.label : cp || 'Verify target';
+  showToast(`Verify Jump: ${label}`);
 }
 
 function applyLiveTransform(msg: MiseSceneEvent): void {
@@ -798,6 +853,14 @@ const bridge = attachMiseBridge({
       'respawn_enemies',
       'follow_player',
       'reload_data',
+      'jump_to',
+      'teleport_player',
+      'teleport_camera',
+    ],
+    checkpoints: [
+      { id: 'courtyard_spawn', label: 'Courtyard Spawn', scene: sceneData?.id || 'courtyard' },
+      { id: 'sentry_duel', label: 'Sentry Duel', scene: sceneData?.id || 'courtyard' },
+      { id: 'low_hp_test', label: 'Low HP Test', scene: sceneData?.id || 'courtyard' },
     ],
     player: heroGroup
       ? {
@@ -855,6 +918,33 @@ const bridge = attachMiseBridge({
       showToast('Camera: Follow Hero');
     } else if (method === 'mise/reload_data') {
       void loadSceneFromDisk();
+    } else if (method === 'mise/teleport_player' && heroGroup) {
+      const pos = Array.isArray(params.position) ? params.position : null;
+      if (pos && pos.length >= 3) {
+        heroGroup.position.set(Number(pos[0]) || 0, Number(pos[1]) || 0, Number(pos[2]) || 0);
+      } else {
+        const nx = Number(pos?.[0] ?? params.x);
+        const nz = Number(pos?.[1] ?? params.z ?? params.y);
+        if (Number.isFinite(nx) && Number.isFinite(nz)) {
+          heroGroup.position.set(nx, heroGroup.position.y, nz);
+        }
+      }
+      showToast('Hero teleported');
+    } else if (method === 'mise/teleport_camera' && !params.follow_player) {
+      followCamEnabled = false;
+      if (Array.isArray(params.position) && params.position.length >= 3) {
+        camera.position.set(Number(params.position[0]) || 0, Number(params.position[1]) || 0, Number(params.position[2]) || 0);
+      }
+      if (Array.isArray(params.target) && params.target.length >= 3) {
+        orbit.target.set(Number(params.target[0]) || 0, Number(params.target[1]) || 0, Number(params.target[2]) || 0);
+      }
+      if (typeof params.fov === 'number' && Number.isFinite(params.fov)) {
+        camera.fov = params.fov;
+        camera.updateProjectionMatrix();
+      }
+      orbit.update();
+    } else if (method === 'mise/jump_to') {
+      applyVerifyJump(params);
     }
   },
 });

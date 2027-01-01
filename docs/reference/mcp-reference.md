@@ -81,6 +81,7 @@ Mark item(s) addressed (`re-review`) or log chat-driven deliveries. For multi-pa
 | `key` | `string` | No | Item key/rel/id (omit to create general_notes delivery). |
 | `summary` | `string` | No | Concise fix/delivery summary. |
 | `verifyHint` | `string` | No | Short "How to verify" cue for the human. |
+| `verifyTarget` | `object` | No | Optional structured jump target for one-click "Jump in Game" / "Play & Jump": { scene?, checkpoint?, label?, position?: [x,y] \| [x,y,z], camera?, state?, url_params?, rpc?: { method: "mise/...", params? } }. |
 | `note` | `string` | No | Short headline for new general_notes. |
 | `category` | `string` | No | Category for new general_notes. |
 | `scope` | `"game"` \| `"level"` \| `"studio"` | No | Scope for new general_notes. |
@@ -90,7 +91,7 @@ Mark item(s) addressed (`re-review`) or log chat-driven deliveries. For multi-pa
 | `verificationCapture` | `string` | No | Optional post-fix capture rel. |
 | `commit` | `string` | No | Optional git commit SHA. |
 | `gameDir` | `string` | No | Optional project dir. |
-| `items` | `array` | No | Batch `[{ section, key?, note?, category?, scope?, levelId?, summary, verifyHint?, tabId?, annotationId?, verificationCapture?, commit? }]`. |
+| `items` | `array` | No | Batch `[{ section, key?, note?, category?, scope?, levelId?, summary, verifyHint?, verifyTarget?, tabId?, annotationId?, verificationCapture?, commit? }]`. |
 | `runVerify` | `boolean` | No | Run verify once after batch/item. |
 
 ### `asset_propose_options`

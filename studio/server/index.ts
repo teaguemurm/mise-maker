@@ -61,6 +61,15 @@ import { runAllowlistedCommand } from './commands.ts';
 import { BUILTIN_TABS_META, MISE_MAKER_VERSION } from '../src/shared/capabilities.ts';
 import { buildInboxBuckets, countOpenCaptureIssues, isArchivedCaptureRel } from '../src/shared/reviewQueue.ts';
 import {
+  buildJumpRpcParams,
+  encodeVerifyTargetParam,
+  resolveEffectiveVerifyTarget,
+  resolveJumpDispatchMethod,
+  sanitizeLiveCheckpoints,
+  validateVerifyTargetInput,
+} from '../src/shared/verifyTarget.ts';
+import type { LiveCheckpointDescriptor, VerifyTarget } from '../src/shared/types.ts';
+import {
   captureBaseline,
   computeBaselineDelta,
 } from './decisionBaseline.ts';
@@ -973,6 +982,7 @@ interface LiveGameBridgeState {
   show_gizmos: boolean;
   god_mode: boolean;
   capabilities: string[];
+  checkpoints: LiveCheckpointDescriptor[];
   player?: {
     x: number;
     y: number;
@@ -1001,7 +1011,10 @@ interface LiveGameBridgeState {
 }
 
 const LIVE_BRIDGE_TTL_MS = 12_000;
+const PENDING_BOOT_JUMP_TTL_MS = 45_000;
 let liveBridgeState: LiveGameBridgeState | null = null;
+let pendingBootJump: { target: VerifyTarget; armedAt: number; gameDir: string; uid?: string; meta?: Record<string, unknown> } | null = null;
+let lastJumpedReviewUid: string | null = null;
 
 function isSseLiveBridgeActive(): boolean {
   if (!liveBridgeState) return false;
@@ -1015,6 +1028,7 @@ function buildLiveBridgeSnapshot(): Record<string, unknown> | null {
     engine: liveBridgeState.engine,
     transport: 'sse',
     capabilities: liveBridgeState.capabilities,
+    checkpoints: liveBridgeState.checkpoints,
     camera: liveBridgeState.camera,
     debug: {
       paused: liveBridgeState.paused,
@@ -1060,6 +1074,12 @@ async function dispatchLiveRpcUnified(
       requiredCaps.push('respawn_enemies');
     } else if (rpcMethod === 'mise/reload_data') {
       requiredCaps.push('reload_data');
+    } else if (rpcMethod === 'mise/jump_to') {
+      requiredCaps.push('jump_to');
+    } else if (rpcMethod === 'mise/teleport_player') {
+      if (!liveBridgeState.capabilities.includes('teleport_player') && !liveBridgeState.capabilities.includes('jump_to')) {
+        requiredCaps.push('teleport_player');
+      }
     } else if (
       rpcMethod === 'mise/teleport_camera' &&
       params &&
@@ -1106,6 +1126,129 @@ async function dispatchLiveRpcUnified(
     };
   }
   return callBevyRemote(activeCtx, rpcMethod, params);
+}
+
+function appendVerifyTargetUrl(baseUrl: string, target: VerifyTarget): string {
+  try {
+    const parsed = new URL(baseUrl);
+    if (apiPort !== 4174) {
+      parsed.searchParams.set('miseApi', `http://127.0.0.1:${apiPort}`);
+    }
+    parsed.searchParams.set('mise_jump', encodeVerifyTargetParam(target));
+    if (target.url_params) {
+      for (const [k, v] of Object.entries(target.url_params)) {
+        if (k && typeof v === 'string') parsed.searchParams.set(k, v);
+      }
+    }
+    return parsed.toString();
+  } catch {
+    return baseUrl;
+  }
+}
+
+async function executeVerifyJump(
+  activeCtx: ResolvedStudioContext,
+  target: VerifyTarget,
+  opts: { autoStart?: boolean; reviewUid?: string; extraMeta?: Record<string, unknown> } = {}
+): Promise<Record<string, unknown>> {
+  if (opts.reviewUid) {
+    lastJumpedReviewUid = opts.reviewUid;
+  }
+  const extraMeta = {
+    ...(opts.reviewUid ? { review_uid: opts.reviewUid } : {}),
+    ...(opts.extraMeta || {}),
+  };
+
+  if (isSseLiveBridgeActive() && liveBridgeState) {
+    const resolvedMethod = resolveJumpDispatchMethod(target, liveBridgeState.capabilities);
+    if (!resolvedMethod) {
+      return {
+        ok: false,
+        supported: false,
+        mode: 'live',
+        reason: 'missing_capability',
+        engine: liveBridgeState.engine,
+        missingCapability: 'jump_to',
+        capabilities: liveBridgeState.capabilities,
+      };
+    }
+    const params = buildJumpRpcParams(resolvedMethod, target, extraMeta);
+    const rpcRes = await dispatchLiveRpcUnified(activeCtx, resolvedMethod, params);
+    if (rpcRes.error) {
+      return {
+        ok: false,
+        supported: false,
+        mode: 'live',
+        reason: 'rpc_error',
+        error: rpcRes.error,
+        method: resolvedMethod,
+      };
+    }
+    return {
+      ok: true,
+      supported: true,
+      mode: 'live',
+      method: resolvedMethod,
+      target,
+      ...(opts.reviewUid ? { reviewUid: opts.reviewUid } : {}),
+    };
+  }
+
+  // Try Bevy Remote Protocol directly if no SSE bridge is active
+  if (activeCtx.config.engine === 'bevy' || activeCtx.config.bevyRemoteUrl) {
+    const brpRes = await callBevyRemote(activeCtx, 'mise/jump_to', buildJumpRpcParams('mise/jump_to', target, extraMeta));
+    if (brpRes.connected && !brpRes.error) {
+      return {
+        ok: true,
+        supported: true,
+        mode: 'live',
+        method: 'mise/jump_to',
+        target,
+        ...(opts.reviewUid ? { reviewUid: opts.reviewUid } : {}),
+      };
+    }
+  }
+
+  if (!opts.autoStart) {
+    return {
+      ok: false,
+      mode: 'offline',
+      reason: 'game_not_running',
+    };
+  }
+
+  const proc = gameProc;
+  if (!proc) {
+    return {
+      ok: false,
+      mode: 'offline',
+      reason: 'no_active_project',
+    };
+  }
+
+  pendingBootJump = {
+    target,
+    armedAt: Date.now(),
+    gameDir: activeCtx.gameDir,
+    ...(opts.reviewUid ? { uid: opts.reviewUid } : {}),
+    ...(Object.keys(extraMeta).length > 0 ? { meta: extraMeta } : {}),
+  };
+  startCaptureSession(activeCtx);
+  captureWatcher.broadcast({ type: 'session_changed', ts: Date.now() });
+  const envPayload = JSON.stringify({ ...target, ...extraMeta });
+  const status = await proc.startAndWait(8000, {
+    extraEnv: { MISE_VERIFY_TARGET: envPayload },
+  });
+  const launchUrl = status.url ? appendVerifyTargetUrl(status.url, target) : undefined;
+  return {
+    ok: true,
+    mode: 'launched',
+    pendingBootJump: true,
+    target,
+    status,
+    ...(launchUrl ? { launchUrl } : {}),
+    ...(opts.reviewUid ? { reviewUid: opts.reviewUid } : {}),
+  };
 }
 
 let switchLock: Promise<void> = Promise.resolve();
@@ -1222,6 +1365,8 @@ function rebindActiveProject(nextCtx: ResolvedStudioContext | null): void {
   livePerfBuffer.clear();
   liveBridgeState = null;
   pendingLiveCommands.length = 0;
+  pendingBootJump = null;
+  lastJumpedReviewUid = null;
   perfWatcher.rebind(nextCtx);
   rebindDataDirWatcher(nextCtx);
   rebindGodotScenesWatcher(nextCtx);
@@ -1488,6 +1633,7 @@ const server = http.createServer(async (req, res) => {
         pathname === '/api/perf/ingest' ||
         pathname === '/api/game/logs/ingest' ||
         pathname === '/api/game/live-state' ||
+        pathname === '/api/game/verify-jump-next' ||
         pathname === '/api/scene/events' ||
         pathname === '/api/scene/live-transform')
     ) {
@@ -3285,6 +3431,7 @@ const server = http.createServer(async (req, res) => {
       const stopped = await proc.stop();
       liveBridgeState = null;
       pendingLiveCommands.length = 0;
+      pendingBootJump = null;
       broadcastSceneEvent({ type: 'live_disconnected', ts: Date.now() });
       return sendJson(res, 200, stopped);
     }
@@ -3293,6 +3440,7 @@ const server = http.createServer(async (req, res) => {
       if (!proc) return sendJson(res, 409, { error: 'No active project' });
       liveBridgeState = null;
       pendingLiveCommands.length = 0;
+      pendingBootJump = null;
       startCaptureSession(activeCtx);
       captureWatcher.broadcast({ type: 'session_changed', ts: Date.now() });
       return sendJson(res, 200, await proc.restart());
@@ -3804,12 +3952,17 @@ const server = http.createServer(async (req, res) => {
       if (body.disconnected === true) {
         liveBridgeState = null;
         pendingLiveCommands.length = 0;
+        pendingBootJump = null;
         return sendJson(res, 200, { ok: true, connected: false, commands: [] });
       }
       const prev = liveBridgeState;
       const caps = Array.isArray(body.capabilities)
         ? body.capabilities.filter((c): c is string => typeof c === 'string')
         : prev?.capabilities ?? [];
+      const checkpoints =
+        body.checkpoints !== undefined
+          ? sanitizeLiveCheckpoints(body.checkpoints)
+          : prev?.checkpoints ?? [];
       const camRaw =
         body.camera && typeof body.camera === 'object' ? (body.camera as Record<string, unknown>) : null;
       const playerRaw =
@@ -3824,6 +3977,7 @@ const server = http.createServer(async (req, res) => {
         show_gizmos: typeof body.show_gizmos === 'boolean' ? body.show_gizmos : prev?.show_gizmos ?? false,
         god_mode: typeof body.god_mode === 'boolean' ? body.god_mode : prev?.god_mode ?? false,
         capabilities: caps,
+        checkpoints,
         camera: {
           x: Number(camRaw?.x ?? pos2dX ?? prev?.camera.x ?? 0) || 0,
           y: Number(camRaw?.y ?? pos2dY ?? prev?.camera.y ?? 0) || 0,
@@ -3864,6 +4018,29 @@ const server = http.createServer(async (req, res) => {
           : prev?.player,
         updatedAt: Date.now(),
       };
+      if (body.consumed_boot_jump === true) {
+        pendingBootJump = null;
+      } else if (pendingBootJump) {
+        const expired = Date.now() - pendingBootJump.armedAt > PENDING_BOOT_JUMP_TTL_MS;
+        if (expired || !pathsEqual(pendingBootJump.gameDir, activeCtx.gameDir)) {
+          if (expired) pendingBootJump = null;
+        } else {
+          const bootMethod = resolveJumpDispatchMethod(pendingBootJump.target, liveBridgeState.capabilities);
+          if (bootMethod) {
+            const bootParams = buildJumpRpcParams(bootMethod, pendingBootJump.target, {
+              ...(pendingBootJump.uid ? { review_uid: pendingBootJump.uid } : {}),
+              ...(pendingBootJump.meta || {}),
+            });
+            enqueueLiveCommand(bootMethod, bootParams);
+            broadcastSceneEvent({
+              type: 'live_command',
+              method: bootMethod,
+              params: bootParams,
+            });
+            pendingBootJump = null;
+          }
+        }
+      }
       const commands = drainPendingLiveCommands();
       return sendJson(res, 200, {
         ok: true,
@@ -3871,6 +4048,91 @@ const server = http.createServer(async (req, res) => {
         commands,
         capture: activeCtx.config.capture,
         snapshot: buildLiveBridgeSnapshot(),
+      });
+    }
+
+    if (method === 'POST' && pathname === '/api/game/verify-jump') {
+      const body = await readJsonBody(req);
+      let target: VerifyTarget | undefined;
+      try {
+        target = validateVerifyTargetInput(body.target);
+      } catch (err) {
+        return sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+      }
+      if (!target) {
+        return sendJson(res, 400, { error: 'Missing or empty verify target.' });
+      }
+      const reviewUid = typeof body.reviewUid === 'string' && body.reviewUid.trim() ? body.reviewUid.trim() : undefined;
+      const result = await executeVerifyJump(activeCtx, target, {
+        autoStart: body.autoStart === true,
+        reviewUid,
+      });
+      return sendJson(res, 200, result);
+    }
+
+    if (method === 'POST' && pathname === '/api/game/verify-jump-next') {
+      applyLocalhostCors(req, res);
+      const body = await readJsonBody(req).catch(() => ({} as Record<string, unknown>));
+      const { ledger, items } = await ensureFreshAssetsCache(activeCtx, cache);
+      const inbox = buildInboxBuckets(ledger, items);
+      const captureMetaByRel = new Map<string, CaptureMeta | null>();
+      if (inbox.reVerify.some((it) => it.captureRel)) {
+        try {
+          for (const cap of listRichCaptures(activeCtx, ledger)) {
+            captureMetaByRel.set(cap.rel, cap.meta);
+          }
+        } catch {
+          // ignore capture metadata scan errors
+        }
+      }
+      const jumpable = inbox.reVerify
+        .map((item) => {
+          const capMeta = item.captureRel ? captureMetaByRel.get(item.captureRel) ?? null : null;
+          const resolved = resolveEffectiveVerifyTarget(
+            { agentFix: item.agentFix, pin: item.pin, annotation: item.annotation },
+            capMeta
+          );
+          return resolved ? { item, resolved } : null;
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+
+      if (jumpable.length === 0) {
+        return sendJson(res, 200, { ok: false, reason: 'no_jumpable_items', total: 0 });
+      }
+      const curUid =
+        typeof body.currentUid === 'string' && body.currentUid.trim()
+          ? body.currentUid.trim()
+          : lastJumpedReviewUid;
+      const curIdx = curUid ? jumpable.findIndex((entry) => entry.item.uid === curUid) : -1;
+      const nextIdx = curIdx >= 0 ? (curIdx + 1) % jumpable.length : 0;
+      const chosen = jumpable[nextIdx];
+      const baseTarget = chosen.resolved.target;
+      const enrichedTarget: VerifyTarget = {
+        ...baseTarget,
+        label: baseTarget.label || `[${nextIdx + 1}/${jumpable.length}] ${chosen.item.title}`,
+      };
+      const jumpRes = await executeVerifyJump(activeCtx, enrichedTarget, {
+        autoStart: body.autoStart === true,
+        reviewUid: chosen.item.uid,
+        extraMeta: {
+          review_index: nextIdx + 1,
+          review_total: jumpable.length,
+          review_title: chosen.item.title,
+          ...(chosen.item.agentFix?.verify_hint ? { verify_hint: chosen.item.agentFix.verify_hint } : {}),
+        },
+      });
+      return sendJson(res, 200, {
+        ...jumpRes,
+        item: {
+          uid: chosen.item.uid,
+          section: chosen.item.section,
+          key: chosen.item.key,
+          title: chosen.item.title,
+          ...(chosen.item.agentFix?.verify_hint ? { verifyHint: chosen.item.agentFix.verify_hint } : {}),
+        },
+        origin: chosen.resolved.origin,
+        index: nextIdx,
+        total: jumpable.length,
       });
     }
 

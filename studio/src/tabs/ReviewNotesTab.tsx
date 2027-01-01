@@ -3,6 +3,7 @@ import {
   ReviewInlineReplyComposer,
   ReviewReplyThread,
 } from '../design/ReviewReplyComponents.tsx';
+import { VerifyJumpButton } from '../design/VerifyJumpButton.tsx';
 import { useHotkeys } from '../design/useHotkeys.ts';
 import { useProjectOverview } from '../design/useProjectOverview.ts';
 import { appendTranscript } from '../design/useVoiceDictation.ts';
@@ -17,12 +18,14 @@ import {
   type ResolvedReviewItem,
 } from '../shared/reviewQueue.ts';
 import type {
+  CaptureMeta,
   DecisionNoteMatch,
   FeedbackCommitRef,
   GeneralFeedbackNote,
   OverviewCommitSummary,
   ReviewReply,
 } from '../shared/types.ts';
+import { resolveEffectiveVerifyTarget } from '../shared/verifyTarget.ts';
 import type { StudioTabContext } from './registry.ts';
 import {
   ReviewFocusModal,
@@ -196,11 +199,18 @@ function isCaptureInboxItem(item: InboxItem): boolean {
 export const ReviewNotesTab: React.FC<StudioTabContext> = ({
   config,
   ledgerApi,
+  bevyApi,
+  gameProcApi,
   mcpStatusApi,
   onSelectTab,
   onNavigate,
   navigationTarget,
 }) => {
+  const [captureMetaByRel, setCaptureMetaByRel] = useState<Record<string, CaptureMeta | null>>({});
+  const [lastJumpedUid, setLastJumpedUid] = useState<string | null>(null);
+  const [jumpNextBusy, setJumpNextBusy] = useState(false);
+  const [jumpNextNotice, setJumpNextNotice] = useState<{ text: string; isError?: boolean } | null>(null);
+  const hasPlayCommand = Boolean(config.commands?.play?.length);
   const [activeQueueTab, setActiveQueueTab] = useState<ReviewQueueTab>(() =>
     ledgerApi.inbox.counts.reVerify > 0 ? 'reverify' : 'agent'
   );
@@ -247,7 +257,91 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
   useEffect(() => {
     setActiveSectionFilter('all');
     setActiveCategoryFilter('all');
+    setCaptureMetaByRel({});
+    setLastJumpedUid(null);
+    setJumpNextNotice(null);
   }, [config.gameDir]);
+
+  // Fetch capture metadata once when capture items appear in Ready to verify
+  const hasCaptureInReVerify = ledgerApi.inbox.reVerify.some((it) => Boolean(it.captureRel));
+  useEffect(() => {
+    if (!hasCaptureInReVerify) return;
+    let cancelled = false;
+    void fetch('/api/captures')
+      .then(async (r) => {
+        if (!r.ok || cancelled) return;
+        const data = (await r.json()) as { captures?: Array<{ rel: string; meta: CaptureMeta | null }> };
+        if (!cancelled && Array.isArray(data.captures)) {
+          const map: Record<string, CaptureMeta | null> = {};
+          for (const c of data.captures) {
+            if (c && typeof c.rel === 'string') map[c.rel] = c.meta ?? null;
+          }
+          setCaptureMetaByRel(map);
+        }
+      })
+      .catch(() => {
+        // ignore offline capture metadata fetch
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasCaptureInReVerify, config.gameDir, ledgerApi.inbox.counts.reVerify]);
+
+  const jumpableReVerify = useMemo(() => {
+    return ledgerApi.inbox.reVerify
+      .map((item) => {
+        const capMeta = item.captureRel ? captureMetaByRel[item.captureRel] ?? null : null;
+        const resolved = resolveEffectiveVerifyTarget(
+          { agentFix: item.agentFix, pin: item.pin, annotation: item.annotation },
+          capMeta
+        );
+        return resolved ? { item, resolved } : null;
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+  }, [ledgerApi.inbox.reVerify, captureMetaByRel]);
+
+  const handleJumpNextReview = async (currentUid?: string) => {
+    if (jumpNextBusy) return;
+    setJumpNextBusy(true);
+    setJumpNextNotice(null);
+    try {
+      const autoStart = !bevyApi.connected;
+      const res = await bevyApi.verifyJumpNext({
+        currentUid: currentUid ?? lastJumpedUid ?? undefined,
+        autoStart,
+      });
+      if (res.ok && res.item) {
+        if (res.launchUrl && typeof window !== 'undefined') {
+          window.open(res.launchUrl, '_blank', 'noopener');
+        }
+        setLastJumpedUid(res.item.uid);
+        setFocusState((cur) => (cur ? { ...cur, source: 'reverify', uid: res.item!.uid, initialFocus: undefined } : cur));
+        setJumpNextNotice({
+          text:
+            res.mode === 'launched'
+              ? `Launched & jumping to ${res.item.title} (${(res.index ?? 0) + 1}/${res.total ?? jumpableReVerify.length})`
+              : `Jumped to ${res.item.title} (${(res.index ?? 0) + 1}/${res.total ?? jumpableReVerify.length})`,
+        });
+      } else {
+        setJumpNextNotice({
+          text:
+            res.reason === 'missing_capability'
+              ? 'Running game bridge does not bind jump_to yet'
+              : res.reason === 'no_jumpable_items'
+                ? 'No jumpable review items'
+                : res.error || 'Could not jump to next review point',
+          isError: res.reason !== 'no_jumpable_items',
+        });
+      }
+    } catch (err) {
+      setJumpNextNotice({
+        text: err instanceof Error ? err.message : 'Jump failed',
+        isError: true,
+      });
+    } finally {
+      setJumpNextBusy(false);
+    }
+  };
 
   const { overview, refresh: refreshOverview } = useProjectOverview({
     ledgerStamp: ledgerApi.ledger.updated_at,
@@ -1781,6 +1875,74 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {jumpableReVerify.length > 0 && (bevyApi.connected || hasPlayCommand) && (
+                  <div
+                    data-testid="review-jump-next-bar"
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      padding: '8px 12px',
+                      borderRadius: 'var(--radius-md)',
+                      background: 'var(--bg-panel)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        data-testid="review-jump-next-btn"
+                        disabled={jumpNextBusy}
+                        onClick={() => void handleJumpNextReview()}
+                        style={{
+                          height: 28,
+                          padding: '0 10px',
+                          fontSize: 12,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          border: '1px solid var(--accent-border)',
+                          background: 'var(--accent-soft)',
+                          color: 'var(--accent-text)',
+                        }}
+                      >
+                        <span aria-hidden="true">{bevyApi.connected ? '⤳' : '▶'}</span>
+                        <span>
+                          {jumpNextBusy
+                            ? bevyApi.connected
+                              ? 'Jumping…'
+                              : 'Launching…'
+                            : bevyApi.connected
+                              ? 'Jump to next review point'
+                              : 'Play & jump to next review point'}
+                        </span>
+                      </button>
+                      <span className="mono" style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
+                        {(() => {
+                          const idx = lastJumpedUid
+                            ? jumpableReVerify.findIndex((x) => x.item.uid === lastJumpedUid)
+                            : -1;
+                          return idx >= 0
+                            ? `${idx + 1} / ${jumpableReVerify.length} review points`
+                            : `${jumpableReVerify.length} jumpable`;
+                        })()}
+                      </span>
+                    </div>
+                    {jumpNextNotice && (
+                      <span
+                        data-testid="review-jump-next-notice"
+                        style={{
+                          fontSize: 11.5,
+                          color: jumpNextNotice.isError ? 'var(--status-redo)' : 'var(--status-approved)',
+                        }}
+                      >
+                        {jumpNextNotice.text}
+                      </span>
+                    )}
+                  </div>
+                )}
                 {visibleReVerify.map((item) => {
                   const gnote = item.section === 'general_notes' ? item.generalNote : undefined;
                   const busy = busyId === item.uid || (gnote ? busyId === gnote.id : false);
@@ -1892,6 +2054,25 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                       {gnote.agent_fix.verify_hint}
                                     </div>
                                   )}
+                                  {(() => {
+                                    const eff = resolveEffectiveVerifyTarget({ agentFix: gnote.agent_fix });
+                                    if (!eff) return null;
+                                    return (
+                                      <div style={{ marginTop: 6 }}>
+                                        <VerifyJumpButton
+                                          target={eff.target}
+                                          origin={eff.origin}
+                                          reviewUid={item.uid}
+                                          bevyApi={bevyApi}
+                                          gameProcApi={gameProcApi}
+                                          engine={config.engine}
+                                          hasPlayCommand={hasPlayCommand}
+                                          compact
+                                          onJumped={() => setLastJumpedUid(item.uid)}
+                                        />
+                                      </div>
+                                    );
+                                  })()}
                                 </div>
                             </div>
 
@@ -2129,6 +2310,29 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                 {item.agentFix.verify_hint}
                               </div>
                             )}
+                            {(() => {
+                              const capMeta = item.captureRel ? captureMetaByRel[item.captureRel] ?? null : null;
+                              const eff = resolveEffectiveVerifyTarget(
+                                { agentFix: item.agentFix, pin: item.pin, annotation: item.annotation },
+                                capMeta
+                              );
+                              if (!eff) return null;
+                              return (
+                                <div style={{ marginTop: 6 }}>
+                                  <VerifyJumpButton
+                                    target={eff.target}
+                                    origin={eff.origin}
+                                    reviewUid={item.uid}
+                                    bevyApi={bevyApi}
+                                    gameProcApi={gameProcApi}
+                                    engine={config.engine}
+                                    hasPlayCommand={hasPlayCommand}
+                                    compact
+                                    onJumped={() => setLastJumpedUid(item.uid)}
+                                  />
+                                </div>
+                              );
+                            })()}
                           </div>
                         </div>
 
@@ -3428,6 +3632,37 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
         activeUid={focusState?.uid ?? null}
         initialFocus={focusState?.initialFocus}
         assetItems={ledgerApi.items}
+        bevyApi={bevyApi}
+        gameProcApi={gameProcApi}
+        engine={config.engine}
+        hasPlayCommand={hasPlayCommand}
+        captureMetaByRel={captureMetaByRel}
+        onJumpNextReview={(currentUid) => handleJumpNextReview(currentUid)}
+        onApproveAndJumpNext={async (item, note) => {
+          const curIdx = jumpableReVerify.findIndex((x) => x.item.uid === item.uid);
+          const nextEntry =
+            jumpableReVerify.length > 1
+              ? jumpableReVerify[(curIdx >= 0 ? curIdx + 1 : 0) % jumpableReVerify.length]
+              : null;
+          if (note) {
+            await handleNoteStatusChange(note, 'approved', 'Approved — moved to Approved archive');
+          } else {
+            await handleApproveInbox(item);
+          }
+          if (nextEntry && nextEntry.item.uid !== item.uid) {
+            const res = await bevyApi.verifyJump(nextEntry.resolved.target, {
+              autoStart: !bevyApi.connected,
+              reviewUid: nextEntry.item.uid,
+            });
+            if (res.ok) {
+              setLastJumpedUid(nextEntry.item.uid);
+              setFocusState((cur) =>
+                cur ? { ...cur, source: 'reverify', uid: nextEntry.item.uid, initialFocus: undefined } : cur
+              );
+              setJumpNextNotice({ text: `Jumped to ${nextEntry.item.title}` });
+            }
+          }
+        }}
         busy={Boolean(
           focusState &&
             (busyId === focusState.uid ||

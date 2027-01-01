@@ -1849,7 +1849,14 @@ export default defineConfig({
 
   writeIfMissing(
     'src/miseBridge.ts',
-    `export interface MiseSceneEvent {
+    `export interface MiseCheckpointDescriptor {
+  id: string;
+  label: string;
+  scene?: string;
+  description?: string;
+}
+
+export interface MiseSceneEvent {
   type: 'transform' | 'data_saved' | 'live_command' | 'capture_config';
   file?: string;
   entityId?: string;
@@ -1859,6 +1866,23 @@ export default defineConfig({
   method?: string;
   params?: Record<string, unknown>;
   capture?: { silentHotkey?: string; pauseHotkey?: string; includeUi?: boolean };
+}
+
+function decodeBootJumpParam(): Record<string, unknown> | null {
+  try {
+    const raw = new URLSearchParams(window.location.search).get('mise_jump');
+    if (!raw) return null;
+    const padded = raw.replace(/-/g, '+').replace(/_/g, '/');
+    const padLen = (4 - (padded.length % 4)) % 4;
+    const binary = atob(padded + '='.repeat(padLen));
+    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 interface MiseBrowserBridgeModule {
@@ -1893,9 +1917,22 @@ export function attachMiseBridge(opts: {
   capturePng: () => string | Promise<string>;
   getMeta: () => Record<string, unknown>;
   getLiveState?: () => Record<string, unknown>;
+  checkpoints?: MiseCheckpointDescriptor[];
+  onVerifyJump?: (target: Record<string, unknown>) => void;
   onSceneEvent?: (ev: MiseSceneEvent) => void;
 }) {
-  const API = (opts.apiUrl || DEFAULT_API).replace(/\\/+$/, '');
+  const resolveApiUrl = () => {
+    try {
+      const param = new URLSearchParams(window.location.search).get('miseApi');
+      if (param && /^https?:\\/\\/(127\\.0\\.0\\.1|localhost)(:\\d+)?$/i.test(param.trim())) {
+        return param.trim().replace(/\\/+$/, '');
+      }
+    } catch {}
+    return DEFAULT_API;
+  };
+  const API = (opts.apiUrl || resolveApiUrl()).replace(/\\/+$/, '');
+  const bootJump = decodeBootJumpParam();
+  let consumedBootJump = Boolean(bootJump && opts.onVerifyJump);
   let captureCfg = { silentHotkey: 'Backslash', pauseHotkey: 'F10', includeUi: true };
   let helperPromise: Promise<MiseBrowserBridgeModule | null> | null = null;
 
@@ -1979,12 +2016,28 @@ export function attachMiseBridge(opts: {
   window.addEventListener('keydown', onKey);
   const pushState = () => {
     if (!opts.getLiveState) return;
+    const rawState = opts.getLiveState();
+    const rawCaps = Array.isArray(rawState.capabilities) ? (rawState.capabilities as string[]) : [];
+    const capabilities =
+      opts.onVerifyJump && !rawCaps.includes('jump_to')
+        ? [...rawCaps, 'jump_to']
+        : rawCaps;
     void fetch(\`\${API}/api/game/live-state\`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project: opts.project, engine: opts.engine, ...opts.getLiveState() }),
+      body: JSON.stringify({
+        project: opts.project,
+        engine: opts.engine,
+        ...rawState,
+        capabilities,
+        ...(opts.checkpoints?.length ? { checkpoints: opts.checkpoints } : {}),
+        ...(consumedBootJump ? { consumed_boot_jump: true } : {}),
+      }),
     }).catch(() => {});
   };
+  if (bootJump && opts.onVerifyJump) {
+    queueMicrotask(() => opts.onVerifyJump?.(bootJump));
+  }
   const es = typeof EventSource !== 'undefined' ? new EventSource(\`\${API}/api/scene/events\`) : null;
   if (es) {
     es.onopen = () => {
@@ -2005,6 +2058,9 @@ export function attachMiseBridge(opts: {
             namePrefix: typeof msg.params?.namePrefix === 'string' ? msg.params.namePrefix : undefined,
             includeUi: typeof msg.params?.includeUi === 'boolean' ? msg.params.includeUi : undefined,
           });
+        } else if (msg.type === 'live_command' && msg.method === 'mise/jump_to' && opts.onVerifyJump) {
+          opts.onVerifyJump(msg.params || {});
+          pushState();
         }
         opts.onSceneEvent?.(msg);
       } catch {}

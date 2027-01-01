@@ -117,6 +117,7 @@ class CinderHopScene extends Phaser.Scene {
   private godMode = false;
   private showGizmos = false;
   private debugGraphic?: Phaser.GameObjects.Graphics;
+  private pendingVerifyJump: Record<string, unknown> | null = null;
 
   private bolts: Array<{ sprite: Phaser.GameObjects.Arc; vx: number; life: number }> = [];
   private keys!: {
@@ -240,6 +241,11 @@ class CinderHopScene extends Phaser.Scene {
       }
       this.rebuildStage();
       showToast('Reloaded data/ JSON');
+      if (this.pendingVerifyJump) {
+        const queued = this.pendingVerifyJump;
+        this.pendingVerifyJump = null;
+        this.applyLiveCommand('mise/jump_to', queued);
+      }
     } catch {
       showToast('Failed to load stage data');
     }
@@ -415,6 +421,13 @@ class CinderHopScene extends Phaser.Scene {
         'refill_vitals',
         'respawn_enemies',
         'reload_data',
+        'jump_to',
+        'teleport_player',
+      ],
+      checkpoints: [
+        { id: 'stage_start', label: 'Stage Start', scene: this.stage?.id || 'stage_01' },
+        { id: 'ash_patrol', label: 'Ash Knight Patrol', scene: this.stage?.id || 'stage_01' },
+        { id: 'cinder_shrine', label: 'Cinder Shrine Approach', scene: this.stage?.id || 'stage_01' },
       ],
       player: { x: Math.round(this.px), y: Math.round(this.py), hp: this.heroHp, max_hp: 100 },
     };
@@ -445,6 +458,54 @@ class CinderHopScene extends Phaser.Scene {
       showToast('Ash Patrol respawned');
     } else if (method === 'mise/reload_data') {
       void this.reloadData();
+    } else if (method === 'mise/teleport_player') {
+      const pos = Array.isArray(params.position) ? params.position : null;
+      const nx = Number(pos?.[0] ?? params.x);
+      const ny = Number(pos?.[1] ?? params.y);
+      if (Number.isFinite(nx) && Number.isFinite(ny)) {
+        this.px = nx;
+        this.py = ny;
+        this.vx = 0;
+        this.vy = 0;
+        this.hero?.setPosition(this.px, this.py);
+        showToast(`Teleported to (${Math.round(nx)}, ${Math.round(ny)})`);
+      }
+    } else if (method === 'mise/jump_to') {
+      if (!this.stage || !this.hero) {
+        this.pendingVerifyJump = params;
+        return;
+      }
+      const cp = typeof params.checkpoint === 'string' ? params.checkpoint : '';
+      if (cp === 'stage_start') {
+        this.shrineReached = false;
+        this.heroHp = 100;
+        this.respawnPlayer();
+      } else if (cp === 'ash_patrol') {
+        this.knightHp = 60;
+        this.px = this.knightBaseX - 72;
+        this.py = this.knightY;
+        this.hero?.setPosition(this.px, this.py);
+      } else if (cp === 'cinder_shrine') {
+        this.shrineReached = false;
+        this.px = this.shrineX - 54;
+        this.py = this.shrineY;
+        this.hero?.setPosition(this.px, this.py);
+      }
+      if (Array.isArray(params.position) && params.position.length >= 2) {
+        const nx = Number(params.position[0]);
+        const ny = Number(params.position[1]);
+        if (Number.isFinite(nx) && Number.isFinite(ny)) {
+          this.px = nx;
+          this.py = ny;
+          this.vx = 0;
+          this.vy = 0;
+          this.hero?.setPosition(this.px, this.py);
+        }
+      }
+      this.paused = false;
+      this.updateHudText();
+      const label = typeof params.label === 'string' && params.label ? params.label : cp || 'Verify target';
+      showToast(`Verify Jump: ${label}`);
     }
   }
 

@@ -200,6 +200,13 @@ export interface MiseStatusPayload {
   decisionTriage?: DecisionTriageOverviewState | null;
   gameProcess: Omit<GameProcessStatus, 'logs'> & { recentLogCount: number } | null;
   bevyOnline: boolean;
+  liveBridge?: {
+    connected: boolean;
+    engine?: string;
+    level_id?: string;
+    capabilities: string[];
+    checkpoints: Array<{ id: string; label: string; scene?: string; description?: string }>;
+  } | null;
   livePerf: LivePerfBrief | null;
   playtestAfterFixes?: boolean;
   customTabs: Array<{
@@ -565,8 +572,7 @@ export class InProcessSidecarBackend implements McpBackend {
     await ensureFreshAssetsCache(ctx, cache);
     const activityStore = new ProjectActivityStore();
     const lastSeenAt = activityStore.getLastSeenAt(ctx.gameDir);
-    const shouldProbeBevy =
-      isActive && (ctx.config.engine === 'bevy' || Boolean(ctx.config.bevyRemoteUrl));
+    const shouldProbeLive = isActive && (Boolean(this.h.dispatchLiveRpc) || ctx.config.engine === 'bevy' || Boolean(ctx.config.bevyRemoteUrl));
     const [changes, recentCommits, customRes, bevyResp] = await Promise.all([
       getChangesSummary(ctx, cache),
       getRecentGitCommits(ctx.gameDir, 15, lastSeenAt, {
@@ -576,10 +582,11 @@ export class InProcessSidecarBackend implements McpBackend {
         assetsIgnore: ctx.config.assetsIgnore,
       }),
       listCustomTabs(ctx),
-      shouldProbeBevy
-        ? callBevyRemote(ctx, 'mise/get_snapshot').catch(
-            (): BrpProxyResponse => ({ connected: false, url: ctx.config.bevyRemoteUrl })
-          )
+      shouldProbeLive
+        ? (this.h.dispatchLiveRpc
+            ? this.h.dispatchLiveRpc('mise/get_snapshot')
+            : callBevyRemote(ctx, 'mise/get_snapshot')
+          ).catch((): BrpProxyResponse => ({ connected: false, url: ctx.config.bevyRemoteUrl }))
         : Promise.resolve<BrpProxyResponse>({ connected: false, url: '' }),
     ]);
     const activity = activityStore.list(ctx.gameDir, 40);
@@ -677,6 +684,26 @@ export class InProcessSidecarBackend implements McpBackend {
       ...(decisionTriage ? { decisionTriage } : {}),
       gameProcess,
       bevyOnline: isActive ? Boolean(bevyResp.connected && !bevyResp.error) : false,
+      ...(isActive && bevyResp.connected && !bevyResp.error && bevyResp.result && typeof bevyResp.result === 'object'
+        ? (() => {
+            const snap = bevyResp.result as Record<string, unknown>;
+            const caps = Array.isArray(snap.capabilities)
+              ? snap.capabilities.filter((c): c is string => typeof c === 'string')
+              : [];
+            const checkpoints = Array.isArray(snap.checkpoints)
+              ? (snap.checkpoints as Array<{ id: string; label: string; scene?: string; description?: string }>)
+              : [];
+            return {
+              liveBridge: {
+                connected: true,
+                ...(typeof snap.engine === 'string' ? { engine: snap.engine } : {}),
+                ...(typeof snap.level_id === 'string' ? { level_id: snap.level_id } : {}),
+                capabilities: caps,
+                checkpoints,
+              },
+            };
+          })()
+        : {}),
       livePerf: isActive ? this.h.getLivePerfBuffer().getSummaryBrief() : null,
       ...(cache.ledger.queue_preferences?.playtest_after_fixes === true ? { playtestAfterFixes: true } : {}),
       customTabs: summarizeCustomTabsForStatus(customRes.tabs, cache.ledger),

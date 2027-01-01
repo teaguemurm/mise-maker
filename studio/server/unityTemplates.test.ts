@@ -26,6 +26,11 @@ describe('unity bridge & tuning sync templates', () => {
     assert.ok(src.includes('/api/game/logs/ingest'));
     assert.ok(!src.includes('/api/game/browser-logs'), 'must use real /api/game/logs/ingest endpoint');
     assert.ok(src.includes('\\"snap_capture\\"'));
+    assert.ok(src.includes('\\"jump_to\\"'));
+    assert.ok(src.includes('RegisterCheckpoint'));
+    assert.ok(src.includes('MISE_VERIFY_TARGET'));
+    assert.ok(src.includes('mise/jump_to'));
+    assert.ok(src.includes('LoadSceneAsync'));
     assert.ok(src.includes('mise/snap_capture'));
     assert.ok(src.includes('OnApplicationQuit'));
     assert.ok(src.includes('ENABLE_INPUT_SYSTEM'));

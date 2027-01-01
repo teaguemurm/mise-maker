@@ -832,3 +832,167 @@ test('Tier 1 E2E: concurrent stdio-proxy agents target separate project queues w
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });
+
+test('Tier 1 E2E: verify-jump, verify-jump-next, checkpoints, and MCP verifyTarget round-trip', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-maker-verify-jump-e2e-'));
+  const cacheDir = path.join(tmpRoot, 'cache');
+  const gameDir = path.join(tmpRoot, 'ember-copy');
+  fs.mkdirSync(cacheDir, { recursive: true });
+  fs.cpSync(path.join(TOOL_ROOT, 'examples', 'ember-vale'), gameDir, {
+    recursive: true,
+    filter: (p) => !/\.godot\/|\.git\//.test(p),
+  });
+
+  const apiPort = await getFreePort();
+  const baseUrl = `http://127.0.0.1:${apiPort}`;
+  let sidecar: ChildProcess | null = null;
+  try {
+    sidecar = spawn(
+      process.execPath,
+      ['--experimental-strip-types', 'server/index.ts', '--game-dir', gameDir],
+      {
+        cwd: STUDIO_ROOT,
+        env: { ...process.env, STUDIO_API_PORT: String(apiPort), MISE_MAKER_CACHE: cacheDir },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }
+    );
+    await waitForHealth(baseUrl);
+
+    const agent = new HttpProxyMcpBackend({ apiUrl: baseUrl, gameDir });
+    // Mark two items with verifyTarget via agent backend
+    await agent.markAddressed({
+      section: 'general_notes',
+      note: 'Check shrine glow',
+      summary: 'Updated shrine omni light energy',
+      verifyHint: 'Inspect shrine lighting',
+      verifyTarget: { scene: 'main', checkpoint: 'shrine_ignited', label: 'Shrine Ignited' },
+    });
+    await agent.markAddressed({
+      section: 'general_notes',
+      note: 'Check knight patrol',
+      summary: 'Adjusted patrol span',
+      verifyHint: 'Watch knight turn around',
+      verifyTarget: { scene: 'main', checkpoint: 'knight_patrol', label: 'Knight Patrol' },
+    });
+
+    const queue = await agent.getOpenReviewQueue('all', { includeReReview: true });
+    const gNotes = queue.sections.general_notes || [];
+    assert.equal(gNotes.length, 2);
+    const shrineNote = gNotes.find((n) => n.note === 'Check shrine glow');
+    const knightNote = gNotes.find((n) => n.note === 'Check knight patrol');
+    assert.equal(shrineNote?.agent_fix?.verify_target?.checkpoint, 'shrine_ignited');
+    assert.equal(knightNote?.agent_fix?.verify_target?.checkpoint, 'knight_patrol');
+
+    // Honest missing_capability when game connects without jump_to
+    const noCapHb = await fetch(`${baseUrl}/api/game/live-state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        project: 'ember-vale',
+        engine: 'godot',
+        level_id: 'main',
+        capabilities: ['snap_capture', 'pause'],
+      }),
+    });
+    assert.equal(noCapHb.status, 200);
+    const missingRes = (await (
+      await fetch(`${baseUrl}/api/game/verify-jump`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target: { scene: 'main', checkpoint: 'shrine_ignited' } }),
+      })
+    ).json()) as { ok: boolean; reason?: string; missingCapability?: string };
+    assert.equal(missingRes.ok, false);
+    assert.equal(missingRes.reason, 'missing_capability');
+    assert.equal(missingRes.missingCapability, 'jump_to');
+
+    // Connected with jump_to + checkpoints
+    await fetch(`${baseUrl}/api/game/live-state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        project: 'ember-vale',
+        engine: 'godot',
+        level_id: 'main',
+        capabilities: ['snap_capture', 'pause', 'jump_to'],
+        checkpoints: [
+          { id: 'shrine_ignited', label: 'Shrine Ignited', scene: 'main' },
+          { id: 'knight_patrol', label: 'Knight Patrol', scene: 'main' },
+        ],
+      }),
+    });
+
+    // MCP mise_status surfaces liveBridge.checkpoints
+    const mcpRes = (await (
+      await fetch(`${baseUrl}/mcp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: 'mise_status', arguments: {} },
+        }),
+      })
+    ).text());
+    assert.ok(mcpRes.includes('shrine_ignited'));
+    assert.ok(mcpRes.includes('jump_to'));
+
+    // verify-jump-next cycles 0 -> 1 -> 0
+    const j1 = (await (
+      await fetch(`${baseUrl}/api/game/verify-jump-next`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ autoStart: false }),
+      })
+    ).json()) as { ok: boolean; mode?: string; index?: number; total?: number };
+    assert.equal(j1.ok, true);
+    assert.equal(j1.mode, 'live');
+    assert.equal(j1.index, 0);
+    assert.equal(j1.total, 2);
+
+    // Heartbeat drains the queued mise/jump_to command
+    const hbPoll = (await (
+      await fetch(`${baseUrl}/api/game/live-state`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          project: 'ember-vale',
+          engine: 'godot',
+          level_id: 'main',
+          capabilities: ['snap_capture', 'pause', 'jump_to'],
+        }),
+      })
+    ).json()) as { commands?: Array<{ method: string; params: Record<string, unknown> }> };
+    const jumpCmd = hbPoll.commands?.find((c) => c.method === 'mise/jump_to');
+    assert.ok(jumpCmd, 'Expected mise/jump_to command in heartbeat response');
+    assert.ok(
+      jumpCmd.params.checkpoint === 'shrine_ignited' || jumpCmd.params.checkpoint === 'knight_patrol',
+      `Unexpected checkpoint: ${String(jumpCmd.params.checkpoint)}`
+    );
+
+    const j2 = (await (
+      await fetch(`${baseUrl}/api/game/verify-jump-next`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ autoStart: false }),
+      })
+    ).json()) as { ok: boolean; index?: number; total?: number };
+    assert.equal(j2.ok, true);
+    assert.equal(j2.index, 1);
+    assert.equal(j2.total, 2);
+
+    const j3 = (await (
+      await fetch(`${baseUrl}/api/game/verify-jump-next`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ autoStart: false }),
+      })
+    ).json()) as { ok: boolean; index?: number; total?: number };
+    assert.equal(j3.ok, true);
+    assert.equal(j3.index, 0);
+  } finally {
+    await killChildCleanly(sidecar);
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});

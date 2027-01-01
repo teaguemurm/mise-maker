@@ -81,9 +81,19 @@ Browser-based games (e.g., Phaser or Three.js running on `http://127.0.0.1:5181`
 4. `POST /api/captures/ingest-media` — Large screenshot or video clip (`.mp4`/`.webm`/`.mov`, up to 100 MB) + markers
 5. `POST /api/perf/ingest` — Live frame-time & phase telemetry batches
 6. `POST /api/game/logs/ingest` — Forwarded browser errors (`stream="browser"`) and Unity Editor/Play Mode/Compiler logs (`stream="unity"`, scoped by `X-Mise-Project`, visible live in Studio's Logs drawer and MCP `game_control`)
-7. `POST /api/game/live-state` — Live player/camera/entity telemetry & advertised capabilities
-8. `GET /api/scene/events` — SSE stream of World & Scene edits
-9. `POST /api/scene/live-transform` — Bidirectional scene transform updates
+7. `POST /api/game/live-state` — Live player/camera/entity telemetry, advertised `capabilities[]`, and `checkpoints[]`
+8. `POST /api/game/verify-jump-next` — Step to the next jumpable `Ready to verify` item directly from in-game (e.g. Godot `F8`)
+9. `GET /api/scene/events` — SSE stream of World & Scene edits
+10. `POST /api/scene/live-transform` — Bidirectional scene transform updates
+
+---
+
+## 4.5. Direct Verification Jump (`verify_target` & `mise/jump_to`)
+
+Review deliveries (`agent_fix.verify_target`) and derived capture/pin targets can warp the running game straight to the exact review state:
+- **`POST /api/game/verify-jump`:** Dispatches `mise/jump_to` (or capability-gated `mise/teleport_player` / `mise/teleport_camera` fallbacks) when connected, or launches `commands.play` with `MISE_VERIFY_TARGET` (plus `?mise_jump=<base64url>` for web games and a 45s `pendingBootJump` heartbeat fallback cleared by `consumed_boot_jump: true`).
+- **`POST /api/game/verify-jump-next`:** Cycles through all jumpable `Ready to verify` items (used by the Review Queue toolbar, `ReviewFocusModal`, `LiveControlsMenu`, and Godot's `F8` hotkey).
+- **Checkpoints (`checkpoints[]`):** Games advertise registered dev checkpoints on `POST /api/game/live-state`; Studio exposes them inside `LiveControlsMenu` and MCP `mise_status.liveBridge.checkpoints`.
 
 ---
 
