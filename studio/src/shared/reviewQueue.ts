@@ -4,6 +4,7 @@ import type {
   CaptureAnnotation,
   CaptureReviewEntry,
   FeedbackCommitRef,
+  FeedbackIntent,
   GeneralFeedbackNote,
   GeneralNoteSource,
   LevelPin,
@@ -43,6 +44,7 @@ export interface InboxItem {
   title: string;
   status: string;
   note: string;
+  intent?: FeedbackIntent;
   tags: string[];
   agentFix?: AgentFixMetadata;
   previousAgentFixes?: AgentFixMetadata[];
@@ -313,6 +315,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
         taskBadge: `Crop ${ann.label} · ${ann.category}`,
         status: hasFix ? 're-review' : 'open',
         note: ann.note || '',
+        ...(ann.intent === 'discuss' ? { intent: 'discuss' as const } : {}),
         tags: ann.tags || [],
         agentFix: ann.agent_fix,
         ...(ann.previous_agent_fixes?.length ? { previousAgentFixes: ann.previous_agent_fixes } : {}),
@@ -336,6 +339,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
           taskBadge: 'Whole screenshot',
           status: rev.status,
           note: rev.note || '',
+          ...(rev.intent === 'discuss' ? { intent: 'discuss' as const } : {}),
           tags: rev.tags || [],
           agentFix: rev.agent_fix,
           ...(rev.previous_agent_fixes?.length ? { previousAgentFixes: rev.previous_agent_fixes } : {}),
@@ -355,6 +359,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
           taskBadge: 'Whole screenshot',
           status: 'open',
           note: rev.note || '',
+          ...(rev.intent === 'discuss' ? { intent: 'discuss' as const } : {}),
           tags: rev.tags || [],
           ...(rev.previous_agent_fixes?.length ? { previousAgentFixes: rev.previous_agent_fixes } : {}),
           ...(rev.replies?.length ? { replies: rev.replies } : {}),
@@ -390,6 +395,7 @@ export function buildInboxBuckets(ledger: ReviewLedger, items: AssetItem[]): Inb
       status: isReVerify ? 're-review' : 'open',
       ...(gnote.source ? { source: gnote.source } : {}),
       note: gnote.note || '',
+      ...(gnote.intent === 'discuss' ? { intent: 'discuss' as const } : {}),
       tags: [],
       agentFix: gnote.agent_fix,
       ...(gnote.previous_agent_fixes?.length ? { previousAgentFixes: gnote.previous_agent_fixes } : {}),
@@ -517,6 +523,7 @@ export interface ResolvedReviewItem {
   taskBadge?: string;
   statusLabel: string;
   note: string;
+  intent?: FeedbackIntent;
   origin: 'agent' | 'human';
   resolvedAt: string;
   agentSummary?: string;
@@ -583,6 +590,7 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
       taskBadge: gnote.category || 'Gameplay',
       statusLabel: 'Approved',
       note: gnote.note || '',
+      ...(gnote.intent === 'discuss' ? { intent: 'discuss' as const } : {}),
       origin: isAgent ? 'agent' : 'human',
       resolvedAt: gnote.approved_at || gnote.updated_at || gnote.created_at || '',
       agentSummary: fix?.summary,
@@ -615,6 +623,7 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
         taskBadge: `Crop ${ann.label} · ${ann.category}`,
         statusLabel: 'Resolved',
         note: ann.note || '',
+        ...(ann.intent === 'discuss' ? { intent: 'discuss' as const } : {}),
         origin: 'human',
         resolvedAt: ann.updated_at || fix?.addressed_at || rev.updated_at || '',
         agentSummary: fix?.summary,
@@ -651,6 +660,7 @@ export function buildResolvedReviews(ledger: ReviewLedger, items: AssetItem[]): 
         taskBadge: 'Whole screenshot',
         statusLabel: 'Resolved',
         note: rev.note || '',
+        ...(rev.intent === 'discuss' ? { intent: 'discuss' as const } : {}),
         origin: 'human',
         resolvedAt: rev.updated_at || wholeFix?.addressed_at || '',
         agentSummary: wholeFix?.summary,

@@ -1,5 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  FeedbackIntentBadge,
+  FeedbackIntentToggle,
+} from '../design/FeedbackIntentToggle.tsx';
+import {
   ReviewInlineReplyComposer,
   ReviewReplyThread,
 } from '../design/ReviewReplyComponents.tsx';
@@ -21,6 +25,7 @@ import type {
   CaptureMeta,
   DecisionNoteMatch,
   FeedbackCommitRef,
+  FeedbackIntent,
   GeneralFeedbackNote,
   OverviewCommitSummary,
   ReviewReply,
@@ -218,6 +223,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
 
   const [activeSectionFilter, setActiveSectionFilter] = useState<ActiveSectionFilter>('all');
   const [activeCategoryFilter, setActiveCategoryFilter] = useState<string>('all');
+  const [activeIntentFilter, setActiveIntentFilter] = useState<'all' | FeedbackIntent>('all');
 
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [renderArchiveBody, setRenderArchiveBody] = useState(false);
@@ -229,6 +235,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
   const [archiveSearchQuery, setArchiveSearchQuery] = useState('');
 
   const [newNoteCategory, setNewNoteCategory] = useState<string>(GENERAL_NOTE_CATEGORIES[0]);
+  const [newNoteIntent, setNewNoteIntent] = useState<FeedbackIntent>('implement');
   const [newNoteDraft, setNewNoteDraft] = useState('');
   const [addingNote, setAddingNote] = useState(false);
   const noteComposerInputRef = useRef<HTMLInputElement | null>(null);
@@ -258,6 +265,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
   useEffect(() => {
     setActiveSectionFilter('all');
     setActiveCategoryFilter('all');
+    setActiveIntentFilter('all');
     setCaptureMetaByRel({});
     setLastJumpedUid(null);
     setJumpNextNotice(null);
@@ -612,11 +620,34 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
     [activeCategoryCounts]
   );
 
-  const isActiveFiltered = activeSectionFilter !== 'all' || activeCategoryFilter !== 'all';
-  const showActiveFilterBar =
-    nonZeroActiveSections.length >= 2 || nonZeroActiveCategories.length >= 2 || isActiveFiltered;
+  const activeIntentCounts = useMemo(() => {
+    let implement = 0;
+    let discuss = 0;
+    if (activeQueueTab === 'agent') {
+      for (const item of currentBucketItems) {
+        if (item.intent === 'discuss') discuss += 1;
+        else implement += 1;
+      }
+    }
+    return { implement, discuss };
+  }, [activeQueueTab, currentBucketItems]);
 
-  const applyActiveFilters = (list: InboxItem[]) =>
+  const showIntentFilter =
+    activeQueueTab === 'agent' &&
+    ((activeIntentCounts.discuss > 0 && activeIntentCounts.implement > 0) ||
+      activeIntentFilter !== 'all');
+
+  const isActiveFiltered =
+    activeSectionFilter !== 'all' ||
+    activeCategoryFilter !== 'all' ||
+    (activeQueueTab === 'agent' && activeIntentFilter !== 'all');
+  const showActiveFilterBar =
+    nonZeroActiveSections.length >= 2 ||
+    nonZeroActiveCategories.length >= 2 ||
+    showIntentFilter ||
+    isActiveFiltered;
+
+  const applyActiveFilters = (list: InboxItem[], includeIntent: boolean) =>
     list.filter((item) => {
       if (activeSectionFilter !== 'all' && classifyActiveSection(item) !== activeSectionFilter) {
         return false;
@@ -625,16 +656,20 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
         const cat = getItemNoteCategory(item);
         if (cat !== activeCategoryFilter) return false;
       }
+      if (includeIntent && activeIntentFilter !== 'all') {
+        const itemIntent: FeedbackIntent = item.intent === 'discuss' ? 'discuss' : 'implement';
+        if (itemIntent !== activeIntentFilter) return false;
+      }
       return true;
     });
 
   const visibleReVerify = useMemo(
-    () => applyActiveFilters(inbox.reVerify),
+    () => applyActiveFilters(inbox.reVerify, false),
     [inbox.reVerify, activeSectionFilter, activeCategoryFilter]
   );
   const visibleForAgent = useMemo(
-    () => applyActiveFilters(inbox.forAgent),
-    [inbox.forAgent, activeSectionFilter, activeCategoryFilter]
+    () => applyActiveFilters(inbox.forAgent, true),
+    [inbox.forAgent, activeSectionFilter, activeCategoryFilter, activeIntentFilter]
   );
   const agentGroups = useMemo(() => groupOpenBySection(visibleForAgent), [visibleForAgent]);
 
@@ -1053,13 +1088,38 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
         scope: 'game',
         category: newNoteCategory,
         note: text,
+        intent: newNoteIntent,
         status: 'open',
       });
       if (created) {
         setNewNoteDraft('');
+        setNewNoteIntent('implement');
       }
     } finally {
       setAddingNote(false);
+    }
+  };
+
+  const handleChangeItemIntent = async (item: InboxItem, nextIntent: FeedbackIntent) => {
+    const targetBusyId =
+      item.section === 'general_notes' && item.generalNote ? item.generalNote.id : item.uid;
+    setBusyId(targetBusyId);
+    try {
+      if (item.section === 'general_notes' && item.generalNote) {
+        await ledgerApi.saveGeneralNote({ id: item.generalNote.id, intent: nextIntent });
+      } else if (item.section === 'capture_annotation' && item.annotation) {
+        await ledgerApi.saveCaptureAnnotation({
+          rel: item.captureRel || item.key,
+          annotation: { ...item.annotation, intent: nextIntent },
+        });
+      } else if (item.section === 'capture_reviews') {
+        await ledgerApi.setCaptureVerdict({
+          rel: item.captureRel || item.key,
+          intent: nextIntent,
+        });
+      }
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -1795,6 +1855,58 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                   })}
                 </div>
               )}
+
+              {showIntentFilter && (
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: 4,
+                    paddingLeft:
+                      nonZeroActiveSections.length >= 2 ||
+                      nonZeroActiveCategories.length >= 2 ||
+                      activeSectionFilter !== 'all' ||
+                      activeCategoryFilter !== 'all'
+                        ? 8
+                        : 0,
+                    marginLeft:
+                      nonZeroActiveSections.length >= 2 ||
+                      nonZeroActiveCategories.length >= 2 ||
+                      activeSectionFilter !== 'all' ||
+                      activeCategoryFilter !== 'all'
+                        ? 4
+                        : 0,
+                    borderLeft:
+                      nonZeroActiveSections.length >= 2 ||
+                      nonZeroActiveCategories.length >= 2 ||
+                      activeSectionFilter !== 'all' ||
+                      activeCategoryFilter !== 'all'
+                        ? '1px solid var(--border-subtle)'
+                        : 'none',
+                  }}
+                >
+                  {([
+                    ['implement', 'Implement', activeIntentCounts.implement],
+                    ['discuss', 'Discuss', activeIntentCounts.discuss],
+                  ] as const).map(([id, label, count]) => {
+                    const selected = activeIntentFilter === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        data-testid={`review-filter-intent-${id}`}
+                        aria-pressed={selected}
+                        className={selected ? 'active' : 'ghost'}
+                        onClick={() => setActiveIntentFilter(selected ? 'all' : id)}
+                        style={{ fontSize: 11, padding: '3px 7px', height: 24 }}
+                      >
+                        {label} <span className="num" style={{ opacity: 0.75 }}>{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {isActiveFiltered && (
@@ -1805,6 +1917,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                 onClick={() => {
                   setActiveSectionFilter('all');
                   setActiveCategoryFilter('all');
+                  setActiveIntentFilter('all');
                 }}
                 style={{ fontSize: 11, padding: '2px 7px', height: 24, color: 'var(--text-secondary)' }}
               >
@@ -2012,6 +2125,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                 <span className="badge-neutral">Your note</span>
                               )}
                               <span className="badge-neutral">{gnote.category || 'Gameplay'}</span>
+                              <FeedbackIntentBadge intent={gnote.intent} compact />
                               <span className="pill pill-re-review">Ready to verify</span>
                               {gnote.scope === 'level' && gnote.level_id && (
                                 <span className="badge-neutral mono">{gnote.level_id}</span>
@@ -2302,6 +2416,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                           )}
                           <span className="badge-neutral">{item.sectionLabel}</span>
                           {item.taskBadge && <span className="badge-neutral">{item.taskBadge}</span>}
+                          <FeedbackIntentBadge intent={item.intent} compact />
                           {commitRef && (
                             <span
                               className="badge-neutral mono"
@@ -2652,9 +2767,20 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
             {/* Quick-Add Note Composer inside Agent Review */}
             <div className="review-desk-composer" data-testid="review-note-composer">
               <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <span className="section-heading">Add note for agent</span>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <span className="section-heading">Add note for agent</span>
+                  <FeedbackIntentToggle
+                    value={newNoteIntent}
+                    onChange={setNewNoteIntent}
+                    size="sm"
+                    disabled={addingNote}
+                    testIdPrefix="review-note-intent"
+                  />
+                </div>
                 <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  Queues in Agent Review · archived once resolved
+                  {newNoteIntent === 'discuss'
+                    ? 'Agent will propose options first · no edits yet'
+                    : 'Queues in Agent Review · archived once resolved'}
                 </span>
               </div>
               <div className="review-desk-composer-row">
@@ -2683,7 +2809,11 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                       void handleAddNote();
                     }
                   }}
-                  placeholder="Describe a visual tweak, gameplay change, or follow-up…"
+                  placeholder={
+                    newNoteIntent === 'discuss'
+                      ? 'Describe an issue or question to spar about before implementing…'
+                      : 'Describe a visual tweak, gameplay change, or follow-up…'
+                  }
                   style={{ flex: 1, minWidth: 200, fontSize: 12, padding: '6px 9px' }}
                 />
                 <VoiceInputButton
@@ -2851,6 +2981,11 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                       <span className="badge-neutral">Your note</span>
                                     )}
                                     <span className="badge-neutral">{gnote.category || 'Gameplay'}</span>
+                                    <FeedbackIntentBadge
+                                      intent={gnote.intent}
+                                      compact
+                                      testId={`review-note-discuss-badge-${gnote.id}`}
+                                    />
                                     <span className="pill pill-edit">Open</span>
                                     {(() => {
                                       const match = decisionMatchByUid.get(item.uid);
@@ -2890,15 +3025,25 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                 {renderInlineReplyBox(gnote, busy, 'open', item)}
 
                                 <div className="review-card-actions" style={{ justifyContent: 'space-between' }}>
-                                  <button
-                                    type="button"
-                                    className="ghost"
-                                    data-testid={`review-expand-btn-${item.uid}`}
-                                    onClick={() => setFocusState({ source: 'agent', uid: item.uid })}
-                                    style={{ fontSize: 11.5, padding: '3px 8px' }}
-                                  >
-                                    Expand
-                                  </button>
+                                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                    <button
+                                      type="button"
+                                      className="ghost"
+                                      data-testid={`review-expand-btn-${item.uid}`}
+                                      onClick={() => setFocusState({ source: 'agent', uid: item.uid })}
+                                      style={{ fontSize: 11.5, padding: '3px 8px' }}
+                                    >
+                                      Expand
+                                    </button>
+                                    <FeedbackIntentToggle
+                                      value={gnote.intent === 'discuss' ? 'discuss' : 'implement'}
+                                      onChange={(next) => void handleChangeItemIntent(item, next)}
+                                      size="xs"
+                                      stopPropagation
+                                      disabled={busy}
+                                      testIdPrefix={`review-note-card-intent-${gnote.id}`}
+                                    />
+                                  </div>
                                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                                   {confirmingRemove ? (
                                     <>
@@ -3037,6 +3182,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                       {item.title}
                                     </span>
                                     {item.taskBadge && <span className="badge-neutral">{item.taskBadge}</span>}
+                                    <FeedbackIntentBadge intent={item.intent} compact />
                                     <span className={`pill ${pillCls}`}>{statusLabel}</span>
                                     {(() => {
                                       const match = decisionMatchByUid.get(item.uid);
@@ -3117,15 +3263,27 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                             )}
 
                             <div className="review-card-actions" style={{ justifyContent: 'space-between' }}>
-                              <button
-                                type="button"
-                                className="ghost"
-                                data-testid={`review-expand-btn-${item.uid}`}
-                                onClick={() => setFocusState({ source: 'agent', uid: item.uid })}
-                                style={{ fontSize: 11.5, padding: '3px 8px' }}
-                              >
-                                Expand
-                              </button>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                <button
+                                  type="button"
+                                  className="ghost"
+                                  data-testid={`review-expand-btn-${item.uid}`}
+                                  onClick={() => setFocusState({ source: 'agent', uid: item.uid })}
+                                  style={{ fontSize: 11.5, padding: '3px 8px' }}
+                                >
+                                  Expand
+                                </button>
+                                {isCapture && (
+                                  <FeedbackIntentToggle
+                                    value={item.intent === 'discuss' ? 'discuss' : 'implement'}
+                                    onChange={(next) => void handleChangeItemIntent(item, next)}
+                                    size="xs"
+                                    stopPropagation
+                                    disabled={busy}
+                                    testIdPrefix={`review-item-intent-${item.uid}`}
+                                  />
+                                )}
+                              </div>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                               {confirmingRemove ? (
                                 <>
@@ -3408,6 +3566,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                     <span className="badge-neutral">Your note</span>
                                   )}
                                   <span className="badge-neutral">{note.category || 'Gameplay'}</span>
+                                  <FeedbackIntentBadge intent={note.intent} compact />
                                   <span className="pill pill-approved">Approved</span>
                                   {note.scope === 'level' && note.level_id && (
                                     <span className="badge-neutral mono">{note.level_id}</span>
@@ -3558,6 +3717,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
                                 )}
                                 <span className="badge-neutral">{item.sectionLabel}</span>
                                 {item.taskBadge && <span className="badge-neutral">{item.taskBadge}</span>}
+                                <FeedbackIntentBadge intent={item.intent} compact />
                                 <span className="pill pill-approved">{item.statusLabel}</span>
                                 {item.archivedCapture && <span className="badge-neutral">Archived</span>}
                                 {item.commit && (
@@ -3806,6 +3966,7 @@ export const ReviewNotesTab: React.FC<StudioTabContext> = ({
         reconciling={Boolean(focusState && reconcilingUid === focusState.uid)}
         undoLabel={undoEntry?.label ?? null}
         onUndo={undoEntry ? handleRunUndo : undefined}
+        onChangeIntent={handleChangeItemIntent}
         onSelectUid={(uid) =>
           setFocusState((cur) => (cur ? { ...cur, uid, initialFocus: undefined } : null))
         }

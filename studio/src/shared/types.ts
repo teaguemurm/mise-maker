@@ -314,6 +314,7 @@ export interface CaptureAnnotation {
   category: string;
   tags: string[];
   note: string;
+  intent?: FeedbackIntent;
   status: 'open' | 'resolved';
   world_pos?: { x: number; y: number } | null;
   world_pos_3d?: [number, number, number] | null;
@@ -330,6 +331,7 @@ export interface CaptureReviewEntry {
   status: ReviewStatus;
   tags: string[];
   note: string;
+  intent?: FeedbackIntent;
   annotations: CaptureAnnotation[];
   /** Optional downscaled 960px overview PNG with numbered shapes & notes baked in. */
   overview_image?: string;
@@ -395,6 +397,7 @@ export interface LastVerifyStatus {
 
 export type GeneralNoteScope = 'game' | 'level' | 'studio';
 export type GeneralNoteSource = 'human' | 'agent';
+export type FeedbackIntent = 'implement' | 'discuss';
 
 export interface QueuePreferences {
   playtest_after_fixes?: boolean;
@@ -409,6 +412,7 @@ export interface GeneralFeedbackNote {
   level_id?: string;
   category: string;
   note: string;
+  intent?: FeedbackIntent;
   status: 'open' | 're-review' | 'approved';
   created_at?: string;
   approved_at?: string;

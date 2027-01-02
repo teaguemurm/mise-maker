@@ -303,3 +303,85 @@ test('buildInboxBuckets and buildResolvedReviews propagate replies[] and previou
   assert.ok(doneAsset);
   assert.equal(doneAsset.replies?.[0].text, 'Final polish comment');
 });
+
+test('buildInboxBuckets and buildResolvedReviews propagate intent: discuss sparsely', () => {
+  const ledger = emptyLedger();
+  ledger.general_notes = [
+    {
+      id: 'gn_discuss_open',
+      scope: 'game',
+      category: 'Gameplay',
+      note: 'Discuss dash cooldown feel',
+      intent: 'discuss',
+      status: 'open',
+      updated_at: '2026-12-21T10:00:00.000Z',
+    },
+    {
+      id: 'gn_impl_open',
+      scope: 'game',
+      category: 'Bug',
+      note: 'Fix wall clip',
+      status: 'open',
+      updated_at: '2026-12-21T10:01:00.000Z',
+    },
+    {
+      id: 'gn_discuss_done',
+      scope: 'game',
+      category: 'Visual',
+      note: 'Discuss fog ramp',
+      intent: 'discuss',
+      status: 'approved',
+      approved_at: '2026-12-21T11:00:00.000Z',
+      updated_at: '2026-12-21T11:00:00.000Z',
+    },
+  ];
+  ledger.capture_reviews = {
+    'session_1/shot.png': {
+      status: 'edit',
+      tags: [],
+      note: 'Whole frame lighting discussion',
+      intent: 'discuss',
+      updated_at: '2026-12-21T10:05:00.000Z',
+      annotations: [
+        {
+          id: 'ann_discuss',
+          label: '#1',
+          crop: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 },
+          category: 'ui',
+          tags: [],
+          note: 'Discuss minimap corner',
+          intent: 'discuss',
+          status: 'open',
+          updated_at: '2026-12-21T10:06:00.000Z',
+        },
+        {
+          id: 'ann_resolved_discuss',
+          label: '#2',
+          crop: { x: 0.4, y: 0.4, w: 0.2, h: 0.2 },
+          category: 'visual',
+          tags: [],
+          note: 'Resolved crop discussion',
+          intent: 'discuss',
+          status: 'resolved',
+          updated_at: '2026-12-21T10:07:00.000Z',
+        },
+      ],
+    },
+  };
+
+  const inbox = buildInboxBuckets(ledger, []);
+  const gOpen = inbox.forAgent.find((i) => i.uid === 'general_notes:gn_discuss_open');
+  const gImpl = inbox.forAgent.find((i) => i.uid === 'general_notes:gn_impl_open');
+  const capWhole = inbox.forAgent.find((i) => i.uid === 'capture:session_1/shot.png');
+  const capAnn = inbox.forAgent.find((i) => i.uid === 'capture_ann:session_1/shot.png:ann_discuss');
+  assert.equal(gOpen?.intent, 'discuss');
+  assert.equal('intent' in (gImpl || {}), false);
+  assert.equal(capWhole?.intent, 'discuss');
+  assert.equal(capAnn?.intent, 'discuss');
+
+  const resolved = buildResolvedReviews(ledger, []);
+  const resNote = resolved.find((r) => r.uid === 'resolved:general_notes:gn_discuss_done');
+  const resAnn = resolved.find((r) => r.uid === 'resolved:capture_ann:session_1/shot.png:ann_resolved_discuss');
+  assert.equal(resNote?.intent, 'discuss');
+  assert.equal(resAnn?.intent, 'discuss');
+});

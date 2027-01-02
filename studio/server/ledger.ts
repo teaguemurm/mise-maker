@@ -18,6 +18,7 @@ import type {
   CaptureCropRect,
   CaptureReviewEntry,
   FeedbackCommitRef,
+  FeedbackIntent,
   GeneralFeedbackNote,
   GeneralFeedbackReply,
   GeneralNoteScope,
@@ -909,6 +910,12 @@ function sanitizeCrop(crop: CaptureCropRect): CaptureCropRect {
   return { x, y, w: Math.max(0.002, w), h: Math.max(0.002, h) };
 }
 
+function normalizeFeedbackIntent(raw: unknown): FeedbackIntent | undefined {
+  if (raw === 'discuss') return 'discuss';
+  if (raw === 'implement') return 'implement';
+  return undefined;
+}
+
 export function updateCaptureReview(
   ctx: ResolvedStudioContext,
   cache: LedgerStateCache,
@@ -917,6 +924,7 @@ export function updateCaptureReview(
     status?: ReviewStatus | 'open' | 'resolved';
     tags?: string[];
     note?: string;
+    intent?: FeedbackIntent;
   }
 ): ReviewLedger {
   const rel = assertSafeObjectKey(payload.rel, 'capture rel');
@@ -962,10 +970,26 @@ export function updateCaptureReview(
       ? archiveAgentFix(existing.previous_agent_fixes, existing.agent_fix)
       : existing.previous_agent_fixes;
 
+  const parsedIntent = normalizeFeedbackIntent(payload.intent);
+  const nextIntent: FeedbackIntent | undefined =
+    nextStatus === 'unreviewed' &&
+    !nextNote.trim() &&
+    nextTags.length === 0 &&
+    parsedIntent === undefined
+      ? undefined
+      : parsedIntent !== undefined
+        ? parsedIntent === 'discuss'
+          ? 'discuss'
+          : undefined
+        : existing.intent === 'discuss'
+          ? 'discuss'
+          : undefined;
+
   ledger.capture_reviews[rel] = {
     status: nextStatus,
     tags: nextTags,
     note: nextNote,
+    ...(nextIntent === 'discuss' ? { intent: 'discuss' as const } : {}),
     annotations: Array.isArray(existing.annotations) ? existing.annotations : [],
     ...(existing.overview_image ? { overview_image: existing.overview_image } : {}),
     ...keepAgentFix,
@@ -1163,6 +1187,15 @@ export function upsertCaptureAnnotation(
       : prev?.world_pos_3d;
   const nextUiHits =
     annIn.ui_hits !== undefined ? sanitizeUiHits(annIn.ui_hits) : prev?.ui_hits;
+  const parsedAnnIntent = normalizeFeedbackIntent(annIn.intent);
+  const nextAnnIntent: FeedbackIntent | undefined =
+    parsedAnnIntent !== undefined
+      ? parsedAnnIntent === 'discuss'
+        ? 'discuss'
+        : undefined
+      : prev?.intent === 'discuss'
+        ? 'discuss'
+        : undefined;
   const nextAnn: CaptureAnnotation = {
     id,
     label: annIn.label ?? prev?.label ?? `#${list.length + 1}`,
@@ -1181,6 +1214,7 @@ export function upsertCaptureAnnotation(
         ? Array.from(new Set(annIn.tags.map((t) => t.trim()).filter(Boolean))).sort()
         : prev?.tags || [],
     note: annIn.note !== undefined ? clampNoteText(annIn.note) : prev?.note || '',
+    ...(nextAnnIntent === 'discuss' ? { intent: 'discuss' as const } : {}),
     status: nextStatus,
     world_pos: annIn.world_pos !== undefined ? annIn.world_pos : (prev?.world_pos ?? null),
     ...(nextWorld3d !== undefined ? { world_pos_3d: nextWorld3d } : {}),
@@ -1220,6 +1254,7 @@ export function restoreCaptureState(
       status: ReviewStatus;
       tags?: string[];
       note?: string;
+      intent?: FeedbackIntent;
       agent_fix?: AgentFixMetadata | null;
       previous_agent_fixes?: AgentFixMetadata[];
       replies?: ReviewReply[];
@@ -1253,6 +1288,11 @@ export function restoreCaptureState(
         status: payload.annotation.status,
         updated_at: now,
       };
+      if (payload.annotation.intent === 'discuss') {
+        nextAnn.intent = 'discuss';
+      } else if ('intent' in payload.annotation) {
+        delete nextAnn.intent;
+      }
       if (payload.annotation.agent_fix) {
         nextAnn.agent_fix = payload.annotation.agent_fix;
       } else {
@@ -1283,10 +1323,19 @@ export function restoreCaptureState(
     }
     const nextReplies =
       payload.whole.replies !== undefined ? payload.whole.replies : existing.replies;
+    const nextWholeIntent: FeedbackIntent | undefined =
+      payload.whole.intent !== undefined
+        ? payload.whole.intent === 'discuss'
+          ? 'discuss'
+          : undefined
+        : existing.intent === 'discuss'
+          ? 'discuss'
+          : undefined;
     ledger.capture_reviews[payload.rel] = {
       status: payload.whole.status,
       tags: payload.whole.tags !== undefined ? payload.whole.tags : existing.tags || [],
       note: payload.whole.note !== undefined ? payload.whole.note : existing.note || '',
+      ...(nextWholeIntent === 'discuss' ? { intent: 'discuss' as const } : {}),
       annotations: Array.isArray(existing.annotations) ? existing.annotations : [],
       ...(existing.overview_image ? { overview_image: existing.overview_image } : {}),
       ...(payload.whole.agent_fix ? { agent_fix: payload.whole.agent_fix } : {}),
@@ -1446,6 +1495,7 @@ export function upsertGeneralNote(
     level_id?: string;
     category?: string;
     note?: string;
+    intent?: FeedbackIntent;
     status?: GeneralFeedbackNote['status'];
     replyText?: string;
     commit?: FeedbackCommitRef | null;
@@ -1516,6 +1566,15 @@ export function upsertGeneralNote(
 
   const source: GeneralNoteSource | undefined =
     prev?.source || (payload.source === 'agent' || payload.source === 'human' ? payload.source : undefined);
+  const parsedIntent = normalizeFeedbackIntent(payload.intent);
+  const nextIntent: FeedbackIntent | undefined =
+    parsedIntent !== undefined
+      ? parsedIntent === 'discuss'
+        ? 'discuss'
+        : undefined
+      : prev?.intent === 'discuss'
+        ? 'discuss'
+        : undefined;
   const nextNote: GeneralFeedbackNote = {
     id,
     scope,
@@ -1523,6 +1582,7 @@ export function upsertGeneralNote(
     ...(levelId ? { level_id: levelId } : {}),
     category,
     note: text,
+    ...(nextIntent === 'discuss' ? { intent: 'discuss' as const } : {}),
     status,
     created_at: createdAt,
     ...(approvedAt ? { approved_at: approvedAt } : {}),
@@ -2247,6 +2307,7 @@ export interface OpenReviewQueueResult {
     gameDir: string;
   };
   totalOpenCount: number;
+  discussCount?: number;
   counts: Record<string, number>;
   awaiting_human_verification: {
     total: number;
@@ -2273,6 +2334,7 @@ export interface OpenReviewQueueResult {
       status: string;
       tags: string[];
       note: string;
+      intent?: FeedbackIntent;
       whole_frame_open: boolean;
       agent_fix?: AgentFixMetadata;
       previous_agent_fixes?: AgentFixMetadata[];
@@ -2442,6 +2504,7 @@ export function buildOpenReviewQueue(
         status: entry.status,
         tags: entry.tags || [],
         note: entry.note || '',
+        ...(entry.intent === 'discuss' ? { intent: 'discuss' as const } : {}),
         whole_frame_open: wholeFrameOpen,
         agent_fix: entry.agent_fix,
         ...(entry.previous_agent_fixes?.length
@@ -2535,11 +2598,18 @@ export function buildOpenReviewQueue(
     counts.tool_feedback = 0;
   }
 
+  let discussCount = openGeneralNotes.filter((n) => n.intent === 'discuss').length;
+  for (const cap of openCaptures) {
+    if (cap.whole_frame_open && cap.intent === 'discuss') discussCount += 1;
+    discussCount += cap.open_annotations.filter((a) => a.intent === 'discuss').length;
+  }
+
   return {
     feedbackSemantics:
       'All notes are Feedback for Agent (engineering/art direction for you). Only items awaiting agent action are included in sections by default; items already fixed and awaiting human sign-off are reported separately under awaiting_human_verification. Never paste raw negative critique verbatim into generative prompts—translate into positive specifications, targeted asset replacements, or code/data fixes. Agents must never self-approve human verdicts.',
     updatedAt: ledger.updated_at,
     totalOpenCount,
+    ...(discussCount > 0 ? { discussCount } : {}),
     counts,
     awaiting_human_verification: {
       total: totalHumanVerifyCount,

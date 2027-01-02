@@ -1712,3 +1712,155 @@ test('MCP review_inspect_capture returns annotated overview, baked crop, referen
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('MCP review_get_queue emits discussCount/discussGuidance only when discuss items exist and review_inspect_capture exposes intent', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-mcp-discuss-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'docs', 'captures', 's1'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'assets'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'studio.config.json'),
+      JSON.stringify({
+        project: 'discuss-test',
+        title: 'Discuss Test',
+        genre: '2d-platformer',
+        assetsDir: 'assets',
+        dataDir: 'data',
+        capturesDir: 'docs/captures',
+        ledgerPath: 'docs/review_ledger.json',
+        tabs: ['home', 'review', 'captures'],
+      }),
+      'utf-8'
+    );
+    const rel = 's1/frame.png';
+    fs.writeFileSync(
+      path.join(dir, 'docs', 'captures', rel),
+      Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=', 'base64')
+    );
+
+    const writeLedger = (ledger: Record<string, unknown>) => {
+      fs.writeFileSync(path.join(dir, 'docs', 'review_ledger.json'), JSON.stringify(ledger), 'utf-8');
+    };
+
+    const baseLedger = {
+      version: 1,
+      updated_at: '2026-12-21T10:00:00.000Z',
+      tool_feedback: '',
+      general_feedback: '',
+      general_notes: [
+        {
+          id: 'gn_impl',
+          scope: 'game',
+          category: 'Gameplay',
+          note: 'Make jump snappier',
+          status: 'open',
+          updated_at: '2026-12-21T10:00:00.000Z',
+        },
+      ],
+      assets: {},
+      animation_reviews: {},
+      level_pins: [],
+      level_entity_reviews: {},
+      level_general_feedback: {},
+      combat_reviews: {},
+      capture_reviews: {},
+      data_reviews: {},
+      design_reviews: {},
+      simulation_reviews: {},
+      narrative_reviews: {},
+      perf_reviews: {},
+      custom_reviews: {},
+    };
+
+    // Without discuss items -> zero overhead
+    writeLedger(baseLedger);
+    const { server: mcp } = makeInProcessMcp(dir);
+    try {
+      const q1Resp = (await mcp.handleMessage(
+        { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'review_get_queue', arguments: {} } },
+        'http'
+      )) as { result: { content: Array<{ text: string }> } };
+      const q1 = JSON.parse(q1Resp.result.content[0].text) as Record<string, unknown>;
+      assert.equal('discussCount' in q1, false);
+      assert.equal('discussGuidance' in q1, false);
+
+      // With discuss note, whole-capture, and annotation -> discussCount=3 + discussGuidance
+      writeLedger({
+        ...baseLedger,
+        general_notes: [
+          ...baseLedger.general_notes,
+          {
+            id: 'gn_disc',
+            scope: 'game',
+            category: 'Gameplay',
+            note: 'Should dash reset on parry?',
+            intent: 'discuss',
+            status: 'open',
+            updated_at: '2026-12-21T10:01:00.000Z',
+          },
+        ],
+        capture_reviews: {
+          [rel]: {
+            status: 'edit',
+            tags: [],
+            note: 'Compare lighting moods',
+            intent: 'discuss',
+            updated_at: '2026-12-21T10:02:00.000Z',
+            annotations: [
+              {
+                id: 'ann_d1',
+                label: '#1',
+                crop: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 },
+                category: 'ui',
+                tags: [],
+                note: 'HUD placement options?',
+                intent: 'discuss',
+                status: 'open',
+                updated_at: '2026-12-21T10:02:00.000Z',
+              },
+            ],
+          },
+        },
+      });
+
+      const q2Resp = (await mcp.handleMessage(
+        { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'review_get_queue', arguments: {} } },
+        'http'
+      )) as { result: { content: Array<{ text: string }> } };
+      const q2 = JSON.parse(q2Resp.result.content[0].text) as {
+        discussCount?: number;
+        discussGuidance?: string;
+        sections: {
+          general_notes?: Array<{ id: string; intent?: string }>;
+          capture_reviews?: Array<{ intent?: string; open_annotations: Array<{ intent?: string }> }>;
+        };
+      };
+      assert.equal(q2.discussCount, 3);
+      assert.ok(q2.discussGuidance?.includes('intent:"discuss"'));
+      assert.equal(q2.sections.general_notes?.find((n) => n.id === 'gn_disc')?.intent, 'discuss');
+      assert.equal(q2.sections.capture_reviews?.[0].intent, 'discuss');
+      assert.equal(q2.sections.capture_reviews?.[0].open_annotations[0].intent, 'discuss');
+
+      const capResp = (await mcp.handleMessage(
+        {
+          jsonrpc: '2.0',
+          id: 3,
+          method: 'tools/call',
+          params: { name: 'review_inspect_capture', arguments: { rel, includeFullImage: false, includeCrops: false } },
+        },
+        'http'
+      )) as { result: { content: Array<{ text: string }> } };
+      const cap = JSON.parse(capResp.result.content[0].text) as {
+        review: { intent?: string };
+        annotations: Array<{ intent?: string }>;
+      };
+      assert.equal(cap.review.intent, 'discuss');
+      assert.equal(cap.annotations[0].intent, 'discuss');
+    } finally {
+      mcp.close();
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

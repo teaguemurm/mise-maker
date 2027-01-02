@@ -1013,3 +1013,107 @@ test('universal threaded replies, reopen with agent_fix archive, delete, and Und
     env.cleanup();
   }
 });
+
+test('FeedbackIntent implement vs discuss persists sparsely, survives undo/restore, and drives queue discussCount', () => {
+  const env = makeTempCtx();
+  try {
+    // 1. Default general note omits `intent` key entirely
+    const implNote = upsertGeneralNote(env.ctx, env.cache, {
+      scope: 'game',
+      category: 'Gameplay',
+      note: 'Increase jump buffer by 20ms',
+      intent: 'implement',
+    });
+    assert.equal('intent' in implNote.note, false);
+
+    // 2. Discuss general note persists `intent: 'discuss'`
+    const discussNote = upsertGeneralNote(env.ctx, env.cache, {
+      scope: 'game',
+      category: 'Gameplay',
+      note: 'Should combo recovery allow dodge-cancels?',
+      intent: 'discuss',
+    });
+    assert.equal(discussNote.note.intent, 'discuss');
+
+    // Editing note text without passing intent preserves `discuss`
+    const editedDiscuss = upsertGeneralNote(env.ctx, env.cache, {
+      id: discussNote.note.id,
+      note: 'Should combo recovery allow dodge-cancels or parry-cancels?',
+    });
+    assert.equal(editedDiscuss.note.intent, 'discuss');
+
+    // 3. Whole-capture & capture annotation discuss intent
+    const cap = ingestPlaytestCapture(env.ctx, {
+      pngBase64: TINY_PNG_BASE64,
+      namePrefix: 'intent_cap',
+    });
+    const rel = cap.rel;
+
+    updateCaptureReview(env.ctx, env.cache, {
+      rel,
+      status: 'edit',
+      note: 'Lighting feels flat — warm bounce vs stronger rim?',
+      intent: 'discuss',
+    });
+    const { annotation } = upsertCaptureAnnotation(env.ctx, env.cache, {
+      rel,
+      annotation: {
+        crop: { x: 0.1, y: 0.2, w: 0.3, h: 0.3 },
+        category: 'ui',
+        note: 'Stamina bar placement options?',
+        intent: 'discuss',
+      },
+    });
+    assert.equal(annotation.intent, 'discuss');
+
+    // Queue reports discussCount = 3 (1 general note + 1 whole capture + 1 annotation)
+    const queue = buildOpenReviewQueue(readLedgerSync(env.ctx.ledgerPath));
+    assert.equal(queue.discussCount, 3);
+    assert.equal(queue.sections.capture_reviews?.[0].intent, 'discuss');
+    assert.equal(queue.sections.capture_reviews?.[0].open_annotations[0].intent, 'discuss');
+
+    // 4. Flipping back to implement clears `intent` sparsely
+    const flippedNote = upsertGeneralNote(env.ctx, env.cache, {
+      id: discussNote.note.id,
+      intent: 'implement',
+    });
+    assert.equal('intent' in flippedNote.note, false);
+
+    updateCaptureReview(env.ctx, env.cache, { rel, intent: 'implement' });
+    const flippedAnn = upsertCaptureAnnotation(env.ctx, env.cache, {
+      rel,
+      annotation: { id: annotation.id, crop: annotation.crop, intent: 'implement' },
+    });
+    assert.equal('intent' in flippedAnn.annotation, false);
+
+    const afterClear = buildOpenReviewQueue(readLedgerSync(env.ctx.ledgerPath));
+    assert.equal(afterClear.discussCount, undefined);
+    assert.equal('intent' in (afterClear.sections.capture_reviews?.[0] || {}), false);
+
+    // 5. restoreCaptureState restores `intent: 'discuss'` on both whole capture and annotation
+    restoreCaptureState(env.ctx, env.cache, {
+      rel,
+      whole: { status: 'edit', note: 'Lighting feels flat', intent: 'discuss' },
+    });
+    restoreCaptureState(env.ctx, env.cache, {
+      rel,
+      annotationId: annotation.id,
+      annotation: { status: 'open', note: 'Stamina bar placement options?', intent: 'discuss' },
+    });
+    const restoredLedger = readLedgerSync(env.ctx.ledgerPath);
+    assert.equal(restoredLedger.capture_reviews[rel].intent, 'discuss');
+    assert.equal(restoredLedger.capture_reviews[rel].annotations[0].intent, 'discuss');
+
+    // Clearing whole-capture back to unreviewed empty note drops `intent`
+    updateCaptureReview(env.ctx, env.cache, {
+      rel,
+      status: 'unreviewed',
+      note: '',
+      tags: [],
+    });
+    const clearedWhole = readLedgerSync(env.ctx.ledgerPath).capture_reviews[rel];
+    assert.equal('intent' in clearedWhole, false);
+  } finally {
+    env.cleanup();
+  }
+});

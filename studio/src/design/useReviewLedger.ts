@@ -14,6 +14,7 @@ import type {
   CaptureAnnotation,
   CaptureCropRect,
   FeedbackCommitRef,
+  FeedbackIntent,
   GeneralFeedbackNote,
   GeneralNoteScope,
   LevelPin,
@@ -155,6 +156,7 @@ export interface ReviewLedgerApi {
     level_id?: string;
     category?: string;
     note?: string;
+    intent?: FeedbackIntent;
     status?: GeneralFeedbackNote['status'];
     replyText?: string;
     commit?: FeedbackCommitRef | string | null;
@@ -172,6 +174,7 @@ export interface ReviewLedgerApi {
     status?: ReviewStatus;
     tags?: string[];
     note?: string;
+    intent?: FeedbackIntent;
   }) => Promise<{ autoArchived: boolean; rel: string }>;
   restoreCaptureState: (payload: {
     rel: string;
@@ -180,6 +183,7 @@ export interface ReviewLedgerApi {
       status: ReviewStatus;
       tags?: string[];
       note?: string;
+      intent?: FeedbackIntent;
       agent_fix?: AgentFixMetadata | null;
       previous_agent_fixes?: AgentFixMetadata[];
       replies?: ReviewReply[];
@@ -566,6 +570,7 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       status?: ReviewStatus;
       tags?: string[];
       note?: string;
+      intent?: FeedbackIntent;
     }): Promise<{ autoArchived: boolean; rel: string }> => {
       const data = await postLedgerJson<{
         ledger: ReviewLedger;
@@ -588,6 +593,7 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
         status: ReviewStatus;
         tags?: string[];
         note?: string;
+        intent?: FeedbackIntent;
         agent_fix?: AgentFixMetadata | null;
         previous_agent_fixes?: AgentFixMetadata[];
         replies?: ReviewReply[];
@@ -727,6 +733,7 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       level_id?: string;
       category?: string;
       note?: string;
+      intent?: FeedbackIntent;
       status?: GeneralFeedbackNote['status'];
       replyText?: string;
       commit?: FeedbackCommitRef | string | null;
@@ -787,8 +794,26 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
     const heading = projectLabel
       ? `Please process the following Mise Maker review queue for **${projectLabel}**${projectDir ? ` (\`${projectDir}\`)` : ''} (treat all notes as Feedback for Agent — never paste negative critique verbatim into generation prompts):`
       : 'Please process the following Mise Maker review queue (treat all notes as Feedback for Agent — never paste negative critique verbatim into generation prompts):';
+    const openGeneralNotesForHeader = (ledger.general_notes || []).filter(
+      (n) => n && n.status === 'open' && !n.agent_fix?.summary
+    );
+    const hasDiscussItems =
+      openGeneralNotesForHeader.some((n) => n.intent === 'discuss') ||
+      Object.entries(ledger.capture_reviews || {}).some(([rel, rev]) => {
+        if (isArchivedCaptureRel(rel) || !rev) return false;
+        const wholeOpen = hasWholeCaptureTask(rev) && rev.status !== 're-review';
+        if (wholeOpen && rev.intent === 'discuss') return true;
+        return (rev.annotations || []).some(
+          (a) => a && a.status === 'open' && !a.agent_fix?.summary && a.intent === 'discuss'
+        );
+      });
     const lines: string[] = [
       heading,
+      ...(hasDiscussItems
+        ? [
+            'Items marked **[Discuss first]** are for sparring BEFORE editing—do NOT modify files for them yet; investigate relevant context and propose 2–3 concrete options with tradeoffs first.',
+          ]
+        : []),
       '',
     ];
 
@@ -975,8 +1000,9 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
         if (wholeOpen) {
           const prevFix = rev.previous_agent_fixes?.[rev.previous_agent_fixes.length - 1];
           const prevRef = prevFix?.summary ? ` (previous agent attempt: ${prevFix.summary})` : '';
+          const discussTag = rev.intent === 'discuss' ? ' [Discuss first]' : '';
           lines.push(
-            `  - **Whole screenshot** [**open**]: ${rev.note?.trim() || '(no comment)'}${prevRef}`
+            `  - **Whole screenshot** [**open**]${discussTag}: ${rev.note?.trim() || '(no comment)'}${prevRef}`
           );
           for (const rep of rev.replies || []) {
             if (rep?.text?.trim()) {
@@ -994,8 +1020,9 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
           const tagRef = ann.tags?.length ? ` (${ann.tags.join(', ')})` : '';
           const prevAnnFix = ann.previous_agent_fixes?.[ann.previous_agent_fixes.length - 1];
           const prevAnnRef = prevAnnFix?.summary ? ` · previous agent attempt: ${prevAnnFix.summary}` : '';
+          const annDiscussTag = ann.intent === 'discuss' ? ' [Discuss first]' : '';
           lines.push(
-            `  - **Crop ${ann.label}** [${ann.category}]${tagRef}: ${ann.note?.trim() || '(no comment)'} — region \`${pct}\`${cropRef}${worldRef}${entityRef}${prevAnnRef}`
+            `  - **Crop ${ann.label}** [${ann.category}]${annDiscussTag}${tagRef}: ${ann.note?.trim() || '(no comment)'} — region \`${pct}\`${cropRef}${worldRef}${entityRef}${prevAnnRef}`
           );
           for (const rep of ann.replies || []) {
             if (rep?.text?.trim()) {
@@ -1011,12 +1038,10 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
       (n) => n && n.status === 'open' && !n.agent_fix?.summary
     );
     if (openGeneralNotes.length > 0 || ledger.general_feedback?.trim()) {
-      lines.push(
-        `### General Game Feedback${openGeneralNotes.length > 0 ? ` (${openGeneralNotes.length} notes)` : ''}`
-      );
-      for (const n of openGeneralNotes) {
+      const formatGeneralNote = (n: GeneralFeedbackNote, prefixDiscuss: boolean) => {
         const scopeLabel = n.scope === 'level' && n.level_id ? ` · ${n.level_id}` : '';
-        lines.push(`- \`${n.id}\` [**${n.category}${scopeLabel}**]: ${(n.note || '').trim()}`);
+        const discussTag = prefixDiscuss ? ' [Discuss first]' : '';
+        lines.push(`- \`${n.id}\` [**${n.category}${scopeLabel}**]${discussTag}: ${(n.note || '').trim()}`);
         const prevFix = n.previous_agent_fixes?.[n.previous_agent_fixes.length - 1];
         if (prevFix?.summary) {
           lines.push(`  - Previous agent attempt: ${prevFix.summary}`);
@@ -1026,11 +1051,37 @@ export function useReviewLedger(projectMeta?: { title?: string; gameDir?: string
             lines.push(`  - Follow-up (${rep.author}): ${rep.text.trim()}`);
           }
         }
+      };
+
+      const implementNotes = openGeneralNotes.filter((n) => n.intent !== 'discuss');
+      const discussNotes = openGeneralNotes.filter((n) => n.intent === 'discuss');
+
+      if (discussNotes.length === 0) {
+        lines.push(
+          `### General Game Feedback${openGeneralNotes.length > 0 ? ` (${openGeneralNotes.length} notes)` : ''}`
+        );
+        for (const n of openGeneralNotes) formatGeneralNote(n, false);
+        if (ledger.general_feedback?.trim()) {
+          lines.push(ledger.general_feedback.trim());
+        }
+        lines.push('');
+      } else {
+        if (implementNotes.length > 0 || ledger.general_feedback?.trim()) {
+          lines.push(
+            `### General Game Feedback — Implement${implementNotes.length > 0 ? ` (${implementNotes.length} notes)` : ''}`
+          );
+          for (const n of implementNotes) formatGeneralNote(n, false);
+          if (ledger.general_feedback?.trim()) {
+            lines.push(ledger.general_feedback.trim());
+          }
+          lines.push('');
+        }
+        lines.push(
+          `### General Game Feedback — Discuss First (${discussNotes.length} notes — propose options & tradeoffs before editing)`
+        );
+        for (const n of discussNotes) formatGeneralNote(n, true);
+        lines.push('');
       }
-      if (ledger.general_feedback?.trim()) {
-        lines.push(ledger.general_feedback.trim());
-      }
-      lines.push('');
     }
 
     if (ledger.tool_feedback?.trim()) {

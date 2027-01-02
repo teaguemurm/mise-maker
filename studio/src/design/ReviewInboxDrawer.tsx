@@ -2,9 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { copyToClipboard } from '../shared/clipboard.ts';
 import { formatCaptureStatus, formatReviewStatus } from '../shared/reviewLabels.ts';
 import { GENERAL_NOTE_CATEGORIES, type InboxItem } from '../shared/reviewQueue.ts';
-import type { CommandResult, ReviewReply } from '../shared/types.ts';
+import type { CommandResult, FeedbackIntent, ReviewReply } from '../shared/types.ts';
 import { DebouncedLedgerTextarea } from './DebouncedLedgerTextarea.tsx';
 import { Disclosure } from './Disclosure.tsx';
+import {
+  FeedbackIntentBadge,
+  FeedbackIntentToggle,
+} from './FeedbackIntentToggle.tsx';
 import { MiseMascot } from './MiseMascot.tsx';
 import {
   ReviewInlineReplyComposer,
@@ -218,6 +222,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
   const [deletingReplyId, setDeletingReplyId] = useState<string | null>(null);
   const [confirmRemoveUid, setConfirmRemoveUid] = useState<string | null>(null);
   const [noteCategory, setNoteCategory] = useState<string>(GENERAL_NOTE_CATEGORIES[0]);
+  const [noteIntent, setNoteIntent] = useState<FeedbackIntent>('implement');
   const [noteDraft, setNoteDraft] = useState('');
   const [addingNote, setAddingNote] = useState(false);
   const [togglingPlaytest, setTogglingPlaytest] = useState(false);
@@ -485,10 +490,12 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
         scope: 'game',
         category: noteCategory,
         note: text,
+        intent: noteIntent,
         status: 'open',
       });
       if (created) {
         setNoteDraft('');
+        setNoteIntent('implement');
       }
     } finally {
       setAddingNote(false);
@@ -793,6 +800,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, minWidth: 0 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
                               {item.taskBadge && <span className="badge-neutral">{item.taskBadge}</span>}
+                              <FeedbackIntentBadge intent={item.intent} compact />
                               <span
                                 className={item.isPathTitle !== false ? 'mono' : undefined}
                                 title={item.title}
@@ -1099,9 +1107,15 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                 flexShrink: 0,
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <span className="section-heading">Add General Feedback</span>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Tracked in queue</span>
+                <FeedbackIntentToggle
+                  value={noteIntent}
+                  onChange={setNoteIntent}
+                  size="xs"
+                  disabled={addingNote}
+                  testIdPrefix="drawer-note-intent"
+                />
               </div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <select
@@ -1128,7 +1142,11 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                       void handleAddGeneralNote();
                     }
                   }}
-                  placeholder="Note for the agent…"
+                  placeholder={
+                    noteIntent === 'discuss'
+                      ? 'Issue or question to spar about first…'
+                      : 'Note for the agent…'
+                  }
                   style={{ flex: 1, minWidth: 0, fontSize: 12, padding: '5px 8px' }}
                 />
                 <button
@@ -1261,6 +1279,7 @@ export const ReviewInboxDrawer: React.FC<ReviewInboxDrawerProps> = ({
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, minWidth: 0 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
                               {item.taskBadge && <span className="badge-neutral">{item.taskBadge}</span>}
+                              <FeedbackIntentBadge intent={item.intent} compact />
                               <span
                                 className={item.isPathTitle !== false ? 'mono' : undefined}
                                 title={item.title}

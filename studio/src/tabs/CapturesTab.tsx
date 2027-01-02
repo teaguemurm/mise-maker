@@ -3,6 +3,10 @@ import { AgentFixBanner } from '../design/AgentFixBanner.tsx';
 import type { StageBackdrop } from '../design/CanvasStage.tsx';
 import { ContextMenu, copyClipboardText, useContextMenu } from '../design/ContextMenu.tsx';
 import { Disclosure } from '../design/Disclosure.tsx';
+import {
+  FeedbackIntentBadge,
+  FeedbackIntentToggle,
+} from '../design/FeedbackIntentToggle.tsx';
 import { Lightbox } from '../design/Lightbox.tsx';
 import { PopoverMenu } from '../design/PopoverMenu.tsx';
 import { ReviewReplyThread } from '../design/ReviewReplyComponents.tsx';
@@ -3952,6 +3956,16 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                 annNoteDraftsRef.current = { ...annNoteDraftsRef.current, [ann.id]: value };
                 setAnnNoteDrafts((prev) => ({ ...prev, [ann.id]: value }));
               }}
+              onChangeInlineIntent={(ann, intent) => {
+                void ledgerApi.saveCaptureAnnotation({
+                  rel: selected.rel,
+                  annotation: {
+                    ...ann,
+                    note: annNoteDraftsRef.current[ann.id] ?? ann.note,
+                    intent,
+                  },
+                });
+              }}
               onCommitInlineNote={(ann, value) => {
                 const trimmed = value.trim();
                 annNoteDraftsRef.current = { ...annNoteDraftsRef.current, [ann.id]: trimmed };
@@ -4560,6 +4574,16 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                 </button>
               </div>
 
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Agent mode</span>
+                <FeedbackIntentToggle
+                  value={selected.review.intent === 'discuss' ? 'discuss' : 'implement'}
+                  onChange={(next) => void ledgerApi.setCaptureVerdict({ rel: selected.rel, intent: next })}
+                  size="xs"
+                  testIdPrefix="capture-whole-intent"
+                />
+              </div>
+
               <textarea
                 ref={wholeNoteInputRef}
                 rows={2}
@@ -4593,9 +4617,13 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                   }
                 }}
                 placeholder={
-                  isSelectedVideo
-                    ? 'Feedback for the whole video clip (opens a task for the agent)…'
-                    : 'Feedback for the whole screenshot (opens a task for the agent)…'
+                  selected.review.intent === 'discuss'
+                    ? isSelectedVideo
+                      ? 'Issue or question about the whole video to spar about first…'
+                      : 'Issue or question about the whole screenshot to spar about first…'
+                    : isSelectedVideo
+                      ? 'Feedback for the whole video clip (opens a task for the agent)…'
+                      : 'Feedback for the whole screenshot (opens a task for the agent)…'
                 }
                 style={{ width: '100%', fontSize: 12, resize: 'vertical' }}
               />
@@ -4635,6 +4663,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                         status: 'unreviewed',
                         note: '',
                         tags: [],
+                        intent: 'implement',
                       });
                     }}
                     style={{ fontSize: 11, padding: '2px 7px' }}
@@ -4918,6 +4947,11 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                     <span className="pill pill-unreviewed" style={{ fontSize: 10, padding: '0 5px' }}>
                       {formatAnnotationShapeLabel(ann.shape)}
                     </span>
+                    <FeedbackIntentBadge
+                      intent={ann.intent}
+                      compact
+                      testId={`capture-ann-discuss-badge-${ann.id}`}
+                    />
                     {typeof ann.timestamp_sec === 'number' && (
                       <span className="pill pill-unreviewed mono" style={{ fontSize: 10, padding: '0px 5px' }}>
                         @ {formatTimecode(ann.timestamp_sec)}
@@ -5264,8 +5298,8 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                   </div>
                 )}
 
-                {/* Category Select + Voice Dictation */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                {/* Category Select + Agent Mode Toggle + Voice Dictation */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <select
                     value={ann.category}
                     onChange={(e) =>
@@ -5274,7 +5308,7 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                         annotation: mergedAnn({ category: e.target.value }),
                       })
                     }
-                    style={{ flex: 1, minWidth: 0, fontSize: 12 }}
+                    style={{ flex: 1, minWidth: 96, fontSize: 12 }}
                   >
                     {CATEGORIES.map((c) => (
                       <option key={c.value} value={c.value}>
@@ -5282,6 +5316,18 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                       </option>
                     ))}
                   </select>
+                  <FeedbackIntentToggle
+                    value={ann.intent === 'discuss' ? 'discuss' : 'implement'}
+                    onChange={(next) =>
+                      void ledgerApi.saveCaptureAnnotation({
+                        rel: selected.rel,
+                        annotation: mergedAnn({ intent: next }),
+                      })
+                    }
+                    size="xs"
+                    stopPropagation
+                    testIdPrefix={`capture-ann-intent-${ann.id}`}
+                  />
                   <VoiceInputButton
                     compact
                     testId={`capture-crop-voice-btn-${ann.id}`}
@@ -5319,7 +5365,11 @@ export const CapturesTab: React.FC<StudioTabContext> = ({
                       showBanner(`Saved ${ann.label}`);
                     }
                   }}
-                  placeholder="Describe what's wrong or what should change here… (Cmd+Enter saves)"
+                  placeholder={
+                    ann.intent === 'discuss'
+                      ? 'Describe an issue or question to spar about before implementing… (Cmd+Enter saves)'
+                      : "Describe what's wrong or what should change here… (Cmd+Enter saves)"
+                  }
                   style={{ width: '100%', fontSize: 12, resize: 'vertical' }}
                 />
 

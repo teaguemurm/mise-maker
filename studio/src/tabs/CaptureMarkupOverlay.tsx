@@ -1,9 +1,11 @@
 import React, { useEffect, useRef } from 'react';
+import { FeedbackIntentToggle } from '../design/FeedbackIntentToggle.tsx';
 import { formatAnnotationShapeLabel, getShapeAnchor } from '../shared/captureGeometry.ts';
 import type {
   CaptureAnnotation,
   CaptureAnnotationShape,
   CaptureCropRect,
+  FeedbackIntent,
 } from '../shared/types.ts';
 
 export type StageTool =
@@ -59,6 +61,7 @@ interface CaptureMarkupOverlayProps {
   onOpenInlineEdit: (annId: string) => void;
   onCloseInlineEdit: () => void;
   onChangeInlineNote: (ann: CaptureAnnotation, value: string) => void;
+  onChangeInlineIntent: (ann: CaptureAnnotation, intent: FeedbackIntent) => void;
   onCommitInlineNote: (ann: CaptureAnnotation, value: string) => void;
   onDeleteAnn: (annId: string) => void;
 }
@@ -103,6 +106,7 @@ export const CaptureMarkupOverlay: React.FC<CaptureMarkupOverlayProps> = ({
   onOpenInlineEdit,
   onCloseInlineEdit,
   onChangeInlineNote,
+  onChangeInlineIntent,
   onCommitInlineNote,
   onDeleteAnn,
 }) => {
@@ -436,7 +440,11 @@ export const CaptureMarkupOverlay: React.FC<CaptureMarkupOverlayProps> = ({
                     maxWidth: 168,
                   }}
                 >
-                  {notePreview || 'Add comment…'}
+                  {ann.intent === 'discuss'
+                    ? notePreview
+                      ? `Discuss · ${notePreview}`
+                      : 'Discuss'
+                    : notePreview || 'Add comment…'}
                 </span>
               )}
             </button>
@@ -502,6 +510,16 @@ export const CaptureMarkupOverlay: React.FC<CaptureMarkupOverlayProps> = ({
                   ✕
                 </button>
               </div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>Agent mode</span>
+                <FeedbackIntentToggle
+                  value={editingAnn.intent === 'discuss' ? 'discuss' : 'implement'}
+                  onChange={(next) => onChangeInlineIntent(editingAnn, next)}
+                  size="xs"
+                  stopPropagation
+                  testIdPrefix="capture-inline-intent"
+                />
+              </div>
               <textarea
                 ref={inlineTaRef}
                 data-testid="capture-inline-comment-input"
@@ -517,7 +535,11 @@ export const CaptureMarkupOverlay: React.FC<CaptureMarkupOverlayProps> = ({
                     onCloseInlineEdit();
                   }
                 }}
-                placeholder="Describe what should change here… (Enter saves)"
+                placeholder={
+                  editingAnn.intent === 'discuss'
+                    ? 'Issue or question to spar about first… (Enter saves)'
+                    : 'Describe what should change here… (Enter saves)'
+                }
                 style={{ width: '100%', fontSize: 12, resize: 'none' }}
               />
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>

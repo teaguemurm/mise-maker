@@ -37,6 +37,9 @@ import {
 } from './mcpShape.ts';
 import { ALLOWED_LIVE_RPC_PREFIXES, isAllowedLiveRpcMethod } from './security.ts';
 
+const DISCUSS_INTENT_GUIDANCE =
+  'Items with intent:"discuss" are for sparring BEFORE editing—investigate relevant files/state, propose 2-3 concrete options with tradeoffs in chat, and leave them open (do NOT edit files or call review_mark_addressed) until the human chooses a direction. Implement and verify default (intent:"implement") items normally.';
+
 function imageMimeForRel(rel: string): string {
   const lower = rel.toLowerCase();
   if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
@@ -404,6 +407,12 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
               playtestGuidance: PLAYTEST_AFTER_FIXES_GUIDANCE,
             }
           : {}),
+        ...(res.discussCount && res.discussCount > 0
+          ? {
+              discussCount: res.discussCount,
+              discussGuidance: DISCUSS_INTENT_GUIDANCE,
+            }
+          : {}),
         sections: res.sections,
       });
     },
@@ -516,6 +525,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
                     status: found.review.status,
                     tags: found.review.tags,
                     note: found.review.note,
+                    ...(found.review.intent === 'discuss' ? { intent: 'discuss' } : {}),
                     ...(found.review.overview_image ? { overview_image: found.review.overview_image } : {}),
                     agent_fix: found.review.agent_fix,
                     ...(found.review.previous_agent_fixes?.length
@@ -2009,6 +2019,7 @@ export function createMiseMcpServer(backend: McpBackend): McpProtocolServer {
               text: [
                 `Process the open Mise Maker review queue (section: \`${section}\`) via MCP:`,
                 '1. Call `mise_status` and `review_get_queue({ section: "' + section + '" })`. Treat notes as Feedback for Agent—translate critiques into concrete code, data, or positive asset specs.',
+                'For items with `intent: "discuss"`, do NOT edit files or call `review_mark_addressed` yet—investigate relevant context and propose 2-3 concrete options with tradeoffs in chat first.',
                 '2. For open `capture_reviews`, call `review_inspect_capture` (open crops + metadata). Whole-frame feedback and each crop (`annotationId`) are separate items.',
                 '3. For `custom_reviews`, call `custom_tabs_inspect({ tabId })` to read `tabMeta.mcp.llmGuidance`, `dataFiles`, and any `_<tabId>.mcp.ts` summary.',
                 '4. Before sourcing/generating assets, call `pipeline_get_rules` and follow `pipeline.config.json`. Stage multi-option takes in `assets/_staging/` + `asset_propose_options`, or write canonical files to `assets/` and mark them addressed (`re-review`).',

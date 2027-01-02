@@ -1,5 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  FeedbackIntentBadge,
+  FeedbackIntentToggle,
+} from '../design/FeedbackIntentToggle.tsx';
+import {
   ReviewInlineReplyComposer,
   ReviewReplyThread,
 } from '../design/ReviewReplyComponents.tsx';
@@ -16,6 +20,7 @@ import type {
   CaptureMeta,
   DecisionNoteMatch,
   FeedbackCommitRef,
+  FeedbackIntent,
   GeneralFeedbackNote,
   LevelPin,
   ReviewReply,
@@ -74,6 +79,7 @@ export interface ReviewFocusModalProps {
   onSubmitResolvedReply: (item: ResolvedReviewItem, text: string) => Promise<boolean>;
   onDeleteInboxReply: (item: InboxItem, reply: ReviewReply) => Promise<void>;
   onReconcileDecisionMatch?: (match: DecisionNoteMatch, item: InboxItem) => Promise<void>;
+  onChangeIntent?: (item: InboxItem, intent: FeedbackIntent) => Promise<void>;
 }
 
 function encodeRelPath(rel: string): string {
@@ -322,6 +328,7 @@ interface NormalizedFocusItem {
   statusLabel: string;
   statusPillClass: string;
   note: string;
+  intent?: FeedbackIntent;
   tags: string[];
   agentSummary?: string;
   verifyHint?: string;
@@ -435,6 +442,7 @@ function normalizeEntry(entry: ReviewFocusEntry, assetItems: AssetItem[]): Norma
     statusLabel,
     statusPillClass,
     note: item.note || '',
+    intent: item.intent,
     tags: entry.kind === 'inbox' ? entry.item.tags || [] : [],
     agentSummary,
     verifyHint,
@@ -492,6 +500,7 @@ export const ReviewFocusModal: React.FC<ReviewFocusModalProps> = ({
   onSubmitResolvedReply,
   onDeleteInboxReply,
   onReconcileDecisionMatch,
+  onChangeIntent,
 }) => {
   const activeIndex = useMemo(
     () => (activeUid ? entries.findIndex((e) => e.item.uid === activeUid) : -1),
@@ -1325,6 +1334,7 @@ export const ReviewFocusModal: React.FC<ReviewFocusModalProps> = ({
             )}
             <span className="badge-neutral">{info.sectionLabel}</span>
             {info.taskBadge && <span className="badge-neutral">{info.taskBadge}</span>}
+            <FeedbackIntentBadge intent={info.intent} compact />
             <span className={`pill ${info.statusPillClass}`}>{info.statusLabel}</span>
             {info.archivedCapture && <span className="badge-neutral">Archived</span>}
             <span
@@ -1802,6 +1812,38 @@ export const ReviewFocusModal: React.FC<ReviewFocusModalProps> = ({
                   ))}
                 </div>
               )}
+
+              {info.isInbox &&
+                !info.isReVerify &&
+                info.inboxItem &&
+                onChangeIntent &&
+                (info.section === 'general_notes' ||
+                  info.section === 'capture_annotation' ||
+                  info.section === 'capture_reviews') && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      padding: '8px 10px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-panel)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', fontWeight: 500 }}>
+                      Agent mode
+                    </span>
+                    <FeedbackIntentToggle
+                      value={info.intent === 'discuss' ? 'discuss' : 'implement'}
+                      onChange={(next) => void onChangeIntent(info.inboxItem!, next)}
+                      size="xs"
+                      disabled={busy}
+                      testIdPrefix="review-focus-intent"
+                    />
+                  </div>
+                )}
 
               {/* Metadata Grid */}
               {metaRows.length > 0 && (
